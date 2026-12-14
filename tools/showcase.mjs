@@ -27,7 +27,7 @@ const option = (name, fallback) => {
 };
 const allLabs = [
   'button', 'link', 'badge', 'checkbox', 'switch', 'segmented-choice', 'tabs', 'tooltip', 'menu',
-  'dropdown-menu', 'context-menu', 'menubar', 'select', 'progress', 'shortcut', 'separator',
+  'dropdown-menu', 'context-menu', 'menubar', 'select', 'input', 'text-field', 'progress', 'shortcut', 'separator',
   'tokens', 'glyphs',
 ];
 const labs = option('labs', allLabs.join(',')).split(',');
