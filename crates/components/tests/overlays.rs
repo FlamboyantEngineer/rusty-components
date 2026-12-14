@@ -1,0 +1,856 @@
+//! Behaviour of the overlays, driven through their accessibility tree as a user would: by role and
+//! label, with clicks and keys.
+
+use egui::{Key, Modifiers, Role, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
+    DialogActionKind, Disclosure, Drawer, LeaveCheck, LeaveDecision, LoadingCard, LoadingRegion,
+    Politeness, Popover, ToastContent, ToastList, ToastOptions, ToastQueue, Tone, Tour, TourStep,
+    TourTarget, UnsavedChangesGuard, UnsavedEditor,
+};
+
+/// The label of the node with keyboard focus.
+fn focused(harness: &Harness<'_, impl Sized>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui_state(app, state);
+    harness.run();
+    harness
+}
+
+/// A harness for a page with a spinner, which repaints for ever: it runs a fixed number of passes.
+fn spinning<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui_state(app, state);
+    harness.run_steps(PASSES);
+    harness
+}
+
+const PASSES: usize = 6;
+
+// --- Disclosure ---------------------------------------------------------------------------------
+
+// RC-DISCLOSURE-1.1, RC-DISCLOSURE-1.2, RC-DISCLOSURE-1.3: the trigger is a button whose expanded
+// state follows presses, and the panel's content shows only while expanded.
+#[test]
+fn disclosure_toggles_its_panel() {
+    let mut harness = harness((), |ui, ()| {
+        Disclosure::new("details", "Details").show(ui, |ui| {
+            ui.label("Hidden text");
+        });
+    });
+    let trigger = harness.get_by_role_and_label(Role::Button, "Details");
+    assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(false));
+    assert!(harness.query_by_label("Hidden text").is_none());
+    trigger.click();
+    harness.run();
+    let trigger = harness.get_by_role_and_label(Role::Button, "Details");
+    assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(true));
+    assert!(harness.query_by_label("Hidden text").is_some());
+    trigger.focus();
+    harness.run();
+    harness.key_press(Key::Space);
+    harness.run();
+    assert!(harness.query_by_label("Hidden text").is_none());
+}
+
+// RC-DISCLOSURE-1.5, RC-DISCLOSURE-1.6: the trigger names its heading level; a disabled one does not
+// toggle.
+#[test]
+fn disabled_disclosure_keeps_its_state() {
+    let mut harness = harness((), |ui, ()| {
+        Disclosure::new("details", "Details")
+            .default_expanded(true)
+            .heading_level(2)
+            .enabled(false)
+            .show(ui, |ui| {
+                ui.label("Shown text");
+            });
+    });
+    let trigger = harness.get_by_role_and_label(Role::Button, "Details");
+    assert_eq!(trigger.accesskit_node().level(), Some(2));
+    trigger.click();
+    harness.run();
+    assert!(harness.query_by_label("Shown text").is_some());
+}
+
+// RC-DISCLOSURE-2.2: controls beside the trigger never toggle it.
+#[test]
+fn header_actions_do_not_toggle() {
+    let mut harness = harness(0_u32, |ui, presses| {
+        Disclosure::new("files", "Files")
+            .actions(|ui| {
+                if ui.add(Button::new("Add file")).clicked() {
+                    *presses += 1;
+                }
+            })
+            .show(ui, |ui| {
+                ui.label("File list");
+            });
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Add file")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), 1);
+    assert!(harness.query_by_label("File list").is_none());
+}
+
+fn accordion(ui: &mut egui::Ui, multiple: bool) {
+    Accordion::new("faq")
+        .allows_multiple_expanded(multiple)
+        .show(ui, |group| {
+            group.item("one", "First", |ui| {
+                ui.label("First answer");
+            });
+            group.item("two", "Second", |ui| {
+                ui.label("Second answer");
+            });
+            group.item("three", "Third", |ui| {
+                ui.label("Third answer");
+            });
+        });
+}
+
+// RC-DISCLOSURE-3.1: one disclosure of an accordion is expanded at a time by default.
+#[test]
+fn accordion_expands_one_at_a_time() {
+    let mut harness = harness((), |ui, ()| accordion(ui, false));
+    harness.get_by_role_and_label(Role::Button, "First").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("First answer").is_none());
+    assert!(harness.query_by_label("Second answer").is_some());
+}
+
+// RC-DISCLOSURE-3.2: with several allowed, they stay expanded together.
+#[test]
+fn accordion_allows_several() {
+    let mut harness = harness((), |ui, ()| accordion(ui, true));
+    harness.get_by_role_and_label(Role::Button, "First").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("First answer").is_some());
+    assert!(harness.query_by_label("Second answer").is_some());
+}
+
+// RC-DISCLOSURE-4.2: arrows move between the triggers, wrapping; Home and End go to the ends.
+#[test]
+fn accordion_arrows_move_between_triggers() {
+    let mut harness = harness((), |ui, ()| accordion(ui, false));
+    harness.get_by_role_and_label(Role::Button, "First").focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Second"));
+    harness.key_press(Key::End);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Third"));
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("First"));
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Third"));
+    harness.key_press(Key::Home);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("First"));
+}
+
+// --- Popover ------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct PopoverSeen {
+    closed: Option<CloseReason>,
+    applied: bool,
+}
+
+fn filters(ui: &mut egui::Ui, seen: &mut PopoverSeen) {
+    let trigger = ui.add(Button::new("Filters"));
+    ui.add(Button::new("Elsewhere"));
+    let response = Popover::new("filters")
+        .title("Filter results")
+        .show_close_button(true)
+        .show(&trigger, |ui, close| {
+            if ui.add(Button::new("Apply")).clicked() {
+                seen.applied = true;
+                close.close();
+            }
+        });
+    if response.closed.is_some() {
+        seen.closed = response.closed;
+    }
+}
+
+// RC-POPOVER-1.1, RC-POPOVER-3.1, RC-OVERLAY-3.1: the trigger opens a dialog named by its title,
+// and focus moves to the dialog.
+#[test]
+fn popover_opens_as_a_named_dialog() {
+    let mut harness = harness(PopoverSeen::default(), filters);
+    harness
+        .get_by_role_and_label(Role::Button, "Filters")
+        .click();
+    harness.run();
+    let _ = harness.get_by_role_and_label(Role::Dialog, "Filter results");
+    assert_eq!(focused(&harness).as_deref(), Some("Filter results"));
+}
+
+// RC-POPOVER-2.1, RC-OVERLAY-3.3: Escape closes it and focus returns to the trigger.
+#[test]
+fn escape_closes_the_popover_and_returns_focus() {
+    let mut harness = harness(PopoverSeen::default(), filters);
+    harness
+        .get_by_role_and_label(Role::Button, "Filters")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Filter results")
+            .is_some()
+    );
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Filter results")
+            .is_none()
+    );
+    assert_eq!(harness.state().closed, Some(CloseReason::Escape));
+    assert_eq!(focused(&harness).as_deref(), Some("Filters"));
+}
+
+// RC-POPOVER-1.5, RC-POPOVER-3.2: the close button and the content's Close close it and report why.
+#[test]
+fn popover_closes_from_its_button_and_content() {
+    let mut harness = harness(PopoverSeen::default(), filters);
+    harness
+        .get_by_role_and_label(Role::Button, "Filters")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Close").click();
+    harness.run();
+    assert_eq!(harness.state().closed, Some(CloseReason::CloseButton));
+    harness
+        .get_by_role_and_label(Role::Button, "Filters")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Apply").click();
+    harness.run();
+    assert!(harness.state().applied);
+    assert_eq!(harness.state().closed, Some(CloseReason::Content));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Filter results")
+            .is_none()
+    );
+}
+
+// RC-POPOVER-2.2, RC-OVERLAY-3.2: a modal popover keeps Tab inside it.
+#[test]
+fn modal_popover_traps_tab() {
+    let mut harness = harness(PopoverSeen::default(), filters);
+    harness
+        .get_by_role_and_label(Role::Button, "Filters")
+        .click();
+    harness.run();
+    for _ in 0..4 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        let label = focused(&harness);
+        assert!(
+            matches!(label.as_deref(), Some("Filter results" | "Close" | "Apply")),
+            "focus left the popover: {label:?}"
+        );
+    }
+}
+
+// --- Dialog -------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct DialogSeen {
+    open: bool,
+    actions: Vec<DialogActionKind>,
+    closed: Option<CloseReason>,
+}
+
+fn invite(ui: &mut egui::Ui, seen: &mut DialogSeen) {
+    if ui.add(Button::new("Invite")).clicked() {
+        seen.open = true;
+    }
+    let response = Dialog::new("invite")
+        .title("Invite people")
+        .description("They get a link.")
+        .primary_action(DialogAction::new("Send invites"))
+        .show(ui.ctx(), &mut seen.open, |ui, _| {
+            ui.add(Button::new("Add a note"));
+        });
+    if let Some(action) = response.action {
+        seen.actions.push(action);
+    }
+    if response.closed.is_some() {
+        seen.closed = response.closed;
+    }
+}
+
+// RC-DIALOG-1.1, RC-DIALOG-4.1, RC-DIALOG-3.1, RC-DIALOG-5.1: a named, described dialog whose focus
+// starts on the body's first stop, with Cancel before the primary action.
+#[test]
+fn dialog_is_named_and_focuses_its_body() {
+    let mut harness = harness(DialogSeen::default(), invite);
+    harness
+        .get_by_role_and_label(Role::Button, "Invite")
+        .click();
+    harness.run();
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "Invite people");
+    assert_eq!(
+        dialog.accesskit_node().description().as_deref(),
+        Some("They get a link.")
+    );
+    assert_eq!(focused(&harness).as_deref(), Some("Add a note"));
+    let cancel = harness.get_by_role_and_label(Role::Button, "Cancel");
+    let send = harness.get_by_role_and_label(Role::Button, "Send invites");
+    let cancel_x = cancel.accesskit_node().raw_bounds().expect("bounds").x0;
+    let send_x = send.accesskit_node().raw_bounds().expect("bounds").x0;
+    assert!(cancel_x < send_x);
+}
+
+// RC-DIALOG-2.1, RC-DIALOG-5.4: Cancel closes it; the primary action reports itself and leaves it
+// open for the caller.
+#[test]
+fn dialog_actions_report_and_cancel_closes() {
+    let mut harness = harness(DialogSeen::default(), invite);
+    harness
+        .get_by_role_and_label(Role::Button, "Invite")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Send invites")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, [DialogActionKind::Primary]);
+    assert!(harness.state().open);
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    assert!(!harness.state().open);
+    assert!(harness.query_by_label("Invite people").is_none());
+}
+
+// RC-DIALOG-2.1, RC-OVERLAY-3.3: Escape closes it and focus returns to the opener.
+#[test]
+fn escape_closes_the_dialog_and_returns_focus() {
+    let mut harness = harness(DialogSeen::default(), invite);
+    harness
+        .get_by_role_and_label(Role::Button, "Invite")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().open);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().open);
+    assert_eq!(harness.state().closed, Some(CloseReason::Escape));
+    assert_eq!(focused(&harness).as_deref(), Some("Invite"));
+}
+
+// RC-DIALOG-6.1: Control+Enter runs the primary action.
+#[test]
+fn command_enter_runs_the_primary_action() {
+    let mut harness = harness(DialogSeen::default(), invite);
+    harness
+        .get_by_role_and_label(Role::Button, "Invite")
+        .click();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().actions, [DialogActionKind::Primary]);
+}
+
+// RC-DIALOG-3.2: Tab stays inside a modal dialog.
+#[test]
+fn dialog_traps_tab() {
+    let mut harness = harness(DialogSeen::default(), invite);
+    harness
+        .get_by_role_and_label(Role::Button, "Invite")
+        .click();
+    harness.run();
+    for _ in 0..5 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        let label = focused(&harness);
+        assert!(
+            matches!(
+                label.as_deref(),
+                Some("Invite people" | "Add a note" | "Cancel" | "Send invites")
+            ),
+            "focus left the dialog: {label:?}"
+        );
+    }
+}
+
+// RC-DIALOG-2.3, RC-DIALOG-5.2: a dialog refusing dismissal ignores Escape and disables Cancel; a
+// pending action refuses presses.
+#[test]
+fn dismiss_disabled_dialog_stays_open() {
+    let mut harness = spinning(true, |ui, open| {
+        Dialog::new("locked")
+            .title("Saving")
+            .dismiss_disabled(true)
+            .primary_action(DialogAction::new("Save").pending(true))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Please wait");
+            });
+    });
+    harness.key_press(Key::Escape);
+    harness.run_steps(PASSES);
+    assert!(*harness.state());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Cancel")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+// RC-DIALOG-5.3, RC-DIALOG-5.5: an error is an alert and a status is a status in the footer.
+#[test]
+fn dialog_footer_messages_are_announced() {
+    let harness = harness(true, |ui, open| {
+        Dialog::new("messages")
+            .title("Upload")
+            .status("Two files left")
+            .primary_action(DialogAction::new("Upload"))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Files");
+            });
+        Dialog::new("failed")
+            .title("Failed")
+            .error(Some("Could not upload"))
+            .primary_action(DialogAction::new("Retry"))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Files");
+            });
+    });
+    let _ = harness.get_by_role_and_label(Role::Status, "Two files left");
+    let _ = harness.get_by_role_and_label(Role::Alert, "Could not upload");
+}
+
+// RC-DIALOG-21.1, RC-DIALOG-21.3: a confirmation focuses Cancel and reports the outcome.
+#[test]
+fn confirmation_focuses_cancel_and_reports() {
+    let mut harness = harness((true, None::<ConfirmOutcome>), |ui, (open, outcome)| {
+        if let Some(chosen) = ConfirmDialog::new("delete", "Delete this project?")
+            .message("This cannot be undone.")
+            .tone(Tone::Danger)
+            .confirm_label("Delete")
+            .show(ui.ctx(), open)
+        {
+            *outcome = Some(chosen);
+            // The host closes it once the deletion is done.
+            *open = false;
+        }
+    });
+    let _ = harness.get_by_role_and_label(Role::AlertDialog, "Delete this project?");
+    assert_eq!(focused(&harness).as_deref(), Some("Cancel"));
+    harness
+        .get_by_role_and_label(Role::Button, "Delete")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
+    assert!(harness.query_by_label("Delete this project?").is_none());
+}
+
+// RC-DIALOG-21.4, RC-DIALOG-21.8: Escape cancels; without Cancel only the confirm action shows.
+#[test]
+fn confirmation_escape_cancels() {
+    let mut harness = harness((true, None::<ConfirmOutcome>), |ui, (open, outcome)| {
+        if let Some(chosen) = ConfirmDialog::new("news", "Exports are faster")
+            .cancel_label(None::<String>)
+            .confirm_label("Got it")
+            .show(ui.ctx(), open)
+        {
+            *outcome = Some(chosen);
+        }
+    });
+    assert!(harness.query_by_label("Cancel").is_none());
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().1, Some(ConfirmOutcome::Cancel));
+}
+
+// --- Unsaved changes ----------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Guarded {
+    notes_dirty: bool,
+    sheet_dirty: bool,
+    check: Option<LeaveCheck>,
+    decision: Option<LeaveDecision>,
+}
+
+fn guarded(ui: &mut egui::Ui, state: &mut Guarded) {
+    let guard = UnsavedChangesGuard::new("guard");
+    guard.register(
+        ui.ctx(),
+        "notes",
+        UnsavedEditor::new(state.notes_dirty, "Notes"),
+    );
+    guard.register(
+        ui.ctx(),
+        "sheet",
+        UnsavedEditor::new(state.sheet_dirty, "Sheet").can_save(false),
+    );
+    if ui.add(Button::new("Leave")).clicked() {
+        state.check = Some(guard.confirm_leave(ui.ctx()));
+    }
+    if let Some(decision) = guard.show(ui.ctx()) {
+        if let LeaveDecision::Save(_) = &decision {
+            guard.finish_save(ui.ctx(), Ok(()));
+        }
+        state.decision = Some(decision);
+    }
+}
+
+// RC-UNSAVED-2.1: nothing dirty, nothing asked.
+#[test]
+fn clean_editors_leave_at_once() {
+    let mut harness = harness(Guarded::default(), guarded);
+    harness.get_by_role_and_label(Role::Button, "Leave").click();
+    harness.run();
+    assert_eq!(harness.state().check, Some(LeaveCheck::Clean));
+    assert!(harness.query_by_label("Unsaved changes").is_none());
+}
+
+// RC-UNSAVED-1.2, RC-UNSAVED-2.2, RC-UNSAVED-2.3: dirty editors that can save are offered Save,
+// which reports them and then leaves.
+#[test]
+fn dirty_editors_can_save_then_leave() {
+    let mut harness = harness(
+        Guarded {
+            notes_dirty: true,
+            ..Guarded::default()
+        },
+        guarded,
+    );
+    harness.get_by_role_and_label(Role::Button, "Leave").click();
+    harness.run();
+    assert_eq!(harness.state().check, Some(LeaveCheck::Asking));
+    assert!(harness.query_by_label("• Notes").is_some());
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().decision, Some(LeaveDecision::Leave));
+}
+
+// RC-UNSAVED-2.4, RC-UNSAVED-2.5: an editor that cannot save gets Discard and Stay only.
+#[test]
+fn unsaveable_editor_offers_discard_or_stay() {
+    let mut harness = harness(
+        Guarded {
+            sheet_dirty: true,
+            ..Guarded::default()
+        },
+        guarded,
+    );
+    harness.get_by_role_and_label(Role::Button, "Leave").click();
+    harness.run();
+    assert!(harness.query_by_label("Save").is_none());
+    harness.get_by_role_and_label(Role::Button, "Stay").click();
+    harness.run();
+    assert_eq!(harness.state().decision, Some(LeaveDecision::Stay));
+    harness.get_by_role_and_label(Role::Button, "Leave").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Discard")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().decision,
+        Some(LeaveDecision::Discard(vec!["sheet".to_owned()]))
+    );
+}
+
+// --- Drawer -------------------------------------------------------------------------------------
+
+// RC-DRAWER-1.1, RC-DRAWER-4.1, RC-DRAWER-2.1: a drawer is a dialog named by its title; Escape and
+// its close button close it.
+#[test]
+fn drawer_closes_by_escape_and_button() {
+    let mut harness = harness(true, |ui, open| {
+        if ui.add(Button::new("Details")).clicked() {
+            *open = true;
+        }
+        Drawer::new("details")
+            .title("Order details")
+            .show_close_button(true)
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Order body");
+            });
+    });
+    let _ = harness.get_by_role_and_label(Role::Dialog, "Order details");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!*harness.state());
+    harness
+        .get_by_role_and_label(Role::Button, "Details")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Close").click();
+    harness.run();
+    assert!(!*harness.state());
+}
+
+// RC-DRAWER-2.4: a drawer refusing dismissal ignores Escape.
+#[test]
+fn dismiss_disabled_drawer_ignores_escape() {
+    let mut harness = harness(true, |ui, open| {
+        Drawer::new("locked")
+            .title("Locked")
+            .dismiss_disabled(true)
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Body");
+            });
+    });
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(*harness.state());
+}
+
+// --- Toast --------------------------------------------------------------------------------------
+
+// RC-TOAST-1.1, RC-TOAST-2.2, RC-TOAST-2.3: toasts show newest first as live regions, polite for
+// success and assertive for danger.
+#[test]
+fn toasts_are_live_regions_newest_first() {
+    let queue = ToastQueue::new();
+    queue.add(
+        ToastContent::new("Saved").tone(Tone::Success),
+        ToastOptions::default(),
+    );
+    queue.add(
+        ToastContent::new("Failed").tone(Tone::Danger),
+        ToastOptions::default(),
+    );
+    let shown = queue.clone();
+    let harness = harness((), move |ui, ()| {
+        let _ = ToastList::new(&shown).show(ui);
+    });
+    let _ = harness.get_by_role_and_label(Role::Status, "Saved");
+    let _ = harness.get_by_role_and_label(Role::Alert, "Failed");
+    let titles: Vec<String> = queue
+        .toasts()
+        .into_iter()
+        .map(|(_, content)| content.title)
+        .collect();
+    assert_eq!(titles, ["Failed", "Saved"]);
+}
+
+// RC-TOAST-1.3, RC-TOAST-1.5: an id replaces an open toast, and update changes it in place.
+#[test]
+fn toast_ids_replace_and_update_changes() {
+    let queue = ToastQueue::new();
+    let first = queue.add(
+        ToastContent::new("Uploading").pending(true),
+        ToastOptions {
+            id: Some("upload".to_owned()),
+            ..ToastOptions::default()
+        },
+    );
+    let second = queue.add(
+        ToastContent::new("Still uploading").pending(true),
+        ToastOptions {
+            id: Some("upload".to_owned()),
+            ..ToastOptions::default()
+        },
+    );
+    let open = queue.toasts();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].0, second);
+    assert!(
+        queue.take_closed().is_empty(),
+        "the replaced toast leaves silently"
+    );
+    queue.update(second, ToastContent::new("Uploaded"), None);
+    assert_eq!(queue.toasts()[0].1.title, "Uploaded");
+    queue.update(first, ToastContent::new("Gone"), None);
+    assert_eq!(queue.toasts()[0].1.title, "Uploaded");
+}
+
+// RC-TOAST-3.2, RC-TOAST-1.4: Dismiss closes a toast and reports it.
+#[test]
+fn dismiss_closes_a_toast() {
+    let queue = ToastQueue::new();
+    let key = queue.add(ToastContent::new("Saved"), ToastOptions::default());
+    let shown = queue.clone();
+    let mut harness = harness(Vec::new(), move |ui, dismissed| {
+        dismissed.extend(ToastList::new(&shown).show(ui).dismissed);
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), [key]);
+    assert!(queue.toasts().iter().all(|(open, _)| *open != key));
+}
+
+// --- Announcer ----------------------------------------------------------------------------------
+
+// RC-ANNOUNCER-1.1, RC-ANNOUNCER-1.2, RC-ANNOUNCER-1.3: messages land in the region of their
+// politeness, again when repeated.
+#[test]
+fn announcer_fills_its_live_regions() {
+    let mut harness = harness(0_u32, |ui, presses| {
+        let announcer = Announcer::new("announcer");
+        if ui.add(Button::new("Announce")).clicked() {
+            *presses += 1;
+            announcer.announce(ui.ctx(), "Copied", Politeness::Polite);
+            announcer.announce(ui.ctx(), "Connection lost", Politeness::Assertive);
+        }
+        announcer.show(ui);
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Announce")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Announce")
+        .click();
+    harness.run();
+    let ctx = harness.ctx.clone();
+    let announcer = Announcer::new("announcer");
+    assert_eq!(
+        announcer.messages(&ctx, Politeness::Polite),
+        ["Copied", "Copied"]
+    );
+    assert_eq!(
+        announcer.messages(&ctx, Politeness::Assertive),
+        ["Connection lost", "Connection lost"]
+    );
+    assert_eq!(harness.query_all_by_label("Copied").count(), 2);
+}
+
+// --- Loading ------------------------------------------------------------------------------------
+
+// RC-LOADING-1.2, RC-LOADING-1.3, RC-LOADING-1.4: the card is a status naming what loads, its
+// percentage and its step.
+#[test]
+fn loading_card_is_a_status() {
+    let harness = harness((), |ui, ()| {
+        ui.add(
+            LoadingCard::new()
+                .label("Importing")
+                .progress(0.42)
+                .step(2, 3),
+        );
+    });
+    let _ = harness.get_by_role_and_label(Role::Status, "Importing");
+    assert!(harness.query_by_label("42%").is_some());
+    assert!(harness.query_by_label("2 of 3").is_some());
+}
+
+// RC-LOADING-3.1: a loading region disables its content.
+#[test]
+fn loading_region_blocks_its_content() {
+    let mut harness = spinning((true, 0_u32), |ui, (loading, presses)| {
+        let (pressed, _) = LoadingRegion::new("region")
+            .loading(*loading)
+            .show(ui, |ui| ui.add(Button::new("Refresh")).clicked());
+        if pressed {
+            *presses += 1;
+        }
+    });
+    let refresh = harness.get_by_role_and_label(Role::Button, "Refresh");
+    assert!(refresh.accesskit_node().is_disabled());
+    harness.state_mut().0 = false;
+    harness.run_steps(PASSES);
+    harness
+        .get_by_role_and_label(Role::Button, "Refresh")
+        .click();
+    harness.run_steps(PASSES);
+    assert_eq!(harness.state().1, 1);
+}
+
+// --- Tour ---------------------------------------------------------------------------------------
+
+struct TourState {
+    open: bool,
+    step: usize,
+    finished: bool,
+    skipped: bool,
+}
+
+fn tour(ui: &mut egui::Ui, state: &mut TourState) {
+    let create = ui.add(Button::new("New document"));
+    let steps = [
+        TourStep::new("Create", "Start a document.").target(TourTarget::Widget(create.id)),
+        TourStep::new("Done", "That is all."),
+    ];
+    let response = Tour::new("tour", &steps).show(ui.ctx(), &mut state.open, &mut state.step);
+    state.finished |= response.finished;
+    state.skipped |= response.skipped.is_some();
+}
+
+fn tour_harness() -> Harness<'static, TourState> {
+    let mut harness = harness(
+        TourState {
+            open: true,
+            step: 0,
+            finished: false,
+            skipped: false,
+        },
+        tour,
+    );
+    harness.run();
+    harness
+}
+
+// RC-TOUR-1.2, RC-TOUR-2.1, RC-TOUR-2.2, RC-TOUR-2.4: Next moves on, the last step finishes, and
+// Back shows from the second step.
+#[test]
+fn tour_moves_through_its_steps() {
+    let mut harness = tour_harness();
+    let _ = harness.get_by_role_and_label(Role::Dialog, "Create");
+    assert!(harness.query_by_label("1 of 2").is_some());
+    assert!(harness.query_by_label("Back").is_none());
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run();
+    assert_eq!(harness.state().step, 1);
+    assert!(harness.query_by_label("Back").is_some());
+    harness
+        .get_by_role_and_label(Role::Button, "Finish")
+        .click();
+    harness.run();
+    assert!(harness.state().finished);
+    assert!(!harness.state().open);
+    assert_eq!(harness.state().step, 0);
+}
+
+// RC-TOUR-2.3: Escape skips the tour.
+#[test]
+fn escape_skips_the_tour() {
+    let mut harness = tour_harness();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.state().skipped);
+    assert!(!harness.state().open);
+}

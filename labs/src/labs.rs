@@ -10,6 +10,7 @@ use rusty_components::{
 
 use crate::chart_labs::{self, ChartState};
 use crate::layout_labs::{self, LayoutState};
+use crate::overlay_labs::{self, OverlayState};
 use crate::section::{caption, row, section};
 
 /// One lab.
@@ -66,6 +67,22 @@ pub enum Lab {
     EventChart,
     /// Linked line charts with cursors.
     LinkedLineChart,
+    /// Disclosures and accordions.
+    Disclosure,
+    /// Popovers.
+    Popover,
+    /// Hover cards.
+    HoverCard,
+    /// Dialogs, confirmations and the unsaved-changes guard.
+    Dialog,
+    /// Drawers.
+    Drawer,
+    /// Toasts.
+    Toast,
+    /// Loading cards, overlays and regions.
+    LoadingOverlay,
+    /// Tours.
+    Tour,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -74,7 +91,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 35] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -100,6 +117,14 @@ impl Lab {
         Self::Sparkline,
         Self::EventChart,
         Self::LinkedLineChart,
+        Self::Disclosure,
+        Self::Popover,
+        Self::HoverCard,
+        Self::Dialog,
+        Self::Drawer,
+        Self::Toast,
+        Self::LoadingOverlay,
+        Self::Tour,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -132,6 +157,14 @@ impl Lab {
             Self::Sparkline => "sparkline",
             Self::EventChart => "event-chart",
             Self::LinkedLineChart => "linked-line-chart",
+            Self::Disclosure => "disclosure",
+            Self::Popover => "popover",
+            Self::HoverCard => "hover-card",
+            Self::Dialog => "dialog",
+            Self::Drawer => "drawer",
+            Self::Toast => "toast",
+            Self::LoadingOverlay => "loading-overlay",
+            Self::Tour => "tour",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -170,6 +203,14 @@ impl Lab {
             Self::Sparkline => "Sparkline",
             Self::EventChart => "Event chart",
             Self::LinkedLineChart => "Linked line chart",
+            Self::Disclosure => "Disclosure",
+            Self::Popover => "Popover",
+            Self::HoverCard => "Hover card",
+            Self::Dialog => "Dialog",
+            Self::Drawer => "Drawer",
+            Self::Toast => "Toast",
+            Self::LoadingOverlay => "Loading overlay",
+            Self::Tour => "Tour",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -227,6 +268,28 @@ impl Lab {
             Self::LinkedLineChart => {
                 "Channels on one shared axis with cursors, markers, placements and a readings table."
             }
+            Self::Disclosure => {
+                "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
+            }
+            Self::Popover => {
+                "Dialogs floating against their trigger: titles, close buttons, arrows, matched widths, non-modal."
+            }
+            Self::HoverCard => {
+                "Extra content shown while the pointer rests on a trigger or focus reaches it."
+            }
+            Self::Dialog => {
+                "Blocking dialogs at every size, sheets, non-modal dialogs, confirmations and the unsaved-changes question."
+            }
+            Self::Drawer => "Panels sliding in from a viewport edge over a page they block.",
+            Self::Toast => {
+                "Transient messages in a pile at the bottom end, with tones, actions, pending work and timers."
+            }
+            Self::LoadingOverlay => {
+                "Status cards and regions that block their content while work runs."
+            }
+            Self::Tour => {
+                "Steps against elements of the page, with a spotlight, Next, Back and Skip."
+            }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -262,6 +325,14 @@ impl Lab {
             Self::Sparkline => chart_labs::sparkline(ui),
             Self::EventChart => chart_labs::event_chart(ui, &mut state.chart),
             Self::LinkedLineChart => chart_labs::linked_line_chart(ui, &mut state.chart),
+            Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
+            Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
+            Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
+            Self::Dialog => overlay_labs::dialog(ui, &mut state.overlay),
+            Self::Drawer => overlay_labs::drawer(ui, &mut state.overlay),
+            Self::Toast => overlay_labs::toast(ui, &mut state.overlay),
+            Self::LoadingOverlay => overlay_labs::loading_overlay(ui, &mut state.overlay),
+            Self::Tour => overlay_labs::tour(ui, &mut state.overlay),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
@@ -270,6 +341,7 @@ impl Lab {
             .iter()
             .chain(state.layout.events())
             .chain(state.chart.events())
+            .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
             section(
@@ -292,6 +364,7 @@ pub struct State {
     events: Vec<String>,
     layout: LayoutState,
     chart: ChartState,
+    overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -316,6 +389,7 @@ impl Default for State {
             events: Vec::new(),
             layout: LayoutState::default(),
             chart: ChartState::default(),
+            overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
