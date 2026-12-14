@@ -1,0 +1,75 @@
+# Dock panel
+
+Reference: ui-components `specs/DOCK-PANEL.md`, `labs/reference/dock-panel.css`. Not ported: the
+rail footer, the strip edge fades (off by default there) and the count variant options. In egui
+the caller draws only the selected pane, so "every pane stays mounted" becomes the caller keeping
+each pane's state in its own data.
+
+## RC-DOCK-PANEL-1 Structure
+
+- **1.1** `DockPanel` sits against the start, end or bottom edge of the space it is shown in, on
+  `--ref-surface`, and leaves the rest of that space to the main content, which
+  `DockResponse::main` lays out. Its panes are `DockPane`s, in order: an id, a label, an optional
+  glyph and count, and whether it is disabled.
+- **1.2** Expanded, a 36 px header holds a strip of tabs, one per pane (glyph, label as given,
+  count capped at `9+` in a subtle badge, the selected tab strong with an accent underline,
+  disabled tabs dimmed and refused), over a border line, and the collapse toggle after the strip,
+  outside it, so the strip scrolls without it. The selected pane fills the body below.
+- **1.3** Collapsed, the panel is a 40 px rail: the expand toggle, then a toolbar of launchers,
+  one per pane, 2 px apart, vertical beside a side edge and horizontal at the bottom. A launcher
+  is 32 px across, `--ref-radius-sm`, muted small text that turns `--ref-text` on `--ref-hover`
+  while hovered, holding the pane's glyph, its label and, above zero, its count in a solid badge.
+  Beside a side edge the launcher reads bottom to top: glyph at the bottom, the label turned a
+  quarter, the count upright.
+- **1.4** `DockPaneUi` draws the selected pane: an optional row of actions at its top over a line
+  (4 by 8 px padding, small controls), an optional footer at its bottom under a line (8 px
+  padding), then its content in the space left with 8 px padding, scrolling when it overflows.
+
+## RC-DOCK-PANEL-2 Panes
+
+- **2.1** One pane is selected at a time and stays selected while the panel is collapsed. Without
+  a kept selection, or when it names no enabled pane, the first enabled pane is selected.
+- **2.2** The toggle (a small ghost icon button named "Collapse <label>" or "Expand <label>")
+  flips the panel; its chevron points toward the edge to collapse and away from it to expand
+  (double chevrons beside a side edge, single at the bottom). It is refused without an enabled
+  pane. Activating a launcher selects its pane and expands the panel.
+- **2.4** In the expanded strip the arrow keys, Home and End move focus between the enabled tabs
+  and select the tab they reach. Along the launcher toolbar the arrow keys of its axis, Home and
+  End move focus between the enabled launchers without activating them; Enter or Space
+  activates one.
+- **2.6** A host commands the panel by its id (`DockPanel::id_of`): `open_pane` selects and
+  reveals a pane, `select_pane` changes only the selection, `open`, `close` and `toggle` address
+  the current selection. Commands apply in order the next time the panel shows; unknown or
+  disabled panes, a panel without an enabled pane and a forced collapse accept none. In a narrow
+  frame they open and close the drawer.
+
+## RC-DOCK-PANEL-3 Size
+
+- **3.1** Expanded and docked, the panel takes its size along its axis (width beside a side edge,
+  height at the bottom): 320 px by default, between 200 and 640; `min_main_size` lowers the
+  largest size so the panel leaves that much of the frame to the main content, never below the
+  smallest size.
+- **3.2** While docked, a 6 px separator straddles the panel's inner edge: a fill of the surface
+  mixed with 6 % text between two border lines, a 2 by 40 px grip that turns accent while
+  hovered, focused or dragged, named "Resize <label>" and reporting the size. Moving it toward
+  the main content grows the panel. Expanded, it takes keyboard focus: the arrow keys step 10 px,
+  Shift+arrows 2, Home and End jump to the bounds. Without the separator (drawer or forced
+  collapse) the panel draws one border line along its inner edge.
+- **3.3** Unless `resizable_while_collapsed(false)`, a drag on the collapsed separator expands the
+  panel at its first move and keeps resizing it in the same gesture, from its remembered size.
+- **3.4** `DockResponse` reports `size_changed` while a drag or key step changes the size and
+  `size_changed_end` when it ends, the moment a host saves it, and `selection_changed` and
+  `expanded_changed` when those change.
+- **3.5** With the `persistence` feature and `persist(true)` the panel keeps its selection,
+  expansion and size in egui's persisted memory; otherwise for as long as the app runs.
+- **3.6** While the frame is smaller than `collapse_below` along the panel's axis (and not
+  narrow enough for the drawer), the panel stays collapsed with its toggle and launchers
+  disabled and no separator; its expanded state is kept as it was.
+
+## RC-DOCK-PANEL-4 Overlay
+
+- **4.1** While the frame is narrower than `overlay_below`, the panel keeps only its rail of
+  launchers, without the toggle or the separator. A launcher selects its pane and opens it in a
+  drawer at the panel's edge over the frame: the raised surface with the token shadow, at most
+  90 % of the frame, over the weak scrim, titled by the pane's label with a "Close" button.
+  Escape, the close button or a press on the scrim closes it.

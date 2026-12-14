@@ -13,6 +13,7 @@ Before every commit, all must pass:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p rusty-components --all-targets --features persistence -- -D warnings
 cargo test --workspace
 cargo build -p rusty-labs --lib --target wasm32-unknown-unknown   # the web labs still build
 ```
@@ -30,10 +31,11 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   `npm run sync` in `tools/` against a ui-components checkout.
 - Every behaviour change updates its spec (`specs/`) and its tests, which name the `RC-` ids.
   Tests drive widgets through `egui_kittest` by role and label, as a user would.
-- Every widget has a lab in `labs/src/labs.rs` with a binary in `labs/src/bin/<lab>.rs`; a widget
+- Every widget has a lab in `labs/src/labs.rs` (layouts in `labs/src/layout_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget
   change updates its lab in the same pull request.
-- Keep the scope to basic widgets unless asked: no fields (text, number, date) and no complex
-  components (chat, editors, tables) without an explicit request.
+- Keep the scope to basic widgets and layouts (stacks, rows, split views, dock panels) unless
+  asked: no fields (text, number, date) and no complex components (chat, editors, tables)
+  without an explicit request.
 - Never name a host application or its domain terms anywhere in the repository, including
   commit messages and pull request text. Use neutral sample data in labs and tests.
 

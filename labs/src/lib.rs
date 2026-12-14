@@ -7,6 +7,7 @@
 
 mod app;
 mod labs;
+mod layout_labs;
 mod section;
 
 pub use app::{LabApp, Options};

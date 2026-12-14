@@ -1,0 +1,1001 @@
+//! `ResizeHandle` and `SplitView` after ui-components' split view (specs/SPLIT.md).
+
+use egui::{
+    Align, Context, CornerRadius, CursorIcon, EventFilter, Id, Key, Layout, Rect, Response, Role,
+    Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, radius};
+
+use crate::common::{focus_visible, paint_focus_inset};
+
+/// Which way panes are laid out: side by side or stacked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub enum Orientation {
+    /// Side by side, divided by vertical bars.
+    #[default]
+    Horizontal,
+    /// Stacked, divided by horizontal bars.
+    Vertical,
+}
+
+impl Orientation {
+    fn axis(self) -> usize {
+        match self {
+            Self::Horizontal => 0,
+            Self::Vertical => 1,
+        }
+    }
+
+    /// The orientation's name, as labs print it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Horizontal => "horizontal",
+            Self::Vertical => "vertical",
+        }
+    }
+}
+
+/// The bar's thickness, grip thickness and grip length by size (`labs/reference/split-view.css`).
+fn handle_metrics(size: Size) -> (f32, f32, f32) {
+    match size {
+        Size::Xs => (6.0, 2.0, 24.0),
+        Size::Sm => (8.0, 2.0, 32.0),
+        Size::Md => (10.0, 2.0, 40.0),
+        Size::Lg => (14.0, 4.0, 56.0),
+    }
+}
+
+/// What a key press on a focused separator asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KeyStep {
+    By(f32),
+    ToMin,
+    ToMax,
+    Toggle,
+}
+
+/// The keys of a focused separator along `axis`: arrows step 5 % of the extent, Shift+arrows 1 %,
+/// Home and End jump to the bounds, Enter toggles a collapsible neighbour (RC-SPLIT-1.2).
+fn key_step(ui: &Ui, id: Id, axis: usize, extent: f32, coarse: f32, fine: f32) -> Option<KeyStep> {
+    ui.memory_mut(|memory| {
+        memory.set_focus_lock_filter(
+            id,
+            EventFilter {
+                horizontal_arrows: axis == 0,
+                vertical_arrows: axis == 1,
+                ..EventFilter::default()
+            },
+        );
+    });
+    ui.input(|input| {
+        let (back, forward) = if axis == 0 {
+            (Key::ArrowLeft, Key::ArrowRight)
+        } else {
+            (Key::ArrowUp, Key::ArrowDown)
+        };
+        if input.modifiers.alt || input.modifiers.command || input.modifiers.ctrl {
+            return None;
+        }
+        let step = if input.modifiers.shift { fine } else { coarse } * extent;
+        if input.key_pressed(forward) {
+            Some(KeyStep::By(step))
+        } else if input.key_pressed(back) {
+            Some(KeyStep::By(-step))
+        } else if input.key_pressed(Key::Home) {
+            Some(KeyStep::ToMin)
+        } else if input.key_pressed(Key::End) {
+            Some(KeyStep::ToMax)
+        } else if input.key_pressed(Key::Enter) {
+            Some(KeyStep::Toggle)
+        } else {
+            None
+        }
+    })
+}
+
+/// Paints a separator bar: the surface between two lines along its long edges, and a grip in the
+/// middle that turns accent while hovered, focused or dragged.
+fn paint_handle(
+    ui: &Ui,
+    rect: Rect,
+    axis: usize,
+    size: Size,
+    response: &Response,
+    fill: egui::Color32,
+) {
+    let theme = Theme::of(ui);
+    let (_, grip_thickness, grip_length) = handle_metrics(size);
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, fill);
+    let line = Stroke::new(1.0, theme.border());
+    if axis == 0 {
+        painter.vline(rect.min.x + 0.5, rect.y_range(), line);
+        painter.vline(rect.max.x - 0.5, rect.y_range(), line);
+    } else {
+        painter.hline(rect.x_range(), rect.min.y + 0.5, line);
+        painter.hline(rect.x_range(), rect.max.y - 0.5, line);
+    }
+    let grip_size = if axis == 0 {
+        vec2(grip_thickness, grip_length.min(rect.height()))
+    } else {
+        vec2(grip_length.min(rect.width()), grip_thickness)
+    };
+    let active = response.hovered() || response.has_focus() || response.dragged();
+    let enabled = response.enabled();
+    let grip_color = if active && enabled {
+        theme.accent()
+    } else {
+        theme.tokens.border_strong.color()
+    };
+    let grip_color = if enabled {
+        grip_color
+    } else {
+        theme.disabled(grip_color)
+    };
+    painter.rect_filled(
+        Rect::from_center_size(rect.center(), grip_size),
+        radius(theme.tokens.radius_xs),
+        grip_color,
+    );
+    if focus_visible(response) {
+        paint_focus_inset(painter, rect, CornerRadius::ZERO, &theme);
+    }
+    if enabled && (response.hovered() || response.dragged()) {
+        ui.ctx().set_cursor_icon(if axis == 0 {
+            CursorIcon::ResizeColumn
+        } else {
+            CursorIcon::ResizeRow
+        });
+    }
+}
+
+/// A window splitter on its own, for a host that keeps its own size in any unit (RC-SPLIT-1).
+///
+/// The value grows as the bar moves toward the end (right or down) unless [`Self::reversed`].
+/// The response reports `changed()` on every drag move and key step and `drag_stopped()` when a
+/// drag ends.
+#[must_use = "add it with `ui.add(handle)`"]
+pub struct ResizeHandle<'a> {
+    value: &'a mut f32,
+    orientation: Orientation,
+    min: f32,
+    max: f32,
+    extent: f32,
+    units_per_pixel: f32,
+    reversed: bool,
+    size: Size,
+    label: String,
+    length: Option<f32>,
+}
+
+impl<'a> ResizeHandle<'a> {
+    /// A handle between panes laid out `orientation`, editing `value`.
+    pub fn new(value: &'a mut f32, orientation: Orientation) -> Self {
+        Self {
+            value,
+            orientation,
+            min: 0.0,
+            max: 100.0,
+            extent: 100.0,
+            units_per_pixel: 1.0,
+            reversed: false,
+            size: Size::Md,
+            label: "Resize".to_owned(),
+            length: None,
+        }
+    }
+
+    /// The bounds of the value.
+    pub fn range(mut self, range: std::ops::RangeInclusive<f32>) -> Self {
+        self.min = *range.start();
+        self.max = *range.end();
+        self
+    }
+
+    /// The whole the keyboard steps are a share of: 5 % per arrow, 1 % with Shift (100 by
+    /// default).
+    pub fn extent(mut self, extent: f32) -> Self {
+        self.extent = extent;
+        self
+    }
+
+    /// How much the value changes per pixel of drag (1 by default).
+    pub fn units_per_pixel(mut self, units: f32) -> Self {
+        self.units_per_pixel = units;
+        self
+    }
+
+    /// The value sizes the pane after the bar, so moving toward the end shrinks it.
+    pub fn reversed(mut self, reversed: bool) -> Self {
+        self.reversed = reversed;
+        self
+    }
+
+    /// The bar's thickness: `xs` 6, `sm` 8, `md` 10 (the default), `lg` 14 pixels.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// The accessible name ("Resize" by default).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// The bar's length; it fills the available cross size by default.
+    pub fn length(mut self, length: f32) -> Self {
+        self.length = Some(length);
+        self
+    }
+}
+
+impl egui::Widget for ResizeHandle<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let axis = self.orientation.axis();
+        let (thickness, _, _) = handle_metrics(self.size);
+        let desired = if axis == 0 {
+            vec2(
+                thickness,
+                self.length.unwrap_or_else(|| ui.available_height()),
+            )
+        } else {
+            vec2(
+                self.length.unwrap_or_else(|| ui.available_width()),
+                thickness,
+            )
+        };
+        let (rect, mut response) = ui.allocate_exact_size(desired, Sense::click_and_drag());
+        let sign = if self.reversed { -1.0 } else { 1.0 };
+        let (min, max) = (self.min, self.max.max(self.min));
+        let start_id = response.id.with("start");
+        if response.drag_started() {
+            ui.data_mut(|data| data.insert_temp(start_id, *self.value));
+        }
+        let mut next = None;
+        if response.dragged() {
+            let start: f32 = ui
+                .data(|data| data.get_temp(start_id))
+                .unwrap_or(*self.value);
+            let travel = ui.input(|input| {
+                input
+                    .pointer
+                    .press_origin()
+                    .zip(input.pointer.latest_pos())
+                    .map_or(0.0, |(origin, now)| (now - origin)[axis])
+            });
+            next = Some(start + sign * travel * self.units_per_pixel);
+        }
+        if response.has_focus() {
+            match key_step(ui, response.id, axis, self.extent, 0.05, 0.01) {
+                Some(KeyStep::By(step)) => next = Some(*self.value + sign * step),
+                Some(KeyStep::ToMin) => next = Some(min),
+                Some(KeyStep::ToMax) => next = Some(max),
+                Some(KeyStep::Toggle) | None => {}
+            }
+        }
+        if let Some(next) = next {
+            let next = next.clamp(min, max);
+            if (next - *self.value).abs() > f32::EPSILON {
+                *self.value = next;
+                response.mark_changed();
+            }
+        }
+        let value = f64::from(*self.value);
+        let label = self.label.clone();
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::Splitter, ui.is_enabled(), &label);
+            info.value = Some(value);
+            info
+        });
+        if ui.is_rect_visible(rect) {
+            paint_handle(
+                ui,
+                rect,
+                axis,
+                self.size,
+                &response,
+                Theme::of(ui).surface(),
+            );
+        }
+        response
+    }
+}
+
+/// How a split pane's size is counted (RC-SPLIT-2.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub enum Unit {
+    /// A percentage of the space the pixel panes leave.
+    #[default]
+    Percent,
+    /// A fixed number of pixels.
+    Pixel,
+}
+
+/// One pane of a [`SplitView`]: its id, unit, default size, bounds and whether it collapses.
+#[must_use = "add it with `SplitView::pane`"]
+#[derive(Clone, Debug)]
+pub struct Pane {
+    id: String,
+    unit: Unit,
+    default_size: Option<f32>,
+    min: Option<f32>,
+    max: Option<f32>,
+    collapsible: bool,
+    collapsed_size: f32,
+}
+
+impl Pane {
+    /// A pane sized as a percentage of the space the pixel panes leave, 10 to 90 by default.
+    pub fn percent(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            unit: Unit::Percent,
+            default_size: None,
+            min: None,
+            max: None,
+            collapsible: false,
+            collapsed_size: 0.0,
+        }
+    }
+
+    /// A pane with a fixed size in pixels, which keeps it as the split resizes.
+    pub fn pixel(id: impl Into<String>) -> Self {
+        Self {
+            unit: Unit::Pixel,
+            ..Self::percent(id)
+        }
+    }
+
+    /// The pane's size at first, in its unit.
+    pub fn default_size(mut self, size: f32) -> Self {
+        self.default_size = Some(size);
+        self
+    }
+
+    /// The smallest size, in the pane's unit.
+    pub fn min(mut self, min: f32) -> Self {
+        self.min = Some(min);
+        self
+    }
+
+    /// The largest size, in the pane's unit.
+    pub fn max(mut self, max: f32) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    /// The pane collapses when dragged below half way to its minimum, or by Enter on a bar beside
+    /// it (RC-SPLIT-2.4).
+    pub fn collapsible(mut self, collapsible: bool) -> Self {
+        self.collapsible = collapsible;
+        self
+    }
+
+    /// The size a collapsed pane keeps, in its unit (0 by default; a rail keeps some).
+    pub fn collapsed_size(mut self, size: f32) -> Self {
+        self.collapsed_size = size;
+        self
+    }
+
+    /// The pane's id.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn min_size(&self) -> f32 {
+        self.min.unwrap_or(match self.unit {
+            Unit::Percent => 10.0,
+            Unit::Pixel => 0.0,
+        })
+    }
+
+    /// Half way between the collapsed size and the minimum: a drag below it collapses the pane.
+    fn collapse_threshold(&self) -> f32 {
+        self.collapsed_size.midpoint(self.min_size())
+    }
+
+    fn max_size(&self) -> f32 {
+        self.max.unwrap_or(match self.unit {
+            Unit::Percent => 90.0,
+            Unit::Pixel => f32::INFINITY,
+        })
+    }
+}
+
+/// The sizes a [`SplitView`] keeps, by pane id: what it restores and what a host may save.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct SplitState {
+    /// The panes' ids, in order.
+    pub ids: Vec<String>,
+    /// Each pane's size, in its unit.
+    pub sizes: Vec<f32>,
+    /// Whether each pane is collapsed.
+    pub collapsed: Vec<bool>,
+    /// The size each collapsed pane reopens at.
+    pub reopen: Vec<f32>,
+}
+
+impl SplitState {
+    /// The size of the pane `id`, in its unit.
+    pub fn size_of(&self, id: &str) -> Option<f32> {
+        let index = self.ids.iter().position(|pane| pane == id)?;
+        self.sizes.get(index).copied()
+    }
+
+    /// Whether the pane `id` is collapsed.
+    pub fn is_collapsed(&self, id: &str) -> bool {
+        self.ids
+            .iter()
+            .position(|pane| pane == id)
+            .and_then(|index| self.collapsed.get(index).copied())
+            .unwrap_or(false)
+    }
+}
+
+/// What a [`SplitView`] did this frame.
+#[derive(Clone, Debug)]
+pub struct SplitResponse {
+    /// The sizes after this frame.
+    pub state: SplitState,
+    /// A drag moved or a key step changed a size this frame.
+    pub changed: bool,
+    /// A drag ended, or a key step, collapse or opening finished: the moment to save the sizes.
+    pub changed_end: bool,
+}
+
+/// Panes side by side or stacked, with a window splitter between each pair that resizes them by
+/// pointer and keyboard (RC-SPLIT-2).
+#[must_use = "call `show` to lay the panes out"]
+pub struct SplitView {
+    id: Id,
+    orientation: Orientation,
+    panes: Vec<Pane>,
+    handle_size: Size,
+    persist: bool,
+}
+
+impl SplitView {
+    /// A horizontal split; `id_salt` names its kept sizes, globally.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self {
+            id: Id::unique(("rusty-split-view", id_salt)),
+            orientation: Orientation::Horizontal,
+            panes: Vec::new(),
+            handle_size: Size::Md,
+            persist: false,
+        }
+    }
+
+    /// Side by side (the default) or stacked.
+    pub fn orientation(mut self, orientation: Orientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
+    /// Adds a pane after the others.
+    pub fn pane(mut self, pane: Pane) -> Self {
+        self.panes.push(pane);
+        self
+    }
+
+    /// The separators' size (`md` by default).
+    pub fn handle_size(mut self, size: Size) -> Self {
+        self.handle_size = size;
+        self
+    }
+
+    /// Keeps the sizes across runs in egui's persisted memory (needs the `persistence` feature;
+    /// without it the sizes last as long as the app).
+    pub fn persist(mut self, persist: bool) -> Self {
+        self.persist = persist;
+        self
+    }
+
+    /// The split's id, for [`Self::state`], [`Self::collapse`] and [`Self::expand`].
+    pub fn id(&self) -> Id {
+        self.id
+    }
+
+    /// The sizes the split `id` keeps, if it has been shown.
+    pub fn state(ctx: &Context, id: Id) -> Option<SplitState> {
+        ctx.data_mut(|data| load_state(data, id))
+    }
+
+    /// Collapses the collapsible pane `pane` of the split `id` the next time it shows.
+    pub fn collapse(ctx: &Context, id: Id, pane: &str) {
+        ctx.data_mut(|data| data.insert_temp(id.with("command"), (pane.to_owned(), true)));
+    }
+
+    /// Opens the collapsed pane `pane` of the split `id` the next time it shows.
+    pub fn expand(ctx: &Context, id: Id, pane: &str) {
+        ctx.data_mut(|data| data.insert_temp(id.with("command"), (pane.to_owned(), false)));
+    }
+
+    /// Lays out the split in the available space, calling `content` for each pane by id.
+    pub fn show(self, ui: &mut Ui, mut content: impl FnMut(&mut Ui, &str)) -> SplitResponse {
+        let theme = Theme::of(ui);
+        let axis = self.orientation.axis();
+        let outer = ui.available_rect_before_wrap();
+        let (thickness, _, _) = handle_metrics(self.handle_size);
+        let count = self.panes.len();
+        let mut state = ui
+            .data_mut(|data| load_state(data, self.id))
+            .unwrap_or_default();
+        reconcile(&mut state, &self.panes);
+        let mut changed = false;
+        let mut changed_end = false;
+        if let Some((pane, collapse)) =
+            ui.data_mut(|data| data.remove_temp::<(String, bool)>(self.id.with("command")))
+            && let Some(index) = self.panes.iter().position(|p| p.id == pane)
+            && self.panes[index].collapsible
+            && state.collapsed[index] != collapse
+        {
+            toggle_collapse(&mut state, &self.panes, index);
+            changed = true;
+            changed_end = true;
+        }
+        // The split's own border, as `.ui-split-view[data-resizable]` draws it.
+        let inner = outer.shrink(1.0);
+        let length = inner.size()[axis];
+        let handles = thickness * count.saturating_sub(1) as f32;
+        let pixel_total: f32 = (0..count)
+            .filter(|&i| self.panes[i].unit == Unit::Pixel)
+            .map(|i| state.sizes[i])
+            .sum();
+        let percent_space = (length - handles - pixel_total).max(0.0);
+        let last_percent = (0..count)
+            .rev()
+            .find(|&i| self.panes[i].unit == Unit::Percent);
+        // Each pane's length along the axis: the last percent pane takes what the others leave.
+        let mut lengths: Vec<f32> = (0..count)
+            .map(|i| match self.panes[i].unit {
+                Unit::Pixel => state.sizes[i],
+                Unit::Percent => state.sizes[i] / 100.0 * percent_space,
+            })
+            .collect();
+        if let Some(last) = last_percent {
+            let others: f32 = (0..count).filter(|&i| i != last).map(|i| lengths[i]).sum();
+            lengths[last] = (length - handles - others).max(0.0);
+        }
+        let mut cursor = inner.min[axis];
+        let mut handle_rects = Vec::new();
+        for (index, pane) in self.panes.iter().enumerate() {
+            let rect = span_rect(inner, axis, cursor, lengths[index]);
+            cursor += lengths[index];
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .id_salt(("pane", &pane.id))
+                    .max_rect(rect)
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            child.set_clip_rect(rect.intersect(ui.clip_rect()));
+            if !(state.collapsed[index] && lengths[index] < 1.0) {
+                content(&mut child, &pane.id);
+            }
+            if index + 1 < count {
+                handle_rects.push(span_rect(inner, axis, cursor, thickness));
+                cursor += thickness;
+            }
+        }
+        for (index, rect) in handle_rects.into_iter().enumerate() {
+            let id = self.id.with(("handle", index));
+            let response = ui.interact(rect, id, Sense::click_and_drag());
+            let edit = separator_edit(
+                ui,
+                &response,
+                axis,
+                index,
+                &state,
+                &self.panes,
+                percent_space,
+                length,
+            );
+            if let Some(next) = edit {
+                if next != state {
+                    state = next;
+                    changed = true;
+                }
+                if response.drag_stopped() || !response.dragged() {
+                    changed_end = true;
+                }
+            } else if response.drag_stopped() {
+                changed_end = true;
+            }
+            let (value, label) = separator_value(&state, &self.panes, index);
+            response.widget_info(|| {
+                let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
+                info.value = Some(f64::from(value));
+                info
+            });
+            paint_handle(ui, rect, axis, self.handle_size, &response, theme.surface());
+        }
+        ui.painter().rect_stroke(
+            outer,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, theme.border()),
+            egui::StrokeKind::Inside,
+        );
+        ui.allocate_rect(outer, Sense::hover());
+        ui.data_mut(|data| store_state(data, self.id, state.clone(), self.persist));
+        SplitResponse {
+            state,
+            changed,
+            changed_end,
+        }
+    }
+}
+
+fn span_rect(inner: Rect, axis: usize, start: f32, length: f32) -> Rect {
+    if axis == 0 {
+        Rect::from_min_size(pos2(start, inner.min.y), vec2(length, inner.height()))
+    } else {
+        Rect::from_min_size(pos2(inner.min.x, start), vec2(inner.width(), length))
+    }
+}
+
+fn load_state(data: &mut egui::util::IdTypeMap, id: Id) -> Option<SplitState> {
+    #[cfg(feature = "persistence")]
+    {
+        data.get_persisted(id).or_else(|| data.get_temp(id))
+    }
+    #[cfg(not(feature = "persistence"))]
+    {
+        data.get_temp(id)
+    }
+}
+
+fn store_state(data: &mut egui::util::IdTypeMap, id: Id, state: SplitState, persist: bool) {
+    #[cfg(feature = "persistence")]
+    if persist {
+        data.insert_persisted(id, state);
+        return;
+    }
+    let _ = persist;
+    data.insert_temp(id, state);
+}
+
+/// Brings the kept state in line with the panes shown: sizes follow panes by id, new panes take
+/// their defaults and the percent panes share 100 (RC-SPLIT-2.3).
+fn reconcile(state: &mut SplitState, panes: &[Pane]) {
+    let ids: Vec<String> = panes.iter().map(|pane| pane.id.clone()).collect();
+    if state.ids == ids && state.sizes.len() == ids.len() {
+        return;
+    }
+    let percent_count = panes
+        .iter()
+        .filter(|p| p.unit == Unit::Percent)
+        .count()
+        .max(1);
+    let defaulted: f32 = panes
+        .iter()
+        .filter(|p| p.unit == Unit::Percent)
+        .filter_map(|p| p.default_size)
+        .sum();
+    let undefaulted = panes
+        .iter()
+        .filter(|p| p.unit == Unit::Percent && p.default_size.is_none())
+        .count();
+    let share = if undefaulted == 0 {
+        0.0
+    } else {
+        ((100.0 - defaulted) / undefaulted as f32).max(0.0)
+    };
+    let _ = percent_count;
+    let mut next = SplitState::default();
+    for pane in panes {
+        let kept = state.ids.iter().position(|id| *id == pane.id);
+        let default = match pane.unit {
+            Unit::Percent => pane.default_size.unwrap_or(share),
+            Unit::Pixel => pane.default_size.unwrap_or(pane.min_size()),
+        };
+        next.ids.push(pane.id.clone());
+        next.sizes.push(
+            kept.and_then(|i| state.sizes.get(i).copied())
+                .unwrap_or(default),
+        );
+        next.collapsed.push(
+            kept.and_then(|i| state.collapsed.get(i).copied())
+                .unwrap_or(false),
+        );
+        next.reopen.push(
+            kept.and_then(|i| state.reopen.get(i).copied())
+                .unwrap_or(default),
+        );
+    }
+    // The percent panes share exactly 100; the last one absorbs the difference.
+    let total: f32 = (0..panes.len())
+        .filter(|&i| panes[i].unit == Unit::Percent)
+        .map(|i| next.sizes[i])
+        .sum();
+    if let Some(last) = (0..panes.len())
+        .rev()
+        .find(|&i| panes[i].unit == Unit::Percent)
+    {
+        next.sizes[last] = (next.sizes[last] + 100.0 - total).max(0.0);
+    }
+    *state = next;
+}
+
+/// The pane a separator sizes and its accessible value and name.
+fn separator_value(state: &SplitState, panes: &[Pane], index: usize) -> (f32, String) {
+    let sized = if panes[index].unit == Unit::Percent && panes[index + 1].unit == Unit::Pixel {
+        index + 1
+    } else {
+        index
+    };
+    (
+        state.sizes[sized],
+        format!("Resize {} and {}", panes[index].id, panes[index + 1].id),
+    )
+}
+
+/// The state after a drag or key step on separator `index`, if it asked for a change.
+#[allow(clippy::too_many_arguments)]
+fn separator_edit(
+    ui: &Ui,
+    response: &Response,
+    axis: usize,
+    index: usize,
+    state: &SplitState,
+    panes: &[Pane],
+    percent_space: f32,
+    length: f32,
+) -> Option<SplitState> {
+    let start_id = response.id.with("start");
+    if response.drag_started() {
+        ui.data_mut(|data| data.insert_temp(start_id, state.clone()));
+    }
+    // The pane this separator sizes: a pixel pane on either side, else the one before.
+    let (sized, sign) = if panes[index].unit == Unit::Pixel {
+        (index, 1.0)
+    } else if panes[index + 1].unit == Unit::Pixel {
+        (index + 1, -1.0)
+    } else {
+        (index, 1.0)
+    };
+    let units_per_pixel = if panes[sized].unit == Unit::Pixel {
+        1.0
+    } else if percent_space > 0.0 {
+        100.0 / percent_space
+    } else {
+        0.0
+    };
+    if response.dragged() {
+        let start: SplitState = ui
+            .data(|data| data.get_temp(start_id))
+            .unwrap_or_else(|| state.clone());
+        let travel = ui.input(|input| {
+            input
+                .pointer
+                .press_origin()
+                .zip(input.pointer.latest_pos())
+                .map_or(0.0, |(origin, now)| (now - origin)[axis])
+        });
+        let raw = start.sizes[sized] + sign * travel * units_per_pixel;
+        return Some(apply_size(
+            &start,
+            panes,
+            index,
+            sized,
+            raw,
+            percent_space,
+            true,
+        ));
+    }
+    if !response.has_focus() {
+        return None;
+    }
+    // Percent steps are a share of 100; pixel steps a share of the split's length.
+    let extent = if panes[sized].unit == Unit::Pixel {
+        length
+    } else {
+        100.0
+    };
+    let step = key_step(ui, response.id, axis, extent, 0.05, 0.01)?;
+    let (lo, hi) = bounds(state, panes, index, sized, percent_space);
+    let next = match step {
+        KeyStep::By(step) => {
+            let current = if state.collapsed[sized] {
+                state.reopen[sized]
+            } else {
+                state.sizes[sized]
+            };
+            apply_size(
+                state,
+                panes,
+                index,
+                sized,
+                current + sign * step,
+                percent_space,
+                false,
+            )
+        }
+        KeyStep::ToMin => apply_size(state, panes, index, sized, lo, percent_space, false),
+        KeyStep::ToMax => apply_size(state, panes, index, sized, hi, percent_space, false),
+        KeyStep::Toggle => {
+            let target = [sized, index, index + 1]
+                .into_iter()
+                .find(|&i| panes[i].collapsible)?;
+            let mut next = state.clone();
+            toggle_collapse(&mut next, panes, target);
+            next
+        }
+    };
+    Some(next)
+}
+
+/// The bounds of the sized pane: its own, and for a percent pair the other pane's as their
+/// complement; conflicting bounds collapse to the upper one (RC-SPLIT-2.2).
+fn bounds(
+    state: &SplitState,
+    panes: &[Pane],
+    index: usize,
+    sized: usize,
+    percent_space: f32,
+) -> (f32, f32) {
+    let pane = &panes[sized];
+    if pane.unit == Unit::Pixel {
+        let room = state.sizes[sized] + percent_space;
+        let hi = pane.max_size().min(room).max(pane.min_size());
+        return (pane.min_size().min(hi), hi);
+    }
+    let other = index + 1;
+    let pair = state.sizes[index] + state.sizes[other];
+    let lo = pane.min_size().max(pair - panes[other].max_size());
+    let hi = pane.max_size().min(pair - panes[other].min_size());
+    if lo > hi { (hi, hi) } else { (lo, hi) }
+}
+
+/// Sets the sized pane to `raw`, snapping a collapsible pane closed below half way to its
+/// minimum and keeping the other pane of a percent pair in step.
+fn apply_size(
+    start: &SplitState,
+    panes: &[Pane],
+    index: usize,
+    sized: usize,
+    raw: f32,
+    percent_space: f32,
+    snapping: bool,
+) -> SplitState {
+    let mut next = start.clone();
+    let (lo, hi) = bounds(start, panes, index, sized, percent_space);
+    let pane = &panes[sized];
+    if pane.unit == Unit::Pixel {
+        if snapping && pane.collapsible && raw < pane.collapse_threshold() {
+            set_collapsed(&mut next, sized, pane.collapsed_size, start);
+        } else {
+            next.sizes[sized] = raw.clamp(lo, hi);
+            next.collapsed[sized] = false;
+        }
+        return next;
+    }
+    let other = index + 1;
+    let pair = start.sizes[index] + start.sizes[other];
+    let partner = &panes[other];
+    let value = if snapping && pane.collapsible && raw < pane.collapse_threshold() {
+        set_collapsed(&mut next, index, pane.collapsed_size, start);
+        next.collapsed[other] = false;
+        pane.collapsed_size
+    } else if snapping && partner.collapsible && pair - raw < partner.collapse_threshold() {
+        set_collapsed(&mut next, other, partner.collapsed_size, start);
+        next.collapsed[index] = false;
+        pair - partner.collapsed_size
+    } else {
+        next.collapsed[index] = false;
+        next.collapsed[other] = false;
+        raw.clamp(lo, hi)
+    };
+    next.sizes[index] = value;
+    next.sizes[other] = pair - value;
+    next
+}
+
+fn set_collapsed(next: &mut SplitState, index: usize, size: f32, start: &SplitState) {
+    if !start.collapsed[index] {
+        next.reopen[index] = start.sizes[index];
+    }
+    next.collapsed[index] = true;
+    next.sizes[index] = size;
+}
+
+/// Collapses an open pane or reopens a collapsed one at its size before, giving or taking the
+/// difference from the next open percent pane, else the previous one (RC-SPLIT-2.4).
+fn toggle_collapse(state: &mut SplitState, panes: &[Pane], index: usize) {
+    let pane = &panes[index];
+    let target = if state.collapsed[index] {
+        state.reopen[index].max(pane.min_size())
+    } else {
+        state.reopen[index] = state.sizes[index];
+        pane.collapsed_size
+    };
+    let difference = target - state.sizes[index];
+    state.sizes[index] = target;
+    state.collapsed[index] = !state.collapsed[index];
+    if pane.unit == Unit::Percent {
+        let donor = (index + 1..panes.len())
+            .chain((0..index).rev())
+            .find(|&i| panes[i].unit == Unit::Percent && !state.collapsed[i]);
+        if let Some(donor) = donor {
+            state.sizes[donor] = (state.sizes[donor] - difference).max(0.0);
+        }
+    }
+}
+
+/// The two-track split's ratios when the sizes are fixed (RC-SPLIT-3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ratio {
+    /// Two equal halves.
+    #[default]
+    Equal,
+    /// A flexible main track and a 120 to 200 px sidebar (48 to 64 px stacked).
+    MainSidebar,
+    /// A flexible main track and a 96 px rail (48 px stacked).
+    MainRail,
+}
+
+impl Ratio {
+    /// Every ratio.
+    pub const ALL: [Self; 3] = [Self::Equal, Self::MainSidebar, Self::MainRail];
+
+    /// The ratio's name, as labs print it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Equal => "equal",
+            Self::MainSidebar => "main-sidebar",
+            Self::MainRail => "main-rail",
+        }
+    }
+
+    /// The second track's length in a split `length` long, before gaps.
+    fn second(self, length: f32, axis: usize) -> f32 {
+        match (self, axis) {
+            (Self::Equal, _) => length / 2.0,
+            // `minmax(120px, 200px)`: the grid gives the track its maximum when it fits.
+            (Self::MainSidebar, 0) => (length / 2.0).clamp(120.0, 200.0),
+            (Self::MainSidebar, _) => (length / 2.0).clamp(48.0, 64.0),
+            (Self::MainRail, 0) => 96.0,
+            (Self::MainRail, _) => 48.0,
+        }
+    }
+}
+
+/// Two tracks at a fixed ratio, each with its own border and clipping, without separators
+/// (RC-SPLIT-3).
+pub fn fixed_split(
+    ui: &mut Ui,
+    orientation: Orientation,
+    ratio: Ratio,
+    gap: f32,
+    mut content: impl FnMut(&mut Ui, usize),
+) {
+    let theme = Theme::of(ui);
+    let axis = orientation.axis();
+    let outer = ui.available_rect_before_wrap();
+    let length = outer.size()[axis] - gap;
+    let second = ratio.second(length, axis).min(length);
+    let first = length - second;
+    let mut start = outer.min[axis];
+    for (index, track) in [first, second].into_iter().enumerate() {
+        let rect = span_rect(outer, axis, start, track);
+        start += track + gap;
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("track", index))
+                .max_rect(rect.shrink(1.0))
+                .layout(Layout::top_down(Align::Min)),
+        );
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        content(&mut child, index);
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::ZERO,
+            Stroke::new(1.0, theme.border()),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.allocate_rect(outer, Sense::hover());
+}

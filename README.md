@@ -9,7 +9,9 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
 - **`rusty-components`** draws basic widgets with those tokens, after the ui-components
   components of the same names: button, toggle button, button group, link, badge, checkbox, radio,
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
-  spinner, progress bar, shortcut and separator, plus every ui-components glyph.
+  spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
+  that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
+  dock panel.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -34,6 +36,24 @@ DropdownMenu::new("Edit").show(ui, |menu| {
 });
 ```
 
+An application frame with a panel docked at the end:
+
+```rust
+use rusty_components::{DockPane, DockPanel, Glyph};
+
+let dock = DockPanel::new("details", "Details")
+    .pane(DockPane::new("properties", "Properties").glyph(Glyph::AdjustmentsHorizontal))
+    .pane(DockPane::new("comments", "Comments").glyph(Glyph::ChatBubbleLeft).count(3))
+    .show(ui, |pane| {
+        let text = if pane.id() == "comments" { "No comments yet." } else { "Properties" };
+        pane.content(|ui| { ui.label(text); });
+    });
+dock.main(ui, |ui| { /* the main content, beside the panel */ });
+```
+
+Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
+memory, which eframe saves between runs.
+
 egui's own widgets (labels, text edits, sliders, windows, scroll bars) pick up the theme too.
 Only the theme, without the widgets: depend on `rusty-theme` alone.
 
@@ -47,7 +67,7 @@ tools/build-web.sh                               # the same labs for the web, in
 
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
 `menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `progress`, `shortcut`, `separator`,
-`tokens`, `glyphs`.
+`layout`, `toolbar-row`, `split-view`, `dock-panel`, `tokens`, `glyphs`.
 
 ## Updating the tokens
 

@@ -1,6 +1,6 @@
 [package]
 name = "rusty-components"
-description = "Basic egui widgets drawn after ui-components: buttons, menus, dropdowns, tabs and friends."
+description = "Basic egui widgets and layouts drawn after ui-components: buttons, menus, dropdowns, tabs, split views, dock panels and friends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,11 @@ repository.workspace = true
 [dependencies]
 egui.workspace = true
 rusty-theme.workspace = true
+serde = { version = "1", features = ["derive"], optional = true }
+
+[features]
+# Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
+persistence = ["egui/persistence", "dep:serde"]
 
 [dev-dependencies]
 egui_kittest.workspace = true

@@ -8,6 +8,7 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::layout_labs::{self, LayoutState};
 use crate::section::{caption, row, section};
 
 /// One lab.
@@ -46,6 +47,14 @@ pub enum Lab {
     Shortcut,
     /// Separators.
     Separator,
+    /// Stacks, clusters and grids.
+    Layout,
+    /// Toolbar rows and status bars.
+    ToolbarRow,
+    /// Resizable and fixed split views.
+    SplitView,
+    /// Dock panels.
+    DockPanel,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -54,7 +63,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 22] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -71,6 +80,10 @@ impl Lab {
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
+        Self::Layout,
+        Self::ToolbarRow,
+        Self::SplitView,
+        Self::DockPanel,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -94,6 +107,10 @@ impl Lab {
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
+            Self::Layout => "layout",
+            Self::ToolbarRow => "toolbar-row",
+            Self::SplitView => "split-view",
+            Self::DockPanel => "dock-panel",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -123,6 +140,10 @@ impl Lab {
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
+            Self::Layout => "Layout",
+            Self::ToolbarRow => "Toolbar row and status bar",
+            Self::SplitView => "Split view",
+            Self::DockPanel => "Dock panel",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -161,6 +182,16 @@ impl Lab {
             }
             Self::Shortcut => "Keyboard shortcuts as keycaps or quiet text.",
             Self::Separator => "Rules between groups, with or without a label.",
+            Self::Layout => "Stacks, wrapping clusters and grids on the layout spacing scale.",
+            Self::ToolbarRow => {
+                "Rows of controls with leading and trailing groups, and status bars."
+            }
+            Self::SplitView => {
+                "Panes resized by window splitters, by pointer and keyboard; fixed ratios; the handle on its own."
+            }
+            Self::DockPanel => {
+                "Panels against a frame edge: tabs over panes, rails of launchers, resizing and a drawer in narrow frames."
+            }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -187,16 +218,21 @@ impl Lab {
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
+            Self::Layout => layout_labs::layout(ui, &mut state.layout),
+            Self::ToolbarRow => layout_labs::toolbar_row(ui, &mut state.layout),
+            Self::SplitView => layout_labs::split_view(ui, &mut state.layout),
+            Self::DockPanel => layout_labs::dock_panel(ui, &mut state.layout),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
-        if !state.events.is_empty() {
+        let events: Vec<&String> = state.events.iter().chain(state.layout.events()).collect();
+        if !events.is_empty() {
             section(
                 ui,
                 "Events",
                 "What the samples reported, newest first.",
                 |ui| {
-                    for event in state.events.iter().rev().take(6) {
+                    for event in events.iter().rev().take(6) {
                         caption(ui, event);
                     }
                 },
@@ -209,6 +245,7 @@ impl Lab {
 #[derive(Debug)]
 pub struct State {
     events: Vec<String>,
+    layout: LayoutState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -231,6 +268,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             events: Vec::new(),
+            layout: LayoutState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
