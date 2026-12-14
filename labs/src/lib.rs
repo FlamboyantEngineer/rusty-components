@@ -1,0 +1,72 @@
+//! Standalone labs for every rusty-components widget (`specs/LABS.md`).
+//!
+//! Each lab shows one widget in every variant, size and state, under either ui-components
+//! stylesheet in light and dark. Run one natively with `cargo run -p rusty-labs --bin <lab>`, or
+//! all of them behind a picker with `cargo run -p rusty-labs`. On the web, `tools/build-web.sh`
+//! builds the same labs; `?lab=<lab>&theme=dark&flavor=shadcn` picks one.
+
+mod app;
+mod labs;
+mod section;
+
+pub use app::{LabApp, Options};
+pub use labs::Lab;
+
+/// Runs the labs in a native window, opened on `lab` (or the one named on the command line),
+/// with `--theme light|dark` and `--flavor reference|shadcn` read from the command line.
+///
+/// # Errors
+/// When the window or its graphics cannot be created.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_native(lab: Option<Lab>) -> eframe::Result {
+    let options = Options::from_args(std::env::args().skip(1), lab);
+    let title = format!("{} · rusty-components labs", options.lab.title());
+    let native = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1100.0, 800.0])
+            .with_title(&title),
+        ..Default::default()
+    };
+    eframe::run_native(
+        &title,
+        native,
+        Box::new(move |cc| Ok(Box::new(LabApp::new(&cc.egui_ctx, options)))),
+    )
+}
+
+/// The web entry point: starts the labs on the page's `#lab-canvas`, reading the lab, theme and
+/// flavor from the query string.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(start)]
+pub fn start_web() {
+    use wasm_bindgen::JsCast as _;
+    wasm_bindgen_futures::spawn_local(async {
+        let window = web_sys::window().expect("a window");
+        let search = window.location().search().unwrap_or_default();
+        let params = web_sys::UrlSearchParams::new_with_str(&search).expect("query parameters");
+        let mut args = Vec::new();
+        if let Some(lab) = params.get("lab") {
+            args.push(lab);
+        }
+        for key in ["theme", "flavor"] {
+            if let Some(value) = params.get(key) {
+                args.push(format!("--{key}"));
+                args.push(value);
+            }
+        }
+        let options = Options::from_args(args.into_iter(), None);
+        let canvas = window
+            .document()
+            .and_then(|document| document.get_element_by_id("lab-canvas"))
+            .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+            .expect("a canvas with id lab-canvas");
+        eframe::WebRunner::new()
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(move |cc| Ok(Box::new(LabApp::new(&cc.egui_ctx, options)))),
+            )
+            .await
+            .expect("the labs to start");
+    });
+}

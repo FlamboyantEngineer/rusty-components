@@ -1,3 +1,65 @@
 # rusty-components
 
-ui-components design tokens and basic widgets for egui.
+ui-components' design and basic widgets for [egui](https://github.com/emilk/egui).
+
+- **`rusty-theme`** turns the ui-components design tokens (colors, type scale, control heights,
+  radii, shadows, focus and motion) into egui styles for light and dark, in both of its
+  stylesheets (reference and shadcn/ui), and installs the Geist fonts. The tokens are resolved
+  from ui-components by a browser and generated, so ui-components stays their single source.
+- **`rusty-components`** draws basic widgets with those tokens, after the ui-components
+  components of the same names: button, toggle button, button group, link, badge, checkbox, radio,
+  switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
+  spinner, progress bar, shortcut and separator, plus every ui-components glyph.
+- **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
+
+## Use
+
+```toml
+[dependencies]
+rusty-components = { git = "https://github.com/FlamboyantEngineer/rusty-components" }
+```
+
+```rust
+use rusty_components::{Button, DropdownMenu, Glyph, Variant, theme};
+
+// Once, at startup (e.g. in eframe's app creator):
+theme::install(&cc.egui_ctx, theme::Flavor::Reference);
+
+// In your ui:
+if ui.add(Button::new("Save").variant(Variant::Primary)).clicked() { /* … */ }
+DropdownMenu::new("Edit").show(ui, |menu| {
+    if menu.item("Undo").clicked() { /* … */ }
+    menu.separator();
+    let _ = menu.add(rusty_components::MenuItem::new("Delete").glyph(Glyph::Trash));
+});
+```
+
+egui's own widgets (labels, text edits, sliders, windows, scroll bars) pick up the theme too.
+Only the theme, without the widgets: depend on `rusty-theme` alone.
+
+## Labs
+
+```sh
+cargo run -p rusty-labs --bin button            # one lab on its own
+cargo run -p rusty-labs -- select --theme dark   # all labs, opened on one
+tools/build-web.sh                               # the same labs for the web, in dist/web/
+```
+
+Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
+`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `progress`, `shortcut`, `separator`,
+`tokens`, `glyphs`.
+
+## Updating the tokens
+
+With a ui-components checkout beside this one:
+
+```sh
+cd tools && npm install && npm run sync   # rewrites the generated tokens and glyphs
+```
+
+See [specs/](specs/README.md) for what each widget does, and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licenses
+
+MIT. The embedded Geist fonts are under the SIL Open Font License 1.1
+(`crates/theme/fonts/OFL.txt`); the glyph paths carry the Heroicons MIT notice.

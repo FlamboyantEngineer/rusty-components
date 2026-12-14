@@ -1,0 +1,44 @@
+# Menus and select
+
+Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`, `MENUBAR.md`,
+`SELECT-FIELD.md` (only the dropdown; field chrome is out of scope), `labs/reference/menu.css`.
+
+## RC-MENU-1 Frame
+
+- **1.1** Menus draw in a raised frame with the border, `--ref-radius`, the token shadow and 4 px
+  padding; rows sit 1 px apart and stretch to the menu's width.
+
+## RC-MENU-2 Rows
+
+- **2.1** A row is as tall as a control of the menu's size, with 8 px side padding (6 at sm, 10
+  at lg), highlighted with `--ref-hover` while hovered or focused and `--ref-pressed` while
+  pressed.
+- **2.2** A row may lead with a glyph or a check (16 px, accent ink), carry a muted description
+  under its label, end in a muted shortcut or trailing text, and be inset to line up with glyph
+  rows. Danger rows draw in the danger color; disabled rows are dimmed and ignore clicks.
+- **2.3** Section headers are muted, strong, extra-small; separators are a border line with 4 px
+  above and below.
+
+## RC-MENU-3 Dropdown menu
+
+- **3.1** A trigger button (with a chevron when labelled) toggles the menu under it; the trigger
+  draws selected while the menu is open.
+- **3.2** Choosing a row reports its click and closes the menu, as do a click outside and Escape.
+- **3.3** A submenu row ends in a chevron and opens its menu beside it while hovered.
+
+## RC-MENU-4 Context menu
+
+- **4.1** A secondary click on the widget opens the menu at the pointer.
+
+## RC-MENU-5 Menubar
+
+- **5.1** Menu titles are small ghost buttons in a row; while one menu is open, hovering another
+  title opens that menu instead.
+
+## RC-SELECT-1 Select
+
+- **1.1** A secondary-styled button shows the current option's label (muted placeholder when none
+  matches) and a chevron; it keeps the widest option's width so picking never resizes it. Role
+  combo box, valued with the current label.
+- **1.2** Its list opens under it, at least as wide as the button, with a check on the current
+  option; choosing one sets the bound value and reports a change.

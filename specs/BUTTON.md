@@ -1,0 +1,27 @@
+# Button
+
+Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
+
+## RC-BUTTON-1 Button
+
+- **1.1** A button reports clicks and is named by its label (role button).
+- **1.2** Variants: secondary (default), primary, accent, outline, tertiary, destructive, ghost,
+  chip and link, drawn as the reference partial draws them, hover and press included.
+- **1.3** Sizes xs, sm, md and lg take the control heights, padding 6, 8, 10 and 12 px, type
+  xs, sm, md and base, icons 12, 14, 16 and 20 px.
+- **1.4** An icon-only button is square, named by its label, and shows the label as a tooltip.
+- **1.5** A pending button draws a spinner over its content, which keeps its place so the button
+  never resizes, stays focusable and ignores clicks.
+- **1.6** A disabled button is dimmed to the disabled opacity and ignores clicks.
+- **1.7** Selected fills the variants without a fill of their own (secondary, destructive,
+  chip) with the selected color and borders the bordered ones with the accent.
+
+## RC-BUTTON-2 Toggle button
+
+- **2.1** A toggle button flips its bound value on click and draws selected while on; it reports
+  its state to assistive technology.
+
+## RC-BUTTON-3 Button group
+
+- **3.1** A group lays buttons 8 px apart, or attached edge to edge with only the outer corners
+  rounded.

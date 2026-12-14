@@ -1,0 +1,1201 @@
+//! Every lab: what it shows and the state its samples keep between frames.
+
+use egui::{RichText, Ui};
+use rusty_components::{
+    Badge, BadgeVariant, Button, ButtonGroup, Checkbox, DropdownMenu, Glyph, Link, Menu, MenuItem,
+    Menubar, ProgressBar, Radio, SegmentedChoice, Select, Separator, Shortcut, Size, Spinner,
+    Switch, Tabs, Theme, ToggleButton, Tone, TooltipExt as _, TooltipVariant, Underline, Variant,
+    context_menu, theme::Weight, tooltip_with,
+};
+
+use crate::section::{caption, row, section};
+
+/// One lab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Lab {
+    /// Buttons, icon buttons, toggles and groups.
+    #[default]
+    Button,
+    /// Links.
+    Link,
+    /// Badges.
+    Badge,
+    /// Checkboxes and radios.
+    Checkbox,
+    /// Switches.
+    Switch,
+    /// Segmented choices.
+    SegmentedChoice,
+    /// Tabs.
+    Tabs,
+    /// Tooltips.
+    Tooltip,
+    /// Menu rows, drawn in place.
+    Menu,
+    /// Dropdown menus.
+    DropdownMenu,
+    /// Context menus.
+    ContextMenu,
+    /// Menubars.
+    Menubar,
+    /// Select dropdowns.
+    Select,
+    /// Spinners and progress bars.
+    Progress,
+    /// Keyboard shortcuts.
+    Shortcut,
+    /// Separators.
+    Separator,
+    /// The design tokens.
+    Tokens,
+    /// The built-in glyphs.
+    Glyphs,
+}
+
+impl Lab {
+    /// Every lab, in the picker's order.
+    pub const ALL: [Self; 18] = [
+        Self::Button,
+        Self::Link,
+        Self::Badge,
+        Self::Checkbox,
+        Self::Switch,
+        Self::SegmentedChoice,
+        Self::Tabs,
+        Self::Tooltip,
+        Self::Menu,
+        Self::DropdownMenu,
+        Self::ContextMenu,
+        Self::Menubar,
+        Self::Select,
+        Self::Progress,
+        Self::Shortcut,
+        Self::Separator,
+        Self::Tokens,
+        Self::Glyphs,
+    ];
+
+    /// The lab's id: its binary's name and its `?lab=` value.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Button => "button",
+            Self::Link => "link",
+            Self::Badge => "badge",
+            Self::Checkbox => "checkbox",
+            Self::Switch => "switch",
+            Self::SegmentedChoice => "segmented-choice",
+            Self::Tabs => "tabs",
+            Self::Tooltip => "tooltip",
+            Self::Menu => "menu",
+            Self::DropdownMenu => "dropdown-menu",
+            Self::ContextMenu => "context-menu",
+            Self::Menubar => "menubar",
+            Self::Select => "select",
+            Self::Progress => "progress",
+            Self::Shortcut => "shortcut",
+            Self::Separator => "separator",
+            Self::Tokens => "tokens",
+            Self::Glyphs => "glyphs",
+        }
+    }
+
+    /// The lab named `id`.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|lab| lab.id() == id)
+    }
+
+    /// The lab's title.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Button => "Button",
+            Self::Link => "Link",
+            Self::Badge => "Badge",
+            Self::Checkbox => "Checkbox and radio",
+            Self::Switch => "Switch",
+            Self::SegmentedChoice => "Segmented choice",
+            Self::Tabs => "Tabs",
+            Self::Tooltip => "Tooltip",
+            Self::Menu => "Menu",
+            Self::DropdownMenu => "Dropdown menu",
+            Self::ContextMenu => "Context menu",
+            Self::Menubar => "Menubar",
+            Self::Select => "Select",
+            Self::Progress => "Spinner and progress bar",
+            Self::Shortcut => "Shortcut",
+            Self::Separator => "Separator",
+            Self::Tokens => "Tokens",
+            Self::Glyphs => "Glyphs",
+        }
+    }
+
+    /// One line on what the lab shows.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Button => {
+                "Labelled and icon-only commands, visual variants, sizes, pending states, toggles and groups."
+            }
+            Self::Link => {
+                "Inline and standalone links, underline modes and links that leave the app."
+            }
+            Self::Badge => "Short statuses and counts in every tone, variant and size.",
+            Self::Checkbox => {
+                "Checkboxes with mixed and invalid states, and radios picking one value."
+            }
+            Self::Switch => "On and off settings at every size.",
+            Self::SegmentedChoice => {
+                "One value picked from a few, in one frame; arrow keys move the choice."
+            }
+            Self::Tabs => "A row of tabs over the selected tab's panel.",
+            Self::Tooltip => "Short labels on hover or keyboard focus, and longer info tooltips.",
+            Self::Menu => {
+                "Menu rows drawn in place: glyphs, shortcuts, checks, descriptions and sections."
+            }
+            Self::DropdownMenu => "Menus opened from a button, with checkable rows and submenus.",
+            Self::ContextMenu => "Menus opened with a right click at the pointer.",
+            Self::Menubar => {
+                "A row of menus; hovering another title while one is open switches to it."
+            }
+            Self::Select => "A dropdown that picks one option, with a check on the current one.",
+            Self::Progress => {
+                "The library spinner and determinate and indeterminate progress bars."
+            }
+            Self::Shortcut => "Keyboard shortcuts as keycaps or quiet text.",
+            Self::Separator => "Rules between groups, with or without a label.",
+            Self::Tokens => {
+                "The ui-components tokens this theme resolves: colors, type, control heights and radii."
+            }
+            Self::Glyphs => "Every built-in glyph, drawn from ui-components' path data.",
+        }
+    }
+
+    /// Draws the lab.
+    pub fn show(self, ui: &mut Ui, state: &mut State) {
+        match self {
+            Self::Button => button(ui, state),
+            Self::Link => link(ui, state),
+            Self::Badge => badge(ui),
+            Self::Checkbox => checkbox(ui, state),
+            Self::Switch => switch(ui, state),
+            Self::SegmentedChoice => segmented(ui, state),
+            Self::Tabs => tabs(ui, state),
+            Self::Tooltip => tooltips(ui),
+            Self::Menu => menu(ui, state),
+            Self::DropdownMenu => dropdown(ui, state),
+            Self::ContextMenu => context(ui, state),
+            Self::Menubar => menubar(ui, state),
+            Self::Select => select(ui, state),
+            Self::Progress => progress(ui, state),
+            Self::Shortcut => shortcut(ui),
+            Self::Separator => separator(ui),
+            Self::Tokens => tokens(ui),
+            Self::Glyphs => glyphs(ui),
+        }
+        if !state.events.is_empty() {
+            section(
+                ui,
+                "Events",
+                "What the samples reported, newest first.",
+                |ui| {
+                    for event in state.events.iter().rev().take(6) {
+                        caption(ui, event);
+                    }
+                },
+            );
+        }
+    }
+}
+
+/// What the samples keep between frames.
+#[derive(Debug)]
+pub struct State {
+    events: Vec<String>,
+    pending_until: f64,
+    toggles: [bool; 4],
+    checks: [bool; 6],
+    radio: u8,
+    switches: [bool; 4],
+    view: u8,
+    align: u8,
+    density: u8,
+    tab: u8,
+    tab_small: u8,
+    word_wrap: bool,
+    minimap: bool,
+    sort: u8,
+    fruit: Option<&'static str>,
+    zoom: u8,
+    progress: f32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            events: Vec::new(),
+            pending_until: 0.0,
+            toggles: [true, false, false, true],
+            checks: [false, true, false, true, false, true],
+            radio: 1,
+            switches: [true, false, true, false],
+            view: 0,
+            align: 1,
+            density: 1,
+            tab: 0,
+            tab_small: 1,
+            word_wrap: true,
+            minimap: false,
+            sort: 0,
+            fruit: Some("Pear"),
+            zoom: 2,
+            progress: 0.62,
+        }
+    }
+}
+
+impl State {
+    fn log(&mut self, event: impl Into<String>) {
+        self.events.push(event.into());
+    }
+}
+
+fn button(ui: &mut Ui, state: &mut State) {
+    section(
+        ui,
+        "Variants",
+        "Secondary is the default; primary marks the one main action of a view.",
+        |ui| {
+            row(ui, |ui| {
+                for variant in Variant::ALL {
+                    if ui
+                        .add(Button::new(variant.name()).variant(variant))
+                        .clicked()
+                    {
+                        state.log(format!("Clicked {}", variant.name()));
+                    }
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Sizes",
+        "xs, sm, md and lg: 20 to 32 pixels tall in the reference stylesheet.",
+        |ui| {
+            for variant in [Variant::Secondary, Variant::Primary, Variant::Ghost] {
+                row(ui, |ui| {
+                    for size in Size::ALL {
+                        let _ = ui.add(
+                            Button::new(format!("{} {}", variant.name(), size.name()))
+                                .variant(variant)
+                                .size(size)
+                                .start_glyph(Glyph::Plus),
+                        );
+                    }
+                });
+            }
+        },
+    );
+    section(
+        ui,
+        "Glyphs",
+        "A glyph before or after the label, or an icon-only button named by its tooltip.",
+        |ui| {
+            row(ui, |ui| {
+                let _ = ui.add(Button::new("New file").start_glyph(Glyph::Plus));
+                let _ = ui.add(
+                    Button::new("Download")
+                        .start_glyph(Glyph::ArrowDownTray)
+                        .variant(Variant::Primary),
+                );
+                let _ = ui.add(
+                    Button::new("Next")
+                        .end_glyph(Glyph::ArrowRight)
+                        .variant(Variant::Outline),
+                );
+                let _ = ui.add(
+                    Button::new("Delete")
+                        .start_glyph(Glyph::Trash)
+                        .variant(Variant::Destructive),
+                );
+            });
+            row(ui, |ui| {
+                for size in Size::ALL {
+                    let _ =
+                        ui.add(Button::icon(Glyph::AdjustmentsHorizontal, "Settings").size(size));
+                }
+                for size in Size::ALL {
+                    let _ = ui.add(
+                        Button::icon(Glyph::EllipsisHorizontal, "More actions")
+                            .variant(Variant::Ghost)
+                            .size(size),
+                    );
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Pending and disabled",
+        "Pending keeps the button's size and focus and ignores clicks; click Save to see it.",
+        |ui| {
+            let now = ui.input(|input| input.time);
+            let pending = now < state.pending_until;
+            if pending {
+                ui.ctx().request_repaint();
+            }
+            row(ui, |ui| {
+                if ui
+                    .add(
+                        Button::new("Save")
+                            .variant(Variant::Primary)
+                            .pending(pending),
+                    )
+                    .clicked()
+                {
+                    state.pending_until = now + 1.5;
+                    state.log("Saving for 1.5 s");
+                }
+                let _ = ui.add(Button::new("Pending").pending(true));
+                let _ = ui.add(Button::icon(Glyph::ArrowPath, "Refresh").pending(true));
+                let _ = ui.add(Button::new("Disabled").enabled(false));
+                let _ = ui.add(
+                    Button::new("Disabled primary")
+                        .variant(Variant::Primary)
+                        .enabled(false),
+                );
+            });
+        },
+    );
+    section(
+        ui,
+        "Toggle buttons",
+        "A button that stays pressed while on.",
+        |ui| {
+            row(ui, |ui| {
+                let [bold, italic, underline, pin] = &mut state.toggles;
+                let _ = ui.add(ToggleButton::icon(bold, Glyph::Bold, "Bold"));
+                let _ = ui.add(ToggleButton::icon(italic, Glyph::Italic, "Italic"));
+                let _ = ui.add(ToggleButton::icon(underline, Glyph::Underline, "Underline"));
+                let _ = ui.add(
+                    ToggleButton::new(pin, "Pinned")
+                        .button(|button| button.start_glyph(Glyph::Star)),
+                );
+            });
+        },
+    );
+    section(
+        ui,
+        "Groups",
+        "Spaced apart, or attached into one strip.",
+        |ui| {
+            let clicked = ButtonGroup::new()
+                .button(Button::new("Cancel"))
+                .button(Button::new("Save draft"))
+                .button(Button::new("Publish").variant(Variant::Primary))
+                .show(ui);
+            for (response, name) in clicked.iter().zip(["Cancel", "Save draft", "Publish"]) {
+                if response.clicked() {
+                    state.log(format!("Clicked {name}"));
+                }
+            }
+            ui.add_space(8.0);
+            let _ = ButtonGroup::new()
+                .attached(true)
+                .button(Button::new("Day"))
+                .button(Button::new("Week"))
+                .button(Button::new("Month"))
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = ButtonGroup::new()
+                .attached(true)
+                .button(Button::icon(Glyph::ChevronLeft, "Previous"))
+                .button(Button::new("Today"))
+                .button(Button::icon(Glyph::ChevronRight, "Next"))
+                .show(ui);
+        },
+    );
+    section(ui, "Full width", "", |ui| {
+        let _ = ui.add(
+            Button::new("Continue")
+                .variant(Variant::Primary)
+                .full_width(true),
+        );
+    });
+}
+
+fn link(ui: &mut Ui, state: &mut State) {
+    section(
+        ui,
+        "Underline",
+        "Hover underlines on hover and focus; none and hover keep a medium weight.",
+        |ui| {
+            row(ui, |ui| {
+                for (underline, name) in [
+                    (Underline::Hover, "Underlined on hover"),
+                    (Underline::Always, "Always underlined"),
+                    (Underline::None, "Never underlined"),
+                ] {
+                    if ui.add(Link::new(name).underline(underline)).clicked() {
+                        state.log(format!("Followed {name}"));
+                    }
+                }
+            });
+        },
+    );
+    section(ui, "Kinds", "", |ui| {
+        row(ui, |ui| {
+            let _ = ui.add(Link::new("Secondary").secondary(true));
+            let _ = ui.add(
+                Link::new("Documentation")
+                    .external(true)
+                    .url("https://www.egui.rs"),
+            );
+            ui.add_enabled(false, Link::new("Disabled"));
+        });
+    });
+    section(ui, "In running text", "", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.label("Read the ");
+            let _ = ui.add(Link::new("release notes"));
+            ui.label(" before you update, or ");
+            let _ = ui.add(Link::new("ask for help").underline(Underline::Always));
+            ui.label(".");
+        });
+    });
+}
+
+fn badge(ui: &mut Ui) {
+    section(ui, "Tones and variants", "", |ui| {
+        egui::Grid::new("badges")
+            .spacing([12.0, 10.0])
+            .show(ui, |ui| {
+                ui.label("");
+                for tone in Tone::ALL {
+                    caption(ui, tone.name());
+                }
+                ui.end_row();
+                for variant in BadgeVariant::ALL {
+                    caption(ui, variant.name());
+                    for tone in Tone::ALL {
+                        let _ = ui.add(Badge::new(tone.name()).tone(tone).variant(variant));
+                    }
+                    ui.end_row();
+                }
+            });
+    });
+    section(ui, "Sizes and glyphs", "", |ui| {
+        row(ui, |ui| {
+            for size in [Size::Sm, Size::Md, Size::Lg] {
+                let _ = ui.add(
+                    Badge::new(format!("Size {}", size.name()))
+                        .size(size)
+                        .tone(Tone::Info),
+                );
+            }
+            let _ = ui.add(Badge::new("Passed").glyph(Glyph::Check).tone(Tone::Success));
+            let _ = ui.add(
+                Badge::new("3 warnings")
+                    .glyph(Glyph::WarningTriangle)
+                    .tone(Tone::Warning)
+                    .variant(BadgeVariant::Solid),
+            );
+            let _ = ui.add(Badge::new("12").variant(BadgeVariant::Solid));
+        });
+    });
+}
+
+fn checkbox(ui: &mut Ui, state: &mut State) {
+    section(ui, "States", "", |ui| {
+        row(ui, |ui| {
+            let [unchecked, checked, mixed, invalid, disabled, _] = &mut state.checks;
+            let _ = ui.add(Checkbox::new(unchecked, "Unchecked"));
+            let _ = ui.add(Checkbox::new(checked, "Checked"));
+            let _ = ui.add(Checkbox::new(mixed, "Mixed").indeterminate(true));
+            let _ = ui.add(Checkbox::new(invalid, "Invalid").invalid(true));
+            ui.add_enabled(false, Checkbox::new(disabled, "Disabled"));
+        });
+    });
+    section(ui, "Sizes", "", |ui| {
+        row(ui, |ui| {
+            for size in Size::ALL {
+                let checked = &mut state.checks[5];
+                let _ = ui.add(Checkbox::new(checked, format!("Size {}", size.name())).size(size));
+            }
+        });
+    });
+    section(
+        ui,
+        "Radios",
+        "Picks one value; a column or a row makes the group.",
+        |ui| {
+            for (value, label) in [(0, "Every change"), (1, "Daily digest"), (2, "Never")] {
+                if ui.add(Radio::new(&mut state.radio, value, label)).changed() {
+                    state.events.push(format!("Picked {label}"));
+                }
+            }
+            ui.add_space(6.0);
+            row(ui, |ui| {
+                for size in Size::ALL {
+                    let _ = ui.add(
+                        Radio::new(&mut state.radio, 1, format!("Size {}", size.name())).size(size),
+                    );
+                }
+                ui.add_enabled(false, Radio::new(&mut state.radio, 9, "Disabled"));
+            });
+        },
+    );
+}
+
+fn switch(ui: &mut Ui, state: &mut State) {
+    section(
+        ui,
+        "Sizes",
+        "The size scales the track and thumb too.",
+        |ui| {
+            row(ui, |ui| {
+                for (size, on) in Size::ALL.into_iter().zip(state.switches.iter_mut()) {
+                    let _ = ui.add(Switch::new(on, format!("Size {}", size.name())).size(size));
+                }
+            });
+        },
+    );
+    section(ui, "Settings", "", |ui| {
+        if ui
+            .add(Switch::new(&mut state.word_wrap, "Wrap long lines"))
+            .changed()
+        {
+            state
+                .events
+                .push(format!("Wrap long lines: {}", state.word_wrap));
+        }
+        let _ = ui.add(Switch::new(&mut state.minimap, "Show the minimap"));
+        ui.add_enabled(false, Switch::new(&mut state.word_wrap, "Disabled"));
+    });
+}
+
+fn segmented(ui: &mut Ui, state: &mut State) {
+    section(ui, "Sizes", "", |ui| {
+        for size in Size::ALL {
+            let _ = ui.add(
+                SegmentedChoice::new(
+                    &mut state.view,
+                    [(0, "List"), (1, "Board"), (2, "Calendar")],
+                )
+                .size(size),
+            );
+        }
+    });
+    section(ui, "Equal segments and disabled", "", |ui| {
+        let _ = ui.add(
+            SegmentedChoice::new(
+                &mut state.align,
+                [(0, "Left"), (1, "Center"), (2, "Right"), (3, "Justify")],
+            )
+            .equal(true),
+        );
+        ui.add_space(6.0);
+        ui.add_enabled(
+            false,
+            SegmentedChoice::new(&mut state.density, [(0, "Compact"), (1, "Comfortable")]),
+        );
+    });
+}
+
+fn tabs(ui: &mut Ui, state: &mut State) {
+    section(ui, "With a panel", "", |ui| {
+        let _ = ui.add(Tabs::new(
+            &mut state.tab,
+            [
+                (0, "Overview"),
+                (1, "Activity"),
+                (2, "Settings"),
+                (3, "Members"),
+            ],
+        ));
+        ui.add_space(8.0);
+        let text = [
+            "A summary of the project.",
+            "Recent changes, newest first.",
+            "Names, access and notifications.",
+            "Who can see and edit.",
+        ];
+        ui.label(text[usize::from(state.tab)]);
+    });
+    section(ui, "Sizes", "", |ui| {
+        for size in [Size::Sm, Size::Md, Size::Lg] {
+            let _ = ui.add(
+                Tabs::new(
+                    &mut state.tab_small,
+                    [(0, "Code"), (1, "Issues"), (2, "Pull requests")],
+                )
+                .size(size),
+            );
+            ui.add_space(4.0);
+        }
+    });
+}
+
+fn tooltips(ui: &mut Ui) {
+    section(
+        ui,
+        "Label and info",
+        "Hover a button, or Tab to it.",
+        |ui| {
+            row(ui, |ui| {
+                let _ = ui.add(Button::icon(Glyph::DocumentDuplicate, "Copy"));
+                let _ = ui.add(Button::new("Hover me")).tooltip("A short label");
+                let info = ui.add(Button::new("Info tooltip"));
+                let _ = tooltip_with(
+                    info,
+                    "Info tooltips are raised cards for longer explanations that wrap over several lines.",
+                    TooltipVariant::Info,
+                );
+            });
+        },
+    );
+}
+
+fn menu_rows(menu: &mut Menu<'_>, state: &mut State) {
+    menu.section("Edit");
+    let _ = menu.add(
+        MenuItem::new("Cut")
+            .glyph(Glyph::Scissors)
+            .shortcut("Ctrl+X"),
+    );
+    let _ = menu.add(
+        MenuItem::new("Copy")
+            .glyph(Glyph::DocumentDuplicate)
+            .shortcut("Ctrl+C"),
+    );
+    let _ = menu.add(
+        MenuItem::new("Paste")
+            .glyph(Glyph::Clipboard)
+            .shortcut("Ctrl+V")
+            .enabled(false),
+    );
+    menu.separator();
+    menu.section("View");
+    let _ = menu.checkbox(&mut state.word_wrap, "Word wrap");
+    let _ = menu.checkbox(&mut state.minimap, "Minimap");
+    menu.separator();
+    let _ = menu.add(
+        MenuItem::new("Share")
+            .glyph(Glyph::Link)
+            .description("Anyone with the link can view"),
+    );
+    let _ = menu.add(
+        MenuItem::new("Delete")
+            .glyph(Glyph::Trash)
+            .tone(Tone::Danger)
+            .shortcut("Del"),
+    );
+}
+
+fn menu(ui: &mut Ui, state: &mut State) {
+    section(
+        ui,
+        "Rows",
+        "A menu drawn in place: sections, glyphs, shortcuts, checks, a description and a danger row.",
+        |ui| {
+            row(ui, |ui| {
+                Menu::show_inline(ui, Size::Md, |menu| menu_rows(menu, state));
+                Menu::show_inline(ui, Size::Sm, |menu| {
+                    menu.section("Sort by");
+                    for (value, label) in [(0, "Name"), (1, "Date modified"), (2, "Size")] {
+                        let _ = menu.radio(&mut state.sort, value, label);
+                    }
+                    menu.separator();
+                    let _ = menu.add(MenuItem::new("Inset row").inset(true).trailing("12"));
+                });
+            });
+        },
+    );
+}
+
+fn dropdown(ui: &mut Ui, state: &mut State) {
+    section(
+        ui,
+        "Triggers",
+        "Click a trigger; the menu closes on a choice, a click outside or Escape.",
+        |ui| {
+            row(ui, |ui| {
+                let (_, picked) = DropdownMenu::new("Edit").show(ui, |menu| {
+                    let mut picked = None;
+                    for (label, glyph, keys) in [
+                        ("Undo", Glyph::ArrowUturnLeft, "Ctrl+Z"),
+                        ("Redo", Glyph::ArrowUturnRight, "Ctrl+Y"),
+                    ] {
+                        if menu
+                            .add(MenuItem::new(label).glyph(glyph).shortcut(keys))
+                            .clicked()
+                        {
+                            picked = Some(label);
+                        }
+                    }
+                    menu.separator();
+                    if menu
+                        .add(MenuItem::new("Select all").inset(true).shortcut("Ctrl+A"))
+                        .clicked()
+                    {
+                        picked = Some("Select all");
+                    }
+                    picked
+                });
+                if let Some(Some(label)) = picked {
+                    state.log(format!("Chose {label}"));
+                }
+                let _ = DropdownMenu::from_button(Button::new("Options").variant(Variant::Primary))
+                    .show(ui, |menu| menu_rows(menu, state));
+                let _ = DropdownMenu::from_button(
+                    Button::icon(Glyph::EllipsisHorizontal, "More actions").variant(Variant::Ghost),
+                )
+                .show(ui, |menu| {
+                    let _ = menu.item("Rename");
+                    let _ = menu.item("Duplicate");
+                    let _ = menu.add(MenuItem::new("Archive").glyph(Glyph::Folder));
+                });
+            });
+        },
+    );
+    section(
+        ui,
+        "Submenus and choices",
+        "Hover a row with an arrow to open its submenu.",
+        |ui| {
+            row(ui, |ui| {
+                let _ = DropdownMenu::new("View").show(ui, |menu| {
+                    let _ = menu.checkbox(&mut state.word_wrap, "Word wrap");
+                    let _ = menu.checkbox(&mut state.minimap, "Minimap");
+                    menu.separator();
+                    let _ = menu.submenu(MenuItem::new("Zoom").inset(true), |menu| {
+                        for (value, label) in [(0, "50%"), (1, "75%"), (2, "100%"), (3, "150%")] {
+                            let _ = menu.radio(&mut state.zoom, value, label);
+                        }
+                    });
+                    let _ = menu.submenu(MenuItem::new("Sort by").inset(true), |menu| {
+                        for (value, label) in [(0, "Name"), (1, "Date modified"), (2, "Size")] {
+                            let _ = menu.radio(&mut state.sort, value, label);
+                        }
+                    });
+                });
+                for size in [Size::Sm, Size::Lg] {
+                    let _ = DropdownMenu::from_button(
+                        Button::new(format!("Rows {}", size.name())).size(size),
+                    )
+                    .size(size)
+                    .show(ui, |menu| {
+                        let _ = menu.item("First");
+                        let _ = menu.item("Second");
+                        let _ = menu.item("Third");
+                    });
+                }
+            });
+        },
+    );
+}
+
+fn context(ui: &mut Ui, state: &mut State) {
+    section(ui, "Right-click the area", "", |ui| {
+        let theme = Theme::of(ui);
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 140.0),
+            egui::Sense::click(),
+        );
+        ui.painter().rect(
+            rect,
+            rusty_components::theme::radius(theme.tokens.radius),
+            theme.surface(),
+            egui::Stroke::new(1.0, theme.border()),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "Right-click here",
+            theme.font(theme.tokens.font_size_md, Weight::Regular),
+            theme.muted(),
+        );
+        if let Some(Some(label)) = context_menu(&response, |menu| {
+            let mut picked = None;
+            for (label, glyph) in [("Back", Glyph::ArrowLeft), ("Reload", Glyph::ArrowPath)] {
+                if menu.add(MenuItem::new(label).glyph(glyph)).clicked() {
+                    picked = Some(label);
+                }
+            }
+            menu.separator();
+            let _ = menu.checkbox(&mut state.minimap, "Show the minimap");
+            let _ = menu.submenu(MenuItem::new("Share").glyph(Glyph::Link), |menu| {
+                let _ = menu.item("Copy link");
+                let _ = menu.item("Email");
+            });
+            menu.separator();
+            if menu
+                .add(MenuItem::new("Inspect").inset(true).shortcut("F12"))
+                .clicked()
+            {
+                picked = Some("Inspect");
+            }
+            picked
+        }) {
+            state.log(format!("Chose {label}"));
+        }
+    });
+}
+
+fn menubar(ui: &mut Ui, state: &mut State) {
+    section(
+        ui,
+        "Application menus",
+        "Open one, then hover the others.",
+        |ui| {
+            let _ = Menubar::new().show(ui, |bar| {
+                let _ = bar.menu("File", |menu| {
+                    let _ = menu.add(
+                        MenuItem::new("New")
+                            .glyph(Glyph::Document)
+                            .shortcut("Ctrl+N"),
+                    );
+                    let _ = menu.add(
+                        MenuItem::new("Open…")
+                            .glyph(Glyph::Folder)
+                            .shortcut("Ctrl+O"),
+                    );
+                    let _ = menu.submenu(MenuItem::new("Open recent").inset(true), |menu| {
+                        let _ = menu.item("notes.md");
+                        let _ = menu.item("budget.csv");
+                    });
+                    menu.separator();
+                    let _ = menu.add(MenuItem::new("Quit").inset(true).shortcut("Ctrl+Q"));
+                });
+                let _ = bar.menu("Edit", |menu| {
+                    let _ = menu.add(
+                        MenuItem::new("Undo")
+                            .glyph(Glyph::ArrowUturnLeft)
+                            .shortcut("Ctrl+Z"),
+                    );
+                    let _ = menu.add(
+                        MenuItem::new("Redo")
+                            .glyph(Glyph::ArrowUturnRight)
+                            .shortcut("Ctrl+Y"),
+                    );
+                });
+                let _ = bar.menu("View", |menu| {
+                    let _ = menu.checkbox(&mut state.word_wrap, "Word wrap");
+                    let _ = menu.checkbox(&mut state.minimap, "Minimap");
+                });
+                let _ = bar.menu("Help", |menu| {
+                    let _ = menu.item("Documentation");
+                    let _ = menu.item("About");
+                });
+            });
+        },
+    );
+}
+
+fn select(ui: &mut Ui, state: &mut State) {
+    let fruits = ["Apple", "Banana", "Cherry", "Pear", "Watermelon"];
+    section(
+        ui,
+        "Sizes",
+        "The button keeps the widest option's width.",
+        |ui| {
+            row(ui, |ui| {
+                for size in Size::ALL {
+                    if ui
+                        .add(
+                            Select::new(&mut state.fruit, fruits.map(|fruit| (Some(fruit), fruit)))
+                                .size(size),
+                        )
+                        .changed()
+                    {
+                        state
+                            .events
+                            .push(format!("Picked {}", state.fruit.unwrap_or("none")));
+                    }
+                }
+            });
+        },
+    );
+    section(ui, "Placeholder and disabled", "", |ui| {
+        row(ui, |ui| {
+            let mut none: Option<&str> = None;
+            let _ = ui.add(
+                Select::new(&mut none, fruits.map(|fruit| (Some(fruit), fruit)))
+                    .placeholder("Pick a fruit"),
+            );
+            ui.add_enabled(
+                false,
+                Select::new(&mut state.fruit, fruits.map(|fruit| (Some(fruit), fruit))),
+            );
+        });
+    });
+}
+
+fn progress(ui: &mut Ui, state: &mut State) {
+    section(
+        ui,
+        "Spinner",
+        "Two eased turns per cycle while the arc grows and shrinks; the last one is still.",
+        |ui| {
+            row(ui, |ui| {
+                let theme = Theme::of(ui);
+                for size in [12.0, 14.0, 16.0, 20.0, 32.0] {
+                    ui.add(Spinner::new().size(size));
+                }
+                ui.add(Spinner::new().size(20.0).color(theme.accent_ink()));
+                ui.add(Spinner::new().size(20.0).still(true));
+            });
+        },
+    );
+    section(ui, "Progress bars", "", |ui| {
+        ui.add(egui::Slider::new(&mut state.progress, 0.0..=1.0).text("Value"));
+        ui.add_space(6.0);
+        ui.add(
+            ProgressBar::new(state.progress)
+                .label("Uploading")
+                .show_value(true),
+        );
+        ui.add_space(8.0);
+        ui.add(ProgressBar::new(1.0).label("Complete").show_value(true));
+        ui.add_space(8.0);
+        ui.add(ProgressBar::indeterminate().label("Preparing"));
+        ui.add_space(8.0);
+        for (tone, size) in [(Tone::Warning, Size::Sm), (Tone::Danger, Size::Lg)] {
+            ui.add(ProgressBar::new(0.4).tone(tone).size(size));
+            ui.add_space(8.0);
+        }
+    });
+}
+
+fn shortcut(ui: &mut Ui) {
+    section(ui, "Keycaps and text", "", |ui| {
+        row(ui, |ui| {
+            ui.add(Shortcut::new(["Ctrl", "K"]));
+            ui.add(Shortcut::new(["Ctrl", "Shift", "P"]));
+            ui.add(Shortcut::new(["Esc"]));
+            ui.add(Shortcut::new(["Ctrl", "S"]).text(true));
+        });
+    });
+}
+
+fn separator(ui: &mut Ui) {
+    section(ui, "Horizontal and vertical", "", |ui| {
+        ui.label("Above");
+        ui.add(Separator::horizontal());
+        ui.label("Below");
+        ui.add(Separator::horizontal().label("or"));
+        ui.horizontal(|ui| {
+            ui.label("Left");
+            ui.add(Separator::vertical());
+            ui.label("Middle");
+            ui.add(Separator::vertical());
+            ui.label("Right");
+        });
+    });
+}
+
+fn swatch(ui: &mut Ui, name: &str, color: egui::Color32) {
+    let theme = Theme::of(ui);
+    ui.vertical(|ui| {
+        ui.set_width(96.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 40.0), egui::Sense::hover());
+        ui.painter().rect(
+            rect,
+            rusty_components::theme::radius(theme.tokens.radius),
+            color,
+            egui::Stroke::new(1.0, theme.border()),
+            egui::StrokeKind::Inside,
+        );
+        caption(ui, name);
+    });
+}
+
+/// Swatches in rows of eight, which fit the stage at the labs' width.
+fn swatches(ui: &mut Ui, colors: &[(&str, egui::Color32)]) {
+    for chunk in colors.chunks(8) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for (name, color) in chunk {
+                swatch(ui, name, *color);
+            }
+        });
+        ui.add_space(6.0);
+    }
+}
+
+fn tokens(ui: &mut Ui) {
+    let theme = Theme::of(ui);
+    let t = theme.tokens;
+    let source = format!(
+        "From ui-components@{}.",
+        &rusty_components::theme::SOURCE_COMMIT[..7]
+    );
+    section(ui, "Surfaces and text", &source, |ui| {
+        swatches(
+            ui,
+            &[
+                ("text", t.text),
+                ("muted", t.muted),
+                ("canvas", t.canvas),
+                ("surface", t.surface),
+                ("raised", t.raised),
+                ("border", t.border),
+                ("border-strong", t.border_strong),
+                ("hover", t.hover),
+                ("pressed", t.pressed),
+                ("selected", t.selected),
+            ]
+            .map(|(name, color)| (name, color.color())),
+        );
+    });
+    section(ui, "Accent and tones", "", |ui| {
+        swatches(
+            ui,
+            &[
+                ("accent", t.accent),
+                ("accent-ink", t.accent_ink),
+                ("on-fill", t.on_fill),
+                ("focus", t.focus),
+                ("info", t.info),
+                ("success", t.success),
+                ("success-fill", t.success_fill),
+                ("warning", t.warning),
+                ("warning-fill", t.warning_fill),
+                ("danger", t.danger),
+                ("danger-fill", t.danger_fill),
+            ]
+            .map(|(name, color)| (name, color.color())),
+        );
+    });
+    section(ui, "Categories", "", |ui| {
+        let names: Vec<String> = (0..12)
+            .map(|index| format!("category-{index}-fill"))
+            .collect();
+        let colors = [
+            t.category_0_fill,
+            t.category_1_fill,
+            t.category_2_fill,
+            t.category_3_fill,
+            t.category_4_fill,
+            t.category_5_fill,
+            t.category_6_fill,
+            t.category_7_fill,
+            t.category_8_fill,
+            t.category_9_fill,
+            t.category_10_fill,
+            t.category_11_fill,
+        ];
+        let pairs: Vec<(&str, egui::Color32)> = names
+            .iter()
+            .map(String::as_str)
+            .zip(colors.map(rusty_components::theme::Rgba8::color))
+            .collect();
+        swatches(ui, &pairs);
+    });
+    section(
+        ui,
+        "Type scale",
+        "Geist, with Geist Mono for code and keys.",
+        |ui| {
+            for (name, size) in [
+                ("2xs", t.font_size_2xs),
+                ("xs", t.font_size_xs),
+                ("sm", t.font_size_sm),
+                ("md", t.font_size_md),
+                ("base", t.font_size),
+                ("lg", t.font_size_lg),
+                ("xl", t.font_size_xl),
+                ("2xl", t.font_size_2xl),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.add_sized(
+                        [60.0, 18.0],
+                        egui::Label::new(RichText::new(name).color(theme.muted())),
+                    );
+                    ui.label(
+                        RichText::new(format!("The quick brown fox · {size:.1}px"))
+                            .font(theme.font(size, Weight::Regular)),
+                    );
+                });
+            }
+            ui.label(
+                RichText::new("Medium 500 · Strong 600")
+                    .font(theme.font(t.font_size, Weight::Medium)),
+            );
+            ui.label(RichText::new("let mono = \"Geist Mono\";").font(theme.mono(t.font_size_md)));
+        },
+    );
+    section(ui, "Control heights and radii", "", |ui| {
+        row(ui, |ui| {
+            for size in Size::ALL {
+                let height = size.control_height(t);
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(72.0, height), egui::Sense::hover());
+                ui.painter().rect(
+                    rect,
+                    rusty_components::theme::radius(t.radius),
+                    theme.surface(),
+                    egui::Stroke::new(1.0, theme.border()),
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    format!("{} {height}", size.name()),
+                    theme.font(t.font_size_xs, Weight::Regular),
+                    theme.muted(),
+                );
+            }
+        });
+        row(ui, |ui| {
+            for (name, radius) in [
+                ("xs", t.radius_xs),
+                ("sm", t.radius_sm),
+                ("base", t.radius),
+                ("lg", t.radius_lg),
+                ("xl", t.radius_xl),
+            ] {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(72.0, 48.0), egui::Sense::hover());
+                ui.painter().rect(
+                    rect,
+                    rusty_components::theme::radius(radius),
+                    theme.surface(),
+                    egui::Stroke::new(1.0, theme.border_strong()),
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    format!("{name} {radius}"),
+                    theme.font(t.font_size_xs, Weight::Regular),
+                    theme.muted(),
+                );
+            }
+        });
+    });
+}
+
+fn glyphs(ui: &mut Ui) {
+    section(
+        ui,
+        "Every glyph",
+        "Heroicons outline and the glyphs ui-components adds, 20 px with a 1.5 stroke.",
+        |ui| {
+            let theme = Theme::of(ui);
+            egui::Grid::new("glyphs")
+                .spacing([8.0, 8.0])
+                .show(ui, |ui| {
+                    for (index, glyph) in Glyph::ALL.into_iter().enumerate() {
+                        let (rect, response) =
+                            ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                        glyph.paint(ui.painter(), rect.shrink(6.0), theme.text());
+                        let _ = response.tooltip(glyph.name());
+                        if index % 20 == 19 {
+                            ui.end_row();
+                        }
+                    }
+                });
+        },
+    );
+}
