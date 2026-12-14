@@ -10,11 +10,13 @@ mod button;
 mod choice;
 mod common;
 mod dock;
+mod field;
 pub mod glyph;
 mod layout;
 mod menu;
 mod progress;
 mod split;
+pub mod strings;
 mod text;
 mod tooltip;
 
@@ -22,6 +24,10 @@ pub use button::{Button, ButtonGroup, ToggleButton, Variant};
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use common::{Tone, focus_visible};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
+pub use field::{
+    Density, Field, FieldContext, FieldReport, FieldResponse, FrameState, Issue, LabelLayout,
+    Severity, Validation, ValidationMode, ValidationStatus, Validity, paint_control_frame,
+};
 pub use glyph::Glyph;
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
