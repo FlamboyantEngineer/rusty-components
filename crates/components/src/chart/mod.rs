@@ -9,14 +9,17 @@
 
 mod bar;
 mod donut;
+mod event;
 mod format;
 mod frame;
 mod heatmap;
 mod line;
+mod linked;
 mod marks;
 mod scale;
 mod scatter;
 mod sparkline;
+mod viewport;
 
 use egui::Color32;
 use rusty_theme::Theme;
@@ -24,12 +27,15 @@ use rusty_theme::Theme;
 use crate::Tone;
 pub use bar::{BarChart, BarLayout, BarOrientation, BarSeries};
 pub use donut::{DonutChart, DonutSegment};
+pub use event::{ChartEvent, EventChart};
 pub use format::Date;
 pub use frame::{ChartResponse, ValueRef};
 pub use heatmap::CalendarHeatmap;
 pub use line::{LineChart, LineSeries, LineVariant};
+pub use linked::{ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart, LinkedResponse};
 pub use scatter::{ScatterChart, ScatterPoint, ScatterSeries};
 pub use sparkline::{Sparkline, SparklineMarker, SparklineVariant};
+pub use viewport::{AxisScale, ViewResponse};
 
 /// A position along an axis: a number, or a calendar day on a date axis.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,8 +1,14 @@
 //! How charts write numbers and calendar dates, in English as ui-components' `en` strings do.
 
 /// Writes `value` with thousands separators and at most three decimals, trailing zeros dropped,
-/// as `Intl.NumberFormat` does by default (`1,234.5`).
+/// as `Intl.NumberFormat` does by default (`1,234.5`); a value too small for three decimals keeps
+/// three significant digits (`0.0000125`).
 pub fn number(value: f64) -> String {
+    let magnitude = value.abs();
+    if magnitude > 0.0 && magnitude < 0.001 && magnitude.is_finite() {
+        let decimals = (-magnitude.log10().floor()) as usize + 2;
+        return fixed(value, decimals.min(20), true);
+    }
     fixed(value, 3, true)
 }
 
@@ -228,7 +234,8 @@ mod tests {
     fn numbers_group_and_trim() {
         assert_eq!(number(1234.5), "1,234.5");
         assert_eq!(number(42.0), "42");
-        assert_eq!(number(-0.0004), "0");
+        assert_eq!(number(-0.0004), "-0.0004");
+        assert_eq!(number(0.000_012_54), "0.0000125");
         assert_eq!(number(-1_000_000.125), "-1,000,000.125");
         assert_eq!(number_with(2.5, 2), "2.50");
         assert_eq!(step_decimals(0.25), 1);

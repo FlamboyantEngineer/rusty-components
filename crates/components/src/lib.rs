@@ -22,10 +22,11 @@ mod tooltip;
 
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
 pub use chart::{
-    BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartResponse, Date,
-    DonutChart, DonutSegment, LineChart, LineSeries, LineVariant, Reference, ScatterChart,
-    ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant, ValueRef, XValue,
-    series_color,
+    AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
+    ChartEvent, ChartResponse, Date, DonutChart, DonutSegment, EventChart, LineChart, LineSeries,
+    LineVariant, LinkedChannel, LinkedLayout, LinkedLineChart, LinkedResponse, Reference,
+    ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
+    ValueRef, ViewResponse, XValue, series_color,
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use common::{Tone, focus_visible};

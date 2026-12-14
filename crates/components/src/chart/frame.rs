@@ -483,9 +483,22 @@ pub(crate) enum Side {
 /// An axis along a side of `plot`: its line, ticks 4px out, labels 8px out, and with `grid`
 /// dashed grid lines across the plot (RC-CHART-3).
 pub(crate) fn paint_axis(ui: &Ui, plot: Rect, side: Side, ticks: &[Tick], grid: bool) {
+    paint_axis_in(ui, plot, side, ticks, grid, None);
+}
+
+/// [`paint_axis`] with its line, ticks and labels in `color` when one is given.
+pub(crate) fn paint_axis_in(
+    ui: &Ui,
+    plot: Rect,
+    side: Side,
+    ticks: &[Tick],
+    grid: bool,
+    color: Option<Color32>,
+) {
     let theme = Theme::of(ui);
     let painter = ui.painter();
-    let line = Stroke::new(1.0, theme.border_strong());
+    let line = Stroke::new(1.0, color.unwrap_or(theme.border_strong()));
+    let label_color = color.unwrap_or(theme.muted());
     let grid_stroke = Stroke::new(1.0, theme.border());
     let font = theme.font(theme.tokens.font_size_xs, Weight::Regular);
     let crisp = |value: f32| value.round() + 0.5;
@@ -505,7 +518,7 @@ pub(crate) fn paint_axis(ui: &Ui, plot: Rect, side: Side, ticks: &[Tick], grid: 
                 }
                 painter.vline(x, y..=y + 4.0, line);
                 let text = galley(ui, &tick.label, font.clone());
-                painter.galley(pos2(x - text.size().x / 2.0, y + 6.0), text, theme.muted());
+                painter.galley(pos2(x - text.size().x / 2.0, y + 6.0), text, label_color);
             }
             painter.hline(plot.min.x..=plot.max.x, y, line);
         }
@@ -526,7 +539,7 @@ pub(crate) fn paint_axis(ui: &Ui, plot: Rect, side: Side, ticks: &[Tick], grid: 
                 painter.galley(
                     pos2(x - 8.0 - text.size().x, y - text.size().y / 2.0),
                     text,
-                    theme.muted(),
+                    label_color,
                 );
             }
             painter.vline(x, plot.min.y..=plot.max.y, line);

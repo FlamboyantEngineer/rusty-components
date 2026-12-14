@@ -62,6 +62,10 @@ pub enum Lab {
     CalendarHeatmap,
     /// Sparklines.
     Sparkline,
+    /// Event charts on a numeric viewport.
+    EventChart,
+    /// Linked line charts with cursors.
+    LinkedLineChart,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -70,7 +74,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 27] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -94,6 +98,8 @@ impl Lab {
         Self::Chart,
         Self::CalendarHeatmap,
         Self::Sparkline,
+        Self::EventChart,
+        Self::LinkedLineChart,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -124,6 +130,8 @@ impl Lab {
             Self::Chart => "chart",
             Self::CalendarHeatmap => "calendar-heatmap",
             Self::Sparkline => "sparkline",
+            Self::EventChart => "event-chart",
+            Self::LinkedLineChart => "linked-line-chart",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -160,6 +168,8 @@ impl Lab {
             Self::Chart => "Chart",
             Self::CalendarHeatmap => "Calendar heatmap",
             Self::Sparkline => "Sparkline",
+            Self::EventChart => "Event chart",
+            Self::LinkedLineChart => "Linked line chart",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -213,6 +223,10 @@ impl Lab {
             }
             Self::CalendarHeatmap => "Daily values as shaded squares, a week per column.",
             Self::Sparkline => "Word-sized lines and areas with no axes, with gaps and markers.",
+            Self::EventChart => "Points and intervals on a numeric axis that pans and zooms.",
+            Self::LinkedLineChart => {
+                "Channels on one shared axis with cursors, markers, placements and a readings table."
+            }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -246,6 +260,8 @@ impl Lab {
             Self::Chart => chart_labs::chart(ui, &mut state.chart),
             Self::CalendarHeatmap => chart_labs::heatmap(ui, &mut state.chart),
             Self::Sparkline => chart_labs::sparkline(ui),
+            Self::EventChart => chart_labs::event_chart(ui, &mut state.chart),
+            Self::LinkedLineChart => chart_labs::linked_line_chart(ui, &mut state.chart),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }

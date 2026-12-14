@@ -1,12 +1,13 @@
 //! The chart labs: bar, line, donut and scatter charts with references; the calendar heatmap;
-//! sparklines.
+//! sparklines; the event chart and the linked line chart on a numeric viewport.
 
 use egui::Ui;
 use rusty_components::{
-    BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartResponse, Date,
-    DonutChart, DonutSegment, LineChart, LineSeries, LineVariant, Reference, ScatterChart,
+    AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
+    ChartEvent, ChartResponse, Date, DonutChart, DonutSegment, EventChart, LineChart, LineSeries,
+    LineVariant, LinkedChannel, LinkedLayout, LinkedLineChart, Reference, ScatterChart,
     ScatterPoint, ScatterSeries, SegmentedChoice, Sparkline, SparklineMarker, SparklineVariant,
-    Switch, Tone,
+    Switch, Tone, ViewResponse,
 };
 
 use crate::section::{caption, row, section};
@@ -21,6 +22,8 @@ pub struct ChartState {
     empty: bool,
     monday: bool,
     second_quarter: bool,
+    y_axes: bool,
+    log_x: bool,
 }
 
 impl ChartState {
@@ -46,6 +49,22 @@ impl ChartState {
                 "chart"
             };
             self.events.push(format!("{chart}: view: {view}"));
+        }
+    }
+}
+
+impl ChartState {
+    fn note(&mut self, event: String) {
+        if self.events.last() != Some(&event) {
+            self.events.push(event);
+        }
+    }
+
+    fn report_view(&mut self, chart: &str, response: &ViewResponse) {
+        self.report(chart, &response.chart);
+        if response.range_changed {
+            let (from, to) = response.visible_range;
+            self.note(format!("{chart}: visible {from:.3} to {to:.3}"));
         }
     }
 }
@@ -435,4 +454,139 @@ pub fn sparkline(ui: &mut Ui) {
             });
         },
     );
+}
+
+/// Seconds as the event and linked samples write them.
+fn seconds(value: f64) -> String {
+    format!("{value:.1} s")
+}
+
+/// The event chart: points and intervals on the numeric viewport.
+pub fn event_chart(ui: &mut Ui, state: &mut ChartState) {
+    section(
+        ui,
+        "Event chart",
+        "Points and intervals along one track. Tab to an event and use the arrows; hover for details. Drag a zoomed track to pan, Shift+drag to zoom to an interval, Ctrl+wheel to zoom; the plot's menu resets the view.",
+        |ui| {
+            let response = EventChart::new("events", "Test run")
+                .events([
+                    ChartEvent::interval("warm", "Warm-up", 0.0, 1.5),
+                    ChartEvent::point("start", "Start", 1.5),
+                    ChartEvent::point("peak", "Peak load", 3.24),
+                    ChartEvent::point("peak-2", "Second peak", 3.3),
+                    ChartEvent::interval("hold", "Hold", 4.0, 6.5),
+                    ChartEvent::point("stop", "Stop", 7.5),
+                    ChartEvent::interval("cool", "Cool-down", 7.5, 10.0),
+                ])
+                .format_x(seconds)
+                .x_label("Time")
+                .show(ui);
+            state.report_view("Event chart", &response);
+        },
+    );
+    section(
+        ui,
+        "Logarithmic axis",
+        "Equal ratios take equal distances; only positive values draw.",
+        |ui| {
+            let response = EventChart::new("events-log", "Resonances")
+                .events([
+                    ChartEvent::point("a", "First mode", 12.0),
+                    ChartEvent::point("b", "Second mode", 85.0),
+                    ChartEvent::interval("c", "Band", 300.0, 900.0),
+                    ChartEvent::point("d", "Fourth mode", 4200.0),
+                ])
+                .x_scale(AxisScale::Log)
+                .format_x(|value| format!("{value} Hz"))
+                .x_label("Frequency")
+                .show(ui);
+            state.report_view("Log events", &response);
+        },
+    );
+}
+
+/// A damped wave sampled every 5 ms, with a gap.
+fn capture() -> (LinkedChannel, LinkedChannel) {
+    let xs = (0..=2000).map(|i| f64::from(i) * 0.005);
+    let voltage = xs.clone().map(|t| {
+        let y = 4.0 * (-t / 4.0).exp() * (t * 3.0).sin() + 0.5;
+        (t, if (5.2..5.4).contains(&t) { f64::NAN } else { y })
+    });
+    let current = xs.map(|t| {
+        let y = 0.8 + 0.6 * (t * 1.3).cos() * (-t / 6.0).exp();
+        (t, y, y - 0.08, y + 0.08)
+    });
+    let voltage = LinkedChannel::new("voltage", "Voltage", voltage.collect::<Vec<_>>())
+        .unit("V")
+        .threshold(1.0)
+        .baseline(0.5)
+        .reference((0..=40).map(|i| {
+            let t = f64::from(i) * 0.25;
+            (t, 0.5 + 3.0 * (-t / 3.0).exp() * (t * 3.0).sin())
+        }))
+        .band([(0.0, -4.0, 5.0), (5.0, -1.5, 2.5), (10.0, -0.5, 1.5)])
+        .point("p1", "Overshoot", 0.52, 4.0);
+    let current = LinkedChannel::with_limits("current", "Current", current.collect::<Vec<_>>())
+        .unit("A")
+        .format_y(|value| format!("{value:.2}"));
+    (voltage, current)
+}
+
+/// The linked line chart: channels on a shared axis, cursors, placements and readings.
+pub fn linked_line_chart(ui: &mut Ui, state: &mut ChartState) {
+    section(
+        ui,
+        "Stacked channels",
+        "Channels of one capture share the x axis, its pan and zoom, and the cursors. Drag or tab to a cursor and use the arrows; right-click a plot to place cursors and markers, or a row of the readings to delete one.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.log_x, "Logarithmic x"));
+            });
+            ui.add_space(8.0);
+            linked(ui, state, LinkedLayout::Stacked);
+        },
+    );
+    section(
+        ui,
+        "Overlay",
+        "Every channel in one plot, each with its own y axis and color, beside a legend that toggles each layer. With y zoom and pan, Ctrl+wheel over an axis zooms it and Ctrl+drag moves it, its zero snapping to the middle.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.y_axes, "Y zoom and pan"));
+            });
+            ui.add_space(8.0);
+            linked(ui, state, LinkedLayout::Overlay);
+        },
+    );
+}
+
+fn linked(ui: &mut Ui, state: &mut ChartState, layout: LinkedLayout) {
+    let (voltage, current) = capture();
+    let overlay = layout == LinkedLayout::Overlay;
+    let log_x = state.log_x && !overlay;
+    let mut chart = LinkedLineChart::new(("linked", overlay, log_x), "Capture")
+        .channel(voltage)
+        .channel(current)
+        .layout(layout)
+        .x_reference(Reference::line("trigger", "Trigger", 2.0))
+        .default_cursors(vec![ChartCursor::new("A", 1.0), ChartCursor::new("B", 3.0)])
+        .default_markers(vec![ChartCursor::new("M1", 6.0).label("Settled")])
+        .allows_y_zoom(overlay && state.y_axes)
+        .allows_y_pan(overlay && state.y_axes)
+        .format_x(seconds)
+        .x_label("Time");
+    if log_x {
+        chart = chart.x_scale(AxisScale::Log);
+    }
+    let response = chart.show(ui);
+    let name = if overlay { "Overlay" } else { "Stacked" };
+    state.report_view(name, &response.view);
+    if response.changed {
+        let cursors: Vec<String> = response
+            .cursors
+            .iter()
+            .map(|cursor| format!("{} at {:.3}", cursor.name(), cursor.value()))
+            .collect();
+        state.note(format!("{name}: cursors {}", cursors.join(", ")));
+    }
 }

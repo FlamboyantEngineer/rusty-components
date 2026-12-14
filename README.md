@@ -11,7 +11,8 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
   spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
-  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap and sparkline.
+  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
+  on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -65,6 +66,20 @@ let chart = BarChart::new("crates", "Crates sold")
 if let Some(value) = chart.active { /* the hovered or focused value */ }
 ```
 
+A linked line chart: channels on one shared x axis with cursors A and B and a readings table:
+
+```rust
+use rusty_components::{LinkedChannel, LinkedLineChart};
+
+let wave: Vec<(f64, f64)> = (0..200).map(|i| f64::from(i) / 20.0).map(|t| (t, t.sin())).collect();
+let response = LinkedLineChart::new("capture", "Capture")
+    .channel(LinkedChannel::new("v", "Voltage", wave).unit("V").threshold(0.5))
+    .format_x(|t| format!("{t:.2} s"))
+    .x_label("Time")
+    .show(ui);
+if response.changed { /* response.cursors moved */ }
+```
+
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
 memory, which eframe saves between runs.
 
@@ -82,7 +97,7 @@ tools/build-web.sh                               # the same labs for the web, in
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
 `menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `progress`, `shortcut`, `separator`,
 `layout`, `toolbar-row`, `split-view`, `dock-panel`, `chart`, `calendar-heatmap`, `sparkline`,
-`tokens`, `glyphs`.
+`event-chart`, `linked-line-chart`, `tokens`, `glyphs`.
 
 ## Updating the tokens
 
