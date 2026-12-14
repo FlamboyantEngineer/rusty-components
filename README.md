@@ -11,7 +11,7 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
   spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
-  dock panel.
+  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap and sparkline.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -51,6 +51,20 @@ let dock = DockPanel::new("details", "Details")
 dock.main(ui, |ui| { /* the main content, beside the panel */ });
 ```
 
+A bar chart with a legend, tooltips, keyboard values and a table view:
+
+```rust
+use rusty_components::{BarChart, BarSeries, Reference, Tone};
+
+let chart = BarChart::new("crates", "Crates sold")
+    .categories(["Q1", "Q2", "Q3", "Q4"])
+    .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0, 48.0]))
+    .series(BarSeries::new("pears", "Pears", [24.0, 31.0, 28.0, 35.0]))
+    .reference(Reference::line("goal", "Goal", 50.0).tone(Tone::Info))
+    .show(ui);
+if let Some(value) = chart.active { /* the hovered or focused value */ }
+```
+
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
 memory, which eframe saves between runs.
 
@@ -67,7 +81,8 @@ tools/build-web.sh                               # the same labs for the web, in
 
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
 `menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `progress`, `shortcut`, `separator`,
-`layout`, `toolbar-row`, `split-view`, `dock-panel`, `tokens`, `glyphs`.
+`layout`, `toolbar-row`, `split-view`, `dock-panel`, `chart`, `calendar-heatmap`, `sparkline`,
+`tokens`, `glyphs`.
 
 ## Updating the tokens
 

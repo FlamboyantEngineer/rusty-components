@@ -1,0 +1,453 @@
+//! Calendar heatmap (RC-CHART-11).
+
+use std::collections::BTreeMap;
+use std::hash::Hash;
+
+use egui::{
+    Color32, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+use super::format::Date;
+use super::frame::{self, Parts, Table};
+use super::marks::{self, Hit, Mark, Nav, Tip};
+use super::{Options, format, frame_options};
+use crate::common::galley;
+
+/// A day's state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DayState {
+    /// A finite value.
+    Value(f64),
+    /// Given, but not a finite number.
+    Missing,
+    /// Not given.
+    Absent,
+}
+
+/// A calendar heatmap: a square per day, a week per column, a weekday per row, shaded by
+/// level (RC-CHART-11).
+#[must_use]
+pub struct CalendarHeatmap {
+    id_salt: egui::IdSalt,
+    label: String,
+    days: BTreeMap<Date, f64>,
+    start: Option<Date>,
+    end: Option<Date>,
+    first_day_of_week: u32,
+    levels: u32,
+    min_value: Option<f64>,
+    max_value: Option<f64>,
+    cell_size: f32,
+    show_scale: bool,
+    options: Options,
+}
+
+/// A value's level from 0 to `levels`, and the scale's ends.
+#[derive(Clone, Copy)]
+struct Levels {
+    low: f64,
+    high: f64,
+    count: u32,
+}
+
+impl Levels {
+    fn of(&self, value: f64) -> u32 {
+        if value <= self.low {
+            return 0;
+        }
+        if value >= self.high {
+            return self.count;
+        }
+        let step = (self.high - self.low) / f64::from(self.count);
+        (((value - self.low) / step).ceil() as u32).clamp(1, self.count)
+    }
+
+    fn bound(&self, level: u32) -> f64 {
+        self.low + (self.high - self.low) * f64::from(level) / f64::from(self.count)
+    }
+}
+
+impl CalendarHeatmap {
+    /// A heatmap titled `label`; `id_salt` keys its state.
+    pub fn new(id_salt: impl Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
+        Self {
+            id_salt: egui::IdSalt::new(id_salt),
+            label: label.into(),
+            days: BTreeMap::new(),
+            start: None,
+            end: None,
+            first_day_of_week: 0,
+            levels: 4,
+            min_value: None,
+            max_value: None,
+            cell_size: 14.0,
+            show_scale: true,
+            options: Options::default(),
+        }
+    }
+
+    /// The days and their values; a value that is not finite is a missing reading, and a
+    /// repeated day keeps its first value.
+    pub fn days(mut self, days: impl IntoIterator<Item = (Date, f64)>) -> Self {
+        for (date, value) in days {
+            self.days.entry(date).or_insert(value);
+        }
+        self
+    }
+
+    /// The first day drawn, by default the first given day.
+    pub fn start(mut self, date: Date) -> Self {
+        self.start = Some(date);
+        self
+    }
+
+    /// The last day drawn, by default the last given day.
+    pub fn end(mut self, date: Date) -> Self {
+        self.end = Some(date);
+        self
+    }
+
+    /// The weekday that starts each column: 0 for Sunday (the default) to 6 for Saturday.
+    pub fn first_day_of_week(mut self, weekday: u32) -> Self {
+        self.first_day_of_week = weekday % 7;
+        self
+    }
+
+    /// How many levels above the lowest, 4 by default.
+    pub fn levels(mut self, levels: u32) -> Self {
+        self.levels = levels.max(1);
+        self
+    }
+
+    /// The value at or below which a day is level 0; zero, or a lower value, by default.
+    pub fn min_value(mut self, value: f64) -> Self {
+        self.min_value = Some(value);
+        self
+    }
+
+    /// The value at or above which a day is the top level; the highest value by default.
+    pub fn max_value(mut self, value: f64) -> Self {
+        self.max_value = Some(value);
+        self
+    }
+
+    /// The widest a day's square may be, 14 by default; it shrinks to fit, down to 8.
+    pub fn cell_size(mut self, size: f32) -> Self {
+        self.cell_size = size;
+        self
+    }
+
+    /// Hides the scale that names each level.
+    pub fn show_scale(mut self, show: bool) -> Self {
+        self.show_scale = show;
+        self
+    }
+
+    frame_options!();
+
+    fn range(&self) -> Option<(Date, Date)> {
+        let first = self.start.or_else(|| self.days.keys().next().copied())?;
+        let last = self.end.or_else(|| self.days.keys().next_back().copied())?;
+        (first <= last).then_some((first, last))
+    }
+
+    fn state(&self, date: Date) -> DayState {
+        match self.days.get(&date) {
+            Some(value) if value.is_finite() => DayState::Value(*value),
+            Some(_) => DayState::Missing,
+            None => DayState::Absent,
+        }
+    }
+
+    fn day_text(state: DayState) -> String {
+        match state {
+            DayState::Value(value) => format::number(value),
+            DayState::Missing => "Not recorded".to_owned(),
+            DayState::Absent => "No data".to_owned(),
+        }
+    }
+
+    /// Draws the heatmap.
+    pub fn show(self, ui: &mut Ui) -> frame::ChartResponse {
+        let id = ui.make_persistent_id(self.id_salt);
+        let memory = frame::Memory::load(ui, id, &self.options);
+        let range = self.range();
+        let values: Vec<f64> = range
+            .map(|(first, last)| {
+                self.days
+                    .range(first..=last)
+                    .map(|(_, value)| *value)
+                    .filter(|value| value.is_finite())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let summary = match range {
+            Some((first, last)) if !values.is_empty() => {
+                let days = last.days() - first.days() + 1;
+                let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+                let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                format!(
+                    "{days} {}, {} {}, from {} to {}",
+                    if days == 1 { "day" } else { "days" },
+                    values.len(),
+                    if values.len() == 1 { "value" } else { "values" },
+                    format::number(low),
+                    format::number(high)
+                )
+            }
+            _ => "No data".to_owned(),
+        };
+        let table = |_: &frame::Memory| Table {
+            columns: vec!["Date".to_owned(), "Value".to_owned()],
+            rows: range
+                .map(|(first, last)| {
+                    self.days
+                        .range(first..=last)
+                        .map(|(date, _)| vec![date.medium(), Self::day_text(self.state(*date))])
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
+        let parts = Parts {
+            summary,
+            empty: values.is_empty(),
+            legend: None,
+            table: &table,
+        };
+        frame::show(
+            ui,
+            id,
+            &self.label,
+            &self.options,
+            memory,
+            &parts,
+            |ui, memory| {
+                let (first, last) = range?;
+                self.draw(ui, id, memory, first, last, &values)
+            },
+        )
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn draw(
+        &self,
+        ui: &mut Ui,
+        id: egui::Id,
+        memory: &mut frame::Memory,
+        first: Date,
+        last: Date,
+        values: &[f64],
+    ) -> Option<frame::ValueRef> {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let font = theme.font(tokens.font_size_sm, Weight::Regular);
+        let low = self
+            .min_value
+            .unwrap_or_else(|| values.iter().copied().fold(0.0, f64::min));
+        let high = self
+            .max_value
+            .unwrap_or_else(|| values.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+            .max(low);
+        let levels = Levels {
+            low,
+            high,
+            count: self.levels,
+        };
+        let first_week = first.add_days(-i64::from(
+            (first.weekday() + 7 - self.first_day_of_week) % 7,
+        ));
+        let weeks = ((last.days() - first_week.days()) / 7 + 1) as usize;
+        // Room for the weekday names (the widest plus 12) and 18 for the month names.
+        let left = (0..7)
+            .map(|row| {
+                galley(ui, first_week.add_days(row).weekday_name(), font.clone())
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max)
+            + 12.0;
+        let top = 18.0;
+        let gap = 2.0;
+        let room = (ui.available_width() - left) / weeks as f32 - gap;
+        let cell = room.floor().clamp(8.0, self.cell_size.max(8.0));
+        let pitch = cell + gap;
+        let size = vec2(left + weeks as f32 * pitch, top + 7.0 * pitch);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let painter = ui.painter();
+        for row in [1, 3, 5] {
+            let text = galley(ui, first_week.add_days(row).weekday_name(), font.clone());
+            let y = rect.min.y + top + row as f32 * pitch + cell / 2.0 - text.size().y / 2.0;
+            painter.galley(pos2(rect.min.x, y), text, theme.muted());
+        }
+        let mut months: Vec<(usize, Date)> = Vec::new();
+        let mut marks = Vec::new();
+        let mut states = Vec::new();
+        let heat = tokens.category_0.color();
+        for offset in 0..=(last.days() - first.days()) {
+            let date = first.add_days(offset);
+            let place = (date.days() - first_week.days()) as usize;
+            let (column, row) = (place / 7, place % 7);
+            if offset == 0 || date.ymd().2 == 1 {
+                months.push((column, date));
+            }
+            let state = self.state(date);
+            let at = pos2(
+                rect.min.x + left + column as f32 * pitch,
+                rect.min.y + top + row as f32 * pitch,
+            );
+            let fill = match state {
+                DayState::Value(value) => Theme::mix(
+                    theme.canvas(),
+                    heat,
+                    levels.of(value) as f32 / levels.count as f32,
+                ),
+                _ => theme.canvas(),
+            };
+            let text = Self::day_text(state);
+            marks.push(Mark {
+                key: (String::new(), offset as usize),
+                row: 0,
+                along: offset as f64,
+                hit: Hit::Rect(Rect::from_min_size(at, Vec2::splat(cell))),
+                name: format!("{}: {text}", date.medium()),
+                tip: Tip {
+                    title: Some(date.medium()),
+                    color: fill,
+                    label: String::new(),
+                    value: text,
+                },
+            });
+            states.push(state);
+        }
+        for (place, (column, date)) in months.iter().enumerate() {
+            let next = months.get(place + 1).map_or(usize::MAX, |(next, _)| *next);
+            if next - column >= 3 {
+                let text = galley(ui, date.month_name(), font.clone());
+                painter.galley(
+                    pos2(rect.min.x + left + *column as f32 * pitch, rect.min.y),
+                    text,
+                    theme.muted(),
+                );
+            }
+        }
+        let state = marks::interact(ui, id, memory, &marks, Nav::Calendar, rect);
+        let painter = ui.painter();
+        for (index, (mark, day)) in marks.iter().zip(&states).enumerate() {
+            let Hit::Rect(square) = mark.hit else {
+                continue;
+            };
+            let border = if state.has_ring(index) {
+                Stroke::new(2.0, theme.focus())
+            } else if state.is_active(index) {
+                Stroke::new(1.0, theme.text())
+            } else {
+                Stroke::new(1.0, theme.border())
+            };
+            paint_square(painter, square, mark.tip.color, border, *day, &theme);
+        }
+        if self.show_scale {
+            Self::scale(ui, &levels, &states, &theme);
+        }
+        marks::active_ref(&marks, state)
+    }
+
+    /// The scale naming each level, then missing and absent days when any draw (RC-CHART-11.2).
+    fn scale(ui: &mut Ui, levels: &Levels, states: &[DayState], theme: &Theme) {
+        let heat = theme.tokens.category_0.color();
+        let mut items: Vec<(Color32, DayState, String)> = vec![(
+            theme.canvas(),
+            DayState::Value(0.0),
+            format!("{} or less", format::number(levels.low)),
+        )];
+        let named = if levels.high > levels.low {
+            levels.count
+        } else {
+            0
+        };
+        for level in 1..=named {
+            let fill = Theme::mix(theme.canvas(), heat, level as f32 / levels.count as f32);
+            let from = format::number(levels.bound(level - 1));
+            let label = if level == levels.count {
+                format!("{from} or more")
+            } else {
+                format!("{from} to {}", format::number(levels.bound(level)))
+            };
+            items.push((fill, DayState::Value(0.0), label));
+        }
+        if states.contains(&DayState::Missing) {
+            items.push((theme.canvas(), DayState::Missing, "Not recorded".to_owned()));
+        }
+        if states.contains(&DayState::Absent) {
+            items.push((theme.canvas(), DayState::Absent, "No data".to_owned()));
+        }
+        let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+        let response = ui
+            .horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(12.0, 4.0);
+                for (fill, state, label) in items {
+                    let text = galley(ui, &label, font.clone());
+                    let size = vec2(12.0 + 4.0 + text.size().x, text.size().y.max(12.0));
+                    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+                    response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &label));
+                    let square = Rect::from_min_size(
+                        pos2(rect.min.x, rect.center().y - 6.0),
+                        Vec2::splat(12.0),
+                    );
+                    paint_square(
+                        ui.painter(),
+                        square,
+                        fill,
+                        Stroke::new(1.0, theme.border()),
+                        state,
+                        theme,
+                    );
+                    ui.painter().galley(
+                        pos2(square.max.x + 4.0, rect.center().y - text.size().y / 2.0),
+                        text,
+                        theme.text(),
+                    );
+                }
+            })
+            .response;
+        response.widget_info(|| WidgetInfo::labeled(Role::List, true, "Scale"));
+    }
+}
+
+/// A day's square: its fill and border, dashed when missing, faded when absent.
+fn paint_square(
+    painter: &egui::Painter,
+    square: Rect,
+    fill: Color32,
+    border: Stroke,
+    state: DayState,
+    theme: &Theme,
+) {
+    let corner = rusty_theme::radius(theme.tokens.radius_xs);
+    match state {
+        DayState::Missing => {
+            painter.rect_filled(square, corner, fill);
+            let edge = square.shrink(0.5);
+            let outline = [
+                edge.left_top(),
+                edge.right_top(),
+                edge.right_bottom(),
+                edge.left_bottom(),
+                edge.left_top(),
+            ];
+            painter.extend(Shape::dashed_line(&outline, border, 2.0, 2.0));
+        }
+        DayState::Absent => {
+            painter.rect(
+                square,
+                corner,
+                theme.disabled(fill),
+                Stroke::new(border.width, theme.disabled(border.color)),
+                StrokeKind::Inside,
+            );
+        }
+        DayState::Value(_) => {
+            painter.rect(square, corner, fill, border, StrokeKind::Inside);
+        }
+    }
+}
