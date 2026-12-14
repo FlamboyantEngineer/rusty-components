@@ -281,7 +281,7 @@ fn disabled_action_with_tooltip_stays_focusable() {
     assert_eq!(focused_label(&harness).as_deref(), Some("Share"));
     harness.get_by_label("Share").click();
     harness.run();
-    assert!(harness.state().pressed.is_empty());
+    assert_eq!(harness.state().pressed, Vec::<String>::new());
 }
 
 // RC-ACTION-ROW-2.4: in a toolbar the arrow keys move focus between the actions.
@@ -488,7 +488,7 @@ fn read_only_reactions_refuse_presses() {
     assert!(harness.query_by_label("Add reaction").is_none());
     harness.get_by_label("🎉 1, reacted by Ana Lima").click();
     harness.run();
-    assert!(harness.state().is_empty());
+    assert_eq!(*harness.state(), Vec::<(String, bool)>::new());
 }
 
 // RC-REACTION-BAR-1.7: the summary chip names every reaction and the reader's own.
