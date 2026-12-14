@@ -37,6 +37,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Lint with persistence
+        run: cargo clippy -p rusty-components --all-targets --features persistence -- -D warnings
       - name: Test
         run: cargo test --workspace
       - name: Web labs build

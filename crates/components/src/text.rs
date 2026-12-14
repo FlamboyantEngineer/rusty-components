@@ -232,71 +232,93 @@ impl Badge {
     }
 }
 
-impl Widget for Badge {
-    fn ui(self, ui: &mut Ui) -> Response {
-        let theme = Theme::of(ui);
+impl Badge {
+    /// The badge's metrics: height, padding, font size and icon size.
+    fn metrics(&self, theme: &Theme) -> (f32, f32, f32, f32) {
         let tokens = theme.tokens;
         let (height, padding, font_size) = match self.size {
             Size::Xs | Size::Sm => (18.0, 6.0, tokens.font_size_2xs),
             Size::Md => (22.0, 8.0, tokens.font_size_sm),
             Size::Lg => (26.0, 10.0, tokens.font_size),
         };
+        (height, padding, font_size, font_size + 2.0)
+    }
+
+    /// The size the badge takes.
+    pub(crate) fn desired_size(&self, ui: &Ui) -> Vec2 {
+        let theme = Theme::of(ui);
+        let (height, padding, font_size, icon) = self.metrics(&theme);
         let label = galley(
             ui,
             self.text.as_str(),
             theme.font(font_size, Weight::Medium),
         );
-        let icon = font_size + 2.0;
         let glyph_width = if self.glyph.is_some() {
             icon + 4.0
         } else {
             0.0
         };
-        let (rect, response) = ui.allocate_exact_size(
-            vec2(label.size().x + glyph_width + padding * 2.0, height),
-            Sense::hover(),
+        vec2(label.size().x + glyph_width + padding * 2.0, height)
+    }
+
+    /// Paints the badge in `rect`.
+    pub(crate) fn paint(&self, ui: &Ui, rect: Rect) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let (height, padding, font_size, icon) = self.metrics(&theme);
+        let label = galley(
+            ui,
+            self.text.as_str(),
+            theme.font(font_size, Weight::Medium),
         );
+        let neutral = self.tone == Tone::Neutral;
+        let tone = self.tone.color(&theme);
+        let tone_fill = self.tone.fill(&theme);
+        let transparent = egui::Color32::TRANSPARENT;
+        let (fill, border, text) = match self.variant {
+            BadgeVariant::Subtle if neutral => (theme.surface(), theme.border(), theme.text()),
+            BadgeVariant::Subtle => (
+                theme.tint(tone_fill, tokens.tint_subtle),
+                theme.tint(tone_fill, tokens.tint_border),
+                theme.text(),
+            ),
+            BadgeVariant::Solid if neutral => (theme.muted(), transparent, theme.canvas()),
+            BadgeVariant::Solid => (tone_fill, transparent, self.tone.on_fill(&theme)),
+            BadgeVariant::Outline if neutral => (transparent, theme.border(), theme.text()),
+            BadgeVariant::Outline => (transparent, tone_fill, tone),
+            BadgeVariant::Ghost if neutral => (transparent, transparent, theme.text()),
+            BadgeVariant::Ghost => (transparent, transparent, tone),
+        };
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            rusty_theme::radius(height / 2.0),
+            fill,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let mut x = rect.min.x + padding;
+        if let Some(glyph) = self.glyph {
+            glyph.paint(
+                painter,
+                Rect::from_min_size(pos2(x, rect.center().y - icon / 2.0), Vec2::splat(icon)),
+                text,
+            );
+            x += icon + 4.0;
+        }
+        let pos = Align2::LEFT_CENTER
+            .anchor_size(pos2(x, rect.center().y), label.size())
+            .min;
+        painter.galley(pos, label, text);
+    }
+}
+
+impl Widget for Badge {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let (rect, response) = ui.allocate_exact_size(self.desired_size(ui), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.text));
         if ui.is_rect_visible(rect) {
-            let neutral = self.tone == Tone::Neutral;
-            let tone = self.tone.color(&theme);
-            let tone_fill = self.tone.fill(&theme);
-            let transparent = egui::Color32::TRANSPARENT;
-            let (fill, border, text) = match self.variant {
-                BadgeVariant::Subtle if neutral => (theme.surface(), theme.border(), theme.text()),
-                BadgeVariant::Subtle => (
-                    theme.tint(tone_fill, tokens.tint_subtle),
-                    theme.tint(tone_fill, tokens.tint_border),
-                    theme.text(),
-                ),
-                BadgeVariant::Solid if neutral => (theme.muted(), transparent, theme.canvas()),
-                BadgeVariant::Solid => (tone_fill, transparent, self.tone.on_fill(&theme)),
-                BadgeVariant::Outline if neutral => (transparent, theme.border(), theme.text()),
-                BadgeVariant::Outline => (transparent, tone_fill, tone),
-                BadgeVariant::Ghost if neutral => (transparent, transparent, theme.text()),
-                BadgeVariant::Ghost => (transparent, transparent, tone),
-            };
-            let painter = ui.painter();
-            painter.rect(
-                rect,
-                rusty_theme::radius(height / 2.0),
-                fill,
-                Stroke::new(1.0, border),
-                StrokeKind::Inside,
-            );
-            let mut x = rect.min.x + padding;
-            if let Some(glyph) = self.glyph {
-                glyph.paint(
-                    painter,
-                    Rect::from_min_size(pos2(x, rect.center().y - icon / 2.0), Vec2::splat(icon)),
-                    text,
-                );
-                x += icon + 4.0;
-            }
-            let pos = Align2::LEFT_CENTER
-                .anchor_size(pos2(x, rect.center().y), label.size())
-                .min;
-            painter.galley(pos, label, text);
+            self.paint(ui, rect);
         }
         response
     }
