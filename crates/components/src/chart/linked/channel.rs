@@ -1,0 +1,469 @@
+//! A linked chart's channels and the measurements read from them (RC-CHART-15.1 to 15.3).
+
+use crate::chart::scale::nice;
+use crate::chart::viewport::AxisScale;
+
+/// One acquired sample: x, y (not finite when missing) and optional error limits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Sample {
+    pub x: f64,
+    pub y: f64,
+    pub limits: Option<(f64, f64)>,
+}
+
+/// A fixed, labelled point on one channel (RC-CHART-15.2).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ChannelPoint {
+    pub id: String,
+    pub label: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One channel of a linked line chart: acquired samples along the shared x axis, with their own
+/// y axis, and optional reference trace, acceptance band, threshold, baseline and points.
+#[must_use]
+pub struct LinkedChannel {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) samples: Vec<Sample>,
+    pub(crate) unit: Option<String>,
+    pub(crate) format_y: Option<Box<dyn Fn(f64) -> String>>,
+    pub(crate) y_range: Option<(f64, f64)>,
+    pub(crate) y_scale: AxisScale,
+    pub(crate) reference: Vec<(f64, f64)>,
+    pub(crate) band: Vec<(f64, f64, f64)>,
+    pub(crate) threshold: Option<f64>,
+    pub(crate) baseline: Option<f64>,
+    pub(crate) points: Vec<ChannelPoint>,
+}
+
+/// Sorts by x, keeping the given order at ties, and drops samples without a finite x.
+fn ordered<T>(items: impl IntoIterator<Item = T>, x: impl Fn(&T) -> f64) -> Vec<T> {
+    let mut items: Vec<T> = items
+        .into_iter()
+        .filter(|item| x(item).is_finite())
+        .collect();
+    items.sort_by(|a, b| x(a).total_cmp(&x(b)));
+    items
+}
+
+impl LinkedChannel {
+    /// A channel named `label`, keyed by `id`, from `(x, y)` samples; a y that is not finite is
+    /// missing and breaks the line.
+    pub fn new(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        samples: impl IntoIterator<Item = (f64, f64)>,
+    ) -> Self {
+        Self::with_limits(
+            id,
+            label,
+            samples.into_iter().map(|(x, y)| (x, y, f64::NAN, f64::NAN)),
+        )
+    }
+
+    /// A channel whose samples carry `(x, y, lower, upper)`: a lower limit at or below the
+    /// upper one shades an envelope at that x; other limits break it.
+    pub fn with_limits(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        samples: impl IntoIterator<Item = (f64, f64, f64, f64)>,
+    ) -> Self {
+        let samples = ordered(
+            samples.into_iter().map(|(x, y, lower, upper)| Sample {
+                x,
+                y,
+                limits: (lower.is_finite() && upper.is_finite() && lower <= upper)
+                    .then_some((lower, upper)),
+            }),
+            |sample| sample.x,
+        );
+        Self {
+            id: id.into(),
+            label: label.into(),
+            samples,
+            unit: None,
+            format_y: None,
+            y_range: None,
+            y_scale: AxisScale::Linear,
+            reference: Vec::new(),
+            band: Vec::new(),
+            threshold: None,
+            baseline: None,
+            points: Vec::new(),
+        }
+    }
+
+    /// The amplitude's unit, written after the channel's name and in its readout column.
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+
+    /// Writes amplitudes on the axis and in the readout.
+    pub fn format_y(mut self, format_y: impl Fn(f64) -> String + 'static) -> Self {
+        self.format_y = Some(Box::new(format_y));
+        self
+    }
+
+    /// Fixes the y axis's full range instead of fitting the data.
+    pub fn y_range(mut self, low: f64, high: f64) -> Self {
+        if low < high {
+            self.y_range = Some((low, high));
+        }
+        self
+    }
+
+    /// Spaces y linearly (the default) or logarithmically; a log axis draws positive values only.
+    pub fn y_scale(mut self, scale: AxisScale) -> Self {
+        self.y_scale = scale;
+        self
+    }
+
+    /// A dashed reference trace sampled on its own x grid.
+    pub fn reference(mut self, samples: impl IntoIterator<Item = (f64, f64)>) -> Self {
+        self.reference = ordered(samples, |sample| sample.0);
+        self
+    }
+
+    /// An acceptance band of `(x, lower, upper)` on its own x grid, interpolated between its
+    /// samples; a sample outside it is what "First sample outside band" finds.
+    pub fn band(mut self, band: impl IntoIterator<Item = (f64, f64, f64)>) -> Self {
+        self.band = ordered(band, |sample| sample.0);
+        self
+    }
+
+    /// A horizontal level the crossing placements look for.
+    pub fn threshold(mut self, value: f64) -> Self {
+        self.threshold = value.is_finite().then_some(value);
+        self
+    }
+
+    /// A horizontal resting level, drawn dotted.
+    pub fn baseline(mut self, value: f64) -> Self {
+        self.baseline = value.is_finite().then_some(value);
+        self
+    }
+
+    /// A fixed point labelled `label` at `(x, y)`, keyed by `id` within the channel.
+    pub fn point(
+        mut self,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        x: f64,
+        y: f64,
+    ) -> Self {
+        self.points.push(ChannelPoint {
+            id: id.into(),
+            label: label.into(),
+            x,
+            y,
+        });
+        self
+    }
+
+    /// The channel's name with its unit: `Voltage (V)`.
+    pub(crate) fn title(&self) -> String {
+        match &self.unit {
+            Some(unit) => format!("{} ({unit})", self.label),
+            None => self.label.clone(),
+        }
+    }
+
+    /// An amplitude as the channel writes it.
+    pub(crate) fn write(&self, value: f64) -> String {
+        self.format_y.as_ref().map_or_else(
+            || crate::chart::format::number(value),
+            |format_y| format_y(value),
+        )
+    }
+
+    /// The y axis's full range: `y_range`, else the samples, limits, reference, band, threshold
+    /// and baseline, rounded outward on a linear axis.
+    pub(crate) fn home(&self) -> (f64, f64) {
+        if let Some(range) = self.y_range {
+            return range;
+        }
+        let scale = self.y_scale;
+        let values = self
+            .samples
+            .iter()
+            .flat_map(|s| {
+                let (lower, upper) = s.limits.unwrap_or((s.y, s.y));
+                [s.y, lower, upper]
+            })
+            .chain(self.reference.iter().map(|r| r.1))
+            .chain(self.band.iter().flat_map(|b| [b.1, b.2]))
+            .chain(self.threshold)
+            .chain(self.baseline);
+        let Some((low, high)) = crate::chart::viewport::extent(values, scale) else {
+            return if scale == AxisScale::Log {
+                (1.0, 10.0)
+            } else {
+                (0.0, 1.0)
+            };
+        };
+        match scale {
+            AxisScale::Linear if crate::chart::same(low, high) => (low - 1.0, high + 1.0),
+            AxisScale::Linear => nice(low, high, 5),
+            AxisScale::Log if crate::chart::same(low, high) => (low / 10.0, high * 10.0),
+            AxisScale::Log => (
+                10f64.powf(low.log10().floor()),
+                10f64.powf(high.log10().ceil()),
+            ),
+        }
+    }
+
+    /// The x values the channel draws, for the shared extent.
+    pub(crate) fn xs(&self) -> impl Iterator<Item = f64> + '_ {
+        self.samples
+            .iter()
+            .map(|s| s.x)
+            .chain(self.reference.iter().map(|r| r.0))
+            .chain(self.band.iter().map(|b| b.0))
+    }
+
+    /// The samples whose x lies in `range`, with one more on each side so lines reach the edges.
+    pub(crate) fn window(&self, range: (f64, f64)) -> &[Sample] {
+        let start = self.samples.partition_point(|s| s.x < range.0);
+        let end = self.samples.partition_point(|s| s.x <= range.1);
+        &self.samples[start.saturating_sub(1)..(end + 1).min(self.samples.len())]
+    }
+
+    /// The samples strictly inside `range`, for the measurements.
+    fn inside(&self, range: (f64, f64)) -> impl Iterator<Item = &Sample> {
+        self.samples
+            .iter()
+            .filter(move |s| s.x >= range.0 && s.x <= range.1)
+    }
+
+    /// The reading at `x` (RC-CHART-15.2): the acquired sample there, else a value interpolated
+    /// along the plotted segment between two valid samples, in the axes' displayed scales; `None`
+    /// across a gap or outside the samples.
+    pub(crate) fn sample_at(&self, x: f64, x_scale: AxisScale) -> Option<Reading> {
+        let after = self.samples.partition_point(|s| s.x < x);
+        if let Some(exact) = self
+            .samples
+            .get(after)
+            .filter(|s| crate::chart::same(s.x, x))
+        {
+            return exact.y.is_finite().then_some(Reading {
+                y: exact.y,
+                interpolated: false,
+            });
+        }
+        let (a, b) = (
+            self.samples.get(after.checked_sub(1)?)?,
+            self.samples.get(after)?,
+        );
+        if !a.y.is_finite() || !b.y.is_finite() {
+            return None;
+        }
+        let (xa, xb, xv) = (
+            x_scale.forward(a.x)?,
+            x_scale.forward(b.x)?,
+            x_scale.forward(x)?,
+        );
+        let (ya, yb) = (self.y_scale.forward(a.y)?, self.y_scale.forward(b.y)?);
+        let t = (xv - xa) / (xb - xa);
+        Some(Reading {
+            y: self.y_scale.back(ya + (yb - ya) * t),
+            interpolated: true,
+        })
+    }
+
+    /// The band's limits at `x`, interpolated linearly between its samples.
+    fn band_at(&self, x: f64) -> Option<(f64, f64)> {
+        let after = self.band.partition_point(|b| b.0 < x);
+        if let Some(exact) = self.band.get(after).filter(|b| crate::chart::same(b.0, x)) {
+            return Some((exact.1, exact.2));
+        }
+        let (a, b) = (self.band.get(after.checked_sub(1)?)?, self.band.get(after)?);
+        let t = (x - a.0) / (b.0 - a.0);
+        let lower = a.1 + (b.1 - a.1) * t;
+        let upper = a.2 + (b.2 - a.2) * t;
+        (lower <= upper).then_some((lower, upper))
+    }
+
+    /// Where a placement puts a mark, looking at the full-resolution samples in `range`
+    /// (RC-CHART-15.3).
+    pub(crate) fn place(&self, target: Target, range: (f64, f64)) -> Option<f64> {
+        let valid = || self.inside(range).filter(|s| s.y.is_finite());
+        match target {
+            Target::Minimum => valid()
+                .fold(None, |best: Option<&Sample>, s| match best {
+                    Some(best) if best.y <= s.y => Some(best),
+                    _ => Some(s),
+                })
+                .map(|s| s.x),
+            Target::Maximum => valid()
+                .fold(None, |best: Option<&Sample>, s| match best {
+                    Some(best) if best.y >= s.y => Some(best),
+                    _ => Some(s),
+                })
+                .map(|s| s.x),
+            Target::Rising | Target::Falling => {
+                let level = self.threshold?;
+                let samples: Vec<&Sample> = self.inside(range).collect();
+                samples.windows(2).find_map(|pair| {
+                    let (a, b) = (pair[0], pair[1]);
+                    if !a.y.is_finite() || !b.y.is_finite() {
+                        return None;
+                    }
+                    let crosses = match target {
+                        Target::Rising => a.y < level && b.y >= level,
+                        _ => a.y > level && b.y <= level,
+                    };
+                    crosses.then(|| a.x + (b.x - a.x) * (level - a.y) / (b.y - a.y))
+                })
+            }
+            Target::Outside => valid()
+                .find(|s| {
+                    self.band_at(s.x)
+                        .is_some_and(|(lower, upper)| s.y < lower || s.y > upper)
+                })
+                .map(|s| s.x),
+        }
+    }
+
+    /// The largest minus the smallest valid sample in `range`.
+    pub(crate) fn peak_to_peak(&self, range: (f64, f64)) -> Option<f64> {
+        let (low, high) = self
+            .inside(range)
+            .filter(|s| s.y.is_finite())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
+                (low.min(s.y), high.max(s.y))
+            });
+        (low <= high).then_some(high - low)
+    }
+}
+
+/// A channel's value at a coordinate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Reading {
+    pub y: f64,
+    /// Read between two samples rather than at one.
+    pub interpolated: bool,
+}
+
+/// Where a placement looks (RC-CHART-15.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Minimum,
+    Maximum,
+    Rising,
+    Falling,
+    Outside,
+}
+
+impl Target {
+    pub const ALL: [Self; 5] = [
+        Self::Minimum,
+        Self::Maximum,
+        Self::Rising,
+        Self::Falling,
+        Self::Outside,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Minimum => "Minimum",
+            Self::Maximum => "Maximum",
+            Self::Rising => "First rising crossing",
+            Self::Falling => "First falling crossing",
+            Self::Outside => "First sample outside band",
+        }
+    }
+}
+
+/// The first alphabetic id no cursor uses: A to Z, then AA, AB and on (RC-CHART-15.2).
+pub(crate) fn next_id(taken: &[&str]) -> String {
+    // Of the first `taken.len() + 1` names, one is free.
+    (0..=taken.len())
+        .map(|mut index| {
+            let mut name = Vec::new();
+            loop {
+                name.push(b'A' + (index % 26) as u8);
+                if index < 26 {
+                    break;
+                }
+                index = index / 26 - 1;
+            }
+            name.reverse();
+            String::from_utf8(name).unwrap_or_default()
+        })
+        .find(|name| !taken.contains(&name.as_str()))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wave() -> LinkedChannel {
+        LinkedChannel::new(
+            "v",
+            "Voltage",
+            [
+                (0.0, 0.0),
+                (1.0, 2.0),
+                (2.0, f64::NAN),
+                (3.0, -1.0),
+                (4.0, 1.0),
+            ],
+        )
+        .threshold(0.5)
+        .band([(0.0, -0.5, 2.5), (4.0, -0.5, 0.5)])
+    }
+
+    // RC-CHART-15.2: readings are exact at samples, interpolated between, missing across gaps.
+    #[test]
+    fn readings_follow_the_plotted_segments() {
+        let channel = wave();
+        let exact = channel.sample_at(1.0, AxisScale::Linear);
+        assert_eq!(
+            exact,
+            Some(Reading {
+                y: 2.0,
+                interpolated: false
+            })
+        );
+        let between = channel.sample_at(0.5, AxisScale::Linear);
+        assert_eq!(
+            between,
+            Some(Reading {
+                y: 1.0,
+                interpolated: true
+            })
+        );
+        assert_eq!(channel.sample_at(1.5, AxisScale::Linear), None);
+        assert_eq!(channel.sample_at(9.0, AxisScale::Linear), None);
+    }
+
+    // RC-CHART-15.3: placements read full-resolution samples in the visible range.
+    #[test]
+    fn placements_find_extremes_crossings_and_the_band() {
+        let channel = wave();
+        let all = (0.0, 4.0);
+        assert_eq!(channel.place(Target::Minimum, all), Some(3.0));
+        assert_eq!(channel.place(Target::Maximum, all), Some(1.0));
+        assert_eq!(channel.place(Target::Rising, all), Some(0.25));
+        assert_eq!(channel.place(Target::Rising, (2.0, 4.0)), Some(3.75));
+        assert_eq!(channel.place(Target::Falling, all), None);
+        // At x 3 the band runs from -0.5 to 1.0, so -1 is outside it.
+        assert_eq!(channel.place(Target::Outside, all), Some(3.0));
+        assert_eq!(channel.peak_to_peak(all), Some(3.0));
+        assert_eq!(channel.peak_to_peak((3.5, 4.0)), Some(0.0));
+    }
+
+    // RC-CHART-15.2: new cursors take the first free alphabetic id.
+    #[test]
+    fn new_ids_are_alphabetic() {
+        assert_eq!(next_id(&["A", "B"]), "C");
+        assert_eq!(next_id(&["B"]), "A");
+        let taken: Vec<String> = (0..26).map(|i| ((b'A' + i) as char).to_string()).collect();
+        let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
+        assert_eq!(next_id(&taken), "AA");
+    }
+}

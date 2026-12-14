@@ -2,8 +2,8 @@
 
 Reference: ui-components `specs/CHART.md`, `specs/SCALES.md`, `labs/reference/chart.css`.
 
-`BarChart`, `LineChart`, `DonutChart`, `ScatterChart` and `CalendarHeatmap` draw complete charts
-in a shared frame; `Sparkline` draws a word-sized line. Strings are English, as ui-components'
+`BarChart`, `LineChart`, `DonutChart`, `ScatterChart`, `CalendarHeatmap`, `EventChart` and
+`LinkedLineChart` draw complete charts in a shared frame; `Sparkline` draws a word-sized line. Strings are English, as ui-components'
 `en` locale writes them. Every chart takes an id salt that keys its state (hidden series, the
 view, the keyboard's value) and returns a `ChartResponse`.
 
@@ -174,8 +174,70 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **13.1** The sparkline is an image named by its `label`, taking no tab stop.
 - **13.2** It is described by `Low <low>, high <high>, last <last>`, or `No data`.
 
+## RC-CHART-14 Numeric viewport
+
+- **14.1** `EventChart` and `LinkedLineChart` show a visible x range over the data's extent,
+  spaced linearly or, with `x_scale(AxisScale::Log)`, logarithmically (only positive values
+  draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
+  `ViewResponse` reports the range and whether the reader changed it. `format_x` writes ticks,
+  names and tables; `x_label` names the axis under the plot.
+- **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
+  Shift+drag zooms to an interval (shaded while it is chosen), Ctrl+wheel or a pinch zooms around
+  the pointer. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
+  and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
+  plot's menu has Reset view.
+
+## RC-CHART-15 Linked line chart
+
+- **15.1** Channels (`LinkedChannel`) of `(x, y)` samples, with optional `(lower, upper)` limits,
+  share the x axis, its margin, ticks and viewport. Each has its own linear or logarithmic y axis
+  (`y_range`, `y_scale`, `unit`, `format_y`), and may draw a dashed reference trace, an
+  acceptance band on its own x grid, a dotted baseline, a threshold and fixed labelled points. A
+  missing y breaks the line, a missing or reversed limit the envelope. Each pixel column keeps
+  its first, lowest, highest and last sample. Stacked plots are 160 tall, each under its name
+  and, when it draws more than its trace, toggles for each layer; `channel_height` changes it.
+  The table view lists every sample, reference sample and limit.
+- **15.2** Cursors (`ChartCursor`) are sliders named `Cursor <name>` whose value reads the
+  coordinate and every channel's reading, `≈` marking one interpolated along the plotted
+  segment; a reading across a gap or outside the samples is `No data`. Without cursors the chart
+  starts with A and B at the ends of the capture. Drag a cursor, or focus it and press the
+  arrows (a hundredth of the view, Shift a tenth) or Home and End (the view's edges); it snaps
+  to a sample within 8 px. Delete removes it unless it is permanent; so does its menu. Markers
+  are dotted lines that move the same way. `cursors` and `markers` let the host hold them;
+  `LinkedResponse` reports them.
+- **15.3** The readings table lists each cursor, marker, fixed x reference (noted `Fixed`) and
+  point, a column per channel with its unit, a footer of B − A and peak-to-peak over the visible
+  range, and |Δx| in its caption. Columns size from their headings. A row's name is a button
+  that selects the row: a cursor or marker draws in the focus color, B − A selects A and B,
+  peak-to-peak rings each channel's lowest and highest sample in view. Clicking a point selects
+  its row too.
+- **15.4** The plot's menu inserts a cursor with the first free alphabetic id (A to Z, then AA),
+  places A, B, a marker or a new marker here, at the nearest sample or at a channel's first
+  minimum, maximum, rising or falling threshold crossing (interpolated) or sample outside its
+  band, places A and B at a channel's minimum and maximum, zooms between the cursors and resets
+  the view. Placements read the full-resolution samples in view; unavailable ones are disabled.
+- **15.5** `LinkedLayout::Overlay` draws every channel in one plot, 320 tall, each in its series
+  color with its own y axis titled by its unit, the first innermost with the grid, and a legend
+  of layer toggles beside the plot; hovering a channel's toggles draws it above the others.
+- **15.6** With `allows_y_zoom`, Ctrl+wheel over an axis's strip left of the plot zooms that axis
+  around the pointer, out no further than its full range. With `allows_y_pan`, Ctrl+drag there
+  moves it; a linear axis's zero snaps within 8 px to the plot's middle or another axis's zero,
+  with a dashed guide (Alt drags freely). The strip's menu centres zero, aligns it with another
+  axis and resets the axis; the plot's menu resets every axis. `y_ranges` lets the host hold them.
+
+## RC-CHART-16 Event chart
+
+- **16.1** Events (`ChartEvent`) are points or inclusive intervals; invalid ones (not finite, or
+  ending before they start) are left out and the rest sorted by start. They draw on an 80 tall
+  track, as dots of radius 5 or bars 10 tall, named `<label>, <start>` or `<label>, <start> –
+  <end>`, writing the exact number after a formatted value that differs from it. They share one
+  tab stop with Left, Right, Home and End, and show their details on hover or focus. The summary
+  counts the events; the table lists Point, Start and End.
+
 ## Not ported yet
 
-The numeric viewport, the linked line chart and the event chart; value formatters and custom
-tooltips; date-times (dates are whole days); locales other than English; right-to-left mirroring;
-in-plot legend placements.
+Linked charts: differential cursor pairs, host measurement rows and highlights, editing positions
+and names in the readings table, shared y axes in the overlay (`yAxis`), host plot actions and
+keyboard opening of the plot menu (Shift+F10). Charts generally: custom tooltips; date-times
+(dates are whole days); locales other than English; right-to-left mirroring; in-plot legend
+placements.
