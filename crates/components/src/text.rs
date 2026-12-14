@@ -1,0 +1,468 @@
+//! Link, badge, shortcut and separator: small text pieces (`specs/TEXT.md`).
+
+use egui::{
+    Align2, CursorIcon, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Glyph, Tone,
+    common::{focus_visible, galley, paint_focus_halo},
+};
+
+/// When a link is underlined.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Underline {
+    /// Only while hovered or focused; the link is medium weight so it keeps a cue besides color.
+    #[default]
+    Hover,
+    /// Always.
+    Always,
+    /// Never; medium weight like `Hover`.
+    None,
+}
+
+/// A link: accent text that opens `url` or reports a click (RC-LINK-1).
+#[must_use = "add it with `ui.add(link)`"]
+pub struct Link {
+    text: String,
+    url: Option<String>,
+    underline: Underline,
+    secondary: bool,
+    external: bool,
+    size: Option<f32>,
+}
+
+impl Link {
+    /// A link that only reports clicks.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            url: None,
+            underline: Underline::default(),
+            secondary: false,
+            external: false,
+            size: None,
+        }
+    }
+
+    /// Opens `url` when clicked, through egui's `open_url`.
+    pub fn url(mut self, url: impl Into<String>) -> Self {
+        self.url = Some(url.into());
+        self
+    }
+
+    /// When the link is underlined.
+    pub fn underline(mut self, underline: Underline) -> Self {
+        self.underline = underline;
+        self
+    }
+
+    /// Takes the surrounding text color instead of the accent.
+    pub fn secondary(mut self, secondary: bool) -> Self {
+        self.secondary = secondary;
+        self
+    }
+
+    /// Marks a link that leaves the app with a trailing arrow.
+    pub fn external(mut self, external: bool) -> Self {
+        self.external = external;
+        self
+    }
+
+    /// The type size; the body size by default.
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
+impl Widget for Link {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let enabled = ui.is_enabled();
+        let size = self.size.unwrap_or(tokens.font_size);
+        let weight = if self.underline == Underline::Always {
+            Weight::Regular
+        } else {
+            Weight::Medium
+        };
+        let label = galley(ui, self.text.as_str(), theme.font(size, weight));
+        let arrow = if self.external { size * 0.9 } else { 0.0 };
+        let gap = if self.external { 2.0 } else { 0.0 };
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(label.size().x + gap + arrow, label.size().y),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        response.widget_info(|| WidgetInfo::labeled(Role::Link, enabled, &self.text));
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            let color = if !enabled {
+                theme.muted()
+            } else if self.secondary {
+                theme.text()
+            } else {
+                theme.accent_ink()
+            };
+            let pressed = response.is_pointer_button_down_on();
+            let color = if pressed {
+                color.gamma_multiply(0.8)
+            } else {
+                color
+            };
+            painter.galley(rect.min, label.clone(), color);
+            let underline = enabled
+                && match self.underline {
+                    Underline::Always => true,
+                    Underline::Hover => response.hovered() || focus_visible(&response),
+                    Underline::None => false,
+                };
+            if underline {
+                // text-underline-offset: 2px under the baseline.
+                let y = rect.min.y + label.size().y - 1.5;
+                painter.hline(
+                    rect.min.x..=rect.min.x + label.size().x,
+                    y,
+                    Stroke::new(1.0, color),
+                );
+            }
+            if self.external {
+                let glyph_rect = Rect::from_center_size(
+                    pos2(rect.max.x - arrow / 2.0, rect.center().y),
+                    Vec2::splat(arrow),
+                );
+                Glyph::ArrowTopRightOnSquare.paint(painter, glyph_rect, color);
+            }
+            if focus_visible(&response) {
+                paint_focus_halo(painter, rect, rusty_theme::radius(tokens.radius_xs), &theme);
+            }
+        }
+        if response.clicked()
+            && let Some(url) = &self.url
+        {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+        if enabled {
+            response.on_hover_cursor(CursorIcon::PointingHand)
+        } else {
+            response
+        }
+    }
+}
+
+/// How a badge draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BadgeVariant {
+    /// A tinted wash of its tone with a tinted border. The default.
+    #[default]
+    Subtle,
+    /// Filled with its tone.
+    Solid,
+    /// Its tone's border and text on no fill.
+    Outline,
+    /// Its tone's text alone.
+    Ghost,
+}
+
+impl BadgeVariant {
+    /// Every variant.
+    pub const ALL: [Self; 4] = [Self::Subtle, Self::Solid, Self::Outline, Self::Ghost];
+
+    /// The variant's name, as labs print it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Subtle => "subtle",
+            Self::Solid => "solid",
+            Self::Outline => "outline",
+            Self::Ghost => "ghost",
+        }
+    }
+}
+
+/// A badge: a short status or count in a pill (RC-BADGE-1).
+#[must_use = "add it with `ui.add(badge)`"]
+pub struct Badge {
+    text: String,
+    tone: Tone,
+    variant: BadgeVariant,
+    size: Size,
+    glyph: Option<Glyph>,
+}
+
+impl Badge {
+    /// A neutral, subtle badge.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            tone: Tone::Neutral,
+            variant: BadgeVariant::Subtle,
+            size: Size::Md,
+            glyph: None,
+        }
+    }
+
+    /// Its tone.
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// How it draws.
+    pub fn variant(mut self, variant: BadgeVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// Small (18 px), medium (22 px) or large (26 px).
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A glyph before the text.
+    pub fn glyph(mut self, glyph: Glyph) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
+}
+
+impl Widget for Badge {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let (height, padding, font_size) = match self.size {
+            Size::Xs | Size::Sm => (18.0, 6.0, tokens.font_size_2xs),
+            Size::Md => (22.0, 8.0, tokens.font_size_sm),
+            Size::Lg => (26.0, 10.0, tokens.font_size),
+        };
+        let label = galley(
+            ui,
+            self.text.as_str(),
+            theme.font(font_size, Weight::Medium),
+        );
+        let icon = font_size + 2.0;
+        let glyph_width = if self.glyph.is_some() {
+            icon + 4.0
+        } else {
+            0.0
+        };
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(label.size().x + glyph_width + padding * 2.0, height),
+            Sense::hover(),
+        );
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.text));
+        if ui.is_rect_visible(rect) {
+            let neutral = self.tone == Tone::Neutral;
+            let tone = self.tone.color(&theme);
+            let tone_fill = self.tone.fill(&theme);
+            let transparent = egui::Color32::TRANSPARENT;
+            let (fill, border, text) = match self.variant {
+                BadgeVariant::Subtle if neutral => (theme.surface(), theme.border(), theme.text()),
+                BadgeVariant::Subtle => (
+                    theme.tint(tone_fill, tokens.tint_subtle),
+                    theme.tint(tone_fill, tokens.tint_border),
+                    theme.text(),
+                ),
+                BadgeVariant::Solid if neutral => (theme.muted(), transparent, theme.canvas()),
+                BadgeVariant::Solid => (tone_fill, transparent, self.tone.on_fill(&theme)),
+                BadgeVariant::Outline if neutral => (transparent, theme.border(), theme.text()),
+                BadgeVariant::Outline => (transparent, tone_fill, tone),
+                BadgeVariant::Ghost if neutral => (transparent, transparent, theme.text()),
+                BadgeVariant::Ghost => (transparent, transparent, tone),
+            };
+            let painter = ui.painter();
+            painter.rect(
+                rect,
+                rusty_theme::radius(height / 2.0),
+                fill,
+                Stroke::new(1.0, border),
+                StrokeKind::Inside,
+            );
+            let mut x = rect.min.x + padding;
+            if let Some(glyph) = self.glyph {
+                glyph.paint(
+                    painter,
+                    Rect::from_min_size(pos2(x, rect.center().y - icon / 2.0), Vec2::splat(icon)),
+                    text,
+                );
+                x += icon + 4.0;
+            }
+            let pos = Align2::LEFT_CENTER
+                .anchor_size(pos2(x, rect.center().y), label.size())
+                .min;
+            painter.galley(pos, label, text);
+        }
+        response
+    }
+}
+
+/// A keyboard shortcut: its keys as keycaps, or as quiet text (RC-SHORTCUT-1).
+#[must_use = "add it with `ui.add(shortcut)`"]
+pub struct Shortcut {
+    keys: Vec<String>,
+    text: bool,
+}
+
+impl Shortcut {
+    /// The keys pressed together, such as `["Ctrl", "K"]`.
+    pub fn new<S: Into<String>>(keys: impl IntoIterator<Item = S>) -> Self {
+        Self {
+            keys: keys.into_iter().map(Into::into).collect(),
+            text: false,
+        }
+    }
+
+    /// Draws the keys as muted inline text, without keycaps, as menus do.
+    pub fn text(mut self, text: bool) -> Self {
+        self.text = text;
+        self
+    }
+
+    /// The keys joined with `+`, as assistive technology reads them.
+    pub fn label(&self) -> String {
+        self.keys.join("+")
+    }
+}
+
+impl Widget for Shortcut {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        if self.text {
+            let text = galley(
+                ui,
+                self.label(),
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            );
+            let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.label()));
+            ui.painter().galley(rect.min, text, theme.muted());
+            return response;
+        }
+        let font = theme.mono(tokens.font_size_sm);
+        let caps: Vec<_> = self
+            .keys
+            .iter()
+            .map(|key| galley(ui, key.as_str(), font.clone()))
+            .collect();
+        let height = 18.0;
+        let widths: Vec<f32> = caps
+            .iter()
+            .map(|cap| (cap.size().x + 8.0).max(font.size * 1.5))
+            .collect();
+        let total = widths.iter().sum::<f32>() + 2.0 * widths.len().saturating_sub(1) as f32;
+        let (rect, response) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.label()));
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            let corner = rusty_theme::radius(tokens.radius_sm);
+            let mut x = rect.min.x;
+            for (cap, width) in caps.into_iter().zip(widths) {
+                let key = Rect::from_min_size(pos2(x, rect.min.y), vec2(width, height));
+                // A keycap: the border is a pixel thicker at the bottom.
+                painter.rect_filled(key, corner, theme.border());
+                painter.rect(
+                    Rect::from_min_max(key.min + vec2(1.0, 1.0), key.max - vec2(1.0, 2.0)),
+                    corner,
+                    theme.surface(),
+                    Stroke::NONE,
+                    StrokeKind::Inside,
+                );
+                let pos = Align2::CENTER_CENTER
+                    .anchor_size(key.center() - vec2(0.0, 0.5), cap.size())
+                    .min;
+                painter.galley(pos, cap, theme.text());
+                x += width + 2.0;
+            }
+        }
+        response
+    }
+}
+
+/// A separator: a one-pixel border-colored rule across the available width or height, with an
+/// optional centered label (RC-SEPARATOR-1).
+#[must_use = "add it with `ui.add(separator)`"]
+pub struct Separator {
+    vertical: bool,
+    label: Option<String>,
+    spacing: f32,
+}
+
+impl Separator {
+    /// A horizontal rule.
+    pub fn horizontal() -> Self {
+        Self {
+            vertical: false,
+            label: None,
+            spacing: 8.0,
+        }
+    }
+
+    /// A vertical rule, as tall as the row.
+    pub fn vertical() -> Self {
+        Self {
+            vertical: true,
+            ..Self::horizontal()
+        }
+    }
+
+    /// A muted label in the middle of a horizontal rule.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// The space on each side of the rule.
+    pub fn spacing(mut self, spacing: f32) -> Self {
+        self.spacing = spacing;
+        self
+    }
+}
+
+impl Widget for Separator {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let stroke = Stroke::new(1.0, theme.border());
+        if self.vertical {
+            let height = ui.available_height().min(ui.spacing().interact_size.y);
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(self.spacing, height), Sense::hover());
+            ui.painter().vline(rect.center().x, rect.y_range(), stroke);
+            return response;
+        }
+        let label = self.label.as_ref().map(|text| {
+            galley(
+                ui,
+                text.as_str(),
+                theme.font(theme.tokens.font_size_sm, Weight::Regular),
+            )
+        });
+        let height = label.as_ref().map_or(1.0, |galley| galley.size().y) + self.spacing * 2.0;
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        response.widget_info(|| WidgetInfo::new(Role::Splitter));
+        let y = rect.center().y;
+        match label {
+            None => {
+                ui.painter().hline(rect.x_range(), y, stroke);
+            }
+            Some(galley) => {
+                let half = galley.size().x / 2.0 + 8.0;
+                let center = rect.center().x;
+                ui.painter().hline(rect.min.x..=center - half, y, stroke);
+                ui.painter().hline(center + half..=rect.max.x, y, stroke);
+                let pos = Align2::CENTER_CENTER
+                    .anchor_size(rect.center(), galley.size())
+                    .min;
+                ui.painter().galley(pos, galley, theme.muted());
+            }
+        }
+        response
+    }
+}

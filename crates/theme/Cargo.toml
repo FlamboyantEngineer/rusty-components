@@ -1,0 +1,22 @@
+[package]
+name = "rusty-theme"
+description = "ui-components design tokens as egui styles, light and dark, with the Geist fonts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT AND OFL-1.1"
+repository.workspace = true
+
+[features]
+default = ["geist"]
+## Embeds Geist and Geist Mono (SIL Open Font License, fonts/OFL.txt) and installs them.
+geist = []
+
+[dependencies]
+egui.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true

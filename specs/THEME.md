@@ -1,0 +1,34 @@
+# Theme
+
+## RC-THEME-1 Tokens
+
+- **1.1** The tokens are ui-components' `--ref-*` custom properties, read from
+  `labs/reference/base.css`, `labs/shadcn/tokens.css` and `labs/shadcn/bridge.css`. A browser
+  resolves every value (`tools/sync.mjs`), so `color-mix()`, `oklch()`, relative colors and
+  `calc()` come out as the labs draw them. Colors are 8-bit sRGB with straight alpha; lengths are
+  pixels at the default 16 px root.
+- **1.2** `crates/theme/tokens.json` records the values and the ui-components commit they came
+  from; `crates/theme/src/generated.rs` holds the same values as Rust constants. Neither is edited
+  by hand. `npm run check-sync` in `tools/` fails when either is stale against a ui-components
+  checkout.
+- **1.3** Two flavors, each light and dark: `Reference` (the reference stylesheet, the labs'
+  default) and `Shadcn` (shadcn/ui's neutral theme through the bridge).
+
+## RC-THEME-2 Styles
+
+- **2.1** `install(ctx, flavor)` installs the fonts and the light and dark styles; egui keeps
+  choosing between them by `ctx.set_theme`. `set_flavor` switches the flavor.
+- **2.2** egui's own widgets draw with the tokens: panels on the canvas, windows and popups
+  raised with the border and the token shadow, widgets on the surface, text in the text color,
+  hyperlinks in accent ink, warnings and errors in their tones, disabled at the disabled opacity.
+- **2.3** Every single-line control of one `Size` takes that size's control height
+  (`--ref-control-height-*`), and its type and icon sizes follow the scale ui-components uses.
+- **2.4** `Theme::mix` is CSS `color-mix(in srgb, …)`, alpha included, for the tints the
+  stylesheets compute per component.
+
+## RC-THEME-3 Fonts
+
+- **3.1** With the default `geist` feature, Geist Regular, Medium and SemiBold and Geist Mono are
+  embedded (SIL Open Font License, `crates/theme/fonts/OFL.txt`) and installed ahead of egui's
+  fonts, which remain fallbacks. `Weight` picks the face. Until the fonts are installed every
+  weight draws with the proportional family, so widgets never ask egui for a missing family.

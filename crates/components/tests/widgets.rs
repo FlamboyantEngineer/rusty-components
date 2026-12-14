@@ -1,0 +1,237 @@
+//! Behaviour of the widgets, driven through their accessibility tree as a user would: by role and
+//! label, with clicks and keys.
+
+use egui::{Key, Role};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    Button, Checkbox, DropdownMenu, Radio, SegmentedChoice, Select, Switch, Tabs, ToggleButton,
+};
+
+#[derive(Default)]
+struct Clicks {
+    count: u32,
+}
+
+// RC-BUTTON-1.1: a button reports a click, and is named by its label.
+#[test]
+fn button_reports_clicks() {
+    let mut harness = Harness::new_ui_state(
+        |ui, clicks: &mut Clicks| {
+            if ui.add(Button::new("Save")).clicked() {
+                clicks.count += 1;
+            }
+        },
+        Clicks::default(),
+    );
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().count, 1);
+}
+
+// RC-BUTTON-1.5: a pending button ignores clicks.
+#[test]
+fn pending_button_ignores_clicks() {
+    let mut harness = Harness::new_ui_state(
+        |ui, clicks: &mut Clicks| {
+            if ui.add(Button::new("Save").pending(true)).clicked() {
+                clicks.count += 1;
+            }
+        },
+        Clicks::default(),
+    );
+    harness.get_by_label("Save").click();
+    // The spinner keeps repainting, so step instead of running until the ui settles.
+    harness.run_steps(4);
+    assert_eq!(harness.state().count, 0);
+}
+
+// RC-BUTTON-1.6: a disabled button ignores clicks.
+#[test]
+fn disabled_button_ignores_clicks() {
+    let mut harness = Harness::new_ui_state(
+        |ui, clicks: &mut Clicks| {
+            if ui.add(Button::new("Save").enabled(false)).clicked() {
+                clicks.count += 1;
+            }
+        },
+        Clicks::default(),
+    );
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert_eq!(harness.state().count, 0);
+}
+
+// RC-BUTTON-1.4: an icon-only button is named by its label.
+#[test]
+fn icon_button_is_named_by_its_label() {
+    let harness = Harness::new_ui(|ui| {
+        let _ = ui.add(Button::icon(rusty_components::Glyph::Trash, "Delete"));
+    });
+    let _ = harness.get_by_role_and_label(Role::Button, "Delete");
+}
+
+// RC-BUTTON-2.1: a toggle button flips its value on click.
+#[test]
+fn toggle_button_flips() {
+    let mut harness = Harness::new_ui_state(
+        |ui, on: &mut bool| {
+            let _ = ui.add(ToggleButton::new(on, "Bold"));
+        },
+        false,
+    );
+    harness.get_by_label("Bold").click();
+    harness.run();
+    assert!(*harness.state());
+    harness.get_by_label("Bold").click();
+    harness.run();
+    assert!(!*harness.state());
+}
+
+// RC-CHECKBOX-1.1: a checkbox flips on click and on Space once focused.
+#[test]
+fn checkbox_flips_on_click_and_space() {
+    let mut harness = Harness::new_ui_state(
+        |ui, checked: &mut bool| {
+            let _ = ui.add(Checkbox::new(checked, "Remember me"));
+        },
+        false,
+    );
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Remember me")
+        .click();
+    harness.run();
+    assert!(*harness.state());
+    harness.get_by_label("Remember me").focus();
+    harness.run();
+    harness.key_press(Key::Space);
+    harness.run();
+    assert!(!*harness.state());
+}
+
+// RC-SWITCH-1.1: a switch flips on click.
+#[test]
+fn switch_flips() {
+    let mut harness = Harness::new_ui_state(
+        |ui, on: &mut bool| {
+            let _ = ui.add(Switch::new(on, "Wi-Fi"));
+        },
+        false,
+    );
+    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
+    harness.run();
+    assert!(*harness.state());
+}
+
+// RC-CHOICE-1.1: a radio picks its value.
+#[test]
+fn radio_picks_its_value() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            for (value, label) in [(0, "Never"), (1, "Daily"), (2, "Weekly")] {
+                let _ = ui.add(Radio::new(current, value, label));
+            }
+        },
+        0,
+    );
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Weekly")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), 2);
+}
+
+// RC-SEGMENTED-1.1, 1.2: a click picks a segment; arrow keys move the choice and wrap.
+#[test]
+fn segmented_choice_picks_by_click_and_arrows() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            let _ = ui.add(SegmentedChoice::new(
+                current,
+                [(0, "List"), (1, "Board"), (2, "Calendar")],
+            ));
+        },
+        0,
+    );
+    harness.get_by_label("Board").click();
+    harness.run();
+    assert_eq!(*harness.state(), 1);
+    harness.get_by_label("Board").focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(*harness.state(), 2);
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(*harness.state(), 0);
+}
+
+// RC-TABS-1.1: a click selects a tab; arrow keys move between tabs.
+#[test]
+fn tabs_select_by_click_and_arrows() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            let _ = ui.add(Tabs::new(
+                current,
+                [(0, "Code"), (1, "Issues"), (2, "Pulls")],
+            ));
+        },
+        0,
+    );
+    harness.get_by_role_and_label(Role::Tab, "Issues").click();
+    harness.run();
+    assert_eq!(*harness.state(), 1);
+    harness.get_by_label("Issues").focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(*harness.state(), 0);
+}
+
+#[derive(Default)]
+struct MenuState {
+    chosen: Option<&'static str>,
+}
+
+// RC-MENU-3.1, 3.2: the trigger opens the menu; choosing a row reports it and closes the menu.
+#[test]
+fn dropdown_menu_opens_reports_and_closes() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut MenuState| {
+            let _ = DropdownMenu::new("Edit").show(ui, |menu| {
+                if menu.item("Undo").clicked() {
+                    state.chosen = Some("Undo");
+                }
+                let _ = menu.item("Redo");
+            });
+        },
+        MenuState::default(),
+    );
+    assert!(harness.query_by_label("Undo").is_none());
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Undo")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().chosen, Some("Undo"));
+    assert!(harness.query_by_label("Undo").is_none());
+}
+
+// RC-SELECT-1.1, 1.2: the select shows the current option and picks another from its list.
+#[test]
+fn select_picks_an_option() {
+    let mut harness = Harness::new_ui_state(
+        |ui, fruit: &mut &'static str| {
+            let _ = ui.add(Select::new(fruit, [("apple", "Apple"), ("pear", "Pear")]));
+        },
+        "apple",
+    );
+    let _ = harness.get_by_role_and_label(Role::ComboBox, "Apple");
+    harness.get_by_role(Role::ComboBox).click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItemCheckBox, "Pear")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), "pear");
+}

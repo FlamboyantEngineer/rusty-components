@@ -1,0 +1,538 @@
+//! Button, icon button, toggle button and button group (`specs/BUTTON.md`).
+
+use egui::{
+    Align2, Color32, CornerRadius, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
+    WidgetInfo, WidgetText, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Glyph, Spinner,
+    common::{focus_visible, galley, paint_focus_halo},
+    tooltip::tooltip,
+};
+
+/// How a button draws (`data-variant` in ui-components).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Variant {
+    /// A bordered surface: the default.
+    #[default]
+    Secondary,
+    /// Filled with the accent: the one main action of a view.
+    Primary,
+    /// Filled with the success color: a confirming action.
+    Accent,
+    /// A border on a transparent fill.
+    Outline,
+    /// Accent text on a transparent fill.
+    Tertiary,
+    /// Danger text and border, filled with danger on hover.
+    Destructive,
+    /// No border or fill until hovered: toolbars and dense rows.
+    Ghost,
+    /// A rounded pill in the small type: filters and suggestions.
+    Chip,
+    /// Inline accent text with no frame.
+    Link,
+}
+
+impl Variant {
+    /// Every variant.
+    pub const ALL: [Self; 9] = [
+        Self::Secondary,
+        Self::Primary,
+        Self::Accent,
+        Self::Outline,
+        Self::Tertiary,
+        Self::Destructive,
+        Self::Ghost,
+        Self::Chip,
+        Self::Link,
+    ];
+
+    /// The variant's name, as labs print it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Secondary => "secondary",
+            Self::Primary => "primary",
+            Self::Accent => "accent",
+            Self::Outline => "outline",
+            Self::Tertiary => "tertiary",
+            Self::Destructive => "destructive",
+            Self::Ghost => "ghost",
+            Self::Chip => "chip",
+            Self::Link => "link",
+        }
+    }
+}
+
+/// Where a button sits in an attached group, which squares its inner corners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum GroupPosition {
+    #[default]
+    Alone,
+    First,
+    Middle,
+    Last,
+}
+
+/// A command. Labelled, icon-only ([`Button::icon`]) or both; `pending` shows a spinner in its
+/// place and ignores clicks while keeping focus (RC-BUTTON-1).
+///
+/// ```no_run
+/// # egui::__run_test_ui(|ui| {
+/// use rusty_components::{Button, Glyph, Variant};
+/// if ui.add(Button::new("Save").variant(Variant::Primary)).clicked() {}
+/// ui.add(Button::icon(Glyph::Trash, "Delete"));
+/// # });
+/// ```
+#[must_use = "add it with `ui.add(button)`"]
+pub struct Button {
+    label: WidgetText,
+    variant: Variant,
+    size: Size,
+    start_glyph: Option<Glyph>,
+    end_glyph: Option<Glyph>,
+    icon_only: bool,
+    pending: bool,
+    selected: bool,
+    full_width: bool,
+    enabled: bool,
+    position: GroupPosition,
+}
+
+impl Button {
+    /// A labelled button.
+    pub fn new(label: impl Into<WidgetText>) -> Self {
+        Self {
+            label: label.into(),
+            variant: Variant::default(),
+            size: Size::default(),
+            start_glyph: None,
+            end_glyph: None,
+            icon_only: false,
+            pending: false,
+            selected: false,
+            full_width: false,
+            enabled: true,
+            position: GroupPosition::Alone,
+        }
+    }
+
+    /// An icon-only button, square, whose `label` names it to assistive technology and shows as
+    /// its tooltip (RC-BUTTON-1.4).
+    pub fn icon(glyph: Glyph, label: impl Into<WidgetText>) -> Self {
+        Self {
+            start_glyph: Some(glyph),
+            icon_only: true,
+            ..Self::new(label)
+        }
+    }
+
+    /// How the button draws.
+    pub fn variant(mut self, variant: Variant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// The control size.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A glyph before the label.
+    pub fn start_glyph(mut self, glyph: Glyph) -> Self {
+        self.start_glyph = Some(glyph);
+        self
+    }
+
+    /// A glyph after the label.
+    pub fn end_glyph(mut self, glyph: Glyph) -> Self {
+        self.end_glyph = Some(glyph);
+        self
+    }
+
+    /// Shows a spinner over the content, which keeps its place, and ignores clicks (RC-BUTTON-1.5).
+    pub fn pending(mut self, pending: bool) -> Self {
+        self.pending = pending;
+        self
+    }
+
+    /// Draws the button as selected: a toggle that is on, or the open trigger of a menu.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Takes the full available width.
+    pub fn full_width(mut self, full_width: bool) -> Self {
+        self.full_width = full_width;
+        self
+    }
+
+    /// Disables the button: dimmed and not clickable. `ui.add_enabled` does the same.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub(crate) fn is_icon_only(&self) -> bool {
+        self.icon_only
+    }
+
+    fn colors(&self, theme: &Theme, hovered: bool, pressed: bool) -> (Color32, Color32, Color32) {
+        let tokens = theme.tokens;
+        let transparent = Color32::TRANSPARENT;
+        let active = hovered || pressed;
+        let surface_hover = Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle);
+        let (mut fill, mut border, mut text) = match self.variant {
+            Variant::Primary | Variant::Accent => {
+                let base = if self.variant == Variant::Primary {
+                    theme.accent()
+                } else {
+                    tokens.success_fill.color()
+                };
+                // CSS brightness(1.08) on hover.
+                let fill = if hovered { brighten(base, 1.08) } else { base };
+                (fill, fill, theme.on_fill())
+            }
+            Variant::Outline => (
+                if active { theme.hover() } else { transparent },
+                theme.border(),
+                theme.text(),
+            ),
+            Variant::Tertiary => (
+                if active { surface_hover } else { transparent },
+                theme.border(),
+                theme.accent_ink(),
+            ),
+            Variant::Destructive => {
+                if hovered {
+                    let fill = tokens.danger_fill.color();
+                    (fill, tokens.danger.color(), theme.on_fill())
+                } else {
+                    let fill = if pressed {
+                        surface_hover
+                    } else {
+                        theme.surface()
+                    };
+                    (fill, tokens.danger.color(), tokens.danger.color())
+                }
+            }
+            Variant::Ghost => (
+                if active || self.selected {
+                    theme.hover()
+                } else {
+                    transparent
+                },
+                transparent,
+                theme.text(),
+            ),
+            Variant::Secondary | Variant::Chip => (
+                if active {
+                    surface_hover
+                } else {
+                    theme.surface()
+                },
+                theme.border(),
+                theme.text(),
+            ),
+            Variant::Link => (transparent, transparent, theme.accent_ink()),
+        };
+        // As in the stylesheet, selection fills only the variants without a fill of their own,
+        // and borders those that keep the default border.
+        if self.selected {
+            if matches!(
+                self.variant,
+                Variant::Secondary | Variant::Destructive | Variant::Chip
+            ) {
+                fill = theme.selected();
+            }
+            if matches!(
+                self.variant,
+                Variant::Secondary | Variant::Outline | Variant::Tertiary | Variant::Chip
+            ) {
+                border = theme.accent();
+            }
+        }
+        if !self.enabled || self.pending {
+            fill = theme.disabled(fill);
+            border = theme.disabled(border);
+            text = theme.disabled(text);
+        }
+        (fill, border, text)
+    }
+
+    fn corner(&self, theme: &Theme) -> CornerRadius {
+        let tokens = theme.tokens;
+        let radius = if self.variant == Variant::Chip {
+            tokens.radius_full.min(127.0)
+        } else {
+            tokens.radius
+        };
+        let corner = rusty_theme::radius(radius);
+        match self.position {
+            GroupPosition::Alone => corner,
+            GroupPosition::First => CornerRadius {
+                ne: 0,
+                se: 0,
+                ..corner
+            },
+            GroupPosition::Middle => CornerRadius::ZERO,
+            GroupPosition::Last => CornerRadius {
+                nw: 0,
+                sw: 0,
+                ..corner
+            },
+        }
+    }
+}
+
+fn brighten(color: Color32, factor: f32) -> Color32 {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    let up = |channel: u8| (f32::from(channel) * factor).round().min(255.0) as u8;
+    Color32::from_rgba_unmultiplied(up(r), up(g), up(b), a)
+}
+
+impl Widget for Button {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let enabled = self.enabled && ui.is_enabled();
+        let this = Self { enabled, ..self };
+        let size = this.size;
+        let is_link = this.variant == Variant::Link;
+        let height = size.control_height(tokens);
+        let icon = size.icon_size(tokens);
+        let font_size = if this.variant == Variant::Chip {
+            Size::Sm.font_size(tokens).min(size.font_size(tokens))
+        } else {
+            size.font_size(tokens)
+        };
+        let weight = if matches!(this.variant, Variant::Chip | Variant::Link) {
+            Weight::Regular
+        } else {
+            Weight::Medium
+        };
+        let padding = match (this.variant, size) {
+            (Variant::Link, _) => 0.0,
+            (Variant::Chip, _) | (_, Size::Sm) => 8.0,
+            (_, Size::Xs) => 6.0,
+            (_, Size::Md) => 10.0,
+            (_, Size::Lg) => 12.0,
+        };
+        let gap = if size == Size::Xs { 4.0 } else { 6.0 };
+
+        let label_text = this.label.text().to_owned();
+        let label = (!this.icon_only)
+            .then(|| galley(ui, this.label.clone(), theme.font(font_size, weight)));
+        let glyphs =
+            usize::from(this.start_glyph.is_some()) + usize::from(this.end_glyph.is_some());
+        let mut content_width = label.as_ref().map_or(0.0, |galley| galley.size().x);
+        content_width += glyphs as f32 * icon;
+        let parts = glyphs + usize::from(label.is_some());
+        content_width += parts.saturating_sub(1) as f32 * gap;
+        let desired = if this.icon_only {
+            Vec2::splat(height)
+        } else if is_link {
+            vec2(
+                content_width,
+                label.as_ref().map_or(height, |galley| galley.size().y),
+            )
+        } else {
+            let width = content_width + padding * 2.0;
+            vec2(
+                if this.full_width {
+                    ui.available_width().max(width)
+                } else {
+                    width
+                },
+                height,
+            )
+        };
+        let sense = if !enabled {
+            Sense::hover()
+        } else if this.pending {
+            Sense::focusable_noninteractive()
+        } else {
+            Sense::click()
+        };
+        let (rect, response) = ui.allocate_exact_size(desired, sense);
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::Button, enabled, &label_text);
+            if this.selected {
+                info.selected = Some(true);
+            }
+            info
+        });
+
+        if ui.is_rect_visible(rect) {
+            let hovered = response.hovered() && enabled && !this.pending;
+            let pressed = response.is_pointer_button_down_on() && enabled && !this.pending;
+            let (fill, border, text) = this.colors(&theme, hovered, pressed);
+            let corner = this.corner(&theme);
+            let painter = ui.painter();
+            if !is_link {
+                painter.rect(
+                    rect,
+                    corner,
+                    fill,
+                    Stroke::new(1.0, border),
+                    StrokeKind::Inside,
+                );
+            }
+            if focus_visible(&response) {
+                paint_focus_halo(painter, rect, corner, &theme);
+            }
+            // The content keeps its place under the spinner, so pending never resizes the button.
+            let content_color = if this.pending {
+                Color32::TRANSPARENT
+            } else {
+                text
+            };
+            let mut x = rect.center().x - content_width / 2.0;
+            let glyph_at = |glyph: Glyph, x: &mut f32| {
+                let glyph_rect = egui::Rect::from_min_size(
+                    pos2(*x, rect.center().y - icon / 2.0),
+                    Vec2::splat(icon),
+                );
+                glyph.paint(painter, glyph_rect, content_color);
+                *x += icon + gap;
+            };
+            if let Some(glyph) = this.start_glyph {
+                glyph_at(glyph, &mut x);
+            }
+            if let Some(galley) = &label {
+                let pos = Align2::LEFT_CENTER
+                    .anchor_size(pos2(x, rect.center().y), galley.size())
+                    .min;
+                let underline = is_link && hovered;
+                painter.galley(pos, galley.clone(), content_color);
+                if underline {
+                    let y = pos.y + galley.size().y - 1.0;
+                    painter.hline(x..=x + galley.size().x, y, Stroke::new(1.0, text));
+                }
+                x += galley.size().x + gap;
+            }
+            if let Some(glyph) = this.end_glyph {
+                glyph_at(glyph, &mut x);
+            }
+            if this.pending {
+                Spinner::new()
+                    .size(icon)
+                    .color(theme.disabled(theme.text()))
+                    .paint(
+                        ui,
+                        egui::Rect::from_center_size(rect.center(), Vec2::splat(icon)),
+                    );
+            }
+        }
+        let response = if this.icon_only {
+            tooltip(response, label_text)
+        } else {
+            response
+        };
+        if this.pending || !enabled {
+            response.on_hover_cursor(egui::CursorIcon::NotAllowed)
+        } else {
+            response.on_hover_cursor(egui::CursorIcon::PointingHand)
+        }
+    }
+}
+
+/// A button that stays pressed: flips `on` when clicked and shows it as selected (RC-BUTTON-2).
+#[must_use = "add it with `ui.add(toggle)`"]
+pub struct ToggleButton<'a> {
+    on: &'a mut bool,
+    button: Button,
+}
+
+impl<'a> ToggleButton<'a> {
+    /// A labelled toggle.
+    pub fn new(on: &'a mut bool, label: impl Into<WidgetText>) -> Self {
+        Self {
+            on,
+            button: Button::new(label),
+        }
+    }
+
+    /// An icon-only toggle.
+    pub fn icon(on: &'a mut bool, glyph: Glyph, label: impl Into<WidgetText>) -> Self {
+        Self {
+            on,
+            button: Button::icon(glyph, label),
+        }
+    }
+
+    /// Changes the button it draws: variant, size, glyphs.
+    pub fn button(mut self, change: impl FnOnce(Button) -> Button) -> Self {
+        self.button = change(self.button);
+        self
+    }
+}
+
+impl Widget for ToggleButton<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let label = self.button.label.text().to_owned();
+        let mut response = ui.add(self.button.selected(*self.on));
+        if response.clicked() {
+            *self.on = !*self.on;
+            response.mark_changed();
+        }
+        response
+            .widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), *self.on, &label));
+        response
+    }
+}
+
+/// A row of buttons: spaced apart, or attached into one segmented strip (RC-BUTTON-3).
+#[derive(Default)]
+#[must_use = "show it with `.show(ui)`"]
+pub struct ButtonGroup {
+    buttons: Vec<Button>,
+    attached: bool,
+}
+
+impl ButtonGroup {
+    /// An empty group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Joins the buttons edge to edge, squaring their inner corners.
+    pub fn attached(mut self, attached: bool) -> Self {
+        self.attached = attached;
+        self
+    }
+
+    /// Adds a button.
+    pub fn button(mut self, button: Button) -> Self {
+        self.buttons.push(button);
+        self
+    }
+
+    /// Shows the buttons and returns their responses, in order.
+    pub fn show(self, ui: &mut Ui) -> Vec<Response> {
+        let attached = self.attached;
+        let count = self.buttons.len();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = if attached { -1.0 } else { 8.0 };
+            self.buttons
+                .into_iter()
+                .enumerate()
+                .map(|(index, mut button)| {
+                    if attached && count > 1 {
+                        button.position = match index {
+                            0 => GroupPosition::First,
+                            last if last + 1 == count => GroupPosition::Last,
+                            _ => GroupPosition::Middle,
+                        };
+                    }
+                    ui.add(button)
+                })
+                .collect()
+        })
+        .inner
+    }
+}

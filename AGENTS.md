@@ -1,0 +1,58 @@
+# Agent Instructions
+
+This repository ports ui-components' design and basic widgets to egui: `crates/theme`
+(`rusty-theme`, tokens to egui styles), `crates/components` (`rusty-components`, the widgets) and
+`labs` (`rusty-labs`, a standalone lab per widget). Read [README.md](README.md),
+[CONTRIBUTING.md](CONTRIBUTING.md) and the spec of the area you change ([specs/](specs/README.md))
+first.
+
+## Gates
+
+Before every commit, all must pass:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build -p rusty-labs --lib --target wasm32-unknown-unknown   # the web labs still build
+```
+
+Never weaken a lint, allow a warning crate-wide or skip a test to get green.
+
+## Rules
+
+- ui-components is the reference. A widget follows the component of the same name: its spec and
+  lab there for behaviour, `labs/reference/<name>.css` for drawing. Colors, type, sizes, radii,
+  shadows, focus and durations come from the tokens (`Theme`, `Size`), never literals; a
+  component-specific length (a padding, a gap) carries the CSS it came from in a comment.
+- Never edit `crates/theme/tokens.json`, `crates/theme/src/generated.rs` or
+  `crates/components/src/glyph/generated.rs` by hand. Change the tokens in ui-components and run
+  `npm run sync` in `tools/` against a ui-components checkout.
+- Every behaviour change updates its spec (`specs/`) and its tests, which name the `RC-` ids.
+  Tests drive widgets through `egui_kittest` by role and label, as a user would.
+- Every widget has a lab in `labs/src/labs.rs` with a binary in `labs/src/bin/<lab>.rs`; a widget
+  change updates its lab in the same pull request.
+- Keep the scope to basic widgets unless asked: no fields (text, number, date) and no complex
+  components (chat, editors, tables) without an explicit request.
+- Never name a host application or its domain terms anywhere in the repository, including
+  commit messages and pull request text. Use neutral sample data in labs and tests.
+
+## Showing your work
+
+Reviewers judge widgets by eye, so every change that alters what a widget draws comes with
+proof, in light and dark:
+
+1. Build the web labs: `tools/build-web.sh` (needs `rustup target add wasm32-unknown-unknown`
+   and `cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock>`).
+2. Screenshot them into one self-contained HTML showcase:
+   `node tools/showcase.mjs --labs <lab,…> --flavors --out <file.html> --title "…" --note "…"`.
+   Images are embedded as data URIs and open larger on click. Add
+   `--interact tools/interactions/open-overlays.mjs` (or your own script) to open menus, selects
+   and tooltips before each shot. Look at the PNGs in `dist/shots/` yourself before sharing.
+3. Publish the live labs for the reviewer to try: the three files of `dist/web/`
+   (`index.html`, `rusty_labs.js`, `rusty_labs_bg.wasm`) as one web page, linking
+   `index.html?lab=<lab>` for the lab you changed. In a claude.ai project, stage them under the
+   home directory and publish them as a private artifact with `publish_files`.
+
+Playwright runs from any directory in agent containers; elsewhere run `npm install` in `tools/`
+first.

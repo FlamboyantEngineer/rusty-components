@@ -1,0 +1,89 @@
+//! The built-in glyphs of ui-components, drawn from their SVG path data (`specs/GLYPHS.md`).
+
+#[rustfmt::skip]
+mod generated;
+mod path;
+
+pub use generated::Glyph;
+
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+
+/// The stroke width of every glyph on its 24 pixel view box.
+const STROKE: f32 = 1.5;
+
+impl Glyph {
+    /// Paints the glyph into `rect` (square, or centered in it), stroked in `color`.
+    pub fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
+        self.paint_with_width(painter, rect, color, STROKE);
+    }
+
+    /// Paints the glyph with a stroke of `width` on the 24 pixel view box; checkboxes draw their
+    /// check at 2.5 (RC-GLYPH-1.3).
+    pub fn paint_with_width(self, painter: &Painter, rect: Rect, color: Color32, width: f32) {
+        let side = rect.width().min(rect.height());
+        let scale = side / 24.0;
+        let origin = rect.center() - Vec2::splat(side / 2.0);
+        let stroke = Stroke::new(width * scale, color);
+        for subpath in path::flatten(self.path(), 0.25) {
+            let points: Vec<Pos2> = subpath
+                .points
+                .iter()
+                .map(|point| origin + point.to_vec2() * scale)
+                .collect();
+            if points.len() < 2 {
+                continue;
+            }
+            // A lone dot (a tiny circle) is drawn as a filled dot the stroke's width across.
+            let extent = Rect::from_points(&points).size();
+            if extent.x < 1.0 * scale && extent.y < 1.0 * scale {
+                painter.circle_filled(
+                    Rect::from_points(&points).center(),
+                    stroke.width * 0.6,
+                    color,
+                );
+                continue;
+            }
+            if subpath.closed {
+                painter.add(Shape::closed_line(points, stroke));
+            } else {
+                painter.add(Shape::line(points, stroke));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-GLYPH-1.2: every glyph's path data parses into strokes inside its view box.
+    #[test]
+    fn every_glyph_parses_inside_its_view_box() {
+        for glyph in Glyph::ALL {
+            let subpaths = path::flatten(glyph.path(), 0.25);
+            assert!(!subpaths.is_empty(), "{} drew nothing", glyph.name());
+            for point in subpaths.iter().flat_map(|subpath| &subpath.points) {
+                assert!(
+                    (-0.5..=24.5).contains(&point.x) && (-0.5..=24.5).contains(&point.y),
+                    "{} leaves its view box at {point:?}",
+                    glyph.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn check_is_one_open_stroke_through_its_corners() {
+        let subpaths = path::flatten(Glyph::Check.path(), 0.25);
+        assert_eq!(subpaths.len(), 1);
+        assert!(!subpaths[0].closed);
+        assert_eq!(
+            subpaths[0].points,
+            vec![
+                Pos2::new(4.5, 12.75),
+                Pos2::new(10.5, 18.75),
+                Pos2::new(19.5, 5.25)
+            ]
+        );
+    }
+}
