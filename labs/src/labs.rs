@@ -8,6 +8,7 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::chart_labs::{self, ChartState};
 use crate::layout_labs::{self, LayoutState};
 use crate::section::{caption, row, section};
 
@@ -55,6 +56,12 @@ pub enum Lab {
     SplitView,
     /// Dock panels.
     DockPanel,
+    /// Bar, line, donut and scatter charts.
+    Chart,
+    /// Calendar heatmaps.
+    CalendarHeatmap,
+    /// Sparklines.
+    Sparkline,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -63,7 +70,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 25] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -84,6 +91,9 @@ impl Lab {
         Self::ToolbarRow,
         Self::SplitView,
         Self::DockPanel,
+        Self::Chart,
+        Self::CalendarHeatmap,
+        Self::Sparkline,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -111,6 +121,9 @@ impl Lab {
             Self::ToolbarRow => "toolbar-row",
             Self::SplitView => "split-view",
             Self::DockPanel => "dock-panel",
+            Self::Chart => "chart",
+            Self::CalendarHeatmap => "calendar-heatmap",
+            Self::Sparkline => "sparkline",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -144,6 +157,9 @@ impl Lab {
             Self::ToolbarRow => "Toolbar row and status bar",
             Self::SplitView => "Split view",
             Self::DockPanel => "Dock panel",
+            Self::Chart => "Chart",
+            Self::CalendarHeatmap => "Calendar heatmap",
+            Self::Sparkline => "Sparkline",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -192,6 +208,11 @@ impl Lab {
             Self::DockPanel => {
                 "Panels against a frame edge: tabs over panes, rails of launchers, resizing and a drawer in narrow frames."
             }
+            Self::Chart => {
+                "Bar, line, donut and scatter charts: legends, tooltips, keyboard values, references and a table view."
+            }
+            Self::CalendarHeatmap => "Daily values as shaded squares, a week per column.",
+            Self::Sparkline => "Word-sized lines and areas with no axes, with gaps and markers.",
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -222,10 +243,18 @@ impl Lab {
             Self::ToolbarRow => layout_labs::toolbar_row(ui, &mut state.layout),
             Self::SplitView => layout_labs::split_view(ui, &mut state.layout),
             Self::DockPanel => layout_labs::dock_panel(ui, &mut state.layout),
+            Self::Chart => chart_labs::chart(ui, &mut state.chart),
+            Self::CalendarHeatmap => chart_labs::heatmap(ui, &mut state.chart),
+            Self::Sparkline => chart_labs::sparkline(ui),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
-        let events: Vec<&String> = state.events.iter().chain(state.layout.events()).collect();
+        let events: Vec<&String> = state
+            .events
+            .iter()
+            .chain(state.layout.events())
+            .chain(state.chart.events())
+            .collect();
         if !events.is_empty() {
             section(
                 ui,
@@ -246,6 +275,7 @@ impl Lab {
 pub struct State {
     events: Vec<String>,
     layout: LayoutState,
+    chart: ChartState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -269,6 +299,7 @@ impl Default for State {
         Self {
             events: Vec::new(),
             layout: LayoutState::default(),
+            chart: ChartState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],

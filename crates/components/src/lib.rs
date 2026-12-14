@@ -1,12 +1,14 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; and the layouts that hold
-//! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels.
+//! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
+//! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
 //! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
 
 mod button;
+mod chart;
 mod choice;
 mod common;
 mod dock;
@@ -19,6 +21,12 @@ mod text;
 mod tooltip;
 
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
+pub use chart::{
+    BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartResponse, Date,
+    DonutChart, DonutSegment, LineChart, LineSeries, LineVariant, Reference, ScatterChart,
+    ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant, ValueRef, XValue,
+    series_color,
+};
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use common::{Tone, focus_visible};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};

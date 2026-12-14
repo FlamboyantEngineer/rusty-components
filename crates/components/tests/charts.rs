@@ -1,0 +1,386 @@
+//! Behaviour of the charts, driven through their accessibility tree as a user would: by role and
+//! label, with clicks, keys and the pointer.
+
+use egui::{Key, Role, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    BarChart, BarOrientation, BarSeries, CalendarHeatmap, Date, DonutChart, DonutSegment,
+    LineChart, LineSeries, Reference, ScatterChart, ScatterPoint, ScatterSeries, Sparkline,
+};
+
+/// What a test keeps of the chart's last response.
+#[derive(Default)]
+struct Seen {
+    hidden: Vec<String>,
+    table: bool,
+    active: Option<(String, usize)>,
+}
+
+fn fruit(orientation: BarOrientation, ui: &mut egui::Ui, seen: &mut Seen) {
+    let response = BarChart::new("fruit", "Crates sold")
+        .categories(["Q1", "Q2", "Q3"])
+        .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0]))
+        .series(BarSeries::new("pears", "Pears", [24.0, f64::NAN, 28.0]))
+        .orientation(orientation)
+        .reference(Reference::line("goal", "Goal", 50.0))
+        .show(ui);
+    seen.hidden = response.hidden;
+    seen.table = response.table_view;
+    seen.active = response.active.map(|value| (value.series, value.index));
+}
+
+fn bar_harness(orientation: BarOrientation) -> Harness<'static, Seen> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui_state(
+            move |ui, seen: &mut Seen| fruit(orientation, ui, seen),
+            Seen::default(),
+        );
+    harness.run();
+    harness
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).expect("a date")
+}
+
+/// The label of the node with keyboard focus.
+fn focused(harness: &Harness<'_, impl Sized>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-CHART-1.1, RC-CHART-1.2, RC-CHART-4.5, RC-CHART-8.1: the chart is a figure named by its title
+// and described by a generated summary that lists its references.
+#[test]
+fn chart_is_a_named_and_described_figure() {
+    let harness = bar_harness(BarOrientation::Vertical);
+    let figure = harness.get_by_role_and_label(Role::Figure, "Crates sold");
+    assert_eq!(
+        figure.accesskit_node().description().as_deref(),
+        Some("2 series, 5 values, from 24 to 61. Marked: Goal: 50")
+    );
+}
+
+// RC-CHART-4.2, RC-CHART-5.1: each finite value is an image named by its series, category and
+// value; a value that is not finite draws nothing.
+#[test]
+fn bar_values_are_named_images() {
+    let harness = bar_harness(BarOrientation::Vertical);
+    assert_eq!(harness.get_all_by_role(Role::Image).count(), 5);
+    let _ = harness.get_by_role_and_label(Role::Image, "Apples, Q1: 42");
+    let _ = harness.get_by_role_and_label(Role::Image, "Pears, Q3: 28");
+    assert!(harness.query_by_label_contains("Pears, Q2").is_none());
+}
+
+// RC-CHART-4.3: one tab stop; left and right move along a series, up and down between series to
+// the nearest value, Home and End to its ends.
+#[test]
+fn arrow_keys_move_between_values() {
+    let mut harness = bar_harness(BarOrientation::Vertical);
+    harness
+        .get_by_role_and_label(Role::Image, "Apples, Q1: 42")
+        .focus();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q1: 42"));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q2: 55"));
+    // Pears has no Q2: down lands on the nearest of Q1 and Q3, the first of them.
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Pears, Q1: 24"));
+    harness.key_press(Key::End);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Pears, Q3: 28"));
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q3: 61"));
+    assert_eq!(harness.state().active, Some(("apples".to_owned(), 2)));
+}
+
+// RC-CHART-4.3: a horizontal bar chart's categories run down, so up and down move along it.
+#[test]
+fn horizontal_bars_turn_the_arrow_keys() {
+    let mut harness = bar_harness(BarOrientation::Horizontal);
+    harness
+        .get_by_role_and_label(Role::Image, "Apples, Q1: 42")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q2: 55"));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Pears, Q1: 24"));
+}
+
+// RC-CHART-4.4: focusing a value opens its tooltip; Escape closes it.
+#[test]
+fn focused_value_shows_a_tooltip_until_escape() {
+    let mut harness = bar_harness(BarOrientation::Vertical);
+    harness
+        .get_by_role_and_label(Role::Image, "Apples, Q1: 42")
+        .focus();
+    harness.run();
+    assert!(
+        harness.query_by_label("42").is_some(),
+        "the tooltip shows the value"
+    );
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(
+        harness.query_by_label("42").is_none(),
+        "Escape closes the tooltip"
+    );
+}
+
+// RC-CHART-4.4: hovering a value makes it active and opens its tooltip.
+#[test]
+fn hovered_value_is_active() {
+    let mut harness = bar_harness(BarOrientation::Vertical);
+    let bar = harness
+        .get_by_role_and_label(Role::Image, "Pears, Q3: 28")
+        .rect();
+    harness.hover_at(bar.center());
+    harness.run();
+    assert_eq!(harness.state().active, Some(("pears".to_owned(), 2)));
+    let _ = harness.get_by_label("28");
+}
+
+// RC-CHART-2.1, RC-CHART-2.2: legend toggles hide a series; the last shown one stays.
+#[test]
+fn legend_hides_series_but_keeps_one() {
+    let mut harness = bar_harness(BarOrientation::Vertical);
+    harness.get_by_role_and_label(Role::Button, "Pears").click();
+    harness.run();
+    assert_eq!(harness.state().hidden, vec!["pears".to_owned()]);
+    assert!(harness.query_by_label("Pears, Q1: 24").is_none());
+    harness
+        .get_by_role_and_label(Role::Button, "Apples")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().hidden,
+        vec!["pears".to_owned()],
+        "Apples stays shown"
+    );
+    harness.get_by_role_and_label(Role::Button, "Pears").click();
+    harness.run();
+    assert!(harness.state().hidden.is_empty());
+}
+
+// RC-CHART-2.3: the legend is one tab stop; arrows move between its items.
+#[test]
+fn legend_arrows_move_between_items() {
+    let mut harness = bar_harness(BarOrientation::Vertical);
+    harness
+        .get_by_role_and_label(Role::Button, "Apples")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Pears"));
+}
+
+// RC-CHART-1.3, RC-CHART-5.3: the toggle shows a table of every series, a blank cell for a value
+// that is not finite.
+#[test]
+fn table_view_lists_the_values() {
+    let mut harness = bar_harness(BarOrientation::Vertical);
+    harness
+        .get_by_role_and_label(Role::Button, "Show as table")
+        .click();
+    harness.run();
+    assert!(harness.state().table);
+    let _ = harness.get_by_role_and_label(Role::Table, "Crates sold");
+    let _ = harness.get_by_role_and_label(Role::ColumnHeader, "Pears");
+    let _ = harness.get_by_role_and_label(Role::RowHeader, "Q2");
+    let _ = harness.get_by_role_and_label(Role::Cell, "55");
+    assert_eq!(
+        harness.query_all_by_role(Role::Image).count(),
+        0,
+        "no drawing"
+    );
+}
+
+// RC-CHART-4.5: a chart with no drawn value says so.
+#[test]
+fn empty_chart_shows_no_data() {
+    let harness = Harness::new_ui(|ui| {
+        let _ = BarChart::new("empty", "Nothing yet")
+            .categories(["Q1"])
+            .series(BarSeries::new("none", "None", [f64::NAN]))
+            .show(ui);
+    });
+    let _ = harness.get_by_label("No data");
+    let figure = harness.get_by_role_and_label(Role::Figure, "Nothing yet");
+    assert_eq!(
+        figure.accesskit_node().description().as_deref(),
+        Some("No data")
+    );
+}
+
+// RC-CHART-6.1, RC-CHART-6.5: dates name points as medium dates; a missing value takes no name,
+// focus or place in the summary.
+#[test]
+fn line_chart_names_dated_points_and_skips_missing_ones() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 360.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("burndown", "Burndown")
+                .series(LineSeries::new(
+                    "remaining",
+                    "Remaining",
+                    [
+                        (date("2026-03-02"), 40.0),
+                        (date("2026-03-03"), f64::NAN),
+                        (date("2026-03-04"), 31.0),
+                    ],
+                ))
+                .show(ui);
+        });
+    harness.run();
+    let figure = harness.get_by_role_and_label(Role::Figure, "Burndown");
+    assert_eq!(
+        figure.accesskit_node().description().as_deref(),
+        Some("1 series, 2 values, from 31 to 40")
+    );
+    harness
+        .get_by_role_and_label(Role::Image, "Remaining, Mar 2, 2026: 40")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(
+        focused(&harness).as_deref(),
+        Some("Remaining, Mar 4, 2026: 31")
+    );
+}
+
+// RC-CHART-6.4: the line chart's table has a row per distinct x, blank where a series has none.
+#[test]
+fn line_table_has_a_row_per_x() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 360.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("samples", "Samples")
+                .series(LineSeries::new("a", "First", [(1.0, 3.0), (2.0, 4.0)]))
+                .series(LineSeries::new("b", "Second", [(2.0, 5.0), (4.0, 6.0)]))
+                .default_table_view(true)
+                .show(ui);
+        });
+    harness.run();
+    assert_eq!(harness.get_all_by_role(Role::RowHeader).count(), 3);
+    let _ = harness.get_by_role_and_label(Role::RowHeader, "4");
+    let _ = harness.get_by_role_and_label(Role::Cell, "6");
+}
+
+// RC-CHART-7.1, RC-CHART-4.2: slices are named by label, value and share; the summary names the
+// largest.
+#[test]
+fn donut_slices_are_named_with_their_share() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 360.0))
+        .build_ui(|ui| {
+            let _ = DonutChart::new("fruit", "Fruit")
+                .segment(DonutSegment::new("apples", "Apples", 60.0))
+                .segment(DonutSegment::new("pears", "Pears", 45.0))
+                .segment(DonutSegment::new("plums", "Plums", 15.0))
+                .show(ui);
+        });
+    harness.run();
+    let _ = harness.get_by_role_and_label(Role::Image, "Apples: 60, 50%");
+    let figure = harness.get_by_role_and_label(Role::Figure, "Fruit");
+    assert_eq!(
+        figure.accesskit_node().description().as_deref(),
+        Some("Total 120, largest Apples at 50%")
+    );
+    let _ = harness.get_by_role_and_label(Role::Image, "Pears: 45, 38%");
+    // Apples, the first half of the ring, spans from the centre to the right edge.
+    let apples = harness
+        .get_by_role_and_label(Role::Image, "Apples: 60, 50%")
+        .rect();
+    let (centre, radius) = (egui::pos2(apples.min.x, apples.center().y), apples.width());
+    // Pears runs from half a turn to seven eighths: hover the middle of its ring.
+    let turn = std::f32::consts::TAU * 0.6875;
+    harness.hover_at(centre + vec2(turn.sin(), -turn.cos()) * radius * 0.8);
+    harness.run();
+    let _ = harness.get_by_label("45 (38%)");
+}
+
+// RC-CHART-10.1, RC-CHART-10.2: observations are named by series, label and coordinates;
+// non-finite ones draw nothing.
+#[test]
+fn scatter_points_are_named_by_their_coordinates() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 360.0))
+        .build_ui(|ui| {
+            let _ = ScatterChart::new("measures", "Measures")
+                .series(ScatterSeries::new(
+                    "group",
+                    "Group",
+                    [
+                        ScatterPoint::new(150.0, 48.0),
+                        ScatterPoint::new(170.0, 66.0).label("Tallest"),
+                        ScatterPoint::new(f64::NAN, 50.0),
+                    ],
+                ))
+                .x_label("Height")
+                .y_label("Weight")
+                .show(ui);
+        });
+    harness.run();
+    assert_eq!(harness.get_all_by_role(Role::Image).count(), 2);
+    let _ = harness.get_by_role_and_label(Role::Image, "Group: Height 150, Weight 48");
+    let _ = harness.get_by_role_and_label(Role::Image, "Group, Tallest: Height 170, Weight 66");
+}
+
+// RC-CHART-11.1, RC-CHART-11.3: each day is named by its date and value, a missing reading or
+// an absent day; left and right move a week, up and down a day.
+#[test]
+fn heatmap_days_are_named_and_moved_by_weeks() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 360.0))
+        .build_ui(|ui| {
+            let start = date("2026-03-01");
+            let _ = CalendarHeatmap::new("days", "Daily readings")
+                .days((0..20).filter(|day| day % 9 != 8).map(|day| {
+                    let value = if day == 3 { f64::NAN } else { f64::from(day) };
+                    (start.add_days(i64::from(day)), value)
+                }))
+                .show(ui);
+        });
+    harness.run();
+    let _ = harness.get_by_role_and_label(Role::Image, "Mar 4, 2026: Not recorded");
+    let _ = harness.get_by_role_and_label(Role::Image, "Mar 9, 2026: No data");
+    let _ = harness.get_by_role_and_label(Role::ListItem, "Not recorded");
+    harness
+        .get_by_role_and_label(Role::Image, "Mar 1, 2026: 0")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Mar 8, 2026: 7"));
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Mar 9, 2026: No data"));
+}
+
+// RC-CHART-13.1, RC-CHART-13.2: a sparkline is an image named by its label and described by its
+// lowest, highest and last values.
+#[test]
+fn sparkline_is_a_described_image() {
+    let harness = Harness::new_ui(|ui| {
+        let _ = ui.add(Sparkline::new([4.0, 18.0, f64::NAN, 15.0]).label("Sign-ins"));
+    });
+    let image = harness.get_by_role_and_label(Role::Image, "Sign-ins");
+    assert_eq!(
+        image.accesskit_node().description().as_deref(),
+        Some("Low 4, high 18, last 15")
+    );
+}

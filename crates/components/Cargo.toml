@@ -1,6 +1,6 @@
 [package]
 name = "rusty-components"
-description = "Basic egui widgets and layouts drawn after ui-components: buttons, menus, dropdowns, tabs, split views, dock panels and friends."
+description = "Basic egui widgets and layouts drawn after ui-components: buttons, menus, dropdowns, tabs, split views, dock panels, charts and friends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
