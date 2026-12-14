@@ -1,0 +1,95 @@
+//! Headings with automatic levels: a section publishes its level to its content, and a heading
+//! without a level takes one below it (RC-SECTION-HEADER-2.1).
+
+use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget, WidgetInfo};
+
+fn level_id() -> egui::Id {
+    egui::Id::unique("rusty-components-heading-level")
+}
+
+/// The level of the nearest enclosing section, if any.
+pub fn section_level(ui: &Ui) -> Option<u8> {
+    ui.ctx().data(|data| data.get_temp(level_id()))
+}
+
+/// One level below the enclosing section's heading, down to 6; 3 outside any section.
+pub fn next_level(ui: &Ui) -> u8 {
+    section_level(ui).map_or(3, |level| (level + 1).min(6))
+}
+
+/// Runs `content` inside a section whose heading has `level`, so headings in it take the next
+/// level; the outer level comes back afterwards.
+pub fn with_section_level<R>(ui: &mut Ui, level: u8, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let outer = section_level(ui);
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(level_id(), level.clamp(1, 6)));
+    let result = content(ui);
+    ui.ctx().data_mut(|data| match outer {
+        Some(level) => {
+            data.insert_temp(level_id(), level);
+        }
+        None => data.remove::<u8>(level_id()),
+    });
+    result
+}
+
+/// A line of text that is a heading of `level` to assistive technology; it wraps to the width.
+#[must_use = "add it with `ui.add(heading)`"]
+pub struct Heading {
+    text: String,
+    level: u8,
+    font: Option<FontId>,
+    color: Option<Color32>,
+}
+
+impl Heading {
+    /// A heading reading `text` at `level` (1 to 6).
+    pub fn new(text: impl Into<String>, level: u8) -> Self {
+        Self {
+            text: text.into(),
+            level: level.clamp(1, 6),
+            font: None,
+            color: None,
+        }
+    }
+
+    /// Its font.
+    pub fn font(mut self, font: FontId) -> Self {
+        self.font = Some(font);
+        self
+    }
+
+    /// Its color.
+    pub fn color(mut self, color: Color32) -> Self {
+        self.color = Some(color);
+        self
+    }
+}
+
+impl Widget for Heading {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = rusty_theme::Theme::of(ui);
+        let font = self
+            .font
+            .unwrap_or_else(|| theme.font(theme.tokens.font_size_lg, rusty_theme::Weight::Strong));
+        let color = self.color.unwrap_or_else(|| theme.text());
+        let mut job =
+            egui::text::LayoutJob::simple(self.text.clone(), font, color, ui.available_width());
+        job.halign = ui.layout().horizontal_placement();
+        let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &self.text));
+        let level = usize::from(self.level);
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_level(level));
+        if ui.is_rect_visible(rect) {
+            let anchor = match ui.layout().horizontal_placement() {
+                egui::Align::Min => rect.min,
+                egui::Align::Center => egui::pos2(rect.center().x, rect.min.y),
+                egui::Align::Max => egui::pos2(rect.max.x, rect.min.y),
+            };
+            ui.painter().galley(anchor, text, color);
+        }
+        response
+    }
+}
