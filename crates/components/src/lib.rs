@@ -14,6 +14,7 @@ mod field;
 pub mod glyph;
 mod layout;
 mod menu;
+mod number_field;
 mod progress;
 mod split;
 pub mod strings;
@@ -33,6 +34,9 @@ pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
 };
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
+pub use number_field::{
+    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
+};
 pub use progress::{ProgressBar, Spinner};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use split::{

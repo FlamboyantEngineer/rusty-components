@@ -8,6 +8,7 @@
 mod app;
 mod labs;
 mod layout_labs;
+mod number_field_lab;
 mod section;
 
 pub use app::{LabApp, Options};

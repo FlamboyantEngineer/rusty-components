@@ -11,7 +11,7 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
   spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
-  dock panel.
+  dock panel; and a number field for exact decimals.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -51,6 +51,19 @@ let dock = DockPanel::new("details", "Details")
 dock.main(ui, |ui| { /* the main content, beside the panel */ });
 ```
 
+A number field for an exact decimal, read on Enter or on leaving the field:
+
+```rust
+use rusty_components::{Decimal, NumberField};
+
+let edit = NumberField::new("Level", &mut self.level) // Option<Decimal>
+    .min(10).max(6000).step(10)
+    .end_adornment("mV")
+    .show_stepper(true)
+    .show(ui);
+if edit.entered && !edit.validation.is_invalid() { /* submit self.level */ }
+```
+
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
 memory, which eframe saves between runs.
 
@@ -66,7 +79,7 @@ tools/build-web.sh                               # the same labs for the web, in
 ```
 
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
-`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `progress`, `shortcut`, `separator`,
+`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `number-field`, `progress`, `shortcut`, `separator`,
 `layout`, `toolbar-row`, `split-view`, `dock-panel`, `tokens`, `glyphs`.
 
 ## Updating the tokens

@@ -9,6 +9,7 @@ use rusty_components::{
 };
 
 use crate::layout_labs::{self, LayoutState};
+use crate::number_field_lab::{self, NumberFieldState};
 use crate::section::{caption, row, section};
 
 /// One lab.
@@ -41,6 +42,8 @@ pub enum Lab {
     Menubar,
     /// Select dropdowns.
     Select,
+    /// Number fields.
+    NumberField,
     /// Spinners and progress bars.
     Progress,
     /// Keyboard shortcuts.
@@ -63,7 +66,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -77,6 +80,7 @@ impl Lab {
         Self::ContextMenu,
         Self::Menubar,
         Self::Select,
+        Self::NumberField,
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
@@ -104,6 +108,7 @@ impl Lab {
             Self::ContextMenu => "context-menu",
             Self::Menubar => "menubar",
             Self::Select => "select",
+            Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
@@ -137,6 +142,7 @@ impl Lab {
             Self::ContextMenu => "Context menu",
             Self::Menubar => "Menubar",
             Self::Select => "Select",
+            Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
@@ -177,6 +183,9 @@ impl Lab {
                 "A row of menus; hovering another title while one is open switches to it."
             }
             Self::Select => "A dropdown that picks one option, with a check on the current one.",
+            Self::NumberField => {
+                "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons."
+            }
             Self::Progress => {
                 "The library spinner and determinate and indeterminate progress bars."
             }
@@ -215,6 +224,7 @@ impl Lab {
             Self::ContextMenu => context(ui, state),
             Self::Menubar => menubar(ui, state),
             Self::Select => select(ui, state),
+            Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
@@ -225,7 +235,12 @@ impl Lab {
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
-        let events: Vec<&String> = state.events.iter().chain(state.layout.events()).collect();
+        let events: Vec<&String> = state
+            .events
+            .iter()
+            .chain(state.layout.events())
+            .chain(state.number_field.events())
+            .collect();
         if !events.is_empty() {
             section(
                 ui,
@@ -246,6 +261,7 @@ impl Lab {
 pub struct State {
     events: Vec<String>,
     layout: LayoutState,
+    number_field: NumberFieldState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -269,6 +285,7 @@ impl Default for State {
         Self {
             events: Vec::new(),
             layout: LayoutState::default(),
+            number_field: NumberFieldState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],

@@ -1,0 +1,82 @@
+# Number field
+
+Reference: ui-components `specs/NUMBER-FIELD.md` (`NumberField` with `valueType="decimal"`,
+UIC-NUMBER-FIELD-1.3, 3.1, 9, 10 and 11; the steppers and adornments of the ordinary mode),
+`specs/FIELD.md` for the field it sits in, `labs/reference/number-field.css`.
+
+`NumberField` edits an exact decimal, `&mut Option<Decimal>`, `None` while empty, inside a
+[field](FIELD.md). This port leaves out ui-components' ordinary `number` mode, sliders, ranges,
+radixes, typed units, scrubbing, preset steps and locales other than English: one exact mode
+serves every use.
+
+## RC-NUMBER-FIELD-1 Contract
+
+- **1.1** `Decimal` is exact (`units / 10^scale` in an `i128`, at most 36 digits), never a float:
+  `9007199254740993` and `0.1 + 0.2 = 0.3` stay exact. It parses plain decimal text
+  (`[+-]digits[.digits]`, `.5`, `7.`) and writes its canonical text: no exponent, no leading or
+  trailing zeros, no `-0`. Decimals that spell the same number are equal. `from_scaled` and
+  `to_scaled` convert to and from scaled integers without rounding.
+- **1.2** The field keeps its draft in egui memory under its id (the label, or `id_salt`), so
+  any number of fields keep their own drafts across frames.
+- **1.3** The control is one frame as tall as a control of its size: the field fill and border
+  of the shared control frame (dirty, invalid, warning, dashed read-only, inactive fill, focus
+  ring), the input with 8 px side padding, optional start and end adornments in the number's
+  type, and with `show_stepper` a decrement and an increment button inside the frame, each
+  square (`height - 2px`), on the surface fill with a border toward the input, hover and press
+  fills, and the minus or plus glyph at the icon size of the field's size (sm for xs and sm, md,
+  lg).
+
+## RC-NUMBER-FIELD-2 Draft and commit
+
+- **2.1** Typing changes the input's text only. Enter reads the draft into the value and
+  commits; focus leaving the input (Tab, a click elsewhere) does the same. Enter keeps focus and
+  reports `entered`, a form's implicit submission. A commit reports `committed` only when the
+  value differs from the committed value. Text the reader did not edit is never read back as a
+  change.
+- **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off)
+  and every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for
+  display. Reading skips spaces and `,` grouping by threes, reads `−` as a minus, and refuses
+  digits grouped as no one writes them (`1,5`, `12,50`, a `,` after the point). Text that spells
+  no decimal, partial text such as `-` included, stays in the input and reports
+  `decimalUnreadable` (validity `BadInput`); Enter and leaving leave the value as it was. Empty
+  text is an empty value.
+- **2.3** Escape puts the value's text back in place of an edited draft and keeps focus (egui
+  would otherwise drop focus, which reads the draft).
+- **2.4** A value set from outside the input replaces the text; a frame with the same value
+  keeps what is being typed. Pasted text is read like typed text.
+- **2.5** Arrow Up and Arrow Down, and the step buttons, step the decimal the input shows (the
+  draft's, or the value while the draft spells none), write it and commit. The buttons are named
+  `Increase <label>` and `Decrease <label>`, stay out of the tab order, keep focus in the input
+  when pressed, and are disabled at the end they point to.
+
+## RC-NUMBER-FIELD-3 Rules
+
+- **3.1** `min`, `max` and `step` take a `Decimal` (or an integer). With `step`, values lie on a
+  grid counted from `min`, or 0; without it there is no grid and the arrows add or subtract 1.
+- **3.2** `CommitBehavior::Snap` (the default) clamps a read value into the range and, with a
+  step, moves it to the nearest grid value (half a step away from the origin); a range end off
+  the grid stops at the last grid value inside it.
+- **3.3** `scale` is the fraction digits the value keeps at most; a typed or stepped value with
+  more is rounded by `Rounding`: `HalfExpand` (default), `HalfEven` or `Trunc`.
+  `CommitBehavior::Validate` keeps a read value as typed, rounded to the scale, and reports it.
+- **3.4** A value below `min` reports `rangeUnderflow` (`Enter 10 or more.`), above `max`
+  `rangeOverflow`, off the grid or with more fraction digits than the scale `stepMismatch` with
+  the step (or `0.01` for scale 2), the bound written as the value is. These come after the
+  draft's issue and before the caller's.
+- **3.5** Steps are exact. A value off the grid steps to the next grid value that way; one at
+  the last grid value inside an end stays; an empty field starts at `min`, or 0 within the
+  bounds.
+
+## RC-NUMBER-FIELD-4 Field
+
+- **4.1** The field draws the label (`label_layout`), required marker, description and message
+  line of the shared field (`specs/FIELD.md`), names the input by the label and describes it by
+  the description and message.
+- **4.2** `issue` and `error` add the caller's issues (its validation, an external error such
+  as a rejected value); an error makes the field invalid.
+- **4.3** The field is dirty while its value differs from its committed value. A caller that
+  passes `committed_value` keeps the field dirty until it passes the new one; otherwise the
+  field keeps its own, starting at the value and moving on each commit.
+- **4.4** `enabled(false)` dims the field and refuses typing, steps and focus but keeps the
+  draft; `read_only` keeps the text selectable and copyable, refuses edits and steps and dashes
+  the frame. Neither is ever dirty.
