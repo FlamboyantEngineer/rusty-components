@@ -9,6 +9,7 @@ use rusty_components::{
 };
 
 use crate::chart_labs::{self, ChartState};
+use crate::display_labs::{self, DisplayState};
 use crate::layout_labs::{self, LayoutState};
 use crate::section::{caption, row, section};
 
@@ -66,6 +67,32 @@ pub enum Lab {
     EventChart,
     /// Linked line charts with cursors.
     LinkedLineChart,
+    /// Markers.
+    Marker,
+    /// Skeletons.
+    Skeleton,
+    /// Labels.
+    Label,
+    /// Meta lines.
+    MetaLine,
+    /// Bubbles.
+    Bubble,
+    /// Messages.
+    Message,
+    /// Expand toggles.
+    ExpandToggle,
+    /// Copy buttons.
+    CopyButton,
+    /// Save statuses.
+    SaveStatus,
+    /// Inline errors.
+    InlineError,
+    /// Banners.
+    Banner,
+    /// Empty states.
+    EmptyState,
+    /// Section headers and sections.
+    SectionHeader,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -74,7 +101,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 40] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -100,6 +127,19 @@ impl Lab {
         Self::Sparkline,
         Self::EventChart,
         Self::LinkedLineChart,
+        Self::Marker,
+        Self::Skeleton,
+        Self::Label,
+        Self::MetaLine,
+        Self::Bubble,
+        Self::Message,
+        Self::ExpandToggle,
+        Self::CopyButton,
+        Self::SaveStatus,
+        Self::InlineError,
+        Self::Banner,
+        Self::EmptyState,
+        Self::SectionHeader,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -132,6 +172,19 @@ impl Lab {
             Self::Sparkline => "sparkline",
             Self::EventChart => "event-chart",
             Self::LinkedLineChart => "linked-line-chart",
+            Self::Marker => "marker",
+            Self::Skeleton => "skeleton",
+            Self::Label => "label",
+            Self::MetaLine => "meta-line",
+            Self::Bubble => "bubble",
+            Self::Message => "message",
+            Self::ExpandToggle => "expand-toggle",
+            Self::CopyButton => "copy-button",
+            Self::SaveStatus => "save-status",
+            Self::InlineError => "inline-error",
+            Self::Banner => "banner",
+            Self::EmptyState => "empty-state",
+            Self::SectionHeader => "section-header",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -170,6 +223,19 @@ impl Lab {
             Self::Sparkline => "Sparkline",
             Self::EventChart => "Event chart",
             Self::LinkedLineChart => "Linked line chart",
+            Self::Marker => "Marker",
+            Self::Skeleton => "Skeleton",
+            Self::Label => "Label",
+            Self::MetaLine => "Meta line",
+            Self::Bubble => "Bubble",
+            Self::Message => "Message",
+            Self::ExpandToggle => "Expand toggle",
+            Self::CopyButton => "Copy button",
+            Self::SaveStatus => "Save status",
+            Self::InlineError => "Inline error",
+            Self::Banner => "Banner",
+            Self::EmptyState => "Empty state",
+            Self::SectionHeader => "Section header",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -227,6 +293,43 @@ impl Lab {
             Self::LinkedLineChart => {
                 "Channels on one shared axis with cursors, markers, placements and a readings table."
             }
+            Self::Marker => {
+                "Muted lines that set apart a point in a list: plain, between rules or over a rule."
+            }
+            Self::Skeleton => {
+                "Placeholder blocks and text, and content hidden behind a placeholder while it loads."
+            }
+            Self::Label => {
+                "A glyph and a text sized together, cut with a tooltip, or the glyph alone."
+            }
+            Self::MetaLine => "Muted metadata joined by middots, skipping blank entries.",
+            Self::Bubble => {
+                "Message surfaces in seven variants on either side, grouped and with reactions."
+            }
+            Self::Message => {
+                "Articles with avatars, headers, bubbles and footers on both sides of a conversation."
+            }
+            Self::ExpandToggle => {
+                "The chevron that expands rows; leaves keep its box, pending rows show a spinner."
+            }
+            Self::CopyButton => {
+                "Copies a value, shows a check for two seconds and reads \"Copied\"."
+            }
+            Self::SaveStatus => {
+                "Where an editor's changes stand: unsaved, saving, saved, failed with Retry, offline."
+            }
+            Self::InlineError => {
+                "Compact feedback after a failed operation, with Retry and suggested actions as links."
+            }
+            Self::Banner => {
+                "The state of a surface in place: tone glyphs, actions, dismiss, pending and inline."
+            }
+            Self::EmptyState => {
+                "What a panel shows in place of content: nothing yet, loading, or a failure."
+            }
+            Self::SectionHeader => {
+                "Titled sections with descriptions and actions, nested heading levels and collapsible sections."
+            }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -262,6 +365,19 @@ impl Lab {
             Self::Sparkline => chart_labs::sparkline(ui),
             Self::EventChart => chart_labs::event_chart(ui, &mut state.chart),
             Self::LinkedLineChart => chart_labs::linked_line_chart(ui, &mut state.chart),
+            Self::Marker => display_labs::marker(ui),
+            Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
+            Self::Label => display_labs::label(ui),
+            Self::MetaLine => display_labs::meta_line(ui),
+            Self::Bubble => display_labs::bubble(ui),
+            Self::Message => display_labs::message(ui, &mut state.display),
+            Self::ExpandToggle => display_labs::expand_toggle(ui, &mut state.display),
+            Self::CopyButton => display_labs::copy_button(ui, &mut state.display),
+            Self::SaveStatus => display_labs::save_status(ui, &mut state.display),
+            Self::InlineError => display_labs::inline_error(ui, &mut state.display),
+            Self::Banner => display_labs::banner(ui, &mut state.display),
+            Self::EmptyState => display_labs::empty_state(ui, &mut state.display),
+            Self::SectionHeader => display_labs::section_header(ui, &mut state.display),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
@@ -270,6 +386,7 @@ impl Lab {
             .iter()
             .chain(state.layout.events())
             .chain(state.chart.events())
+            .chain(state.display.events())
             .collect();
         if !events.is_empty() {
             section(
@@ -292,6 +409,7 @@ pub struct State {
     events: Vec<String>,
     layout: LayoutState,
     chart: ChartState,
+    display: DisplayState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -316,6 +434,7 @@ impl Default for State {
             events: Vec::new(),
             layout: LayoutState::default(),
             chart: ChartState::default(),
+            display: DisplayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
