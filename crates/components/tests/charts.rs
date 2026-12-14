@@ -171,7 +171,11 @@ fn legend_hides_series_but_keeps_one() {
     );
     harness.get_by_role_and_label(Role::Button, "Pears").click();
     harness.run();
-    assert!(harness.state().hidden.is_empty());
+    assert_eq!(
+        harness.state().hidden,
+        Vec::<String>::new(),
+        "both series shown"
+    );
 }
 
 // RC-CHART-2.3: the legend is one tab stop; arrows move between its items.
