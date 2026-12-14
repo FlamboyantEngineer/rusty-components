@@ -1,0 +1,460 @@
+//! Behaviour of the input, the text field and the field around it, driven through their
+//! accessibility tree by role and label, with keys, pastes and clicks as a user would.
+
+use egui::{Event, ImeEvent, Key, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Button, Input, Issue, TextField, TextFieldType, Validation, ValidationMode, ValidationStatus,
+    Validity,
+};
+
+#[derive(Default)]
+struct Form {
+    value: String,
+    other: String,
+    commits: Vec<String>,
+    reverts: u32,
+    status: ValidationStatus,
+    message: Option<String>,
+    dirty: bool,
+}
+
+fn field_harness(
+    value: &str,
+    build: impl Fn(TextField<'_>) -> TextField<'_> + 'static,
+) -> Harness<'static, Form> {
+    Harness::new_ui_state(
+        move |ui, form: &mut Form| {
+            let edit = build(TextField::new("Host", &mut form.value)).show(ui);
+            if let Some(value) = edit.committed {
+                form.commits.push(value);
+            }
+            if edit.reverted {
+                form.reverts += 1;
+            }
+            form.status = edit.validation.status;
+            form.message = edit.validation.message;
+            form.dirty = edit.dirty;
+            let _ = TextField::new("Other", &mut form.other).show(ui);
+        },
+        Form {
+            value: value.to_owned(),
+            ..Form::default()
+        },
+    )
+}
+
+fn type_into(harness: &mut Harness<'_, Form>, label: &str, text: &str) {
+    harness
+        .get_by_role_and_label(Role::TextInput, label)
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, label)
+        .type_text(text);
+    harness.run();
+}
+
+// RC-TEXT-FIELD-1.1: the text box is named by the field label; typing changes the value without
+// committing it.
+#[test]
+fn typing_changes_the_value_without_committing() {
+    let mut harness = field_harness("", |field| field);
+    type_into(&mut harness, "Host", "alpha");
+    assert_eq!(harness.state().value, "alpha");
+    assert!(harness.state().commits.is_empty());
+    assert!(harness.state().dirty);
+}
+
+// RC-TEXT-FIELD-2.1: Enter commits once; a second Enter and the blur after it commit nothing.
+#[test]
+fn enter_commits_once() {
+    let mut harness = field_harness("", |field| field);
+    type_into(&mut harness, "Host", "alpha");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().commits, ["alpha"]);
+    assert!(!harness.state().dirty);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Host")
+            .is_focused(),
+        "Enter keeps focus in the field"
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().commits, ["alpha"]);
+}
+
+// RC-TEXT-FIELD-2.1: focus leaving the field commits an edit.
+#[test]
+fn leaving_the_field_commits() {
+    let mut harness = field_harness("old", |field| field);
+    type_into(&mut harness, "Host", "-new");
+    assert!(harness.state().commits.is_empty());
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().commits, ["old-new"]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Other")
+            .is_focused()
+    );
+}
+
+// RC-TEXT-FIELD-2.1: an Enter inside an input method composition is the input method's.
+#[test]
+fn enter_inside_a_composition_does_not_commit() {
+    let mut harness = field_harness("", |field| field);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .focus();
+    harness.run();
+    harness.event(Event::Ime(ImeEvent::Preedit {
+        text: "e".to_owned(),
+        active_range_chars: None,
+    }));
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.state().commits.is_empty());
+    harness.event(Event::Ime(ImeEvent::Commit("é".to_owned())));
+    harness.run();
+    assert_eq!(harness.state().value, "é");
+    assert!(harness.state().commits.is_empty());
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().commits, ["é"]);
+}
+
+// RC-TEXT-FIELD-2.2: Escape puts the committed value back and keeps focus.
+#[test]
+fn escape_reverts_and_keeps_focus() {
+    let mut harness = field_harness("kept", |field| field);
+    type_into(&mut harness, "Host", "-typed");
+    assert_eq!(harness.state().value, "kept-typed");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().value, "kept");
+    assert_eq!(harness.state().reverts, 1);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Host")
+            .is_focused()
+    );
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.state().commits.is_empty(), "nothing left to commit");
+}
+
+// RC-TEXT-FIELD-2.1: a field given its committed value stays dirty after a commit until the
+// caller passes the new one.
+#[test]
+fn a_controlled_committed_value_stays_until_the_caller_passes_it() {
+    let mut harness = Harness::new_ui_state(
+        |ui, form: &mut Form| {
+            let edit = TextField::new("Host", &mut form.value)
+                .committed("saved")
+                .show(ui);
+            form.dirty = edit.dirty;
+            if let Some(value) = edit.committed {
+                form.commits.push(value);
+            }
+        },
+        Form {
+            value: "saved".to_owned(),
+            ..Form::default()
+        },
+    );
+    type_into(&mut harness, "Host", "!");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().commits, ["saved!"]);
+    assert!(harness.state().dirty);
+}
+
+// RC-TEXT-FIELD-2.3: a pasted text longer than the maximum length stays and is reported.
+#[test]
+fn too_long_text_is_reported_not_cut() {
+    let mut harness = field_harness("", |field| field.max_length(5).show_count(true));
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .focus();
+    harness.run();
+    harness.event(Event::Paste("abcdefgh".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().value, "abcdefgh");
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("Use 5 characters or fewer.")
+    );
+    let control = harness.get_by_role_and_label(Role::TextInput, "Host");
+    let description = control.accesskit_node().description().unwrap_or_default();
+    assert!(description.contains("8/5"), "{description}");
+}
+
+// RC-TEXT-FIELD-2.3: email and URL fields check their format; empty text is not checked.
+#[test]
+fn email_and_url_fields_check_their_format() {
+    let mut harness = field_harness("", |field| field.kind(TextFieldType::Email));
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    type_into(&mut harness, "Host", "someone");
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("Enter an email address.")
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .type_text("@example.invalid");
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+
+    let mut harness = field_harness("", |field| field.kind(TextFieldType::Url));
+    type_into(&mut harness, "Host", "//example.com");
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+}
+
+// RC-FIELD-3.1: a required field left empty is invalid, and the text box says so.
+#[test]
+fn a_required_empty_field_is_invalid() {
+    let harness = field_harness("", |field| field.required(true));
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("A value is required.")
+    );
+    let control = harness.get_by_role_and_label(Role::TextInput, "Host");
+    assert!(control.accesskit_node().is_required());
+    assert!(control.accesskit_node().data().invalid().is_some());
+}
+
+// RC-FIELD-3.1: the caller's issues show after the field's own, errors before warnings.
+#[test]
+fn caller_issues_show() {
+    let harness = field_harness("taken", |field| {
+        field.validate(|value| {
+            if value == "taken" {
+                vec![
+                    Issue::warning("Unusual."),
+                    Issue::error("That name is taken."),
+                ]
+            } else {
+                Vec::new()
+            }
+        })
+    });
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("That name is taken.")
+    );
+}
+
+// RC-FIELD-3.3: with the blur mode, validation shows once focus has left the field.
+#[test]
+fn blur_mode_waits_for_focus_to_leave() {
+    let mut harness = field_harness("", |field| {
+        field.required(true).validation_mode(ValidationMode::Blur)
+    });
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .focus();
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+}
+
+// RC-TEXT-FIELD-1.3: a read-only field refuses typing and never commits; its text is the
+// control's value, so it can be selected and copied.
+#[test]
+fn read_only_field_refuses_edits() {
+    let mut harness = field_harness("fixed.example.invalid", |field| field.read_only(true));
+    type_into(&mut harness, "Host", "x");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value, "fixed.example.invalid");
+    assert!(harness.state().commits.is_empty());
+    let control = harness.get_by_role_and_label(Role::TextInput, "Host");
+    assert!(control.accesskit_node().is_read_only());
+    assert_eq!(control.value().as_deref(), Some("fixed.example.invalid"));
+}
+
+// RC-TEXT-FIELD-1.3: a disabled field takes no focus, no text and commits nothing.
+#[test]
+fn disabled_field_cannot_submit() {
+    let mut harness = field_harness("idle", |field| field.enabled(false));
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .type_text("x");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value, "idle");
+    assert!(harness.state().commits.is_empty());
+}
+
+#[derive(Default)]
+struct Secret {
+    value: String,
+    last: String,
+}
+
+fn secret_harness() -> Harness<'static, Secret> {
+    Harness::new_ui_state(
+        |ui, secret: &mut Secret| {
+            let edit = TextField::new("Access key", &mut secret.value)
+                .kind(TextFieldType::Password)
+                .allows_reveal(true)
+                .show(ui);
+            secret.last = format!("{edit:?}");
+        },
+        Secret::default(),
+    )
+}
+
+fn tree_mentions(harness: &Harness<'_, Secret>, text: &str) -> bool {
+    let text = text.to_owned();
+    harness
+        .query_all_by(move |node| {
+            [node.label(), node.value(), node.description()]
+                .into_iter()
+                .flatten()
+                .any(|part| part.contains(&text))
+        })
+        .next()
+        .is_some()
+}
+
+// RC-TEXT-FIELD-3.2: masked text never reaches the accessibility tree or the response's debug
+// output; the reveal button shows it and keeps focus in the text.
+#[test]
+fn masked_text_stays_hidden_until_revealed() {
+    let mut harness = secret_harness();
+    harness
+        .get_by_role_and_label(Role::PasswordInput, "Access key")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::PasswordInput, "Access key")
+        .type_text("hunter22");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value, "hunter22");
+    assert!(!tree_mentions(&harness, "hunter22"));
+    assert!(
+        !harness.state().last.contains("hunter22"),
+        "{}",
+        harness.state().last
+    );
+
+    harness
+        .get_by_role_and_label(Role::Button, "Show Access key")
+        .click();
+    harness.run();
+    assert!(tree_mentions(&harness, "hunter22"));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Access key")
+            .is_focused(),
+        "a pointer press keeps focus in the text"
+    );
+}
+
+// RC-TEXT-FIELD-3.2: copying or cutting masked text puts nothing on the clipboard.
+#[test]
+fn masked_text_is_never_copied() {
+    let mut harness = secret_harness();
+    harness
+        .get_by_role_and_label(Role::PasswordInput, "Access key")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::PasswordInput, "Access key")
+        .type_text("hunter22");
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    harness.event(Event::Copy);
+    harness.step();
+    let copied = harness.output().platform_output.commands.iter().any(
+        |command| matches!(command, egui::OutputCommand::CopyText(text) if text.contains("hunter")),
+    );
+    assert!(!copied);
+}
+
+// RC-FIELD-4.1: the restore button shows while dirty and puts the committed value back.
+#[test]
+fn restore_button_puts_the_committed_value_back() {
+    let mut harness = field_harness("first", |field| field.show_restore_button(true));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restore Host")
+            .is_none()
+    );
+    type_into(&mut harness, "Host", "!");
+    harness
+        .get_by_role_and_label(Role::Button, "Restore Host")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value, "first");
+    assert!(harness.state().commits.is_empty());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restore Host")
+            .is_none()
+    );
+}
+
+// RC-TEXT-FIELD-2.1: each field keeps its own draft.
+#[test]
+fn two_fields_keep_their_own_values() {
+    let mut harness = field_harness("", |field| field);
+    type_into(&mut harness, "Host", "one");
+    type_into(&mut harness, "Other", "two");
+    assert_eq!(harness.state().value, "one");
+    assert_eq!(harness.state().other, "two");
+    assert_eq!(harness.state().commits, ["one"]);
+}
+
+// RC-INPUT-1.1: the plain input edits its value and is named by its label.
+#[test]
+fn input_edits_its_value() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut String| {
+            let _ = ui.add(Input::new(value).label("Search").placeholder("Find…"));
+            let _ = ui.add(Button::new("Go"));
+        },
+        String::new(),
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search")
+        .type_text("query");
+    harness.run();
+    assert_eq!(harness.state(), "query");
+}
+
+// RC-FIELD-3.1: the order the field decides its status in.
+#[test]
+fn validation_order() {
+    let required = Validation::decide(true, true, vec![Issue::error("x")], true);
+    assert_eq!(required.status, ValidationStatus::Invalid);
+    assert_eq!(required.issues[0].validity, Some(Validity::ValueMissing));
+    let pending = Validation::decide(false, false, vec![Issue::warning("w")], true);
+    assert_eq!(pending.status, ValidationStatus::Pending);
+    let warning = Validation::decide(false, false, vec![Issue::warning("w")], false);
+    assert_eq!(warning.status, ValidationStatus::Warning);
+    assert_eq!(warning.message.as_deref(), Some("w"));
+}

@@ -1,5 +1,6 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
-//! radios, segmented choices, tabs, tooltips, menus and dropdowns; and the layouts that hold
+//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in
+//! their labelled field; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
@@ -18,6 +19,7 @@ mod progress;
 mod split;
 pub mod strings;
 mod text;
+mod text_field;
 mod tooltip;
 
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
@@ -26,7 +28,8 @@ pub use common::{Tone, focus_visible};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use field::{
     Density, Field, FieldContext, FieldReport, FieldResponse, FrameState, Issue, LabelLayout,
-    Severity, Validation, ValidationMode, ValidationStatus, Validity, paint_control_frame,
+    Severity, Validation, ValidationMode, ValidationStatus, Validity, control_frame_shapes,
+    paint_control_frame,
 };
 pub use glyph::Glyph;
 pub use layout::{
@@ -39,4 +42,5 @@ pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
+pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};

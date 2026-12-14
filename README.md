@@ -9,7 +9,7 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
 - **`rusty-components`** draws basic widgets with those tokens, after the ui-components
   components of the same names: button, toggle button, button group, link, badge, checkbox, radio,
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
-  spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
+  input, text field (with the field around it: label, description, validation message), spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
   dock panel.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
@@ -66,7 +66,7 @@ tools/build-web.sh                               # the same labs for the web, in
 ```
 
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
-`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `progress`, `shortcut`, `separator`,
+`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `input`, `text-field`, `progress`, `shortcut`, `separator`,
 `layout`, `toolbar-row`, `split-view`, `dock-panel`, `tokens`, `glyphs`.
 
 ## Updating the tokens
