@@ -12,7 +12,9 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
   dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
-  on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors.
+  on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors;
+  and navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag
+  handle, trace and reaction bar.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use

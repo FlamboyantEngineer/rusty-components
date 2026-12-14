@@ -9,6 +9,7 @@ mod app;
 mod chart_labs;
 mod labs;
 mod layout_labs;
+mod navigation_labs;
 mod section;
 
 pub use app::{LabApp, Options};

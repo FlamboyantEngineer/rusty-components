@@ -1,25 +1,39 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
-//! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines.
+//! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
+//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces
+//! and reaction bars.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
 //! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
 
+mod action_row;
+mod breadcrumb;
 mod button;
 mod chart;
 mod choice;
 mod common;
 mod dock;
+mod drag_handle;
+mod fit;
 pub mod glyph;
 mod layout;
 mod menu;
+mod menu_entries;
+mod navigation_menu;
+mod overflow_list;
 mod progress;
+mod reaction_bar;
 mod split;
 mod text;
 mod tooltip;
+mod trace;
+mod zoom_control;
 
+pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
@@ -31,15 +45,30 @@ pub use chart::{
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use common::{Tone, focus_visible};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
+pub use drag_handle::DragHandle;
+pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
 };
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
+pub use menu_entries::{MenuEntry, MenuEntryItem};
+pub use navigation_menu::{
+    NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
+};
+pub use overflow_list::{CollapseFrom, OverflowList, OverflowResponse};
 pub use progress::{ProgressBar, Spinner};
+pub use reaction_bar::{
+    QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
+    reaction_summary,
+};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
+pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+pub use zoom_control::{
+    DEFAULT_ZOOM_LEVELS, ZoomControl, ZoomPreset, ZoomResponse, find_next_zoom_level, format_zoom,
+};
