@@ -65,7 +65,7 @@ fn typing_changes_the_value_without_committing() {
     let mut harness = field_harness("", |field| field);
     type_into(&mut harness, "Host", "alpha");
     assert_eq!(harness.state().value, "alpha");
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits, Vec::<String>::new());
     assert!(harness.state().dirty);
 }
 
@@ -96,7 +96,7 @@ fn enter_commits_once() {
 fn leaving_the_field_commits() {
     let mut harness = field_harness("old", |field| field);
     type_into(&mut harness, "Host", "-new");
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits, Vec::<String>::new());
     harness.key_press(Key::Tab);
     harness.run();
     assert_eq!(harness.state().commits, ["old-new"]);
@@ -121,11 +121,11 @@ fn enter_inside_a_composition_does_not_commit() {
     }));
     harness.key_press(Key::Enter);
     harness.run();
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits, Vec::<String>::new());
     harness.event(Event::Ime(ImeEvent::Commit("é".to_owned())));
     harness.run();
     assert_eq!(harness.state().value, "é");
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits, Vec::<String>::new());
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(harness.state().commits, ["é"]);
@@ -148,7 +148,11 @@ fn escape_reverts_and_keeps_focus() {
     );
     harness.key_press(Key::Tab);
     harness.run();
-    assert!(harness.state().commits.is_empty(), "nothing left to commit");
+    assert_eq!(
+        harness.state().commits,
+        Vec::<String>::new(),
+        "nothing left to commit"
+    );
 }
 
 // RC-TEXT-FIELD-2.1: a field given its committed value stays dirty after a commit until the
@@ -280,7 +284,7 @@ fn read_only_field_refuses_edits() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(harness.state().value, "fixed.example.invalid");
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits, Vec::<String>::new());
     let control = harness.get_by_role_and_label(Role::TextInput, "Host");
     assert!(control.accesskit_node().is_read_only());
     assert_eq!(control.value().as_deref(), Some("fixed.example.invalid"));
@@ -300,7 +304,7 @@ fn disabled_field_cannot_submit() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(harness.state().value, "idle");
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits, Vec::<String>::new());
 }
 
 #[derive(Default)]
@@ -406,7 +410,7 @@ fn restore_button_puts_the_committed_value_back() {
         .click();
     harness.run();
     assert_eq!(harness.state().value, "first");
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits, Vec::<String>::new());
     assert!(
         harness
             .query_by_role_and_label(Role::Button, "Restore Host")
