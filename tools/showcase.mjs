@@ -29,6 +29,8 @@ const allLabs = [
   'button', 'link', 'badge', 'checkbox', 'switch', 'segmented-choice', 'tabs', 'tooltip', 'menu',
   'dropdown-menu', 'context-menu', 'menubar', 'select', 'progress', 'shortcut', 'separator',
   'tokens', 'glyphs',
+  'breadcrumb', 'overflow-list', 'navigation-menu', 'action-row', 'zoom-control', 'drag-handle',
+  'trace', 'reaction-bar',
 ];
 const labs = option('labs', allLabs.join(',')).split(',');
 const flavors = args.includes('--flavors') ? ['reference', 'shadcn'] : ['reference'];
