@@ -27,6 +27,10 @@ same pull request.
 | [DRAG-HANDLE.md](DRAG-HANDLE.md) | Drag handle |
 | [TRACE.md](TRACE.md) | Trace |
 | [REACTION-BAR.md](REACTION-BAR.md) | Reaction bar |
+| [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |
+| [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
+| [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |
+| [SECTION.md](SECTION.md) | Section header, section, headings, expand toggle |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there

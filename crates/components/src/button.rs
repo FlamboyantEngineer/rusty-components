@@ -102,6 +102,7 @@ pub struct Button {
     tab_stop: bool,
     tooltip: Option<String>,
     position: GroupPosition,
+    glyph_color: Option<Color32>,
 }
 
 impl Button {
@@ -122,6 +123,7 @@ impl Button {
             tab_stop: true,
             tooltip: None,
             position: GroupPosition::Alone,
+            glyph_color: None,
         }
     }
 
@@ -133,6 +135,12 @@ impl Button {
             icon_only: true,
             ..Self::new(label)
         }
+    }
+
+    /// Draws the glyphs in `color` instead of the text color, as a copy button's check does.
+    pub(crate) fn glyph_color(mut self, color: Option<Color32>) -> Self {
+        self.glyph_color = color;
+        self
     }
 
     /// How the button draws.
@@ -426,7 +434,11 @@ impl Widget for Button {
                     pos2(*x, rect.center().y - icon / 2.0),
                     Vec2::splat(icon),
                 );
-                glyph.paint(painter, glyph_rect, content_color);
+                let color = match this.glyph_color {
+                    Some(color) if !this.pending && enabled => color,
+                    _ => content_color,
+                };
+                glyph.paint(painter, glyph_rect, color);
                 *x += icon + gap;
             };
             if let Some(glyph) = this.start_glyph {
