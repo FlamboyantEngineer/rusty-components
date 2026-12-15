@@ -2215,3 +2215,14 @@ pub fn item_count(count: u32) -> String {
         format!("{count} items")
     }
 }
+
+/// `format`: names a code field's Format button.
+pub const FORMAT: &str = "Format";
+
+/// `invalidJson`: text that does not parse as JSON, where the place is unknown.
+pub const INVALID_JSON: &str = "Enter valid JSON.";
+
+/// `invalidJsonAt`: text that does not parse as JSON, at a line and column.
+pub fn invalid_json_at(line: usize, column: usize) -> String {
+    format!("Enter valid JSON: check line {line}, column {column}.")
+}
