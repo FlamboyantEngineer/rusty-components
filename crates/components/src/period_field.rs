@@ -347,6 +347,8 @@ impl<'a> PeriodField<'a> {
                 note: None,
                 control_id: Some(context.control_id),
                 read_only,
+                actual: None,
+                focus_id: None,
             };
             (outcome, report)
         });

@@ -398,6 +398,8 @@ pub fn too_many_dates(max_values: usize) -> String {
     } else {
         format!("Choose up to {max_values} dates.")
     }
+}
+
 /// `qrCodeOf`: names a QR code from the text it holds.
 pub fn qr_code_of(value: &str) -> String {
     format!("QR code: {value}")
