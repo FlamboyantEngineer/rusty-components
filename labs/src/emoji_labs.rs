@@ -2,9 +2,10 @@
 
 use egui::Ui;
 use rusty_components::{
-    Button, CustomEmoji, EmojiCategory, EmojiPicker, EmojiSelection, Placement, PlacementAlign,
-    SkinTone,
+    Button, CustomEmoji, EmojiArt, EmojiCategory, EmojiPicker, EmojiSelection, Placement,
+    PlacementAlign, SegmentedChoice, SkinTone, system_emoji_font,
 };
+use rusty_theme::Size;
 
 use crate::collection_labs::install_lab_images;
 use crate::section::{caption, row, section};
@@ -17,6 +18,7 @@ pub struct EmojiState {
     tone: SkinTone,
     reaction: Option<String>,
     snack: String,
+    art: EmojiArt,
 }
 
 fn custom_emoji() -> Vec<CustomEmoji> {
@@ -50,9 +52,34 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
     section(
         ui,
         "Choose an emoji",
-        "Color emoji from the bundled Twemoji images (CC-BY 4.0, Twitter and contributors). Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.",
+        "Color emoji from the system's emoji font, as ui-components draws them, falling back to the bundled Twemoji images (CC-BY 4.0, Twitter and contributors) for an emoji the font lacks; switch to compare. Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.",
         |ui| {
+            ui.add(
+                SegmentedChoice::new(
+                    &mut state.art,
+                    [
+                        (EmojiArt::System, "System font"),
+                        (EmojiArt::Twemoji, "Twemoji"),
+                        (EmojiArt::Font, "Monochrome"),
+                    ],
+                )
+                .size(Size::Sm),
+            );
+            let font = system_emoji_font();
+            caption(
+                ui,
+                &match (state.art, font) {
+                    (EmojiArt::System, Some(font)) => format!("Drawn in {font}"),
+                    (EmojiArt::System, None) => {
+                        "No system color emoji font: drawn from Twemoji".to_owned()
+                    }
+                    (EmojiArt::Twemoji, _) => "Drawn from the bundled Twemoji images".to_owned(),
+                    (EmojiArt::Font, _) => "Drawn in the font's monochrome glyphs".to_owned(),
+                },
+            );
+            ui.add_space(8.0);
             let picker = EmojiPicker::new("inline")
+                .art(state.art)
                 .custom_emoji(custom_emoji())
                 .recent(&mut state.recent)
                 .skin_tone(&mut state.tone)
@@ -93,7 +120,7 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
                 .label("Snack picker")
                 .categories([EmojiCategory::Food, EmojiCategory::Nature])
                 .emoji_version(1.0)
-                .monochrome(true)
+                .art(EmojiArt::Font)
                 .hide_skin_tones(true)
                 .show(ui);
             if let Some(selection) = picker.chosen {

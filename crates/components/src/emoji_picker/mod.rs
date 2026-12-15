@@ -2,15 +2,18 @@
 //! a skin tone choice, inline or in a popover from a button (ui-components `EmojiPicker` and
 //! `EmojiPickerTrigger`; specs/EMOJI-PICKER.md).
 //!
-//! With the `color-emoji` feature (on by default) it draws the bundled color Twemoji images;
-//! without it, or with `monochrome(true)`, it draws the font's monochrome glyphs and offers only
-//! the emoji the font draws as one glyph (RC-EMOJI-PICKER-5.1).
+//! By default it draws emoji in the system's color emoji font, as ui-components does
+//! (`system-emoji`), falling back to the bundled Twemoji images (`color-emoji`); with
+//! [`EmojiArt::Font`], or without both features, it draws the font's monochrome glyphs and offers
+//! only the emoji the font draws as one glyph (RC-EMOJI-PICKER-5.1).
 
 mod art;
 pub mod catalog;
 pub mod search;
+#[cfg(feature = "system-emoji")]
+mod system;
 
-pub use art::{emoji_image_uri, install_emoji_images};
+pub use art::{EmojiArt, emoji_image_uri, install_emoji_images, system_emoji_font};
 
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -104,14 +107,15 @@ fn tab_icon(id: &str) -> &'static str {
     }
 }
 
-/// Which standard emoji and skin tones the picker draws: those with a bundled color image, or
-/// those its font draws as one glyph, no wider than one emoji (RC-EMOJI-PICKER-5.1).
+/// Which standard emoji and skin tones the picker draws: those the system font or a bundled
+/// image draws in color, or those its font draws as one glyph, no wider than one emoji
+/// (RC-EMOJI-PICKER-5.1).
 #[derive(Clone, Debug)]
 struct Support {
     drawable: Arc<HashSet<String>>,
     tones: bool,
-    /// Draws the color images rather than the font's glyphs.
-    color: bool,
+    /// How it draws them, as [`EmojiArt::available`] gives it.
+    art: EmojiArt,
 }
 
 fn draws_as_one(ui: &Ui, font: &FontId, text: &str, width: f32) -> bool {
@@ -125,22 +129,22 @@ fn draws_as_one(ui: &Ui, font: &FontId, text: &str, width: f32) -> bool {
     })
 }
 
-fn support(ui: &Ui, font: &FontId, color: bool) -> Support {
-    let key = Id::unique(("emoji-support", color, format!("{:?}", font.family)));
+fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
+    let key = Id::unique(("emoji-support", art, format!("{:?}", font.family)));
     if let Some(known) = ui.data(|data| data.get_temp::<Support>(key)) {
         return known;
     }
-    if color {
+    if art.is_color() {
         let known = Support {
             drawable: Arc::new(
                 bundled_emoji()
                     .iter()
-                    .filter(|emoji| art::has_image(&emoji.unicode))
+                    .filter(|emoji| art::draws_image(&emoji.unicode, art))
                     .map(|emoji| emoji.unicode.clone())
                     .collect(),
             ),
             tones: true,
-            color,
+            art,
         };
         ui.data_mut(|data| data.insert_temp(key, known.clone()));
         return known;
@@ -168,7 +172,7 @@ fn support(ui: &Ui, font: &FontId, color: bool) -> Support {
     let known = Support {
         drawable: Arc::new(drawable),
         tones: draws_as_one(ui, font, &probe, width),
-        color,
+        art,
     };
     ui.data_mut(|data| data.insert_temp(key, known.clone()));
     known
@@ -241,7 +245,7 @@ pub struct EmojiPicker<'a> {
     hide_skin_tones: bool,
     filter: EmojiFilter,
     font_family: Option<FontFamily>,
-    monochrome: bool,
+    art: EmojiArt,
     framed: bool,
     auto_focus: bool,
     /// Inside the trigger's popover, which is the dialog.
@@ -262,7 +266,7 @@ impl<'a> EmojiPicker<'a> {
             hide_skin_tones: false,
             filter: EmojiFilter::default(),
             font_family: None,
-            monochrome: false,
+            art: EmojiArt::default(),
             framed: true,
             auto_focus: false,
             nested: false,
@@ -343,11 +347,11 @@ impl<'a> EmojiPicker<'a> {
         self
     }
 
-    /// Draws the font's monochrome glyphs instead of the bundled color images, offering only
-    /// the emoji the font draws as one glyph (RC-EMOJI-PICKER-5.1). Always so without the
-    /// `color-emoji` feature.
-    pub fn monochrome(mut self, monochrome: bool) -> Self {
-        self.monochrome = monochrome;
+    /// How it draws the standard emoji (RC-EMOJI-PICKER-5.1): the system's color emoji font by
+    /// default, falling back per emoji to the bundled Twemoji images; [`EmojiArt::Font`] draws
+    /// the font's monochrome glyphs, offering only the emoji the font draws as one glyph.
+    pub fn art(mut self, art: EmojiArt) -> Self {
+        self.art = art;
         self
     }
 
@@ -506,9 +510,9 @@ impl<'a> EmojiPicker<'a> {
         tabs
     }
 
-    /// Whether the picker draws the bundled color images.
-    fn color(&self) -> bool {
-        art::COLOR_IMAGES && !self.monochrome
+    /// How the picker draws, as this build and platform allow.
+    fn drawn_art(&self) -> EmojiArt {
+        self.art.available()
     }
 
     fn font(&self, size: f32) -> FontId {
@@ -521,11 +525,11 @@ impl<'a> EmojiPicker<'a> {
     /// The search field, the tabs or the search results, and the footer.
     fn contents(&self, ui: &mut Ui, id: Id, theme: &Theme, memory: &mut PickerMemory) -> Outcome {
         let cell_font = self.font(theme.tokens.font_size_xl);
-        let color = self.color();
-        if color {
+        let drawn_art = self.drawn_art();
+        if drawn_art.is_color() {
             art::install(ui);
         }
-        let support = support(ui, &cell_font, color);
+        let support = support(ui, &cell_font, drawn_art);
         let offered = self.offered(&support);
         let recent = self.recent.as_deref().unwrap_or(&memory.recent).clone();
         let tabs = self.tabs(&offered, &recent);
@@ -729,7 +733,7 @@ impl<'a> EmojiPicker<'a> {
                         &text,
                         &icon_font,
                         theme.text(),
-                        support.color,
+                        support.art,
                     );
                 }
                 TabIcon::Image(src) => {
@@ -756,8 +760,8 @@ impl<'a> EmojiPicker<'a> {
     /// The tab's icon: its own emoji when the font draws it, else its first emoji.
     fn icon_for(ui: &Ui, font: &FontId, tab: &PickerTab, support: &Support) -> TabIcon {
         let own = tab_icon(tab.id);
-        let drawn = if support.color {
-            art::has_image(own)
+        let drawn = if support.art.is_color() {
+            art::draws_image(own, support.art)
         } else {
             ui.fonts_mut(|fonts| fonts.has_glyphs(font, own))
         };
@@ -911,7 +915,7 @@ impl<'a> EmojiPicker<'a> {
                                 tone,
                                 &cell_font,
                                 CellLook {
-                                    color: self.color(),
+                                    art: self.drawn_art(),
                                     ring: active && grid.has_focus() && memory.keyboard,
                                 },
                             ) {
@@ -981,7 +985,7 @@ impl<'a> EmojiPicker<'a> {
         };
         if let Some(entry) = &memory.preview {
             let preview = Rect::from_min_max(body.min, pos2(preview_right, body.bottom()));
-            self.preview(ui, theme, entry, memory.tone, preview, self.color());
+            self.preview(ui, theme, entry, memory.tone, preview, self.drawn_art());
         }
         if show_tones {
             let tones = Rect::from_min_size(
@@ -1002,12 +1006,12 @@ impl<'a> EmojiPicker<'a> {
         entry: &EmojiEntry,
         tone: SkinTone,
         rect: Rect,
-        color: bool,
+        art: EmojiArt,
     ) {
         let painter = ui.painter();
         let glyph_font = self.font(theme.tokens.font_size_xl);
         let glyph_width = match entry {
-            EmojiEntry::Native(emoji) if color => {
+            EmojiEntry::Native(emoji) if art.is_color() => {
                 let side = glyph_font.size;
                 art::paint_glyph(
                     ui,
@@ -1015,7 +1019,7 @@ impl<'a> EmojiPicker<'a> {
                     catalog::apply_skin_tone(emoji, tone),
                     &glyph_font,
                     theme.text(),
-                    true,
+                    art,
                 );
                 side
             }
@@ -1062,7 +1066,7 @@ impl<'a> EmojiPicker<'a> {
         memory: &mut PickerMemory,
         rect: Rect,
     ) {
-        let color = self.color();
+        let drawn_art = self.drawn_art();
         let group = ui.interact(rect, id.with("tones"), Sense::hover());
         group.widget_info(|| WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE));
         let font = self.font(theme.tokens.font_size_lg);
@@ -1135,7 +1139,7 @@ impl<'a> EmojiPicker<'a> {
                 Some(modifier) => format!("{TONE_HAND}{modifier}"),
                 None => TONE_HAND.to_owned(),
             };
-            art::paint_glyph(ui, cell.center(), &hand, &font, theme.text(), color);
+            art::paint_glyph(ui, cell.center(), &hand, &font, theme.text(), drawn_art);
             if focus_visible(&response) {
                 paint_focus_inset(painter, cell, corner, theme);
             }
@@ -1153,10 +1157,10 @@ struct Outcome {
     search_changed: bool,
 }
 
-/// How a cell draws: in color, and with the focus ring.
+/// How a cell draws: its art, and with the focus ring.
 #[derive(Clone, Copy)]
 struct CellLook {
-    color: bool,
+    art: EmojiArt,
     ring: bool,
 }
 
@@ -1176,7 +1180,7 @@ fn paint_cell(
     font: &FontId,
     look: CellLook,
 ) -> bool {
-    let CellLook { color, ring } = look;
+    let CellLook { art, ring } = look;
     let label = entry.label();
     response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &label));
     let rect = response.rect;
@@ -1198,7 +1202,7 @@ fn paint_cell(
                 catalog::apply_skin_tone(emoji, tone),
                 font,
                 theme.text(),
-                color,
+                art,
             );
         }
         EmojiEntry::Custom(emoji) => {
