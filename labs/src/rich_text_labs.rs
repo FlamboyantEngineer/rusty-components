@@ -2,8 +2,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    BlockHandle, FormatToolbar, InsertMenu, InsertMenuButton, RichTextDocument, RichTextEditor,
-    SelectionToolbar,
+    BlockHandle, CodeBlock, FormatToolbar, InsertMenu, InsertMenuButton, RichTextDocument,
+    RichTextEditor, SelectionToolbar,
 };
 use serde_json::json;
 
@@ -149,6 +149,29 @@ pub fn rich_text_editor(ui: &mut Ui, state: &mut RichTextState) {
                     .as_deref()
                     .unwrap_or("Edit, then leave the field."),
             );
+        },
+    );
+    section(
+        ui,
+        "Export",
+        "The Notes document as HTML and as plain text, as the export writes them (one line per text block).",
+        |ui| {
+            let html = state.notes.to_html();
+            let text = state.notes.to_text();
+            CodeBlock::new(&html)
+                .id_salt("notes-html")
+                .title("HTML")
+                .language("html")
+                .wrap(true)
+                .small(true)
+                .show(ui);
+            ui.add_space(8.0);
+            CodeBlock::new(&text)
+                .id_salt("notes-text")
+                .title("Text")
+                .wrap(true)
+                .small(true)
+                .show(ui);
         },
     );
     section(
