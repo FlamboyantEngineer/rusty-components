@@ -118,6 +118,7 @@ pub struct FormState {
     steps: StepLabState,
     filters: FilterLabState,
     toolbar: ToolbarLabState,
+    palette: PaletteLabState,
 }
 
 impl Default for FormState {
@@ -170,6 +171,7 @@ impl Default for FormState {
             steps: StepLabState::default(),
             filters: FilterLabState::default(),
             toolbar: ToolbarLabState::default(),
+            palette: PaletteLabState::default(),
         }
     }
 }
@@ -1930,6 +1932,142 @@ pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
             );
         },
     );
+    for event in log {
+        state.log(event);
+    }
+}
+
+/// The command palette lab: whether it is open, the commands and the last one run.
+#[derive(Debug)]
+struct PaletteLabState {
+    open: bool,
+    small_open: bool,
+    entries: Vec<rusty_components::CommandEntry>,
+    last: Option<String>,
+}
+
+impl Default for PaletteLabState {
+    fn default() -> Self {
+        use rusty_components::{Command, CommandEntry, Glyph};
+        let entries = vec![
+            CommandEntry::section(
+                "File",
+                vec![
+                    Command::new("new", "New file")
+                        .glyph(Glyph::Document)
+                        .shortcut("Ctrl+N")
+                        .into(),
+                    Command::new("open", "Open folder")
+                        .glyph(Glyph::Folder)
+                        .shortcut("Ctrl+O")
+                        .into(),
+                    Command::new("save", "Save all")
+                        .glyph(Glyph::Disk)
+                        .description("Nothing has changed since the last save.")
+                        .enabled(false)
+                        .into(),
+                ],
+            ),
+            CommandEntry::section(
+                "Edit",
+                vec![
+                    Command::new("copy-path", "Copy path")
+                        .glyph(Glyph::Clipboard)
+                        .keywords(["clipboard", "location"])
+                        .into(),
+                    Command::new("find", "Find in files")
+                        .glyph(Glyph::MagnifyingGlass)
+                        .shortcut("Ctrl+Shift+F")
+                        .into(),
+                ],
+            ),
+            CommandEntry::section(
+                "View",
+                vec![
+                    Command::new("zoom", "Zoom in")
+                        .glyph(Glyph::ArrowsPointingOut)
+                        .keywords(["bigger", "larger"])
+                        .shortcut("Ctrl++")
+                        .into(),
+                    Command::new("theme", "Change color theme")
+                        .glyph(Glyph::Moon)
+                        .keywords(["dark", "light"])
+                        .page(vec![
+                            Command::new("light", "Light").glyph(Glyph::Sun).into(),
+                            Command::new("dark", "Dark").glyph(Glyph::Moon).into(),
+                            Command::new("system", "Match the system")
+                                .glyph(Glyph::ComputerDesktop)
+                                .into(),
+                        ])
+                        .into(),
+                ],
+            ),
+            CommandEntry::Separator,
+            Command::new("delete", "Delete file")
+                .glyph(Glyph::Trash)
+                .tone(rusty_components::Tone::Danger)
+                .into(),
+        ];
+        Self {
+            open: false,
+            small_open: false,
+            entries,
+            last: None,
+        }
+    }
+}
+
+/// The command palette lab.
+pub fn command_palette(ui: &mut Ui, state: &mut FormState) {
+    let mut log = Vec::new();
+    let lab = &mut state.palette;
+    section(
+        ui,
+        "Find and run a command",
+        "Press Ctrl+K (Command+K on macOS) anywhere, or the button. Type to narrow and rank the \
+         commands (keywords such as \"bigger\" find them too), move with the arrows, run with \
+         Enter. Change color theme opens a page; Backspace on its empty field goes back.",
+        |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add(
+                        rusty_components::Button::new("Open command palette")
+                            .start_glyph(rusty_components::Glyph::CommandLine),
+                    )
+                    .clicked()
+                {
+                    lab.open = true;
+                }
+                if ui
+                    .add(rusty_components::Button::new("Small palette"))
+                    .clicked()
+                {
+                    lab.small_open = true;
+                }
+            });
+            caption(
+                ui,
+                &match &lab.last {
+                    Some(id) => format!("Last command: {id}"),
+                    None => "No command run yet.".to_owned(),
+                },
+            );
+        },
+    );
+    let response = rusty_components::CommandPalette::new("lab-commands", &lab.entries)
+        .show(ui.ctx(), &mut lab.open);
+    if let Some(action) = response.action {
+        log.push(format!("Ran {action}"));
+        lab.last = Some(action);
+    }
+    let small = rusty_components::CommandPalette::new("lab-small-commands", &lab.entries)
+        .size(rusty_components::Size::Sm)
+        .shortcut(None)
+        .show(ui.ctx(), &mut lab.small_open);
+    if let Some(action) = small.action {
+        log.push(format!("Ran {action}"));
+        lab.last = Some(action);
+    }
     for event in log {
         state.log(event);
     }

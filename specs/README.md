@@ -56,6 +56,7 @@ same pull request.
 | [FILTER-BAR.md](FILTER-BAR.md) | Filter bar, the filter model and matching |
 | [CONDITION-BUILDER.md](CONDITION-BUILDER.md) | Condition builder: nested groups of filter rules and their matcher |
 | [FLOATING-TOOLBAR.md](FLOATING-TOOLBAR.md) | Floating toolbar over a selection |
+| [COMMAND-PALETTE.md](COMMAND-PALETTE.md) | Command palette, its ranking and pages |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

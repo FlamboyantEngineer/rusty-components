@@ -150,6 +150,8 @@ pub enum Lab {
     ConditionBuilder,
     /// The floating toolbar.
     FloatingToolbar,
+    /// The command palette.
+    CommandPalette,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -358,6 +360,7 @@ impl Lab {
         Self::FilterBar,
         Self::ConditionBuilder,
         Self::FloatingToolbar,
+        Self::CommandPalette,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -493,6 +496,7 @@ impl Lab {
             Self::FilterBar => "filter-bar",
             Self::ConditionBuilder => "condition-builder",
             Self::FloatingToolbar => "floating-toolbar",
+            Self::CommandPalette => "command-palette",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -634,6 +638,7 @@ impl Lab {
             Self::FilterBar => "Filter bar",
             Self::ConditionBuilder => "Condition builder",
             Self::FloatingToolbar => "Floating toolbar",
+            Self::CommandPalette => "Command palette",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -843,6 +848,9 @@ impl Lab {
             }
             Self::FloatingToolbar => {
                 "A row of controls floating over a selection, which never takes focus as it opens."
+            }
+            Self::CommandPalette => {
+                "A modal search over commands, opened from anywhere by Ctrl+K, with pages."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1116,6 +1124,7 @@ impl Lab {
             Self::FilterBar => form_labs::filter_bar(ui, &mut state.forms),
             Self::ConditionBuilder => form_labs::condition_builder(ui, &mut state.forms),
             Self::FloatingToolbar => form_labs::floating_toolbar(ui, &mut state.forms),
+            Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
