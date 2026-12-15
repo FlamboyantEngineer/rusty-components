@@ -206,11 +206,11 @@ fn designer(layout: Vec<FormLayoutNode>, read_only: bool) -> Harness<'static, De
                 .inspector(|ui, node| {
                     if ui.add(Button::new("Rename")).clicked() {
                         node.label = Some("Renamed".to_owned());
-                        node.id = "ignored".to_owned();
+                        "ignored".clone_into(&mut node.id);
                         return true;
                     }
                     if ui.add(Button::new("Make leaf a group")).clicked() {
-                        node.kind = "group".to_owned();
+                        "group".clone_into(&mut node.kind);
                         return true;
                     }
                     false
