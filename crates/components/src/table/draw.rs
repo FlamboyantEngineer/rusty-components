@@ -1,0 +1,1893 @@
+//! One pass of a [`Table`]: the rows it presents, the column tracks, and the grid drawn in a
+//! windowed scroll area with its header, notice and trailing rows.
+
+use std::{collections::BTreeSet, sync::Arc};
+
+use egui::{
+    Align, Color32, CornerRadius, Frame, Galley, Id, Key, Layout, Modifiers, Pos2, Rect, Response,
+    ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2,
+    text::{LayoutJob, TextFormat, TextWrapping},
+    vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use super::{
+    CellWrap, RowMark, SortDirection, Table, TableColumn, TableResponse, TableSlot, TableState,
+    rows::{filter_order, next_sort, sort_order},
+    sizing::{ColumnWidth, Track, track_widths},
+};
+use crate::{
+    ColumnAlign, EmptyState, EmptyVariant, Glyph, InlineError, Pagination, SearchField,
+    SelectionBehavior, SelectionMode,
+    choice::{CheckMark, paint_checkbox_mark},
+    common::{focus_visible, paint_focus_inset},
+    fit::{hold_arrows, one_line},
+    strings,
+};
+
+/// The selection column: `width: 44px`.
+const SELECTION_WIDTH: f32 = 44.0;
+/// `.ui-table__resizer { width: 8px }`.
+const RESIZER_WIDTH: f32 = 8.0;
+/// `.ui-table__cell { padding: 0 8px }`.
+const PADDING: f32 = 8.0;
+/// `[data-wrap] { padding-block: 8px }`.
+const WRAP_PADDING: f32 = 8.0;
+/// `.ui-table__sort-icon { margin-inline-start: 4px }` beside a glyph.
+const SORT_GAP: f32 = 4.0;
+/// `.ui-table__filter { max-width: 280px }`.
+const FILTER_WIDTH: f32 = 280.0;
+/// `.ui-table { gap: 8px }` between the toolbar, the grid and the pages.
+const GAP: f32 = 8.0;
+/// A keyboard resize step.
+const RESIZE_STEP: f32 = 10.0;
+/// Rows drawn past each edge of the view.
+const OVERSCAN: usize = 3;
+
+/// A column of the grid as drawn: the selection checkboxes, a data column or the row actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lane {
+    Select,
+    Data(usize),
+    Actions,
+}
+
+/// Which row holds focus, by key so it follows its row through sorts and pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RowRef {
+    Header,
+    Body(String),
+    Notice,
+}
+
+/// The grid's one tab stop.
+#[derive(Clone, Debug)]
+struct Current {
+    row: RowRef,
+    /// The focused cell's lane key; `None` focuses the whole body row.
+    lane: Option<String>,
+    /// The header's resizer holds focus, not the header itself.
+    resizer: bool,
+    /// Where the row was, so the row now at its place takes over when it goes.
+    at: usize,
+}
+
+/// A place in the grid: row 0 is the header, rows 1 and on the body (or the notice).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Spot {
+    row: usize,
+    lane: Option<usize>,
+    resizer: bool,
+}
+
+/// A resize under way.
+#[derive(Clone, Debug)]
+struct Resize {
+    column: String,
+    start: f32,
+    width: f32,
+    keyboard: bool,
+}
+
+/// What a table keeps between passes.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    current: Option<Current>,
+    refocus: bool,
+    resize: Option<Resize>,
+    notice_height: f32,
+    trailing_height: f32,
+    /// The row a Shift press extends the selection from.
+    anchor: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct Outcome {
+    sort_changed: bool,
+    page_changed: bool,
+    selection_changed: bool,
+    selection_pressed: bool,
+    row_action: Option<String>,
+    widths_changed: bool,
+    retry: bool,
+}
+
+/// Which notice replaces the rows (RC-TABLE-6.1): an error wins over loading, loading over
+/// empty.
+#[derive(Clone, Debug, PartialEq)]
+enum Notice {
+    Error(String),
+    Loading(String),
+    Empty(String),
+}
+
+pub(super) fn show<T>(
+    mut table: Table<'_, T>,
+    ui: &mut Ui,
+    state: &mut TableState,
+    mut cell: impl FnMut(&mut Ui, &T, TableSlot<'_>),
+) -> TableResponse {
+    let id = table.id(ui);
+    let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let theme = Theme::of(ui);
+    let mut query_changed = false;
+
+    // A sort on a column that left the table is dropped (RC-TABLE-2.2).
+    let before = state.sort.len();
+    state.sort.retain(|sorted| {
+        table
+            .columns
+            .iter()
+            .any(|column| column.id == sorted.column)
+    });
+    let dropped = state.sort.len() != before;
+
+    let outer = ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = GAP;
+        if table.filterable {
+            let label = table
+                .filter_label
+                .clone()
+                .unwrap_or_else(|| strings::FILTER_ROWS.to_owned());
+            let width = FILTER_WIDTH.min(ui.available_width());
+            let search = SearchField::new(label.clone(), &mut state.query)
+                .placeholder(label)
+                .width(width)
+                .id_salt(id.with("filter"))
+                .show(ui);
+            query_changed = search.changed;
+        }
+
+        let presented = presented_rows(&table, state);
+        let (page_rows, page_count) = paginate(&table, state, &presented);
+        let mut run = Run::new(&mut table, state, &mut memory, theme, ui, id, page_rows);
+        run.presented = presented;
+        run.out.sort_changed = dropped;
+        let response = run.grid(ui, &mut cell);
+        let mut out = std::mem::take(&mut run.out);
+
+        if let Some(count) = page_count {
+            // `.ui-table__pagination { align-self: flex-end }`: placed by last pass's width.
+            let width_id = id.with("pagination-width");
+            let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+            ui.horizontal(|ui| {
+                ui.add_space((ui.available_width() - last).max(0.0));
+                let before = state.page;
+                let shown = Pagination::new(&mut state.page, count)
+                    .label(strings::pagination_of(&table.label))
+                    .show(ui);
+                out.page_changed |= state.page != before;
+                let width = shown.rect.width();
+                if (width - last).abs() > 0.5 {
+                    ui.data_mut(|data| data.insert_temp(width_id, width));
+                    ui.ctx().request_repaint();
+                }
+            });
+        }
+        (response, out)
+    });
+    let (response, mut done) = outer.inner;
+    let reset =
+        (done.sort_changed && !table.owner_sorts) || (query_changed && !table.owner_filters);
+    if (reset || query_changed) && table.page_size.is_some() && state.page != 1 {
+        // A change through the table's controls returns to the first page (RC-TABLE-10.3).
+        state.page = 1;
+        done.page_changed = true;
+    }
+    if memory.refocus {
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|data| data.insert_temp(id, memory));
+    TableResponse {
+        response,
+        sort_changed: done.sort_changed,
+        query_changed,
+        page_changed: done.page_changed,
+        selection_changed: done.selection_changed,
+        selection_pressed: done.selection_pressed,
+        row_action: done.row_action,
+        widths_changed: done.widths_changed,
+        retry: done.retry,
+    }
+}
+
+/// The rows the table presents, in order: searched while the table owns the filter and draws
+/// the search box, sorted while it owns the sort (RC-TABLE-2.2, RC-TABLE-2.5).
+fn presented_rows<T>(table: &Table<'_, T>, state: &TableState) -> Vec<usize> {
+    let rows = table.rows;
+    let mut order: Vec<usize> = if table.filterable && !table.owner_filters {
+        filter_order(rows.len(), &state.query, |row| {
+            let parts: Vec<String> = table
+                .columns
+                .iter()
+                .filter_map(|column| (column.value)(&rows[row]).text())
+                .collect();
+            if parts.is_empty() {
+                (table.key)(&rows[row])
+            } else {
+                parts.join(" ")
+            }
+        })
+    } else {
+        (0..rows.len()).collect()
+    };
+    if !table.owner_sorts && !state.sort.is_empty() {
+        let sorted = sort_order(order.len(), &state.sort, |at, column| {
+            let column = table.columns.iter().find(|known| known.id == column)?;
+            Some((column.value)(&rows[order[at]]))
+        });
+        order = sorted.into_iter().map(|at| order[at]).collect();
+    }
+    order
+}
+
+/// The current page's rows and the page count, when the table pages (RC-TABLE-10.1,
+/// RC-TABLE-10.2); a page past the last shows the last.
+fn paginate<T>(
+    table: &Table<'_, T>,
+    state: &mut TableState,
+    presented: &[usize],
+) -> (Vec<usize>, Option<usize>) {
+    let Some(size) = table.page_size else {
+        return (presented.to_vec(), None);
+    };
+    if let Some(count) = table.row_count {
+        let pages = count.div_ceil(size).max(1);
+        state.page = state.page.clamp(1, pages);
+        return (presented.to_vec(), Some(pages));
+    }
+    let pages = presented.len().div_ceil(size).max(1);
+    state.page = state.page.clamp(1, pages);
+    let start = (state.page - 1) * size;
+    let end = (start + size).min(presented.len());
+    (presented[start.min(end)..end].to_vec(), Some(pages))
+}
+
+struct Run<'r, 'a, T> {
+    table: &'r mut Table<'a, T>,
+    state: &'r mut TableState,
+    memory: &'r mut Memory,
+    theme: Theme,
+    id: Id,
+    lanes: Vec<Lane>,
+    /// Each lane's width, and where it starts from the grid's left edge.
+    widths: Vec<f32>,
+    lefts: Vec<f32>,
+    /// The rows of the current page, as indices into the table's rows.
+    page: Vec<usize>,
+    /// Every row the table presents, on any page.
+    presented: Vec<usize>,
+    /// Each body row's top from the body's start, and the body's end last.
+    tops: Vec<f32>,
+    row_height: f32,
+    notice: Option<Notice>,
+    current: Option<Spot>,
+    next: Option<Spot>,
+    refocus: bool,
+    /// Rows in a page of the view, for Page Up and Page Down.
+    view_rows: usize,
+    out: Outcome,
+    row_header: usize,
+}
+
+impl<'r, 'a, T> Run<'r, 'a, T> {
+    fn new(
+        table: &'r mut Table<'a, T>,
+        state: &'r mut TableState,
+        memory: &'r mut Memory,
+        theme: Theme,
+        ui: &Ui,
+        id: Id,
+        page: Vec<usize>,
+    ) -> Self {
+        let mut lanes = Vec::new();
+        if !table.columns.is_empty() {
+            if table.selection_mode == SelectionMode::Multiple {
+                lanes.push(Lane::Select);
+            }
+            lanes.extend((0..table.columns.len()).map(Lane::Data));
+            if table.row_controls {
+                lanes.push(Lane::Actions);
+            }
+        }
+        let notice = if table.columns.is_empty() {
+            None
+        } else if let Some(error) = &table.error {
+            Some(Notice::Error(error.clone()))
+        } else if table.loading {
+            Some(Notice::Loading(
+                table
+                    .loading_message
+                    .clone()
+                    .unwrap_or_else(|| strings::LOADING.to_owned()),
+            ))
+        } else if page.is_empty() {
+            Some(Notice::Empty(
+                table
+                    .empty_text
+                    .clone()
+                    .unwrap_or_else(|| strings::NO_RESULTS.to_owned()),
+            ))
+        } else {
+            None
+        };
+        let row_height = if table.size == Size::Sm { 32.0 } else { 40.0 };
+        let row_header = table
+            .columns
+            .iter()
+            .position(|column| column.row_header)
+            .unwrap_or(0);
+        let mut run = Self {
+            table,
+            state,
+            memory,
+            theme,
+            id,
+            lanes,
+            widths: Vec::new(),
+            lefts: Vec::new(),
+            page: if notice.is_some() { Vec::new() } else { page },
+            presented: Vec::new(),
+            tops: Vec::new(),
+            row_height,
+            notice,
+            current: None,
+            next: None,
+            refocus: false,
+            view_rows: 1,
+            out: Outcome::default(),
+            row_header,
+        };
+        run.layout_columns(ui);
+        run.layout_rows(ui);
+        run.resolve_current(ui);
+        run
+    }
+
+    fn columns(&self) -> &'a [TableColumn<'a, T>] {
+        self.table.columns
+    }
+
+    fn key(&self, row: usize) -> String {
+        (self.table.key)(&self.table.rows[row])
+    }
+
+    fn lane_key(&self, lane: Lane) -> String {
+        match lane {
+            Lane::Select => "\u{0}select".to_owned(),
+            Lane::Actions => "\u{0}actions".to_owned(),
+            Lane::Data(at) => self.columns()[at].id.clone(),
+        }
+    }
+
+    fn wrap_of(&self, column: &TableColumn<'_, T>) -> CellWrap {
+        column.wrap.unwrap_or(self.table.wrap)
+    }
+
+    /// The declared track of a data column, with a kept or previewed width over it.
+    fn track(&self, ui: &Ui, at: usize) -> Track {
+        let column = &self.columns()[at];
+        let declared = Track {
+            width: column.width,
+            min: column.min_width,
+            max: column.max_width,
+        };
+        let (min, max) = declared.bounds();
+        let kept = match &self.memory.resize {
+            Some(resize) if resize.column == column.id => Some(resize.width),
+            _ => self.state.widths.get(&column.id).copied(),
+        };
+        if let Some(width) = kept.filter(|width| width.is_finite() && *width > 0.0) {
+            return Track {
+                width: ColumnWidth::Points(width.clamp(min, max)),
+                ..declared
+            };
+        }
+        if declared.width == ColumnWidth::Content {
+            return Track {
+                width: ColumnWidth::Points(self.measure_column(ui, at).clamp(min, max)),
+                ..declared
+            };
+        }
+        declared
+    }
+
+    /// The widest header or text cell of a `content` column (RC-TABLE-4.5).
+    fn measure_column(&self, ui: &Ui, at: usize) -> f32 {
+        let column = &self.columns()[at];
+        let tokens = self.theme.tokens;
+        let header_font = self.theme.font(tokens.font_size_md, Weight::Strong);
+        let font = self.theme.font(tokens.font_size_md, Weight::Regular);
+        let measure = |text: &str, font: egui::FontId| {
+            ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(text.to_owned(), font, Color32::WHITE)
+                    .size()
+                    .x
+            })
+        };
+        let mut widest = measure(&column.header, header_font);
+        if column.sortable {
+            widest += SORT_GAP + tokens.icon_size_sm;
+        }
+        for &row in &self.page {
+            if let Some(text) = (column.value)(&self.table.rows[row]).text() {
+                widest = widest.max(measure(&text, font.clone()));
+            }
+        }
+        (widest + 2.0 * PADDING).ceil()
+    }
+
+    fn layout_columns(&mut self, ui: &Ui) {
+        let available = (ui.available_width() - 2.0).max(0.0);
+        let tracks: Vec<Track> = self
+            .lanes
+            .iter()
+            .map(|lane| match lane {
+                Lane::Select => Track {
+                    width: ColumnWidth::Points(SELECTION_WIDTH),
+                    min: None,
+                    max: None,
+                },
+                Lane::Actions => Track {
+                    width: ColumnWidth::Points(self.table.actions_width),
+                    min: None,
+                    max: None,
+                },
+                Lane::Data(at) => self.track(ui, *at),
+            })
+            .collect();
+        self.widths = track_widths(&tracks, available)
+            .into_iter()
+            .map(f32::round)
+            .collect();
+        let mut left = 0.0;
+        self.lefts = self
+            .widths
+            .iter()
+            .map(|width| {
+                let start = left;
+                left += width;
+                start
+            })
+            .collect();
+    }
+
+    /// Each body row's top: a fixed row height, or, where a cell wraps, its tallest text
+    /// (RC-TABLE-1.6).
+    fn layout_rows(&mut self, ui: &Ui) {
+        let wrapping: Vec<(usize, usize)> = self
+            .lanes
+            .iter()
+            .enumerate()
+            .filter_map(|(lane, kind)| match kind {
+                Lane::Data(at)
+                    if self.wrap_of(&self.columns()[*at]) != CellWrap::NoWrap
+                        && !self.columns()[*at].custom =>
+                {
+                    Some((lane, *at))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut tops = Vec::with_capacity(self.page.len() + 1);
+        let mut top = 0.0;
+        for &row in &self.page {
+            tops.push(top);
+            let mut height = self.row_height;
+            for &(lane, at) in &wrapping {
+                let column = &self.columns()[at];
+                if let Some(text) = (column.value)(&self.table.rows[row]).text() {
+                    let galley = self.cell_galley(ui, &text, column, lane, Color32::WHITE);
+                    height = height.max(galley.size().y + 2.0 * WRAP_PADDING);
+                }
+            }
+            top += height.ceil();
+        }
+        tops.push(top);
+        self.tops = tops;
+    }
+
+    /// A cell's text laid out for its column: one line cut with an ellipsis, or wrapped.
+    fn cell_galley(
+        &self,
+        ui: &Ui,
+        text: &str,
+        column: &TableColumn<'_, T>,
+        lane: usize,
+        color: Color32,
+    ) -> Arc<Galley> {
+        let tokens = self.theme.tokens;
+        let font = self.theme.font(tokens.font_size_md, Weight::Regular);
+        let width = (self.widths[lane] - 2.0 * PADDING).max(0.0);
+        let wrap = self.wrap_of(column);
+        if wrap == CellWrap::NoWrap {
+            return one_line(ui, text, font, color, width).0;
+        }
+        let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
+        // egui breaks between words, and inside a word only when it fits nowhere else, so
+        // both wrapping modes read the same.
+        job.wrap = TextWrapping {
+            max_width: width,
+            break_anywhere: false,
+            ..TextWrapping::default()
+        };
+        job.halign = match column.align {
+            ColumnAlign::Start => Align::LEFT,
+            ColumnAlign::Center => Align::Center,
+            ColumnAlign::End => Align::RIGHT,
+        };
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    }
+
+    /// Where focus stands this pass: the remembered row and cell, found again by key.
+    fn resolve_current(&mut self, ui: &Ui) {
+        if self.lanes.is_empty() {
+            return;
+        }
+        let rows = self.body_count();
+        let remembered = self.memory.current.clone().unwrap_or(Current {
+            row: if self.notice.is_some() {
+                RowRef::Notice
+            } else if rows > 0 {
+                RowRef::Body(self.key(self.page[0]))
+            } else {
+                RowRef::Header
+            },
+            lane: None,
+            resizer: false,
+            at: 1,
+        });
+        let lane = remembered.lane.as_ref().and_then(|key| {
+            self.lanes
+                .iter()
+                .position(|lane| &self.lane_key(*lane) == key)
+        });
+        let row = match &remembered.row {
+            RowRef::Header => 0,
+            RowRef::Notice if self.notice.is_some() => 1,
+            RowRef::Notice => rows.min(1),
+            RowRef::Body(key) => {
+                if self.notice.is_some() {
+                    1
+                } else if let Some(at) = self.page.iter().position(|&row| &self.key(row) == key) {
+                    at + 1
+                } else {
+                    // The row went: the row now at its place takes focus.
+                    let old = self.row_id(key);
+                    if ui.memory(|memory| memory.has_focus(old)) || self.cell_had_focus(ui, key) {
+                        self.memory.refocus = true;
+                    }
+                    remembered.at.clamp(rows.min(1), rows)
+                }
+            }
+        };
+        let lane = if row == 0 || self.notice.is_some() && row == 1 {
+            if row == 0 {
+                Some(lane.unwrap_or(0))
+            } else {
+                None
+            }
+        } else {
+            lane
+        };
+        let resizer =
+            row == 0 && remembered.resizer && lane.is_some_and(|lane| self.resizable(lane));
+        self.current = Some(Spot { row, lane, resizer });
+        self.refocus = std::mem::take(&mut self.memory.refocus);
+    }
+
+    fn cell_had_focus(&self, ui: &Ui, key: &str) -> bool {
+        self.lanes.iter().any(|lane| {
+            let id = self.cell_id(key, *lane);
+            ui.memory(|memory| memory.has_focus(id))
+        })
+    }
+
+    /// Body rows, or 1 for the notice row.
+    fn body_count(&self) -> usize {
+        if self.notice.is_some() {
+            1
+        } else {
+            self.page.len()
+        }
+    }
+
+    fn resizable(&self, lane: usize) -> bool {
+        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.columns()[*at].resizable)
+    }
+
+    fn row_id(&self, key: &str) -> Id {
+        self.id.with(("row", key))
+    }
+
+    fn cell_id(&self, key: &str, lane: Lane) -> Id {
+        self.id.with(("cell", key, self.lane_key(lane)))
+    }
+
+    fn header_id(&self, lane: Lane) -> Id {
+        self.id.with(("header", self.lane_key(lane)))
+    }
+
+    fn resizer_id(&self, lane: Lane) -> Id {
+        self.id.with(("resizer", self.lane_key(lane)))
+    }
+
+    fn header_height(&self) -> f32 {
+        self.row_height
+    }
+
+    fn content_width(&self) -> f32 {
+        self.widths.iter().sum()
+    }
+
+    /// The scroll area with the grid in it.
+    fn grid(&mut self, ui: &mut Ui, cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>)) -> Response {
+        let theme = self.theme;
+        let frame = Frame::new()
+            .fill(theme.canvas())
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(rusty_theme::radius(theme.tokens.radius));
+        let header = self.header_height();
+        let body = match self.notice {
+            Some(_) => self.memory.notice_height.max(self.row_height),
+            None => self.tops.last().copied().unwrap_or(0.0),
+        };
+        let trailing = if self.table.trailing.is_some() {
+            self.memory.trailing_height.max(self.row_height)
+        } else {
+            0.0
+        };
+        let content = vec2(self.content_width(), header + body + trailing);
+        let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
+        let inner = frame.show(ui, |ui| {
+            ScrollArea::both()
+                .id_salt(self.id.with("scroll"))
+                .max_height(max_height)
+                .auto_shrink([false, true])
+                .show_viewport(ui, |ui, viewport| {
+                    let origin = ui.max_rect().min;
+                    ui.set_min_size(content);
+                    self.draw(ui, origin, viewport, cell);
+                });
+        });
+        let response = inner.response;
+        let label = self.table.label.clone();
+        let rows = self.body_count() + 1;
+        let columns = self.lanes.len();
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(accesskit::Role::Grid);
+            node.set_label(label);
+            node.set_row_count(rows);
+            node.set_column_count(columns);
+            if self.table.loading {
+                node.set_busy();
+            }
+        });
+        self.finish(ui);
+        response
+    }
+
+    /// Moves the tab stop where a key or press sent it, remembering it by key.
+    fn finish(&mut self, ui: &Ui) {
+        let rows = self.body_count();
+        let Some(spot) = self.next.or(self.current) else {
+            return;
+        };
+        if self.next.is_some() {
+            self.memory.refocus = true;
+        }
+        let row = match spot.row {
+            0 => RowRef::Header,
+            _ if self.notice.is_some() => RowRef::Notice,
+            at => RowRef::Body(self.key(self.page[(at - 1).min(rows.saturating_sub(1))])),
+        };
+        self.memory.current = Some(Current {
+            row,
+            lane: spot.lane.map(|lane| self.lane_key(self.lanes[lane])),
+            resizer: spot.resizer,
+            at: spot.row,
+        });
+        let _ = ui;
+    }
+
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        origin: Pos2,
+        viewport: Rect,
+        cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) {
+        let header = self.header_height();
+        let width = self.content_width();
+        let header_top = if self.table.sticky_header {
+            origin.y + viewport.min.y
+        } else {
+            origin.y
+        };
+        let body_top = origin.y + header;
+        // A page is the rows the view shows below the header.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let view_rows = ((viewport.height() - header) / self.row_height)
+            .floor()
+            .max(1.0) as usize;
+        self.view_rows = view_rows;
+
+        let body_end;
+        if let Some(notice) = self.notice.clone() {
+            let height = self.memory.notice_height.max(self.row_height);
+            let rect = Rect::from_min_size(pos2(origin.x, body_top), vec2(width, height));
+            self.notice_row(ui, &notice, rect);
+            body_end = body_top + height;
+        } else {
+            let start = viewport.min.y - header;
+            let end = viewport.max.y - header;
+            let first = self
+                .tops
+                .partition_point(|top| *top < start)
+                .saturating_sub(1);
+            let end_row = self.tops.partition_point(|top| *top < end);
+            let range = first.saturating_sub(OVERSCAN)..(end_row + OVERSCAN).min(self.page.len());
+            let mut drawn: Vec<usize> = range.collect();
+            // The focused row always draws, so focus never leaves the tree.
+            if let Some(Spot { row, .. }) = self.current
+                && row > 0
+                && !drawn.contains(&(row - 1))
+            {
+                drawn.push(row - 1);
+            }
+            for at in drawn {
+                let top = body_top + self.tops[at];
+                let height = self.tops[at + 1] - self.tops[at];
+                let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
+                self.body_row(ui, at, rect, cell);
+            }
+            body_end = body_top + self.tops.last().copied().unwrap_or(0.0);
+        }
+        if self.table.trailing.is_some() {
+            let height = self.memory.trailing_height.max(self.row_height);
+            let rect = Rect::from_min_size(pos2(origin.x, body_end), vec2(width, height));
+            self.trailing_row(ui, rect);
+        }
+        // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
+        let rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
+        self.header_row(ui, rect);
+    }
+
+    fn notice_row(&mut self, ui: &mut Ui, notice: &Notice, rect: Rect) {
+        let id = self.id.with("notice");
+        let is_current = self.current.is_some_and(|spot| spot.row == 1);
+        let sense = if is_current {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        };
+        let response = ui.interact(rect, id, sense);
+        let text = match notice {
+            Notice::Error(text) | Notice::Loading(text) | Notice::Empty(text) => text.clone(),
+        };
+        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(accesskit::Role::Row);
+            node.set_row_index(1);
+        });
+        if is_current {
+            self.focus_spot(ui, &response, rect, Spot::default().with_row(1));
+            if response.has_focus() {
+                self.keys(ui, Spot::default().with_row(1));
+            }
+        }
+        // `.ui-table__state-cell { padding: 4px 8px }`.
+        let inner = rect.shrink2(vec2(PADDING, 4.0));
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::top_down(Align::Center)),
+        );
+        match notice {
+            Notice::Error(message) => {
+                let mut error = InlineError::new(message.clone());
+                if self.table.retry {
+                    error = error.retry();
+                }
+                self.out.retry |= error.show(&mut child).retry;
+            }
+            Notice::Loading(message) => {
+                let _ = EmptyState::new("")
+                    .description(message.clone())
+                    .variant(EmptyVariant::Loading)
+                    .size(Size::Sm)
+                    .show(&mut child, |_| {});
+            }
+            Notice::Empty(message) => {
+                let _ = EmptyState::new("")
+                    .description(message.clone())
+                    .size(Size::Sm)
+                    .show(&mut child, |_| {});
+            }
+        }
+        let height = (child.min_rect().height() + 8.0).ceil();
+        if (height - self.memory.notice_height).abs() > 0.5 {
+            self.memory.notice_height = height;
+            ui.ctx().request_repaint();
+        }
+        if response.has_focus() && focus_visible(&response) {
+            paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, &self.theme);
+        }
+    }
+
+    fn trailing_row(&mut self, ui: &mut Ui, rect: Rect) {
+        let inner = rect.shrink2(vec2(PADDING, 4.0));
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        if let Some(trailing) = self.table.trailing.as_mut() {
+            trailing(&mut child);
+        }
+        let height = (child.min_rect().height() + 8.0).ceil();
+        if (height - self.memory.trailing_height).abs() > 0.5 {
+            self.memory.trailing_height = height;
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn row_mark(&self, row: usize) -> RowMark {
+        self.table
+            .row_mark
+            .as_ref()
+            .map(|mark| mark(&self.table.rows[row]))
+            .unwrap_or_default()
+    }
+
+    fn is_disabled(&self, key: &str) -> bool {
+        self.table.disabled.contains(key)
+    }
+
+    fn body_row(
+        &mut self,
+        ui: &mut Ui,
+        at: usize,
+        rect: Rect,
+        cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) {
+        let row = self.page[at];
+        let key = self.key(row);
+        let spot_row = at + 1;
+        let selected = self.state.selected.contains(&key);
+        let disabled = self.is_disabled(&key);
+        let mark = self.row_mark(row);
+        let theme = self.theme;
+        let tokens = theme.tokens;
+        let current = self.current.filter(|spot| spot.row == spot_row);
+
+        // The row: focusable when it holds the tab stop with no cell focused.
+        let row_id = self.row_id(&key);
+        let row_current = current.is_some_and(|spot| spot.lane.is_none());
+        let row_response = ui.interact(
+            rect,
+            row_id,
+            if row_current {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let name = self
+            .columns()
+            .get(self.row_header)
+            .and_then(|column| (column.value)(&self.table.rows[row]).text())
+            .unwrap_or_else(|| key.clone());
+        row_response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
+        ui.ctx().accesskit_node_builder(row_id, |node| {
+            node.set_role(accesskit::Role::Row);
+            node.set_row_index(spot_row);
+            if self.table.selection_mode != SelectionMode::None {
+                node.set_selected(selected);
+            }
+            if disabled {
+                node.set_disabled();
+            }
+        });
+        let hovered = ui.rect_contains_pointer(rect) && !disabled;
+
+        // Fills: the mark's tint, hover and selection over the canvas.
+        let painter = ui.painter();
+        if let Some(tone) = mark.tint {
+            painter.rect_filled(
+                rect,
+                CornerRadius::ZERO,
+                theme.tint(tone.color(&theme), tokens.tint_subtle),
+            );
+        }
+        if hovered {
+            painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
+        }
+        if selected {
+            painter.rect_filled(rect, CornerRadius::ZERO, theme.selected());
+        }
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, theme.border()),
+        );
+
+        let mut pressed: Option<(Spot, bool, Option<Key>, bool)> = None;
+        for lane in 0..self.lanes.len() {
+            let kind = self.lanes[lane];
+            let cell_rect = Rect::from_min_size(
+                pos2(rect.left() + self.lefts[lane], rect.top()),
+                vec2(self.widths[lane], rect.height() - 1.0),
+            );
+            if !ui.is_rect_visible(cell_rect) && current.is_none_or(|spot| spot.lane != Some(lane))
+            {
+                continue;
+            }
+            let spot = Spot {
+                row: spot_row,
+                lane: Some(lane),
+                resizer: false,
+            };
+            let is_current = current.is_some_and(|spot| spot.lane == Some(lane));
+            let id = self.cell_id(&key, kind);
+            let response = ui.interact(
+                cell_rect,
+                id,
+                if is_current {
+                    Sense::click()
+                } else {
+                    Sense::CLICK
+                },
+            );
+            self.cell_node(ui, &response, kind, row, spot_row, lane, selected, disabled);
+            if let Some(last) = mark.last_cell
+                && kind == Lane::Data(self.columns().len() - 1)
+            {
+                ui.painter().rect_filled(
+                    cell_rect,
+                    CornerRadius::ZERO,
+                    theme.tint(last.color(&theme), tokens.tint),
+                );
+            }
+            self.cell_content(
+                ui, kind, row, lane, cell_rect, mark, disabled, hovered, selected, cell,
+            );
+            if is_current {
+                self.focus_spot(ui, &response, cell_rect, spot);
+                if response.has_focus() {
+                    self.keys(ui, spot);
+                }
+            }
+            if response.clicked() || response.double_clicked() {
+                let via = if response.has_focus() {
+                    keyed(ui)
+                } else {
+                    None
+                };
+                pressed = Some((spot, kind == Lane::Select, via, response.double_clicked()));
+            }
+        }
+        if row_current {
+            let spot = Spot {
+                row: spot_row,
+                lane: None,
+                resizer: false,
+            };
+            self.focus_spot(ui, &row_response, rect, spot);
+            if row_response.has_focus() {
+                self.keys(ui, spot);
+            }
+            if row_response.clicked() {
+                pressed = Some((spot, false, keyed(ui), false));
+            }
+        }
+        match pressed {
+            // egui presses a focused widget on Space and Enter: Space selects, Enter acts.
+            Some((_, _, Some(Key::Space), _)) => self.toggle(&key),
+            Some((_, _, Some(_), _)) => self.enter(&key),
+            Some((spot, checkbox, None, double)) => {
+                // A pointer press focuses the row, as React Aria's row focus does.
+                let target = Spot { lane: None, ..spot };
+                if self.current != Some(target) {
+                    self.next = Some(target);
+                }
+                if checkbox {
+                    self.toggle(&key);
+                } else {
+                    self.press(ui, &key, double);
+                }
+            }
+            None => {}
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)] // One cell's place, state and drawing hook.
+    fn cell_node(
+        &self,
+        ui: &Ui,
+        response: &Response,
+        kind: Lane,
+        row: usize,
+        spot_row: usize,
+        lane: usize,
+        selected: bool,
+        disabled: bool,
+    ) {
+        let (role, label, toggled) = match kind {
+            Lane::Select => (
+                accesskit::Role::CheckBox,
+                strings::SELECT_ROW.to_owned(),
+                Some(selected),
+            ),
+            Lane::Actions => (accesskit::Role::Cell, String::new(), None),
+            Lane::Data(at) => {
+                let text = (self.columns()[at].value)(&self.table.rows[row])
+                    .text()
+                    .unwrap_or_default();
+                let role = if at == self.row_header {
+                    accesskit::Role::RowHeader
+                } else {
+                    accesskit::Role::Cell
+                };
+                (role, text, None)
+            }
+        };
+        response.widget_info(|| WidgetInfo::labeled(role, !disabled, &label));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(role);
+            node.set_row_index(spot_row);
+            node.set_column_index(lane);
+            if let Some(toggled) = toggled {
+                node.set_toggled(if toggled {
+                    accesskit::Toggled::True
+                } else {
+                    accesskit::Toggled::False
+                });
+            }
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)] // One cell's place, its row's state and the hook.
+    fn cell_content(
+        &self,
+        ui: &mut Ui,
+        kind: Lane,
+        row: usize,
+        lane: usize,
+        rect: Rect,
+        mark: RowMark,
+        disabled: bool,
+        hovered: bool,
+        selected: bool,
+        cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) {
+        let theme = self.theme;
+        let tokens = theme.tokens;
+        match kind {
+            Lane::Select => {
+                let mark_rect =
+                    Rect::from_center_size(rect.center(), egui::Vec2::splat(tokens.mark_size_md));
+                let _ = paint_checkbox_mark(
+                    ui,
+                    mark_rect,
+                    CheckMark {
+                        checked: selected,
+                        indeterminate: false,
+                        invalid: false,
+                        hovered,
+                        enabled: !disabled,
+                    },
+                    &theme,
+                );
+            }
+            Lane::Actions => {
+                // `.ui-table__column[data-kind='actions'] { padding: 0 4px }`.
+                let mut child = ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(rect.shrink2(vec2(4.0, 0.0)))
+                        .layout(
+                            Layout::left_to_right(Align::Center).with_main_align(Align::Center),
+                        ),
+                );
+                cell(&mut child, &self.table.rows[row], TableSlot::Actions);
+            }
+            Lane::Data(at) => {
+                let column = &self.columns()[at];
+                if column.custom {
+                    let align = match column.align {
+                        ColumnAlign::Start => Align::Min,
+                        ColumnAlign::Center => Align::Center,
+                        ColumnAlign::End => Align::Max,
+                    };
+                    let mut child = ui.new_child(
+                        UiBuilder::new()
+                            .max_rect(rect.shrink2(vec2(PADDING, 0.0)))
+                            .layout(Layout::left_to_right(Align::Center).with_main_align(align)),
+                    );
+                    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+                    cell(
+                        &mut child,
+                        &self.table.rows[row],
+                        TableSlot::Cell(&column.id),
+                    );
+                    return;
+                }
+                let Some(text) = (column.value)(&self.table.rows[row]).text() else {
+                    return;
+                };
+                let color = if disabled || mark.muted {
+                    theme.muted()
+                } else {
+                    theme.text()
+                };
+                let galley = self.cell_galley(ui, &text, column, lane, color);
+                let size = galley.size();
+                let inner = rect.shrink2(vec2(PADDING, 0.0));
+                let x = match column.align {
+                    ColumnAlign::Start => inner.left(),
+                    ColumnAlign::Center => inner.center().x - size.x / 2.0,
+                    ColumnAlign::End => inner.right() - size.x,
+                };
+                let x = if self.wrap_of(column) == CellWrap::NoWrap {
+                    x
+                } else {
+                    // A wrapped galley aligns its own lines within the cell's width.
+                    match column.align {
+                        ColumnAlign::Start => inner.left(),
+                        ColumnAlign::Center => inner.center().x,
+                        ColumnAlign::End => inner.right(),
+                    }
+                };
+                let pos = pos2(x, rect.center().y - size.y / 2.0);
+                let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+                if mark.struck {
+                    let y = rect.center().y;
+                    let left = match column.align {
+                        ColumnAlign::Start => pos.x,
+                        ColumnAlign::Center => inner.center().x - size.x / 2.0,
+                        ColumnAlign::End => inner.right() - size.x,
+                    };
+                    painter.hline(left..=left + size.x, y, Stroke::new(1.0, color));
+                }
+                painter.galley(pos, galley, color);
+            }
+        }
+    }
+
+    /// Gives the tab stop its focus when a key or press moved it, and draws its ring.
+    fn focus_spot(&self, ui: &Ui, response: &Response, rect: Rect, spot: Spot) {
+        if self.refocus && self.current == Some(spot) {
+            response.request_focus();
+            let header = if spot.row > 0 {
+                self.header_height()
+            } else {
+                0.0
+            };
+            ui.scroll_to_rect(
+                Rect::from_min_max(rect.min - vec2(0.0, header), rect.max),
+                None,
+            );
+        }
+        hold_arrows(ui, response);
+        if response.has_focus() && focus_visible(response) {
+            paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, &self.theme);
+        }
+    }
+
+    fn header_row(&mut self, ui: &mut Ui, rect: Rect) {
+        let theme = self.theme;
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::ZERO, theme.surface());
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, theme.border()),
+        );
+        for lane in 0..self.lanes.len() {
+            let cell_rect = Rect::from_min_size(
+                pos2(rect.left() + self.lefts[lane], rect.top()),
+                vec2(self.widths[lane], rect.height() - 1.0),
+            );
+            self.header_cell(ui, lane, cell_rect);
+        }
+    }
+
+    fn sort_of(&self, column: &str) -> Option<(usize, SortDirection)> {
+        self.state
+            .sort
+            .iter()
+            .position(|sorted| sorted.column == column)
+            .map(|at| (at, self.state.sort[at].direction))
+    }
+
+    fn header_cell(&mut self, ui: &mut Ui, lane: usize, rect: Rect) {
+        let kind = self.lanes[lane];
+        let theme = self.theme;
+        let tokens = theme.tokens;
+        let spot = Spot {
+            row: 0,
+            lane: Some(lane),
+            resizer: false,
+        };
+        let is_current = self.current == Some(spot);
+        let id = self.header_id(kind);
+        let response = ui.interact(
+            rect,
+            id,
+            if is_current {
+                Sense::click()
+            } else {
+                Sense::CLICK
+            },
+        );
+        let (label, sort) = match kind {
+            Lane::Select => (strings::SELECT_ALL.to_owned(), None),
+            Lane::Actions => (strings::ROW_ACTIONS.to_owned(), None),
+            Lane::Data(at) => {
+                let column = &self.columns()[at];
+                (column.header.clone(), self.sort_of(&column.id))
+            }
+        };
+        let sortable = matches!(kind, Lane::Data(at) if self.columns()[at].sortable);
+        let role = if kind == Lane::Select {
+            accesskit::Role::CheckBox
+        } else {
+            accesskit::Role::ColumnHeader
+        };
+        let (all, some) = self.select_all_state();
+        response.widget_info(|| WidgetInfo::labeled(role, true, &label));
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(role);
+            node.set_row_index(0);
+            node.set_column_index(lane);
+            if kind == Lane::Select {
+                node.set_toggled(if all {
+                    accesskit::Toggled::True
+                } else if some {
+                    accesskit::Toggled::Mixed
+                } else {
+                    accesskit::Toggled::False
+                });
+            }
+            // ARIA allows one sorted header: the first sorted column (RC-TABLE-2.6).
+            match sort {
+                Some((0, SortDirection::Ascending)) => {
+                    node.set_sort_direction(accesskit::SortDirection::Ascending);
+                }
+                Some((0, SortDirection::Descending)) => {
+                    node.set_sort_direction(accesskit::SortDirection::Descending);
+                }
+                _ => {}
+            }
+        });
+
+        let hovered = response.hovered();
+        match kind {
+            Lane::Select => {
+                if self.table.selection_mode == SelectionMode::Multiple {
+                    let mark_rect = Rect::from_center_size(
+                        rect.center(),
+                        egui::Vec2::splat(tokens.mark_size_md),
+                    );
+                    let _ = paint_checkbox_mark(
+                        ui,
+                        mark_rect,
+                        CheckMark {
+                            checked: all,
+                            indeterminate: some && !all,
+                            invalid: false,
+                            hovered,
+                            enabled: true,
+                        },
+                        &theme,
+                    );
+                }
+            }
+            // The actions column's label is visually hidden, as the reference stylesheet hides it.
+            Lane::Actions => {}
+            Lane::Data(at) => {
+                // A cut label shows whole in a tooltip.
+                if self.paint_header(ui, at, rect, hovered, sort, sortable) && hovered {
+                    response.clone().on_hover_text(&label);
+                }
+            }
+        }
+
+        if is_current {
+            self.focus_spot(ui, &response, rect, spot);
+            if response.has_focus() {
+                self.keys(ui, spot);
+            }
+        }
+        if response.clicked() {
+            let via = if response.has_focus() {
+                keyed(ui)
+            } else {
+                None
+            };
+            if via.is_none() && self.current != Some(spot) {
+                self.next = Some(spot);
+            }
+            // Space ticks the select-all box; Enter and presses sort (RC-TABLE-2.1).
+            if via != Some(Key::Space) || kind == Lane::Select {
+                self.activate_header(ui, kind);
+            }
+        }
+        if self.resizable(lane) {
+            self.resizer(ui, lane, rect);
+        }
+    }
+
+    fn paint_header(
+        &self,
+        ui: &Ui,
+        at: usize,
+        rect: Rect,
+        hovered: bool,
+        sort: Option<(usize, SortDirection)>,
+        sortable: bool,
+    ) -> bool {
+        let theme = self.theme;
+        let tokens = theme.tokens;
+        let column = &self.columns()[at];
+        let color = if hovered || sort.is_some() {
+            theme.text()
+        } else {
+            theme.muted()
+        };
+        let inner = rect.shrink2(vec2(PADDING, 0.0));
+        let icon = tokens.icon_size_sm;
+        let priority = sort
+            .filter(|_| self.table.multiple_sort)
+            .map(|(at, _)| (at + 1).to_string());
+        let priority_galley = priority.map(|text| {
+            ui.painter().layout_no_wrap(
+                text,
+                theme.font(tokens.font_size_xs, Weight::Regular),
+                theme.accent_ink(),
+            )
+        });
+        let extra = if sortable {
+            SORT_GAP + icon + priority_galley.as_ref().map_or(0.0, |g| 2.0 + g.size().x)
+        } else {
+            0.0
+        };
+        let (galley, cut) = one_line(
+            ui,
+            &column.header,
+            theme.font(tokens.font_size_md, Weight::Strong),
+            color,
+            inner.width() - extra,
+        );
+        let total = galley.size().x + extra;
+        let left = match column.align {
+            ColumnAlign::Start => inner.left(),
+            ColumnAlign::Center => inner.center().x - total / 2.0,
+            ColumnAlign::End => inner.right() - total,
+        };
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        let size = galley.size();
+        painter.galley(pos2(left, rect.center().y - size.y / 2.0), galley, color);
+        if sortable {
+            let (glyph, glyph_color) = match sort {
+                None => (Glyph::ArrowsUpDown, theme.muted().gamma_multiply(0.45)),
+                Some((_, SortDirection::Ascending)) => (Glyph::ArrowUp, theme.accent_ink()),
+                Some((_, SortDirection::Descending)) => (Glyph::ArrowDown, theme.accent_ink()),
+            };
+            let icon_rect = Rect::from_min_size(
+                pos2(left + size.x + SORT_GAP, rect.center().y - icon / 2.0),
+                egui::Vec2::splat(icon),
+            );
+            glyph.paint(&painter, icon_rect, glyph_color);
+            if let Some(galley) = priority_galley {
+                let at = pos2(
+                    icon_rect.right() + 2.0,
+                    rect.center().y - galley.size().y / 2.0,
+                );
+                painter.galley(at, galley, theme.accent_ink());
+            }
+        }
+        cut
+    }
+
+    fn resizer(&mut self, ui: &mut Ui, lane: usize, header: Rect) {
+        let kind = self.lanes[lane];
+        let Lane::Data(at) = kind else {
+            return;
+        };
+        let theme = self.theme;
+        let column_id = self.columns()[at].id.clone();
+        let rect = Rect::from_min_max(
+            pos2(header.right() - RESIZER_WIDTH, header.top()),
+            header.right_bottom(),
+        );
+        let spot = Spot {
+            row: 0,
+            lane: Some(lane),
+            resizer: true,
+        };
+        let is_current = self.current == Some(spot);
+        let id = self.resizer_id(kind);
+        let response = ui.interact(
+            rect,
+            id,
+            if is_current {
+                Sense::click_and_drag()
+            } else {
+                Sense::CLICK | Sense::DRAG
+            },
+        );
+        let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
+        let width = self.widths[lane];
+        let name = strings::resize_column(&self.columns()[at].header);
+        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
+        let declared = Track {
+            width: self.columns()[at].width,
+            min: self.columns()[at].min_width,
+            max: self.columns()[at].max_width,
+        };
+        let (min, max) = declared.bounds();
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(accesskit::Role::Slider);
+            node.set_numeric_value(f64::from(width));
+            node.set_min_numeric_value(f64::from(min));
+            if max.is_finite() {
+                node.set_max_numeric_value(f64::from(max));
+            }
+            node.set_numeric_value_step(f64::from(RESIZE_STEP));
+        });
+
+        // A pointer drag (RC-TABLE-4.2).
+        if response.drag_started() {
+            self.memory.resize = Some(Resize {
+                column: column_id.clone(),
+                start: width,
+                width,
+                keyboard: false,
+            });
+        }
+        if response.dragged()
+            && let Some(resize) = self.memory.resize.as_mut()
+            && resize.column == column_id
+            && !resize.keyboard
+        {
+            let delta = response.drag_delta().x;
+            resize.width = (resize.width + delta).max(0.0);
+        }
+        if response.drag_stopped() {
+            self.end_resize(&column_id, min, max, true);
+        }
+        let resizing = self
+            .memory
+            .resize
+            .as_ref()
+            .is_some_and(|resize| resize.column == column_id);
+
+        if response.clicked() && response.has_focus() && keyed(ui).is_some() {
+            // Enter starts a keyboard resize; Enter or Space keeps it.
+            let keyboard = self
+                .memory
+                .resize
+                .as_ref()
+                .is_some_and(|resize| resize.keyboard && resize.column == column_id);
+            if keyboard {
+                self.end_resize(&column_id, min, max, true);
+            } else if keyed(ui) == Some(Key::Enter) {
+                self.memory.resize = Some(Resize {
+                    column: column_id.clone(),
+                    start: width,
+                    width,
+                    keyboard: true,
+                });
+            }
+        }
+        let keyboard = self
+            .memory
+            .resize
+            .as_ref()
+            .is_some_and(|resize| resize.keyboard && resize.column == column_id);
+        if is_current && keyboard && ui.input(|input| input.key_pressed(Key::Escape)) {
+            // Escape returns to the width the resize began at. egui drops focus on Escape
+            // before the pass, so the resizer takes it back.
+            self.memory.resize = None;
+            self.memory.refocus = true;
+            self.refocus = true;
+        }
+        if is_current {
+            self.focus_spot(ui, &response, header, spot);
+            if response.has_focus() {
+                self.resize_keys(ui, spot, &column_id, min, max);
+            } else if self
+                .memory
+                .resize
+                .as_ref()
+                .is_some_and(|resize| resize.keyboard && resize.column == column_id)
+            {
+                // Leaving the resizer keeps the width.
+                self.end_resize(&column_id, min, max, true);
+            }
+        }
+
+        // `.ui-table__resizer::after`: a 2px line, the full height and accent while in use.
+        let active =
+            response.hovered() || resizing || response.has_focus() && focus_visible(&response);
+        let line_x = rect.right() - 3.0 - 1.0;
+        let (top, bottom, color) = if active {
+            (rect.top(), rect.bottom(), theme.accent())
+        } else {
+            (rect.top() + 10.0, rect.bottom() - 10.0, theme.border())
+        };
+        ui.painter().rect_filled(
+            Rect::from_min_max(pos2(line_x - 1.0, top), pos2(line_x + 1.0, bottom)),
+            CornerRadius::ZERO,
+            color,
+        );
+    }
+
+    /// Ends a resize: keeps a changed width, or returns to where it began.
+    fn end_resize(&mut self, column: &str, min: f32, max: f32, keep: bool) {
+        let Some(resize) = self.memory.resize.take() else {
+            return;
+        };
+        if resize.column != column {
+            self.memory.resize = Some(resize);
+            return;
+        }
+        let width = resize.width.clamp(min, max).round();
+        if keep && (width - resize.start).abs() >= 0.5 {
+            self.state.widths.insert(column.to_owned(), width);
+            self.out.widths_changed = true;
+        }
+    }
+
+    fn resize_keys(&mut self, ui: &Ui, spot: Spot, column: &str, min: f32, max: f32) {
+        let keyboard = self
+            .memory
+            .resize
+            .as_ref()
+            .is_some_and(|resize| resize.keyboard && resize.column == column);
+        if !keyboard {
+            self.keys(ui, spot);
+            return;
+        }
+        // While a keyboard resize lasts the arrows resize, mirrored right to left.
+        let (grow, shrink, keep) = ui.input_mut(|input| {
+            let mut take = |key| input.consume_key(Modifiers::NONE, key);
+            (
+                take(Key::ArrowRight) || take(Key::ArrowUp),
+                take(Key::ArrowLeft) || take(Key::ArrowDown),
+                take(Key::Tab),
+            )
+        });
+        if let Some(resize) = self.memory.resize.as_mut() {
+            if grow {
+                resize.width = (resize.width + RESIZE_STEP).clamp(min, max);
+            }
+            if shrink {
+                resize.width = (resize.width - RESIZE_STEP).clamp(min, max);
+            }
+        }
+        if keep {
+            self.end_resize(column, min, max, true);
+        }
+    }
+
+    fn select_all_state(&self) -> (bool, bool) {
+        let enabled: Vec<String> = self
+            .presented
+            .iter()
+            .map(|&row| self.key(row))
+            .filter(|key| !self.is_disabled(key))
+            .collect();
+        let count = enabled
+            .iter()
+            .filter(|key| self.state.selected.contains(*key))
+            .count();
+        (!enabled.is_empty() && count == enabled.len(), count > 0)
+    }
+
+    fn activate_header(&mut self, ui: &Ui, kind: Lane) {
+        match kind {
+            Lane::Select => self.toggle_all(),
+            Lane::Data(at) if self.columns()[at].sortable => {
+                let keep = self.table.multiple_sort && ui.input(|input| input.modifiers.shift);
+                let column = self.columns()[at].id.clone();
+                self.state.sort = next_sort(&self.state.sort, &column, keep);
+                self.out.sort_changed = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// The header checkbox: every enabled row the table presents, on every page, or none.
+    fn toggle_all(&mut self) {
+        let (all, _) = self.select_all_state();
+        let keys: Vec<String> = self
+            .presented
+            .iter()
+            .map(|&row| self.key(row))
+            .filter(|key| !self.is_disabled(key))
+            .collect();
+        self.out.selection_pressed = true;
+        let before = self.state.selected.clone();
+        if all {
+            if !self.table.disallow_empty {
+                for key in &keys {
+                    self.state.selected.remove(key);
+                }
+            }
+        } else {
+            self.state.selected.extend(keys);
+        }
+        self.out.selection_changed |= before != self.state.selected;
+    }
+
+    fn toggle(&mut self, key: &str) {
+        if self.table.selection_mode == SelectionMode::None || self.is_disabled(key) {
+            return;
+        }
+        self.out.selection_pressed = true;
+        let before = self.state.selected.clone();
+        if self.state.selected.contains(key) {
+            if !(self.table.disallow_empty && self.state.selected.len() == 1) {
+                self.state.selected.remove(key);
+            }
+        } else {
+            if self.table.selection_mode == SelectionMode::Single {
+                self.state.selected.clear();
+            }
+            self.state.selected.insert(key.to_owned());
+        }
+        self.memory.anchor = Some(key.to_owned());
+        self.out.selection_changed |= before != self.state.selected;
+    }
+
+    fn replace(&mut self, key: &str) {
+        self.out.selection_pressed = true;
+        let next: BTreeSet<String> = std::iter::once(key.to_owned()).collect();
+        self.out.selection_changed |= self.state.selected != next;
+        self.state.selected = next;
+        self.memory.anchor = Some(key.to_owned());
+    }
+
+    fn select_range(&mut self, key: &str) {
+        let keys: Vec<String> = self.presented.iter().map(|&row| self.key(row)).collect();
+        let to = keys.iter().position(|known| known == key);
+        let from = self
+            .memory
+            .anchor
+            .as_ref()
+            .and_then(|anchor| keys.iter().position(|known| known == anchor))
+            .or(to);
+        let (Some(from), Some(to)) = (from, to) else {
+            return;
+        };
+        self.out.selection_pressed = true;
+        let next: BTreeSet<String> = keys[from.min(to)..=from.max(to)]
+            .iter()
+            .filter(|known| !self.is_disabled(known))
+            .cloned()
+            .collect();
+        self.out.selection_changed |= self.state.selected != next;
+        self.state.selected = next;
+    }
+
+    /// A press on a row by pointer (`double` for a double click) or Enter: an action or a
+    /// selection, as React Aria reads it for the selection behaviour (RC-TABLE-3.1,
+    /// RC-TABLE-3.2).
+    fn press(&mut self, ui: &Ui, key: &str, double: bool) {
+        if self.is_disabled(key) {
+            return;
+        }
+        let selectable = self.table.selection_mode != SelectionMode::None;
+        match self.table.selection_behavior {
+            SelectionBehavior::Replace if selectable && !double => {
+                let modifiers = ui.input(|input| input.modifiers);
+                if modifiers.command {
+                    self.toggle(key);
+                } else if modifiers.shift && self.table.selection_mode == SelectionMode::Multiple {
+                    self.select_range(key);
+                } else {
+                    self.replace(key);
+                }
+            }
+            SelectionBehavior::Toggle if selectable && !self.table.actions => self.toggle(key),
+            _ if self.table.actions => self.out.row_action = Some(key.to_owned()),
+            _ => {}
+        }
+    }
+
+    /// The keys of the focused row, cell or header (RC-TABLE-3.1, RC-TABLE-4.2).
+    fn keys(&mut self, ui: &Ui, at: Spot) {
+        let pressed = ui.input_mut(|input| {
+            let modifiers = input.modifiers;
+            let command = modifiers.command_only();
+            if command {
+                if input.consume_key(Modifiers::COMMAND, Key::Home) {
+                    return Some(Press::Move(Move::Top));
+                }
+                if input.consume_key(Modifiers::COMMAND, Key::End) {
+                    return Some(Press::Move(Move::Bottom));
+                }
+                if input.consume_key(Modifiers::COMMAND, Key::A) {
+                    return Some(Press::All);
+                }
+                return None;
+            }
+            if !modifiers.is_none() {
+                return None;
+            }
+            let mut take = |key| input.consume_key(Modifiers::NONE, key);
+            [
+                (Key::ArrowUp, Press::Move(Move::Up)),
+                (Key::ArrowDown, Press::Move(Move::Down)),
+                (Key::ArrowLeft, Press::Move(Move::Left)),
+                (Key::ArrowRight, Press::Move(Move::Right)),
+                (Key::PageUp, Press::Move(Move::PageUp)),
+                (Key::PageDown, Press::Move(Move::PageDown)),
+                (Key::Home, Press::Move(Move::Home)),
+                (Key::End, Press::Move(Move::End)),
+            ]
+            .into_iter()
+            .find(|(key, _)| take(*key))
+            .map(|(_, press)| press)
+        });
+        let Some(pressed) = pressed else {
+            return;
+        };
+        match pressed {
+            Press::Move(step) => {
+                let next = self.moved(at, step);
+                if next != at {
+                    self.next = Some(next);
+                }
+            }
+            Press::All => {
+                if self.table.selection_mode == SelectionMode::Multiple {
+                    self.toggle_all_on();
+                }
+            }
+        }
+    }
+
+    /// Enter on a row: its action, else a selection (RC-TABLE-3.2).
+    fn enter(&mut self, key: &str) {
+        if self.table.actions {
+            if !self.is_disabled(key) {
+                self.out.row_action = Some(key.to_owned());
+            }
+        } else if self.table.selection_behavior == SelectionBehavior::Replace {
+            if self.table.selection_mode != SelectionMode::None && !self.is_disabled(key) {
+                self.replace(key);
+            }
+        } else {
+            self.toggle(key);
+        }
+    }
+
+    /// Ctrl+A: every enabled row.
+    fn toggle_all_on(&mut self) {
+        let (all, _) = self.select_all_state();
+        if !all {
+            self.toggle_all();
+        }
+    }
+
+    /// The spot a movement key reaches from `at`.
+    fn moved(&self, at: Spot, step: Move) -> Spot {
+        let rows = self.body_count();
+        let lanes = self.lanes.len();
+        let page = self.view_rows.max(1);
+        let notice = self.notice.is_some();
+        let body = |row: usize, lane: Option<usize>| Spot {
+            row,
+            lane: if notice { None } else { lane },
+            resizer: false,
+        };
+        if at.row == 0 {
+            // The header row: cells and their resizers, left to right.
+            let lane = at.lane.unwrap_or(0);
+            let header = |lane: usize, resizer: bool| Spot {
+                row: 0,
+                lane: Some(lane),
+                resizer,
+            };
+            return match step {
+                Move::Right if !at.resizer && self.resizable(lane) => header(lane, true),
+                Move::Right if lane + 1 < lanes => header(lane + 1, false),
+                Move::Left if at.resizer => header(lane, false),
+                Move::Left if lane > 0 => header(lane - 1, self.resizable(lane - 1)),
+                Move::Home => header(0, false),
+                Move::End => header(lanes - 1, false),
+                Move::Down | Move::PageDown if rows > 0 => body(1, Some(lane)),
+                Move::Bottom if rows > 0 => body(rows, Some(lane)),
+                _ => at,
+            };
+        }
+        let last = rows.max(1);
+        match (step, at.lane) {
+            (Move::Up, lane) if at.row == 1 => Spot {
+                row: 0,
+                lane: Some(lane.unwrap_or(0)),
+                resizer: false,
+            },
+            (Move::Up, lane) => body(at.row - 1, lane),
+            (Move::Down, lane) => body((at.row + 1).min(last), lane),
+            (Move::PageUp, lane) => body(at.row.saturating_sub(page).max(1), lane),
+            (Move::PageDown, lane) => body((at.row + page).min(last), lane),
+            (Move::Top, lane) => body(1, lane),
+            (Move::Bottom, lane) => body(last, lane),
+            (Move::Home, None) => body(1, None),
+            (Move::End, None) => body(last, None),
+            (Move::Home, Some(_)) => body(at.row, Some(0)),
+            (Move::End, Some(_)) => body(at.row, Some(lanes - 1)),
+            (Move::Right, None) if !notice => body(at.row, Some(0)),
+            (Move::Right, Some(lane)) if lane + 1 < lanes => body(at.row, Some(lane + 1)),
+            (Move::Left, Some(0)) => body(at.row, None),
+            (Move::Left, Some(lane)) => body(at.row, Some(lane - 1)),
+            _ => at,
+        }
+    }
+}
+
+impl Spot {
+    fn with_row(mut self, row: usize) -> Self {
+        self.row = row;
+        self
+    }
+}
+
+/// A key the grid takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    Move(Move),
+    All,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Move {
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+    Top,
+    Bottom,
+}
+
+/// The key that pressed a focused widget this pass, as egui presses one on Space and Enter.
+fn keyed(ui: &Ui) -> Option<Key> {
+    ui.input(|input| {
+        if input.key_pressed(Key::Space) {
+            Some(Key::Space)
+        } else if input.key_pressed(Key::Enter) {
+            Some(Key::Enter)
+        } else {
+            None
+        }
+    })
+}

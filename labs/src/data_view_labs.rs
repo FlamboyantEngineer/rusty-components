@@ -1,5 +1,5 @@
-//! The data view labs: timeline, calendar view, board, dashboard grid and relation matrix. The
-//! labs own their items and apply each change, as an owner does.
+//! The data view labs: timeline, calendar view, board, dashboard grid, relation matrix and
+//! table. The labs own their items and apply each change, as an owner does.
 
 use std::collections::BTreeSet;
 
@@ -7,12 +7,13 @@ use egui::Ui;
 use rusty_components::{
     Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
-    CalendarViewState, Card, Checkbox, ColumnLabels, DashboardGrid, DashboardItem, DashboardTile,
-    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem,
-    MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation,
-    RelationKind, RelationMatrix, SegmentedChoice, SelectionMode, Size, Timeline,
-    TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone, Variant, apply_board_move,
-    apply_column_move, set_relation, toggle_relation,
+    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnLabels, ColumnWidth,
+    DashboardGrid, DashboardItem, DashboardTile, DashboardTileAction, DashboardTileMenuEntry, Date,
+    DonutChart, DonutSegment, Glyph, MatrixItem, MatrixRelation, MenuEntry, RelationAxis,
+    RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
+    SegmentedChoice, SelectionMode, Size, SortDescriptor, Table, TableColumn, TableSlot,
+    TableState, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone,
+    Variant, apply_board_move, apply_column_move, set_relation, toggle_relation,
 };
 
 use crate::section::{caption, section};
@@ -29,6 +30,7 @@ pub struct DataViewState {
     board: BoardLab,
     dashboard: DashboardLab,
     matrix: MatrixLab,
+    table: TableLab,
 }
 
 /// The timeline lab's plan.
@@ -962,6 +964,379 @@ pub fn relation_matrix(ui: &mut Ui, state: &mut DataViewState) {
                 &lab.large_relations,
             )
             .show(ui);
+        },
+    );
+}
+
+/// A row of the table lab.
+#[derive(Clone, Debug)]
+struct Fruit {
+    id: String,
+    name: String,
+    color: &'static str,
+    origin: &'static str,
+    weight: u32,
+    note: &'static str,
+}
+
+/// A row of the paged and windowed tables.
+#[derive(Clone, Debug)]
+struct Stock {
+    id: String,
+    name: String,
+    city: &'static str,
+    amount: u32,
+}
+
+/// The table lab's rows and each table's state.
+#[derive(Debug)]
+struct TableLab {
+    fruit: Vec<Fruit>,
+    sorted: TableState,
+    multiple: TableState,
+    selection: TableState,
+    notices: [TableState; 3],
+    widths: TableState,
+    marks: TableState,
+    pages: TableState,
+    large: TableState,
+    paged_rows: Vec<Stock>,
+    large_rows: Vec<Stock>,
+    added: usize,
+    log: Vec<String>,
+}
+
+const CITIES: [&str; 8] = [
+    "Lisbon", "Oslo", "Quito", "Cairo", "Porto", "Seville", "Napier", "Izmir",
+];
+
+fn stock(count: u32) -> Vec<Stock> {
+    (1..=count)
+        .map(|n| Stock {
+            id: format!("row-{n}"),
+            name: format!("Item {n}"),
+            city: CITIES[n as usize % CITIES.len()],
+            amount: (n * 37) % 1000,
+        })
+        .collect()
+}
+
+impl Default for TableLab {
+    fn default() -> Self {
+        let fruit = |id: &str, color, origin, weight, note| Fruit {
+            id: id.to_owned(),
+            name: {
+                let mut name = id.to_owned();
+                name[..1].make_ascii_uppercase();
+                name
+            },
+            color,
+            origin,
+            weight,
+            note,
+        };
+        let multiple = TableState {
+            sort: vec![
+                SortDescriptor::ascending("color"),
+                SortDescriptor::descending("weight"),
+            ],
+            ..TableState::default()
+        };
+        let selection = TableState {
+            selected: std::iter::once("banana".to_owned()).collect(),
+            ..TableState::default()
+        };
+        Self {
+            fruit: vec![
+                fruit(
+                    "apple",
+                    "Red",
+                    "Lisbon",
+                    180,
+                    "Crisp and sweet, keeps for weeks in a cool place.",
+                ),
+                fruit(
+                    "banana",
+                    "Yellow",
+                    "Quito",
+                    120,
+                    "Ripens fast beside other fruit.",
+                ),
+                fruit(
+                    "cherry",
+                    "Red",
+                    "Oslo",
+                    8,
+                    "Short season; pick-your-own orchards open in June.",
+                ),
+                fruit("date", "Brown", "Cairo", 24, "Dried or fresh."),
+                fruit("fig", "Purple", "Izmir", 50, "Soft skin, eaten whole."),
+                fruit(
+                    "grape",
+                    "Green",
+                    "Porto",
+                    5,
+                    "Seedless-varieties-dominate-the-supermarket-shelves.",
+                ),
+                fruit("kiwi", "Brown", "Napier", 75, "High in vitamin C."),
+                fruit("lemon", "Yellow", "Seville", 100, "Zest before juicing."),
+            ],
+            sorted: TableState::default(),
+            multiple,
+            selection,
+            notices: Default::default(),
+            widths: TableState::default(),
+            marks: TableState::default(),
+            pages: TableState::default(),
+            large: TableState::default(),
+            paged_rows: stock(240),
+            large_rows: stock(10_000),
+            added: 0,
+            log: Vec::new(),
+        }
+    }
+}
+
+fn fruit_columns<'a>() -> Vec<TableColumn<'a, Fruit>> {
+    vec![
+        TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()).sortable(true),
+        TableColumn::new("color", "Color", |row: &Fruit| row.color.into()).sortable(true),
+        TableColumn::new("origin", "Origin", |row: &Fruit| row.origin.into()),
+        TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+            .align(ColumnAlign::End)
+            .sortable(true),
+    ]
+}
+
+fn stock_columns<'a>() -> Vec<TableColumn<'a, Stock>> {
+    vec![
+        TableColumn::new("name", "Name", |row: &Stock| row.name.as_str().into()).sortable(true),
+        TableColumn::new("city", "City", |row: &Stock| row.city.into()).sortable(true),
+        TableColumn::new("amount", "Amount", |row: &Stock| row.amount.into())
+            .align(ColumnAlign::End)
+            .sortable(true),
+    ]
+}
+
+fn sort_text(state: &TableState) -> String {
+    if state.sort.is_empty() {
+        return "nothing".to_owned();
+    }
+    state
+        .sort
+        .iter()
+        .map(|sorted| format!("{} {:?}", sorted.column, sorted.direction).to_lowercase())
+        .collect::<Vec<_>>()
+        .join(", then ")
+}
+
+/// The table: sorting, searching, selection, row actions, notices, widths, wrapping, marks,
+/// trailing actions, pages and windowed rows.
+#[allow(clippy::too_many_lines)] // One section per behaviour.
+pub fn table(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.table;
+    let fruit = &lab.fruit;
+    let columns = fruit_columns();
+    section(
+        ui,
+        "Sort and search",
+        "Press a sortable header, or focus it and press Enter, to sort ascending, descending and back; empty values come first. Type in the search box to keep the rows holding every word, accents ignored.",
+        |ui| {
+            let _ = Table::new("Fruit", fruit, &columns, |row| row.id.clone())
+                .filterable(true)
+                .filter_label("Filter fruit")
+                .show(ui, &mut lab.sorted);
+            caption(ui, &format!("Sorted by {}.", sort_text(&lab.sorted)));
+        },
+    );
+    section(
+        ui,
+        "Sorting by several columns",
+        "Shift+press (or Shift+Enter) adds a column to the sort; its number shows its place.",
+        |ui| {
+            let _ = Table::new("Fruit by color", fruit, &columns, |row| row.id.clone())
+                .multiple_sort(true)
+                .size(Size::Sm)
+                .show(ui, &mut lab.multiple);
+            caption(ui, &format!("Sorted by {}.", sort_text(&lab.multiple)));
+        },
+    );
+    section(
+        ui,
+        "Selection and row actions",
+        "Tick rows, or press Space on a focused row; the header box ticks every enabled row. Enter or a press on a row opens it; Date cannot be selected. The trailing cell holds the row's own buttons.",
+        |ui| {
+            let response = Table::new("Fruit to pick", fruit, &columns, |row| row.id.clone())
+                .selection_mode(SelectionMode::Multiple)
+                .disabled_keys(&["date"])
+                .row_actions(true)
+                .row_controls(80.0)
+                .show_with(ui, &mut lab.selection, |ui, row, slot| {
+                    if slot == TableSlot::Actions {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        for (glyph, verb) in
+                            [(Glyph::PencilSquare, "Edit"), (Glyph::Trash, "Delete")]
+                        {
+                            let label = format!("{verb} {}", row.name);
+                            if ui
+                                .add(
+                                    Button::icon(glyph, label)
+                                        .variant(Variant::Tertiary)
+                                        .size(Size::Sm),
+                                )
+                                .clicked()
+                            {
+                                lab.log.push(format!("{verb} {}", row.name).to_lowercase());
+                            }
+                        }
+                    }
+                });
+            if let Some(key) = response.row_action {
+                lab.log.push(format!("opened {key}"));
+            }
+            let selected: Vec<&str> = lab.selection.selected.iter().map(String::as_str).collect();
+            caption(
+                ui,
+                &format!(
+                    "Selected: {}. Last: {}.",
+                    if selected.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        selected.join(", ")
+                    },
+                    lab.log.last().map_or("none", String::as_str)
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Notices",
+        "Loading, empty and failed tables replace their rows with one notice; the headers stay.",
+        |ui| {
+            let none: &[Fruit] = &[];
+            let [loading, empty, error] = &mut lab.notices;
+            let _ = Table::new("Loading fruit", fruit, &columns, |row| row.id.clone())
+                .loading(true)
+                .show(ui, loading);
+            let _ = Table::new("No fruit", none, &columns, |row| row.id.clone())
+                .empty_text("No fruit yet")
+                .show(ui, empty);
+            let response = Table::new("Failed fruit", fruit, &columns, |row| row.id.clone())
+                .error("The fruit could not be loaded.", true)
+                .show(ui, error);
+            if response.retry {
+                lab.log.push("retried".to_owned());
+            }
+        },
+    );
+    section(
+        ui,
+        "Widths and wrapping",
+        "Name is 160 points (100 to 240), Color takes the rest, Origin fits its widest cell and Weight is 120. Drag a header's edge, or focus a header, press Right to reach its resizer, Enter, then the arrows; Escape cancels. Notes wrap between words; identifiers also break inside.",
+        |ui| {
+            let sized = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .width(ColumnWidth::Points(160.0))
+                    .min_width(100.0)
+                    .max_width(240.0)
+                    .resizable(true),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .min_width(90.0)
+                    .resizable(true),
+                TableColumn::new("origin", "Origin", |row: &Fruit| row.origin.into())
+                    .width(ColumnWidth::Content),
+                TableColumn::new("note", "Note", |row: &Fruit| row.note.into())
+                    .max_width(240.0)
+                    .wrap(CellWrap::Anywhere),
+                TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+                    .width(ColumnWidth::Points(120.0))
+                    .align(ColumnAlign::End),
+            ];
+            let response = Table::new("Sized fruit", fruit, &sized, |row| row.id.clone())
+                .show(ui, &mut lab.widths);
+            if response.widths_changed {
+                lab.log.push("resized".to_owned());
+            }
+            let kept: Vec<String> = lab
+                .widths
+                .widths
+                .iter()
+                .map(|(column, width)| format!("{column} {width}"))
+                .collect();
+            caption(
+                ui,
+                &format!(
+                    "Kept widths: {}.",
+                    if kept.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        kept.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Marks and trailing actions",
+        "Rows stand out by their state: an added row is tinted, an empty one struck through, a low one flags its weight. The last row holds ordinary controls.",
+        |ui| {
+            let added = &mut lab.added;
+            let response = Table::new("Marked fruit", fruit, &columns, |row| row.id.clone())
+                .row_mark(|row| match row.id.as_str() {
+                    "kiwi" => RowMark {
+                        tint: Some(Tone::Success),
+                        ..RowMark::default()
+                    },
+                    "date" => RowMark {
+                        muted: true,
+                        struck: true,
+                        ..RowMark::default()
+                    },
+                    "grape" | "cherry" => RowMark {
+                        last_cell: Some(Tone::Warning),
+                        ..RowMark::default()
+                    },
+                    _ => RowMark::default(),
+                })
+                .trailing(|ui| {
+                    if ui.add(Button::new("Add item").size(Size::Sm)).clicked() {
+                        *added += 1;
+                    }
+                })
+                .show(ui, &mut lab.marks);
+            let _ = response;
+            caption(ui, &format!("Added items: {}.", lab.added));
+        },
+    );
+    let stock_columns = stock_columns();
+    section(
+        ui,
+        "Pages",
+        "240 rows, 10 at a time; sorting or searching returns to the first page.",
+        |ui| {
+            let _ = Table::new("Stock", &lab.paged_rows, &stock_columns, |row| {
+                row.id.clone()
+            })
+            .filterable(true)
+            .page_size(10)
+            .size(Size::Sm)
+            .show(ui, &mut lab.pages);
+        },
+    );
+    section(
+        ui,
+        "Many rows",
+        "10,000 rows in a bounded scroll area: only the rows in view draw, and the header stays in view.",
+        |ui| {
+            let _ = Table::new("Large stock", &lab.large_rows, &stock_columns, |row| {
+                row.id.clone()
+            })
+            .sticky_header(true)
+            .max_height(360.0)
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &mut lab.large);
         },
     );
 }

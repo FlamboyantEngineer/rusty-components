@@ -1,0 +1,135 @@
+# Table
+
+Reference: ui-components `specs/TABLE.md`, `labs/reference/table.css`.
+
+`Table` shows records a reader scans, sorts, searches, selects and acts on: columns are plain data
+(`TableColumn`, each reading a `CellValue` from its row), rows are the owner's slice keyed by a
+closure, and a `TableState` the owner keeps holds the sort, the search query, the page, the
+selection and the widths the reader set. Every change lands in the state and is reported in
+`TableResponse`. Custom cells and the trailing row actions are drawn by the closure of
+`show_with`; the trailing row by `trailing`.
+
+This is the first part of the port: columns and rows, sorting, the search box, selection and row
+actions, column widths and resizing, notices, size, the sticky header, windowed rows and pages.
+Not ported yet: column layout (hiding, moving, pinning, groups and the persisted layout), column
+filters, row reordering, nested and detail rows, editing, the summary row and loading more, row
+groups, cell ranges and the clipboard, the selection bar and bulk edit, CSV, the edit history,
+pinned rows and reveal handles. Also not ported: locale collation (text orders by folded Unicode
+code points, naturally for digits), right-to-left mirroring, measured custom cells (a custom cell
+is a row tall), and the reuse of derivations across passes (the rows are searched and sorted each
+pass).
+
+## RC-TABLE-1 Columns and rows
+
+- **1.1** The table is a grid named by its label: a header row of column headers, then a row per
+  presented row, keyed by `key`, with a cell per column. A cell shows its value's text (text, and
+  numbers as JavaScript writes them; booleans, dates and empty values show nothing) or, for a
+  `custom` column, what `show_with`'s closure draws. Rows are read by the text of the
+  `row_header` column (the first column when none is marked), whose cells are row headers.
+- **1.2** Headers and cells place their content by the column's `align` (start by default).
+- **1.3** Each header reads its label in strong weight, muted until hovered or sorted, cut with an
+  ellipsis and shown whole in a tooltip while hovered. The actions column is read as `Actions`
+  and draws no label.
+- **1.5** `row_mark` marks rows: a `tint` tone tints the whole row, `muted` mutes its text,
+  `struck` strikes it through, and `last_cell` tints the last data cell.
+- **1.6** `wrap` (table-wide) and a column's `wrap` set how text cells wrap: one line cut with an
+  ellipsis (the default), between words, or anywhere. egui breaks a wrapping cell between words,
+  and inside a word only where the word fits on no line of its own, so the two wrapping modes draw
+  alike. A wrapping row grows to its tallest text plus 8 points above and below, and is never
+  shorter than a fixed row.
+- **1.7** `trailing` draws ordinary controls in one full-width final row, after the rows or the
+  notice.
+
+## RC-TABLE-2 Sorting and searching
+
+- **2.1** A press on a `sortable` header, or Enter on it, steps its sort from unsorted to
+  ascending, descending and unsorted again, reported in `sort_changed`. The first sorted header is
+  read with its sort direction.
+- **2.2** Unless `sorted_by_owner`, the table orders its rows in one order: empty values first
+  (no value, empty text, `NaN`), then text naturally ignoring case and accents (`Item 9` before
+  `Item 10`), then numbers, booleans and dates by value; descending reverses it. Ties keep their
+  given order, and each value is read once per sort (`sort_order`, `compare_cell_values`). A sort
+  on a column that left the table is dropped and reported.
+- **2.3** With `sorted_by_owner` the rows show in the order given; the headers still show the sort.
+- **2.4** Each sortable header draws one glyph after its label: arrows up and down (faint) while
+  unsorted, an up or down arrow in accent ink while sorted.
+- **2.5** `filterable` draws a search box over the grid, named by `filter_label` (`Filter rows` by
+  default), that keeps the rows whose text values, joined, hold every whitespace-separated term,
+  ignoring case and accents (`filter_order`); Escape or the clear button empties it. With
+  `filtered_by_owner` the box edits the query and the rows show as given.
+- **2.6** With `multiple_sort`, Shift with a press or Enter keeps the other sorted columns, adding
+  the column last or stepping it in place and removing it after descending (`next_sort`); a plain
+  press sorts by that column alone. Each sorted header shows its place from 1 in extra-small
+  accent ink beside its glyph; rows order by each column in turn.
+
+## RC-TABLE-3 Selection and row actions
+
+- **3.1** `selection_mode` (none, single or multiple) and `selection_behavior` (toggle or replace)
+  select rows into `TableState::selected`, reported in `selection_changed` (and every selection
+  press in `selection_pressed`). Multiple selection adds a 44 point checkbox column: a row's box
+  toggles it, and the header's box (checked, mixed or clear) selects every enabled row the table
+  presents, on every page, or clears them. Space toggles the focused row; Ctrl+A selects every
+  enabled row. In replace mode a press replaces the selection, Ctrl adds a row and Shift a range.
+  `disabled_keys` rows are muted and never selected or activated; `disallow_empty_selection` keeps
+  one row selected. Selected rows are tinted and read as selected.
+- **3.2** With `row_actions`, a press on a row (in toggle mode, or a double press in replace
+  mode) or Enter on a focused row reports its key in `row_action`.
+- **3.3** `row_controls(width)` adds a trailing actions cell to each row, `width` points wide (44
+  by default), drawn with `TableSlot::Actions`; its controls act without selecting or activating
+  the row.
+- **3.4** The grid has one tab stop, on a row at first (the first row). Up and Down move between
+  rows, Page Up and Page Down by a view of rows, Home and End to the first and last row; Right
+  moves into the row's cells and Left back out to the row. In cells, Left and Right move between
+  cells, Home and End to the row's first and last cell, and Ctrl+Home and Ctrl+End to the first
+  and last row. Up from the first row reaches the header row, where Left and Right move between
+  headers and resizers. A pointer press focuses its row. The focused row or cell is drawn with
+  the inset focus ring when the keyboard moved there, follows its row through sorts and pages, and
+  the row now at its place takes over when it goes.
+
+## RC-TABLE-4 Column sizing
+
+- **4.1** Each data column sizes from its `width`: points, a percentage of the table's width, a
+  share of the room the others leave (`Share(1.0)` by default), or `Content`, the widest of its
+  header and text cells; within `min_width` and `max_width` (a flexible column's minimum is 75
+  points unless it declares one, and a maximum is never below the minimum). Shares held at a
+  bound leave the sharing and the rest share again. The selection column is 44 points.
+- **4.2** A `resizable` column draws an 8 point resizer at its header's end, a 2 point border line
+  20 points shorter than the header, full height in accent while hovered, dragged or focused. It is
+  a slider named `Resize <header>` reading the width. A drag resizes the column live; Right from
+  the header reaches the resizer, Enter starts a keyboard resize, the arrows step it by 10 points,
+  Enter, Space, Tab or leaving it keeps the width, and Escape returns to where it began. Widths
+  stay within the column's bounds.
+- **4.3** A kept width goes into `TableState::widths` and is reported once in `widths_changed`; a
+  resize that changed nothing keeps nothing.
+
+## RC-TABLE-6 Notices
+
+- **6.1** While failed, loading or empty, one full-width row replaces the rows (an error wins over
+  loading, loading over empty) while the headers stay. It is read by its message and takes focus,
+  and is never selected or activated.
+- **6.2** `loading` shows a small loading empty state reading `loading_message` (`Loading` by
+  default) and marks the grid busy.
+- **6.3** No rows to show (none given, or none matching the search) shows a small empty state
+  reading `empty_text` (`No results` by default).
+- **6.4** `error(message, retry)` shows an inline error with the message and, with `retry`, a
+  Retry link reported in `retry`.
+
+## RC-TABLE-7 Layout
+
+- **7.1** `size` sets the row height: 40 points at `Md` (the default), 32 at `Sm`. The grid sits
+  in a bordered canvas frame with a surface header row; cells have 8 point side padding and a
+  1 point bottom border.
+- **7.2** `max_height` bounds the scroll area, which scrolls both ways once the column minimums no
+  longer fit; `sticky_header` keeps the header row in view over the rows scrolled under it.
+- **7.3** Only the rows in view of the scroll area, three past each edge, and the focused row are
+  drawn and in the accessibility tree; the scroll area keeps the full height, so scrolling reaches
+  the last row and a moved-to row scrolls into view clear of the header.
+
+## RC-TABLE-10 Pagination
+
+- **10.1** `page_size` shows the presented rows a page at a time, after searching and sorting,
+  under a pagination at the end of the table named `<label> pagination`; the page is
+  `TableState::page`, reported in `page_changed`. A page beyond the last shows the last.
+- **10.2** With `row_count`, `rows` is the current page of that many rows: the table counts pages
+  from it and does not slice the rows.
+- **10.3** A sort or a search through the table's controls returns to the first page.

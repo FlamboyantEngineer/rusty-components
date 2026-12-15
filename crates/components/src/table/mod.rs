@@ -1,0 +1,448 @@
+//! Table: records a reader scans, sorts, searches, selects and acts on, as a grid of columns and
+//! rows with resizable columns, notices, pages and windowed rows (`specs/TABLE.md`).
+
+mod draw;
+mod rows;
+mod sizing;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::{Id, Response, Ui};
+use rusty_theme::Size;
+
+pub use rows::{
+    CellValue, SortDescriptor, SortDirection, compare_cell_values, filter_order, next_sort,
+    sort_order,
+};
+pub use sizing::ColumnWidth;
+
+use crate::{ColumnAlign, SelectionBehavior, SelectionMode, Tone};
+
+/// How a column's cells wrap their text (`cellWrap`, RC-TABLE-1.6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CellWrap {
+    /// One line, cut with an ellipsis. The default.
+    #[default]
+    NoWrap,
+    /// Breaks between words.
+    Wrap,
+    /// Also breaks inside long unspaced values, such as identifiers.
+    Anywhere,
+}
+
+/// A column of a [`Table`] over rows of `T` (`TableColumn`).
+#[must_use = "pass it to `Table::new`"]
+pub struct TableColumn<'a, T> {
+    id: String,
+    header: String,
+    value: Box<dyn Fn(&T) -> CellValue + 'a>,
+    align: ColumnAlign,
+    width: ColumnWidth,
+    min_width: Option<f32>,
+    max_width: Option<f32>,
+    sortable: bool,
+    resizable: bool,
+    row_header: bool,
+    wrap: Option<CellWrap>,
+    custom: bool,
+}
+
+impl<'a, T> TableColumn<'a, T> {
+    /// A column `id` headed `header`, whose cells read `value` from their row.
+    pub fn new(
+        id: impl Into<String>,
+        header: impl Into<String>,
+        value: impl Fn(&T) -> CellValue + 'a,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            header: header.into(),
+            value: Box::new(value),
+            align: ColumnAlign::Start,
+            width: ColumnWidth::default(),
+            min_width: None,
+            max_width: None,
+            sortable: false,
+            resizable: false,
+            row_header: false,
+            wrap: None,
+            custom: false,
+        }
+    }
+
+    /// Where the header and cells place their content (`align`, RC-TABLE-1.2).
+    pub fn align(mut self, align: ColumnAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// How wide the column is (`width`, RC-TABLE-4.1); a share of 1 by default.
+    pub fn width(mut self, width: ColumnWidth) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// The narrowest the column gets (`minWidth`).
+    pub fn min_width(mut self, width: f32) -> Self {
+        self.min_width = Some(width);
+        self
+    }
+
+    /// The widest the column gets (`maxWidth`).
+    pub fn max_width(mut self, width: f32) -> Self {
+        self.max_width = Some(width);
+        self
+    }
+
+    /// Lets a press on the header sort by the column (`allowsSorting`, RC-TABLE-2.1).
+    pub fn sortable(mut self, sortable: bool) -> Self {
+        self.sortable = sortable;
+        self
+    }
+
+    /// Draws a resizer at the header's end (`allowsResizing`, RC-TABLE-4.2).
+    pub fn resizable(mut self, resizable: bool) -> Self {
+        self.resizable = resizable;
+        self
+    }
+
+    /// Names each row by this column's text (`isRowHeader`, RC-TABLE-1.1); the first column
+    /// does when none is marked.
+    pub fn row_header(mut self, row_header: bool) -> Self {
+        self.row_header = row_header;
+        self
+    }
+
+    /// How the column's cells wrap, over the table's own setting (`cellWrap`, RC-TABLE-1.6).
+    pub fn wrap(mut self, wrap: CellWrap) -> Self {
+        self.wrap = Some(wrap);
+        self
+    }
+
+    /// Draws the column's cells with the closure of [`Table::show_with`] (`renderCell`); its
+    /// value still sorts and searches.
+    pub fn custom(mut self, custom: bool) -> Self {
+        self.custom = custom;
+        self
+    }
+
+    /// The column's id.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+/// How a row stands out, the egui reading of caller row attributes (`getRowAttributes`,
+/// RC-TABLE-1.5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RowMark {
+    /// Tints the whole row in the tone, as an added row is marked.
+    pub tint: Option<Tone>,
+    /// Draws the row's text muted.
+    pub muted: bool,
+    /// Strikes the row's text through.
+    pub struck: bool,
+    /// Tints the row's last data cell in the tone, as a low value is marked.
+    pub last_cell: Option<Tone>,
+}
+
+/// What a [`Table`] keeps for its owner between passes: the sort, the search query, the page,
+/// the selection and the widths the reader set. Start one with `TableState::default()` or with a
+/// sort, query, page or selection already set (`defaultSortDescriptor`, `defaultFilter`, ...).
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct TableState {
+    /// The sorted columns in priority order (RC-TABLE-2.6).
+    pub sort: Vec<SortDescriptor>,
+    /// The search box's query (RC-TABLE-2.5).
+    pub query: String,
+    /// The current page, from 1 (RC-TABLE-10.1).
+    pub page: usize,
+    /// The selected rows' keys (RC-TABLE-3.1).
+    pub selected: BTreeSet<String>,
+    /// The widths the reader set by resizing, by column id (RC-TABLE-4.3).
+    pub widths: BTreeMap<String, f32>,
+}
+
+/// What a custom cell draws, in [`Table::show_with`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableSlot<'c> {
+    /// The cell of the [`TableColumn::custom`] column with this id.
+    Cell(&'c str),
+    /// The row's trailing actions cell (`renderRowActions`, RC-TABLE-3.3).
+    Actions,
+}
+
+/// What [`Table::show`] reports. The state already holds every change.
+#[derive(Debug)]
+pub struct TableResponse {
+    /// The grid.
+    pub response: Response,
+    /// The sort changed (`onSortChange`, `onSortDescriptorsChange`).
+    pub sort_changed: bool,
+    /// The search query changed (`onFilterChange`).
+    pub query_changed: bool,
+    /// The page changed (`onPageChange`).
+    pub page_changed: bool,
+    /// The selection changed (`onSelectionChange`).
+    pub selection_changed: bool,
+    /// A selection press, even when it changed nothing (`allowDuplicateSelectionEvents`).
+    pub selection_pressed: bool,
+    /// The key of the row the reader activated (`onRowAction`, RC-TABLE-3.2).
+    pub row_action: Option<String>,
+    /// A resize ended with a new width in [`TableState::widths`] (`onColumnLayoutChange`).
+    pub widths_changed: bool,
+    /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
+    pub retry: bool,
+}
+
+type Trailing<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
+type MarkOf<'a, T> = Box<dyn Fn(&T) -> RowMark + 'a>;
+
+/// A table of `rows` in `columns`, keyed by `key` (`Table`).
+#[must_use = "show it with `table.show(ui, &mut state)`"]
+pub struct Table<'a, T> {
+    label: String,
+    rows: &'a [T],
+    columns: &'a [TableColumn<'a, T>],
+    key: Box<dyn Fn(&T) -> String + 'a>,
+    size: Size,
+    wrap: CellWrap,
+    selection_mode: SelectionMode,
+    selection_behavior: SelectionBehavior,
+    disabled: BTreeSet<String>,
+    disallow_empty: bool,
+    actions: bool,
+    row_controls: bool,
+    actions_width: f32,
+    multiple_sort: bool,
+    owner_sorts: bool,
+    owner_filters: bool,
+    filterable: bool,
+    filter_label: Option<String>,
+    loading: bool,
+    loading_message: Option<String>,
+    empty_text: Option<String>,
+    error: Option<String>,
+    retry: bool,
+    sticky_header: bool,
+    max_height: Option<f32>,
+    page_size: Option<usize>,
+    row_count: Option<usize>,
+    trailing: Option<Trailing<'a>>,
+    row_mark: Option<MarkOf<'a, T>>,
+}
+
+impl<'a, T> Table<'a, T> {
+    /// A table named `label` of `rows` in `columns`, each row keyed by `key`.
+    pub fn new(
+        label: impl Into<String>,
+        rows: &'a [T],
+        columns: &'a [TableColumn<'a, T>],
+        key: impl Fn(&T) -> String + 'a,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            rows,
+            columns,
+            key: Box::new(key),
+            size: Size::Md,
+            wrap: CellWrap::NoWrap,
+            selection_mode: SelectionMode::None,
+            selection_behavior: SelectionBehavior::Toggle,
+            disabled: BTreeSet::new(),
+            disallow_empty: false,
+            actions: false,
+            row_controls: false,
+            actions_width: 44.0,
+            multiple_sort: false,
+            owner_sorts: false,
+            owner_filters: false,
+            filterable: false,
+            filter_label: None,
+            loading: false,
+            loading_message: None,
+            empty_text: None,
+            error: None,
+            retry: false,
+            sticky_header: false,
+            max_height: None,
+            page_size: None,
+            row_count: None,
+            trailing: None,
+            row_mark: None,
+        }
+    }
+
+    /// The row height: 40 points at `Md` (the default), 32 at `Sm` (`size`, RC-TABLE-7.1).
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = if size == Size::Sm { Size::Sm } else { Size::Md };
+        self
+    }
+
+    /// How every column's cells wrap unless the column says otherwise (`cellWrap`).
+    pub fn wrap(mut self, wrap: CellWrap) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    /// How many rows the reader may select (`selectionMode`, RC-TABLE-3.1); multiple selection
+    /// adds a checkbox column.
+    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
+        self.selection_mode = mode;
+        self
+    }
+
+    /// How presses select (`selectionBehavior`).
+    pub fn selection_behavior(mut self, behavior: SelectionBehavior) -> Self {
+        self.selection_behavior = behavior;
+        self
+    }
+
+    /// Rows that cannot be selected or activated (`disabledKeys`).
+    pub fn disabled_keys<S: AsRef<str>>(mut self, keys: &[S]) -> Self {
+        self.disabled = keys.iter().map(|key| key.as_ref().to_owned()).collect();
+        self
+    }
+
+    /// Keeps at least one row selected (`disallowEmptySelection`).
+    pub fn disallow_empty_selection(mut self, disallow: bool) -> Self {
+        self.disallow_empty = disallow;
+        self
+    }
+
+    /// Reports activated rows in [`TableResponse::row_action`] (`onRowAction`, RC-TABLE-3.2).
+    pub fn row_actions(mut self, actions: bool) -> Self {
+        self.actions = actions;
+        self
+    }
+
+    /// Adds a trailing actions cell to each row, drawn by [`Table::show_with`] with
+    /// [`TableSlot::Actions`] in a column `width` points wide (`renderRowActions`, 44 by
+    /// default; RC-TABLE-3.3).
+    pub fn row_controls(mut self, width: f32) -> Self {
+        self.row_controls = true;
+        if width > 0.0 {
+            self.actions_width = width;
+        }
+        self
+    }
+
+    /// Lets Shift add columns to the sort (`sortDescriptors`, RC-TABLE-2.6).
+    pub fn multiple_sort(mut self, multiple: bool) -> Self {
+        self.multiple_sort = multiple;
+        self
+    }
+
+    /// The owner orders `rows` itself; the table only shows the sort on its headers
+    /// (`sortDescriptor` given, RC-TABLE-2.3).
+    pub fn sorted_by_owner(mut self, owner: bool) -> Self {
+        self.owner_sorts = owner;
+        self
+    }
+
+    /// The owner filters `rows` itself; the search box only edits the query
+    /// (`filter` given, RC-TABLE-2.7).
+    pub fn filtered_by_owner(mut self, owner: bool) -> Self {
+        self.owner_filters = owner;
+        self
+    }
+
+    /// Draws a search box over the grid that keeps the rows holding every term
+    /// (`isFilterable`, RC-TABLE-2.5).
+    pub fn filterable(mut self, filterable: bool) -> Self {
+        self.filterable = filterable;
+        self
+    }
+
+    /// Names the search box (`filterLabel`); `Filter rows` by default.
+    pub fn filter_label(mut self, label: impl Into<String>) -> Self {
+        self.filter_label = Some(label.into());
+        self
+    }
+
+    /// Replaces the rows with a loading notice (`loadingState="loading"`, RC-TABLE-6.2).
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// What the loading notice reads (`loadingMessage`); `Loading` by default.
+    pub fn loading_message(mut self, message: impl Into<String>) -> Self {
+        self.loading_message = Some(message.into());
+        self
+    }
+
+    /// What the empty notice reads (`emptyState`); `No results` by default (RC-TABLE-6.3).
+    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
+        self.empty_text = Some(text.into());
+        self
+    }
+
+    /// Replaces the rows with an error notice reading `message` (`errorMessage`,
+    /// RC-TABLE-6.4); with `retry`, it offers Retry, reported in [`TableResponse::retry`].
+    pub fn error(mut self, message: impl Into<String>, retry: bool) -> Self {
+        self.error = Some(message.into());
+        self.retry = retry;
+        self
+    }
+
+    /// Keeps the header in view while the rows scroll (`stickyHeader`, RC-TABLE-7.2).
+    pub fn sticky_header(mut self, sticky: bool) -> Self {
+        self.sticky_header = sticky;
+        self
+    }
+
+    /// Bounds the scroll area's height; the table grows to its rows without it.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = Some(height);
+        self
+    }
+
+    /// Shows the rows `size` at a time under a pagination (`pagination.pageSize`,
+    /// RC-TABLE-10.1).
+    pub fn page_size(mut self, size: usize) -> Self {
+        self.page_size = (size > 0).then_some(size);
+        self
+    }
+
+    /// `rows` is the current page of `count` rows in all (`pagination.rowCount`,
+    /// RC-TABLE-10.2).
+    pub fn row_count(mut self, count: usize) -> Self {
+        self.row_count = Some(count);
+        self
+    }
+
+    /// Ordinary controls in one full-width final row (`trailingContent`, RC-TABLE-1.7).
+    pub fn trailing(mut self, trailing: impl FnMut(&mut Ui) + 'a) -> Self {
+        self.trailing = Some(Box::new(trailing));
+        self
+    }
+
+    /// How each row stands out (`getRowAttributes`, RC-TABLE-1.5).
+    pub fn row_mark(mut self, mark: impl Fn(&T) -> RowMark + 'a) -> Self {
+        self.row_mark = Some(Box::new(mark));
+        self
+    }
+
+    /// Shows the table; columns marked [`TableColumn::custom`] draw their value as text.
+    pub fn show(self, ui: &mut Ui, state: &mut TableState) -> TableResponse {
+        self.show_with(ui, state, |_, _, _| {})
+    }
+
+    /// Shows the table, drawing custom cells and the row actions with `cell(ui, row, slot)`.
+    pub fn show_with(
+        self,
+        ui: &mut Ui,
+        state: &mut TableState,
+        cell: impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) -> TableResponse {
+        draw::show(self, ui, state, cell)
+    }
+}
+
+impl<T> Table<'_, T> {
+    fn id(&self, ui: &Ui) -> Id {
+        ui.make_persistent_id(("table", &self.label))
+    }
+}
