@@ -1,2 +1,2 @@
 # Proper names the docs use, besides Clippy's own list.
-doc-valid-idents = ["MathML", "LaTeX", "KaTeX", "TeX", "CommonMark", ".."]
+doc-valid-idents = ["MathML", "LaTeX", "KaTeX", "TeX", "CommonMark", "ProseMirror", "TipTap", ".."]

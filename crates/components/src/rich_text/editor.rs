@@ -1,0 +1,362 @@
+//! `RichTextEditor`: the field around the editable document (RC-RICH-TEXT-EDITOR-1, 4).
+
+use std::fmt;
+
+use egui::{Align, IdSalt, Layout, Rect, Response, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
+use rusty_theme::{Size, Theme};
+
+use super::RichTextDocument;
+use super::view::{self, SurfaceOptions};
+use crate::button::Button;
+use crate::field::{
+    Field, FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
+    control_frame_shapes,
+};
+use crate::glyph::Glyph;
+use crate::strings;
+
+/// Draws the toolbar row above the document.
+type Toolbar<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
+
+/// A field for formatted text, as ui-components' `RichTextEditor` (RC-RICH-TEXT-EDITOR-1):
+/// paragraphs, headings, bullet, numbered and task lists, quotes, code blocks, dividers, hard
+/// breaks and the bold, italic, underline, strike, inline code and link marks, with undo history,
+/// keyboard shortcuts and Markdown shortcuts as you type. Its value is the document as
+/// ProseMirror JSON ([`RichTextDocument`]).
+///
+/// ```no_run
+/// # egui::__run_test_ui(|ui| {
+/// use rusty_components::{RichTextDocument, RichTextEditor};
+/// let mut notes = RichTextDocument::empty();
+/// let edit = RichTextEditor::new("Notes", &mut notes)
+///     .placeholder("Write something…")
+///     .show(ui);
+/// if let Some(committed) = edit.committed {
+///     // Save `committed.json()`.
+/// }
+/// # });
+/// ```
+#[must_use = "show it with `.show(ui)`"]
+pub struct RichTextEditor<'a> {
+    label: String,
+    value: &'a mut RichTextDocument,
+    committed: Option<&'a RichTextDocument>,
+    placeholder: Option<String>,
+    description: Option<String>,
+    layout: LabelLayout,
+    required: bool,
+    read_only: bool,
+    enabled: bool,
+    invalid: bool,
+    width: Option<f32>,
+    max_height: Option<f32>,
+    show_restore_button: bool,
+    toolbar: Option<Toolbar<'a>>,
+    id_salt: Option<IdSalt>,
+}
+
+/// What [`RichTextEditor::show`] reports.
+#[derive(Debug)]
+pub struct RichTextEditorResponse {
+    /// The document content.
+    pub response: Response,
+    /// The document changed this frame: an edit, an undo or a restore.
+    pub changed: bool,
+    /// Focus left the field with a document other than the committed one: the new committed
+    /// document (RC-RICH-TEXT-EDITOR-4.2).
+    pub committed: Option<RichTextDocument>,
+    /// The restore button put the committed document back this frame.
+    pub restored: bool,
+    /// The field's validation.
+    pub validation: Validation,
+}
+
+/// What the field keeps between frames.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    committed: Option<RichTextDocument>,
+    had_focus: bool,
+    /// The value `dirty` and `empty` were worked out for.
+    checked: Option<RichTextDocument>,
+    dirty: bool,
+    empty: bool,
+}
+
+impl<'a> RichTextEditor<'a> {
+    /// A field named `label` editing `value`. Unless [`Self::committed`] says otherwise, the
+    /// document it first shows is its committed document, and each commit becomes the next.
+    pub fn new(label: impl Into<String>, value: &'a mut RichTextDocument) -> Self {
+        Self {
+            label: label.into(),
+            value,
+            committed: None,
+            placeholder: None,
+            description: None,
+            layout: LabelLayout::LabelControl,
+            required: false,
+            read_only: false,
+            enabled: true,
+            invalid: false,
+            width: None,
+            max_height: None,
+            show_restore_button: false,
+            toolbar: None,
+            id_salt: None,
+        }
+    }
+
+    /// The committed document, which the caller controls: the field is dirty while the value
+    /// differs from it, and restore puts it back.
+    pub fn committed(mut self, committed: &'a RichTextDocument) -> Self {
+        self.committed = Some(committed);
+        self
+    }
+
+    /// Muted text an empty document shows (RC-RICH-TEXT-EDITOR-1.4).
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Help text under the field.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Where the label sits.
+    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// Requires content: an empty document is invalid (RC-RICH-TEXT-EDITOR-4.1).
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    /// Keeps the document readable, focusable and selectable but refuses every edit.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Disables the editor: no edits and out of the tab sequence. `ui.add_enabled_ui` does the
+    /// same.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Marks the field invalid, as a host's own check does.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// The field's width; 640 pixels by default (`.ui-field.ui-rich-text-editor { width: 640px }`),
+    /// never wider than the space it is given.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Bounds the document's height: past it the document scrolls inside the field
+    /// (RC-RICH-TEXT-EDITOR-12.1). Without it the field grows with its document.
+    pub fn max_height(mut self, max_height: f32) -> Self {
+        self.max_height = Some(max_height);
+        self
+    }
+
+    /// Shows a restore button while the document differs from the committed one.
+    pub fn show_restore_button(mut self, show: bool) -> Self {
+        self.show_restore_button = show;
+        self
+    }
+
+    /// Draws a row above the document, such as a format toolbar (RC-RICH-TEXT-EDITOR-1.5).
+    pub fn toolbar(mut self, toolbar: impl FnMut(&mut Ui) + 'a) -> Self {
+        self.toolbar = Some(Box::new(toolbar));
+        self
+    }
+
+    /// Names the field's kept state (document, history, scroll); its label by default.
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
+        self.id_salt = Some(IdSalt::new(id_salt));
+        self
+    }
+
+    /// Draws the field and reports what happened.
+    pub fn show(self, ui: &mut Ui) -> RichTextEditorResponse {
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| IdSalt::new(("rich-text-editor", &self.label)));
+        let mut field = Field::new(self.label.clone())
+            .label_layout(self.layout)
+            .required(self.required)
+            .size(Size::Md)
+            .width(self.width.unwrap_or(640.0));
+        if let Some(description) = &self.description {
+            field = field.description(description.clone());
+        }
+        let enabled = self.enabled && ui.is_enabled();
+        ui.add_enabled_ui(enabled, |ui| {
+            field
+                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+                .inner
+        })
+        .inner
+    }
+
+    fn control(
+        mut self,
+        ui: &mut Ui,
+        context: &FieldContext,
+        enabled: bool,
+    ) -> (RichTextEditorResponse, FieldReport) {
+        let theme = Theme::of(ui);
+        let memory_id = context.id.with("state");
+        let mut memory: Memory =
+            ui.data(|data| data.get_temp(memory_id))
+                .unwrap_or_else(|| Memory {
+                    committed: Some(self.value.clone()),
+                    ..Memory::default()
+                });
+        let committed = self
+            .committed
+            .cloned()
+            .or_else(|| memory.committed.clone())
+            .unwrap_or_default();
+
+        // The frame: its shapes go in once the focus and dirty state are known.
+        let frame_slot = ui.painter().add(Shape::Noop);
+        let width = ui.available_width();
+        let top = ui.cursor().top();
+        let mut restored = false;
+        let mut inner = ui.new_child(
+            UiBuilder::new()
+                .max_rect(Rect::from_min_size(
+                    pos2(ui.cursor().left(), top),
+                    vec2(width, f32::INFINITY),
+                ))
+                .layout(Layout::top_down(Align::Min)),
+        );
+        inner.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        if let Some(toolbar) = &mut self.toolbar {
+            // `.ui-rich-text-editor__toolbar { padding: 4px 6px; border-bottom: 1px solid border }`.
+            let row = inner.scope_builder(
+                UiBuilder::new().layout(Layout::left_to_right(Align::Center)),
+                |ui| {
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| toolbar(ui));
+                        ui.add_space(4.0);
+                    });
+                },
+            );
+            let line = row.response.rect.bottom();
+            inner.painter().line_segment(
+                [
+                    pos2(inner.max_rect().left(), line),
+                    pos2(inner.max_rect().right(), line),
+                ],
+                Stroke::new(1.0, theme.border()),
+            );
+        }
+        let options = SurfaceOptions {
+            id: context.control_id,
+            label: &context.label,
+            placeholder: self.placeholder.as_deref(),
+            read_only: self.read_only,
+            disabled: !enabled,
+            invalid: self.invalid || (self.required && memory.empty),
+            required: self.required,
+            max_height: self.max_height,
+        };
+        let surface = view::show(&mut inner, self.value, &options);
+        let frame = inner.min_rect();
+        ui.advance_cursor_after_rect(frame);
+
+        // Dirty and empty, worked out again only when the value changed.
+        if memory
+            .checked
+            .as_ref()
+            .is_none_or(|checked| !checked.ptr_eq(self.value))
+            || self.committed.is_some()
+        {
+            memory.dirty = *self.value != committed;
+            memory.empty = self.value.is_empty();
+            memory.checked = Some(self.value.clone());
+        }
+
+        // The restore button puts the committed document back.
+        if self.show_restore_button && memory.dirty && enabled && !self.read_only {
+            // Beside the frame's top end, where it never covers the document.
+            let at = Rect::from_min_size(pos2(frame.right() + 4.0, frame.top()), vec2(28.0, 28.0));
+            let mut beside = ui.new_child(UiBuilder::new().max_rect(at));
+            let restore = beside.add(
+                Button::icon(Glyph::ArrowPath, strings::restore_value(&context.label))
+                    .size(Size::Sm),
+            );
+            if restore.clicked() {
+                *self.value = committed.clone();
+                memory.dirty = false;
+                memory.empty = self.value.is_empty();
+                memory.checked = Some(self.value.clone());
+                restored = true;
+                surface.response.request_focus();
+            }
+        }
+
+        // Focus leaving the field commits (RC-RICH-TEXT-EDITOR-4.2).
+        let focused = surface.response.has_focus();
+        let mut committed_now = None;
+        if memory.had_focus && !focused && memory.dirty {
+            committed_now = Some(self.value.clone());
+            if self.committed.is_none() {
+                memory.committed = Some(self.value.clone());
+                memory.dirty = false;
+            }
+        }
+        memory.had_focus = focused;
+
+        let validation = Validation::decide(self.required, memory.empty, Vec::new(), false);
+        let status = if self.invalid {
+            ValidationStatus::Invalid
+        } else {
+            validation.status
+        };
+        let shapes = control_frame_shapes(
+            frame,
+            &theme,
+            FrameState {
+                focused,
+                dirty: memory.dirty,
+                status,
+                read_only: self.read_only,
+                disabled: !enabled,
+            },
+        );
+        ui.painter().set(frame_slot, Shape::Vec(shapes));
+        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+
+        let report = FieldReport {
+            validation: validation.clone(),
+            control_id: Some(context.control_id),
+            read_only: self.read_only,
+            ..FieldReport::default()
+        };
+        (
+            RichTextEditorResponse {
+                response: surface.response,
+                changed: surface.changed || restored,
+                committed: committed_now,
+                restored,
+                validation,
+            },
+            report,
+        )
+    }
+}
