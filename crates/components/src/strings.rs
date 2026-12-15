@@ -439,3 +439,12 @@ pub fn form_layout_removed(node: &str) -> String {
 /// An invisible zero-width space appended to a live region's repeated text, so it still changes
 /// and screen readers read the same words again.
 pub const REANNOUNCE_MARK: &str = "\u{200b}";
+
+/// `tooManyDates`: a multi date field holds more dates than it may.
+pub fn too_many_dates(max_values: usize) -> String {
+    if max_values == 1 {
+        "Choose up to 1 date.".to_owned()
+    } else {
+        format!("Choose up to {max_values} dates.")
+    }
+}
