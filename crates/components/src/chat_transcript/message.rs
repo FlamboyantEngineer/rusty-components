@@ -288,6 +288,7 @@ pub struct ChatMessage<'a> {
     embedded: bool,
     row: Option<&'a TranscriptRow>,
     actions: Option<Slot<'a>>,
+    actions_held: bool,
     reactions: Option<Slot<'a>>,
     readers: Option<Slot<'a>>,
 }
@@ -299,6 +300,7 @@ struct Memory {
     bubble: Option<Rect>,
     actions_width: f32,
     readers_width: f32,
+    reactions_width: f32,
 }
 
 impl<'a> ChatMessage<'a> {
@@ -331,6 +333,7 @@ impl<'a> ChatMessage<'a> {
             embedded: false,
             row: None,
             actions: None,
+            actions_held: false,
             reactions: None,
             readers: None,
         }
@@ -480,6 +483,13 @@ impl<'a> ChatMessage<'a> {
     /// (RC-CHAT-TRANSCRIPT-2.7): small icon buttons.
     pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
         self.actions = Some(Box::new(actions));
+        self
+    }
+
+    /// Keeps the actions bar shown while one of its overlays is open (`data-open`,
+    /// RC-CHAT-TRANSCRIPT-2.7), as [`crate::ChatMessageActions::is_open`] reports.
+    pub fn actions_held(mut self, held: bool) -> Self {
+        self.actions_held = held;
         self
     }
 
@@ -765,12 +775,31 @@ impl<'a> ChatMessage<'a> {
             if !self.deleted
                 && let Some(reactions) = self.reactions.take()
             {
-                let width = body_ui.available_width();
-                body_ui.allocate_ui_with_layout(
-                    vec2(width, 20.0),
-                    Layout::right_to_left(Align::Center),
-                    reactions,
-                );
+                // At the end (`justify-content: flex-end`), placed by last frame's width and
+                // drawn left to right, so the chips and their focus keep their order.
+                let full = body_ui.available_rect_before_wrap();
+                // Measured at full width first; a pixel of slack keeps the chips on one line.
+                let x = if memory.reactions_width > 0.0 {
+                    (full.max.x - memory.reactions_width - 1.0).max(full.min.x)
+                } else {
+                    full.min.x
+                };
+                let drawn = body_ui
+                    .scope_builder(
+                        UiBuilder::new()
+                            .max_rect(Rect::from_min_size(
+                                pos2(x, full.min.y),
+                                vec2(full.max.x - x, 20.0),
+                            ))
+                            .layout(Layout::left_to_right(Align::Center)),
+                        reactions,
+                    )
+                    .response
+                    .rect;
+                if (drawn.width() - memory.reactions_width).abs() > 0.5 {
+                    memory.reactions_width = drawn.width();
+                    body_ui.ctx().request_repaint();
+                }
             }
             if let Some(readers) = self.readers.take() {
                 // The readers sit at the end of a sent message: placed by last frame's width,
@@ -820,7 +849,7 @@ impl<'a> ChatMessage<'a> {
                 self.side_time(ui, &theme, bubble_rect, sent);
             }
             // The actions over the bubble's top corner (RC-CHAT-TRANSCRIPT-2.7).
-            if open
+            if (open || self.actions_held)
                 && !self.deleted
                 && let Some(actions) = self.actions.take()
             {

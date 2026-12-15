@@ -82,6 +82,8 @@ same pull request.
 | [CHAT-TOOL-CALL.md](CHAT-TOOL-CALL.md) | Tool call cards and rows: status, JSON body, approvals |
 | [CHAT-SOURCES.md](CHAT-SOURCES.md) | Cited sources, citation markers and their previews |
 | [CHAT-QUESTION.md](CHAT-QUESTION.md) | Cards of questions: options, Other, free text, tabs, summaries |
+| [CHAT-MESSAGE-ACTIONS.md](CHAT-MESSAGE-ACTIONS.md) | A message's commands: bar, context menu, feedback, reactions |
+| [CHAT-MODEL-PICKER.md](CHAT-MODEL-PICKER.md) | Choosing the model and reasoning effort in a composer |
 | [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |

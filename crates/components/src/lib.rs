@@ -38,8 +38,11 @@ mod cascader_field;
 mod character_grid;
 mod chart;
 mod chat_activity;
+mod chat_message_actions;
+mod chat_model_picker;
 mod chat_parts;
 mod chat_question;
+mod chat_reactions;
 mod chat_sources;
 mod chat_text_tokens;
 mod chat_tool_call;
@@ -219,6 +222,12 @@ pub use chat_activity::{
     ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
     StatusLineIcon, StepsAction,
 };
+pub use chat_message_actions::{
+    ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
+};
+pub use chat_model_picker::{
+    ChatEffortOption, ChatModelOption, ChatModelPicker, ChatModelPickerResponse,
+};
 pub use chat_parts::{
     AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
     ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
@@ -229,6 +238,9 @@ pub use chat_question::{
     AnsweredMark, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, ChatQuestionResponse, ChatQuestionStatus, QuestionRequest,
     QuestionSelection,
+};
+pub use chat_reactions::{
+    ChatReaction, ChatReactionChange, chat_reaction_entries, is_reader_reaction, set_chat_reaction,
 };
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
 pub use chat_tool_call::{

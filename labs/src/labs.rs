@@ -203,6 +203,10 @@ pub enum Lab {
     ChatParts,
     /// Chat question.
     ChatQuestion,
+    /// Chat message actions.
+    ChatMessageActions,
+    /// Chat model picker.
+    ChatModelPicker,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -436,6 +440,8 @@ impl Lab {
         Self::ChatToolCall,
         Self::ChatParts,
         Self::ChatQuestion,
+        Self::ChatMessageActions,
+        Self::ChatModelPicker,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -596,6 +602,8 @@ impl Lab {
             Self::ChatToolCall => "chat-tool-call",
             Self::ChatParts => "chat-parts",
             Self::ChatQuestion => "chat-question",
+            Self::ChatMessageActions => "chat-message-actions",
+            Self::ChatModelPicker => "chat-model-picker",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -762,6 +770,8 @@ impl Lab {
             Self::ChatToolCall => "Chat tool call",
             Self::ChatParts => "Chat parts",
             Self::ChatQuestion => "Chat question",
+            Self::ChatMessageActions => "Chat message actions",
+            Self::ChatModelPicker => "Chat model picker",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -1046,6 +1056,12 @@ impl Lab {
             }
             Self::ChatQuestion => {
                 "A card of questions from an assistant: options with previews, Other, free text and tabs, then a summary of the answers."
+            }
+            Self::ChatMessageActions => {
+                "A message's commands as a bar and a context menu: copy, ratings with feedback details, reply, react, edit and delete."
+            }
+            Self::ChatModelPicker => {
+                "Choosing the model and its reasoning effort from a composer control."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1354,6 +1370,12 @@ impl Lab {
             Self::ChatToolCall => conversation_labs::chat_tool_call(ui, &mut state.conversation),
             Self::ChatParts => conversation_labs::chat_parts(ui, &mut state.conversation),
             Self::ChatQuestion => conversation_labs::chat_question(ui, &mut state.conversation),
+            Self::ChatMessageActions => {
+                conversation_labs::chat_message_actions(ui, &mut state.conversation);
+            }
+            Self::ChatModelPicker => {
+                conversation_labs::chat_model_picker(ui, &mut state.conversation);
+            }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

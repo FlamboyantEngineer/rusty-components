@@ -1786,3 +1786,53 @@ pub fn question_asked(question: &str, count: usize) -> String {
         format!("{count} questions: {question}")
     }
 }
+
+/// `messageActions`: names a message's action bar and its context menu.
+pub const MESSAGE_ACTIONS: &str = "Message actions";
+/// `copy`: names a command that copies something.
+pub const COPY: &str = "Copy";
+/// `copied`: announces that a copy reached the clipboard.
+pub const COPIED: &str = "Copied";
+/// `goodResponse`: rates a reply as good (thumbs up).
+pub const GOOD_RESPONSE: &str = "Good response";
+/// `badResponse`: rates a reply as bad (thumbs down).
+pub const BAD_RESPONSE: &str = "Bad response";
+/// `messageFeedback`: names the ratings in a message's context menu.
+pub const MESSAGE_FEEDBACK: &str = "Feedback";
+/// `feedbackReasons`: names the reasons a reader can pick in the feedback details.
+pub const FEEDBACK_REASONS: &str = "Reasons";
+/// `feedbackComment`: labels the optional comment in the feedback details.
+pub const FEEDBACK_COMMENT: &str = "Comment (optional)";
+/// `submitFeedback`: sends the feedback details with the rating.
+pub const SUBMIT_FEEDBACK: &str = "Submit";
+/// `addReaction`: opens the emoji to react with.
+pub const ADD_REACTION: &str = "Add reaction";
+/// `deleteMessage`: titles the confirmation before a message is deleted.
+pub const DELETE_MESSAGE: &str = "Delete message?";
+/// `deleteMessageDescription`: describes what deleting a message does.
+pub const DELETE_MESSAGE_DESCRIPTION: &str = "The message will be removed from the conversation.";
+
+/// `feedbackDetails`: titles the feedback details that follow a rating.
+#[must_use]
+pub fn feedback_details(good: bool) -> &'static str {
+    if good {
+        "What went well?"
+    } else {
+        "What went wrong?"
+    }
+}
+
+/// `chatModel`: titles the model picker's section of models.
+pub const CHAT_MODEL: &str = "Model";
+/// `chatEffort`: titles the model picker's section of reasoning efforts.
+pub const CHAT_EFFORT: &str = "Effort";
+
+/// `chatModelTrigger`: names the model picker's trigger by the model and, when it takes one,
+/// its effort ("Model: Balanced, High effort").
+#[must_use]
+pub fn chat_model_trigger(model: &str, effort: Option<&str>) -> String {
+    match effort {
+        Some(effort) => format!("Model: {model}, {effort} effort"),
+        None => format!("Model: {model}"),
+    }
+}
