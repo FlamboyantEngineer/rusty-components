@@ -1,0 +1,441 @@
+//! The picker vocabulary comboboxes and select fields share, and the list of options they draw in
+//! their popups (`specs/COMBOBOX.md`, RC-COMBOBOX-2.1).
+
+use egui::{
+    Align2, Color32, CornerRadius, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Glyph, TextMatch, TextMatchQuery,
+    common::galley,
+    text_match::{MatchOptions, normalize_match_text},
+};
+
+/// One choice in a picker: an id the value holds, the label it shows and optional parts
+/// (`PickerOption`, RC-COMBOBOX-2.1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickerOption {
+    /// What the value holds.
+    pub id: String,
+    /// What the option shows and the typed text matches.
+    pub label: String,
+    /// Secondary text under the label.
+    pub description: Option<String>,
+    /// A glyph before the label.
+    pub icon: Option<Glyph>,
+    /// The option cannot be picked.
+    pub disabled: bool,
+}
+
+impl PickerOption {
+    /// An option `id` labelled `label`.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            description: None,
+            icon: None,
+            disabled: false,
+        }
+    }
+
+    /// Secondary text under the label.
+    #[must_use]
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// A glyph before the label.
+    #[must_use]
+    pub fn icon(mut self, icon: Glyph) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Whether the option cannot be picked.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+/// A group of options under an optional heading (`PickerSection`, RC-COMBOBOX-2.1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickerSection {
+    /// Identifies the section.
+    pub id: String,
+    /// The heading.
+    pub label: Option<String>,
+    /// The options.
+    pub options: Vec<PickerOption>,
+}
+
+impl PickerSection {
+    /// A section `id` of `options`, without a heading.
+    pub fn new(id: impl Into<String>, options: impl IntoIterator<Item = PickerOption>) -> Self {
+        Self {
+            id: id.into(),
+            label: None,
+            options: options.into_iter().collect(),
+        }
+    }
+
+    /// The heading.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+}
+
+/// An option or a section of options.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PickerEntry {
+    /// One option.
+    Option(PickerOption),
+    /// A section of options.
+    Section(PickerSection),
+}
+
+impl From<PickerOption> for PickerEntry {
+    fn from(option: PickerOption) -> Self {
+        Self::Option(option)
+    }
+}
+
+impl From<PickerSection> for PickerEntry {
+    fn from(section: PickerSection) -> Self {
+        Self::Section(section)
+    }
+}
+
+/// Every option of `entries`, sections opened, in list order.
+pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOption> {
+    entries.iter().flat_map(|entry| match entry {
+        PickerEntry::Option(option) => std::slice::from_ref(option).iter(),
+        PickerEntry::Section(section) => section.options.iter(),
+    })
+}
+
+/// The entries whose option labels contain `text`, ignoring case; sections left empty are dropped
+/// (RC-COMBOBOX-2.2).
+pub fn filter_picker_entries(entries: &[PickerEntry], text: &str) -> Vec<PickerEntry> {
+    let needle = text.to_lowercase();
+    if needle.is_empty() {
+        return entries.to_vec();
+    }
+    let keeps = |option: &PickerOption| option.label.to_lowercase().contains(&needle);
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            PickerEntry::Option(option) => keeps(option).then(|| entry.clone()),
+            PickerEntry::Section(section) => {
+                let options: Vec<_> = section
+                    .options
+                    .iter()
+                    .filter(|option| keeps(option))
+                    .cloned()
+                    .collect();
+                (!options.is_empty()).then(|| {
+                    PickerEntry::Section(PickerSection {
+                        options,
+                        ..section.clone()
+                    })
+                })
+            }
+        })
+        .collect()
+}
+
+/// `text` folded for comparing labels: case and composition ignored.
+pub(crate) fn fold(text: &str) -> String {
+    normalize_match_text(text.trim(), MatchOptions::default())
+}
+
+/// A row of a picker's list.
+#[derive(Clone, Debug)]
+pub(crate) enum Row<'e> {
+    /// A section heading.
+    Header(&'e str),
+    /// An option.
+    Option(&'e PickerOption),
+    /// The action row that adds the typed text as an option.
+    Create(String),
+    /// A status line: the empty state, loading, type to search.
+    Message(String),
+}
+
+/// What a navigable row is, so the highlight survives the list changing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RowKey {
+    /// An option, by id.
+    Option(String),
+    /// The add row.
+    Create,
+}
+
+impl Row<'_> {
+    /// The key of a row the highlight can rest on: an enabled option or the add row.
+    pub(crate) fn key(&self) -> Option<RowKey> {
+        match self {
+            Row::Option(option) if !option.disabled => Some(RowKey::Option(option.id.clone())),
+            Row::Create(_) => Some(RowKey::Create),
+            _ => None,
+        }
+    }
+}
+
+/// The rows of `entries`: section headings and options in order.
+pub(crate) fn entry_rows(entries: &[PickerEntry]) -> Vec<Row<'_>> {
+    let mut rows = Vec::new();
+    for entry in entries {
+        match entry {
+            PickerEntry::Option(option) => rows.push(Row::Option(option)),
+            PickerEntry::Section(section) => {
+                if let Some(label) = &section.label {
+                    rows.push(Row::Header(label));
+                }
+                rows.extend(section.options.iter().map(Row::Option));
+            }
+        }
+    }
+    rows
+}
+
+/// The key `step` navigable rows away from `from` (or the first or last one), not wrapping.
+pub(crate) fn step_key(rows: &[Row<'_>], from: Option<&RowKey>, step: isize) -> Option<RowKey> {
+    let keys: Vec<RowKey> = rows.iter().filter_map(Row::key).collect();
+    if keys.is_empty() {
+        return None;
+    }
+    let at = from.and_then(|key| keys.iter().position(|candidate| candidate == key));
+    let next = match at {
+        None if step > 0 => 0,
+        None => keys.len() - 1,
+        Some(at) => at.saturating_add_signed(step).min(keys.len() - 1),
+    };
+    keys.get(next).cloned()
+}
+
+/// How a list row draws.
+pub(crate) struct RowLook<'q> {
+    pub size: Size,
+    pub highlighted: bool,
+    pub selected: bool,
+    /// A check before the label: the select field's multiple list.
+    pub checkbox: Option<bool>,
+    /// Marks the typed terms in labels.
+    pub query: Option<&'q TextMatchQuery>,
+}
+
+/// `.ui-combobox__option`: at least a control tall, `padding: 2px 8px`, 8 px between icon and
+/// label, the description on its own line under the label.
+pub(crate) fn option_row(
+    ui: &mut Ui,
+    id: Id,
+    option: &PickerOption,
+    look: &RowLook<'_>,
+) -> Response {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let width = ui.available_width();
+    let min_height = look.size.control_height(tokens);
+    let font = theme.control_font(look.size, Weight::Regular);
+    let icon = look.size.icon_size(tokens);
+    let lead = option.icon.map_or(0.0, |_| icon + 8.0) + look.checkbox.map_or(0.0, |_| 16.0 + 8.0);
+    let text_width = (width - 16.0 - lead).max(20.0);
+    let label_color = if look.selected && look.checkbox.is_none() {
+        tokens.accent_ink.color()
+    } else {
+        theme.text()
+    };
+    let fade = |color: Color32| {
+        if option.disabled {
+            theme.disabled(color)
+        } else {
+            color
+        }
+    };
+    let label = {
+        let mut job = egui::text::LayoutJob::simple(
+            option.label.clone(),
+            font.clone(),
+            fade(label_color),
+            text_width,
+        );
+        job.wrap.max_width = text_width;
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let description = option.description.as_ref().map(|text| {
+        let mut job = egui::text::LayoutJob::simple(
+            text.clone(),
+            theme.font(tokens.font_size_sm, Weight::Regular),
+            fade(if look.highlighted {
+                theme.text()
+            } else {
+                theme.muted()
+            }),
+            text_width,
+        );
+        job.wrap.max_width = text_width;
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    });
+    let content_height =
+        label.size().y + description.as_ref().map_or(0.0, |galley| galley.size().y);
+    let height = (content_height + 4.0).max(min_height);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let sense = if option.disabled {
+        Sense::hover()
+    } else {
+        Sense::CLICK
+    };
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| {
+        let mut name = option.label.clone();
+        if let Some(description) = &option.description {
+            name.push(' ');
+            name.push_str(description);
+        }
+        WidgetInfo::selected(Role::ListBoxOption, !option.disabled, look.selected, name)
+    });
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter().clone();
+        if look.highlighted {
+            painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
+        }
+        let mut x = rect.left() + 8.0;
+        let top = rect.center().y - content_height / 2.0;
+        if let Some(checked) = look.checkbox {
+            let box_rect = Rect::from_center_size(
+                pos2(x + 8.0, top + label.size().y / 2.0),
+                Vec2::splat(14.0),
+            );
+            crate::choice::paint_checkbox_mark(
+                ui,
+                box_rect,
+                crate::choice::CheckMark {
+                    checked,
+                    indeterminate: false,
+                    invalid: false,
+                    hovered: look.highlighted,
+                    enabled: !option.disabled,
+                },
+                &theme,
+            );
+            x += 24.0;
+        }
+        if let Some(glyph) = option.icon {
+            let glyph_rect = Align2::LEFT_CENTER
+                .anchor_size(pos2(x, top + label.size().y / 2.0), Vec2::splat(icon));
+            glyph.paint(&painter, glyph_rect, fade(theme.muted()));
+            x += icon + 8.0;
+        }
+        let label_pos = pos2(x, top);
+        if let Some(query) = look.query.filter(|query| !query.terms().is_empty()) {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                label_pos,
+                vec2(text_width, label.size().y),
+            )));
+            child.add(
+                TextMatch::new(option.label.as_str())
+                    .query(query)
+                    .font(font)
+                    .color(fade(label_color)),
+            );
+        } else {
+            painter.galley(label_pos, label.clone(), fade(label_color));
+        }
+        if let Some(description) = description {
+            painter.galley(
+                pos2(x, top + label.size().y),
+                description,
+                Color32::PLACEHOLDER,
+            );
+        }
+    }
+    response
+}
+
+/// `.ui-combobox__section-header`: `padding: 4px 8px 2px`, xs strong muted.
+pub(crate) fn section_header(ui: &mut Ui, text: &str) {
+    let theme = Theme::of(ui);
+    let font = theme.font(theme.tokens.font_size_xs, Weight::Strong);
+    let text_galley = galley(ui, text, font);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), text_galley.size().y + 6.0),
+        Sense::hover(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    ui.painter().galley(
+        pos2(rect.left() + 8.0, rect.top() + 4.0),
+        text_galley,
+        theme.muted(),
+    );
+}
+
+/// `.ui-combobox__empty`, `.ui-combobox__create`, `.ui-combobox__load-more`: a control-tall row
+/// with `padding: 2px 8px`, muted or in the accent ink.
+pub(crate) fn text_row(
+    ui: &mut Ui,
+    id: Id,
+    text: &str,
+    size: Size,
+    action: Option<bool>,
+) -> Response {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let font = theme.control_font(size, Weight::Regular);
+    let width = ui.available_width();
+    let mut job =
+        egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width - 16.0);
+    job.wrap.max_width = width - 16.0;
+    let text_galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let height = (text_galley.size().y + 4.0).max(size.control_height(tokens));
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let response = if action.is_some() {
+        let response = ui.interact(rect, id, Sense::CLICK);
+        response.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, true, text));
+        response
+    } else {
+        let response = ui.interact(rect, id, Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+        response
+    };
+    if action == Some(true) {
+        ui.painter()
+            .rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
+    }
+    let color = if action.is_some() {
+        tokens.accent_ink.color()
+    } else {
+        theme.muted()
+    };
+    ui.painter().galley(
+        pos2(
+            rect.left() + 8.0,
+            rect.center().y - text_galley.size().y / 2.0,
+        ),
+        text_galley,
+        color,
+    );
+    response
+}
+
+/// The popup panel of a picker: `--ref-raised`, the border, `--ref-radius` and the shadow
+/// (`.ui-combobox__popover`).
+pub(crate) fn popup_frame(theme: &Theme) -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme.raised())
+        .stroke(egui::Stroke::new(1.0, theme.border()))
+        .corner_radius(rusty_theme::radius(theme.tokens.radius))
+        .shadow(rusty_theme::shadow(theme))
+}
+
+/// A small round of the trailing buttons' hover (`--ref-radius-sm`).
+pub(crate) fn small_corner(theme: &Theme) -> CornerRadius {
+    rusty_theme::radius(theme.tokens.radius_sm)
+}

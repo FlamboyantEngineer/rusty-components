@@ -1,0 +1,171 @@
+//! The open list of a combobox: a floating listbox of options, headings, the add row and status
+//! lines (RC-COMBOBOX-2.6, RC-COMBOBOX-2.7).
+
+use egui::{Context, Id, Order, Rect, Sense, accesskit::Role, vec2};
+use rusty_theme::{Size, Theme};
+
+use crate::{
+    Placement, PlacementAlign, TextMatchQuery,
+    overlay::Float,
+    picker::{Row, RowKey, RowLook, option_row, popup_frame, section_header, text_row},
+    strings,
+};
+
+/// What the list is given.
+pub(super) struct List<'r, 'h> {
+    pub id: Id,
+    pub anchor: Rect,
+    pub rows: &'r [Row<'r>],
+    pub size: Size,
+    pub selected: &'r [String],
+    pub multiple: bool,
+    pub label: &'r str,
+    pub query: Option<&'r TextMatchQuery>,
+    pub header: Option<super::Header<'h>>,
+}
+
+/// What the list reports.
+pub(super) struct Shown {
+    pub rect: Rect,
+    pub activated: Option<RowKey>,
+    pub pressed_inside: bool,
+}
+
+/// The id of a row, which the input names as its active descendant.
+pub(super) fn row_id(list: Id, key: &RowKey) -> Id {
+    match key {
+        RowKey::Option(option) => list.with(("option", option.as_str())),
+        RowKey::Create => list.with("create"),
+    }
+}
+
+impl List<'_, '_> {
+    pub(super) fn show(self, ctx: &Context, highlight: &mut Option<RowKey>, scroll: bool) -> Shown {
+        let theme = Theme::of_ctx(ctx);
+        let width = self.anchor.width();
+        let float = Float {
+            anchor: Some(self.anchor),
+            placement: Placement::BOTTOM.align(PlacementAlign::Start),
+            // `DEFAULT_DROPDOWN_OFFSET`.
+            offset: 4.0,
+            cross_offset: 0.0,
+            flip: true,
+            arrow: false,
+            // `min-width: var(--ui-trigger-width)`; wide options wrap within it.
+            max_width: width,
+            min_width: width,
+            frame: popup_frame(&theme),
+        };
+        let mut activated = None;
+        let List {
+            id,
+            rows,
+            size,
+            selected,
+            multiple,
+            label,
+            query,
+            header,
+            ..
+        } = self;
+        let ((), rect, _, _) = float.show(ctx, id.with("popup"), Order::Foreground, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            if let Some(header) = header {
+                // `.ui-combobox__list-header { padding: 6px 8px; border-bottom: 1px }`.
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                            header(ui);
+                        });
+                    });
+                let line = ui.max_rect().x_range();
+                let y = ui.cursor().top();
+                ui.painter()
+                    .hline(line, y, egui::Stroke::new(1.0, theme.border()));
+            }
+            // `.ui-combobox__listbox { max-height: 20rem; padding: 4px; gap: 1px }`.
+            let list = egui::ScrollArea::vertical()
+                .id_salt(id.with("scroll"))
+                .max_height(320.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::same(4))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+                            for row in rows {
+                                let key = row.key();
+                                let highlighted = key.is_some() && key == *highlight;
+                                let response = match row {
+                                    Row::Header(text) => {
+                                        section_header(ui, text);
+                                        continue;
+                                    }
+                                    Row::Message(text) => {
+                                        text_row(ui, id.with("message"), text, size, None);
+                                        continue;
+                                    }
+                                    Row::Create(text) => text_row(
+                                        ui,
+                                        id.with("create"),
+                                        &strings::create_option(text),
+                                        size,
+                                        Some(highlighted),
+                                    ),
+                                    Row::Option(option) => option_row(
+                                        ui,
+                                        id.with(("option", option.id.as_str())),
+                                        option,
+                                        &RowLook {
+                                            size,
+                                            highlighted,
+                                            selected: selected.contains(&option.id),
+                                            checkbox: None,
+                                            query,
+                                        },
+                                    ),
+                                };
+                                if response.hovered()
+                                    && ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO)
+                                {
+                                    highlight.clone_from(&key);
+                                }
+                                if highlighted && scroll {
+                                    response.scroll_to_me(None);
+                                }
+                                if response.clicked() {
+                                    activated = key;
+                                }
+                            }
+                        });
+                });
+            let list_rect = list.inner_rect;
+            let label = label.to_owned();
+            ui.ctx().accesskit_node_builder(id, |node| {
+                node.set_role(Role::ListBox);
+                if !label.is_empty() {
+                    node.set_label(label.clone());
+                }
+                if multiple {
+                    node.set_multiselectable();
+                }
+            });
+            ui.interact(list_rect, id, Sense::hover());
+        });
+        let pressed_inside = ctx.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| rect.contains(pos))
+        });
+        Shown {
+            rect,
+            activated,
+            pressed_inside,
+        }
+    }
+}
