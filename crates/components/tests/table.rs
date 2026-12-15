@@ -10,9 +10,9 @@ use egui_kittest::{
 };
 use rusty_components::{
     Aggregate, CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup,
-    ColumnPin, ColumnWidth, Decimal, DragTrigger, DropPosition, GroupBy, NumberBounds,
-    SelectionMode, SortDescriptor, Table, TableColumn, TableMove, TableSlot, TableState,
-    apply_table_move,
+    ColumnPin, ColumnWidth, CsvOptions, Decimal, DragTrigger, DropPosition, EditHistory, GroupBy,
+    NumberBounds, SelectionMode, SortDescriptor, Table, TableColumn, TableMove, TableSlot,
+    TableState, apply_table_move, format_table_csv,
 };
 
 #[derive(Clone)]
@@ -1213,6 +1213,7 @@ struct Ledger {
     state: TableState,
     disabled: Vec<String>,
     changes: Vec<CellChange>,
+    history: EditHistory,
 }
 
 fn editing_table(rows: Vec<Fruit>) -> Harness<'static, Ledger> {
@@ -1239,8 +1240,12 @@ fn editing_table(rows: Vec<Fruit>) -> Harness<'static, Ledger> {
                             _ => None,
                         }),
                 ];
+                if ui.button("Undo").clicked() {
+                    ledger.history.undo();
+                }
                 let response = Table::new("Fruit", &ledger.rows, &columns, |row| row.id.clone())
                     .disabled_keys(&ledger.disabled)
+                    .edit_history(&mut ledger.history)
                     .show_with(ui, &mut ledger.state, |ui, _, slot| {
                         if let TableSlot::Editor(editor) = slot {
                             for color in ["Red", "Green"] {
@@ -1320,6 +1325,7 @@ fn f2_opens_the_default_editor_and_enter_commits() {
         [CellChange {
             row: "banana".to_owned(),
             column: "name".to_owned(),
+            before: CellValue::Text("Banana".to_owned()),
             value: CellValue::Text("Plantain".to_owned()),
         }]
     );
@@ -1333,6 +1339,84 @@ fn f2_opens_the_default_editor_and_enter_commits() {
             .get_by_role_and_label(Role::RowHeader, "Plantain")
             .is_focused(),
         "focus returns to the cell"
+    );
+}
+
+fn rename_banana(harness: &mut Harness<'_, Ledger>) {
+    focus_cell(harness, "Banana", 1);
+    press(harness, Key::F2);
+    type_into_editor(harness, "Name", "Plantain");
+    press(harness, Key::Enter);
+}
+
+fn command(harness: &mut Harness<'_, Ledger>, modifiers: Modifiers, key: Key) {
+    harness.key_press_modifiers(modifiers, key);
+    harness.run();
+    harness.run();
+}
+
+#[test]
+fn control_z_undoes_and_shift_or_y_redoes_through_cells_changed() {
+    // RC-TABLE-17.1, RC-TABLE-17.2
+    let mut harness = editing_table(fruit());
+    harness.run();
+    rename_banana(&mut harness);
+    assert!(harness.state().history.can_undo());
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    let undone = CellChange {
+        row: "banana".to_owned(),
+        column: "name".to_owned(),
+        before: CellValue::Text("Plantain".to_owned()),
+        value: CellValue::Text("Banana".to_owned()),
+    };
+    assert_eq!(harness.state().changes.get(1), Some(&undone));
+    harness.get_by_role_and_label(Role::RowHeader, "Banana");
+    assert!(!harness.state().history.can_undo());
+    assert!(harness.state().history.can_redo());
+    command(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert_eq!(harness.state().changes.len(), 3);
+    assert_eq!(harness.state().changes[2], harness.state().changes[0]);
+    harness.get_by_role_and_label(Role::RowHeader, "Plantain");
+    command(&mut harness, Modifiers::COMMAND, Key::Z);
+    command(&mut harness, Modifiers::COMMAND, Key::Y);
+    assert_eq!(harness.state().changes.len(), 5);
+    harness.get_by_role_and_label(Role::RowHeader, "Plantain");
+    assert!(harness.state().history.can_undo());
+    assert!(!harness.state().history.can_redo());
+}
+
+#[test]
+fn an_undo_never_overwrites_a_change_made_since() {
+    // RC-TABLE-17.3
+    let mut harness = editing_table(fruit());
+    harness.run();
+    rename_banana(&mut harness);
+    // The owner renames the row elsewhere, so the entry no longer applies.
+    harness.state_mut().rows[1].name = "Musa".to_owned();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Undo").click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().changes.len(), 1, "nothing is reported");
+    assert!(!harness.state().history.can_undo(), "the entry is dropped");
+    assert!(!harness.state().history.can_redo());
+    harness.get_by_role_and_label(Role::RowHeader, "Musa");
+}
+
+#[test]
+fn rows_export_as_csv_under_the_column_headers() {
+    // RC-TABLE-16.2
+    let rows = &fruit()[..3];
+    let columns = vec![
+        TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+        TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into()),
+        TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+            .export_text(|row: &Fruit| format!("={}", row.color)),
+    ];
+    let text = format_table_csv(rows, &columns, CsvOptions::default());
+    assert_eq!(
+        text.as_deref(),
+        Ok("Name,Weight (g),Color\r\nApple,180,'=Red\r\nBanana,120,'=Yellow\r\nCherry,8,'=Red")
     );
 }
 
@@ -1479,6 +1563,7 @@ fn a_custom_editor_commits_and_cancels_through_its_handle() {
         [CellChange {
             row: "banana".to_owned(),
             column: "color".to_owned(),
+            before: CellValue::Text("Yellow".to_owned()),
             value: CellValue::Text("Green".to_owned()),
         }]
     );
