@@ -49,6 +49,8 @@ mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
+mod file_field;
+mod file_upload;
 mod find_bar;
 mod fit;
 mod form;
@@ -190,6 +192,12 @@ pub use field::{
     paint_control_frame,
 };
 pub use field_value::PickResponse;
+pub use file_field::{FileField, FileFieldItem, FileFieldResponse, restore_file_item};
+pub use file_upload::{
+    FileDrawing, FileRejection, FileStatus, FileUpload, FileUploadItem, FileUploadMove,
+    FileUploadResponse, FileUploadVariant, FileValidator, FileVerdict, MultipleFileBehavior,
+    OfferedFile, RejectionReason, file_glyph, format_bytes, is_file_type_accepted,
+};
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
 pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};
