@@ -32,6 +32,7 @@ use crate::picker_labs::{self, PickerState};
 use crate::scroll_labs::{self, ScrollState};
 use crate::section::{caption, row, section};
 use crate::simple_field_labs::{self, SimpleFieldState};
+use crate::text_labs::{self, TextState};
 
 /// One lab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -159,6 +160,8 @@ pub enum Lab {
     FloatingToolbar,
     /// The command palette.
     CommandPalette,
+    /// Code blocks.
+    CodeBlock,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -371,6 +374,7 @@ impl Lab {
         Self::ConditionBuilder,
         Self::FloatingToolbar,
         Self::CommandPalette,
+        Self::CodeBlock,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -510,6 +514,7 @@ impl Lab {
             Self::ConditionBuilder => "condition-builder",
             Self::FloatingToolbar => "floating-toolbar",
             Self::CommandPalette => "command-palette",
+            Self::CodeBlock => "code-block",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -655,6 +660,7 @@ impl Lab {
             Self::ConditionBuilder => "Condition builder",
             Self::FloatingToolbar => "Floating toolbar",
             Self::CommandPalette => "Command palette",
+            Self::CodeBlock => "Code block",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -876,6 +882,9 @@ impl Lab {
             }
             Self::CommandPalette => {
                 "A modal search over commands, opened from anywhere by Ctrl+K, with pages."
+            }
+            Self::CodeBlock => {
+                "Code to read and reuse: highlighting, line numbers, terminals, Copy and Apply."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1153,6 +1162,7 @@ impl Lab {
             Self::ConditionBuilder => form_labs::condition_builder(ui, &mut state.forms),
             Self::FloatingToolbar => form_labs::floating_toolbar(ui, &mut state.forms),
             Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
+            Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
@@ -1287,6 +1297,7 @@ pub struct State {
     scroll: ScrollState,
     arrange: ArrangeState,
     codes: CodeState,
+    text: TextState,
     characters: CharacterState,
     overlay: OverlayState,
     pending_until: f64,
@@ -1332,6 +1343,7 @@ impl Default for State {
             scroll: ScrollState::default(),
             arrange: ArrangeState::default(),
             codes: CodeState::default(),
+            text: TextState::default(),
             characters: CharacterState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,

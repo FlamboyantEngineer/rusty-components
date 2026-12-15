@@ -31,6 +31,7 @@ mod picker_labs;
 mod scroll_labs;
 mod section;
 mod simple_field_labs;
+mod text_labs;
 
 pub use app::{LabApp, Options};
 pub use labs::Lab;

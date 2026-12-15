@@ -21,6 +21,9 @@ unicode-segmentation = "1"
 # same on every platform and on the web.
 jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive"], optional = true }
+# A code block highlights its language's syntax with ui-components' preset rules, read one token
+# at a time with anchored matches.
+regex-automata = "0.4"
 
 [features]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.

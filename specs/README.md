@@ -60,6 +60,7 @@ same pull request.
 | [CONDITION-BUILDER.md](CONDITION-BUILDER.md) | Condition builder: nested groups of filter rules and their matcher |
 | [FLOATING-TOOLBAR.md](FLOATING-TOOLBAR.md) | Floating toolbar over a selection |
 | [COMMAND-PALETTE.md](COMMAND-PALETTE.md) | Command palette, its ranking and pages |
+| [CODE-BLOCK.md](CODE-BLOCK.md) | Code block, syntax presets and terminals |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
