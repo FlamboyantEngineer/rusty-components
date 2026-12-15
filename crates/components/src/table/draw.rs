@@ -563,17 +563,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .collect();
         let mut start = 0.0;
         let mut offsets = vec![0.0; self.lanes.len()];
-        for lane in 0..self.lanes.len() {
-            if self.pins[lane] == Some(ColumnPin::Start) {
-                offsets[lane] = start;
-                start += self.widths[lane];
+        for ((offset, pin), width) in offsets.iter_mut().zip(&self.pins).zip(&self.widths) {
+            if *pin == Some(ColumnPin::Start) {
+                *offset = start;
+                start += width;
             }
         }
         let mut end = 0.0;
-        for lane in (0..self.lanes.len()).rev() {
-            if self.pins[lane] == Some(ColumnPin::End) {
-                end += self.widths[lane];
-                offsets[lane] = end;
+        for ((offset, pin), width) in offsets.iter_mut().zip(&self.pins).zip(&self.widths).rev() {
+            if *pin == Some(ColumnPin::End) {
+                end += width;
+                *offset = end;
             }
         }
         self.pin_offsets = offsets;
