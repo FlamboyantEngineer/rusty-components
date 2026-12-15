@@ -20,6 +20,7 @@ same pull request.
 | [INPUT-GROUP.md](INPUT-GROUP.md) | Input group |
 | [INLINE-TEXT-FIELD.md](INLINE-TEXT-FIELD.md) | Inline text field |
 | [SEARCH-FIELD.md](SEARCH-FIELD.md) | Search field |
+| [COMBOBOX.md](COMBOBOX.md) | Combobox, combobox field, picker options |
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |

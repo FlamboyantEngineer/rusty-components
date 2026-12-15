@@ -1,0 +1,16 @@
+// Opens a list in the picker labs before their screenshots, at the positions the labs draw their
+// fields in a 1100 px wide viewport (the shadcn flavor's controls are a little taller).
+const positions = {
+  reference: { combobox: { click: [170, 654], type: 'a' } },
+  shadcn: { combobox: { click: [170, 672], type: 'a' } },
+};
+
+export default async function interact(page, lab) {
+  const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
+  const step = positions[flavor][lab];
+  if (!step) return;
+  await page.mouse.click(...step.click);
+  await page.waitForTimeout(200);
+  if (step.type) await page.keyboard.type(step.type);
+  await page.waitForTimeout(500);
+}
