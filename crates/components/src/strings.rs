@@ -1053,3 +1053,8 @@ pub fn card_count_of_limit(count: usize, limit: usize) -> String {
 pub fn move_column(column: &str) -> String {
     format!("Move column {column}")
 }
+
+/// `imageLoadFailed`: an image that failed to load, named by its description or address.
+pub fn image_load_failed(name: &str) -> String {
+    format!("\u{201c}{name}\u{201d} could not be loaded.")
+}

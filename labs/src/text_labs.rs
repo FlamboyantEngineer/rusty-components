@@ -3,8 +3,8 @@
 use egui::Ui;
 use rusty_components::{
     AttachmentData, AttachmentList, AttachmentParts, AttachmentPartsSize, AttachmentStatus,
-    CodeBlock, CodeBlockVariant, CodeLineMark, Glyph, MathDisplay, MathField, MathPreview,
-    attachment_group,
+    CodeBlock, CodeBlockVariant, CodeLineMark, Glyph, Hotspot, ImageHotspots, MathDisplay,
+    MathField, MathPreview, Tone, attachment_group,
 };
 
 use crate::section::{caption, section};
@@ -18,6 +18,9 @@ pub struct TextState {
     math_event: Option<String>,
     composer: Vec<AttachmentData>,
     attachment_event: Option<String>,
+    picked_parts: Vec<String>,
+    hotspot_zoom: f64,
+    hotspot_event: Option<String>,
 }
 
 impl Default for TextState {
@@ -29,6 +32,9 @@ impl Default for TextState {
             math_event: None,
             composer: composer_files(),
             attachment_event: None,
+            picked_parts: vec!["sun".to_owned()],
+            hotspot_zoom: 100.0,
+            hotspot_event: None,
         }
     }
 }
@@ -421,6 +427,86 @@ pub fn attachment(ui: &mut Ui, state: &mut TextState) {
                     .action(Glyph::ArrowPath, "Retry")
                     .show(ui);
             });
+        },
+    );
+}
+
+/// The landscape's parts, as hotspots: toggles the reader picks, a locked one and an advisory one.
+fn landscape_parts(picked: &[String]) -> Vec<Hotspot> {
+    let pick = |id: &str| picked.iter().any(|p| p == id);
+    vec![
+        Hotspot::new("sky", "Sky", [4.0, 6.0, 40.0, 30.0])
+            .pressed(pick("sky"))
+            .tone(Tone::Info)
+            .message("Clear"),
+        Hotspot::new("sun", "Sun", [62.0, 14.0, 20.0, 34.0]).pressed(pick("sun")),
+        Hotspot::new("west-hill", "West hill", [2.0, 58.0, 42.0, 38.0]).pressed(pick("west-hill")),
+        Hotspot::new("east-hill", "East hill", [56.0, 62.0, 40.0, 34.0])
+            .disabled(true)
+            .tone(Tone::Warning)
+            .message("Closed for planting"),
+    ]
+}
+
+/// Image hotspots: toggles over an image, zoom by the control, keys and wheel, and a failure.
+pub fn image_hotspots(ui: &mut Ui, state: &mut TextState) {
+    crate::collection_labs::install_lab_images(ui.ctx());
+    let natural = egui::vec2(320.0, 180.0);
+    section(
+        ui,
+        "Parts of a picture",
+        "Press a part to pick it; the east hill is locked. Zoom with the control, + and -, or the wheel.",
+        |ui| {
+            let parts = landscape_parts(&state.picked_parts);
+            let response = ImageHotspots::new(
+                "lab://landscape",
+                "Hills under an evening sun",
+                natural,
+                &parts,
+            )
+            .label("Landscape")
+            .zoom(&mut state.hotspot_zoom)
+            .show_zoom_reset(true)
+            .zooms_on_wheel(true)
+            .id_salt("parts")
+            .show(ui);
+            if let Some(id) = response.action {
+                if let Some(at) = state.picked_parts.iter().position(|p| *p == id) {
+                    state.picked_parts.remove(at);
+                } else {
+                    state.picked_parts.push(id.clone());
+                }
+                state.hotspot_event = Some(format!("Pressed {id}"));
+            }
+            let picked = if state.picked_parts.is_empty() {
+                "nothing".to_owned()
+            } else {
+                state.picked_parts.join(", ")
+            };
+            caption(
+                ui,
+                &format!(
+                    "Zoom {}%. Picked: {picked}. {}",
+                    state.hotspot_zoom,
+                    state
+                        .hotspot_event
+                        .as_deref()
+                        .unwrap_or("Press a part to see what it reports.")
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Failed image",
+        "The hotspots stay where the image would be, under an alert.",
+        |ui| {
+            let parts = [Hotspot::new("door", "Door", [40.0, 50.0, 20.0, 45.0])];
+            ImageHotspots::new("lab://missing", "A barn at dawn", natural, &parts)
+                .label("Barn")
+                .height(220.0)
+                .id_salt("failed")
+                .show(ui);
         },
     );
 }

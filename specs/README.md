@@ -63,6 +63,7 @@ same pull request.
 | [CODE-BLOCK.md](CODE-BLOCK.md) | Code block, syntax presets and terminals |
 | [MATH-PREVIEW.md](MATH-PREVIEW.md) | Math preview, math field and the MathML allow-list |
 | [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
+| [IMAGE-HOTSPOTS.md](IMAGE-HOTSPOTS.md) | Image hotspots and the shared zoomable viewport |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
