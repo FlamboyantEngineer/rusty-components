@@ -19,6 +19,8 @@ use crate::{
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChatSource {
+    /// Identifies it, so a streamed source with the same id replaces it.
+    pub id: Option<String>,
     /// Its title.
     pub title: String,
     /// Where it is; only a safe URL becomes a link.
@@ -36,6 +38,13 @@ impl ChatSource {
             title: title.into(),
             ..Self::default()
         }
+    }
+
+    /// Its id, so a streamed source with the same id replaces it.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 
     /// The source at `url`.

@@ -38,12 +38,14 @@ mod cascader_field;
 mod character_grid;
 mod chart;
 mod chat_activity;
+mod chat_conversation;
 mod chat_message_actions;
 mod chat_model_picker;
 mod chat_parts;
 mod chat_question;
 mod chat_reactions;
 mod chat_sources;
+mod chat_stream;
 mod chat_text_tokens;
 mod chat_tool_call;
 mod chat_transcript;
@@ -222,6 +224,7 @@ pub use chat_activity::{
     ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
     StatusLineIcon, StepsAction,
 };
+pub use chat_conversation::{ChatMessageData, set_message_reaction};
 pub use chat_message_actions::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
 };
@@ -243,6 +246,10 @@ pub use chat_reactions::{
     ChatReaction, ChatReactionChange, chat_reaction_entries, is_reader_reaction, set_chat_reaction,
 };
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
+pub use chat_stream::{
+    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ElapsedFn,
+    ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
+};
 pub use chat_tool_call::{
     ApprovalDecision, ChatToolCall, Denial, ToolApproval, ToolCallData, ToolCallResponse,
     ToolCallStatus, ToolCallVariant, duration_long, duration_short, format_tool_name,
