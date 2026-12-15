@@ -875,3 +875,68 @@ pub const COMMAND_PALETTE: &str = "Command palette";
 
 /// `searchCommands`: names and hints a command palette's search field.
 pub const SEARCH_COMMANDS: &str = "Search commands";
+
+/// `edit`: the built-in action that asks the owner to edit an item.
+pub const EDIT: &str = "Edit";
+
+/// `month`, `week`, `day` and `agenda`: a calendar view's choices.
+pub const MONTH: &str = "Month";
+/// See [`MONTH`].
+pub const WEEK: &str = "Week";
+/// See [`MONTH`].
+pub const DAY: &str = "Day";
+/// See [`MONTH`].
+pub const AGENDA: &str = "Agenda";
+
+/// `calendarViews`: names a calendar view's choice of view.
+pub const CALENDAR_VIEWS: &str = "View";
+
+/// `noEvents`: an agenda period without events.
+pub const NO_EVENTS: &str = "No events";
+
+/// `allDay`: the label beside a week's all-day bars, and a one-day all-day event's time.
+pub const ALL_DAY: &str = "All day";
+
+/// `previousRange`: names the button that moves a calendar back by its `unit` (month, week or
+/// day).
+pub fn previous_range(unit: &str) -> String {
+    match unit {
+        "month" => "Previous month".to_owned(),
+        "day" => "Previous day".to_owned(),
+        _ => "Previous week".to_owned(),
+    }
+}
+
+/// `nextRange`: names the button that moves a calendar on by its `unit`.
+pub fn next_range(unit: &str) -> String {
+    match unit {
+        "month" => "Next month".to_owned(),
+        "day" => "Next day".to_owned(),
+        _ => "Next week".to_owned(),
+    }
+}
+
+/// `moreEvents`: a crowded day's button.
+pub fn more_events(count: usize) -> String {
+    format!("+{count} more")
+}
+
+/// `calendarEvent`: an event's name, its title and when it happens.
+pub fn calendar_event(title: &str, when: &str) -> String {
+    format!("{title}, {when}")
+}
+
+/// `eventActions`: names an event's menu.
+pub fn event_actions(title: &str) -> String {
+    format!("{title} actions")
+}
+
+/// `changeEventStart`: names an event's start edge.
+pub fn change_event_start(title: &str) -> String {
+    format!("Change start of {title}")
+}
+
+/// `changeEventEnd`: names an event's end edge.
+pub fn change_event_end(title: &str) -> String {
+    format!("Change end of {title}")
+}
