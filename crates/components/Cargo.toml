@@ -13,6 +13,8 @@ egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
 rusty-theme.workspace = true
 # Text match folds case and accents on composed text.
 unicode-normalization = "0.1"
+# A pin input and a masked field read decimal digits of every script as ASCII digits.
+unicode-general-category = "1"
 serde = { version = "1", features = ["derive"], optional = true }
 
 [features]
