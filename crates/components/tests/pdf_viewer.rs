@@ -12,7 +12,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    PdfMenuTarget, PdfPageSpot, PdfPosition, PdfSearch, PdfSearchOptions, PdfSearchStatus,
+    PdfDocument, PdfLinkTarget, PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead,
+    PdfPageViewport, PdfPosition, PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchStatus,
     PdfSelection, PdfStatus, PdfViewer, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
     resolve_zoom_percent, zoom_scale,
 };
@@ -91,6 +92,13 @@ struct Host {
     selection_changes: usize,
     clicks: Vec<PdfPageSpot>,
     menu_actions: Vec<(String, PdfMenuTarget)>,
+    destination: Option<String>,
+    reveal: Option<PdfRevealRect>,
+    overlay: bool,
+    outline: Vec<PdfOutlineItem>,
+    followed: Vec<PdfLinkTarget>,
+    viewports: Vec<PdfPageViewport>,
+    document: Option<PdfDocument>,
 }
 
 impl Host {
@@ -121,6 +129,13 @@ impl Host {
             selection_changes: 0,
             clicks: Vec::new(),
             menu_actions: Vec::new(),
+            destination: None,
+            reveal: None,
+            overlay: false,
+            outline: Vec::new(),
+            followed: Vec::new(),
+            viewports: Vec::new(),
+            document: None,
         }
     }
 }
@@ -132,7 +147,14 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
                 .label("Report")
                 .zoom(&mut host.zoom)
                 .default_page(host.default_page)
-                .find_controls(host.find_controls);
+                .find_controls(host.find_controls)
+                .destination(host.destination.as_deref())
+                .reveal_rect(host.reveal);
+            if host.overlay {
+                viewer = viewer.page_overlay(|ui, viewport| {
+                    ui.label(format!("Stamp on page {}", viewport.page + 1));
+                });
+            }
             if host.controls_search {
                 viewer = viewer
                     .search_query(&mut host.query)
@@ -171,6 +193,10 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             }
             host.clicks.extend(response.page_click);
             host.menu_actions.extend(response.menu_action);
+            host.outline = response.outline.to_vec();
+            host.followed.extend(response.link_followed);
+            host.viewports = response.page_viewports;
+            host.document = response.document;
         },
         host,
     )
@@ -750,4 +776,97 @@ fn rc_pdf_viewer_8_1_8_3_8_4_context_menu_entries() {
     assert!(
         matches!(target, PdfMenuTarget::Selection(selection) if selection.text.starts_with("Seasonal"))
     );
+}
+
+fn titles(items: &[PdfOutlineItem]) -> Vec<String> {
+    items
+        .iter()
+        .flat_map(|item| std::iter::once(item.title.clone()).chain(titles(&item.children)))
+        .collect()
+}
+
+#[test]
+fn rc_pdf_viewer_2_4_follows_links() {
+    let mut harness = open(Host::new(Some(report())));
+    // "See the markets on page 3" goes to the markets destination.
+    harness.get_by_role_and_label(Role::Link, "Page 3").click();
+    wait(&mut harness, |host| host.page == 2);
+    assert!(matches!(
+        harness.state().followed[..],
+        [PdfLinkTarget::Destination(destination)] if destination.page == 2
+    ));
+    harness
+        .get_by_role_and_label(Role::Document, "Report")
+        .focus();
+    harness.key_press(Key::Home);
+    wait(&mut harness, |host| host.page == 0);
+    harness
+        .get_by_role_and_label(Role::Link, "https://example.com/")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().followed[1],
+        PdfLinkTarget::Uri("https://example.com/".to_owned())
+    );
+}
+
+#[test]
+fn rc_pdf_viewer_4_5_goes_to_named_destinations() {
+    let mut host = Host::new(Some(report()));
+    host.destination = Some("varieties".to_owned());
+    let mut harness = open(host);
+    wait(&mut harness, |host| host.page == 1);
+    // A name the document does not define does nothing.
+    harness.state_mut().destination = Some("nowhere".to_owned());
+    harness.run_steps(3);
+    assert_eq!(harness.state().page, 1);
+    harness.state_mut().destination = Some("markets".to_owned());
+    wait(&mut harness, |host| host.page == 2);
+}
+
+#[test]
+fn rc_pdf_viewer_7_1_7_2_7_3_overlays_viewports_and_revealed_rectangles() {
+    let mut host = Host::new(Some(report()));
+    host.overlay = true;
+    let mut harness = open(host);
+    assert!(harness.query_by_label("Stamp on page 1").is_some());
+    let first = harness.state().viewports[0];
+    assert_eq!(first.page, 0);
+    assert!((first.rect.width() / first.scale - 420.0).abs() < 0.5);
+    harness.state_mut().reveal = Some(PdfRevealRect {
+        page: 1,
+        rect: egui::Rect::from_min_size(pos2(48.0, 300.0), vec2(100.0, 20.0)),
+    });
+    wait(&mut harness, |host| {
+        host.position
+            .is_some_and(|position| position.page == 1 && (position.top - 300.0).abs() < 12.0)
+    });
+}
+
+#[test]
+fn rc_pdf_viewer_10_3_11_1_reads_the_outline_and_page_text() {
+    let mut harness = open(Host::new(Some(report())));
+    let found = titles(&harness.state().outline);
+    assert!(found.contains(&"Varieties".to_owned()), "{found:?}");
+    assert!(found.contains(&"Markets".to_owned()), "{found:?}");
+    let document = harness.state().document.clone().expect("an open document");
+    assert_eq!(document.page_count(), 3);
+    assert_eq!(document.page_text(9), PdfPageTextRead::NoSuchPage);
+    let start = Instant::now();
+    let text = loop {
+        if let PdfPageTextRead::Ready(text) = document.page_text(2) {
+            break text;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(5));
+        harness.step();
+    };
+    assert!(
+        text.contains("Markets") || text.contains("market"),
+        "{text}"
+    );
+    // A new document closes the handle.
+    harness.state_mut().source = Some(report());
+    harness.run_steps(2);
+    assert_eq!(document.page_text(0), PdfPageTextRead::Closed);
 }

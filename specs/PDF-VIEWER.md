@@ -6,8 +6,8 @@ The engine is hayro (pure Rust, MIT or Apache-2.0) instead of pdf.js: the librar
 behind the default `pdf` feature, so there is no engine to inject, no worker script and no loader
 options. The text layer is not a layer of transparent text but each page's glyphs read by
 hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects.
-Not ported yet: keyboard selection and Select all; links, named destinations, the sidebar with thumbnails and outline, page overlays,
-revealed rectangles, the commands menu (rotation, printing, saving) and document access (part 3);
+Not ported yet: keyboard selection and Select all; the sidebar with thumbnails and outline, and
+the commands menu (rotation, printing, saving); links to other files and JavaScript actions;
 pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and caller attributes.
 
 ## RC-PDF-VIEWER-1 Document
@@ -48,6 +48,17 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   between two glyphs reads as a space. Pages near the view are read for the selection, and every
   page while the find has a query, at most four at a time so drawing keeps going. A page whose
   text fails to read is asked for again by the next new query (RC-PDF-VIEWER-5.10).
+- **2.4** The document's link annotations are links over their pages, reached by Tab after the
+  page scroller and named by their web address, "Page {n}" or "Next page" and the like; they
+  show the pointing hand and the focus ring. A click, or Enter on the focused link, follows it:
+  a place in the document goes there (RC-PDF-VIEWER-4.5), a page action (next, previous, first,
+  last page) goes to that page, and a web address opens in a new tab through egui's
+  `open_url`, only for `http`, `https` and `mailto`; other addresses make no link.
+  `link_followed` reports the target, once. Destinations, link actions and outline entries are
+  read when the document opens: explicit destinations (`XYZ`, `Fit`, `FitH`, `FitV`, `FitR` and
+  their bounding-box forms), names from the catalog's `/Dests` and the `/Names` tree, and `GoTo`,
+  `URI` and `Named` actions; text strings are read as UTF-16 with a byte order mark, UTF-8 with
+  one, or PDFDocEncoding.
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
@@ -91,6 +102,10 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **4.6** In the focused page scroller, Home and End go to the first and the last page. Page Up
   and Page Down go to the previous and the next page while the zoom fits the whole page, and
   otherwise scroll by a view, as Space and Shift + Space do; the arrow keys scroll by 40 points.
+- **4.5** `.destination(Option<&str>)` goes to the document's named destination each time the
+  name changes value, and again with a new document: the place's top and left land 12 px inside
+  the view's edges, or its page lands as a page does (RC-PDF-VIEWER-4.2) when the place gives no
+  top. A name the document lacks does nothing.
 
 ## RC-PDF-VIEWER-5 Find
 
@@ -133,6 +148,18 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   "{label} controls": zoom, the fit modes, then page navigation and the find row, each after a
   separator.
 
+## RC-PDF-VIEWER-7 Overlays
+
+- **7.1** `.page_overlay(|ui, viewport| …)` draws the caller's content over each drawn page, in a
+  child `Ui` clipped to the page, after the page's highlights and links. `PdfPageViewport` gives
+  the page, its rectangle on screen and the zoom's scale; `to_screen` and `rect_to_screen` map
+  page coordinates (points from the page's top-left corner as displayed) onto it.
+- **7.2** `page_viewports` reports the same viewport for each page drawn this frame.
+- **7.3** `.reveal_rect(Option<PdfRevealRect>)` brings a page's rectangle into view each time it
+  changes value, and again with a new document: its top lands 12 px below the view's top, and it
+  is centred across when it is narrower than the view, else its left lands 12 px inside. A page
+  the document lacks does nothing.
+
 ## RC-PDF-VIEWER-8 Context menu
 
 - **8.1** A secondary click over the pages opens the viewer's [context menu](MENU.md) at the
@@ -147,7 +174,18 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   pages, opens no menu. `menu_action` reports the chosen entry's key with what the menu was
   opened for.
 
+## RC-PDF-VIEWER-10 Outline
+
+- **10.3** `outline` reports the document's outline as `PdfOutlineItem`s (title, target, whether
+  the document opens it, children), read up to 32 levels and 10 000 entries; empty while no
+  document is open. Drawing it in a sidebar is not ported yet.
+
 ## RC-PDF-VIEWER-11 Reading gestures and position
+
+- **11.1** While a document is open, `document` gives a `PdfDocument` handle: `page_count()`, and
+  `page_text(page)`, which gives the page's text (its lines, each followed by a line break) once
+  the engine has read it, `Pending` while it reads (the viewer repaints when it has), and
+  `NoSuchPage`, `Failed` or, once the viewer moves to another document, `Closed`.
 
 - **11.2** A primary click on a page reports `page_click`: the page, the spot in page
   coordinates (points from the page's top-left corner as displayed) and the scale. The drag that
