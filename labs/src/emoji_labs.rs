@@ -50,7 +50,7 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
     section(
         ui,
         "Choose an emoji",
-        "Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.",
+        "Color emoji from the bundled Twemoji images (CC-BY 4.0, Twitter and contributors). Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.",
         |ui| {
             let picker = EmojiPicker::new("inline")
                 .custom_emoji(custom_emoji())
@@ -86,13 +86,14 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
     );
     section(
         ui,
-        "Categories and versions",
-        "Only food and nature, food first, up to Emoji 1.0, without the skin tone choice.",
+        "Monochrome, categories and versions",
+        "Drawn in the font's monochrome glyphs, which offers only what the font draws as one glyph; only food and nature, food first, up to Emoji 1.0, without the skin tone choice.",
         |ui| {
             let picker = EmojiPicker::new("snacks")
                 .label("Snack picker")
                 .categories([EmojiCategory::Food, EmojiCategory::Nature])
                 .emoji_version(1.0)
+                .monochrome(true)
                 .hide_skin_tones(true)
                 .show(ui);
             if let Some(selection) = picker.chosen {

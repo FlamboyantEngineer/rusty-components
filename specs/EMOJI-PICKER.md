@@ -6,8 +6,9 @@ inline or in a popover from a button. It bundles ui-components' English emoji da
 everything host-specific as data: recent keys in and out, custom emoji as image URIs with
 shortcodes, the skin tone, and which categories and emoji to offer.
 
-egui draws text with monochrome fonts only, so the picker draws emoji in the font's monochrome
-glyphs and offers only the emoji its font draws as one glyph (5.1).
+egui draws text with monochrome fonts only, so the picker draws emoji from the bundled color
+Twemoji images (the `color-emoji` feature, on by default), or with `monochrome(true)` in the
+font's glyphs (5.1).
 
 Not ported: asynchronous loading and its messages (the data is bundled; a host passes another set
 through `emoji`), the bundled translations, caller-composed parts and `renderEmoji`.
@@ -65,8 +66,9 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   (`Default`, `Light`, `Medium-light`, `Medium`, `Medium-dark`, `Dark`), each a raised hand in
   that tone; the checked one has the selected ground and a 1 px accent inset. Arrow keys move
   the choice. The tone is the owner's with `skin_tone`, else the picker's own, and applies to the
-  grid, the preview and the selection. `hide_skin_tones` hides the group, and so does a font
-  that cannot draw a toned hand as one glyph (5.1).
+  grid, the preview and the selection (the recent key stays the plain glyph). `hide_skin_tones`
+  hides the group, and so does a monochrome font that cannot draw a toned hand as one glyph
+  (5.1).
 
 ## RC-EMOJI-PICKER-3 Popover and accessibility
 
@@ -94,13 +96,20 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
 
 ## RC-EMOJI-PICKER-5 Offered emoji
 
-- **5.1** The picker offers only the standard emoji its font family draws as one glyph: every
-  code point but variation selectors has a glyph and the text is no wider than a quarter more
-  than one emoji. Sequences joined by zero-width joiners, flags and keycaps that draw as several
-  glyphs are left out, and so is the skin tone choice when a toned hand does not draw as one.
-  The result is kept per font family. egui's built-in fonts draw about half the bundled set,
-  none of the tones and no flags; `font_family` draws and measures in a family the host set up.
-  Custom emoji are never left out.
+- **5.1** With the `color-emoji` feature the picker draws each standard emoji, the tab icons,
+  the preview and the tone hands as the bundled Twemoji image of its glyph (matched as is, then
+  without variation selectors), one em of its text size square, decoded from PNG by a loader
+  the picker adds to egui's context once (`install_emoji_images` and `emoji_image_uri` let other
+  widgets draw them too); it offers the emoji that have an image, which is every bundled emoji
+  up to Emoji 17, sequences, flags and tones included. With `monochrome(true)`, or without the
+  feature, it draws the font's glyphs and offers only the emoji its font family draws as one
+  glyph: every code point but variation selectors has a glyph and the text is no wider than a
+  quarter more than one emoji. Sequences joined by zero-width joiners, flags and keycaps that
+  draw as several glyphs are then left out, and so is the skin tone choice when a toned hand
+  does not draw as one. The result is kept per mode and font family. egui's built-in fonts draw
+  about half the bundled set, none of the tones and no flags; `font_family` draws and measures
+  in a family the host set up. Custom emoji are never left out. The Twemoji graphics are
+  Copyright Twitter, Inc and other contributors, licensed under CC-BY 4.0.
 - **5.2** `emoji_version` leaves out the standard emoji newer than that Emoji version; emoji
   without a version stay.
 - **5.3** `categories` chooses the standard categories offered, in the order given, for the

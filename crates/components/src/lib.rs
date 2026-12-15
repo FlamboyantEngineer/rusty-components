@@ -350,6 +350,7 @@ pub use emoji_picker::{
         bundled_emoji, filter_native_emoji, is_country_flag, parse_emoji_data, plain_glyph,
         resolve_emoji_keys, to_emoji_selection, to_hexcode,
     },
+    emoji_image_uri, install_emoji_images,
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
 };
 pub use facet_list::{

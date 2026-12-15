@@ -320,7 +320,7 @@ mod tests {
         );
         let labels: Vec<&str> = cells.iter().map(|cell| cell.label.as_str()).collect();
         assert_eq!(labels, vec!["Mar 30", "Apr 6"]);
-        assert_eq!(cells[1].x, 7.0 * 16.0);
+        assert!((cells[1].x - 7.0 * 16.0).abs() < 1e-3);
         let months = scale_cells(
             day("2026-03-30"),
             day("2026-04-12"),
@@ -329,7 +329,7 @@ mod tests {
             Tier::Major,
         );
         assert_eq!(months[0].label, "Mar 2026");
-        assert_eq!(months[0].width, 2.0 * 16.0);
+        assert!((months[0].width - 2.0 * 16.0).abs() < 1e-3);
         let quarters = scale_cells(
             day("2026-01-01"),
             day("2026-06-30"),

@@ -389,11 +389,50 @@ fn custom_emoji_have_a_tab() {
     assert_eq!(harness.state().recent, [":orbit:"]);
 }
 
-// RC-EMOJI-PICKER-5.1, RC-EMOJI-PICKER-2.4: egui's built-in fonts draw no tone modifiers, so the
-// tone choice is hidden; only emoji drawn as one glyph are offered.
+// RC-EMOJI-PICKER-5.1, RC-EMOJI-PICKER-2.4: drawn from the color images, every bundled emoji
+// with an image is offered, sequences included, and a tone applies to the grid and the choice.
 #[test]
-fn undrawable_emoji_and_tones_are_left_out() {
+#[cfg(feature = "color-emoji")]
+fn color_images_offer_sequences_and_tones() {
     let mut harness = harness(&[], false);
+    harness.run();
+    harness.get_by_role_and_label(Role::RadioGroup, "Skin tone");
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Dark")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().tone, SkinTone::Dark);
+    harness
+        .get_by_role_and_label(Role::Tab, "People & Body")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "waving hand")
+        .click();
+    harness.run();
+    assert_eq!(chosen_text(&harness), ["\u{1F44B}\u{1F3FF}"]);
+    // The recent key is the plain glyph, whatever the tone.
+    assert_eq!(harness.state().recent, ["\u{1F44B}"]);
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .type_text("man student");
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "man student");
+}
+
+// RC-EMOJI-PICKER-5.1, RC-EMOJI-PICKER-2.4: in monochrome, egui's built-in fonts draw no tone
+// modifiers, so the tone choice is hidden; only emoji drawn as one glyph are offered.
+#[test]
+fn monochrome_leaves_out_undrawable_emoji_and_tones() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(360.0, 420.0))
+        .build_ui(|ui| {
+            let _ = EmojiPicker::new("mono").monochrome(true).show(ui);
+        });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::RadioGroup).count(), 0);
     harness

@@ -106,7 +106,9 @@ if edit.entered && !edit.validation.is_invalid() { /* submit self.level */ }
 ```
 
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
-memory, which eframe saves between runs.
+memory, which eframe saves between runs. The `color-emoji` feature, on by default, bundles the
+color Twemoji images (about 4 MB) the emoji picker draws; turn default features off to draw
+emoji in the font's monochrome glyphs instead.
 
 egui's own widgets (labels, text edits, sliders, windows, scroll bars) pick up the theme too.
 Only the theme, without the widgets: depend on `rusty-theme` alone.
@@ -140,4 +142,7 @@ See [specs/](specs/README.md) for what each widget does, and [CONTRIBUTING.md](C
 ## Licenses
 
 MIT. The embedded Geist fonts are under the SIL Open Font License 1.1
-(`crates/theme/fonts/OFL.txt`); the glyph paths carry the Heroicons MIT notice.
+(`crates/theme/fonts/OFL.txt`); the glyph paths carry the Heroicons MIT notice. The emoji data
+comes from Emojibase (MIT) through ui-components, and the color emoji images (the `color-emoji`
+feature, through the MIT `twemoji-assets` crate) are Twemoji graphics, Copyright Twitter, Inc and
+other contributors, licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
