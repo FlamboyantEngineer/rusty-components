@@ -1,17 +1,17 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their
-//! labelled field; textareas, input groups, inline text fields, search fields, boolean fields,
-//! choice groups and rating fields; and the layouts that hold them: stacks, clusters, grids,
-//! toolbar rows, status bars, split views and dock panels; and charts: bar, line, donut and scatter
-//! charts, calendar heatmaps and sparklines; and navigation: breadcrumbs, overflow lists,
-//! navigation menus, action rows, zoom controls, drag handles, traces, reaction bars, lists of
-//! rows, list views, cards, card grids and attributions; and display pieces: markers, skeletons,
-//! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
-//! errors, banners, empty states and sections; and overlays: disclosures and accordions, popovers,
-//! hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a live-region
-//! announcer, loading overlays and tours; and avatars, avatar groups, user identities, steps,
-//! description lists and relative times; and prose tables, segmented bars, pagination, load more
-//! buttons, images and text matches.
+//! labelled field; comboboxes and combobox fields; textareas, input groups, inline text fields,
+//! search fields, boolean fields, choice groups and rating fields; and the layouts that hold them:
+//! stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and charts:
+//! bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
+//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces,
+//! reaction bars, lists of rows, list views, cards, card grids and attributions; and display
+//! pieces: markers, skeletons, labels, meta lines, bubbles, messages, expand toggles, copy buttons,
+//! save statuses, inline errors, banners, empty states and sections; and overlays: disclosures and
+//! accordions, popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers,
+//! toasts, a live-region announcer, loading overlays and tours; and avatars, avatar groups, user
+//! identities, steps, description lists and relative times; and prose tables, segmented bars,
+//! pagination, load more buttons, images and text matches.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -29,6 +29,7 @@ mod chart;
 mod choice;
 mod choice_group;
 mod color_swatch;
+mod combobox;
 mod common;
 mod content;
 mod conversation;
@@ -59,6 +60,7 @@ mod overflow_list;
 mod overlay;
 mod pagination;
 mod people;
+mod picker;
 mod pin_input;
 mod progress;
 mod prose_table;
@@ -108,6 +110,11 @@ pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup,
 pub use color_swatch::{
     ColorSwatch, ColorSwatchButton, ColorSwatchPicker, SwatchItem, SwatchLayout,
     SwatchPickResponse, SwatchSize, is_swatch_color, swatch_name,
+};
+pub use combobox::{
+    Combobox, ComboboxChangeReason, ComboboxField, ComboboxFieldResponse,
+    ComboboxInputChangeReason, ComboboxOpenChangeReason, ComboboxResponse, ComboboxValue,
+    ComboboxVariant, MenuTrigger,
 };
 pub use common::{Tone, focus_visible};
 pub use content::{
@@ -185,6 +192,7 @@ pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
     UserIdentity, color_index, initials,
 };
+pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use progress::{ProgressBar, Spinner};
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};

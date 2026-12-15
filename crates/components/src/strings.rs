@@ -113,6 +113,25 @@ pub fn rating_value(value: f64, max: u32) -> String {
     format!("{value} out of {max}")
 }
 
+/// `clear`: names a clear button.
+pub const CLEAR: &str = "Clear";
+
+/// `noResults`: an empty list of suggestions.
+pub const NO_RESULTS: &str = "No results";
+
+/// `showSuggestions`: names a combobox's list button.
+pub const SHOW_SUGGESTIONS: &str = "Show suggestions";
+
+/// `createOption`: the row that adds typed text as an option.
+pub fn create_option(text: &str) -> String {
+    format!("Add “{text}”")
+}
+
+/// `removeItem`: names a chip's remove button.
+pub fn remove_item(name: &str) -> String {
+    format!("Remove {name}")
+}
+
 /// `patternMismatch`: a value not in its expected format.
 pub const PATTERN_MISMATCH: &str = "Enter a value in the expected format.";
 

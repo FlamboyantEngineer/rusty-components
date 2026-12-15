@@ -21,6 +21,7 @@ use crate::navigation_labs::{self, NavigationState};
 use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::people_labs::{self, PeopleState};
+use crate::picker_labs::{self, PickerState};
 use crate::section::{caption, row, section};
 use crate::simple_field_labs::{self, SimpleFieldState};
 
@@ -66,6 +67,10 @@ pub enum Lab {
     InlineTextField,
     /// Search boxes.
     SearchField,
+    /// Comboboxes.
+    Combobox,
+    /// Combobox fields.
+    ComboboxField,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -232,6 +237,8 @@ impl Lab {
         Self::InputGroup,
         Self::InlineTextField,
         Self::SearchField,
+        Self::Combobox,
+        Self::ComboboxField,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -327,6 +334,8 @@ impl Lab {
             Self::InputGroup => "input-group",
             Self::InlineTextField => "inline-text-field",
             Self::SearchField => "search-field",
+            Self::Combobox => "combobox",
+            Self::ComboboxField => "combobox-field",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -428,6 +437,8 @@ impl Lab {
             Self::InputGroup => "Input group",
             Self::InlineTextField => "Inline text field",
             Self::SearchField => "Search field",
+            Self::Combobox => "Combobox",
+            Self::ComboboxField => "Combobox field",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -543,6 +554,12 @@ impl Lab {
             }
             Self::SearchField => {
                 "Query boxes with a search glyph, a busy indicator and a clear button, in four sizes."
+            }
+            Self::Combobox => {
+                "A text input with a list of suggestions: filtering, sections, chips for several values, adding options and inline completion."
+            }
+            Self::ComboboxField => {
+                "A combobox with the field's label, description, validation and dirty state."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -754,6 +771,8 @@ impl Lab {
                 simple_field_labs::inline_text_field(ui, &mut state.simple_fields);
             }
             Self::SearchField => simple_field_labs::search_field(ui, &mut state.simple_fields),
+            Self::Combobox => picker_labs::combobox(ui, &mut state.pickers),
+            Self::ComboboxField => picker_labs::combobox_field(ui, &mut state.pickers),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
@@ -870,6 +889,7 @@ pub struct State {
     fields: FieldState,
     simple_fields: SimpleFieldState,
     editing: EditingState,
+    pickers: PickerState,
     number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
@@ -906,6 +926,7 @@ impl Default for State {
             fields: FieldState::default(),
             simple_fields: SimpleFieldState::default(),
             editing: EditingState::default(),
+            pickers: PickerState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
