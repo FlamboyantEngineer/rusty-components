@@ -65,9 +65,11 @@ pub struct TableColumn<'a, T> {
     custom_editor: bool,
     parse: Option<ParseText<'a, T>>,
     validate: Option<Validate<'a, T>>,
+    footer: Option<FooterOf<'a, T>>,
 }
 
 type ParseText<'a, T> = Box<dyn Fn(&str, &T) -> CellValue + 'a>;
+type FooterOf<'a, T> = Box<dyn Fn(&[&T]) -> String + 'a>;
 type Validate<'a, T> = Box<dyn Fn(&CellValue, &T) -> Option<String> + 'a>;
 
 impl<'a, T> TableColumn<'a, T> {
@@ -98,6 +100,7 @@ impl<'a, T> TableColumn<'a, T> {
             custom_editor: false,
             parse: None,
             validate: None,
+            footer: None,
         }
     }
 
@@ -213,6 +216,13 @@ impl<'a, T> TableColumn<'a, T> {
         self
     }
 
+    /// The column's cell in a summary row under the rows, from every top-level row the table
+    /// presents across pages (`renderFooter`, RC-TABLE-12.1).
+    pub fn footer(mut self, footer: impl Fn(&[&T]) -> String + 'a) -> Self {
+        self.footer = Some(Box::new(footer));
+        self
+    }
+
     /// The column's id.
     pub fn id(&self) -> &str {
         &self.id
@@ -298,6 +308,9 @@ pub struct TableResponse {
     pub row_move: Option<TableMove>,
     /// A row expanded or collapsed in [`TableState::expanded`] (`onExpandedChange`).
     pub expanded_changed: bool,
+    /// The end of the rows scrolled into view while no loading is under way (`onLoadMore`,
+    /// RC-TABLE-12.2): the owner fetches more rows and sets [`Table::loading_more`].
+    pub load_more: bool,
     /// The cells an editor committed new values to (`onCellsChange`, RC-TABLE-11.2); the owner
     /// applies them.
     pub cells_changed: Vec<CellChange>,
@@ -331,6 +344,8 @@ pub struct Table<'a, T> {
     filterable: bool,
     filter_label: Option<String>,
     loading: bool,
+    load_more: bool,
+    loading_more: bool,
     loading_message: Option<String>,
     empty_text: Option<String>,
     error: Option<String>,
@@ -377,6 +392,8 @@ impl<'a, T> Table<'a, T> {
             filterable: false,
             filter_label: None,
             loading: false,
+            load_more: false,
+            loading_more: false,
             loading_message: None,
             empty_text: None,
             error: None,
@@ -486,6 +503,20 @@ impl<'a, T> Table<'a, T> {
     /// Replaces the rows with a loading notice (`loadingState="loading"`, RC-TABLE-6.2).
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Asks for more rows when the end of the rows scrolls into view, in
+    /// [`TableResponse::load_more`] (`onLoadMore`, RC-TABLE-12.2).
+    pub fn load_more(mut self, load_more: bool) -> Self {
+        self.load_more = load_more;
+        self
+    }
+
+    /// Shows a loader row reading the loading message after the rows while more rows load
+    /// (`loadingState="loadingMore"`, RC-TABLE-12.2).
+    pub fn loading_more(mut self, loading: bool) -> Self {
+        self.loading_more = loading;
         self
     }
 
