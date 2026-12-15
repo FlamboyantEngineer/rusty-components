@@ -3,6 +3,7 @@
 //! (`specs/TIMELINE.md`).
 
 mod geometry;
+mod table;
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -269,6 +270,16 @@ fn visible_rows<'r>(rows: &'r [TimelineRow], collapsed: &BTreeSet<String>) -> Ve
     shown
 }
 
+/// What a [`Timeline`] shows (`view`, RC-TIMELINE-3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TimelineView {
+    /// The chart of rows over time: the default.
+    #[default]
+    Chart,
+    /// The same items as a table.
+    Table,
+}
+
 /// A Gantt-style view of rows over time (`Timeline`, RC-TIMELINE-1 to 4).
 ///
 /// The owner keeps the items: a move or resize comes back as [`TimelineResponse::change`] for it
@@ -289,6 +300,7 @@ pub struct Timeline<'a> {
     selection: Option<&'a mut BTreeSet<String>>,
     editable: bool,
     can_change: Option<ChangeCheck<'a>>,
+    view: TimelineView,
 }
 
 impl<'a> Timeline<'a> {
@@ -314,6 +326,7 @@ impl<'a> Timeline<'a> {
             selection: None,
             editable: false,
             can_change: None,
+            view: TimelineView::Chart,
         }
     }
 
@@ -381,6 +394,12 @@ impl<'a> Timeline<'a> {
         self
     }
 
+    /// Shows the chart (the default) or the items as a table (`view`, RC-TIMELINE-3.1).
+    pub fn view(mut self, view: TimelineView) -> Self {
+        self.view = view;
+        self
+    }
+
     fn may(&self, item: &TimelineItem, change: TimelineChangeKind) -> bool {
         self.editable
             && !item.read_only
@@ -397,6 +416,11 @@ impl<'a> Timeline<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("timeline", &self.label));
+        if self.view == TimelineView::Table {
+            // The table view builds none of the chart's range, rows or placements
+            // (RC-TIMELINE-3.2).
+            return table::show(self, ui, id);
+        }
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let shown = visible_rows(self.rows, &memory.collapsed);
         let row_index: HashMap<&str, usize> = shown

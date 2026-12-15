@@ -11,7 +11,7 @@ use egui_kittest::{
 };
 use rusty_components::{
     Date, SelectionMode, Timeline, TimelineChange, TimelineChangeKind, TimelineDependency,
-    TimelineItem, TimelineRow, TimelineScale,
+    TimelineItem, TimelineRow, TimelineScale, TimelineView,
 };
 
 fn day(text: &str) -> Date {
@@ -27,6 +27,7 @@ struct Plan {
     mode: SelectionMode,
     changes: Vec<TimelineChange>,
     refuse_resize: bool,
+    view: TimelineView,
 }
 
 fn plan() -> Plan {
@@ -73,6 +74,7 @@ fn plan() -> Plan {
         mode: SelectionMode::Single,
         changes: Vec::new(),
         refuse_resize: false,
+        view: TimelineView::Chart,
     }
 }
 
@@ -88,6 +90,7 @@ fn timeline(plan: Plan) -> Harness<'static, Plan> {
                     .today(day("2026-03-04"))
                     .selection(plan.mode, &mut plan.selection)
                     .editable(true)
+                    .view(plan.view)
                     .can_change(move |_, change| !(refuse && change == TimelineChangeKind::Resize))
                     .show(ui);
                 if let Some(change) = response.change {
@@ -349,5 +352,94 @@ fn presses_select_one_item_or_several() {
     assert_eq!(
         harness.state().selection,
         BTreeSet::from(["interviews".to_owned(), "release".to_owned()])
+    );
+}
+
+fn table_plan() -> Harness<'static, Plan> {
+    let mut plan = plan();
+    plan.view = TimelineView::Table;
+    // An item in a row the timeline does not have is not listed.
+    plan.items.push(TimelineItem::milestone(
+        "stray",
+        "elsewhere",
+        "Stray",
+        day("2026-03-01"),
+    ));
+    timeline(plan)
+}
+
+fn row_headers(harness: &Harness<'_, Plan>) -> Vec<String> {
+    let mut headers: Vec<(f32, String)> = harness
+        .query_all_by_role(Role::RowHeader)
+        .map(|node| {
+            (
+                node.rect().top(),
+                node.accesskit_node().label().unwrap_or_default(),
+            )
+        })
+        .collect();
+    headers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    headers.into_iter().map(|(_, label)| label).collect()
+}
+
+#[test]
+fn the_table_view_lists_items_in_row_order_with_their_days() {
+    // RC-TIMELINE-3.1
+    let mut harness = table_plan();
+    harness.run();
+    assert_eq!(
+        row_headers(&harness),
+        ["Interviews", "Sketches", "Release", "Notes"]
+    );
+    for header in ["Item", "Row", "Start", "End", "Progress"] {
+        harness.get_by_role_and_label(Role::ColumnHeader, header);
+    }
+    harness.get_by_label("Mar 2, 2026");
+    harness.get_by_label("Mar 10, 2026");
+    harness.get_by_role_and_label(Role::Cell, "50%");
+    harness.get_by_role_and_label(Role::Cell, "Research");
+    // Item sorts.
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Item")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(
+        row_headers(&harness),
+        ["Interviews", "Notes", "Release", "Sketches"]
+    );
+}
+
+#[test]
+fn the_table_view_shares_the_selection() {
+    // RC-TIMELINE-3.1, RC-TIMELINE-2.4
+    let mut harness = table_plan();
+    harness.state_mut().selection.insert("sketches".to_owned());
+    harness.run();
+    harness.run();
+    let selected = |harness: &Harness<'_, Plan>, name: &str| {
+        harness
+            .get_by_role_and_label(Role::Row, name)
+            .accesskit_node()
+            .is_selected()
+    };
+    assert_eq!(selected(&harness, "Sketches"), Some(true));
+    harness
+        .get_by_role_and_label(Role::RowHeader, "Release")
+        .click();
+    harness.run();
+    harness.run();
+    let only: BTreeSet<String> = ["release".to_owned()].into();
+    assert_eq!(harness.state().selection, only, "single selection replaces");
+    harness.state_mut().view = TimelineView::Chart;
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Release")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True),
+        "the chart shows the table's selection"
     );
 }
