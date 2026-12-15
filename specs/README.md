@@ -40,6 +40,7 @@ same pull request.
 | [SEARCH-PANE.md](SEARCH-PANE.md) | Search pane, search snippet |
 | [FORM.md](FORM.md) | Form |
 | [PROBLEM-LIST.md](PROBLEM-LIST.md) | Problem list |
+| [FORM-LAYOUT.md](FORM-LAYOUT.md) | Form layout and its designer |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
