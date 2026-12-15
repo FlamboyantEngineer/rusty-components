@@ -16,6 +16,7 @@ same pull request.
 | [MENU.md](MENU.md) | Menu rows, dropdown menu, context menu, menubar, select |
 | [FIELD.md](FIELD.md) | Field layout, control frame, validation |
 | [TEXT-FIELD.md](TEXT-FIELD.md) | Input, text field |
+| [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
@@ -41,6 +42,7 @@ same pull request.
 | [TRACE.md](TRACE.md) | Trace |
 | [REACTION-BAR.md](REACTION-BAR.md) | Reaction bar |
 | [LIST-ROW.md](LIST-ROW.md) | List, list row, row content, list view |
+| [CARD.md](CARD.md) | Card, card grid |
 | [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |
 | [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
 | [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |

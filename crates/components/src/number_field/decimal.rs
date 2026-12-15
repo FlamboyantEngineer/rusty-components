@@ -1,0 +1,386 @@
+//! Exact decimal arithmetic for the number field (`specs/NUMBER-FIELD.md`, RC-NUMBER-FIELD-1.1),
+//! after ui-components' `decimal.ts`: a decimal is `units / 10^scale`, so no value ever passes
+//! through a float.
+
+use std::{cmp::Ordering, fmt, str::FromStr};
+
+/// The most digits a decimal holds: what fits an `i128` with room to align two of them.
+const MAX_DIGITS: usize = 36;
+
+/// An exact decimal number, such as `9007199254740993` or `-0.125`.
+///
+/// It reads plain decimal text (`-12.50`, `.5`, `7.`) with [`str::parse`] and writes its
+/// canonical text with [`fmt::Display`]: no exponent, no leading or trailing zeros, no `-0`
+/// (RC-NUMBER-FIELD-1.1). Two decimals that spell the same number are equal (`1.50 == 1.5`).
+/// It holds up to 36 digits.
+///
+/// ```
+/// use rusty_components::Decimal;
+/// let half: Decimal = "+0.50".parse().unwrap();
+/// assert_eq!(half.to_string(), "0.5");
+/// assert_eq!(half.to_scaled(3), Some(500));
+/// assert_eq!(Decimal::from(1500), Decimal::from_scaled(1_500_000, 3));
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Decimal {
+    units: i128,
+    scale: u32,
+}
+
+/// Why text is not a [`Decimal`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecimalError {
+    /// The text spells no plain decimal: letters, separators, exponents or nothing.
+    Unreadable,
+    /// The decimal has more digits than a [`Decimal`] holds.
+    TooLong,
+}
+
+impl fmt::Display for DecimalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unreadable => "not a decimal number",
+            Self::TooLong => "too many digits for a decimal",
+        })
+    }
+}
+
+impl std::error::Error for DecimalError {}
+
+/// How a value with more fraction digits than a field keeps is rounded (`roundingMode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Rounding {
+    /// Half away from zero: `0.125` to two digits is `0.13`. The default.
+    #[default]
+    HalfExpand,
+    /// Half to the even digit: `0.125` to two digits is `0.12`.
+    HalfEven,
+    /// Drops the extra digits: `0.129` to two digits is `0.12`.
+    Trunc,
+}
+
+fn pow10(exponent: u32) -> Option<i128> {
+    10i128.checked_pow(exponent)
+}
+
+impl Decimal {
+    /// Zero.
+    pub const ZERO: Self = Self { units: 0, scale: 0 };
+
+    /// The decimal `units / 10^scale`: `from_scaled(1250, 3)` is `1.25`.
+    pub fn from_scaled(units: i128, scale: u32) -> Self {
+        Self { units, scale }.normalized()
+    }
+
+    /// The value times `10^scale` when that is a whole number that fits: `1.25` at scale 3 is
+    /// `1250`; `1.2345` at scale 3 is `None`, since that would round.
+    pub fn to_scaled(self, scale: u32) -> Option<i128> {
+        if self.scale > scale {
+            return None;
+        }
+        self.units.checked_mul(pow10(scale - self.scale)?)
+    }
+
+    /// The number of fraction digits of the canonical form: `1.250` has 2.
+    pub fn fraction_digits(self) -> u32 {
+        self.scale
+    }
+
+    /// Whether the decimal is below zero.
+    pub fn is_negative(self) -> bool {
+        self.units < 0
+    }
+
+    /// Without trailing fraction zeros.
+    fn normalized(mut self) -> Self {
+        while self.scale > 0 && self.units % 10 == 0 {
+            self.units /= 10;
+            self.scale -= 1;
+        }
+        if self.units == 0 {
+            self.scale = 0;
+        }
+        self
+    }
+
+    fn at_scale(self, scale: u32) -> Option<i128> {
+        self.units
+            .checked_mul(pow10(scale.checked_sub(self.scale)?)?)
+    }
+
+    /// Both decimals as units of one scale, the larger of theirs.
+    fn align(self, other: Self) -> Option<(i128, i128, u32)> {
+        let scale = self.scale.max(other.scale);
+        Some((self.at_scale(scale)?, other.at_scale(scale)?, scale))
+    }
+
+    /// `self + other`, exactly, or `None` past the digits a decimal holds.
+    pub fn checked_add(self, other: Self) -> Option<Self> {
+        let (a, b, scale) = self.align(other)?;
+        let sum = Self::from_scaled(a.checked_add(b)?, scale);
+        sum.fits().then_some(sum)
+    }
+
+    /// `self - other`, exactly.
+    pub fn checked_sub(self, other: Self) -> Option<Self> {
+        self.checked_add(-other)
+    }
+
+    fn fits(self) -> bool {
+        digit_count(self.units) <= MAX_DIGITS
+    }
+
+    /// The decimal with at most `scale` fraction digits, rounded by `mode`.
+    #[must_use]
+    pub fn round(self, scale: u32, mode: Rounding) -> Self {
+        if self.scale <= scale {
+            return self;
+        }
+        // The divisor fits: a decimal holds at most 36 digits.
+        let divisor = pow10(self.scale - scale).unwrap_or(i128::MAX);
+        Self::from_scaled(divide_rounded(self.units, divisor, mode), scale)
+    }
+}
+
+/// How many decimal digits an integer has.
+fn digit_count(value: i128) -> usize {
+    let mut rest = value.unsigned_abs();
+    let mut count = 1;
+    while rest >= 10 {
+        rest /= 10;
+        count += 1;
+    }
+    count
+}
+
+/// `numerator / divisor` rounded to a whole number by `mode`; the divisor is above zero.
+fn divide_rounded(numerator: i128, divisor: i128, mode: Rounding) -> i128 {
+    let quotient = numerator / divisor;
+    let remainder = numerator % divisor;
+    if remainder == 0 || mode == Rounding::Trunc {
+        return quotient;
+    }
+    let away = if numerator < 0 { -1 } else { 1 };
+    let twice = remainder.unsigned_abs() * 2;
+    let divisor = divisor.unsigned_abs();
+    let toward_zero = match twice.cmp(&divisor) {
+        Ordering::Greater => false,
+        Ordering::Less => true,
+        Ordering::Equal => mode == Rounding::HalfEven && quotient % 2 == 0,
+    };
+    if toward_zero {
+        quotient
+    } else {
+        quotient + away
+    }
+}
+
+/// Which whole number of steps a quotient rounds to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StepRounding {
+    Floor,
+    Ceil,
+    Nearest,
+    Trunc,
+}
+
+/// `numerator / divisor` rounded to a whole number; the divisor is above zero.
+pub(crate) fn divide_steps(numerator: i128, divisor: i128, mode: StepRounding) -> i128 {
+    match mode {
+        StepRounding::Nearest => divide_rounded(numerator, divisor, Rounding::HalfExpand),
+        StepRounding::Trunc => numerator / divisor,
+        StepRounding::Floor => numerator.div_euclid(divisor),
+        StepRounding::Ceil => -(-numerator).div_euclid(divisor),
+    }
+}
+
+impl Decimal {
+    /// How many `step`s `self` lies from zero, rounded by `mode`; `None` for a step that is not
+    /// above zero, or past the digits a decimal holds.
+    pub(crate) fn steps_of(self, step: Self, mode: StepRounding) -> Option<i128> {
+        let (units, step, _) = self.align(step)?;
+        (step > 0).then(|| divide_steps(units, step, mode))
+    }
+
+    /// `step` times `count`, exactly.
+    pub(crate) fn times(self, count: i128) -> Option<Self> {
+        let product = Self::from_scaled(self.units.checked_mul(count)?, self.scale);
+        product.fits().then_some(product)
+    }
+}
+
+impl std::ops::Neg for Decimal {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self {
+            units: -self.units,
+            scale: self.scale,
+        }
+    }
+}
+
+impl PartialEq for Decimal {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Decimal {}
+
+impl PartialOrd for Decimal {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Decimal {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let (a, b) = (self.normalized(), other.normalized());
+        match a.align(b) {
+            Some((x, y, _)) => x.cmp(&y),
+            // Aligning overflows only when the scales differ by more than the digits allow, so
+            // the signs, then the whole parts, decide.
+            None => (a.units.signum(), a.units / pow10(a.scale).unwrap_or(1))
+                .cmp(&(b.units.signum(), b.units / pow10(b.scale).unwrap_or(1))),
+        }
+    }
+}
+
+impl std::hash::Hash for Decimal {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let canonical = self.normalized();
+        canonical.units.hash(state);
+        canonical.scale.hash(state);
+    }
+}
+
+impl From<i64> for Decimal {
+    fn from(value: i64) -> Self {
+        Self {
+            units: i128::from(value),
+            scale: 0,
+        }
+    }
+}
+
+impl From<i32> for Decimal {
+    fn from(value: i32) -> Self {
+        Self::from(i64::from(value))
+    }
+}
+
+impl From<u32> for Decimal {
+    fn from(value: u32) -> Self {
+        Self::from(i64::from(value))
+    }
+}
+
+impl FromStr for Decimal {
+    type Err = DecimalError;
+
+    /// Reads plain decimal text, `[+-]digits[.digits]` with digits on at least one side of the
+    /// point, around optional spaces (UIC-NUMBER-FIELD-9.2's `toCanonicalDecimal`).
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let text = text.trim();
+        let (negative, unsigned) = match text.as_bytes().first() {
+            Some(b'-') => (true, &text[1..]),
+            Some(b'+') => (false, &text[1..]),
+            _ => (false, text),
+        };
+        let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+        let digits = || whole.bytes().chain(fraction.bytes());
+        if whole.is_empty() && fraction.is_empty() || !digits().all(|byte| byte.is_ascii_digit()) {
+            return Err(DecimalError::Unreadable);
+        }
+        let significant = digits().skip_while(|&byte| byte == b'0').count();
+        if significant > MAX_DIGITS || fraction.len() > MAX_DIGITS {
+            return Err(DecimalError::TooLong);
+        }
+        let units = digits().fold(0i128, |units, byte| units * 10 + i128::from(byte - b'0'));
+        let scale = u32::try_from(fraction.len()).map_err(|_| DecimalError::TooLong)?;
+        Ok(Self::from_scaled(
+            if negative { -units } else { units },
+            scale,
+        ))
+    }
+}
+
+impl fmt::Display for Decimal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { units, scale } = self.normalized();
+        let digits = format!(
+            "{:0>width$}",
+            units.unsigned_abs(),
+            width = scale as usize + 1
+        );
+        let (whole, fraction) = digits.split_at(digits.len() - scale as usize);
+        if units < 0 {
+            f.write_str("-")?;
+        }
+        f.write_str(whole)?;
+        if !fraction.is_empty() {
+            write!(f, ".{fraction}")?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(text: &str) -> Decimal {
+        text.parse().unwrap()
+    }
+
+    // RC-NUMBER-FIELD-1.1: canonical text, exact beyond a float's digits.
+    #[test]
+    fn reads_and_writes_canonical_text() {
+        for (text, canonical) in [
+            ("+1.50", "1.5"),
+            ("-0", "0"),
+            ("007", "7"),
+            (".5", "0.5"),
+            ("7.", "7"),
+            ("-12.500", "-12.5"),
+            ("9007199254740993", "9007199254740993"),
+            ("0.000000000000000000001", "0.000000000000000000001"),
+            (" 42 ", "42"),
+        ] {
+            assert_eq!(d(text).to_string(), canonical, "{text}");
+        }
+        for text in ["", "-", ".", "1,5", "1e3", "abc", "1.2.3", "--1", "1 000"] {
+            assert_eq!(
+                text.parse::<Decimal>(),
+                Err(DecimalError::Unreadable),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            "1".repeat(37).parse::<Decimal>(),
+            Err(DecimalError::TooLong)
+        );
+    }
+
+    #[test]
+    fn adds_compares_and_scales_exactly() {
+        assert_eq!(d("0.1").checked_add(d("0.2")), Some(d("0.3")));
+        assert_eq!(d("1.5"), d("1.50"));
+        assert!(d("-2") < d("-1.99"));
+        assert_eq!(d("1.25").to_scaled(3), Some(1250));
+        assert_eq!(d("1.2345").to_scaled(3), None);
+        assert_eq!(Decimal::from_scaled(-125, 2).to_string(), "-1.25");
+    }
+
+    // RC-NUMBER-FIELD-3.3: rounding modes.
+    #[test]
+    fn rounds_by_mode() {
+        assert_eq!(d("0.125").round(2, Rounding::HalfExpand), d("0.13"));
+        assert_eq!(d("-0.125").round(2, Rounding::HalfExpand), d("-0.13"));
+        assert_eq!(d("0.125").round(2, Rounding::HalfEven), d("0.12"));
+        assert_eq!(d("0.135").round(2, Rounding::HalfEven), d("0.14"));
+        assert_eq!(d("0.129").round(2, Rounding::Trunc), d("0.12"));
+        assert_eq!(d("2.5").round(0, Rounding::HalfExpand), d("3"));
+    }
+}

@@ -2,10 +2,10 @@
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
 //! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
-//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles,
-//! traces, reaction bars, lists of rows and list views; and display pieces: markers, skeletons,
-//! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
-//! errors, banners, empty states and sections; and overlays: disclosures and accordions,
+//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces,
+//! reaction bars, lists of rows, list views, cards and card grids; and display pieces: markers,
+//! skeletons, labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses,
+//! inline errors, banners, empty states and sections; and overlays: disclosures and accordions,
 //! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
 //! live-region announcer, loading overlays and tours; and avatars, avatar groups, user
 //! identities, steps, description lists and relative times; and prose tables, segmented bars,
@@ -18,6 +18,8 @@
 mod action_row;
 mod breadcrumb;
 mod button;
+mod card;
+mod card_grid;
 mod chart;
 mod choice;
 mod common;
@@ -39,6 +41,7 @@ mod load_more;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
+mod number_field;
 mod overflow_list;
 mod overlay;
 mod pagination;
@@ -63,6 +66,11 @@ mod zoom_control;
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
+pub use card::{
+    Card, CardDensity, CardResponse, CardSelection, CardVariant, Presentation, PresentationStep,
+    PresentationSteps,
+};
+pub use card_grid::{CardGrid, CardGridItem, CardGridResponse, CardGridSlot};
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
     ChartEvent, ChartResponse, Date, DonutChart, DonutSegment, EventChart, LineChart, LineSeries,
@@ -110,6 +118,9 @@ pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
+};
+pub use number_field::{
+    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
 };
 pub use overflow_list::{CollapseFrom, OverflowList, OverflowResponse};
 pub use overlay::{

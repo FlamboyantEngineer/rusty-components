@@ -8,6 +8,7 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
 use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
@@ -15,6 +16,7 @@ use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
+use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::people_labs::{self, PeopleState};
 use crate::section::{caption, row, section};
@@ -53,6 +55,8 @@ pub enum Lab {
     Input,
     /// Text fields.
     TextField,
+    /// Number fields.
+    NumberField,
     /// Spinners and progress bars.
     Progress,
     /// Keyboard shortcuts.
@@ -97,6 +101,10 @@ pub enum Lab {
     ListRow,
     /// Grid lists of rows.
     ListView,
+    /// Cards.
+    Card,
+    /// Card grids.
+    CardGrid,
     /// Markers.
     Marker,
     /// Skeletons.
@@ -187,6 +195,7 @@ impl Lab {
         Self::Select,
         Self::Input,
         Self::TextField,
+        Self::NumberField,
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
@@ -209,6 +218,8 @@ impl Lab {
         Self::ReactionBar,
         Self::ListRow,
         Self::ListView,
+        Self::Card,
+        Self::CardGrid,
         Self::Marker,
         Self::Skeleton,
         Self::Label,
@@ -264,6 +275,7 @@ impl Lab {
             Self::Select => "select",
             Self::Input => "input",
             Self::TextField => "text-field",
+            Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
@@ -286,6 +298,8 @@ impl Lab {
             Self::ReactionBar => "reaction-bar",
             Self::ListRow => "list-row",
             Self::ListView => "list-view",
+            Self::Card => "card",
+            Self::CardGrid => "card-grid",
             Self::Marker => "marker",
             Self::Skeleton => "skeleton",
             Self::Label => "label",
@@ -347,6 +361,7 @@ impl Lab {
             Self::Select => "Select",
             Self::Input => "Input",
             Self::TextField => "Text field",
+            Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
@@ -369,6 +384,8 @@ impl Lab {
             Self::ReactionBar => "Reaction bar",
             Self::ListRow => "List row",
             Self::ListView => "List view",
+            Self::Card => "Card",
+            Self::CardGrid => "Card grid",
             Self::Marker => "Marker",
             Self::Skeleton => "Skeleton",
             Self::Label => "Label",
@@ -439,6 +456,9 @@ impl Lab {
             Self::TextField => {
                 "Labelled free text: commit on Enter or leaving, Escape to revert, rules, masked text, adornments and layouts."
             }
+            Self::NumberField => {
+                "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons."
+            }
             Self::Progress => {
                 "The library spinner and determinate and indeterminate progress bars."
             }
@@ -488,6 +508,12 @@ impl Lab {
             }
             Self::ListView => {
                 "Rows to select, act on, reorder and search by typing, in sections or thousands long."
+            }
+            Self::Card => {
+                "Framed content with a header, body and footer, a whole-card action, collapse and adaptive presentations."
+            }
+            Self::CardGrid => {
+                "Cards as a grid the arrow keys move through, with selection and actions."
             }
             Self::Marker => {
                 "Muted lines that set apart a point in a list: plain, between rules or over a rule."
@@ -607,6 +633,7 @@ impl Lab {
             Self::Select => select(ui, state),
             Self::Input => field_labs::input(ui, &mut state.fields),
             Self::TextField => field_labs::text_field(ui, &mut state.fields),
+            Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
@@ -629,6 +656,8 @@ impl Lab {
             Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
             Self::ListRow => list_labs::list_row(ui, &mut state.list),
             Self::ListView => list_labs::list_view(ui, &mut state.list),
+            Self::Card => card_labs::card(ui, &mut state.card),
+            Self::CardGrid => card_labs::card_grid(ui, &mut state.card),
             Self::Marker => display_labs::marker(ui),
             Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
             Self::Label => display_labs::label(ui),
@@ -670,8 +699,10 @@ impl Lab {
             .iter()
             .chain(state.layout.events())
             .chain(state.fields.events())
+            .chain(state.number_field.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
+            .chain(state.card.events())
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.people.events())
@@ -699,8 +730,10 @@ pub struct State {
     events: Vec<String>,
     layout: LayoutState,
     fields: FieldState,
+    number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
+    card: CardState,
     chart: ChartState,
     display: DisplayState,
     people: PeopleState,
@@ -730,8 +763,10 @@ impl Default for State {
             events: Vec::new(),
             layout: LayoutState::default(),
             fields: FieldState::default(),
+            number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
+            card: CardState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
             people: PeopleState::default(),
