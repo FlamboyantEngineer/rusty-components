@@ -60,6 +60,7 @@ pub(super) struct Pass<'p> {
     pub routing: DiagramEdgeRouting,
     pub mode: SelectionMode,
     pub minimap: bool,
+    pub bare: bool,
     pub height: f32,
     pub label: &'p str,
     pub selection: &'p mut BTreeSet<String>,
@@ -462,15 +463,17 @@ pub(super) fn show(
         } else {
             theme.border_strong()
         };
-        painter.rect_filled(screen, corner, theme.raised());
+        if !state.bare {
+            painter.rect_filled(screen, corner, theme.raised());
+        }
         if source {
             let mut shapes = Vec::new();
             crate::field::dashed_frame(&mut shapes, screen, Stroke::new(1.0, border));
             painter.extend(shapes);
-        } else {
+        } else if !state.bare {
             painter.rect_stroke(screen, corner, Stroke::new(1.0, border), StrokeKind::Inside);
         }
-        if selected {
+        if selected && !state.bare {
             // `box-shadow: 0 0 0 1px var(--ref-accent)`.
             painter.rect_stroke(
                 screen,
@@ -495,6 +498,8 @@ pub(super) fn show(
             selected,
             editing: state.editing,
             scale,
+            rect: screen,
+            viewport: rect.intersect(ui.clip_rect()),
         };
         if let Some(content) = state.content.as_deref_mut() {
             child.scope_builder(
