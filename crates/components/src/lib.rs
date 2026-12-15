@@ -1,5 +1,5 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
-//! radios, segmented choices, tabs, tooltips, menus and dropdowns; and the layouts that hold
+//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
 //! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
 //! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces,
@@ -26,6 +26,7 @@ mod conversation;
 mod dock;
 mod drag_handle;
 mod feedback;
+mod field;
 mod fit;
 pub mod glyph;
 pub mod heading;
@@ -42,7 +43,9 @@ mod reaction_bar;
 mod section;
 mod skeleton;
 mod split;
+pub mod strings;
 mod text;
+mod text_field;
 mod tooltip;
 mod trace;
 mod zoom_control;
@@ -75,6 +78,11 @@ pub use drag_handle::DragHandle;
 pub use feedback::{
     Banner, CopyButton, CopyResponse, EmptyState, EmptyVariant, FeedbackAction, FeedbackResponse,
     InlineError, SavePhase, SaveStatus,
+};
+pub use field::{
+    Density, Field, FieldContext, FieldReport, FieldResponse, FrameState, Issue, LabelLayout,
+    Severity, Validation, ValidationMode, ValidationStatus, Validity, control_frame_shapes,
+    paint_control_frame,
 };
 pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
@@ -127,6 +135,7 @@ pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
+pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use zoom_control::{

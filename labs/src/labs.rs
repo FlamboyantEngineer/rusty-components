@@ -11,6 +11,7 @@ use rusty_components::{
 use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
 use crate::display_labs::{self, DisplayState};
+use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
@@ -47,6 +48,10 @@ pub enum Lab {
     Menubar,
     /// Select dropdowns.
     Select,
+    /// Plain text inputs.
+    Input,
+    /// Text fields.
+    TextField,
     /// Spinners and progress bars.
     Progress,
     /// Keyboard shortcuts.
@@ -159,6 +164,8 @@ impl Lab {
         Self::ContextMenu,
         Self::Menubar,
         Self::Select,
+        Self::Input,
+        Self::TextField,
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
@@ -224,6 +231,8 @@ impl Lab {
             Self::ContextMenu => "context-menu",
             Self::Menubar => "menubar",
             Self::Select => "select",
+            Self::Input => "input",
+            Self::TextField => "text-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
@@ -295,6 +304,8 @@ impl Lab {
             Self::ContextMenu => "Context menu",
             Self::Menubar => "Menubar",
             Self::Select => "Select",
+            Self::Input => "Input",
+            Self::TextField => "Text field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
@@ -373,6 +384,10 @@ impl Lab {
                 "A row of menus; hovering another title while one is open switches to it."
             }
             Self::Select => "A dropdown that picks one option, with a check on the current one.",
+            Self::Input => "A plain framed text input: states and sizes.",
+            Self::TextField => {
+                "Labelled free text: commit on Enter or leaving, Escape to revert, rules, masked text, adornments and layouts."
+            }
             Self::Progress => {
                 "The library spinner and determinate and indeterminate progress bars."
             }
@@ -511,6 +526,8 @@ impl Lab {
             Self::ContextMenu => context(ui, state),
             Self::Menubar => menubar(ui, state),
             Self::Select => select(ui, state),
+            Self::Input => field_labs::input(ui, &mut state.fields),
+            Self::TextField => field_labs::text_field(ui, &mut state.fields),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
@@ -563,6 +580,7 @@ impl Lab {
             .events
             .iter()
             .chain(state.layout.events())
+            .chain(state.fields.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
             .chain(state.card.events())
@@ -590,6 +608,7 @@ impl Lab {
 pub struct State {
     events: Vec<String>,
     layout: LayoutState,
+    fields: FieldState,
     navigation: NavigationState,
     list: ListState,
     card: CardState,
@@ -619,6 +638,7 @@ impl Default for State {
         Self {
             events: Vec::new(),
             layout: LayoutState::default(),
+            fields: FieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
             card: CardState::default(),

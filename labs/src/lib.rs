@@ -9,6 +9,7 @@ mod app;
 mod card_labs;
 mod chart_labs;
 mod display_labs;
+mod field_labs;
 mod labs;
 mod layout_labs;
 mod list_labs;
