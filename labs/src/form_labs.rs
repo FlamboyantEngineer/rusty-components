@@ -117,6 +117,7 @@ pub struct FormState {
     property: PropertyLabState,
     steps: StepLabState,
     filters: FilterLabState,
+    toolbar: ToolbarLabState,
 }
 
 impl Default for FormState {
@@ -168,6 +169,7 @@ impl Default for FormState {
             property: PropertyLabState::default(),
             steps: StepLabState::default(),
             filters: FilterLabState::default(),
+            toolbar: ToolbarLabState::default(),
         }
     }
 }
@@ -1791,6 +1793,141 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
         "A group with no rules; groups nest at most three levels deep.",
         |ui| {
             let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree).show(ui);
+        },
+    );
+    for event in log {
+        state.log(event);
+    }
+}
+
+/// The floating toolbar lab's passage: the selected word and each word's formats.
+#[derive(Debug)]
+struct ToolbarLabState {
+    selected: Option<usize>,
+    /// Bold, italic, underline and link per word.
+    formats: BTreeMap<usize, [bool; 4]>,
+}
+
+impl Default for ToolbarLabState {
+    fn default() -> Self {
+        Self {
+            selected: Some(9),
+            formats: BTreeMap::from([(4, [true, false, false, false])]),
+        }
+    }
+}
+
+const TOOLBAR_PASSAGE: &str = "Spring planting starts once the soil warms. Sow the early beans \
+    along the north fence, keep the seed trays under cover until the frosts pass, and water the \
+    young plants in the morning so the leaves dry before evening. Mulch the beds with straw to \
+    keep the moisture in, and thin the rows when the seedlings show their second leaves. Tall \
+    crops go to the back of each bed so they never shade the shorter ones, and the paths between \
+    the beds stay wide enough for a wheelbarrow. Mark every row with its sowing day, so the \
+    harvest can be planned week by week.";
+
+/// The floating toolbar lab.
+pub fn floating_toolbar(ui: &mut Ui, state: &mut FormState) {
+    let mut log = Vec::new();
+    let lab = &mut state.toolbar;
+    section(
+        ui,
+        "Over a selected word",
+        "Click a word to select it: the toolbar floats over it without taking focus, follows it \
+         as the passage scrolls and hides while it is out of view. Tab into the toolbar and press \
+         Escape to close it.",
+        |ui| {
+            let theme = rusty_components::Theme::of(ui);
+            let mut target = None;
+            let scroll = egui::ScrollArea::vertical()
+                .id_salt("toolbar-passage")
+                .max_height(64.0)
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(0.0, 2.0);
+                        let tokens = theme.tokens;
+                        let regular = theme.font(tokens.font_size_md, Weight::Regular);
+                        let strong = theme.font(tokens.font_size_md, Weight::Strong);
+                        ui.set_row_height(ui.fonts_mut(|fonts| fonts.row_height(&regular)));
+                        for (index, word) in TOOLBAR_PASSAGE.split_whitespace().enumerate() {
+                            let [bold, italic, underline, link] =
+                                lab.formats.get(&index).copied().unwrap_or_default();
+                            let font = if bold {
+                                strong.clone()
+                            } else {
+                                regular.clone()
+                            };
+                            let mut text = egui::RichText::new(word).font(font);
+                            if italic {
+                                text = text.italics();
+                            }
+                            if underline || link {
+                                text = text.underline();
+                            }
+                            if link {
+                                text = text.color(theme.accent());
+                            }
+                            let chosen = lab.selected == Some(index);
+                            if chosen {
+                                text = text.background_color(theme.selected());
+                            }
+                            let response = ui.add(
+                                egui::Label::new(text)
+                                    .sense(egui::Sense::click())
+                                    .selectable(false),
+                            );
+                            if response.clicked() {
+                                lab.selected = Some(index);
+                            }
+                            if chosen {
+                                target = Some(response.rect);
+                            }
+                            ui.label(egui::RichText::new(" ").font(regular.clone()));
+                        }
+                    });
+                });
+            let clip = scroll.inner_rect;
+            let selected = lab.selected;
+            let formats = selected.map(|index| lab.formats.entry(index).or_default());
+            let response = rusty_components::FloatingToolbar::new("format", "Format")
+                .open(selected.is_some())
+                .target(target)
+                .clip(clip)
+                .show(ui, |ui| {
+                    if let Some(formats) = formats {
+                        let [bold, italic, underline, link] = formats;
+                        let glyphs = [
+                            (bold, rusty_components::Glyph::Bold, "Bold"),
+                            (italic, rusty_components::Glyph::Italic, "Italic"),
+                            (underline, rusty_components::Glyph::Underline, "Underline"),
+                            (link, rusty_components::Glyph::Link, "Link"),
+                        ];
+                        for (on, glyph, label) in glyphs {
+                            ui.add(
+                                rusty_components::ToggleButton::icon(on, glyph, label).button(
+                                    |button| {
+                                        button
+                                            .variant(rusty_components::Variant::Ghost)
+                                            .size(rusty_components::Size::Sm)
+                                    },
+                                ),
+                            );
+                        }
+                    }
+                });
+            if response.close {
+                lab.selected = None;
+                log.push("Toolbar closed with Escape".to_owned());
+            }
+            if response.focus_entered {
+                log.push("Focus entered the toolbar".to_owned());
+            }
+            caption(
+                ui,
+                match lab.selected {
+                    Some(_) => "A word is selected.",
+                    None => "No word is selected: click one.",
+                },
+            );
         },
     );
     for event in log {

@@ -56,6 +56,7 @@ mod filter;
 mod filter_bar;
 mod find_bar;
 mod fit;
+mod floating_toolbar;
 mod form;
 mod form_layout;
 mod four_side_property_strip;
@@ -216,6 +217,7 @@ pub use filter::{
 pub use filter_bar::{FilterBar, FilterBarResponse};
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
+pub use floating_toolbar::{FloatingToolbar, FloatingToolbarResponse};
 pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};
 pub use form_layout::{
     Arrangement, FormLayout, FormLayoutChange, FormLayoutDesigner, FormLayoutDesignerResponse,
