@@ -122,6 +122,7 @@ impl Widget for Textarea<'_> {
             multiline: true,
             min_rows: self.rows,
             max_rows: self.max_rows,
+            autosize: false,
             read_only: self.read_only,
             // `.ui-textarea[data-focus-visible]`: the ring follows keyboard focus only.
             ring_on_focus: false,

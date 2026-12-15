@@ -8,6 +8,7 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::arrange_labs::{self, ArrangeState};
 use crate::attribution_lab::{self, AttributionState};
 use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
@@ -225,6 +226,14 @@ pub enum Lab {
     Carousel,
     /// Trees.
     Tree,
+    /// Transfer lists.
+    TransferList,
+    /// Facet lists.
+    FacetList,
+    /// Relation columns.
+    RelationColumns,
+    /// Step list editors.
+    StepListEditor,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -347,6 +356,10 @@ impl Lab {
         Self::NavigationRail,
         Self::Carousel,
         Self::Tree,
+        Self::TransferList,
+        Self::FacetList,
+        Self::RelationColumns,
+        Self::StepListEditor,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -459,6 +472,10 @@ impl Lab {
             Self::NavigationRail => "navigation-rail",
             Self::Carousel => "carousel",
             Self::Tree => "tree",
+            Self::TransferList => "transfer-list",
+            Self::FacetList => "facet-list",
+            Self::RelationColumns => "relation-columns",
+            Self::StepListEditor => "step-list-editor",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -577,6 +594,10 @@ impl Lab {
             Self::NavigationRail => "Navigation rail",
             Self::Carousel => "Carousel",
             Self::Tree => "Tree",
+            Self::TransferList => "Transfer list",
+            Self::FacetList => "Facet list",
+            Self::RelationColumns => "Relation columns",
+            Self::StepListEditor => "Step list editor",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -829,6 +850,18 @@ impl Lab {
             Self::Carousel => {
                 "Slides a page at a time with previous and next, dots or thumbnails, arrow keys, swiping and rotation."
             }
+            Self::StepListEditor => {
+                "Edit an ordered list of steps: a field per column, menus, handles, Alt+Arrow moves and dirty marks."
+            }
+            Self::RelationColumns => {
+                "Walk an item's relations in columns: upstream before it, downstream after it, a trail of the chosen chain."
+            }
+            Self::FacetList => {
+                "The values of one facet as checkboxes with counts: search, a fold past the limit and ticked values first."
+            }
+            Self::TransferList => {
+                "Choose an ordered subset between two lists: filters, counts, multiple selection, move buttons and reordering."
+            }
             Self::Tree => {
                 "Hierarchies of rows: expansion, selection with propagation, keys, filtering, lazy children, renaming and sections."
             }
@@ -967,6 +1000,10 @@ impl Lab {
             Self::NavigationRail => scroll_labs::navigation_rail(ui, &mut state.scroll),
             Self::Carousel => scroll_labs::carousel(ui, &mut state.scroll),
             Self::Tree => scroll_labs::tree(ui, &mut state.scroll),
+            Self::TransferList => arrange_labs::transfer_list(ui, &mut state.arrange),
+            Self::FacetList => arrange_labs::facet_list(ui, &mut state.arrange),
+            Self::RelationColumns => arrange_labs::relation_columns(ui, &mut state.arrange),
+            Self::StepListEditor => arrange_labs::step_list_editor(ui, &mut state.arrange),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
@@ -994,6 +1031,7 @@ impl Lab {
             .chain(state.display.events())
             .chain(state.people.events())
             .chain(state.scroll.events())
+            .chain(state.arrange.events())
             .chain(state.collection.events())
             .chain(state.overlay.events())
             .collect();
@@ -1032,6 +1070,7 @@ pub struct State {
     people: PeopleState,
     collection: CollectionState,
     scroll: ScrollState,
+    arrange: ArrangeState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -1071,6 +1110,7 @@ impl Default for State {
             people: PeopleState::default(),
             collection: CollectionState::default(),
             scroll: ScrollState::default(),
+            arrange: ArrangeState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],

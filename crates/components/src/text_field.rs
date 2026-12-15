@@ -46,6 +46,9 @@ pub(crate) struct TextBox<'b> {
     pub multiline: bool,
     pub min_rows: usize,
     pub max_rows: Option<usize>,
+    /// A multiline box takes its height from its rows, without the 64 px minimum
+    /// (`data-autosize`).
+    pub autosize: bool,
     pub read_only: bool,
     /// Draws the reference ring on any focus, as a field's input does, rather than only on
     /// keyboard focus, as a plain input does.
@@ -195,8 +198,9 @@ pub(crate) fn text_box(
             .response
     };
     let used_height = if options.multiline {
-        // `min-height: 64px`.
-        (child.min_rect().height() + vertical_pad * 2.0).max(64.0)
+        // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
+        let floor = if options.autosize { 0.0 } else { 64.0 };
+        (child.min_rect().height() + vertical_pad * 2.0).max(floor)
     } else {
         height
     };
@@ -360,6 +364,7 @@ impl Widget for Input<'_> {
             multiline: false,
             min_rows: 1,
             max_rows: None,
+            autosize: false,
             read_only: self.read_only,
             ring_on_focus: false,
             frame: FrameState {
@@ -443,6 +448,7 @@ pub struct TextField<'a> {
     multiline: bool,
     min_rows: usize,
     max_rows: Option<usize>,
+    autosize: bool,
     placeholder: Option<String>,
     description: Option<String>,
     layout: LabelLayout,
@@ -479,6 +485,7 @@ impl<'a> TextField<'a> {
             multiline: false,
             min_rows: 3,
             max_rows: None,
+            autosize: false,
             placeholder: None,
             description: None,
             layout: LabelLayout::LabelControl,
@@ -525,8 +532,10 @@ impl<'a> TextField<'a> {
     }
 
     /// With [`Self::multiline`], the rows the text area shows at least (3 by default) and at most
-    /// before it scrolls (no limit by default).
+    /// before it scrolls (no limit by default). Rows given here size the area by its text alone,
+    /// without the 64 px minimum (`data-autosize`).
     pub fn rows(mut self, min_rows: usize, max_rows: Option<usize>) -> Self {
+        self.autosize = true;
         self.min_rows = min_rows.max(1);
         self.max_rows = max_rows.map(|max| max.max(self.min_rows));
         self
@@ -825,6 +834,7 @@ impl<'a> TextField<'a> {
             multiline: self.multiline,
             min_rows: self.min_rows,
             max_rows: self.max_rows,
+            autosize: self.autosize,
             read_only: locked,
             ring_on_focus: true,
             frame: FrameState {

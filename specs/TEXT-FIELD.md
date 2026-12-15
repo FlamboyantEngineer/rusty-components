@@ -21,7 +21,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
 - **1.1** `TextField::new(label, &mut value)` is a [field](FIELD.md) around a text box editing
   the caller's `value`. Typing changes it; `TextFieldResponse::changed` says so.
 - **1.2** One line by default, several with `multiline`, which shows `rows(min, max)` rows (3 and
-  no limit by default; 64 px at least) and scrolls past the maximum. `kind` is the single line's
+  no limit by default; 64 px at least) and scrolls past the maximum; rows set with `rows` size the
+  area by its text alone, without the 64 px minimum. `kind` is the single line's
   type: text, email, password, search, tel or URL.
 - **1.3** A read-only field keeps its text selectable and copyable and refuses every change; a
   disabled one takes no focus or text. Neither commits, reverts or shows dirty state.

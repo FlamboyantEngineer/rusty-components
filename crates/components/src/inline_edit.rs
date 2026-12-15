@@ -476,6 +476,7 @@ impl<'a> InlineEdit<'a> {
                 multiline: false,
                 min_rows: 1,
                 max_rows: None,
+                autosize: false,
                 read_only: false,
                 ring_on_focus: true,
                 frame: FrameState {
