@@ -1,15 +1,17 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
-//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; textareas, input groups, inline text fields, search fields, boolean fields, choice groups and rating fields; and the layouts that hold
-//! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
-//! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
-//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces,
-//! reaction bars, lists of rows, list views, cards and card grids; and display pieces: markers,
-//! skeletons, labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses,
-//! inline errors, banners, empty states and sections; and overlays: disclosures and accordions,
-//! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
-//! live-region announcer, loading overlays and tours; and avatars, avatar groups, user
-//! identities, steps, description lists and relative times; and prose tables, segmented bars,
-//! pagination, load more buttons, images and text matches.
+//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their
+//! labelled field; textareas, input groups, inline text fields, search fields, boolean fields,
+//! choice groups and rating fields; and the layouts that hold them: stacks, clusters, grids,
+//! toolbar rows, status bars, split views and dock panels; and charts: bar, line, donut and scatter
+//! charts, calendar heatmaps and sparklines; and navigation: breadcrumbs, overflow lists,
+//! navigation menus, action rows, zoom controls, drag handles, traces, reaction bars, lists of
+//! rows, list views, cards, card grids and attributions; and display pieces: markers, skeletons,
+//! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
+//! errors, banners, empty states and sections; and overlays: disclosures and accordions, popovers,
+//! hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a live-region
+//! announcer, loading overlays and tours; and avatars, avatar groups, user identities, steps,
+//! description lists and relative times; and prose tables, segmented bars, pagination, load more
+//! buttons, images and text matches.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -17,6 +19,7 @@
 
 mod action_row;
 mod ascii_digits;
+mod attribution;
 mod boolean_field;
 mod breadcrumb;
 mod button;
@@ -79,6 +82,9 @@ mod trace;
 mod zoom_control;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+pub use attribution::{
+    Attribution, AttributionResponse, AttributionSegment, CardTrigger, parse_attribution_template,
+};
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};

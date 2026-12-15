@@ -6,6 +6,7 @@
 //! builds the same labs; `?lab=<lab>&theme=dark&flavor=shadcn` picks one.
 
 mod app;
+mod attribution_lab;
 mod card_labs;
 mod chart_labs;
 mod collection_labs;
