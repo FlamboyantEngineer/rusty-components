@@ -2,11 +2,11 @@
 
 use egui::Ui;
 use rusty_components::{
-    ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
-    DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger,
-    MultiDateField, PeriodField, PickerEntry, PickerOption, PickerSection, PresetValue,
-    RelativeDateField, RelativePreset, SelectField, Size, Switch, TimeZoneField, TreeNode,
-    ValidationMode, ValueDisplay,
+    ChipPlacement, ColorField, ColorFormat, Combobox, ComboboxField, ComboboxVariant, Date,
+    DatePreset, DateRange, DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout,
+    MenuTrigger, MultiDateField, PeriodField, PickerEntry, PickerOption, PickerSection,
+    PresetValue, RelativeDateField, RelativePreset, SelectField, Size, Switch, TimeZoneField,
+    TreeNode, ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -55,6 +55,8 @@ pub struct PickerState {
     relative_ranges: [Option<DateRange>; 2],
     periods: [Option<String>; 9],
     zones: [Option<String>; 7],
+    colors: [Option<String>; 12],
+    color_format: ColorFormat,
 }
 
 impl Default for PickerState {
@@ -103,6 +105,21 @@ impl Default for PickerState {
                 values[9] = Some("2026-03-12".to_owned());
                 values
             },
+            colors: [
+                Some("#3366ff".to_owned()),
+                Some("#e11d48".to_owned()),
+                Some("#33669980".to_owned()),
+                None,
+                Some("rgb(16, 185, 129)".to_owned()),
+                Some("#f59e0b".to_owned()),
+                None,
+                Some("not a color".to_owned()),
+                Some("#7c3aed".to_owned()),
+                Some("#64748b".to_owned()),
+                Some("#0ea5e9".to_owned()),
+                None,
+            ],
+            color_format: ColorFormat::Hex,
             zones: {
                 let mut zones: [Option<String>; 7] = Default::default();
                 zones[0] = Some("Europe/Paris".to_owned());
@@ -1030,6 +1047,109 @@ pub fn time_zone_field(ui: &mut Ui, state: &mut PickerState) {
                 TimeZoneField::new("Disabled", &mut state.zones[6])
                     .enabled(false)
                     .reference_time(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+const PRESETS: [&str; 8] = [
+    "#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899",
+];
+
+pub fn color_field(ui: &mut Ui, state: &mut PickerState) {
+    section(
+        ui,
+        "Picking a color",
+        "The trigger shows the swatch and the color text; the picker has the saturation and brightness area, the hue slider, the hex input, preset swatches and Clear. Delete clears an optional color.",
+        |ui| {
+            row(ui, |ui| {
+                let response = ColorField::new("Accent", &mut state.colors[0])
+                    .swatches(PRESETS)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("accent: {:?}", state.colors[0]));
+                }
+                if response.committed {
+                    state.log(format!("accent committed: {:?}", state.colors[0]));
+                }
+                ColorField::new("Highlight", &mut state.colors[1])
+                    .description("Without presets.")
+                    .show(ui);
+                ColorField::new("Border", &mut state.colors[3])
+                    .placeholder("Pick a color")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Formats and opacity",
+        "A format choice switches the text and the inputs between hex, RGB, HSL and HSB. A translucent color offers the alpha slider; transparency is always offered on the last one, stored as RGB.",
+        |ui| {
+            row(ui, |ui| {
+                let response = ColorField::new("Fill", &mut state.colors[4])
+                    .formats([
+                        ColorFormat::Hex,
+                        ColorFormat::Rgb,
+                        ColorFormat::Hsl,
+                        ColorFormat::Hsb,
+                    ])
+                    .format(state.color_format)
+                    .swatches(PRESETS)
+                    .show(ui);
+                if let Some(format) = response.format_changed {
+                    state.color_format = format;
+                    state.log(format!("format: {}", format.name()));
+                }
+                ColorField::new("Overlay", &mut state.colors[2]).show(ui);
+                ColorField::new("Shadow", &mut state.colors[8])
+                    .allows_transparency(true)
+                    .value_format(ColorFormat::Rgb)
+                    .default_format(ColorFormat::Rgb)
+                    .formats([ColorFormat::Rgb, ColorFormat::Hex])
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Typing a color",
+        "With typing, a swatch button opens the picker beside an input that reads any CSS color: hex, rgb(), hsl(), hsb() or a name such as rebeccapurple.",
+        |ui| {
+            row(ui, |ui| {
+                ColorField::new("Brand", &mut state.colors[5])
+                    .allows_typing(true)
+                    .swatches(PRESETS)
+                    .show(ui);
+                ColorField::new("Background", &mut state.colors[6])
+                    .allows_typing(true)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required (no Clear), an unreadable value, read only and disabled, and a large one.",
+        |ui| {
+            row(ui, |ui| {
+                ColorField::new("Required", &mut state.colors[11])
+                    .required(true)
+                    .show(ui);
+                ColorField::new("Unreadable", &mut state.colors[7]).show(ui);
+                ColorField::new("Read only", &mut state.colors[9])
+                    .read_only(true)
+                    .show(ui);
+                ColorField::new("Disabled", &mut state.colors[10])
+                    .enabled(false)
+                    .show(ui);
+                ColorField::new("Large", &mut state.colors[0])
+                    .id_salt("large")
+                    .size(Size::Lg)
                     .show(ui);
             });
         },
