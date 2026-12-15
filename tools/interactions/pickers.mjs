@@ -8,6 +8,7 @@ const positions = {
     'date-time-field': { click: [148, 555] },
     'relative-date-field': { click: [108, 343] },
     'period-field': { click: [118, 443] },
+    'time-zone-field': { click: [160, 258] },
   },
   shadcn: {
     combobox: { click: [170, 672], type: 'a' },
@@ -16,6 +17,7 @@ const positions = {
     'date-time-field': { click: [156, 614] },
     'relative-date-field': { click: [112, 395] },
     'period-field': { click: [124, 478] },
+    'time-zone-field': { click: [160, 272] },
   },
 };
 

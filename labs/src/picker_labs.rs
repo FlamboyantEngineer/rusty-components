@@ -5,8 +5,8 @@ use rusty_components::{
     ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
     DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger,
     MultiDateField, PeriodField, PickerEntry, PickerOption, PickerSection, PresetValue,
-    RelativeDateField, RelativePreset, SelectField, Size, Switch, TreeNode, ValidationMode,
-    ValueDisplay,
+    RelativeDateField, RelativePreset, SelectField, Size, Switch, TimeZoneField, TreeNode,
+    ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -54,6 +54,7 @@ pub struct PickerState {
     relative: [Option<String>; 10],
     relative_ranges: [Option<DateRange>; 2],
     periods: [Option<String>; 9],
+    zones: [Option<String>; 7],
 }
 
 impl Default for PickerState {
@@ -101,6 +102,15 @@ impl Default for PickerState {
                 values[8] = Some("2026-03-04".to_owned());
                 values[9] = Some("2026-03-12".to_owned());
                 values
+            },
+            zones: {
+                let mut zones: [Option<String>; 7] = Default::default();
+                zones[0] = Some("Europe/Paris".to_owned());
+                zones[2] = Some("US/Eastern".to_owned());
+                zones[3] = Some("Mars/Olympus_Mons".to_owned());
+                zones[5] = Some("Asia/Kathmandu".to_owned());
+                zones[6] = Some("Pacific/Auckland".to_owned());
+                zones
             },
             periods: {
                 let mut periods: [Option<String>; 9] = Default::default();
@@ -957,6 +967,69 @@ pub fn period_field(ui: &mut Ui, state: &mut PickerState) {
                 let mut disabled = Some("2026-05".to_owned());
                 PeriodField::month("Disabled", &mut disabled)
                     .enabled(false)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The time zone field lab.
+pub fn time_zone_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Zones",
+        "Every geographic zone with its offset on March 5, 2026, west to east; type to filter by name or offset. The second lists a few zones of its own.",
+        |ui| {
+            row(ui, |ui| {
+                let response = TimeZoneField::new("Time zone", &mut state.zones[0])
+                    .reference_time(now)
+                    .clearable(true)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("time zone: {:?}", state.zones[0]));
+                }
+                TimeZoneField::new("Office", &mut state.zones[1])
+                    .reference_time(now)
+                    .zones([
+                        "America/Los_Angeles",
+                        "America/New_York",
+                        "Europe/London",
+                        "Europe/Berlin",
+                        "Asia/Tokyo",
+                    ])
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "An alias kept as given, an unknown zone, required, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                TimeZoneField::new("Alias", &mut state.zones[2])
+                    .reference_time(now)
+                    .show(ui);
+                TimeZoneField::new("Unknown", &mut state.zones[3])
+                    .reference_time(now)
+                    .show(ui);
+                TimeZoneField::new("Required", &mut state.zones[4])
+                    .required(true)
+                    .reference_time(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                TimeZoneField::new("Read only", &mut state.zones[5])
+                    .read_only(true)
+                    .reference_time(now)
+                    .show(ui);
+                TimeZoneField::new("Disabled", &mut state.zones[6])
+                    .enabled(false)
+                    .reference_time(now)
                     .show(ui);
             });
         },
