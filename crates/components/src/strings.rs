@@ -814,3 +814,18 @@ pub const SIGNATURE_IMAGE_UNREADABLE: &str = "The image could not be read.";
 
 /// `signatureImageNoPaste`: a paste that found no image.
 pub const SIGNATURE_IMAGE_NO_PASTE: &str = "The clipboard holds no image.";
+
+/// `assetSearch`: names the asset picker's search box.
+pub const ASSET_SEARCH: &str = "Search images";
+
+/// `assetResults`: names the asset picker's results.
+pub const ASSET_RESULTS: &str = "Images";
+
+/// `assetsEmpty`: a search that found no assets.
+pub const ASSETS_EMPTY: &str = "No images found";
+
+/// `assetThumbnailUnavailable`: in place of a thumbnail that failed to load.
+pub const ASSET_THUMBNAIL_UNAVAILABLE: &str = "No preview";
+
+/// `insert`: places the chosen item.
+pub const INSERT: &str = "Insert";

@@ -7,6 +7,7 @@
 
 mod app;
 mod arrange_labs;
+mod asset_lab;
 mod attribution_lab;
 mod card_labs;
 mod character_labs;

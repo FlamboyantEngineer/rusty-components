@@ -733,6 +733,8 @@ impl EmptyState {
         };
         let label = if self.description.is_empty() {
             self.title.clone()
+        } else if self.title.is_empty() {
+            self.description.clone()
         } else {
             format!("{} {}", self.title, self.description)
         };

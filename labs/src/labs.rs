@@ -9,6 +9,7 @@ use rusty_components::{
 };
 
 use crate::arrange_labs::{self, ArrangeState};
+use crate::asset_lab;
 use crate::attribution_lab::{self, AttributionState};
 use crate::card_labs::{self, CardState};
 use crate::character_labs::{self, CharacterState};
@@ -103,6 +104,8 @@ pub enum Lab {
     FileField,
     /// A signature drawn, typed or given as an image.
     SignaturePad,
+    /// Pictures browsed and searched as thumbnails, one inserted.
+    AssetPicker,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -330,6 +333,7 @@ impl Lab {
         Self::FileUpload,
         Self::FileField,
         Self::SignaturePad,
+        Self::AssetPicker,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -463,6 +467,7 @@ impl Lab {
             Self::FileUpload => "file-upload",
             Self::FileField => "file-field",
             Self::SignaturePad => "signature-pad",
+            Self::AssetPicker => "asset-picker",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -602,6 +607,7 @@ impl Lab {
             Self::FileUpload => "File upload",
             Self::FileField => "File field",
             Self::SignaturePad => "Signature pad",
+            Self::AssetPicker => "Asset picker",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -784,6 +790,7 @@ impl Lab {
             Self::SignaturePad => {
                 "A signature drawn with the pointer, typed as a name, or given as an image."
             }
+            Self::AssetPicker => "Browse and search pictures as thumbnails, then insert one.",
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
             }
@@ -1072,6 +1079,7 @@ impl Lab {
             Self::FileUpload => file_labs::file_upload(ui, &mut state.files),
             Self::FileField => file_labs::file_field(ui, &mut state.files),
             Self::SignaturePad => file_labs::signature_pad(ui, &mut state.files),
+            Self::AssetPicker => asset_lab::asset_picker(ui, &mut state.assets),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
@@ -1219,6 +1227,7 @@ pub struct State {
     forms: FormState,
     pickers: PickerState,
     files: FileState,
+    assets: asset_lab::AssetState,
     number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
@@ -1262,6 +1271,7 @@ impl Default for State {
             forms: FormState::default(),
             pickers: PickerState::default(),
             files: FileState::default(),
+            assets: asset_lab::AssetState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
