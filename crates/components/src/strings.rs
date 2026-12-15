@@ -1072,3 +1072,51 @@ pub const PREVIEW_UNAVAILABLE: &str = "No preview is available for this file.";
 pub fn media_stage(name: &str) -> String {
     format!("{name}, viewer")
 }
+
+/// `moveTile`: names a dashboard tile's move handle.
+pub fn move_tile(tile: &str) -> String {
+    format!("Move {tile}")
+}
+
+/// `resizeTile`: names a dashboard tile's resize handle.
+pub fn resize_tile(tile: &str) -> String {
+    format!("Resize {tile}")
+}
+
+/// `tileMoved`: where a moved dashboard tile now starts, counting columns and rows from 1.
+pub fn tile_moved(tile: &str, column: u32, row: u32) -> String {
+    format!("{tile} moved to column {column}, row {row}")
+}
+
+/// `tileResized`: the columns and rows a resized dashboard tile now spans.
+pub fn tile_resized(tile: &str, columns: u32, rows: u32) -> String {
+    let columns = if columns == 1 {
+        "1 column".to_owned()
+    } else {
+        format!("{columns} columns")
+    };
+    let rows = if rows == 1 {
+        "1 row".to_owned()
+    } else {
+        format!("{rows} rows")
+    };
+    format!("{tile} resized to {columns} by {rows}")
+}
+
+/// `removeTile`: removes a dashboard tile from the layout, from its menu.
+pub fn remove_tile(tile: &str) -> String {
+    format!("Remove {tile}")
+}
+
+/// `tileRemoved`: a dashboard tile removed from the layout.
+pub fn tile_removed(tile: &str) -> String {
+    format!("{tile} removed")
+}
+
+/// `tileActions`: names a dashboard tile's context menu.
+pub fn tile_actions(tile: &str) -> String {
+    format!("{tile} actions")
+}
+
+/// `gridSpaceActions`: names the menu of a dashboard grid's empty space.
+pub const GRID_SPACE_ACTIONS: &str = "Empty space actions";

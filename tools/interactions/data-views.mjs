@@ -1,14 +1,17 @@
 // Before the data view labs' screenshots: opens a crowded day's `+n more` list in the calendar
-// view, and holds a card mid-drag over another column of the board, at the positions the labs
+// view, holds a card mid-drag over another column of the board, and holds the dashboard grid's
+// Notes tile mid-move onto the first row, pushing the tiles there down, at the positions the labs
 // draw them in a 1100 px wide viewport (the shadcn flavor's rows sit lower).
 const positions = {
   reference: {
     'calendar-view': { click: [476, 541] },
     board: { drag: [[170, 600], [445, 428]] },
+    'dashboard-grid': { drag: [[673, 674], [300, 300]] },
   },
   shadcn: {
     'calendar-view': { click: [478, 556] },
     board: { drag: [[180, 620], [445, 440]] },
+    'dashboard-grid': { drag: [[673, 703], [300, 329]] },
   },
 };
 
