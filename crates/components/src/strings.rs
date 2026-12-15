@@ -1254,6 +1254,9 @@ pub const FILTER_ROWS: &str = "Filter rows";
 /// `rowActions`: the table's actions column.
 pub const ROW_ACTIONS: &str = "Actions";
 
+/// `columns`: the table's columns menu.
+pub const COLUMNS: &str = "Columns";
+
 /// React Aria's row checkbox name.
 pub const SELECT_ROW: &str = "Select";
 

@@ -566,8 +566,10 @@ pub use step_list_editor::{
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use table::{
-    CellValue, CellWrap, ColumnWidth, RowMark, SortDescriptor, SortDirection, Table, TableColumn,
-    TableResponse, TableSlot, TableState, compare_cell_values, filter_order, next_sort, sort_order,
+    CellValue, CellWrap, ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, ColumnWidth,
+    RowMark, SortDescriptor, SortDirection, Table, TableColumn, TableResponse, TableSlot,
+    TableState, arrange_columns, compare_cell_values, filter_order, move_column, next_sort,
+    ordered_columns, sort_order, step_column,
 };
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};

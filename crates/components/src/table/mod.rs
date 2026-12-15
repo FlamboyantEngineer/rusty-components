@@ -2,6 +2,7 @@
 //! rows with resizable columns, notices, pages and windowed rows (`specs/TABLE.md`).
 
 mod draw;
+mod layout;
 mod rows;
 mod sizing;
 
@@ -10,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
+pub use layout::{
+    ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, arrange_columns, move_column,
+    ordered_columns, step_column,
+};
 pub use rows::{
     CellValue, SortDescriptor, SortDirection, compare_cell_values, filter_order, next_sort,
     sort_order,
@@ -45,6 +50,9 @@ pub struct TableColumn<'a, T> {
     row_header: bool,
     wrap: Option<CellWrap>,
     custom: bool,
+    hideable: bool,
+    reorderable: bool,
+    pin: Option<ColumnPin>,
 }
 
 impl<'a, T> TableColumn<'a, T> {
@@ -67,6 +75,9 @@ impl<'a, T> TableColumn<'a, T> {
             row_header: false,
             wrap: None,
             custom: false,
+            hideable: false,
+            reorderable: false,
+            pin: None,
         }
     }
 
@@ -126,6 +137,26 @@ impl<'a, T> TableColumn<'a, T> {
         self
     }
 
+    /// Lists the column in the toolbar's columns menu, which hides and shows it
+    /// (`allowsHiding`, RC-TABLE-8.1).
+    pub fn hideable(mut self, hideable: bool) -> Self {
+        self.hideable = hideable;
+        self
+    }
+
+    /// Lets the reader move the column by dragging its header or with Alt and the arrows
+    /// (`allowsReordering`, RC-TABLE-8.4, RC-TABLE-8.5).
+    pub fn reorderable(mut self, reorderable: bool) -> Self {
+        self.reorderable = reorderable;
+        self
+    }
+
+    /// Holds the column at an edge while the table scrolls sideways (`pin`, RC-TABLE-8.6).
+    pub fn pin(mut self, pin: ColumnPin) -> Self {
+        self.pin = Some(pin);
+        self
+    }
+
     /// The column's id.
     pub fn id(&self) -> &str {
         &self.id
@@ -162,6 +193,8 @@ pub struct TableState {
     pub selected: BTreeSet<String>,
     /// The widths the reader set by resizing, by column id (RC-TABLE-4.3).
     pub widths: BTreeMap<String, f32>,
+    /// The column order and hidden columns the reader set (RC-TABLE-8.2).
+    pub layout: ColumnLayout,
 }
 
 /// What a custom cell draws, in [`Table::show_with`].
@@ -192,6 +225,8 @@ pub struct TableResponse {
     pub row_action: Option<String>,
     /// A resize ended with a new width in [`TableState::widths`] (`onColumnLayoutChange`).
     pub widths_changed: bool,
+    /// A column moved, hid or showed in [`TableState::layout`] (`onColumnLayoutChange`).
+    pub layout_changed: bool,
     /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
     pub retry: bool,
 }
@@ -231,6 +266,7 @@ pub struct Table<'a, T> {
     row_count: Option<usize>,
     trailing: Option<Trailing<'a>>,
     row_mark: Option<MarkOf<'a, T>>,
+    groups: &'a [ColumnGroup],
 }
 
 impl<'a, T> Table<'a, T> {
@@ -271,6 +307,7 @@ impl<'a, T> Table<'a, T> {
             row_count: None,
             trailing: None,
             row_mark: None,
+            groups: &[],
         }
     }
 
@@ -416,6 +453,13 @@ impl<'a, T> Table<'a, T> {
     /// Ordinary controls in one full-width final row (`trailingContent`, RC-TABLE-1.7).
     pub fn trailing(mut self, trailing: impl FnMut(&mut Ui) + 'a) -> Self {
         self.trailing = Some(Box::new(trailing));
+        self
+    }
+
+    /// Draws a row of group headers over the column headers, one over each run of neighbouring
+    /// columns of a group (`columnGroups`, RC-TABLE-8.7).
+    pub fn column_groups(mut self, groups: &'a [ColumnGroup]) -> Self {
+        self.groups = groups;
         self
     }
 
