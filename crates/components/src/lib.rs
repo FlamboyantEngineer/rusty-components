@@ -439,6 +439,7 @@ pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsRespo
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
+pub use json::schema::{JsonSchema, JsonSchemaType};
 pub use layered_layout::{
     DEFAULT_LAYER_GAP, DEFAULT_NODE_GAP, LayeredEdge, LayeredNode, LayeredPosition,
     layout_layered_graph,
@@ -567,9 +568,10 @@ pub use relation_matrix::{
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rich_text::{
-    FormatItem, FormatToolbar, RichTextCommand, RichTextController, RichTextDocument,
-    RichTextEditor, RichTextEditorResponse, RichTextError, SelectionToolbar, block_items,
-    history_items, mark_items, wrap_items,
+    BlockDirection, BlockHandle, FormatItem, FormatToolbar, InsertMenu, InsertMenuButton,
+    InsertMenuItem, RichTextCommand, RichTextController, RichTextDocument, RichTextEditor,
+    RichTextEditorResponse, RichTextError, SelectionToolbar, block_items, history_items,
+    insert_items, mark_items, match_insert_items, wrap_items,
 };
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};

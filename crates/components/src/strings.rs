@@ -2226,3 +2226,49 @@ pub const INVALID_JSON: &str = "Enter valid JSON.";
 pub fn invalid_json_at(line: usize, column: usize) -> String {
     format!("Enter valid JSON: check line {line}, column {column}.")
 }
+
+/// `jsonTypeMismatch`: a JSON value of a type its schema does not allow.
+pub fn json_type_mismatch(types: &[&str]) -> String {
+    format!("Expected {}.", item_list_or(types))
+}
+
+/// `jsonValueMismatch`: a JSON value its schema does not list.
+pub fn json_value_mismatch(values: &[&str]) -> String {
+    match values {
+        [one] => format!("Expected {one}."),
+        _ => format!("Expected one of {}.", item_list_or(values)),
+    }
+}
+
+/// `jsonMissingProperty`: an object without a property its schema requires.
+pub fn json_missing_property(name: &str) -> String {
+    format!("Missing property \"{name}\".")
+}
+
+/// `jsonUnknownProperty`: a property its object's schema refuses.
+pub fn json_unknown_property(name: &str) -> String {
+    format!("Property \"{name}\" is not allowed.")
+}
+
+/// `jsonTooFewItems`: an array shorter than its schema allows.
+pub fn json_too_few_items(count: usize) -> String {
+    if count == 1 {
+        "Use at least 1 item.".to_owned()
+    } else {
+        format!("Use at least {count} items.")
+    }
+}
+
+/// `jsonTooManyItems`: an array longer than its schema allows.
+pub fn json_too_many_items(count: usize) -> String {
+    if count == 1 {
+        "Use 1 item or fewer.".to_owned()
+    } else {
+        format!("Use {count} items or fewer.")
+    }
+}
+
+/// `jsonProblemAt`: the field's message for a schema problem, at a line and column.
+pub fn json_problem_at(line: usize, column: usize, message: &str) -> String {
+    format!("Line {line}, column {column}: {message}")
+}

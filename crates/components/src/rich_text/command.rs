@@ -40,10 +40,40 @@ pub enum RichTextCommand {
         /// The address, or `None` to unlink.
         href: Option<String>,
     },
+    /// Inserts a node at the caret: a text block type by turning the block into it, another
+    /// block (a divider) in place of an empty text block or after the current one, the caret
+    /// going after it.
+    Insert {
+        /// The node's name, such as `horizontalRule` or `heading`.
+        node: String,
+        /// Its attributes.
+        attrs: Map<String, Value>,
+    },
     /// Undoes the last change.
     Undo,
     /// Redoes the last undone change.
     Redo,
+    /// Swaps the top-level blocks the selection touches with the block before or after them,
+    /// keeping the selection in them (RC-RICH-TEXT-EDITOR-5.5).
+    MoveBlock {
+        /// Which way.
+        direction: BlockDirection,
+    },
+    /// Inserts a copy of the top-level blocks the selection touches after them, and moves the
+    /// selection into the copy.
+    DuplicateBlock,
+    /// Removes the top-level blocks the selection touches, leaving an empty paragraph when they
+    /// were the whole document.
+    DeleteBlock,
+}
+
+/// Which way [`RichTextCommand::MoveBlock`] moves blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BlockDirection {
+    /// Before the block above.
+    Up,
+    /// After the block below.
+    Down,
 }
 
 impl RichTextCommand {
@@ -85,6 +115,19 @@ impl RichTextCommand {
     /// Removes the link from the selection or around the caret.
     pub fn unset_link() -> Self {
         Self::SetLink { href: None }
+    }
+
+    /// Inserts `node` with no attributes, such as `horizontalRule`.
+    pub fn insert(node: impl Into<String>) -> Self {
+        Self::Insert {
+            node: node.into(),
+            attrs: Map::new(),
+        }
+    }
+
+    /// Moves the selected top-level blocks `direction`.
+    pub fn move_block(direction: BlockDirection) -> Self {
+        Self::MoveBlock { direction }
     }
 
     /// Whether the command is a toggle, drawn as a pressed button while its effect holds.

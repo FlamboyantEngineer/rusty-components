@@ -9,8 +9,8 @@ use rusty_theme::Size;
 
 use super::{CodeDiagnostic, CodeEditor, CodeHover, CodeWrap, edit::normalize_line_breaks};
 use crate::{
-    Button, Completion, Density, Field, FieldContext, FieldReport, Issue, LabelLayout, Severity,
-    Validation, ValidationMode, Variant,
+    Button, Completion, CompletionAnswer, CompletionRequest, Density, Field, FieldContext,
+    FieldReport, Issue, JsonSchema, LabelLayout, Severity, Validation, ValidationMode, Variant,
     field_value::{TextCheck, restore_button, smaller},
     json, strings,
 };
@@ -21,25 +21,46 @@ struct JsonCheck {
     issue: Option<Issue>,
 }
 
-/// Checks JSON text (RC-CODE-EDITOR-9): text that does not parse has one problem where parsing
-/// stops, its line counted from `first_line` as the gutter numbers it. Blank text has none.
-fn check_json(source: &str, first_line: usize) -> JsonCheck {
-    match json::find_error(source) {
-        None => JsonCheck {
-            diagnostics: Vec::new(),
-            issue: None,
-        },
-        Some(location) => {
-            let line = location.line + first_line - 1;
-            let message = strings::invalid_json_at(line, location.column);
-            JsonCheck {
-                diagnostics: vec![
-                    CodeDiagnostic::error(line, message.clone()).column(location.column),
-                ],
-                issue: Some(Issue::error(message)),
-            }
-        }
+/// Checks JSON text (RC-CODE-EDITOR-9, 13.1): text that does not parse has one problem where
+/// parsing stops; text that parses is checked against `schema`, each problem marked where it is
+/// and the first reported with its line and column. Lines count from `first_line` as the gutter
+/// numbers them. Blank text has none.
+fn check_json(source: &str, first_line: usize, schema: Option<&JsonSchema>) -> JsonCheck {
+    let none = || JsonCheck {
+        diagnostics: Vec::new(),
+        issue: None,
+    };
+    if let Some(location) = json::find_error(source) {
+        let line = location.line + first_line - 1;
+        let message = strings::invalid_json_at(line, location.column);
+        return JsonCheck {
+            diagnostics: vec![CodeDiagnostic::error(line, message.clone()).column(location.column)],
+            issue: Some(Issue::error(message)),
+        };
     }
+    let Some((schema, tree)) = schema.zip(json::tree::parse_tree(source)) else {
+        return none();
+    };
+    let place = |offset: usize| {
+        let location = json::location_at(source, offset);
+        (location.line + first_line - 1, location.column)
+    };
+    let issues = json::schema::validate(&tree, schema);
+    let issue = issues.first().map(|first| {
+        let (line, column) = place(first.start);
+        Issue::error(strings::json_problem_at(line, column, &first.message))
+    });
+    let diagnostics = issues
+        .into_iter()
+        .map(|issue| {
+            let (line, column) = place(issue.start);
+            let (end_line, end_column) = place(issue.end);
+            CodeDiagnostic::error(line, issue.message)
+                .column(column)
+                .end(end_line, end_column)
+        })
+        .collect();
+    JsonCheck { diagnostics, issue }
 }
 
 /// What a code field keeps between frames.
@@ -61,6 +82,7 @@ pub struct CodeField<'a> {
     value: &'a mut String,
     committed: Option<&'a str>,
     language: Option<String>,
+    schema: Option<&'a JsonSchema>,
     description: Option<String>,
     layout: LabelLayout,
     required: bool,
@@ -121,6 +143,7 @@ impl<'a> CodeField<'a> {
             value,
             committed: None,
             language: None,
+            schema: None,
             description: None,
             layout: LabelLayout::default(),
             required: false,
@@ -156,6 +179,14 @@ impl<'a> CodeField<'a> {
     /// The language that colours the text; `json` also checks and formats it.
     pub fn language(mut self, language: impl Into<String>) -> Self {
         self.language = Some(language.into());
+        self
+    }
+
+    /// The JSON schema a `json` field's text follows (RC-CODE-EDITOR-13): its problems are marked
+    /// and reported, and it completes keys and values and documents them in hover tips, unless
+    /// the caller gives completions or hover content of its own.
+    pub fn schema(mut self, schema: &'a JsonSchema) -> Self {
+        self.schema = Some(schema);
         self
     }
 
@@ -338,7 +369,8 @@ impl<'a> CodeField<'a> {
             str::to_owned,
         );
         let is_json = self.language.as_deref() == Some("json");
-        let check = is_json.then(|| check_json(self.value, self.first_line_number));
+        let schema = self.schema.filter(|_| is_json);
+        let check = is_json.then(|| check_json(self.value, self.first_line_number, schema));
         let diagnostics: Vec<CodeDiagnostic> = check
             .iter()
             .flat_map(|check| check.diagnostics.iter().cloned())
@@ -376,6 +408,15 @@ impl<'a> CodeField<'a> {
             }
         });
 
+        // RC-CODE-EDITOR-13.2 to 13.5: a schema completes and documents what the caller does not.
+        let schema_completions = |request: &CompletionRequest<'_>| -> Option<CompletionAnswer> {
+            schema.and_then(|schema| json::complete::complete(schema, request))
+        };
+        let source = schema.map(|_| self.value.clone());
+        let schema_hover = move |offset: usize| {
+            let source = source.as_deref()?;
+            schema.and_then(|schema| json::complete::describe_at(schema, source, offset))
+        };
         let invalid_before = check.as_ref().is_some_and(|check| check.issue.is_some());
         let mut editor = CodeEditor::new(&mut *self.value)
             .ids(context.id.with("editor"), context.control_id)
@@ -399,9 +440,13 @@ impl<'a> CodeField<'a> {
         }
         if let Some(completions) = self.completions {
             editor = editor.completions(completions);
+        } else if schema.is_some() {
+            editor = editor.completion_source(&schema_completions);
         }
         if let Some(hover) = self.hover {
             editor = editor.hover(hover);
+        } else if schema.is_some() {
+            editor = editor.hover(&schema_hover);
         }
         if let Some(width) = self.width {
             editor = editor.width(width);
@@ -457,7 +502,7 @@ impl<'a> CodeField<'a> {
 
         // RC-CODE-EDITOR-9.1: the JSON check runs before the caller's; else the caller's first
         // error diagnostic makes the field invalid.
-        let check = is_json.then(|| check_json(self.value, self.first_line_number));
+        let check = is_json.then(|| check_json(self.value, self.first_line_number, schema));
         let mut issues: Vec<Issue> = check.and_then(|check| check.issue).into_iter().collect();
         if issues.is_empty()
             && let Some(problem) = self
