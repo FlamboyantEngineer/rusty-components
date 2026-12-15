@@ -1179,3 +1179,41 @@ pub fn tile_actions(tile: &str) -> String {
 
 /// `gridSpaceActions`: names the menu of a dashboard grid's empty space.
 pub const GRID_SPACE_ACTIONS: &str = "Empty space actions";
+
+/// `treeComparison`: names a tree comparison's tree.
+pub const TREE_COMPARISON: &str = "Comparison";
+
+/// `treeChangesOnly`: names the switch that keeps only differences.
+pub const TREE_CHANGES_ONLY: &str = "Only differences";
+
+/// `treePreviousChange`: names the button that steps to the previous difference.
+pub const TREE_PREVIOUS_CHANGE: &str = "Previous difference";
+
+/// `treeNextChange`: names the button that steps to the next difference.
+pub const TREE_NEXT_CHANGE: &str = "Next difference";
+
+/// `treeGoToNewPosition`: names a moved row's button at its old position.
+pub const TREE_GO_TO_NEW_POSITION: &str = "Go to new position";
+
+/// `treeGoToOldPosition`: names a moved row's button at its new position.
+pub const TREE_GO_TO_OLD_POSITION: &str = "Go to old position";
+
+/// `treeNoDifferences`: two trees that do not differ.
+pub const TREE_NO_DIFFERENCES: &str = "No differences";
+
+/// `treeAddedCount`, `treeRemovedCount`, `treeChangedCount`, `treeMovedCount`: one count of the
+/// summary, by its kind (`added`, `removed`, `changed`, `moved`).
+pub fn tree_change_count(kind: &str, count: usize) -> String {
+    format!("{count} {kind}")
+}
+
+/// `treeAddedRow`, `treeRemovedRow`, `treeChangedRow`, `treeMovedAwayRow`, `treeMovedHereRow`:
+/// a compared row's name; `previous` is a changed row's old label when it differs.
+pub fn tree_row_name(label: &str, kind: &str, previous: Option<&str>) -> String {
+    match (kind, previous) {
+        ("changed", Some(previous)) => format!("{label}, changed from {previous}"),
+        ("moved away", _) => format!("{label}, moved away"),
+        ("moved here", _) => format!("{label}, moved here"),
+        _ => format!("{label}, {kind}"),
+    }
+}
