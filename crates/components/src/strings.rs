@@ -380,6 +380,30 @@ pub const PREVIOUS: &str = "Previous";
 /// `next`: names a next-page button.
 pub const NEXT: &str = "Next";
 
+/// `back`: names a wizard's previous-step button.
+pub const BACK: &str = "Back";
+
+/// `finish`: names a wizard's last-step button.
+pub const FINISH: &str = "Finish";
+
+/// `skip`: names a wizard's or questionnaire's skip button.
+pub const SKIP: &str = "Skip";
+
+/// `questionSubmit`: names a questionnaire's submit button.
+pub const QUESTION_SUBMIT: &str = "Submit";
+
+/// `questionSteps`: names a questionnaire's progress.
+pub const QUESTION_STEPS: &str = "Questions";
+
+/// `questionAnswerToContinue`: a required question left blank.
+pub const QUESTION_ANSWER_TO_CONTINUE: &str = "Answer this question to continue.";
+
+/// `questionProgress`: "Question {position} of {count}".
+#[must_use]
+pub fn question_progress(position: usize, count: usize) -> String {
+    format!("Question {position} of {count}")
+}
+
 /// `today`: the quick action that picks today.
 pub const TODAY: &str = "Today";
 
