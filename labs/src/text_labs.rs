@@ -1,14 +1,36 @@
 //! Text and comparison labs: code blocks, math, attachments, media, diffs and markdown.
 
 use egui::Ui;
-use rusty_components::{CodeBlock, CodeBlockVariant, CodeLineMark};
+use rusty_components::{
+    AttachmentData, AttachmentList, AttachmentParts, AttachmentPartsSize, AttachmentStatus,
+    CodeBlock, CodeBlockVariant, CodeLineMark, Glyph, MathDisplay, MathField, MathPreview,
+    attachment_group,
+};
 
 use crate::section::{caption, section};
 
 /// What the text samples keep between frames.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct TextState {
     applied: Option<String>,
+    equation: String,
+    inline_math: String,
+    math_event: Option<String>,
+    composer: Vec<AttachmentData>,
+    attachment_event: Option<String>,
+}
+
+impl Default for TextState {
+    fn default() -> Self {
+        Self {
+            applied: None,
+            equation: r"\int_0^1 x^2\,dx = \frac{1}{3}".to_owned(),
+            inline_math: r"\alpha + \beta".to_owned(),
+            math_event: None,
+            composer: composer_files(),
+            attachment_event: None,
+        }
+    }
 }
 
 const TYPESCRIPT: &str = r"// Sum the hours logged against each bed.
@@ -113,6 +135,292 @@ pub fn code_block(ui: &mut Ui, state: &mut TextState) {
                 .title("Wrapped")
                 .wrap(true)
                 .show(ui);
+        },
+    );
+}
+
+const DISPLAY_MATH: &[(&str, &str)] = &[
+    (
+        "Fractions and roots",
+        r"x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
+    ),
+    (
+        "Sums with limits",
+        r"\sum_{i=1}^{n} i^2 = \frac{n(n+1)(2n+1)}{6}",
+    ),
+    (
+        "Integrals",
+        r"\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}",
+    ),
+    (
+        "Matrices",
+        r"A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}, \quad \det A = -2",
+    ),
+    (
+        "Cases",
+        r"|x| = \begin{cases} x & x \ge 0 \\ -x & \text{otherwise} \end{cases}",
+    ),
+    (
+        "Accents and roots",
+        r"\hat{x} + \vec{v} + \overline{ab} + \sqrt[3]{y}",
+    ),
+];
+
+/// The math preview lab.
+pub fn math_preview(ui: &mut Ui, state: &mut TextState) {
+    section(
+        ui,
+        "Display math",
+        "LaTeX typeset to MathML and drawn through the allow-list, centered on its own line.",
+        |ui| {
+            for (name, source) in DISPLAY_MATH {
+                caption(ui, name);
+                let _ = MathPreview::new(source)
+                    .id_salt(name)
+                    .display(MathDisplay::Display)
+                    .show(ui);
+                ui.add_space(6.0);
+            }
+        },
+    );
+    section(
+        ui,
+        "Inline math",
+        "Sits in its line of text; wider than its room, it scrolls sideways (Tab, then arrows).",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.label("The area is");
+                let _ = MathPreview::new(r"\pi r^2").id_salt("area").show(ui);
+                ui.label("for a circle of radius");
+                let _ = MathPreview::new("r").id_salt("radius").show(ui);
+            });
+            ui.add_space(6.0);
+            ui.scope(|ui| {
+                ui.set_max_width(260.0);
+                let _ = MathPreview::new(
+                    r"f(x) = a_0 + a_1 x + a_2 x^2 + a_3 x^3 + a_4 x^4 + a_5 x^5 + a_6 x^6",
+                )
+                .id_salt("wide")
+                .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Invalid and too long",
+        "Why the source does not typeset, then the source as written.",
+        |ui| {
+            let _ = MathPreview::new(r"\frac{a}{")
+                .id_salt("invalid")
+                .display(MathDisplay::Display)
+                .show(ui);
+            ui.add_space(6.0);
+            let _ = MathPreview::new(r"a + b + c + d + e + f")
+                .id_salt("too-long")
+                .max_length(12)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Math field",
+        "The source editor highlights commands, braces and digits; the preview follows it.",
+        |ui| {
+            let response = MathField::new("Equation", &mut state.equation)
+                .id_salt("equation")
+                .display(MathDisplay::Display)
+                .description("Display math. Ctrl+Enter submits.")
+                .submits(true)
+                .show(ui);
+            if let Some(source) = response.submitted {
+                state.math_event = Some(format!("Submitted {source}"));
+            }
+            ui.add_space(12.0);
+            let response = MathField::new("Inline symbol", &mut state.inline_math)
+                .id_salt("inline")
+                .submits(true)
+                .cancels(true)
+                .show(ui);
+            if let Some(source) = response.submitted {
+                state.math_event = Some(format!("Submitted {source}"));
+            }
+            if response.cancelled {
+                state.math_event = Some("Cancelled".to_owned());
+            }
+            caption(
+                ui,
+                state
+                    .math_event
+                    .as_deref()
+                    .unwrap_or("Enter submits the inline field; Escape cancels it."),
+            );
+        },
+    );
+}
+
+fn file(id: &str, name: &str, media_type: &str, size: u64) -> AttachmentData {
+    AttachmentData {
+        size: Some(size),
+        url: Some(format!("https://example.com/files/{name}")),
+        ..AttachmentData::new(id, name, media_type)
+    }
+}
+
+fn scene(id: &str, name: &str, seed: u32) -> AttachmentData {
+    AttachmentData {
+        url: Some(format!("lab://scene/{seed}")),
+        dimensions: Some(egui::vec2(320.0, 180.0)),
+        size: Some(48_200),
+        ..AttachmentData::new(id, name, "image/png")
+    }
+}
+
+fn composer_files() -> Vec<AttachmentData> {
+    vec![
+        file("plan", "planting-plan.pdf", "application/pdf", 482_000),
+        AttachmentData {
+            status: Some(AttachmentStatus::Uploading),
+            progress: Some(0.4),
+            ..file("beds", "beds.zip", "application/zip", 3_400_000)
+        },
+        AttachmentData {
+            error: Some("The server refused the file.".to_owned()),
+            ..file("notes", "notes.txt", "text/plain", 2_100)
+        },
+        scene("photo", "north-bed.png", 2),
+    ]
+}
+
+/// The attachment lab.
+pub fn attachment(ui: &mut Ui, state: &mut TextState) {
+    crate::collection_labs::install_lab_images(ui.ctx());
+    let schemes = ["lab".to_owned()];
+    section(
+        ui,
+        "Files",
+        "Chips with their type glyph, name and size; Download once complete.",
+        |ui| {
+            let files = [
+                file("report", "season-report.pdf", "application/pdf", 1_240_000),
+                file(
+                    "archive",
+                    "photos-2026.tar.gz",
+                    "application/gzip",
+                    52_000_000,
+                ),
+                file("data", "harvest.csv", "text/csv", 18_400),
+                AttachmentData {
+                    status: Some(AttachmentStatus::Uploading),
+                    ..file("upload", "soil-survey.xlsx", "", 940_000)
+                },
+            ];
+            let response = AttachmentList::new(&files).id_salt("files").show(ui);
+            if let Some(id) = response.downloaded {
+                state.attachment_event = Some(format!("Download {id}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "Images",
+        "One image as a large tile; several share a row height. A failed image becomes a chip.",
+        |ui| {
+            let one = [scene("single", "evening-hills.png", 0)];
+            let response = AttachmentList::new(&one)
+                .id_salt("single")
+                .schemes(&schemes)
+                .show(ui);
+            if let Some(id) = response.previewed {
+                state.attachment_event = Some(format!("Preview {id}"));
+            }
+            ui.add_space(8.0);
+            let gallery = [
+                scene("a", "morning.png", 1),
+                scene("b", "noon.png", 3),
+                scene("c", "dusk.png", 5),
+                AttachmentData {
+                    url: Some("lab://missing".to_owned()),
+                    size: Some(51_000),
+                    ..AttachmentData::new("d", "lost-photo.png", "image/png")
+                },
+            ];
+            let response = AttachmentList::new(&gallery)
+                .id_salt("gallery")
+                .schemes(&schemes)
+                .show(ui);
+            if let Some(id) = response.previewed {
+                state.attachment_event = Some(format!("Preview {id}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "Composer",
+        "Upload progress, an error with Retry, and remove buttons that keep focus in place.",
+        |ui| {
+            let response = AttachmentList::new(&state.composer)
+                .id_salt("composer")
+                .schemes(&schemes)
+                .removes(true)
+                .retries(true)
+                .show(ui);
+            if let Some(id) = response.removed {
+                state.composer.retain(|file| file.id != id);
+                state.attachment_event = Some(format!("Removed {id}"));
+            }
+            if let Some(id) = response.retried {
+                if let Some(file) = state.composer.iter_mut().find(|file| file.id == id) {
+                    file.error = None;
+                    file.status = Some(AttachmentStatus::Uploading);
+                    file.progress = Some(0.1);
+                }
+                state.attachment_event = Some(format!("Retry {id}"));
+            }
+            if ui.button("Reset").clicked() {
+                state.composer = composer_files();
+            }
+            caption(
+                ui,
+                state
+                    .attachment_event
+                    .as_deref()
+                    .unwrap_or("Press a control to see what it reports."),
+            );
+        },
+    );
+    section(
+        ui,
+        "Composed parts",
+        "Media beside a title and description, at three sizes, vertical, and failed.",
+        |ui| {
+            attachment_group(ui, "parts", |ui| {
+                for (size, name) in [
+                    (AttachmentPartsSize::Md, "md"),
+                    (AttachmentPartsSize::Sm, "sm"),
+                    (AttachmentPartsSize::Xs, "xs"),
+                ] {
+                    let _ = AttachmentParts::new(format!("budget-{name}.pdf"))
+                        .description("220 KB")
+                        .glyph(Glyph::FileBadgeDocument)
+                        .size(size)
+                        .action(Glyph::XMark, "Remove")
+                        .show(ui);
+                }
+            });
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                let _ = AttachmentParts::new("hills.png")
+                    .description("48 KB")
+                    .image("lab://scene/4")
+                    .vertical(true)
+                    .show(ui);
+                let _ = AttachmentParts::new("draft.docx")
+                    .description("Upload failed")
+                    .glyph(Glyph::FileBadge)
+                    .status(AttachmentStatus::Error)
+                    .action(Glyph::ArrowPath, "Retry")
+                    .show(ui);
+            });
         },
     );
 }

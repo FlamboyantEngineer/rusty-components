@@ -126,6 +126,7 @@ impl Widget for Textarea<'_> {
             read_only: self.read_only,
             // `.ui-textarea[data-focus-visible]`: the ring follows keyboard focus only.
             ring_on_focus: false,
+            highlight: None,
             frame: FrameState {
                 status: if self.invalid {
                     ValidationStatus::Invalid

@@ -23,6 +23,7 @@
 mod action_row;
 mod ascii_digits;
 mod asset_picker;
+mod attachment;
 mod attribution;
 mod barcode;
 mod boolean_field;
@@ -77,6 +78,7 @@ mod list_row;
 mod list_view;
 mod load_more;
 mod masked_text_field;
+mod math_preview;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
@@ -135,6 +137,11 @@ mod zoom_control;
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
 pub use asset_picker::{
     AssetPicker, AssetPickerItem, AssetPickerResponse, AssetSearchState, DEFAULT_SEARCH_DELAY,
+};
+pub use attachment::{
+    Attachment, AttachmentData, AttachmentEvents, AttachmentKind, AttachmentList,
+    AttachmentListResponse, AttachmentParts, AttachmentPartsResponse, AttachmentPartsSize,
+    AttachmentResponse, AttachmentStatus, attachment_group, attachment_kind,
 };
 pub use attribution::{
     Attribution, AttributionResponse, AttributionSegment, CardTrigger, parse_attribution_template,
@@ -273,6 +280,11 @@ pub use list_view::{
 };
 pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
 pub use masked_text_field::{MaskedTextField, MaskedTextFieldResponse};
+pub use math_preview::{
+    DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathField, MathFieldResponse, MathNode,
+    MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
+    render_latex_math, sanitize_math_markup,
+};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{

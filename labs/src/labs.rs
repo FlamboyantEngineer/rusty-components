@@ -160,6 +160,10 @@ pub enum Lab {
     CommandPalette,
     /// Code blocks.
     CodeBlock,
+    /// LaTeX typeset as math, and the math field.
+    MathPreview,
+    /// Attachments, their lists and composed attachments.
+    Attachment,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -372,6 +376,8 @@ impl Lab {
         Self::FloatingToolbar,
         Self::CommandPalette,
         Self::CodeBlock,
+        Self::MathPreview,
+        Self::Attachment,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -511,6 +517,8 @@ impl Lab {
             Self::FloatingToolbar => "floating-toolbar",
             Self::CommandPalette => "command-palette",
             Self::CodeBlock => "code-block",
+            Self::MathPreview => "math-preview",
+            Self::Attachment => "attachment",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -656,6 +664,8 @@ impl Lab {
             Self::FloatingToolbar => "Floating toolbar",
             Self::CommandPalette => "Command palette",
             Self::CodeBlock => "Code block",
+            Self::MathPreview => "Math preview",
+            Self::Attachment => "Attachment",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -877,6 +887,12 @@ impl Lab {
             }
             Self::CodeBlock => {
                 "Code to read and reuse: highlighting, line numbers, terminals, Copy and Apply."
+            }
+            Self::MathPreview => {
+                "LaTeX typeset as math through a MathML allow-list, and a field that previews it."
+            }
+            Self::Attachment => {
+                "Files attached to a message: thumbnails, chips, upload progress, errors, removal."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1154,6 +1170,8 @@ impl Lab {
             Self::FloatingToolbar => form_labs::floating_toolbar(ui, &mut state.forms),
             Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
             Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
+            Self::MathPreview => text_labs::math_preview(ui, &mut state.text),
+            Self::Attachment => text_labs::attachment(ui, &mut state.text),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
