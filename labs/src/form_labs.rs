@@ -1,5 +1,5 @@
 //! The form and command labs: find bar, search pane, form, problem list, form layout, property
-//! panel, four-side property strip, wizard, questionnaire and filter bar.
+//! panel, four-side property strip, wizard, questionnaire, filter bar and condition builder.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -8,17 +8,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::{Ui, text::LayoutJob};
 use rusty_components::{
-    Answers, Arrangement, BooleanField, Button, Checkbox, DateRange, Decimal, EmptyNavigation,
-    FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher, FilterOperator,
-    FilterOption, FilterRecordValue, FilterValue, FindBar, FindBarResponse, FindOption, Form,
-    FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry,
-    FormLayoutType, FormLayoutTypes, FourSideLink, FourSidePropertyStrip, FourSideValueAlign,
-    FourSides, Glyph, Input, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard,
-    PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel,
-    PropertyRow, PropertySection, PropertyStrip, PropertyStripCell, Question, QuestionChoice,
-    Questionnaire, ReplaceMode, SearchField, SearchPane, SearchPaneResponse, SearchResult,
-    SearchStatus, SelectField, Severity, Size, Switch, TextField, TextFieldType, Theme,
-    ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
+    Answers, Arrangement, BooleanField, Button, Checkbox, ConditionBuilder, ConditionCombinator,
+    ConditionGroup, ConditionMatcher, ConditionNode, ConditionRule, DateRange, Decimal,
+    EmptyNavigation, FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher,
+    FilterOperator, FilterOption, FilterRecordValue, FilterValue, FindBar, FindBarResponse,
+    FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode,
+    FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, FourSideLink, FourSidePropertyStrip,
+    FourSideValueAlign, FourSides, Glyph, Input, NumberBounds, PickerOption, Problem, ProblemList,
+    PropertyCard, PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance,
+    PropertyPanel, PropertyRow, PropertySection, PropertyStrip, PropertyStripCell, Question,
+    QuestionChoice, Questionnaire, ReplaceMode, SearchField, SearchPane, SearchPaneResponse,
+    SearchResult, SearchStatus, SelectField, Severity, Size, Switch, TextField, TextFieldType,
+    Theme, ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -1494,6 +1495,8 @@ pub struct FilterLabState {
     query: String,
     conditions: Vec<FilterCondition>,
     every: Vec<FilterCondition>,
+    tree: ConditionGroup,
+    empty_tree: ConditionGroup,
 }
 
 impl Default for FilterLabState {
@@ -1542,6 +1545,8 @@ impl Default for FilterLabState {
                     FilterValue::Text("north".to_owned()),
                 ),
             ],
+            tree: sample_tree(),
+            empty_tree: ConditionGroup::new("root"),
         }
     }
 }
@@ -1674,6 +1679,118 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
             if bar.changed {
                 log.push(format!("Every filter: {} conditions", lab.every.len()));
             }
+        },
+    );
+    for event in log {
+        state.log(event);
+    }
+}
+
+/// Open or in-progress tasks that are urgent or take at least 3 hours, and not owned by Sam.
+fn sample_tree() -> ConditionGroup {
+    let rule = |id: &str, field: &str, operator, value| {
+        ConditionNode::Rule(ConditionRule {
+            id: id.to_owned(),
+            condition: FilterCondition {
+                field: field.to_owned(),
+                operator,
+                value,
+            },
+        })
+    };
+    ConditionGroup {
+        id: "root".to_owned(),
+        combinator: ConditionCombinator::And,
+        rules: vec![
+            rule(
+                "rule-1",
+                "status",
+                FilterOperator::AnyOf,
+                FilterValue::List(vec!["open".to_owned(), "doing".to_owned()]),
+            ),
+            ConditionNode::Group(ConditionGroup {
+                id: "group-1".to_owned(),
+                combinator: ConditionCombinator::Or,
+                rules: vec![
+                    rule(
+                        "rule-2",
+                        "urgent",
+                        FilterOperator::Equals,
+                        FilterValue::Boolean(true),
+                    ),
+                    rule(
+                        "rule-3",
+                        "hours",
+                        FilterOperator::AtLeast,
+                        FilterValue::Number(Decimal::from(3)),
+                    ),
+                ],
+            }),
+            rule(
+                "rule-4",
+                "owner",
+                FilterOperator::NoneOf,
+                FilterValue::List(vec!["sam".to_owned()]),
+            ),
+            rule(
+                "rule-5",
+                "title",
+                FilterOperator::Contains,
+                FilterValue::Text(String::new()),
+            ),
+        ],
+    }
+}
+
+/// The condition builder lab.
+pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
+    let fields = filter_fields();
+    let mut log = Vec::new();
+    let lab = &mut state.filters;
+    section(
+        ui,
+        "A nested expression",
+        "All of the rules, with a nested Any group (framed in the warning tone). Each rule has a \
+         menu to move, duplicate or delete it, also on a secondary click; the empty rule asks for \
+         a value and filters nothing.",
+        |ui| {
+            let response = ConditionBuilder::new("tasks-tree", &fields, &mut lab.tree)
+                .label("Task conditions")
+                .show(ui);
+            if response.changed {
+                log.push("Conditions changed".to_owned());
+            }
+            ui.add_space(8.0);
+            let matcher = ConditionMatcher::new(&lab.tree, &fields).time_zone("UTC");
+            let kept: Vec<_> = TASKS
+                .iter()
+                .filter(|(title, status, hours, due, owner, urgent)| {
+                    matcher.matches(|id| match id {
+                        "title" => FilterRecordValue::from(*title),
+                        "status" => FilterRecordValue::from(*status),
+                        "hours" => FilterRecordValue::Number(*hours),
+                        "due" => FilterRecordValue::from(*due),
+                        "owner" => FilterRecordValue::from(*owner),
+                        "urgent" => FilterRecordValue::Boolean(*urgent),
+                        _ => FilterRecordValue::Null,
+                    })
+                })
+                .collect();
+            caption(
+                ui,
+                &format!("{} of {} tasks match", kept.len(), TASKS.len()),
+            );
+            for (title, status, hours, ..) in kept {
+                ui.label(format!("{title} \u{b7} {status} \u{b7} {hours} h"));
+            }
+        },
+    );
+    section(
+        ui,
+        "An empty tree",
+        "A group with no rules; groups nest at most three levels deep.",
+        |ui| {
+            let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree).show(ui);
         },
     );
     for event in log {

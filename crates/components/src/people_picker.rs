@@ -157,6 +157,7 @@ pub struct PeoplePicker<'a> {
     placeholder: Option<String>,
     description: Option<String>,
     layout: LabelLayout,
+    density: crate::Density,
     required: bool,
     size: Size,
     width: Option<f32>,
@@ -181,6 +182,7 @@ impl<'a> PeoplePicker<'a> {
             placeholder: None,
             description: None,
             layout: LabelLayout::default(),
+            density: crate::Density::default(),
             required: false,
             size: Size::Md,
             width: None,
@@ -252,6 +254,12 @@ impl<'a> PeoplePicker<'a> {
     /// Help text under the control.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// How much room the field keeps for its message (`Compact` for dense rows).
+    pub fn density(mut self, density: crate::Density) -> Self {
+        self.density = density;
         self
     }
 
@@ -405,6 +413,7 @@ impl<'a> PeoplePicker<'a> {
         }
         let mut field = ComboboxField::new(self.label, combobox)
             .label_layout(self.layout)
+            .density(self.density)
             .required(self.required)
             .size(self.size)
             .width(self.width.unwrap_or(280.0))

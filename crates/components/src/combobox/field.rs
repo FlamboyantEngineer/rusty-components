@@ -31,6 +31,7 @@ pub struct ComboboxField<'a> {
     combobox: Combobox<'a>,
     description: Option<String>,
     layout: LabelLayout,
+    density: crate::Density,
     required: bool,
     size: Size,
     width: Option<f32>,
@@ -47,6 +48,7 @@ impl<'a> ComboboxField<'a> {
             combobox,
             description: None,
             layout: LabelLayout::default(),
+            density: crate::Density::default(),
             required: false,
             size: Size::Md,
             width: None,
@@ -59,6 +61,12 @@ impl<'a> ComboboxField<'a> {
     /// Help text under the control.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// How much room the field keeps for its message (`Compact` for dense rows).
+    pub fn density(mut self, density: crate::Density) -> Self {
+        self.density = density;
         self
     }
 
@@ -109,6 +117,7 @@ impl<'a> ComboboxField<'a> {
     pub fn show(self, ui: &mut Ui) -> ComboboxFieldResponse {
         let mut field = Field::new(self.label.clone())
             .label_layout(self.layout)
+            .density(self.density)
             .required(self.required)
             .size(self.size);
         if let Some(description) = &self.description {

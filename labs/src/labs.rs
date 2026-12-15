@@ -146,6 +146,8 @@ pub enum Lab {
     Questionnaire,
     /// The filter bar.
     FilterBar,
+    /// The condition builder.
+    ConditionBuilder,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -352,6 +354,7 @@ impl Lab {
         Self::Wizard,
         Self::Questionnaire,
         Self::FilterBar,
+        Self::ConditionBuilder,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -485,6 +488,7 @@ impl Lab {
             Self::Wizard => "wizard",
             Self::Questionnaire => "questionnaire",
             Self::FilterBar => "filter-bar",
+            Self::ConditionBuilder => "condition-builder",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -624,6 +628,7 @@ impl Lab {
             Self::Wizard => "Wizard",
             Self::Questionnaire => "Questionnaire",
             Self::FilterBar => "Filter bar",
+            Self::ConditionBuilder => "Condition builder",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -827,6 +832,9 @@ impl Lab {
             }
             Self::FilterBar => {
                 "Structured filters as chips that each open an editor, with an add menu."
+            }
+            Self::ConditionBuilder => {
+                "A boolean expression as nested groups of rules that match all or any."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1098,6 +1106,7 @@ impl Lab {
             Self::Wizard => form_labs::wizard(ui, &mut state.forms),
             Self::Questionnaire => form_labs::questionnaire(ui, &mut state.forms),
             Self::FilterBar => form_labs::filter_bar(ui, &mut state.forms),
+            Self::ConditionBuilder => form_labs::condition_builder(ui, &mut state.forms),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

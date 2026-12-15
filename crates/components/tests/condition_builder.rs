@@ -1,0 +1,322 @@
+//! Behaviour of the condition builder and its matcher, driven by role and label as a user would.
+
+use egui::{Key, Modifiers, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    ConditionBuilder, ConditionCombinator, ConditionGroup, ConditionMatcher, ConditionNode,
+    ConditionRule, Decimal, FilterCondition, FilterField, FilterFieldType, FilterOperator,
+    FilterOption, FilterRecordValue, FilterValue,
+};
+
+fn fields() -> Vec<FilterField> {
+    vec![
+        FilterField::new("name", "Name", FilterFieldType::Text),
+        FilterField::new("status", "Status", FilterFieldType::Choice).options([
+            FilterOption::new("open", "Open"),
+            FilterOption::new("done", "Done"),
+        ]),
+        FilterField::new("count", "Count", FilterFieldType::Number),
+    ]
+}
+
+fn rule(id: &str, field: &str, operator: FilterOperator, value: FilterValue) -> ConditionNode {
+    ConditionNode::Rule(ConditionRule {
+        id: id.to_owned(),
+        condition: FilterCondition {
+            field: field.to_owned(),
+            operator,
+            value,
+        },
+    })
+}
+
+fn tree() -> ConditionGroup {
+    ConditionGroup {
+        id: "root".to_owned(),
+        combinator: ConditionCombinator::And,
+        rules: vec![
+            rule(
+                "a",
+                "name",
+                FilterOperator::Contains,
+                FilterValue::Text("plan".to_owned()),
+            ),
+            ConditionNode::Group(ConditionGroup {
+                id: "g".to_owned(),
+                combinator: ConditionCombinator::Or,
+                rules: vec![
+                    rule(
+                        "b",
+                        "status",
+                        FilterOperator::AnyOf,
+                        FilterValue::List(vec!["open".to_owned()]),
+                    ),
+                    rule(
+                        "c",
+                        "count",
+                        FilterOperator::AtLeast,
+                        FilterValue::Number(Decimal::from(5)),
+                    ),
+                ],
+            }),
+        ],
+    }
+}
+
+fn record(name: &str, status: &str, count: f64) -> impl FnMut(&str) -> FilterRecordValue {
+    let (name, status) = (name.to_owned(), status.to_owned());
+    move |id| match id {
+        "name" => FilterRecordValue::from(name.as_str()),
+        "status" => FilterRecordValue::from(status.as_str()),
+        _ => FilterRecordValue::Number(count),
+    }
+}
+
+// RC-CONDITION-BUILDER-2.1, RC-CONDITION-BUILDER-2.2: and needs every active node, or one; rules
+// missing their value or on unknown fields are not active, and an empty tree matches all.
+#[test]
+fn the_matcher_combines_groups() {
+    let fields = fields();
+    let matcher = ConditionMatcher::new(&tree(), &fields);
+    assert!(matcher.matches(record("Plan the beds", "open", 1.0)));
+    assert!(matcher.matches(record("Plan the beds", "done", 7.0)));
+    assert!(!matcher.matches(record("Plan the beds", "done", 1.0)));
+    assert!(!matcher.matches(record("Water", "open", 9.0)));
+    let mut loose = tree();
+    loose.rules.push(rule(
+        "d",
+        "gone",
+        FilterOperator::Contains,
+        FilterValue::Text("x".to_owned()),
+    ));
+    loose.rules.push(rule(
+        "e",
+        "name",
+        FilterOperator::Contains,
+        FilterValue::Text(String::new()),
+    ));
+    assert!(ConditionMatcher::new(&loose, &fields).matches(record("Plan", "open", 0.0)));
+    assert!(
+        ConditionMatcher::new(&ConditionGroup::new("empty"), &fields).matches(record("", "", 0.0))
+    );
+}
+
+struct Host {
+    fields: Vec<FilterField>,
+    tree: ConditionGroup,
+    changes: u32,
+}
+
+fn builder(tree: ConditionGroup) -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                let response = ConditionBuilder::new("conditions", &host.fields, &mut host.tree)
+                    .validate(|rule| {
+                        (rule.condition.value == FilterValue::Text("bad".to_owned()))
+                            .then(|| "That value is not allowed.".to_owned())
+                    })
+                    .show(ui);
+                host.changes += u32::from(response.changed);
+            },
+            Host {
+                fields: fields(),
+                tree,
+                changes: 0,
+            },
+        )
+}
+
+fn ids(group: &ConditionGroup) -> Vec<String> {
+    group
+        .rules
+        .iter()
+        .map(|node| node.id().to_owned())
+        .collect()
+}
+
+// RC-CONDITION-BUILDER-1.2, RC-CONDITION-BUILDER-3.1: groups and rules are named groups; a group
+// starts with its all-or-any choice.
+#[test]
+fn groups_and_rules_are_named() {
+    let mut harness = builder(tree());
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Conditions")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Group")
+            .is_some()
+    );
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Group, "Rule 1")
+            .count(),
+        2
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Rule 2")
+            .is_some()
+    );
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::RadioGroup, "Match")
+            .count(),
+        2
+    );
+    harness.get_all_by_label("Any").next().expect("Any").click();
+    harness.run();
+    assert_eq!(harness.state().tree.combinator, ConditionCombinator::Or);
+}
+
+// RC-CONDITION-BUILDER-1.4: Add rule appends a rule on the first field and focuses its field
+// select; Add group adds a group holding one rule; an empty group says so.
+#[test]
+fn adding_rules_and_groups() {
+    let mut harness = builder(ConditionGroup::new("root"));
+    harness.run();
+    assert!(harness.query_by_label("No rules yet.").is_some());
+    harness
+        .get_by_role_and_label(Role::Button, "Add rule")
+        .click();
+    harness.run();
+    harness.run();
+    let tree = &harness.state().tree;
+    assert_eq!(tree.rules.len(), 1);
+    let ConditionNode::Rule(first) = &tree.rules[0] else {
+        panic!("a rule")
+    };
+    assert_eq!(first.condition.field, "name");
+    assert_eq!(first.condition.operator, FilterOperator::Contains);
+    harness
+        .get_by_role_and_label(Role::Button, "Add group")
+        .click();
+    harness.run();
+    harness.run();
+    let ConditionNode::Group(group) = &harness.state().tree.rules[1] else {
+        panic!("a group")
+    };
+    assert_eq!(group.rules.len(), 1);
+    let mut all = Vec::new();
+    for node in &harness.state().tree.rules {
+        all.push(node.id().to_owned());
+    }
+    all.push(group.rules[0].id().to_owned());
+    let mut unique = all.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), all.len());
+}
+
+// RC-CONDITION-BUILDER-1.5, RC-CONDITION-BUILDER-3.2: the menu moves, duplicates under new ids
+// and deletes; Alt+Arrow Down on the menu button moves the node.
+#[test]
+fn moving_duplicating_and_deleting() {
+    let mut harness = builder(tree());
+    harness.run();
+    let first_menu = || "Actions";
+    harness
+        .get_all_by_label(first_menu())
+        .next()
+        .expect("menu")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Move up")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_label("Move down").click();
+    harness.run();
+    harness.run();
+    assert_eq!(ids(&harness.state().tree), ["g", "a"]);
+
+    harness
+        .get_all_by_label("Actions")
+        .nth(3)
+        .expect("a's menu")
+        .click();
+    harness.run();
+    harness.get_by_label("Duplicate").click();
+    harness.run();
+    harness.run();
+    let order = ids(&harness.state().tree);
+    assert_eq!(order.len(), 3);
+    assert_eq!(&order[..2], ["g", "a"]);
+    assert!(!["a", "b", "c", "g", "root"].contains(&order[2].as_str()));
+
+    harness
+        .get_all_by_label("Actions")
+        .next()
+        .expect("g's menu")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run();
+    harness.run();
+    assert_eq!(&ids(&harness.state().tree)[..2], ["a", "g"]);
+
+    harness
+        .get_all_by_label("Actions")
+        .next()
+        .expect("a's menu")
+        .click();
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    harness.run();
+    assert_eq!(ids(&harness.state().tree).len(), 2);
+    assert!(
+        harness
+            .get_all_by_role_and_label(Role::Button, "Add rule")
+            .last()
+            .expect("root add rule")
+            .accesskit_node()
+            .is_focused()
+    );
+}
+
+// RC-CONDITION-BUILDER-1.6: a rule shows the caller's message, else "Enter a value." when it misses
+// its value, else that its field is no longer available.
+#[test]
+fn rules_show_their_messages() {
+    let mut group = ConditionGroup::new("root");
+    group.rules = vec![
+        rule(
+            "a",
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text("bad".to_owned()),
+        ),
+        rule("b", "count", FilterOperator::AtLeast, FilterValue::Null),
+        rule(
+            "c",
+            "owner",
+            FilterOperator::AnyOf,
+            FilterValue::List(vec!["ada".to_owned()]),
+        ),
+    ];
+    let mut harness = builder(group);
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("That value is not allowed.")
+            .is_some()
+    );
+    assert!(harness.query_by_label("Enter a value.").is_some());
+    assert!(
+        harness
+            .query_by_label("owner is no longer available")
+            .is_some()
+    );
+}

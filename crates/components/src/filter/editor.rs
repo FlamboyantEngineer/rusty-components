@@ -7,7 +7,7 @@ use super::{
     FilterCondition, FilterField, FilterFieldType, FilterValue, NumberBounds, ValueKind, value_kind,
 };
 use crate::{
-    BooleanField, BooleanVariant, ChipPlacement, DateRange, DateTimeField, LabelLayout,
+    BooleanField, BooleanVariant, ChipPlacement, DateRange, DateTimeField, Density, LabelLayout,
     MatchOptions, NumberField, PeoplePicker, PickerOption, PickerPerson, SelectField, TextField,
     normalize_match_text, strings,
 };
@@ -16,8 +16,14 @@ use crate::{
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EditorLayout {
     pub label_layout: LabelLayout,
-    /// Each control's width; a range's two fields share it.
+    /// The operator select's width.
+    pub operator_width: f32,
+    /// The value control's width; a range's two fields share it.
     pub width: f32,
+    /// How much room each field keeps for its message.
+    pub density: Density,
+    /// The gap between a range's two fields.
+    pub gap: f32,
 }
 
 /// Draws the operator select (when the field offers more than one) and the value control the
@@ -40,7 +46,8 @@ pub(crate) fn condition_fields(
             let _ = SelectField::single(strings::FILTER_CONDITION, &mut chosen)
                 .id_salt("operator")
                 .label_layout(layout.label_layout)
-                .width(layout.width)
+                .density(layout.density)
+                .width(layout.operator_width)
                 .options(operators.iter().enumerate().map(|(index, operator)| {
                     PickerOption::new(index.to_string(), operator.words())
                 }))
@@ -79,6 +86,7 @@ fn value_control(
             let _ = TextField::new(label, &mut text)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .density(layout.density)
                 .width(layout.width)
                 .show(ui);
             if text != before {
@@ -94,6 +102,7 @@ fn value_control(
             let _ = NumberField::new(label, &mut number)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .density(layout.density)
                 .width(layout.width)
                 .show(ui);
             if number != before {
@@ -106,10 +115,10 @@ fn value_control(
                 _ => NumberBounds::default(),
             };
             let before = bounds;
-            // `.ui-filter-bar__value[role='group']`: two equal columns, 8 apart.
-            let column = ((layout.width - 8.0) / 2.0).max(0.0);
+            // `.ui-filter-bar__value[role='group']`: two equal columns, 8 apart (6 in a rule).
+            let column = ((layout.width - layout.gap) / 2.0).max(0.0);
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = layout.gap;
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
                     node.set_role(egui::accesskit::Role::Group);
                     node.set_label(label);
@@ -117,11 +126,13 @@ fn value_control(
                 let _ = NumberField::new(strings::RANGE_FROM, &mut bounds.min)
                     .id_salt("min")
                     .label_layout(layout.label_layout)
+                    .density(layout.density)
                     .width(column)
                     .show(ui);
                 let _ = NumberField::new(strings::RANGE_TO, &mut bounds.max)
                     .id_salt("max")
                     .label_layout(layout.label_layout)
+                    .density(layout.density)
                     .width(column)
                     .show(ui);
             });
@@ -138,6 +149,7 @@ fn value_control(
             let _ = DateTimeField::date(label, &mut day)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .density(layout.density)
                 .width(layout.width)
                 .show(ui);
             if day != before {
@@ -153,6 +165,7 @@ fn value_control(
             let _ = DateTimeField::date_range(label, &mut range)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .density(layout.density)
                 .width(layout.width)
                 .show(ui);
             if range != before {
@@ -171,6 +184,7 @@ fn value_control(
                 let _ = SelectField::multiple(label, &mut values)
                     .id_salt("value")
                     .label_layout(layout.label_layout)
+                    .density(layout.density)
                     .width(layout.width)
                     .chip_placement(ChipPlacement::Inside)
                     .options(field.options.iter().map(|option| {
@@ -194,6 +208,7 @@ fn value_control(
             let _ = BooleanField::new(label, &mut value)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
+                .density(layout.density)
                 .variant(BooleanVariant::Segmented)
                 .show(ui);
             if value != before {
@@ -232,6 +247,7 @@ fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layo
     let response = PeoplePicker::multiple(strings::FILTER_VALUE, values)
         .id_salt("value")
         .label_layout(layout.label_layout)
+        .density(layout.density)
         .width(layout.width)
         .results(results)
         .known_people(known)
