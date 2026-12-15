@@ -41,6 +41,8 @@ same pull request.
 | [FORM.md](FORM.md) | Form |
 | [PROBLEM-LIST.md](PROBLEM-LIST.md) | Problem list |
 | [FORM-LAYOUT.md](FORM-LAYOUT.md) | Form layout and its designer |
+| [PROPERTY-PANEL.md](PROPERTY-PANEL.md) | Property panel, scope, sections, groups, cards, rows, strips and icon groups |
+| [FOUR-SIDE-PROPERTY-STRIP.md](FOUR-SIDE-PROPERTY-STRIP.md) | Four-side property strip |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
