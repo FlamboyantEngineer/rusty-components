@@ -12,7 +12,8 @@
 //! toasts, a live-region announcer, loading overlays and tours; and avatars, avatar groups, user
 //! identities, steps, description lists and relative times; and prose tables, segmented bars,
 //! pagination, load more buttons, images and text matches; and scroll regions, outlines,
-//! navigation rails, carousels and trees.
+//! navigation rails, carousels and trees; transfer lists, facet lists, relation columns and
+//! step list editors.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -80,6 +81,7 @@ mod segmented_bar;
 mod select_field;
 mod skeleton;
 mod split;
+mod step_list_editor;
 mod steps;
 pub mod strings;
 mod swatch_color;
@@ -246,6 +248,10 @@ pub use select_field::{ChipPlacement, SelectField, SelectFieldResponse, SelectVa
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
+};
+pub use step_list_editor::{
+    EditorStep, StepColumn, StepListEditor, StepListResponse, StepMove, is_step_dirty,
+    is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move, step_moved_text,
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};

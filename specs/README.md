@@ -76,6 +76,7 @@ same pull request.
 | [TREE.md](TREE.md) | Tree |
 | [FACET-LIST.md](FACET-LIST.md) | Facet list |
 | [RELATION-COLUMNS.md](RELATION-COLUMNS.md) | Relation columns |
+| [STEP-LIST-EDITOR.md](STEP-LIST-EDITOR.md) | Step list editor |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there

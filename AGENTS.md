@@ -34,7 +34,9 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
 - Every widget has a lab in `labs/src/labs.rs` (layouts in `labs/src/layout_labs.rs`, charts in
   `labs/src/chart_labs.rs`, overlays in `labs/src/overlay_labs.rs`, fields in
   `labs/src/field_labs.rs`, simple fields in `labs/src/simple_field_labs.rs`, inline edit and
-  tags in `labs/src/editing_labs.rs`, pickers in `labs/src/picker_labs.rs`) with a binary in
+  tags in `labs/src/editing_labs.rs`, pickers in `labs/src/picker_labs.rs`, scrolling collections and trees in
+  `labs/src/scroll_labs.rs`, transfer lists, facet lists, relation columns and step list editors
+  in `labs/src/arrange_labs.rs`) with a binary in
   `labs/src/bin/<lab>.rs`; a widget change updates its lab in the same pull request.
 - Keep the scope to basic widgets, layouts (stacks, rows, split views, dock panels), the chart
   family, overlays (popovers, dialogs, drawers, toasts, tours and the like) and the fields asked

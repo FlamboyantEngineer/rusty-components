@@ -3,8 +3,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    FacetList, FacetOption, Glyph, RelationColumns, RelationDirection, RelationItem, RelationPath,
-    TransferItem, TransferList,
+    EditorStep, FacetList, FacetOption, Glyph, RelationColumns, RelationDirection, RelationItem,
+    RelationPath, StepColumn, StepListEditor, TransferItem, TransferList,
 };
 
 use crate::section::{caption, section};
@@ -22,6 +22,9 @@ pub struct ArrangeState {
     colors: Vec<String>,
     relation_start: String,
     relation_path: RelationPath,
+    steps: Vec<EditorStep>,
+    saved_steps: Vec<EditorStep>,
+    empty_steps: Vec<EditorStep>,
 }
 
 impl Default for ArrangeState {
@@ -36,6 +39,9 @@ impl Default for ArrangeState {
             cities: vec!["city-3".to_owned()],
             colors: Vec::new(),
             relation_start: "part-2".to_owned(),
+            steps: sample_steps(),
+            saved_steps: sample_steps(),
+            empty_steps: Vec::new(),
             relation_path: RelationPath {
                 upstream: vec!["need-2".to_owned()],
                 downstream: vec!["check-3".to_owned()],
@@ -308,6 +314,90 @@ pub fn relation_columns(ui: &mut Ui, state: &mut ArrangeState) {
                 state.relation_start = key;
                 state.relation_path = RelationPath::default();
             }
+        },
+    );
+}
+
+fn sample_steps() -> Vec<EditorStep> {
+    [
+        ("a", "Open the settings page", "", "The settings page shows"),
+        (
+            "b",
+            "Type a new display name",
+            "Robin",
+            "The name field reads Robin",
+        ),
+        ("c", "Press Save", "", "A saved message appears"),
+    ]
+    .into_iter()
+    .map(|(id, action, data, expected)| {
+        EditorStep::new(id)
+            .value("action", action)
+            .value("data", data)
+            .value("expected", expected)
+    })
+    .collect()
+}
+
+fn step_columns() -> Vec<StepColumn> {
+    vec![
+        StepColumn::new("action", "Action").placeholder("What to do"),
+        StepColumn::new("data", "Input data").placeholder("Optional"),
+        StepColumn::new("expected", "Expected result").placeholder("What should happen"),
+    ]
+}
+
+/// Step list editors: editing with dirty marks, read-only, empty.
+pub fn step_list_editor(ui: &mut Ui, state: &mut ArrangeState) {
+    let events = &mut state.events;
+    let columns = step_columns();
+    section(
+        ui,
+        "Edit steps",
+        "Type in any field; menus insert, duplicate, move and delete; drag a handle or press Alt+Up and Alt+Down on it. Steps that differ from the saved ones are outlined.",
+        |ui| {
+            let response = StepListEditor::new("steps", &columns)
+                .label("Procedure")
+                .committed(&state.saved_steps)
+                .show(ui, &mut state.steps);
+            if response.changed {
+                let ids: Vec<&str> = state.steps.iter().map(|step| step.id.as_str()).collect();
+                events.push(format!("Steps: {}", ids.join(", ")));
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        response.dirty,
+                        rusty_components::Button::new("Save").size(rusty_components::Size::Sm),
+                    )
+                    .clicked()
+                {
+                    state.saved_steps.clone_from(&state.steps);
+                    events.push("Saved".to_owned());
+                }
+                caption(
+                    ui,
+                    if response.dirty {
+                        "Unsaved changes"
+                    } else {
+                        "Saved"
+                    },
+                );
+            });
+        },
+    );
+    section(ui, "Read-only", "No handles, menus or add button.", |ui| {
+        let mut steps = sample_steps();
+        let _ = StepListEditor::new("read-only", &columns)
+            .read_only(true)
+            .show(ui, &mut steps);
+    });
+    section(
+        ui,
+        "No steps",
+        "The empty state and the add button.",
+        |ui| {
+            let _ = StepListEditor::new("empty", &columns).show(ui, &mut state.empty_steps);
         },
     );
 }

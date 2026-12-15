@@ -1,0 +1,276 @@
+//! Behaviour of the step list editor, driven through its accessibility tree.
+
+use egui::{Key, Modifiers, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Announcer, EditorStep, Politeness, StepColumn, StepListEditor, StepMove, is_step_list_dirty,
+    move_step, resolve_step_drop, resolve_step_move,
+};
+
+const ANNOUNCER: &str = "step test announcer";
+
+fn columns() -> Vec<StepColumn> {
+    vec![
+        StepColumn::new("action", "Action").placeholder("What to do"),
+        StepColumn::new("expected", "Expected result"),
+    ]
+}
+
+fn steps() -> Vec<EditorStep> {
+    ["a", "b", "c"]
+        .into_iter()
+        .map(|id| {
+            EditorStep::new(id)
+                .value("action", format!("Do {id}"))
+                .value("expected", format!("See {id}"))
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct Lab {
+    steps: Vec<EditorStep>,
+    committed: Option<Vec<EditorStep>>,
+    read_only: bool,
+    dirty: bool,
+}
+
+fn harness(lab: Lab) -> Harness<'static, Lab> {
+    let columns = columns();
+    Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, lab: &mut Lab| {
+                let announcer = Announcer::new(ANNOUNCER);
+                let mut editor = StepListEditor::new("steps", &columns)
+                    .read_only(lab.read_only)
+                    .announcer(announcer);
+                if let Some(committed) = &lab.committed {
+                    editor = editor.committed(committed);
+                }
+                lab.dirty = editor.show(ui, &mut lab.steps).dirty;
+                announcer.show(ui);
+            },
+            lab,
+        )
+}
+
+fn ids(harness: &Harness<'_, Lab>) -> Vec<String> {
+    harness
+        .state()
+        .steps
+        .iter()
+        .map(|step| step.id.clone())
+        .collect()
+}
+
+/// The second step's "Expected result" field.
+fn second_expected<'h>(harness: &'h Harness<'_, Lab>) -> egui_kittest::Node<'h> {
+    harness
+        .query_all_by_role_and_label(Role::MultilineTextInput, "Expected result")
+        .nth(1)
+        .expect("the second step's field")
+}
+
+fn open_menu(harness: &mut Harness<'_, Lab>, number: usize) {
+    harness
+        .get_by_role_and_label(Role::Button, &format!("Actions for step {number}"))
+        .click();
+    harness.run();
+}
+
+// RC-STEP-LIST-EDITOR-1.1, RC-STEP-LIST-EDITOR-4.1: a named group of numbered steps, each a group
+// of fields named by their columns.
+#[test]
+fn steps_are_groups_of_named_fields() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Steps");
+    harness.get_by_role_and_label(Role::Group, "Step 3");
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::MultilineTextInput, "Action")
+            .count(),
+        3
+    );
+    harness.get_by_role_and_label(Role::Button, "Move step 2");
+}
+
+// RC-STEP-LIST-EDITOR-1.2, RC-STEP-LIST-EDITOR-2.1: no steps reads the empty state; Add step
+// appends an empty step.
+#[test]
+fn empty_then_add() {
+    let mut harness = harness(Lab::default());
+    harness.run();
+    harness.get_by_label("No steps yet.");
+    harness
+        .get_by_role_and_label(Role::Button, "Add step")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().steps.len(), 1);
+    harness.get_by_role_and_label(Role::Group, "Step 1");
+}
+
+// RC-STEP-LIST-EDITOR-1.3: typing replaces that column's text in its step.
+#[test]
+fn typing_edits_the_step() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    second_expected(&harness).focus();
+    harness.run();
+    second_expected(&harness).type_text("!");
+    harness.run();
+    assert_eq!(harness.state().steps[1].text("expected"), "See b!");
+    assert_eq!(harness.state().steps[0].text("expected"), "See a");
+}
+
+// RC-STEP-LIST-EDITOR-2.1: the menu inserts, duplicates and deletes; new steps get new ids.
+#[test]
+fn menu_inserts_duplicates_and_deletes() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    open_menu(&mut harness, 2);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Insert step above")
+        .click();
+    harness.run();
+    let after_insert = ids(&harness);
+    assert_eq!(after_insert.len(), 4);
+    assert_eq!(after_insert[2], "b");
+    assert!(!["a", "b", "c"].contains(&after_insert[1].as_str()));
+    open_menu(&mut harness, 3);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Duplicate")
+        .click();
+    harness.run();
+    let after_duplicate = ids(&harness);
+    assert_eq!(after_duplicate.len(), 5);
+    assert_eq!(harness.state().steps[3].text("action"), "Do b");
+    assert_ne!(after_duplicate[3], "b");
+    open_menu(&mut harness, 1);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Delete")
+        .click();
+    harness.run();
+    assert_eq!(ids(&harness)[0], after_duplicate[1]);
+}
+
+// RC-STEP-LIST-EDITOR-2.2: move up and down from the menu, disabled at the ends.
+#[test]
+fn menu_moves_steps() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    open_menu(&mut harness, 1);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Move up")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Move down")
+        .click();
+    harness.run();
+    assert_eq!(ids(&harness), ["b", "a", "c"]);
+}
+
+// RC-STEP-LIST-EDITOR-2.3: Alt+Arrow on a step's handle moves the step and announces it.
+#[test]
+fn alt_arrows_move_and_announce() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Move step 3")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.run();
+    assert_eq!(ids(&harness), ["a", "c", "b"]);
+    let ctx = harness.ctx.clone();
+    assert_eq!(
+        Announcer::new(ANNOUNCER).messages(&ctx, Politeness::Polite),
+        ["Step moved to position 2 of 3"]
+    );
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(ids(&harness), ["a", "c", "b"]);
+}
+
+// RC-STEP-LIST-EDITOR-3.1: a list that differs from the committed steps is dirty.
+#[test]
+fn dirty_against_committed() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        committed: Some(steps()),
+        ..Lab::default()
+    });
+    harness.run();
+    assert!(!harness.state().dirty);
+    open_menu(&mut harness, 1);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Move down")
+        .click();
+    harness.run();
+    assert!(harness.state().dirty);
+}
+
+// RC-STEP-LIST-EDITOR-3.2: read-only draws no handles, menus or add button.
+#[test]
+fn read_only_has_no_controls() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        read_only: true,
+        ..Lab::default()
+    });
+    harness.run();
+    assert!(harness.query_by_label("Move step 1").is_none());
+    assert!(harness.query_by_label("Actions for step 1").is_none());
+    assert!(harness.query_by_label("Add step").is_none());
+}
+
+// RC-STEP-LIST-EDITOR-2.2, RC-STEP-LIST-EDITOR-2.4: the pure moves.
+#[test]
+fn pure_moves() {
+    let list = steps();
+    let down = resolve_step_move(&list, "a", true).expect("a moves down");
+    assert_eq!(
+        down,
+        StepMove {
+            key: "a".to_owned(),
+            target: "b".to_owned(),
+            after: true
+        }
+    );
+    assert!(resolve_step_move(&list, "a", false).is_none());
+    let drop = resolve_step_drop(&list, "c", "a").expect("c drops on a");
+    let moved: Vec<String> = move_step(&list, &drop)
+        .into_iter()
+        .map(|step| step.id)
+        .collect();
+    assert_eq!(moved, ["c", "a", "b"]);
+    assert!(resolve_step_drop(&list, "a", "a").is_none());
+    assert!(is_step_list_dirty(
+        &move_step(&list, &drop),
+        &list,
+        &columns()
+    ));
+    assert!(!is_step_list_dirty(&list, &list, &columns()));
+}
