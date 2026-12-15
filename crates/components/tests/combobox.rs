@@ -1,0 +1,370 @@
+//! Behaviour of the combobox and the combobox field, driven through their accessibility tree by
+//! role and label, with keys and clicks as a user would.
+
+use egui::{Key, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Combobox, ComboboxChangeReason, ComboboxField, ComboboxInputChangeReason,
+    ComboboxOpenChangeReason, PickerEntry, PickerOption, PickerSection, ValidationStatus,
+};
+
+fn fruits() -> Vec<PickerOption> {
+    ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
+        .into_iter()
+        .map(|label| PickerOption::new(label.to_lowercase(), label))
+        .chain([PickerOption::new("quince", "Quince").disabled(true)])
+        .collect()
+}
+
+#[derive(Default)]
+struct Picks {
+    value: Option<String>,
+    values: Vec<String>,
+    changes: Vec<ComboboxChangeReason>,
+    inputs: Vec<ComboboxInputChangeReason>,
+    opens: Vec<(bool, ComboboxOpenChangeReason)>,
+    created: Vec<String>,
+    text: String,
+    open: bool,
+    status: ValidationStatus,
+}
+
+fn record(picks: &mut Picks, response: &rusty_components::ComboboxResponse) {
+    picks.changes.extend(response.changed);
+    picks.inputs.extend(response.input_changed);
+    picks.opens.extend(response.open_changed);
+    picks.created.extend(response.created.clone());
+    picks.text.clone_from(&response.input);
+    picks.open = response.open;
+}
+
+fn single(build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static) -> Harness<'static, Picks> {
+    Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response = build(
+                Combobox::single("fruit", &mut picks.value)
+                    .label("Fruit")
+                    .default_items(fruits()),
+            )
+            .show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    )
+}
+
+fn type_into(harness: &mut Harness<'_, Picks>, text: &str) {
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .type_text(text);
+    harness.run();
+}
+
+fn options(harness: &Harness<'_, Picks>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+// RC-COMBOBOX-1.1, RC-COMBOBOX-2.2: the input is a combobox named by its label; typing opens a
+// list of the options whose labels contain the text, ignoring case.
+#[test]
+fn typing_filters_the_options() {
+    let mut harness = single(|combobox| combobox);
+    let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
+    assert_eq!(input.accesskit_node().data().is_expanded(), Some(false));
+    type_into(&mut harness, "AP");
+    assert_eq!(options(&harness), ["Apple", "Apricot"]);
+    let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
+    assert_eq!(input.accesskit_node().data().is_expanded(), Some(true));
+    assert_eq!(
+        harness.state().opens,
+        [(true, ComboboxOpenChangeReason::Input)]
+    );
+}
+
+// RC-COMBOBOX-2.4, RC-COMBOBOX-6.2: the arrow keys move the highlight past disabled options and
+// Enter picks it: onChange, then the list closes, then the label is written.
+#[test]
+fn arrows_and_enter_pick_an_option() {
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "e");
+    assert_eq!(options(&harness), ["Apple", "Cherry", "Pear", "Quince"]);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    let picks = harness.state();
+    assert_eq!(picks.value.as_deref(), Some("pear"));
+    assert_eq!(picks.text, "Pear");
+    assert!(!picks.open);
+    assert_eq!(picks.changes, [ComboboxChangeReason::Select]);
+    assert_eq!(
+        picks.opens,
+        [
+            (true, ComboboxOpenChangeReason::Input),
+            (false, ComboboxOpenChangeReason::Select)
+        ]
+    );
+    assert_eq!(picks.inputs.last(), Some(&ComboboxInputChangeReason::Sync));
+}
+
+// RC-COMBOBOX-2.4: a press on an option picks it.
+#[test]
+fn a_press_picks_an_option() {
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "ban");
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Banana")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("banana"));
+    assert_eq!(harness.state().text, "Banana");
+}
+
+// RC-COMBOBOX-2.5: without custom values, Escape puts back the chosen label; with them, the typed
+// text stays and no option is chosen.
+#[test]
+fn escape_reverts_or_keeps_the_text() {
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "che");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().text, "");
+    assert!(!harness.state().open);
+
+    let mut harness = single(|combobox| combobox.allows_custom_value(true));
+    type_into(&mut harness, "Durian");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().text, "Durian");
+    assert_eq!(harness.state().value, None);
+}
+
+// RC-COMBOBOX-2.6, RC-COMBOBOX-5.4: an empty list says so.
+#[test]
+fn empty_list_says_no_results() {
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "zz");
+    harness.get_by_label("No results");
+    let mut harness = single(|combobox| combobox.empty_state("Nothing grows here"));
+    type_into(&mut harness, "zz");
+    harness.get_by_label("Nothing grows here");
+}
+
+// RC-COMBOBOX-1.4: the clear button empties the text and the value.
+#[test]
+fn clear_button_empties_the_value() {
+    let mut harness = single(|combobox| combobox);
+    type_into(&mut harness, "mango");
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("mango"));
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    assert_eq!(harness.state().text, "");
+    assert_eq!(
+        harness.state().changes.last(),
+        Some(&ComboboxChangeReason::Clear)
+    );
+    assert_eq!(
+        harness.state().inputs.last(),
+        Some(&ComboboxInputChangeReason::Clear)
+    );
+}
+
+// RC-COMBOBOX-2.3: the list button opens the list with every option.
+#[test]
+fn list_button_opens_every_option() {
+    let mut harness = single(|combobox| combobox);
+    harness
+        .get_by_role_and_label(Role::Button, "Show suggestions")
+        .click();
+    harness.run();
+    assert_eq!(options(&harness).len(), 7);
+    assert_eq!(
+        harness.state().opens,
+        [(true, ComboboxOpenChangeReason::Manual)]
+    );
+}
+
+// RC-COMBOBOX-1.3: a disabled combobox opens nothing.
+#[test]
+fn disabled_combobox_stays_closed() {
+    let mut harness = single(|combobox| combobox.enabled(false));
+    harness
+        .get_by_role_and_label(Role::Button, "Show suggestions")
+        .click();
+    harness.run();
+    assert_eq!(options(&harness), Vec::<String>::new());
+}
+
+// RC-COMBOBOX-3.2: the add row offers typed text no option has, and reports it.
+#[test]
+fn add_row_reports_new_text() {
+    let mut harness = single(|combobox| combobox.allows_create(true));
+    type_into(&mut harness, "apple");
+    assert!(harness.query_by_label("Add “apple”").is_none());
+    let mut harness = single(|combobox| combobox.allows_create(true));
+    type_into(&mut harness, "Kiwi");
+    harness.get_by_label("Add “Kiwi”").click();
+    harness.run();
+    assert_eq!(harness.state().created, ["Kiwi"]);
+    assert!(!harness.state().open);
+}
+
+// RC-COMBOBOX-3.3: auto highlight lets Enter pick the first match.
+#[test]
+fn auto_highlight_picks_the_first_match() {
+    let mut harness = single(|combobox| combobox.auto_highlight(true));
+    type_into(&mut harness, "an");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("banana"));
+}
+
+// RC-COMBOBOX-3.4: inline completion fills in the first label that starts with the text.
+#[test]
+fn inline_completion_fills_the_label() {
+    let mut harness = single(|combobox| combobox.completes_inline(true));
+    type_into(&mut harness, "ma");
+    assert_eq!(harness.state().text, "mango");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("mango"));
+    assert_eq!(harness.state().text, "Mango");
+}
+
+// RC-COMBOBOX-3.1: a multiple combobox toggles options, keeps the list open, shows chips and
+// removes one with its button.
+#[test]
+fn multiple_combobox_shows_chips() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = Combobox::multiple("fruits", &mut picks.values)
+                .label("Fruit")
+                .default_items(fruits())
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: vec!["pear".to_owned()],
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    harness.get_by_label("Pear");
+    type_into(&mut harness, "ch");
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().values, ["pear", "cherry"]);
+    assert!(harness.state().open);
+    harness
+        .get_by_role_and_label(Role::Button, "Remove Pear")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().values, ["cherry"]);
+    assert_eq!(
+        harness.state().changes.last(),
+        Some(&ComboboxChangeReason::Remove)
+    );
+}
+
+// RC-COMBOBOX-2.1: sections head their options.
+#[test]
+fn sections_head_their_options() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let entries: Vec<PickerEntry> = vec![
+                PickerSection::new("trees", [PickerOption::new("fig", "Fig")])
+                    .label("Trees")
+                    .into(),
+                PickerSection::new("herbs", [PickerOption::new("mint", "Mint")])
+                    .label("Herbs")
+                    .into(),
+            ];
+            let response = Combobox::single("plant", &mut picks.value)
+                .label("Fruit")
+                .default_items(entries)
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    );
+    type_into(&mut harness, "i");
+    harness.get_by_role_and_label(Role::Heading, "Trees");
+    harness.get_by_role_and_label(Role::Heading, "Herbs");
+    type_into(&mut harness, "g");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Heading, "Herbs")
+            .is_none()
+    );
+}
+
+// RC-COMBOBOX-3.7: known options name a saved value the suggestions do not list.
+#[test]
+fn known_options_name_a_saved_value() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = Combobox::single("saved", &mut picks.value)
+                .label("Fruit")
+                .items(Vec::<PickerEntry>::new())
+                .known_options([PickerOption::new("lime", "Lime")])
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            value: Some("lime".to_owned()),
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    assert_eq!(harness.state().text, "Lime");
+}
+
+// RC-COMBOBOX-8.1: the field's label names the combobox, and a required field left empty is
+// invalid once left.
+#[test]
+fn field_validates_a_required_value() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = ComboboxField::new(
+                "Fruit",
+                Combobox::single("field", &mut picks.value).default_items(fruits()),
+            )
+            .required(true)
+            .validation_mode(rusty_components::ValidationMode::Blur)
+            .show(ui);
+            picks.status = response.validation.status;
+            record(picks, &response.combobox);
+        },
+        Picks::default(),
+    );
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    type_into(&mut harness, "x");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    harness.get_by_label("A value is required.");
+}

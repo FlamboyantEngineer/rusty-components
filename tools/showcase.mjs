@@ -30,7 +30,8 @@ const allLabs = [
   'dropdown-menu', 'context-menu', 'menubar', 'select', 'input', 'text-field', 'number-field', 'progress', 'shortcut', 'separator',
   'tokens', 'glyphs',
   'breadcrumb', 'overflow-list', 'navigation-menu', 'action-row', 'zoom-control', 'drag-handle',
-  'trace', 'reaction-bar', 'list-row', 'list-view', 'card', 'card-grid', 'attribution',
+  'trace', 'reaction-bar', 'list-row', 'list-view', 'card', 'card-grid', 'attribution', 'combobox',
+  'combobox-field',
 ];
 const labs = option('labs', allLabs.join(',')).split(',');
 const flavors = args.includes('--flavors') ? ['reference', 'shadcn'] : ['reference'];
