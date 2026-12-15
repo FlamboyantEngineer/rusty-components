@@ -12,6 +12,7 @@ use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
+use super::navigation::{Navigation, read_navigation};
 use super::text::{PageText, read_page_text};
 
 /// Why a document did not open.
@@ -50,10 +51,11 @@ enum Job {
 
 /// What the engine finished.
 pub(crate) enum Done {
-    /// A document opened, with each page's size in points as displayed, or did not.
+    /// A document opened, with each page's size in points as displayed and its links,
+    /// destinations and outline, or did not.
     Opened {
         lifetime: u64,
-        result: Result<Vec<Vec2>, OpenError>,
+        result: Result<(Vec<Vec2>, Navigation), OpenError>,
     },
     /// A page was drawn, or failed to.
     Rendered {
@@ -106,8 +108,9 @@ impl Worker {
                             vec2(width, height)
                         })
                         .collect();
+                    let navigation = read_navigation(&pdf);
                     self.document = Some((lifetime, Arc::new(pdf)));
-                    sizes
+                    (sizes, navigation)
                 });
                 Some(Done::Opened { lifetime, result })
             }
