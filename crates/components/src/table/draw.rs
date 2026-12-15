@@ -1403,8 +1403,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let inner = rusty_theme::radius((tokens.radius - 1.0).max(0.0)).nw;
         let view = self.view.translate(self.origin.to_vec2());
         let near = |a: f32, b: f32| (a - b).abs() < 1.0;
-        let (left, right) = (near(rect.left(), view.left()), near(rect.right(), view.right()));
-        let (top, bottom) = (near(rect.top(), view.top()), near(rect.bottom(), view.bottom()));
+        let (left, right) = (
+            near(rect.left(), view.left()),
+            near(rect.right(), view.right()),
+        );
+        let (top, bottom) = (
+            near(rect.top(), view.top()),
+            near(rect.bottom(), view.bottom()),
+        );
         let corner = |on: bool| if on { inner } else { 0 };
         CornerRadius {
             nw: corner(top && left),
