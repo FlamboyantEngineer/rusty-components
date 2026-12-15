@@ -2,7 +2,8 @@
 // view, holds a card mid-drag over another column of the board, and holds the dashboard grid's
 // Notes tile mid-move onto the first row, pushing the tiles there down, and opens a relation
 // matrix cell's menu, scrolls the loading table to its end, then edits a table weight and exports
-// the edited table as CSV, reveals a far row between a table's pinned rows, at the positions the labs draw them in a 1100 px wide viewport
+// the edited table as CSV, reveals a far row between a table's pinned rows, sorts the pivot table by its 2026 column
+// descending, at the positions the labs draw them in a 1100 px wide viewport
 // (the shadcn flavor's rows sit lower).
 const positions = {
   reference: {
@@ -12,6 +13,7 @@ const positions = {
     'relation-matrix': { context: [441, 390] },
     table: { wheel: [500, 6234], edit: [950, 5264], text: '150', then: [188, 5143] },
     'table-rows': { click: [98, 1181] },
+    'pivot-table': { clicks: [[708, 493], [708, 493]] },
   },
   shadcn: {
     'calendar-view': { click: [478, 556] },
@@ -20,6 +22,7 @@ const positions = {
     'relation-matrix': { context: [441, 413] },
     table: { wheel: [500, 6336], edit: [950, 5339], text: '150', then: [193, 5216] },
     'table-rows': { click: [100, 1193] },
+    'pivot-table': { clicks: [[708, 518], [708, 518]] },
   },
 };
 

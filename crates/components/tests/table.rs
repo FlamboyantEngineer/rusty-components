@@ -2075,3 +2075,59 @@ fn reveal_scrolls_or_focuses_a_row_and_says_why_it_cannot() {
         Some(Err(TableRevealMiss::Filtered))
     );
 }
+
+#[test]
+fn display_text_names_cells_while_values_sort_and_custom_cells_align() {
+    // RC-TABLE-1.1, RC-TABLE-1.2
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut TableState| {
+                let rows = fruit();
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .align(ColumnAlign::End)
+                        .sortable(true)
+                        .display(|row: &Fruit| {
+                            row.weight
+                                .map_or_else(String::new, |weight| format!("{weight} g"))
+                        })
+                        .strong(|row: &Fruit| row.id == "apple"),
+                    TableColumn::new("tag", "Tag", |_: &Fruit| CellValue::Empty)
+                        .align(ColumnAlign::End)
+                        .custom(true),
+                ];
+                Table::new("Fruit", &rows, &columns, |row| row.id.clone()).show_with(
+                    ui,
+                    state,
+                    |ui, row, slot| {
+                        if slot == TableSlot::Cell("tag") {
+                            ui.label(format!("#{}", row.id));
+                        }
+                    },
+                );
+            },
+            TableState::default(),
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Cell, "180 g");
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Weight")
+        .click();
+    harness.run();
+    // The numbers sort, not their text: 8 g before 90 g before 120 g.
+    let top = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::Cell, label)
+            .rect()
+            .min
+            .y
+    };
+    assert!(top("8 g") < top("90 g") && top("90 g") < top("120 g"));
+    let tag = harness.get_by_label("#apple").rect();
+    let header = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Tag")
+        .rect();
+    assert!(header.max.x - tag.max.x < 16.0, "{tag:?} in {header:?}");
+}
