@@ -1,0 +1,212 @@
+//! Code editor labs: the editor surface, its keys, sizes and states.
+
+use egui::Ui;
+use rusty_components::{CodeEditor, CodeResize, CodeWrap};
+use rusty_theme::Size;
+
+use crate::section::{caption, section};
+
+const SCRIPT: &str = r"// Totals the hours logged per bed.
+export function totals(entries) {
+  const byBed = new Map();
+  for (const entry of entries) {
+    const hours = byBed.get(entry.bed) ?? 0;
+    byBed.set(entry.bed, hours + entry.hours);
+  }
+  return [...byBed].sort((a, b) => b[1] - a[1]);
+}
+";
+
+const SETTINGS: &str = r#"{
+  "season": "spring",
+  "beds": ["north", "south", "herbs"],
+  "frostDates": { "last": "2026-04-12", "first": "2026-10-20" },
+  "watering": { "minutesPerDay": 25, "skipWhenRaining": true },
+  "notes": null
+}
+"#;
+
+const LONG_LINE: &str = "SELECT bed, SUM(hours) AS total FROM entries WHERE season = 'spring' AND logged_at >= '2026-03-01' GROUP BY bed ORDER BY total DESC LIMIT 10;\n";
+
+const EXCERPT: &str = "def water(bed, minutes):\n    if bed.dry:\n        bed.open_valve(minutes)\n    return bed.moisture\n";
+
+/// What the code editor samples keep between frames.
+#[derive(Debug)]
+pub struct CodeEditorState {
+    script: String,
+    settings: String,
+    query: String,
+    excerpt: String,
+    sql: String,
+    small: String,
+    large: String,
+    read_only: String,
+    disabled: String,
+    single: String,
+    submitted: Option<String>,
+    edits: usize,
+}
+
+impl Default for CodeEditorState {
+    fn default() -> Self {
+        Self {
+            script: SCRIPT.to_owned(),
+            settings: SETTINGS.to_owned(),
+            query: "season = \"spring\" and hours > 2".to_owned(),
+            excerpt: EXCERPT.to_owned(),
+            sql: LONG_LINE.to_owned(),
+            small: "beds:\n  - north\n  - south\n".to_owned(),
+            large: "<bed name=\"north\" rows=\"4\">\n  <plant>kale</plant>\n</bed>\n".to_owned(),
+            read_only: SETTINGS.to_owned(),
+            disabled: "echo \"watering $BED\" && sleep 5".to_owned(),
+            single: String::new(),
+            submitted: None,
+            edits: 0,
+        }
+    }
+}
+
+/// The code editor lab.
+pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
+    section(
+        ui,
+        "Editing keys",
+        "Enter keeps the indentation and goes a level in after an opening bracket; Tab and \
+         Shift+Tab indent and outdent (Escape, then Tab, leaves); brackets and quotes close \
+         themselves, and the bracket at the caret shows its partner.",
+        |ui| {
+            let response = CodeEditor::new(&mut state.script)
+                .label("Script")
+                .language("javascript")
+                .line_numbers(true)
+                .indent_with_tab(true)
+                .auto_close_brackets(true)
+                .submits(true)
+                .width(460.0)
+                .toolbar(|ui| {
+                    ui.label("totals.js");
+                })
+                .show(ui);
+            if response.changed {
+                state.edits += 1;
+            }
+            if let Some(source) = response.submitted {
+                state.submitted = Some(format!("Submitted {} lines.", source.lines().count()));
+            }
+            caption(
+                ui,
+                &format!(
+                    "{} edits. {}",
+                    state.edits,
+                    state
+                        .submitted
+                        .as_deref()
+                        .unwrap_or("Ctrl+Enter submits the source.")
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "JSON",
+        "Keys, strings, numbers, literals and punctuation each take their color.",
+        |ui| {
+            let _ = CodeEditor::new(&mut state.settings)
+                .label("Settings")
+                .language("json")
+                .line_numbers(true)
+                .auto_close_brackets(true)
+                .width(460.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Wrapping and excerpts",
+        "Soft wrapping keeps one number per line; wrapping off scrolls long lines sideways. An \
+         excerpt numbers its lines from where it starts.",
+        |ui| {
+            let _ = CodeEditor::new(&mut state.sql)
+                .label("Wrapped query")
+                .language("sql")
+                .line_numbers(true)
+                .size(Size::Sm)
+                .width(360.0)
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = CodeEditor::new(&mut state.excerpt)
+                .label("Excerpt")
+                .language("python")
+                .line_numbers(true)
+                .first_line_number(41)
+                .wrap(CodeWrap::Off)
+                .size(Size::Sm)
+                .width(360.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Sizes and states",
+        "Small, medium and large sizes; a read-only editor keeps its text selectable; a disabled \
+         one is dimmed.",
+        |ui| {
+            let _ = CodeEditor::new(&mut state.small)
+                .label("Small source")
+                .language("yaml")
+                .size(Size::Sm)
+                .width(360.0)
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = CodeEditor::new(&mut state.large)
+                .label("Large source")
+                .language("xml")
+                .size(Size::Lg)
+                .resize(CodeResize::Both)
+                .width(360.0)
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = CodeEditor::new(&mut state.read_only)
+                .label("Read-only source")
+                .language("json")
+                .line_numbers(true)
+                .read_only(true)
+                .size(Size::Sm)
+                .width(360.0)
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = CodeEditor::new(&mut state.disabled)
+                .label("Disabled source")
+                .language("shell")
+                .enabled(false)
+                .multiline(false)
+                .width(360.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Single line",
+        "One line for a query: Enter submits, pasted line breaks become spaces.",
+        |ui| {
+            let response = CodeEditor::new(&mut state.query)
+                .label("Query")
+                .language("sql")
+                .multiline(false)
+                .auto_close_brackets(true)
+                .submits(true)
+                .width(360.0)
+                .show(ui);
+            if let Some(query) = response.submitted {
+                state.submitted = Some(format!("Ran \"{query}\"."));
+            }
+            ui.add_space(8.0);
+            let _ = CodeEditor::new(&mut state.single)
+                .label("Empty query")
+                .placeholder("bed = \"north\"")
+                .multiline(false)
+                .width(360.0)
+                .show(ui);
+        },
+    );
+}

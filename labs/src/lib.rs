@@ -13,6 +13,7 @@ mod canvas_labs;
 mod card_labs;
 mod character_labs;
 mod chart_labs;
+mod code_editor_labs;
 mod code_labs;
 mod collection_labs;
 mod conversation_labs;
