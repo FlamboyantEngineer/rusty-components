@@ -12,11 +12,11 @@ selection and the widths the reader set. Every change lands in the state and is 
 Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
 and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
 moving, pinning and groups), column filters, row reordering, nested and detail rows, cell editing,
-the summary row, loading more, row groups, CSV and the edit history. Not ported yet: the layout persisted by key (the owner
+the summary row, loading more, row groups, CSV, the edit history, pinned rows and reveal. Not ported yet: the layout persisted by key (the owner
 keeps `TableState`, serializable with the `persistence` feature), time zones for date filters (days
 are read as written), input method composition in the cell editor, the drag preview, the date
 grouping's time zone, groups' own value order (`compareValues`), reordering inside groups,
-pinned rows and reveal handles. Cell ranges, the clipboard, the selection bar, bulk edit and the
+the reveal's frame-by-frame wait for unmounted tables (an egui table draws every pass). Cell ranges, the clipboard, the selection bar, bulk edit and the
 export menu are withdrawn in ui-components (the host owns them) and are not ported. Also not ported: locale collation (text orders by folded Unicode code points,
 naturally for digits), right-to-left mirroring, measured custom cells (a custom cell is a row tall),
 and the reuse of derivations across passes (the rows are searched and sorted each pass).
@@ -329,3 +329,34 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   moves on to the next one. `EditHistory::with_limit` (100 by default) keeps the latest entries,
   the oldest going first; `clear` forgets every entry, such as when the owner replaces its rows.
   `can_undo` counts entries, not whether they still apply.
+
+## RC-TABLE-18 Pinned rows
+
+- **18.1** `pinned_rows(top, bottom)` (lists of row keys) draws the top-level rows it names, in
+  each list's order, as the first and last rows of the body, once each: a row named at both edges
+  stays at the top, and a key naming no top-level row, a nested row included, is skipped. A pinned
+  row keeps its key, so focus and selection follow it like any row's.
+- **18.2** Pinned rows stand outside the search box, column filters, the sort, pages and groups:
+  they show on every page without counting towards `page_size` or the page count, and sit outside
+  every group. A pinned row draws without its nested rows and detail row. The table is empty, and
+  shows its empty notice, only when no row is pinned or presented. Select all and the summary
+  include pinned rows; the edit history finds them by key.
+- **18.3** A pinned row selects, edits and reports its row action like any row. Reordering never
+  moves one: its drag handle is disabled, Alt and the arrows leave it in place, and no drop lands
+  beside it.
+- **18.4** Pinned rows always draw, after the rows that scroll beneath them, on an opaque surface:
+  each at its place, kept inside the view past the sticky header (top) or the sticky summary
+  (bottom) and the rows pinned between it and its edge. An egui table windows its rows itself, so
+  unlike a virtualized table in ui-components it pins in a bounded table too.
+
+## RC-TABLE-19 Revealing rows by key
+
+- **19.1** `reveal(key, column, focus)` scrolls the row with that key into view, clear of the
+  header, a sticky summary and the pinned rows, leaving focus where it is; with `focus` it also focuses it. With a column id it reveals or
+  focuses that data column's cell instead; a hidden column falls back to the row. The answer is
+  `TableResponse::reveal`: `Ok(())` once the row is on the page, drawn or not yet drawn (the scroll
+  brings it in), and pinned rows reveal from every page.
+- **19.2** A row the table does not show answers `Err(TableRevealMiss)`: `Missing` when no row or
+  nested row has the key, `Filtered` when the search box or a column filter hides it, `Paged` when
+  it is on another page, and `Collapsed` when a collapsed row or row group holds it. Revealing
+  never expands, filters, pages or asks for more rows; the owner does and reveals again.
