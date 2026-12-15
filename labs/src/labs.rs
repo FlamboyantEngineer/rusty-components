@@ -76,6 +76,14 @@ pub enum Lab {
     ChoiceGroup,
     /// Ratings with glyphs.
     RatingField,
+    /// Codes with one cell per character.
+    PinInput,
+    /// Text fields with a token mask.
+    MaskedTextField,
+    /// Color swatches, swatch pickers and swatch buttons.
+    ColorSwatch,
+    /// A table size picked from a grid.
+    GridSizePicker,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -227,6 +235,10 @@ impl Lab {
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
+        Self::PinInput,
+        Self::MaskedTextField,
+        Self::ColorSwatch,
+        Self::GridSizePicker,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -317,6 +329,10 @@ impl Lab {
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
+            Self::PinInput => "pin-input",
+            Self::MaskedTextField => "masked-text-field",
+            Self::ColorSwatch => "color-swatch",
+            Self::GridSizePicker => "grid-size-picker",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -413,6 +429,10 @@ impl Lab {
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
+            Self::PinInput => "Pin input",
+            Self::MaskedTextField => "Masked text field",
+            Self::ColorSwatch => "Color swatch",
+            Self::GridSizePicker => "Grid size picker",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -534,6 +554,16 @@ impl Lab {
             Self::RatingField => {
                 "Rating with stars in whole or half steps, and scores shown as filled glyphs."
             }
+            Self::PinInput => {
+                "A short code with one cell per character: typing advances, paste fills, completion commits."
+            }
+            Self::MaskedTextField => {
+                "Phone numbers and codes typed through a fixed mask, kept as their raw characters."
+            }
+            Self::ColorSwatch => {
+                "Colors named for assistive technology, a swatch list to pick from and color buttons."
+            }
+            Self::GridSizePicker => "Rows and columns chosen from a growing grid of cells.",
             Self::NumberField => {
                 "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons."
             }
@@ -725,6 +755,14 @@ impl Lab {
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
+            Self::PinInput => simple_field_labs::pin_input(ui, &mut state.simple_fields),
+            Self::MaskedTextField => {
+                simple_field_labs::masked_text_field(ui, &mut state.simple_fields);
+            }
+            Self::ColorSwatch => simple_field_labs::color_swatch(ui, &mut state.simple_fields),
+            Self::GridSizePicker => {
+                simple_field_labs::grid_size_picker(ui, &mut state.simple_fields);
+            }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

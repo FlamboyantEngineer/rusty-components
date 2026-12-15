@@ -18,6 +18,7 @@
 //! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
 
 mod action_row;
+mod ascii_digits;
 mod attribution;
 mod boolean_field;
 mod breadcrumb;
@@ -27,6 +28,7 @@ mod card_grid;
 mod chart;
 mod choice;
 mod choice_group;
+mod color_swatch;
 mod combobox;
 mod common;
 mod content;
@@ -39,6 +41,7 @@ mod field;
 mod field_value;
 mod fit;
 pub mod glyph;
+mod grid_size_picker;
 pub mod heading;
 mod image;
 mod inline_text_field;
@@ -47,6 +50,7 @@ mod layout;
 mod list_row;
 mod list_view;
 mod load_more;
+mod masked_text_field;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
@@ -56,6 +60,7 @@ mod overlay;
 mod pagination;
 mod people;
 mod picker;
+mod pin_input;
 mod progress;
 mod prose_table;
 mod rating_field;
@@ -68,8 +73,10 @@ mod skeleton;
 mod split;
 mod steps;
 pub mod strings;
+mod swatch_color;
 mod text;
 mod text_field;
+mod text_mask;
 mod text_match;
 mod textarea;
 mod tooltip;
@@ -97,6 +104,10 @@ pub use chart::{
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
+pub use color_swatch::{
+    ColorSwatch, ColorSwatchButton, ColorSwatchPicker, SwatchItem, SwatchLayout,
+    SwatchPickResponse, SwatchSize, is_swatch_color, swatch_name,
+};
 pub use combobox::{
     Combobox, ComboboxChangeReason, ComboboxField, ComboboxFieldResponse,
     ComboboxInputChangeReason, ComboboxOpenChangeReason, ComboboxResponse, ComboboxValue,
@@ -124,6 +135,9 @@ pub use field::{
 pub use field_value::PickResponse;
 pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
+pub use grid_size_picker::{
+    GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
+};
 pub use heading::Heading;
 pub use image::{Image, ImageResponse, ImageStatus};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
@@ -140,6 +154,7 @@ pub use list_view::{
     ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
+pub use masked_text_field::{MaskedTextField, MaskedTextFieldResponse};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{
@@ -174,6 +189,7 @@ pub use people::{
     UserIdentity, color_index, initials,
 };
 pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
+pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use progress::{ProgressBar, Spinner};
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};
@@ -195,6 +211,7 @@ pub use split::{
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
 pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
+pub use text_mask::{MaskToken, default_mask_tokens};
 pub use text_match::{
     MAX_MATCH_TERMS, MatchOptions, MatchRange, TextMatch, TextMatchQuery, find_term_ranges,
     is_word_match_at, normalize_match_text, split_match_terms, text_matches_terms, with_text_match,
