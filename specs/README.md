@@ -74,6 +74,7 @@ same pull request.
 | [MERGE-VIEW.md](MERGE-VIEW.md) | The three-way merge view |
 | [REDLINE-COMPARE.md](REDLINE-COMPARE.md) | Rich documents compared block by block |
 | [MARKDOWN.md](MARKDOWN.md) | Markdown parsed and drawn as prose |
+| [RICH-TEXT-EDITOR.md](RICH-TEXT-EDITOR.md) | A field for formatted text on the canvist engine |
 | [COMMENT-COMPOSER.md](COMMENT-COMPOSER.md) | Comment box with submit, cancel and `@` mentions |
 | [COMMENT-THREAD.md](COMMENT-THREAD.md) | Comments on an anchor: replies, resolve, edit, delete and activity |
 | [CHAT-TRANSCRIPT.md](CHAT-TRANSCRIPT.md) | Conversation feed, chat messages, parts and grouping |
