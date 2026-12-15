@@ -286,6 +286,9 @@ impl Widget for ChatTypingIndicator {
         let (rect, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &words));
         live_region(ui, response.id, Role::Status, egui::accesskit::Live::Polite);
+        // A role change after the label drops it: name the status again.
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_label(words.clone()));
         if words.is_empty() {
             return response;
         }

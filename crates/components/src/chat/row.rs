@@ -1,0 +1,378 @@
+//! One message of the chat: its view, parts, actions, reactions, readers and thinking line
+//! (RC-CHAT-1.2 to 1.5, RC-CHAT-2, RC-CHAT-3).
+
+use egui::Ui;
+
+use super::model::{awaits_reader, has_written_text, read_message_text, to_excerpt};
+use super::{Chat, ChatResponse, State, ThinkingUntil};
+use crate::{
+    Avatar, ChatAuthor, ChatDelivery, ChatMessage, ChatMessageActions, ChatMessageData, ChatOrigin,
+    ChatPart, ChatParts, ChatQuoteData, ChatReactionChange, ChatReadReceipts, ChatStatus,
+    ChatStatusLine, ChatVariant, ChatWidth, GroupPosition, ReactionBar, StatusLineActivity,
+    TimePlacement, TranscriptRow, chat_reaction_entries,
+};
+
+/// Draws the message `index` of the chat in its transcript row.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(super) fn draw(
+    chat: &Chat<'_>,
+    ui: &mut Ui,
+    row: &TranscriptRow,
+    index: usize,
+    position: GroupPosition,
+    assistant: bool,
+    state: &mut State,
+    out: &mut ChatResponse,
+) {
+    let message = &chat.messages[index];
+    let origin = chat.origin_of(message);
+    let sent = origin == ChatOrigin::Sent;
+    let system = origin == ChatOrigin::System;
+    let display = &chat.display;
+    let streaming = message.status == ChatStatus::Streaming;
+    let waiting = streaming && awaits_reader(message);
+    let written = has_written_text(message);
+    let show_avatars = display.show_avatars.unwrap_or(!assistant_preset(chat));
+    let show_names = display.show_author_names.unwrap_or(!assistant_preset(chat));
+    let placement = if written || message.deleted {
+        display.time_placement
+    } else {
+        display
+            .activity_time_placement
+            .unwrap_or(display.time_placement)
+    };
+    // A time shows only on the last message of a group, unless every time shows (RC-CHAT-1.4).
+    let last_of_group = matches!(position, GroupPosition::Single | GroupPosition::Last);
+    let placement = if last_of_group || display.shows_every_time {
+        placement
+    } else {
+        TimePlacement::None
+    };
+    let (variant, width) = if system {
+        (ChatVariant::Bubble, None)
+    } else if sent {
+        (
+            display.sent_variant,
+            display.sent_width.or(preset_width(chat, true)),
+        )
+    } else {
+        (
+            display.received_variant,
+            display.received_width.or(preset_width(chat, false)),
+        )
+    };
+    let caret = display.streaming_caret
+        && chat.preset != super::ChatPreset::Standard
+        && !sent
+        && streaming
+        && message.status_text.is_none()
+        && matches!(message.parts.last(), Some(ChatPart::Text(text)) if !text.text.trim().is_empty())
+        && thinking(chat, message, assistant).is_none();
+
+    // The commands (RC-CHAT-2.1).
+    let text = read_message_text(message);
+    let actions = actions_of(chat, message, &text, assistant, sent, system);
+    let mut bar = None;
+    // The reactions, whoever reacted (RC-CHAT-2.2).
+    let entries = chat_reaction_entries(
+        &message.reactions,
+        |id| chat.participant(id).map(|p| p.name.clone()),
+        chat.current_user,
+    );
+    let chips_toggle = chat.commands.react && !assistant;
+    let mut toggled = None;
+    // Who read up to here (RC-CHAT-3.3).
+    let readers: Vec<Avatar> = chat
+        .read_positions
+        .iter()
+        .filter(|(who, at)| at == &message.id && who != chat.current_user)
+        .map(|(who, _)| Avatar::new(chat.name_of(who)).color_key(who.clone()))
+        .collect();
+    let mut view = ChatMessage::new(message.id.clone())
+        .row(row)
+        .origin(origin)
+        .group_position(position)
+        .time(message.created_at.clone())
+        .now(chat.now)
+        .status(message.status)
+        .awaiting_response(waiting)
+        .edited(message.edited)
+        .deleted(message.deleted)
+        .error(message.error.clone())
+        .variant(variant)
+        .show_avatar(show_avatars)
+        .show_author_name(show_names)
+        .time_placement(placement)
+        .collapse_footer_time(display.collapse_footer_time)
+        .streaming_caret(caret);
+    if let Some(width) = width {
+        view = view.width(width);
+    }
+    if let Some(author) = message.author_id.as_deref()
+        && !system
+    {
+        view = view.author(
+            chat.participant(author)
+                .map_or_else(|| ChatAuthor::new(author), super::ChatParticipant::author),
+        );
+    }
+    if let Some(delivery) = message.delivery {
+        view = view.delivery(delivery);
+    }
+    let failed =
+        message.status == ChatStatus::Error || message.delivery == Some(ChatDelivery::Failed);
+    view = view.retry(chat.commands.retry && failed);
+    if let Some(quoted) = message
+        .reply_to
+        .as_deref()
+        .and_then(|id| chat.messages.iter().find(|m| m.id == id))
+    {
+        let author = quoted
+            .author_id
+            .as_deref()
+            .map(|id| chat.name_of(id))
+            .unwrap_or_default();
+        view = view.quote(
+            ChatQuoteData::new(author, to_excerpt(&read_message_text(quoted)))
+                .message_id(quoted.id.clone()),
+        );
+    }
+
+    if actions.has_commands() {
+        let held = actions.is_open(ui.ctx());
+        view = view
+            .actions_held(held)
+            .actions(|ui| bar = Some(actions.bar(ui)));
+    }
+
+    if !entries.is_empty() {
+        let list = &entries;
+        view = view.reactions(|ui| {
+            toggled = ReactionBar::new(list)
+                .toggles(chips_toggle)
+                .show(ui)
+                .toggled;
+        });
+    }
+
+    if !readers.is_empty() {
+        view = view.readers(|ui| {
+            ui.add(ChatReadReceipts::new(readers));
+        });
+    }
+
+    let line = thinking(chat, message, assistant);
+    let expansion = state.expansions.entry(message.id.clone()).or_default();
+    let shown = view.show(ui, |ui| {
+        let parts = shown_parts(chat, message);
+        let mut part_view = ChatParts::new(&message.id, &parts)
+            .streaming(streaming)
+            .text_format(chat.text_format)
+            .approvable(chat.commands.approve && drives_assistant(chat))
+            .deniable(chat.commands.deny && drives_assistant(chat))
+            .always_allowable(chat.commands.always && drives_assistant(chat))
+            .answers_questions(chat.commands.answer && drives_assistant(chat))
+            .dismisses_questions(chat.commands.dismiss && drives_assistant(chat))
+            .expansion(expansion);
+        if let Some(expands) = chat
+            .expands_activity
+            .or_else(|| assistant_preset(chat).then_some(false))
+        {
+            part_view = part_view.expands_activity(expands);
+        }
+        if drives_assistant(chat) {
+            part_view = part_view.apply_code(chat.apply_code.as_deref());
+        }
+        let parts_out = (!parts.is_empty()).then(|| part_view.show(ui));
+        if let Some((text, activity)) = line {
+            ChatStatusLine::new(("chat-thinking", &message.id))
+                .text(text.as_deref().or(chat.thinking_text.as_deref()))
+                .activity(activity)
+                .icon(chat.thinking_icon)
+                .show(ui);
+        }
+        parts_out
+    });
+
+    // Reports what the reader did.
+    let mut acted = actions.menu(&shown.response);
+    if let Some(bar) = bar {
+        acted.merge(bar);
+    }
+    let id = message.id.clone();
+    if acted.copied {
+        out.copied = Some(id.clone());
+    }
+    if let Some(feedback) = acted.feedback {
+        out.feedback = Some((id.clone(), feedback));
+    }
+    if acted.replied {
+        state.reply_to = Some(id.clone());
+        state.editing = None;
+    }
+    if acted.edited {
+        state.editing = Some(id.clone());
+        state.reply_to = None;
+    }
+    if acted.deleted {
+        out.deleted = Some(id.clone());
+    }
+    let reacted = toggled.or_else(|| acted.reacted.map(|emoji| (emoji, true)));
+    if let Some((emoji, reacted)) = reacted {
+        out.reacted = Some((
+            id.clone(),
+            ChatReactionChange {
+                emoji,
+                participant_id: chat.current_user.to_owned(),
+                reacted,
+            },
+        ));
+    }
+    if shown.retry {
+        out.retried = Some(id.clone());
+    }
+    if let Some(Some(parts)) = shown.inner {
+        if parts.approved.is_some() {
+            out.approved = parts.approved;
+        }
+        if parts.denied.is_some() {
+            out.denied = parts.denied;
+        }
+        if parts.always_allowed.is_some() {
+            out.always_allowed = parts.always_allowed;
+        }
+        if parts.answered.is_some() {
+            out.answered = parts.answered;
+        }
+        if parts.dismissed_question.is_some() {
+            out.dismissed_question = parts.dismissed_question;
+        }
+        if parts.applied_code.is_some() {
+            out.applied_code = parts.applied_code;
+        }
+        if let Some(attachment) = parts.retried_attachment {
+            out.retried_attachment = Some((id, attachment));
+        }
+    }
+}
+
+/// Whether the assistant preset sets this chat's defaults.
+fn assistant_preset(chat: &Chat<'_>) -> bool {
+    chat.preset == super::ChatPreset::Assistant
+}
+
+/// Whether the chat may drive an assistant: a standard chat leaves out approvals, questions,
+/// feedback and Apply (RC-CHAT-1.6).
+fn drives_assistant(chat: &Chat<'_>) -> bool {
+    chat.preset != super::ChatPreset::Standard
+}
+
+/// The preset's width for the reader's messages or everyone else's.
+fn preset_width(chat: &Chat<'_>, sent: bool) -> Option<ChatWidth> {
+    match chat.preset {
+        super::ChatPreset::None => None,
+        super::ChatPreset::Standard => Some(ChatWidth::Inset),
+        super::ChatPreset::Assistant => Some(if sent {
+            ChatWidth::Inset
+        } else {
+            ChatWidth::Full
+        }),
+    }
+}
+
+/// The parts a message shows: a standard chat draws no reasoning, tool calls, questions or
+/// plans (RC-CHAT-1.6).
+fn shown_parts(chat: &Chat<'_>, message: &ChatMessageData) -> Vec<ChatPart> {
+    if drives_assistant(chat) {
+        return message.parts.clone();
+    }
+    message
+        .parts
+        .iter()
+        .filter(|part| {
+            !matches!(
+                part,
+                ChatPart::Reasoning(_)
+                    | ChatPart::ToolCall(_)
+                    | ChatPart::Question(_)
+                    | ChatPart::Plan(_)
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+/// The commands a message offers (RC-CHAT-2.1).
+fn actions_of<'m>(
+    chat: &Chat<'_>,
+    message: &'m ChatMessageData,
+    text: &'m str,
+    assistant: bool,
+    sent: bool,
+    system: bool,
+) -> ChatMessageActions<'m> {
+    let commands = &chat.commands;
+    let complete = message.status == ChatStatus::Complete;
+    let offered = !message.deleted && !system;
+    let has_text = !text.trim().is_empty();
+    let author_is_assistant = message
+        .author_id
+        .as_deref()
+        .and_then(|id| chat.participant(id))
+        .is_some_and(|p| p.kind == super::ParticipantKind::Assistant);
+    let composer = chat.composer;
+    let mut actions = ChatMessageActions::new(("chat-message", &message.id))
+        .size(rusty_theme::Size::Xs)
+        .reply(offered && commands.reply && composer && (!assistant || (complete && has_text)));
+    if offered && commands.copy && complete && has_text {
+        actions = actions.copy_text(text);
+    }
+    if offered && commands.ratings && complete && author_is_assistant && drives_assistant(chat) {
+        actions = actions
+            .ratings(true)
+            .feedback_reasons(chat.feedback_reasons.iter().cloned());
+    }
+    if !assistant && offered {
+        actions = actions
+            .react(commands.react)
+            .edit(commands.edit && composer && sent && has_text)
+            .delete(commands.delete && sent);
+    }
+    actions
+}
+
+/// The thinking line of a streaming reply, with its text (the reply's status text) and activity
+/// (RC-CHAT-3.2); none for a reply that waits for the reader.
+fn thinking(
+    chat: &Chat<'_>,
+    message: &ChatMessageData,
+    assistant: bool,
+) -> Option<(Option<String>, StatusLineActivity)> {
+    let streaming = message.status == ChatStatus::Streaming;
+    let sent = message.author_id.as_deref() == Some(chat.current_user);
+    if !streaming || sent || awaits_reader(message) || !drives_assistant(chat) {
+        return None;
+    }
+    let until = chat.thinking_until.unwrap_or(if assistant_preset(chat) {
+        ThinkingUntil::Content
+    } else {
+        ThinkingUntil::Text
+    });
+    let _ = assistant;
+    if message.parts.is_empty() || message.status_text.is_some() {
+        return Some((message.status_text.clone(), StatusLineActivity::Thinking));
+    }
+    let latest_text = matches!(message.parts.last(), Some(ChatPart::Text(_)));
+    match until {
+        ThinkingUntil::Content => None,
+        ThinkingUntil::Text => (!latest_text).then_some((None, StatusLineActivity::Thinking)),
+        ThinkingUntil::End => Some((
+            None,
+            if latest_text {
+                StatusLineActivity::Writing
+            } else {
+                StatusLineActivity::Thinking
+            },
+        )),
+    }
+}

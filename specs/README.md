@@ -85,6 +85,7 @@ same pull request.
 | [CHAT-MESSAGE-ACTIONS.md](CHAT-MESSAGE-ACTIONS.md) | A message's commands: bar, context menu, feedback, reactions |
 | [CHAT-MODEL-PICKER.md](CHAT-MODEL-PICKER.md) | Choosing the model and reasoning effort in a composer |
 | [CHAT-STREAM.md](CHAT-STREAM.md) | Chat messages as data, and the reducer folding a streamed reply |
+| [CHAT.md](CHAT.md) | The chat: header, transcript, thinking line, composer and disclaimer |
 | [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |

@@ -37,6 +37,7 @@ mod carousel;
 mod cascader_field;
 mod character_grid;
 mod chart;
+mod chat;
 mod chat_activity;
 mod chat_conversation;
 mod chat_message_actions;
@@ -218,6 +219,10 @@ pub use chart::{
     LineVariant, LinkedChannel, LinkedLayout, LinkedLineChart, LinkedResponse, Reference,
     ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
     ValueRef, ViewResponse, XValue, series_color,
+};
+pub use chat::{
+    Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatResponse,
+    ParticipantKind, ThinkingUntil,
 };
 pub use chat_activity::{
     ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,

@@ -1562,6 +1562,14 @@ pub const CHAT_REASONING_STREAMING: &str = "Thinking\u{2026}";
 pub const CHAT_STEPS_RUNNING: &str = "Working\u{2026}";
 /// `chatThinking`: the status line's text while the assistant thinks.
 pub const CHAT_THINKING: &str = "Thinking\u{2026}";
+/// `chatSearch`: names the chat's search.
+pub const CHAT_SEARCH: &str = "Search this conversation";
+/// `chatReplyingTo`: leads the banner above the composer while the reader writes a reply.
+pub const CHAT_REPLYING_TO: &str = "Replying to";
+/// `chatCancelReply`: names the button that stops replying.
+pub const CHAT_CANCEL_REPLY: &str = "Cancel reply";
+/// `chatEditingMessage`: the banner above the composer while the reader edits a message.
+pub const CHAT_EDITING_MESSAGE: &str = "Editing your message";
 /// `chatPlan`: names a plan without a title.
 pub const CHAT_PLAN: &str = "Plan";
 
