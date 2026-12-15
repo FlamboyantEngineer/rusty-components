@@ -11,7 +11,8 @@
 //! accordions, popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers,
 //! toasts, a live-region announcer, loading overlays and tours; and avatars, avatar groups, user
 //! identities, steps, description lists and relative times; and prose tables, segmented bars,
-//! pagination, load more buttons, images and text matches.
+//! pagination, load more buttons, images and text matches; and scroll regions, outlines,
+//! navigation rails, carousels and trees.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -25,6 +26,7 @@ mod breadcrumb;
 mod button;
 mod card;
 mod card_grid;
+mod carousel;
 mod chart;
 mod choice;
 mod choice_group;
@@ -55,7 +57,9 @@ mod masked_text_field;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
+mod navigation_rail;
 mod number_field;
+mod outline;
 mod overflow_list;
 mod overlay;
 mod pagination;
@@ -67,6 +71,7 @@ mod prose_table;
 mod rating_field;
 mod reaction_bar;
 mod relative_time;
+mod scroll_region;
 mod search_field;
 mod section;
 mod segmented_bar;
@@ -85,6 +90,7 @@ mod text_match;
 mod textarea;
 mod tooltip;
 mod trace;
+mod tree;
 mod zoom_control;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
@@ -99,6 +105,9 @@ pub use card::{
     PresentationSteps,
 };
 pub use card_grid::{CardGrid, CardGridItem, CardGridResponse, CardGridSlot};
+pub use carousel::{
+    CAROUSEL_INTERVAL, Carousel, CarouselPagination, CarouselResponse, MountSlides, carousel_step,
+};
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
     ChartEvent, ChartResponse, Date, DonutChart, DonutSegment, EventChart, LineChart, LineSeries,
@@ -165,8 +174,16 @@ pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
 };
+pub use navigation_rail::{
+    NavigationRail, NavigationRailResponse, RAIL_COLLAPSED_WIDTH, RAIL_WIDTH, RailItem, RailUi,
+    rail_count_text,
+};
 pub use number_field::{
     CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
+};
+pub use outline::{
+    CurrentReason, NumberOptions, NumberStyle, Outline, OutlineHeading, OutlineResponse,
+    format_outline_number,
 };
 pub use overflow_list::{CollapseFrom, OverflowList, OverflowResponse};
 pub use overlay::{
@@ -205,6 +222,10 @@ pub use reaction_bar::{
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
+pub use scroll_region::{
+    EDGE_DISTANCE_CAP, EdgeDistances, OverviewMarker, ScrollAxis, ScrollRegion,
+    ScrollRegionResponse, ScrollbarMode, ScrollbarVisibility, overview_segments, scroll_spy,
+};
 pub use search_field::{SearchField, SearchFieldResponse, SearchLabelLayout};
 pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};
 pub use segmented_bar::{
@@ -228,6 +249,10 @@ pub use text_match::{
 pub use textarea::Textarea;
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+pub use tree::{
+    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
+    TreeNode, TreeResponse, TreeState,
+};
 pub use zoom_control::{
     DEFAULT_ZOOM_LEVELS, ZoomControl, ZoomPreset, ZoomResponse, find_next_zoom_level, format_zoom,
 };

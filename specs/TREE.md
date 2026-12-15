@@ -1,0 +1,103 @@
+# Tree
+
+`Tree` follows ui-components' Tree: a hierarchy of rows that expands and collapses, selects (with
+checkboxes and propagation), moves by keys, filters by text, loads children on demand, renames in
+place, groups top-level rows in sections and reveals rows by id. Nodes are plain `TreeNode` data;
+the owner keeps expansion and selection in a `TreeState`, so it can persist or change them.
+
+## RC-TREE-1 Rows
+
+- **1.1** A `Tree` node named by `label`, with a `TreeItem` per shown row named by its text value
+  (the label by default), publishing its level and, for a row with children, whether it is
+  expanded.
+- **1.2** Every row has the same anatomy: indent of (level − 1) × `indent`, the 20 px expand button
+  (or a spacer), the checkbox with `checkbox_selection`, the state marks when the current or
+  selected rows are marked by a glyph, the icon, the label (truncated), the new mark, muted small
+  metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 28, 32 or
+  40 px tall at `Sm`, `Md` and `Lg`, with the radius; hover takes the hover fill, a press the
+  pressed fill.
+- **1.3** The expand button draws a chevron to the end (down when expanded) or, with
+  `ExpandGlyph::PlusMinus`, plus and minus, in the muted color.
+
+## RC-TREE-2 Expansion
+
+- **2.1** The expand button, named "Expand <label>" or "Collapse <label>", Right and Left, and a
+  press on a branch of a tree with no selection, no actions and no link toggle expansion, kept in
+  `TreeState::expanded`; `expanded_changed` reports it.
+- **2.2** `has_children` makes a row without loaded children expandable; while `pending` holds
+  an expanded row, a loading row ("Loading") shows below it, indented 24 px past the row.
+- **2.4** An expanded row with no children loaded, not pending and not failed, asks once for its
+  children: `load` reports `(id, Initial)`. A `load_error` shows an Inline Error in the loading row
+  whose Retry reports `(id, Retry)`. Requests are forgotten once their branch leaves.
+
+## RC-TREE-3 Interaction
+
+- **3.1** The tree is one tab stop: the row focused last, else the current row, else the first
+  enabled row. Down and Up move between shown rows, Home and End to the first and last, Right
+  expands a branch and on an expanded one moves to its first child, Left collapses and otherwise
+  moves to the parent, and typed letters run typeahead over the text values. A row that assistive
+  technology focuses becomes the tab stop.
+- **3.2** `selection_mode` and `selection_behavior` select rows into `TreeState::selected`:
+  toggle presses toggle, replace presses replace (Ctrl adds); Space toggles. Selected rows report
+  `selected`. Disabled rows cannot be selected, activated or expanded, and are drawn disabled, or
+  greyed out in a `picker` tree.
+- **3.3** With `actions`, a press (toggle behaviour), a double click or Enter (replace behaviour)
+  reports the row in `action`. The owner's trailing controls act on their own.
+- **3.4** A `link` row reports `action` on a press or Enter.
+- **3.5** `current` marks its row `aria-current` (`page` on a link row, `true` otherwise).
+- **3.7** `marks` draws the current row with an accent tint and outline (the default), a strong or
+  underlined label, or an accent dot or caret, and selected rows with the selected fill (the
+  default) or a muted dot or caret; dots and carets sit in a slot every row reserves. A `new` row
+  is described as "New" and draws a 6 px success dot after its label.
+- **3.9** `item_menu` lists a row's context-menu entries; choosing one reports `(row, entry)` in
+  `menu_action`.
+
+## RC-TREE-4 States and options
+
+- **4.1** `loading` marks the tree busy while it shows items; an empty loading tree shows a
+  loading empty state.
+- **4.2** An empty tree shows `empty_text` in a small empty state, and nothing without it.
+- **4.3** `size` (`Sm` default, `Md`, `Lg`) and `picker`.
+- **4.5** Past 100 items (or with `virtualized(Some(true))`), only the rows in view, the tab stop
+  and a row being focused are drawn; `max_height` bounds the tree, which then scrolls.
+
+## RC-TREE-5 Checkbox selection
+
+- **5.1** `checkbox_selection` draws a checkbox named "Select <label>" in each row of a selecting
+  tree.
+- **5.2** With `selection_propagation` in multiple selection, selecting or deselecting a row does
+  the same to its loaded enabled descendants, and each branch is then selected exactly when all
+  its enabled children are; a row not selected while a descendant is shows a mixed checkbox.
+
+## RC-TREE-6 Filtering
+
+- **6.1** While `filter` is not blank, only rows whose text holds every term (case and accents
+  aside), their ancestors and their descendants show. The ancestors of matches open; expanding
+  and collapsing then changes the filter's own expansion, which a new query starts again, and the
+  reader's expansion returns once the filter clears.
+- **6.2** Ctrl+A (Cmd+A) in multiple selection selects the shown rows that are not disabled.
+
+## RC-TREE-7 Renaming
+
+- **7.1** With `renamable`, F2 on an enabled row replaces its label with a field named "Rename"
+  holding the text, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
+  trimmed name when it is not blank and differs; Escape abandons. Enter and Escape return focus to
+  the row.
+
+## RC-TREE-8 Sections
+
+- **8.1** Top-level nodes with a `section` group under muted extra-small strong headings (row
+  headers that take no focus), in the order of each section's first item; nodes without one come
+  first. Levels are unchanged and keys run across sections.
+
+## RC-TREE-9 Revealing rows
+
+- **9.1** `reveal(id, focus)` scrolls the row into view and, with `focus`, focuses it; `reveal`
+  answers `Ok(())`.
+- **9.2** A row not shown answers `Missing` (no loaded node), `Filtered` or `Collapsed`; revealing
+  never expands rows or loads children.
+
+## Not ported
+
+Reordering (`TREE-REORDER.md`), wrapping labels, refresh on expand and reload commands, owner key
+hooks, Shift+F10 menus, async rename feedback, `canRename` and server rendering.

@@ -408,8 +408,7 @@ impl TagsLayout<'_, '_> {
         let mut out = TagsOutcome::default();
         let mut move_to = None;
         let mut remove_at: Option<Vec<usize>> = None;
-        for index in 0..count {
-            let rect = places[index];
+        for (index, &rect) in places.iter().enumerate().take(count) {
             let tag = &self.tags[index];
             let tag_id = self.tag_id(index);
             let usable = self.usable(index);

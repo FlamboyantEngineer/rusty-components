@@ -68,6 +68,11 @@ same pull request.
 | [STEPS.md](STEPS.md) | Steps, description list, relative time |
 | [COLLECTIONS.md](COLLECTIONS.md) | Prose table, segmented bar, pagination, load more |
 | [CONTENT-MEDIA.md](CONTENT-MEDIA.md) | Image, text match |
+| [SCROLL-REGION.md](SCROLL-REGION.md) | Scroll region |
+| [OUTLINE.md](OUTLINE.md) | Outline, outline numbers |
+| [NAVIGATION-RAIL.md](NAVIGATION-RAIL.md) | Navigation rail |
+| [CAROUSEL.md](CAROUSEL.md) | Carousel |
+| [TREE.md](TREE.md) | Tree |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there

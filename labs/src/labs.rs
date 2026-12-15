@@ -22,6 +22,7 @@ use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::people_labs::{self, PeopleState};
 use crate::picker_labs::{self, PickerState};
+use crate::scroll_labs::{self, ScrollState};
 use crate::section::{caption, row, section};
 use crate::simple_field_labs::{self, SimpleFieldState};
 
@@ -197,6 +198,16 @@ pub enum Lab {
     Image,
     /// Text matches.
     TextMatch,
+    /// Scroll regions.
+    ScrollRegion,
+    /// Outlines.
+    Outline,
+    /// Navigation rails.
+    NavigationRail,
+    /// Carousels.
+    Carousel,
+    /// Trees.
+    Tree,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -306,6 +317,11 @@ impl Lab {
         Self::LoadMore,
         Self::Image,
         Self::TextMatch,
+        Self::ScrollRegion,
+        Self::Outline,
+        Self::NavigationRail,
+        Self::Carousel,
+        Self::Tree,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -405,6 +421,11 @@ impl Lab {
             Self::LoadMore => "load-more",
             Self::Image => "image",
             Self::TextMatch => "text-match",
+            Self::ScrollRegion => "scroll-region",
+            Self::Outline => "outline",
+            Self::NavigationRail => "navigation-rail",
+            Self::Carousel => "carousel",
+            Self::Tree => "tree",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -510,6 +531,11 @@ impl Lab {
             Self::LoadMore => "Load more",
             Self::Image => "Image",
             Self::TextMatch => "Text match",
+            Self::ScrollRegion => "Scroll region",
+            Self::Outline => "Outline",
+            Self::NavigationRail => "Navigation rail",
+            Self::Carousel => "Carousel",
+            Self::Tree => "Tree",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -734,6 +760,21 @@ impl Lab {
             Self::TextMatch => {
                 "A query's terms marked inside labels, folding case, separators and optionally accents."
             }
+            Self::ScrollRegion => {
+                "Areas that scroll on their own: overlay or native bars, edge fades, overview marks and stick to bottom."
+            }
+            Self::Outline => {
+                "A document's headings as nested links that follow the reading position, number entries and collapse sections."
+            }
+            Self::NavigationRail => {
+                "An application's side navigation: sections, counts, groups, a collapse button and a resize handle."
+            }
+            Self::Carousel => {
+                "Slides a page at a time with previous and next, dots or thumbnails, arrow keys, swiping and rotation."
+            }
+            Self::Tree => {
+                "Hierarchies of rows: expansion, selection with propagation, keys, filtering, lazy children, renaming and sections."
+            }
             Self::Disclosure => {
                 "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
             }
@@ -856,6 +897,11 @@ impl Lab {
             Self::LoadMore => collection_labs::load_more(ui, &mut state.collection),
             Self::Image => collection_labs::image(ui, &mut state.collection),
             Self::TextMatch => collection_labs::text_match(ui, &mut state.collection),
+            Self::ScrollRegion => scroll_labs::scroll_region(ui, &mut state.scroll),
+            Self::Outline => scroll_labs::outline(ui, &mut state.scroll),
+            Self::NavigationRail => scroll_labs::navigation_rail(ui, &mut state.scroll),
+            Self::Carousel => scroll_labs::carousel(ui, &mut state.scroll),
+            Self::Tree => scroll_labs::tree(ui, &mut state.scroll),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
@@ -881,6 +927,7 @@ impl Lab {
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.people.events())
+            .chain(state.scroll.events())
             .chain(state.collection.events())
             .chain(state.overlay.events())
             .collect();
@@ -917,6 +964,7 @@ pub struct State {
     display: DisplayState,
     people: PeopleState,
     collection: CollectionState,
+    scroll: ScrollState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -954,6 +1002,7 @@ impl Default for State {
             display: DisplayState::default(),
             people: PeopleState::default(),
             collection: CollectionState::default(),
+            scroll: ScrollState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
