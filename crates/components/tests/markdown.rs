@@ -1,0 +1,188 @@
+//! Markdown: the parsed tree and the drawn document (specs/MARKDOWN.md).
+
+use egui::Role;
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    Markdown, MarkdownAlign, MarkdownBlock, MarkdownInline, MarkupImagePolicy,
+    list_markdown_headings, parse_markdown,
+};
+
+fn text(value: &str) -> MarkdownInline {
+    MarkdownInline::Text(value.to_owned())
+}
+
+// RC-MARKDOWN-1.1, 1.2, 1.3: headings with unique slugs, paragraphs, soft and hard breaks.
+#[test]
+fn rc_markdown_1_parses_headings_and_paragraphs() {
+    let document = parse_markdown("# Install\n\nFirst line\nsecond  \nthird\n\nInstall\n===\n");
+    assert_eq!(
+        document.children,
+        [
+            MarkdownBlock::Heading {
+                level: 1,
+                id: "install".to_owned(),
+                children: vec![text("Install")],
+            },
+            MarkdownBlock::Paragraph(vec![
+                text("First line\nsecond"),
+                MarkdownInline::LineBreak,
+                text("third"),
+            ]),
+            MarkdownBlock::Heading {
+                level: 1,
+                id: "install-2".to_owned(),
+                children: vec![text("Install")],
+            },
+        ]
+    );
+    let headings = list_markdown_headings(&document, "doc-");
+    assert_eq!(headings[1].id, "doc-install-2");
+    assert_eq!(headings[1].label, "Install");
+}
+
+// RC-MARKDOWN-1.4, 1.6, 1.7, 1.9: code, lists (tight and loose), task items, breaks.
+#[test]
+fn rc_markdown_1_parses_code_lists_and_tasks() {
+    let document = parse_markdown(
+        "```rust extra\nfn main() {}\n```\n\n- [x] Done\n- [ ] To do\n\n3. one\n\n4. two\n\n---\n",
+    );
+    assert_eq!(
+        document.children[0],
+        MarkdownBlock::CodeBlock {
+            language: Some("rust".to_owned()),
+            text: "fn main() {}\n".to_owned(),
+        }
+    );
+    let MarkdownBlock::List(tasks) = &document.children[1] else {
+        panic!("a list");
+    };
+    assert!(tasks.tight);
+    assert_eq!(tasks.items[0].checked, Some(true));
+    assert_eq!(tasks.items[1].checked, Some(false));
+    assert_eq!(
+        tasks.items[1].children,
+        [MarkdownBlock::Paragraph(vec![text("To do")])]
+    );
+    let MarkdownBlock::List(numbers) = &document.children[2] else {
+        panic!("a list");
+    };
+    assert!(numbers.ordered && !numbers.tight);
+    assert_eq!(numbers.start, 3);
+    assert_eq!(document.children[3], MarkdownBlock::ThematicBreak);
+}
+
+// RC-MARKDOWN-1.5, 1.8, 1.10, 1.11: quotes, tables, inline formatting and links.
+#[test]
+fn rc_markdown_1_parses_quotes_tables_and_inlines() {
+    let document = parse_markdown(
+        "> *a* **b** ~~c~~ `d` [e](/guide \"Guide\")\n\n| Name | Size |\n| :--- | ---: |\n| x | 1 |\n",
+    );
+    let MarkdownBlock::Blockquote(quote) = &document.children[0] else {
+        panic!("a quote");
+    };
+    assert_eq!(
+        quote[0],
+        MarkdownBlock::Paragraph(vec![
+            MarkdownInline::Emphasis(vec![text("a")]),
+            text(" "),
+            MarkdownInline::Strong(vec![text("b")]),
+            text(" "),
+            MarkdownInline::Strikethrough(vec![text("c")]),
+            text(" "),
+            MarkdownInline::InlineCode("d".to_owned()),
+            text(" "),
+            MarkdownInline::Link {
+                href: "/guide".to_owned(),
+                title: Some("Guide".to_owned()),
+                children: vec![text("e")],
+            },
+        ])
+    );
+    let MarkdownBlock::Table(table) = &document.children[1] else {
+        panic!("a table");
+    };
+    assert_eq!(
+        table.align,
+        [Some(MarkdownAlign::Start), Some(MarkdownAlign::End)]
+    );
+    assert_eq!(table.header, [vec![text("Name")], vec![text("Size")]]);
+    assert_eq!(table.rows, [vec![vec![text("x")], vec![text("1")]]]);
+}
+
+// RC-MARKDOWN-1.12: raw HTML stays text; unsafe links and images lose their destination.
+#[test]
+fn rc_markdown_1_12_keeps_content_safe() {
+    let document = parse_markdown(
+        "<b>bold</b> [run](javascript:alert(1)) ![pic](data:image/png;base64,AA) <a@b.example>\n",
+    );
+    let MarkdownBlock::Paragraph(children) = &document.children[0] else {
+        panic!("a paragraph");
+    };
+    assert_eq!(children[0], text("<b>bold</b> run pic "));
+    assert_eq!(
+        children[1],
+        MarkdownInline::Link {
+            href: "mailto:a@b.example".to_owned(),
+            title: None,
+            children: vec![text("a@b.example")],
+        }
+    );
+}
+
+// RC-MARKDOWN-1.5: hostile nesting parses and draws without overflowing the stack.
+#[test]
+fn rc_markdown_1_5_deep_nesting_is_capped() {
+    let source = format!("{}deep\n", "> ".repeat(5000));
+    let document = parse_markdown(&source);
+    let mut depth = 0;
+    let mut blocks = &document.children;
+    while let Some(MarkdownBlock::Blockquote(children)) = blocks.first() {
+        depth += 1;
+        blocks = children;
+    }
+    assert_eq!(depth, 32);
+    assert_eq!(blocks[0], MarkdownBlock::Paragraph(vec![text("deep")]));
+}
+
+const PAGE: &str = "# Guide\n\nRead the [setup](#setup) first.\n\n- [x] Water the beds\n- Plant beans\n\n## Setup\n\n![Seed tray](https://example.com/tray.png)\n";
+
+fn harness(images: MarkupImagePolicy) -> Harness<'static, Option<String>> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 700.0))
+        .build_ui_state(
+            move |ui, clicked: &mut Option<String>| {
+                let response = Markdown::new("doc", PAGE).images(images).show(ui);
+                if response.clicked_link.is_some() {
+                    clicked.clone_from(&response.clicked_link);
+                }
+            },
+            None,
+        )
+}
+
+// RC-MARKDOWN-2.1, 2.3, 2.6, 3.1: headings, paragraphs, links, lists and read-only task boxes
+// keep their roles.
+#[test]
+fn rc_markdown_2_draws_native_semantics() {
+    let mut harness = harness(MarkupImagePolicy::Link);
+    harness.run();
+    let heading = harness.get_by_role_and_label(Role::Heading, "Setup");
+    assert_eq!(heading.accesskit_node().level(), Some(2));
+    assert!(harness.query_by_role(Role::List).is_some());
+    let task = harness.get_by_label("Water the beds");
+    assert!(task.accesskit_node().is_read_only());
+    assert_eq!(harness.query_all_by_role(Role::ListItem).count(), 2);
+    harness.get_by_role_and_label(Role::Link, "setup").click();
+    harness.run();
+    assert_eq!(harness.state().as_deref(), Some("#setup"));
+    // With the link policy the image is a link named by its text.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Link, "Seed tray")
+            .is_some()
+    );
+}

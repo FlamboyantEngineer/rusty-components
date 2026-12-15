@@ -36,6 +36,8 @@ pub struct TextState {
     redline_split: bool,
     redline_decisions: rusty_components::RedlineDecisions,
     redline_event: Option<String>,
+    markdown_images: bool,
+    markdown_event: Option<String>,
 }
 
 impl Default for TextState {
@@ -63,6 +65,8 @@ impl Default for TextState {
             redline_split: false,
             redline_decisions: rusty_components::RedlineDecisions::new(),
             redline_event: None,
+            markdown_images: false,
+            markdown_event: None,
         }
     }
 }
@@ -981,6 +985,92 @@ pub fn redline_compare(ui: &mut Ui, state: &mut TextState) {
                     .redline_event
                     .as_deref()
                     .unwrap_or("Accept or reject a change to see the decision reported."),
+            );
+        },
+    );
+}
+
+const MARKDOWN: &str = r#"# Garden club guide
+
+Welcome to the club. Read the [first steps](#first-steps) before your first visit, and keep
+this page **bookmarked**: it changes with the *seasons*. Old rules are ~~struck out~~.
+
+## First steps
+
+1. Pick up a key from the [club desk](https://example.com/desk).
+2. Sign the rota.
+3. Choose a bed:
+   - north beds get the morning sun
+   - south beds stay warm late
+
+- [x] Read the safety notes
+- [ ] Bring gloves
+
+> A garden is a friend you can visit any time.
+> Keep the gate closed behind you.
+
+## Watering
+
+| Bed | Days | Litres |
+| :--- | :---: | ---: |
+| North | Mon, Thu | 12 |
+| South | daily | 20 |
+
+Set the timer with `rota water --at 7:00`:
+
+```toml
+[timer]
+start = "07:00"
+minutes = 15
+```
+
+---
+
+![Seed tray on the bench](https://example.com/tray.png "The seed tray")
+"#;
+
+/// The markdown lab.
+pub fn markdown(ui: &mut Ui, state: &mut TextState) {
+    section(
+        ui,
+        "Markdown",
+        "A guide in Markdown: heading links scroll, code blocks draw through Code block, and images load or stay links.",
+        |ui| {
+            ui.add(rusty_components::Switch::new(
+                &mut state.markdown_images,
+                "Load images",
+            ));
+            ui.add_space(8.0);
+            let images = if state.markdown_images {
+                rusty_components::MarkupImagePolicy::Show
+            } else {
+                rusty_components::MarkupImagePolicy::Link
+            };
+            let mut code = |ui: &mut Ui, block: &rusty_components::MarkdownBlock| {
+                let rusty_components::MarkdownBlock::CodeBlock { language, text } = block else {
+                    return false;
+                };
+                let mut code_block = rusty_components::CodeBlock::new(text.trim_end());
+                if let Some(language) = language {
+                    code_block = code_block.language(language.clone());
+                }
+                code_block.show(ui);
+                true
+            };
+            let response = rusty_components::Markdown::new("lab-markdown", MARKDOWN)
+                .images(images)
+                .heading_id_prefix("guide-")
+                .render_block(&mut code)
+                .show(ui);
+            if let Some(link) = response.clicked_link {
+                state.markdown_event = Some(format!("Followed {link}."));
+            }
+            caption(
+                ui,
+                state
+                    .markdown_event
+                    .as_deref()
+                    .unwrap_or("Follow a link to see it reported."),
             );
         },
     );
