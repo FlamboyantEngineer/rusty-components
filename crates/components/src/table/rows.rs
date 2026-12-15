@@ -46,7 +46,7 @@ impl CellValue {
 }
 
 /// A number as JavaScript's `String(number)` writes it, for the usual values.
-fn format_number(number: f64) -> String {
+pub(super) fn format_number(number: f64) -> String {
     if number.fract() == 0.0 && number.abs() < 1e15 {
         format!("{number:.0}")
     } else {

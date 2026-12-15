@@ -5,16 +5,17 @@ use std::collections::BTreeSet;
 
 use egui::Ui;
 use rusty_components::{
-    Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
+    Aggregate, Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
     CalendarViewState, Card, CellValue, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
     ColumnLabels, ColumnPin, ColumnWidth, DashboardGrid, DashboardItem, DashboardTile,
     DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, DragTrigger,
-    DropPosition, Glyph, MatrixItem, MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup,
-    RelationAxisOperation, RelationKind, RelationMatrix, RowMark, SegmentedChoice, SelectionMode,
-    Size, SortDescriptor, Table, TableColumn, TableSlot, TableState, Theme, Timeline,
-    TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone, Variant, apply_board_move,
-    apply_column_move, apply_table_move, set_relation, toggle_relation,
+    DropPosition, Glyph, GroupBy, MatrixItem, MatrixRelation, MenuEntry, RelationAxis,
+    RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
+    SegmentedChoice, SelectionMode, Size, SortDescriptor, Table, TableColumn, TableSlot,
+    TableState, Theme, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale,
+    Tone, Variant, apply_board_move, apply_column_move, apply_table_move, set_relation,
+    toggle_relation,
 };
 use rusty_theme::Weight;
 
@@ -1065,6 +1066,7 @@ struct TableLab {
     pages: TableState,
     large: TableState,
     more: TableState,
+    grouped: TableState,
     more_rows: Vec<Stock>,
     more_since: Option<f64>,
     paged_rows: Vec<Stock>,
@@ -1167,6 +1169,7 @@ impl Default for TableLab {
             pages: TableState::default(),
             large: TableState::default(),
             more: TableState::default(),
+            grouped: TableState::default(),
             more_rows: stock(20),
             more_since: None,
             paged_rows: stock(240),
@@ -1472,6 +1475,43 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             .max_height(360.0)
             .selection_mode(SelectionMode::Multiple)
             .show(ui, &mut lab.large);
+        },
+    );
+    row_groups(ui, lab);
+}
+
+fn row_groups(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Row groups",
+        "Rows group by Color, then by weight class. Each heading counts its rows; Origin counts the origins and Weight sums the group. Collapse a group with its chevron, or focus its row and press Left; sort Color to reverse the groups.",
+        |ui| {
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into()).sortable(true),
+                TableColumn::new("origin", "Origin", |row: &Fruit| row.origin.into())
+                    .aggregate(Aggregate::Count),
+                TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End)
+                    .sortable(true)
+                    .aggregate(Aggregate::Sum),
+            ];
+            let response = Table::new("Grouped fruit", &lab.fruit, &columns, |row| row.id.clone())
+                .group_by(vec![
+                    GroupBy::column("color"),
+                    GroupBy::computed("class", "Class", |row: &Fruit| {
+                        if row.weight >= 60 { "Heavy" } else { "Light" }.into()
+                    }),
+                ])
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &mut lab.grouped);
+            if response.groups_changed {
+                lab.log.push("groups changed".to_owned());
+            }
+            caption(
+                ui,
+                &format!("Collapsed groups: {}.", lab.grouped.collapsed_groups.len()),
+            );
         },
     );
 }
