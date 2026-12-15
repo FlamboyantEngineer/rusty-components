@@ -195,6 +195,8 @@ pub enum Lab {
     MessageScroller,
     /// A message composer with controls, editing, recall and a pending state.
     MessageComposer,
+    /// Chat activity.
+    ChatActivity,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -424,6 +426,7 @@ impl Lab {
         Self::ChatTranscript,
         Self::MessageScroller,
         Self::MessageComposer,
+        Self::ChatActivity,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -580,6 +583,7 @@ impl Lab {
             Self::ChatTranscript => "chat-transcript",
             Self::MessageScroller => "message-scroller",
             Self::MessageComposer => "message-composer",
+            Self::ChatActivity => "chat-activity",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -742,6 +746,7 @@ impl Lab {
             Self::ChatTranscript => "Chat transcript",
             Self::MessageScroller => "Message scroller",
             Self::MessageComposer => "Message composer",
+            Self::ChatActivity => "Chat activity",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -1014,6 +1019,9 @@ impl Lab {
             }
             Self::MessageComposer => {
                 "A message box that grows, sends on Enter, queues or sends at once while a reply runs, edits and recalls messages, with a row of menu, attach, emoji, select and toggle controls."
+            }
+            Self::ChatActivity => {
+                "An assistant's reasoning, groups of steps, plan and status line, opening while the work goes on and collapsing once it ends."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1318,6 +1326,7 @@ impl Lab {
             Self::MessageComposer => {
                 conversation_labs::message_composer(ui, &mut state.conversation);
             }
+            Self::ChatActivity => conversation_labs::chat_activity(ui, &mut state.conversation),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

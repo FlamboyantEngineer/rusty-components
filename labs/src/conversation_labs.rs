@@ -4,16 +4,18 @@
 use egui::Ui;
 use rusty_components::{
     ActivityKind, Attachment, AttachmentData, ChatAuthor, ChatDateSeparator, ChatDelivery,
-    ChatMessage, ChatOrigin, ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem,
-    ChatStatus, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor,
+    ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData, ChatReadReceipts,
+    ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps, ChatToolKind,
+    ChatTranscript, ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor,
     CommentComposer, CommentFormat, CommentThread, ComposerAction, ComposerMenuEvent,
     ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
     ComposerSuggestion, ComposerToggle, DeliveryPresentation, GroupOptions, GroupableMessage,
     MentionCandidate, MentionSearch, MenuEntry, MessageComposer, MessageScroller, MessageToken,
-    Reaction, ReactionBar, ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode,
-    ScrollerOpening, Submission, Switch, ThreadActivity, ThreadComment, TimePlacement, TokenKind,
-    TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages,
-    parse_mentions,
+    PlanStepStatus, Reaction, ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions,
+    ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, StatusLineActivity,
+    StatusLineIcon, StepsAction, Submission, Switch, ThreadActivity, ThreadComment, TimePlacement,
+    TokenKind, TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow,
+    group_chat_messages, parse_mentions,
 };
 
 use crate::section::{caption, section};
@@ -33,6 +35,7 @@ pub struct ConversationState {
     chat_event: Option<String>,
     scrollers: Option<ScrollerSamples>,
     composers: Option<ComposerSamples>,
+    activity: Option<ActivitySamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -1739,4 +1742,193 @@ fn describe_message(message: &ComposerMessage) -> String {
         .map(|t| format!("{:?} {}", t.kind, t.id))
         .collect();
     format!("{} [{}]", message.text, pills.join(", "))
+}
+
+/// The chat activity samples' progress.
+#[derive(Debug)]
+struct ActivitySamples {
+    /// How far the simulated reply got: 0 reasoning, 1 running a command, 2 done.
+    stage: u8,
+    reasoning_choice: Option<bool>,
+    plan: Vec<ChatPlanStep>,
+    status: usize,
+    writing: bool,
+}
+
+impl ActivitySamples {
+    fn new() -> Self {
+        Self {
+            stage: 0,
+            reasoning_choice: None,
+            plan: vec![
+                ChatPlanStep::new("p1", "Weigh the flour and water", PlanStepStatus::Done),
+                ChatPlanStep::new("p2", "Mix and rest for an hour", PlanStepStatus::Done),
+                ChatPlanStep::new("p3", "Fold the dough", PlanStepStatus::InProgress),
+                ChatPlanStep::new("p4", "Shape the loaves", PlanStepStatus::Pending),
+                ChatPlanStep::new("p5", "Dust with rye flour", PlanStepStatus::Skipped),
+                ChatPlanStep::new("p6", "Bake with steam", PlanStepStatus::Pending),
+            ],
+            status: 0,
+            writing: false,
+        }
+    }
+
+    /// Moves the first unfinished plan step on: in progress to done, the next pending one in
+    /// progress.
+    fn advance_plan(&mut self) {
+        if let Some(step) = self
+            .plan
+            .iter_mut()
+            .find(|step| step.status == PlanStepStatus::InProgress)
+        {
+            step.status = PlanStepStatus::Done;
+        }
+        if let Some(step) = self
+            .plan
+            .iter_mut()
+            .find(|step| step.status == PlanStepStatus::Pending)
+        {
+            step.status = PlanStepStatus::InProgress;
+        }
+    }
+}
+
+const REASONING: &str = "The reader wants a **crisper crust**. Two levers matter most:\n\n1. Steam in the first twenty minutes keeps the surface soft so it can expand.\n2. A longer bake without steam afterwards dries and darkens the crust.\n\nI should check the oven's top temperature before suggesting times.";
+
+const STATUS_TEXTS: [&str; 3] = [
+    "Searching recipes\u{2026}",
+    "Comparing baking times\u{2026}",
+    "Checking oven temperatures\u{2026}",
+];
+
+/// Reasoning, groups of steps, a plan and the status line.
+pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.activity.get_or_insert_with(ActivitySamples::new);
+    section(
+        ui,
+        "Reasoning",
+        "Streaming reasoning is open, labelled by its title and shimmering; complete reasoning collapses to how long it took. Simulate moves the reply on; press the trigger to choose for yourself.",
+        |ui| {
+            ui.horizontal(|ui| {
+                if ui.add(rusty_components::Button::new("Simulate")).clicked() {
+                    samples.stage = (samples.stage + 1) % 3;
+                }
+                if ui
+                    .add(rusty_components::Button::new("Forget choice"))
+                    .clicked()
+                {
+                    samples.reasoning_choice = None;
+                }
+            });
+            ui.add_space(8.0);
+            let streaming = samples.stage == 0;
+            ChatReasoning::new("live", REASONING)
+                .status(if streaming {
+                    ReasoningStatus::Streaming
+                } else {
+                    ReasoningStatus::Complete
+                })
+                .title(Some("Weighing steam against bake time"))
+                .duration_ms(Some(4_200))
+                .expanded(&mut samples.reasoning_choice)
+                .show(ui);
+            ui.add_space(8.0);
+            ChatReasoning::new("long", REASONING)
+                .status(ReasoningStatus::Complete)
+                .duration_ms(Some(65_000))
+                .show(ui);
+            ui.add_space(8.0);
+            ChatReasoning::new("plain", "Plain text keeps **these stars** as written.")
+                .status(ReasoningStatus::Complete)
+                .format(ReasoningFormat::Plain)
+                .default_expanded(true)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Groups of steps",
+        "A running group is open, labelled by what it does now; once the run ends it sums up its tool calls by kind, led by the first kind's glyph.",
+        |ui| {
+            let running = samples.stage < 2;
+            let actions = [
+                StepsAction {
+                    kind: ChatToolKind::Read,
+                    count: 2,
+                },
+                StepsAction {
+                    kind: ChatToolKind::Command,
+                    count: 1,
+                },
+            ];
+            ChatSteps::new("live")
+                .running(running)
+                .title((samples.stage == 1).then_some("Running the oven check"))
+                .actions(&actions)
+                .show(ui, |ui| {
+                    ui.label("Read recipes/sourdough.md");
+                    ui.label("Read notes/oven.txt");
+                    if samples.stage >= 1 {
+                        ui.label("Ran oven --max-temperature");
+                    }
+                });
+            ui.add_space(8.0);
+            let edits = [StepsAction {
+                kind: ChatToolKind::Edit,
+                count: 3,
+            }];
+            ChatSteps::new("edits").actions(&edits).show(ui, |ui| {
+                ui.label("Edited three recipe cards.");
+            });
+            ui.add_space(8.0);
+            ChatSteps::new("timed")
+                .duration_ms(Some(12_400))
+                .show(ui, |ui| {
+                    ui.label("Reasoned without calling a tool.");
+                });
+        },
+    );
+    section(
+        ui,
+        "Plan",
+        "Each step shows its status; the current one has a spinner. Advance moves the plan on, and the changes are announced together at most every two seconds.",
+        |ui| {
+            if ui.add(rusty_components::Button::new("Advance")).clicked() {
+                samples.advance_plan();
+            }
+            ui.add_space(8.0);
+            ChatPlan::new("bake", &samples.plan)
+                .title(Some("Bake a sourdough loaf"))
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Status line",
+        "What the assistant does now, shimmering. While it writes, only the busy indicator shows.",
+        |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Next status"))
+                    .clicked()
+                {
+                    samples.status = (samples.status + 1) % STATUS_TEXTS.len();
+                }
+                ui.add(Switch::new(&mut samples.writing, "Writing"));
+            });
+            ui.add_space(8.0);
+            ChatStatusLine::new("live")
+                .text(Some(STATUS_TEXTS[samples.status]))
+                .activity(if samples.writing {
+                    StatusLineActivity::Writing
+                } else {
+                    StatusLineActivity::Thinking
+                })
+                .show(ui);
+            ui.add_space(8.0);
+            ChatStatusLine::new("icon")
+                .icon(StatusLineIcon::Glyph(rusty_components::Glyph::Sparkles))
+                .show(ui);
+        },
+    );
 }
