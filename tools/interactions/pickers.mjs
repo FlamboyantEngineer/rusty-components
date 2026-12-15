@@ -1,8 +1,14 @@
 // Opens a list in the picker labs before their screenshots, at the positions the labs draw their
 // fields in a 1100 px wide viewport (the shadcn flavor's controls are a little taller).
 const positions = {
-  reference: { combobox: { click: [170, 654], type: 'a' } },
-  shadcn: { combobox: { click: [170, 672], type: 'a' } },
+  reference: {
+    combobox: { click: [170, 654], type: 'a' },
+    'select-field': { click: [700, 258] },
+  },
+  shadcn: {
+    combobox: { click: [170, 672], type: 'a' },
+    'select-field': { click: [700, 262] },
+  },
 };
 
 export default async function interact(page, lab) {

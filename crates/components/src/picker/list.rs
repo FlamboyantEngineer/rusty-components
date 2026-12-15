@@ -1,18 +1,17 @@
-//! The open list of a combobox: a floating listbox of options, headings, the add row and status
-//! lines (RC-COMBOBOX-2.6, RC-COMBOBOX-2.7).
+//! The open list of a picker: a floating listbox of options, headings, the add row and status
+//! lines (RC-COMBOBOX-2.6, RC-COMBOBOX-2.7, RC-SELECT-FIELD-3).
 
 use egui::{Context, Id, Order, Rect, Sense, accesskit::Role, vec2};
 use rusty_theme::{Size, Theme};
 
-use crate::{
-    Placement, PlacementAlign, TextMatchQuery,
-    overlay::Float,
-    picker::{Row, RowKey, RowLook, option_row, popup_frame, section_header, text_row},
-    strings,
-};
+use super::{Row, RowKey, RowLook, option_row, popup_frame, section_header, text_row};
+use crate::{Placement, PlacementAlign, TextMatchQuery, overlay::Float, strings};
+
+/// Content drawn above the list, such as filters or a search box.
+pub(crate) type Header<'h> = Box<dyn FnOnce(&mut egui::Ui) + 'h>;
 
 /// What the list is given.
-pub(super) struct List<'r, 'h> {
+pub(crate) struct List<'r, 'h> {
     pub id: Id,
     pub anchor: Rect,
     pub rows: &'r [Row<'r>],
@@ -21,18 +20,22 @@ pub(super) struct List<'r, 'h> {
     pub multiple: bool,
     pub label: &'r str,
     pub query: Option<&'r TextMatchQuery>,
-    pub header: Option<super::Header<'h>>,
+    pub header: Option<Header<'h>>,
+    /// Draws a check before every option: a multiple select.
+    pub checkboxes: bool,
+    /// Ids of options that cannot be picked now (a full multiple select).
+    pub blocked: &'r [String],
 }
 
 /// What the list reports.
-pub(super) struct Shown {
+pub(crate) struct Shown {
     pub rect: Rect,
     pub activated: Option<RowKey>,
     pub pressed_inside: bool,
 }
 
 /// The id of a row, which the input names as its active descendant.
-pub(super) fn row_id(list: Id, key: &RowKey) -> Id {
+pub(crate) fn row_id(list: Id, key: &RowKey) -> Id {
     match key {
         RowKey::Option(option) => list.with(("option", option.as_str())),
         RowKey::Create => list.with("create"),
@@ -40,7 +43,7 @@ pub(super) fn row_id(list: Id, key: &RowKey) -> Id {
 }
 
 impl List<'_, '_> {
-    pub(super) fn show(self, ctx: &Context, highlight: &mut Option<RowKey>, scroll: bool) -> Shown {
+    pub(crate) fn show(self, ctx: &Context, highlight: &mut Option<RowKey>, scroll: bool) -> Shown {
         let theme = Theme::of_ctx(ctx);
         let width = self.anchor.width();
         let float = Float {
@@ -66,6 +69,8 @@ impl List<'_, '_> {
             label,
             query,
             header,
+            checkboxes,
+            blocked,
             ..
         } = self;
         let ((), rect, _, _) = float.show(ctx, id.with("popup"), Order::Foreground, |ui| {
@@ -115,18 +120,29 @@ impl List<'_, '_> {
                                         size,
                                         Some(highlighted),
                                     ),
-                                    Row::Option(option) => option_row(
-                                        ui,
-                                        id.with(("option", option.id.as_str())),
-                                        option,
-                                        &RowLook {
-                                            size,
-                                            highlighted,
-                                            selected: selected.contains(&option.id),
-                                            checkbox: None,
-                                            query,
-                                        },
-                                    ),
+                                    Row::Option(option) => {
+                                        let selected = selected.contains(&option.id);
+                                        let blocked_now = blocked.contains(&option.id);
+                                        let shown;
+                                        let option = if blocked_now && !option.disabled {
+                                            shown = (*option).clone().disabled(true);
+                                            &shown
+                                        } else {
+                                            *option
+                                        };
+                                        option_row(
+                                            ui,
+                                            id.with(("option", option.id.as_str())),
+                                            option,
+                                            &RowLook {
+                                                size,
+                                                highlighted,
+                                                selected,
+                                                checkbox: checkboxes.then_some(selected),
+                                                query,
+                                            },
+                                        )
+                                    }
                                 };
                                 if response.hovered()
                                     && ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO)
