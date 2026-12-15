@@ -1,0 +1,212 @@
+//! Overflow list: one row of items that keeps as many as fit (`specs/OVERFLOW-LIST.md`).
+
+use std::hash::Hash;
+
+use egui::{Align, Id, IdSalt, Layout, Response, Sense, Ui, UiBuilder, vec2};
+
+use crate::fit::{Widths, kept_items};
+
+/// The end of a row that items leave from when they do not fit (`data-collapse-from`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CollapseFrom {
+    /// Keeps the first items and puts the indicator after them. The default.
+    #[default]
+    End,
+    /// Keeps the last items and puts the indicator before them.
+    Start,
+}
+
+/// One row of items that keeps as many as fit; the rest go to an indicator at one end, such as
+/// a "+N" count or a "more" menu (RC-OVERFLOW-LIST-1).
+///
+/// The row measures each item the first time it sees its key, then from each frame's drawing,
+/// and solves again when a size changes, before the frame is shown. Hidden items are not drawn.
+///
+/// ```no_run
+/// # egui::__run_test_ui(|ui| {
+/// use rusty_components::{Badge, OverflowList};
+/// let fruit = ["Apple", "Banana", "Cherry", "Damson"];
+/// OverflowList::new("fruit").show(
+///     ui,
+///     &fruit,
+///     |fruit| *fruit,
+///     |ui, fruit, _| {
+///         ui.add(Badge::new(*fruit));
+///     },
+///     |ui, hidden| {
+///         ui.add(Badge::new(format!("+{}", hidden.len())));
+///     },
+/// );
+/// # });
+/// ```
+#[must_use = "show it with `.show(ui, …)`"]
+pub struct OverflowList {
+    id_salt: IdSalt,
+    collapse_from: CollapseFrom,
+    priorities: Vec<i32>,
+    min_visible: usize,
+    gap: f32,
+}
+
+/// What an overflow list drew.
+#[derive(Debug)]
+pub struct OverflowResponse {
+    /// The row.
+    pub response: Response,
+    /// The positions of the items drawn, in order.
+    pub visible: Vec<usize>,
+    /// The positions of the items left to the indicator, in order.
+    pub hidden: Vec<usize>,
+}
+
+impl OverflowResponse {
+    /// Whether some items did not fit (`data-overflowing`).
+    pub fn overflowing(&self) -> bool {
+        !self.hidden.is_empty()
+    }
+}
+
+impl OverflowList {
+    /// A row identified by `id_salt` among its siblings.
+    pub fn new(id_salt: impl Hash + std::fmt::Debug) -> Self {
+        Self {
+            id_salt: IdSalt::new(id_salt),
+            collapse_from: CollapseFrom::End,
+            priorities: Vec::new(),
+            min_visible: 0,
+            // .ui-overflow-list { gap: 6px }
+            gap: 6.0,
+        }
+    }
+
+    /// The end hidden items leave from (RC-OVERFLOW-LIST-1.2).
+    pub fn collapse_from(mut self, collapse_from: CollapseFrom) -> Self {
+        self.collapse_from = collapse_from;
+        self
+    }
+
+    /// Each item's priority, by position: a lower priority is hidden first, and items of the
+    /// same priority leave from the collapsing end (RC-OVERFLOW-LIST-1.5). Missing ones are 0.
+    pub fn priorities(mut self, priorities: impl Into<Vec<i32>>) -> Self {
+        self.priorities = priorities.into();
+        self
+    }
+
+    /// Keeps this many items, the first in keep order, however little room there is.
+    pub fn min_visible(mut self, min_visible: usize) -> Self {
+        self.min_visible = min_visible;
+        self
+    }
+
+    /// The gap between items, and between the last kept item and the indicator.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
+    }
+
+    /// Draws the items that fit through `item(ui, item, position)`, keyed by `key`, and
+    /// `overflow(ui, hidden)` for the rest while any are hidden.
+    pub fn show<T, K: Hash + std::fmt::Debug>(
+        self,
+        ui: &mut Ui,
+        items: &[T],
+        key: impl Fn(&T) -> K,
+        mut item: impl FnMut(&mut Ui, &T, usize),
+        overflow: impl FnOnce(&mut Ui, &[&T]),
+    ) -> OverflowResponse {
+        let id = ui.make_persistent_id(self.id_salt);
+        let keys: Vec<Id> = items.iter().map(|entry| id.with(key(entry))).collect();
+        let indicator_key = id.with("indicator");
+        let mut widths = Widths::load(ui.ctx(), id);
+        let available = ui.available_width();
+        // Items seen for the first time are measured off screen, at their natural size.
+        for (index, entry) in items.iter().enumerate() {
+            if widths.get(keys[index]).is_none() {
+                let width = measure(ui, keys[index], |ui| item(ui, entry, index));
+                widths.record(keys[index], width);
+            }
+        }
+        let sizes: Vec<f32> = keys
+            .iter()
+            .map(|key| widths.get(*key).unwrap_or(0.0))
+            .collect();
+        let indicator = widths.get(indicator_key).unwrap_or(0.0);
+        let visible = kept_items(
+            &sizes,
+            &self.priorities,
+            available,
+            self.gap,
+            indicator,
+            self.collapse_from,
+            self.min_visible,
+        );
+        let hidden: Vec<usize> = (0..items.len())
+            .filter(|index| !visible.contains(index))
+            .collect();
+        let hidden_items: Vec<&T> = hidden.iter().map(|&index| &items[index]).collect();
+        let layout = Layout::left_to_right(Align::Center);
+        let mut remeasure = false;
+        let inner = ui.allocate_ui_with_layout(vec2(available, 0.0), layout, |ui| {
+            ui.spacing_mut().item_spacing.x = self.gap;
+            let mut overflow = Some(overflow);
+            let mut draw_indicator = |ui: &mut Ui, widths: &mut Widths| -> bool {
+                match overflow.take() {
+                    Some(overflow) if !hidden_items.is_empty() => {
+                        let drawn = ui
+                            .scope_builder(UiBuilder::new().id_salt(indicator_key), |ui| {
+                                ui.horizontal(|ui| overflow(ui, &hidden_items)).response
+                            })
+                            .inner;
+                        widths.record(indicator_key, drawn.rect.width())
+                    }
+                    _ => false,
+                }
+            };
+            if self.collapse_from == CollapseFrom::Start {
+                remeasure |= draw_indicator(ui, &mut widths);
+            }
+            for &index in &visible {
+                let drawn = ui
+                    .scope_builder(UiBuilder::new().id_salt(keys[index]), |ui| {
+                        ui.horizontal(|ui| item(ui, &items[index], index)).response
+                    })
+                    .inner;
+                remeasure |= widths.record(keys[index], drawn.rect.width());
+            }
+            if self.collapse_from == CollapseFrom::End {
+                remeasure |= draw_indicator(ui, &mut widths);
+            }
+        });
+        let mut known = keys.clone();
+        known.push(indicator_key);
+        widths.retain(&known);
+        widths.store(ui.ctx(), id);
+        if remeasure {
+            // A size changed since the row solved: solve again before this frame is shown.
+            ui.ctx().request_discard("overflow list measured new sizes");
+        }
+        OverflowResponse {
+            response: inner.response,
+            visible,
+            hidden,
+        }
+    }
+}
+
+/// The natural width of what `content` draws, laid out in an invisible sizing pass that takes
+/// no room in `ui`.
+pub(crate) fn measure(ui: &mut Ui, key: Id, content: impl FnOnce(&mut Ui)) -> f32 {
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .id_salt(key.with("measure"))
+            .max_rect(egui::Rect::from_min_size(
+                ui.cursor().min,
+                vec2(f32::INFINITY, f32::INFINITY),
+            ))
+            .layout(Layout::left_to_right(Align::Center))
+            .sense(Sense::hover())
+            .invisible()
+            .sizing_pass(),
+    );
+    child.horizontal(content).response.rect.width()
+}

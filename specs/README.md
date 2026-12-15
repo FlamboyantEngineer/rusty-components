@@ -21,6 +21,14 @@ same pull request.
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
 | [DOCK-PANEL.md](DOCK-PANEL.md) | Dock panel |
 | [CHART.md](CHART.md) | Bar, line, donut, scatter, event and linked line charts, calendar heatmap, sparkline |
+| [BREADCRUMB.md](BREADCRUMB.md) | Breadcrumb |
+| [OVERFLOW-LIST.md](OVERFLOW-LIST.md) | Overflow list |
+| [NAVIGATION-MENU.md](NAVIGATION-MENU.md) | Navigation menu |
+| [ACTION-ROW.md](ACTION-ROW.md) | Action row |
+| [ZOOM-CONTROL.md](ZOOM-CONTROL.md) | Zoom control |
+| [DRAG-HANDLE.md](DRAG-HANDLE.md) | Drag handle |
+| [TRACE.md](TRACE.md) | Trace |
+| [REACTION-BAR.md](REACTION-BAR.md) | Reaction bar |
 | [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |
 | [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
 | [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |
