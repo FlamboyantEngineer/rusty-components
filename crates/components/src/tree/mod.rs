@@ -1,0 +1,1393 @@
+//! A hierarchy of rows: expansion, selection with checkboxes and propagation, keys, filtering,
+//! loading children, renaming, sections and revealing rows (`specs/TREE.md`).
+
+mod model;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::{
+    Color32, CornerRadius, FontSelection, Id, Key, Modifiers, Rect, Response, Role, ScrollArea,
+    Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Glyph, SelectionBehavior, SelectionMode,
+    choice::{CheckMark, paint_checkbox_mark},
+    common::{focus_visible, galley, paint_focus_inset},
+    feedback::{EmptyState, EmptyVariant, InlineError},
+    menu::context_menu,
+};
+
+pub use model::RevealMiss;
+use model::{Visit, filter_shown, indeterminate, match_ancestors, preorder, propagate, sections};
+
+/// Seconds within which typed letters search together.
+const TYPEAHEAD_SECONDS: f64 = 1.0;
+
+/// A tree holding more items than this virtualizes by itself (RC-TREE-4.5).
+pub const TREE_AUTO_VIRTUALIZE: usize = 100;
+
+/// One node of the hierarchy: what a row shows and the nodes under it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeNode {
+    /// The node's id, which selection, expansion and the responses report.
+    pub id: String,
+    /// The row's label.
+    pub label: String,
+    /// The text the row is named by and that typeahead and filters match, the label by default.
+    pub text_value: Option<String>,
+    /// A decorative icon before the label.
+    pub icon: Option<Glyph>,
+    /// Muted text after the label.
+    pub meta: Option<String>,
+    /// Loaded children.
+    pub children: Vec<TreeNode>,
+    /// The row can expand before its children are loaded (RC-TREE-2.2).
+    pub has_children: bool,
+    /// The row cannot be selected, activated or expanded (RC-TREE-3.2).
+    pub disabled: bool,
+    /// The row is marked new (RC-TREE-3.7).
+    pub new: bool,
+    /// The row is a link: activating it navigates (RC-TREE-3.4).
+    pub link: bool,
+    /// A top-level row's category section: id and heading label (RC-TREE-8.1).
+    pub section: Option<(String, String)>,
+}
+
+impl TreeNode {
+    /// A row `label` known by `id`.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Its children.
+    #[must_use]
+    pub fn children(mut self, children: Vec<TreeNode>) -> Self {
+        self.children = children;
+        self
+    }
+
+    /// A decorative icon before the label.
+    #[must_use]
+    pub fn icon(mut self, icon: Glyph) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Muted text after the label.
+    #[must_use]
+    pub fn meta(mut self, meta: impl Into<String>) -> Self {
+        self.meta = Some(meta.into());
+        self
+    }
+
+    /// Expandable before its children are loaded.
+    #[must_use]
+    pub fn has_children(mut self, has: bool) -> Self {
+        self.has_children = has;
+        self
+    }
+
+    /// Cannot be selected, activated or expanded.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Marked new.
+    #[must_use]
+    pub fn new_mark(mut self, new: bool) -> Self {
+        self.new = new;
+        self
+    }
+
+    /// A link row.
+    #[must_use]
+    pub fn link(mut self, link: bool) -> Self {
+        self.link = link;
+        self
+    }
+
+    /// The text the row is named by and matched with.
+    #[must_use]
+    pub fn text_value(mut self, text: impl Into<String>) -> Self {
+        self.text_value = Some(text.into());
+        self
+    }
+
+    /// Places a top-level row in a category section.
+    #[must_use]
+    pub fn section(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
+        self.section = Some((id.into(), label.into()));
+        self
+    }
+
+    /// The text the row is named by.
+    pub fn text(&self) -> &str {
+        self.text_value.as_deref().unwrap_or(&self.label)
+    }
+
+    fn expandable(&self) -> bool {
+        !self.children.is_empty() || self.has_children
+    }
+}
+
+/// Which glyphs the expand button draws (RC-TREE-1.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExpandGlyph {
+    /// A chevron to the end, down while expanded.
+    #[default]
+    Chevron,
+    /// Plus, minus while expanded.
+    PlusMinus,
+}
+
+/// How the current row is marked (RC-TREE-3.7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CurrentMark {
+    /// An accent tint and outline.
+    #[default]
+    Tint,
+    /// A strong label.
+    Bold,
+    /// An underlined label.
+    Underline,
+    /// An accent dot before the icon.
+    Dot,
+    /// An accent caret before the icon.
+    Caret,
+}
+
+/// How selected rows are marked (RC-TREE-3.7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectedMark {
+    /// The selected fill.
+    #[default]
+    Tint,
+    /// A muted dot before the icon.
+    Dot,
+    /// A muted caret before the icon.
+    Caret,
+}
+
+/// Why the tree asks for a branch's children (RC-TREE-2.4, 2.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadReason {
+    /// An expanded branch with no children loaded came into view.
+    Initial,
+    /// The reader pressed Retry after a failure.
+    Retry,
+}
+
+/// What [`Tree::show`] reports.
+#[derive(Debug)]
+pub struct TreeResponse {
+    /// The tree's area.
+    pub response: Response,
+    /// The row the reader activated (RC-TREE-3.3).
+    pub action: Option<String>,
+    /// The expansion changed this frame.
+    pub expanded_changed: bool,
+    /// The selection changed this frame.
+    pub selection_changed: bool,
+    /// Branches whose children the owner should load (RC-TREE-2.4).
+    pub load: Vec<(String, LoadReason)>,
+    /// A row renamed: its id and the trimmed new name (RC-TREE-7.1).
+    pub renamed: Option<(String, String)>,
+    /// A row menu entry chosen: the row's id and the entry's key (RC-TREE-3.9).
+    pub menu_action: Option<(String, String)>,
+    /// The answer to [`Tree::reveal`]: `Ok` once the row is in view (RC-TREE-9).
+    pub reveal: Option<Result<(), RevealMiss>>,
+}
+
+/// A row's menu: its entries as (key, label).
+type MenuFn<'a> = Box<dyn Fn(&TreeNode) -> Vec<(String, String)> + 'a>;
+
+/// What the tree keeps between frames.
+#[derive(Clone, Debug, Default)]
+struct TreeMemory {
+    stop: Option<String>,
+    pending_focus: Option<String>,
+    typed: String,
+    typed_at: f64,
+    requested: BTreeSet<String>,
+    filter: Option<String>,
+    filter_expanded: BTreeSet<String>,
+    rename: Option<Rename>,
+}
+
+#[derive(Clone, Debug)]
+struct Rename {
+    id: String,
+    draft: String,
+    focused: bool,
+}
+
+/// What the tree keeps of its expansion and selection: the owner holds it, so it can persist
+/// it (RC-TREE-2.3) or change it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeState {
+    /// The expanded rows.
+    pub expanded: BTreeSet<String>,
+    /// The selected rows.
+    pub selected: BTreeSet<String>,
+}
+
+/// One drawn line: a section heading or a row.
+#[derive(Clone, Debug)]
+enum Line {
+    Heading(String),
+    Row { visit: usize, expanded: bool },
+    Loader { visit: usize },
+}
+
+/// A hierarchy of rows on egui (RC-TREE).
+#[must_use = "show it with `tree.show(ui, ..)`"]
+pub struct Tree<'a> {
+    id_salt: egui::IdSalt,
+    label: String,
+    selection_mode: SelectionMode,
+    selection_behavior: SelectionBehavior,
+    checkboxes: bool,
+    propagation: bool,
+    actions: bool,
+    current: Option<String>,
+    current_mark: CurrentMark,
+    selected_mark: SelectedMark,
+    expand_glyph: ExpandGlyph,
+    size: Size,
+    picker: bool,
+    loading: bool,
+    empty: Option<String>,
+    filter: String,
+    pending: BTreeSet<String>,
+    errors: BTreeMap<String, String>,
+    renamable: bool,
+    virtualized: Option<bool>,
+    max_height: Option<f32>,
+    reveal: Option<(String, bool)>,
+    menu: Option<MenuFn<'a>>,
+}
+
+impl<'a> Tree<'a> {
+    /// A tree named `label`.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
+        Self {
+            id_salt: egui::IdSalt::new(id_salt),
+            label: label.into(),
+            selection_mode: SelectionMode::None,
+            selection_behavior: SelectionBehavior::Toggle,
+            checkboxes: false,
+            propagation: false,
+            actions: false,
+            current: None,
+            current_mark: CurrentMark::Tint,
+            selected_mark: SelectedMark::Tint,
+            expand_glyph: ExpandGlyph::Chevron,
+            size: Size::Sm,
+            picker: false,
+            loading: false,
+            empty: None,
+            filter: String::new(),
+            pending: BTreeSet::new(),
+            errors: BTreeMap::new(),
+            renamable: false,
+            virtualized: None,
+            max_height: None,
+            reveal: None,
+            menu: None,
+        }
+    }
+
+    /// None (the default), one row or many (RC-TREE-3.2).
+    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
+        self.selection_mode = mode;
+        self
+    }
+
+    /// Whether a press toggles a row (the default) or replaces the selection (RC-TREE-3.3).
+    pub fn selection_behavior(mut self, behavior: SelectionBehavior) -> Self {
+        self.selection_behavior = behavior;
+        self
+    }
+
+    /// Draws a selection checkbox in each row (RC-TREE-5.1).
+    pub fn checkbox_selection(mut self, checkboxes: bool) -> Self {
+        self.checkboxes = checkboxes;
+        self
+    }
+
+    /// Selecting a row selects its descendants, and branches follow their children
+    /// (RC-TREE-5.2).
+    pub fn selection_propagation(mut self, propagation: bool) -> Self {
+        self.propagation = propagation;
+        self
+    }
+
+    /// Rows report activation in `action` (RC-TREE-3.3); otherwise pressing a branch toggles it.
+    pub fn actions(mut self, actions: bool) -> Self {
+        self.actions = actions;
+        self
+    }
+
+    /// Marks the current row (RC-TREE-3.5).
+    pub fn current(mut self, id: Option<&str>) -> Self {
+        self.current = id.map(str::to_owned);
+        self
+    }
+
+    /// How the current and selected rows are marked (RC-TREE-3.7).
+    pub fn marks(mut self, current: CurrentMark, selected: SelectedMark) -> Self {
+        self.current_mark = current;
+        self.selected_mark = selected;
+        self
+    }
+
+    /// Chevrons (the default) or plus and minus (RC-TREE-1.3).
+    pub fn expand_glyph(mut self, glyph: ExpandGlyph) -> Self {
+        self.expand_glyph = glyph;
+        self
+    }
+
+    /// `Sm` (the default, 28 px rows), `Md` (32) or `Lg` (40) (RC-TREE-4.3).
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A tree the reader picks one row from: unavailable rows grey out (RC-TREE-4.3).
+    pub fn picker(mut self, picker: bool) -> Self {
+        self.picker = picker;
+        self
+    }
+
+    /// Marks the tree busy, with a loading row while it has no items (RC-TREE-4.1).
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// The notice of a tree without items (RC-TREE-4.2).
+    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
+        self.empty = Some(text.into());
+        self
+    }
+
+    /// Shows only the rows matching `text`, their ancestors and descendants (RC-TREE-6.1).
+    pub fn filter(mut self, text: &str) -> Self {
+        text.clone_into(&mut self.filter);
+        self
+    }
+
+    /// Branches whose children are loading: a loading row shows under them (RC-TREE-2.2).
+    pub fn pending(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.pending = ids.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// A branch whose load failed, with its message: shown with Retry (RC-TREE-2.4).
+    pub fn load_error(mut self, id: impl Into<String>, message: impl Into<String>) -> Self {
+        self.errors.insert(id.into(), message.into());
+        self
+    }
+
+    /// F2 renames a row in place (RC-TREE-7.1).
+    pub fn renamable(mut self, renamable: bool) -> Self {
+        self.renamable = renamable;
+        self
+    }
+
+    /// Forces virtualizing on or off; by default past 100 items (RC-TREE-4.5).
+    pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
+        self.virtualized = virtualized;
+        self
+    }
+
+    /// Bounds the tree's height; it scrolls inside.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = Some(height);
+        self
+    }
+
+    /// Scrolls the row `id` into view, and focuses it with `focus` (RC-TREE-9.1).
+    pub fn reveal(mut self, id: impl Into<String>, focus: bool) -> Self {
+        self.reveal = Some((id.into(), focus));
+        self
+    }
+
+    /// Entries of each row's context menu, as (key, label) (RC-TREE-3.9).
+    pub fn item_menu(mut self, menu: impl Fn(&TreeNode) -> Vec<(String, String)> + 'a) -> Self {
+        self.menu = Some(Box::new(menu));
+        self
+    }
+
+    fn row_height(&self) -> f32 {
+        match self.size {
+            Size::Xs | Size::Sm => 28.0,
+            Size::Md => 32.0,
+            Size::Lg => 40.0,
+        }
+    }
+
+    fn selects(&self) -> bool {
+        self.selection_mode != SelectionMode::None
+    }
+
+    /// Shows the tree of `nodes`, keeping expansion and selection in `state`; `actions` draws a
+    /// row's trailing controls.
+    #[allow(clippy::too_many_lines)] // one pass: lines, rows, keys and the responses
+    pub fn show(
+        self,
+        ui: &mut Ui,
+        nodes: &[TreeNode],
+        state: &mut TreeState,
+        mut actions: impl FnMut(&mut Ui, &TreeNode),
+    ) -> TreeResponse {
+        let id = ui.make_persistent_id(self.id_salt);
+        let mut memory: TreeMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let visits = preorder(nodes);
+        // Forget requests for branches that left (RC-TREE-2.4).
+        memory
+            .requested
+            .retain(|requested| visits.iter().any(|visit| &visit.node.id == requested));
+        // The filter opens the ancestors of its matches; its own expansion ends with the query.
+        let filter = self.filter.trim().to_owned();
+        let shown = filter_shown(&visits, &filter);
+        if shown.is_some() {
+            if memory.filter.as_deref() != Some(filter.as_str()) {
+                memory.filter = Some(filter.clone());
+                memory.filter_expanded = match_ancestors(&visits, &filter);
+            }
+        } else {
+            memory.filter = None;
+            memory.filter_expanded.clear();
+        }
+        let filtering = shown.is_some();
+        let mut response = TreeResponse {
+            response: ui.interact(Rect::NOTHING, id, Sense::hover()),
+            action: None,
+            expanded_changed: false,
+            selection_changed: false,
+            load: Vec::new(),
+            renamed: None,
+            menu_action: None,
+            reveal: None,
+        };
+        let lines = self.lines(&visits, shown.as_ref(), state, &memory);
+        let rows: Vec<usize> = lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Row { visit, .. } => Some(*visit),
+                _ => None,
+            })
+            .collect();
+        let usable = |visit: usize| !visits[visit].node.disabled;
+        let stop_index = memory
+            .stop
+            .as_ref()
+            .and_then(|stop| rows.iter().position(|row| &visits[*row].node.id == stop))
+            .or_else(|| {
+                self.current.as_ref().and_then(|current| {
+                    rows.iter().position(|row| &visits[*row].node.id == current)
+                })
+            })
+            .or_else(|| rows.iter().position(|row| usable(*row)));
+        let stop = stop_index.map(|index| visits[rows[index]].node.id.clone());
+        let mixed = if self.propagation {
+            indeterminate(&visits, &state.selected)
+        } else {
+            BTreeSet::new()
+        };
+        let row_height = self.row_height();
+        let virtualized = self
+            .virtualized
+            .unwrap_or(visits.len() > TREE_AUTO_VIRTUALIZE && !self.renamable);
+        // Reveal (RC-TREE-9).
+        let mut reveal_index = None;
+        if let Some((target, focus)) = &self.reveal {
+            response.reveal = Some(match lines
+                .iter()
+                .position(|line| matches!(line, Line::Row { visit, .. } if &visits[*visit].node.id == target))
+            {
+                Some(index) => {
+                    reveal_index = Some(index);
+                    if *focus {
+                        memory.pending_focus = Some(target.clone());
+                        memory.stop = Some(target.clone());
+                        ui.ctx().request_repaint();
+                    }
+                    Ok(())
+                }
+                None => Err(miss(&visits, shown.as_ref(), target)),
+            });
+        }
+        let pending_index = memory.pending_focus.as_ref().and_then(|pending| {
+            lines
+                .iter()
+                .position(|line| matches!(line, Line::Row { visit, .. } if &visits[*visit].node.id == pending))
+        });
+        let theme = Theme::of(ui);
+        let mut focused_row: Option<usize> = None;
+        let mut pass = Pass {
+            id,
+            memory: &mut memory,
+            state,
+            response: &mut response,
+            focused: &mut focused_row,
+            stop: stop.as_deref(),
+            mixed: &mixed,
+            filtering,
+            nodes,
+        };
+        let total = lines.len();
+        let empty = nodes.is_empty();
+        let mut draw = |ui: &mut Ui, pass: &mut Pass<'_, '_>| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if empty {
+                self.empty_or_loading(ui);
+                return;
+            }
+            let width = ui.available_width();
+            let (area, _) =
+                ui.allocate_exact_size(vec2(width, row_height * total as f32), Sense::hover());
+            let clip = ui.clip_rect().expand(row_height * 4.0);
+            for (index, line) in lines.iter().enumerate() {
+                let rect = Rect::from_min_size(
+                    pos2(area.min.x, area.min.y + row_height * index as f32),
+                    vec2(width, row_height),
+                );
+                let keep = matches!(line, Line::Row { visit, .. } if Some(visits[*visit].node.id.as_str()) == pass.stop)
+                    || pending_index == Some(index);
+                if virtualized && !keep && !rect.intersects(clip) {
+                    continue;
+                }
+                if reveal_index == Some(index) || pending_index == Some(index) {
+                    ui.scroll_to_rect(rect, None);
+                }
+                match *line {
+                    Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
+                    Line::Row { visit, expanded } => {
+                        self.row(
+                            ui,
+                            pass,
+                            &visits,
+                            visit,
+                            expanded,
+                            rect,
+                            &theme,
+                            &mut actions,
+                        );
+                    }
+                    Line::Loader { visit } => self.loader(ui, pass, &visits[visit], rect),
+                }
+            }
+        };
+        let outer = if let Some(height) = self.max_height {
+            ScrollArea::vertical()
+                .id_salt(id.with("scroll"))
+                .max_height(height)
+                .auto_shrink([false, true])
+                .show(ui, |ui| draw(ui, &mut pass))
+                .inner_rect
+        } else {
+            ui.scope(|ui| draw(ui, &mut pass)).response.rect
+        };
+        // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
+        if let Some(focused) = *pass.focused {
+            self.keys(ui, &mut pass, &visits, &rows, focused);
+        }
+        let shown_row = |key: &String| rows.iter().any(|row| &visits[*row].node.id == key);
+        if memory
+            .pending_focus
+            .as_ref()
+            .is_some_and(|pending| !shown_row(pending))
+        {
+            memory.pending_focus = None;
+        }
+        if let Some(focused) = focused_row
+            && memory.pending_focus.is_none()
+        {
+            memory.stop = Some(visits[focused].node.id.clone());
+        } else if !memory.stop.as_ref().is_some_and(shown_row) {
+            memory.stop.clone_from(&stop);
+        }
+        response.response = ui.interact(outer, id, Sense::hover());
+        let label = self.label.clone();
+        let multiple = self.selection_mode == SelectionMode::Multiple;
+        let busy = self.loading && !empty;
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(Role::Tree);
+            node.set_label(label);
+            if multiple {
+                node.set_multiselectable();
+            }
+            if busy {
+                node.set_busy();
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(id, memory));
+        response
+    }
+
+    /// The lines the tree draws: section headings, rows and loading rows, in reading order.
+    fn lines(
+        &self,
+        visits: &[Visit<'_>],
+        shown: Option<&BTreeSet<usize>>,
+        state: &TreeState,
+        memory: &TreeMemory,
+    ) -> Vec<Line> {
+        let expanded_set = if shown.is_some() {
+            &memory.filter_expanded
+        } else {
+            &state.expanded
+        };
+        let (loose, groups) = sections(visits);
+        let mut lines = Vec::new();
+        let push_tree = |top: usize, lines: &mut Vec<Line>| {
+            // Depth-first over shown, expanded rows from `top`.
+            let mut stack = vec![top];
+            while let Some(index) = stack.pop() {
+                if shown.is_some_and(|shown| !shown.contains(&index)) {
+                    continue;
+                }
+                let node = visits[index].node;
+                let expanded =
+                    node.expandable() && !node.disabled && expanded_set.contains(&node.id);
+                lines.push(Line::Row {
+                    visit: index,
+                    expanded,
+                });
+                if expanded {
+                    if node.children.is_empty()
+                        || self.pending.contains(&node.id)
+                        || self.errors.contains_key(&node.id)
+                    {
+                        lines.push(Line::Loader { visit: index });
+                    }
+                    let children: Vec<usize> = (index + 1..visits.len())
+                        .filter(|child| visits[*child].parent == Some(index))
+                        .collect();
+                    stack.extend(children.into_iter().rev());
+                }
+            }
+        };
+        for top in loose {
+            push_tree(top, &mut lines);
+        }
+        for (_, label, items) in &groups {
+            let before = lines.len();
+            lines.push(Line::Heading(label.clone()));
+            for top in items {
+                push_tree(*top, &mut lines);
+            }
+            if lines.len() == before + 1 {
+                lines.pop();
+            }
+        }
+        lines
+    }
+
+    fn empty_or_loading(&self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.add_space(6.0); // .ui-tree__empty padding-inline: 6px
+            if self.loading {
+                EmptyState::new("Loading")
+                    .variant(EmptyVariant::Loading)
+                    .size(Size::Sm)
+                    .show(ui, |_| {});
+            } else if let Some(empty) = &self.empty {
+                EmptyState::new(empty.as_str())
+                    .size(Size::Sm)
+                    .show(ui, |_| {});
+            }
+        });
+    }
+
+    fn heading(ui: &Ui, tree: Id, rect: Rect, label: &str, theme: &Theme) {
+        // .ui-tree__section-header: padding 8px 6px 2px, xs strong muted, aligned to the end.
+        let text = galley(
+            ui,
+            label,
+            theme.font(theme.tokens.font_size_xs, Weight::Strong),
+        );
+        ui.painter().galley(
+            pos2(rect.min.x + 6.0, rect.max.y - 2.0 - text.size().y),
+            text,
+            theme.muted(),
+        );
+        let heading = ui.interact(rect, tree.with(("heading", label)), Sense::hover());
+        heading.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, label));
+    }
+
+    fn loader(&self, ui: &mut Ui, pass: &mut Pass<'_, '_>, visit: &Visit<'_>, rect: Rect) {
+        let indent = (visit.level as f32 - 1.0) * Theme::of(ui).tokens.indent + 24.0; // .ui-tree__loader
+        let inner = Rect::from_min_max(pos2(rect.min.x + indent, rect.min.y), rect.max);
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inner)
+                .id_salt(("loader", &visit.node.id))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let id = &visit.node.id;
+        if let Some(message) = self.errors.get(id) {
+            let shown = InlineError::new(message.as_str()).retry().show(&mut child);
+            if shown.retry {
+                pass.response.load.push((id.clone(), LoadReason::Retry));
+            }
+        } else {
+            EmptyState::new("Loading")
+                .variant(EmptyVariant::Loading)
+                .size(Size::Sm)
+                .show(&mut child, |_| {});
+            if !self.pending.contains(id) && pass.memory.requested.insert(id.clone()) {
+                pass.response.load.push((id.clone(), LoadReason::Initial));
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one row's anatomy in order
+    fn row(
+        &self,
+        ui: &mut Ui,
+        pass: &mut Pass<'_, '_>,
+        visits: &[Visit<'_>],
+        index: usize,
+        expanded: bool,
+        rect: Rect,
+        theme: &Theme,
+        actions: &mut impl FnMut(&mut Ui, &TreeNode),
+    ) {
+        let visit = &visits[index];
+        let node = visit.node;
+        let tokens = theme.tokens;
+        let row_id = pass.id.with(("row", &node.id));
+        let is_stop = pass.stop == Some(node.id.as_str());
+        let sense = if node.disabled && !is_stop {
+            Sense::hover()
+        } else if is_stop {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        };
+        let row = ui.interact(rect, row_id, sense);
+        if pass.memory.pending_focus.as_deref() == Some(node.id.as_str()) && is_stop {
+            ui.memory_mut(|m| m.request_focus(row_id));
+        }
+        // Assistive technology may focus any row: it becomes the tab stop.
+        if !node.disabled
+            && ui.input(|input| {
+                input.has_accesskit_action_request(row_id, egui::accesskit::Action::Focus)
+            })
+        {
+            pass.memory.stop = Some(node.id.clone());
+            pass.memory.pending_focus = Some(node.id.clone());
+            ui.ctx().request_repaint();
+        }
+        if row.has_focus() {
+            *pass.focused = Some(index);
+            if pass.memory.pending_focus.as_deref() == Some(node.id.as_str()) {
+                pass.memory.pending_focus = None;
+            }
+        }
+        let selected = pass.state.selected.contains(&node.id);
+        let current = self.current.as_deref() == Some(node.id.as_str());
+        let expandable = node.expandable();
+        let name = node.text().to_owned();
+        let selects = self.selects();
+        row.widget_info(|| {
+            if selects {
+                WidgetInfo::selected(Role::TreeItem, !node.disabled, selected, &name)
+            } else {
+                WidgetInfo::labeled(Role::TreeItem, !node.disabled, &name)
+            }
+        });
+        let level = visit.level;
+        let is_new = node.new;
+        let link = node.link;
+        ui.ctx().accesskit_node_builder(row.id, |builder| {
+            builder.set_level(level);
+            if selects {
+                builder.set_selected(selected);
+            }
+            if expandable {
+                builder.set_expanded(expanded);
+            }
+            if current {
+                builder.set_aria_current(if link {
+                    egui::accesskit::AriaCurrent::Page
+                } else {
+                    egui::accesskit::AriaCurrent::True
+                });
+            }
+            if is_new {
+                builder.set_description("New");
+            }
+        });
+        // Paint the row's surface.
+        let corner = CornerRadius::from(tokens.radius);
+        let painter = ui.painter().clone();
+        let mut opacity = 1.0;
+        if node.disabled && self.picker {
+            opacity = tokens.disabled_opacity;
+        }
+        if current && self.current_mark == CurrentMark::Tint {
+            painter.rect_filled(rect, corner, theme.tint(theme.accent(), tokens.tint));
+            painter.rect_stroke(
+                rect,
+                corner,
+                Stroke::new(
+                    1.0,
+                    Theme::mix(Color32::TRANSPARENT, theme.accent(), tokens.tint_border),
+                ),
+                StrokeKind::Inside,
+            );
+        } else if selected && self.selected_mark == SelectedMark::Tint {
+            painter.rect_filled(rect, corner, theme.selected());
+        } else if row.is_pointer_button_down_on() && !node.disabled {
+            painter.rect_filled(rect, corner, theme.pressed());
+        } else if row.hovered() && !node.disabled {
+            painter.rect_filled(rect, corner, theme.hover());
+        }
+        // Anatomy, start to end (RC-TREE-1.2).
+        let mut x = rect.min.x + (level as f32 - 1.0) * tokens.indent; // padding-inline-start
+        let center = rect.center().y;
+        let text_color = if node.disabled && !self.picker {
+            theme.disabled(theme.text())
+        } else {
+            Theme::mix(Color32::TRANSPARENT, theme.text(), opacity)
+        };
+        // Expand button or spacer, 20 px.
+        let expand_rect = Rect::from_min_size(pos2(x, center - 10.0), vec2(20.0, 20.0));
+        if expandable {
+            let expand = ui.interact(
+                expand_rect,
+                row_id.with("expand"),
+                if node.disabled {
+                    Sense::hover()
+                } else {
+                    Sense::CLICK
+                },
+            );
+            let verb = if expanded { "Collapse" } else { "Expand" };
+            let label = format!("{verb} {name}");
+            expand.widget_info(|| WidgetInfo::labeled(Role::Button, !node.disabled, &label));
+            if expand.hovered() && !node.disabled {
+                painter.rect_filled(
+                    expand_rect,
+                    CornerRadius::from(tokens.radius_sm),
+                    theme.hover(),
+                );
+            }
+            let glyph = match (self.expand_glyph, expanded) {
+                (ExpandGlyph::Chevron, false) => Glyph::ChevronRight,
+                (ExpandGlyph::Chevron, true) => Glyph::ChevronDown,
+                (ExpandGlyph::PlusMinus, false) => Glyph::Plus,
+                (ExpandGlyph::PlusMinus, true) => Glyph::Minus,
+            };
+            glyph.paint(&painter, expand_rect.shrink(3.0), theme.muted());
+            if expand.clicked() {
+                pass.toggle_expanded(&node.id, !expanded);
+            }
+        }
+        x += 20.0 + 4.0; // .ui-tree__item gap: 4px
+        // Checkbox (RC-TREE-5.1).
+        if self.checkboxes && selects {
+            let side = tokens.mark_size_sm;
+            let mark = Rect::from_min_size(pos2(x, center - side / 2.0), vec2(side, side));
+            let check = ui.interact(
+                mark.expand(2.0),
+                row_id.with("check"),
+                if node.disabled {
+                    Sense::hover()
+                } else {
+                    Sense::CLICK
+                },
+            );
+            let indeterminate = pass.mixed.contains(&node.id);
+            let label = format!("Select {name}");
+            check.widget_info(|| {
+                WidgetInfo::selected(Role::CheckBox, !node.disabled, selected, &label)
+            });
+            if check.clicked() {
+                self.toggle_selected(pass, &node.id);
+            }
+            paint_checkbox_mark(
+                ui,
+                mark,
+                CheckMark {
+                    checked: selected,
+                    indeterminate,
+                    hovered: check.hovered(),
+                    enabled: !node.disabled,
+                    ..CheckMark::default()
+                },
+                theme,
+            );
+            x += side + 4.0;
+        }
+        // State marks (RC-TREE-3.7): the current first, then the selected.
+        let marks = [
+            (
+                matches!(self.current_mark, CurrentMark::Dot | CurrentMark::Caret),
+                current,
+                self.current_mark == CurrentMark::Caret,
+                theme.accent(),
+            ),
+            (
+                matches!(self.selected_mark, SelectedMark::Dot | SelectedMark::Caret),
+                selected,
+                self.selected_mark == SelectedMark::Caret,
+                theme.muted(),
+            ),
+        ];
+        if marks.iter().any(|(reserved, ..)| *reserved) {
+            for (reserved, on, caret, color) in marks {
+                if !reserved {
+                    continue;
+                }
+                if on {
+                    paint_mark(&painter, pos2(x + 3.0, center), caret, color);
+                }
+                x += 6.0 + 2.0; // 6 px mark, 2 px gap
+            }
+            x += 2.0;
+        }
+        if let Some(icon) = node.icon {
+            let side = tokens.icon_size_sm;
+            icon.paint(
+                &painter,
+                Rect::from_min_size(pos2(x, center - side / 2.0), vec2(side, side)),
+                text_color,
+            );
+            x += side + 4.0;
+        }
+        // Trailing actions, measured last frame.
+        let trail_key = row_id.with("trail");
+        let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let right = rect.max.x - 6.0; // padding-inline-end: 6px
+        let trail_rect = Rect::from_min_max(
+            pos2(right - trail_width, rect.min.y),
+            pos2(right, rect.max.y),
+        );
+        // The controls lay out from where they ended last frame; the first frame measures them.
+        let mut trail = ui.new_child(
+            UiBuilder::new()
+                .id_salt(trail_key)
+                .max_rect(Rect::from_min_max(
+                    pos2(trail_rect.min.x, rect.min.y),
+                    pos2(trail_rect.min.x + 1000.0, rect.max.y),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        trail.spacing_mut().item_spacing.x = 2.0; // .ui-tree__actions gap: 2px
+        actions(&mut trail, node);
+        let used = trail.min_rect().width();
+        let measured = if used > 0.5 { used } else { 0.0 };
+        if (measured - trail_width).abs() > 0.5 {
+            ui.data_mut(|data| data.insert_temp(trail_key, measured));
+            ui.ctx().request_repaint();
+        }
+        let mut text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
+        // Meta after the label, muted and small.
+        let meta = node.meta.as_ref().map(|meta| {
+            galley(
+                ui,
+                meta.as_str(),
+                theme.font(tokens.font_size_sm, Weight::Regular),
+            )
+        });
+        if let Some(meta) = &meta {
+            text_right -= meta.size().x + 4.0;
+        }
+        let new_width = if node.new { 6.0 + 4.0 } else { 0.0 };
+        // Label, or the rename field (RC-TREE-7).
+        let renaming = pass
+            .memory
+            .rename
+            .as_ref()
+            .is_some_and(|rename| rename.id == node.id);
+        let label_rect = Rect::from_min_max(
+            pos2(x, rect.min.y),
+            pos2((text_right - new_width).max(x), rect.max.y),
+        );
+        let mut label_end = if renaming {
+            Self::rename_field(ui, pass, node, label_rect, row_id);
+            label_rect.max.x
+        } else {
+            let weight = if current && self.current_mark == CurrentMark::Bold {
+                Weight::Strong
+            } else {
+                Weight::Regular
+            };
+            let text = WidgetText::from(node.label.as_str()).into_galley(
+                ui,
+                Some(TextWrapMode::Truncate),
+                label_rect.width(),
+                FontSelection::FontId(theme.font(tokens.font_size_md, weight)),
+            );
+            let top = center - text.size().y / 2.0;
+            let width = text.size().x;
+            painter.galley(pos2(x, top), text, text_color);
+            if current && self.current_mark == CurrentMark::Underline {
+                let y = top + theme.tokens.font_size_md + 3.0; // text-underline-offset: 3px
+                painter.hline(x..=x + width, y, Stroke::new(1.0, text_color));
+            }
+            x + width
+        };
+        if node.new {
+            paint_mark(
+                &painter,
+                pos2(label_end + 4.0 + 3.0, center),
+                false,
+                tokens.success.color(),
+            );
+            label_end += new_width;
+        }
+        if let Some(meta) = meta {
+            painter.galley(
+                pos2(label_end + 4.0, center - meta.size().y / 2.0),
+                meta,
+                theme.muted(),
+            );
+        }
+        if focus_visible(&row) {
+            paint_focus_inset(&painter, rect, corner, theme);
+        }
+        // Presses (RC-TREE-2.1, 3.2, 3.3).
+        if !node.disabled && row.clicked() {
+            if is_stop {
+                ui.memory_mut(|m| m.request_focus(row_id));
+            } else {
+                pass.memory.stop = Some(node.id.clone());
+                pass.memory.pending_focus = Some(node.id.clone());
+                ui.ctx().request_repaint();
+            }
+            self.press(ui, pass, node, expanded);
+        }
+        if !node.disabled && row.double_clicked() && self.replaces() && self.actions {
+            pass.response.action = Some(node.id.clone());
+        }
+        // Context menu (RC-TREE-3.9).
+        if let Some(menu) = &self.menu
+            && !node.disabled
+        {
+            let entries = menu(node);
+            if !entries.is_empty()
+                && let Some(Some(chosen)) = context_menu(&row, |menu| {
+                    let mut chosen = None;
+                    for (key, label) in &entries {
+                        if menu.item(label.as_str()).clicked() {
+                            chosen = Some(key.clone());
+                        }
+                    }
+                    chosen
+                })
+            {
+                pass.response.menu_action = Some((node.id.clone(), chosen));
+                ui.memory_mut(|m| m.request_focus(row_id));
+            }
+        }
+    }
+
+    fn replaces(&self) -> bool {
+        self.selects() && self.selection_behavior == SelectionBehavior::Replace
+    }
+
+    fn press(&self, ui: &Ui, pass: &mut Pass<'_, '_>, node: &TreeNode, expanded: bool) {
+        if self.selects() {
+            if self.replaces() {
+                let command = ui.input(|input| input.modifiers.command);
+                if command && self.selection_mode == SelectionMode::Multiple {
+                    self.toggle_selected(pass, &node.id);
+                } else if !pass.state.selected.contains(&node.id) || pass.state.selected.len() != 1
+                {
+                    pass.state.selected.clear();
+                    pass.state.selected.insert(node.id.clone());
+                    pass.response.selection_changed = true;
+                }
+            } else {
+                self.toggle_selected(pass, &node.id);
+                if self.actions {
+                    pass.response.action = Some(node.id.clone());
+                }
+            }
+        } else if self.actions || node.link {
+            pass.response.action = Some(node.id.clone());
+        } else if node.expandable() {
+            pass.toggle_expanded(&node.id, !expanded);
+        }
+    }
+
+    fn toggle_selected(&self, pass: &mut Pass<'_, '_>, id: &str) {
+        let on = !pass.state.selected.contains(id);
+        match self.selection_mode {
+            SelectionMode::None => return,
+            SelectionMode::Single => {
+                pass.state.selected.clear();
+                if on {
+                    pass.state.selected.insert(id.to_owned());
+                }
+            }
+            SelectionMode::Multiple if self.propagation => {
+                propagate(pass.nodes, &mut pass.state.selected, id, on);
+            }
+            SelectionMode::Multiple => {
+                if on {
+                    pass.state.selected.insert(id.to_owned());
+                } else {
+                    pass.state.selected.remove(id);
+                }
+            }
+        }
+        pass.response.selection_changed = true;
+    }
+
+    fn rename_field(ui: &mut Ui, pass: &mut Pass<'_, '_>, node: &TreeNode, rect: Rect, row_id: Id) {
+        let theme = Theme::of(ui);
+        let Some(rename) = pass.memory.rename.as_mut() else {
+            return;
+        };
+        let field_rect =
+            Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height() - 6.0));
+        let edit_id = row_id.with("rename");
+        let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
+        let output = egui::TextEdit::singleline(&mut rename.draft)
+            .id(edit_id)
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))
+            .background_color(theme.canvas())
+            .desired_width(field_rect.width())
+            .return_key(None)
+            .show(&mut child);
+        ui.painter().rect_stroke(
+            field_rect,
+            CornerRadius::from(theme.tokens.radius_sm),
+            Stroke::new(1.0, theme.accent()),
+            StrokeKind::Inside,
+        );
+        output
+            .response
+            .widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Rename"));
+        if !rename.focused {
+            rename.focused = true;
+            ui.memory_mut(|m| m.request_focus(edit_id));
+            return;
+        }
+        let (enter, escape) = ui.input_mut(|input| {
+            (
+                input.consume_key(Modifiers::NONE, Key::Enter),
+                input.consume_key(Modifiers::NONE, Key::Escape),
+            )
+        });
+        let has_focus = output.response.has_focus();
+        if escape {
+            pass.memory.rename = None;
+            ui.memory_mut(|m| m.request_focus(row_id));
+        } else if enter || (!has_focus && output.response.lost_focus()) {
+            let name = rename.draft.trim().to_owned();
+            if !name.is_empty() && name != node.text() {
+                pass.response.renamed = Some((node.id.clone(), name));
+            }
+            pass.memory.rename = None;
+            if enter {
+                ui.memory_mut(|m| m.request_focus(row_id));
+            }
+        }
+    }
+
+    /// Keys on the focused row.
+    #[allow(clippy::too_many_lines)] // one dispatch over the tree's keys
+    fn keys(
+        &self,
+        ui: &Ui,
+        pass: &mut Pass<'_, '_>,
+        visits: &[Visit<'_>],
+        rows: &[usize],
+        focused: usize,
+    ) {
+        let row_id = pass.id.with(("row", &visits[focused].node.id));
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                row_id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..egui::EventFilter::default()
+                },
+            );
+        });
+        let node = visits[focused].node;
+        let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
+        let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let expanded = pass.expanded_set().contains(&node.id);
+        let mut target = None;
+        if pressed(Key::ArrowDown) {
+            target = rows.get(place + 1).copied();
+        } else if pressed(Key::ArrowUp) {
+            target = place.checked_sub(1).map(|place| rows[place]);
+        } else if pressed(Key::Home) {
+            target = rows.first().copied();
+        } else if pressed(Key::End) {
+            target = rows.last().copied();
+        } else if pressed(Key::ArrowRight) {
+            if node.expandable() && !node.disabled {
+                if expanded {
+                    target = rows
+                        .get(place + 1)
+                        .copied()
+                        .filter(|next| visits[*next].parent == Some(focused));
+                } else {
+                    pass.toggle_expanded(&node.id, true);
+                }
+            }
+        } else if pressed(Key::ArrowLeft) {
+            if node.expandable() && expanded && !node.disabled {
+                pass.toggle_expanded(&node.id, false);
+            } else {
+                target = visits[focused].parent;
+            }
+        } else if pressed(Key::Enter) && !node.disabled {
+            if self.actions || node.link {
+                pass.response.action = Some(node.id.clone());
+            } else if !self.selects() && node.expandable() {
+                pass.toggle_expanded(&node.id, !expanded);
+            }
+        } else if pressed(Key::Space) && !node.disabled && self.selects() {
+            self.toggle_selected(pass, &node.id);
+        } else if pressed(Key::F2) && self.renamable && !node.disabled {
+            pass.memory.rename = Some(Rename {
+                id: node.id.clone(),
+                draft: node.text().to_owned(),
+                focused: false,
+            });
+        } else if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A))
+            && self.selection_mode == SelectionMode::Multiple
+        {
+            // Select all shown rows that are not disabled (RC-TREE-6.2).
+            for row in rows {
+                let row_node = visits[*row].node;
+                if !row_node.disabled {
+                    pass.state.selected.insert(row_node.id.clone());
+                }
+            }
+            if self.propagation && !pass.filtering {
+                model::settle_branches(visits, &mut pass.state.selected);
+            }
+            pass.response.selection_changed = true;
+        } else if let Some(found) = Self::type_ahead(ui, pass, visits, rows, place) {
+            target = Some(found);
+        }
+        if let Some(target) = target {
+            let target_id = visits[target].node.id.clone();
+            pass.memory.stop = Some(target_id.clone());
+            pass.memory.pending_focus = Some(target_id);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn type_ahead(
+        ui: &Ui,
+        pass: &mut Pass<'_, '_>,
+        visits: &[Visit<'_>],
+        rows: &[usize],
+        place: usize,
+    ) -> Option<usize> {
+        let typed: String = ui.input(|input| {
+            input
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    egui::Event::Text(text) => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect()
+        });
+        if typed.trim().is_empty() || pass.memory.rename.is_some() {
+            return None;
+        }
+        let now = ui.input(|input| input.time);
+        if now - pass.memory.typed_at > TYPEAHEAD_SECONDS {
+            pass.memory.typed.clear();
+        }
+        pass.memory.typed.push_str(&typed.to_lowercase());
+        pass.memory.typed_at = now;
+        let search = pass.memory.typed.clone();
+        let start = if search.chars().count() > 1 {
+            place
+        } else {
+            place + 1
+        };
+        (0..rows.len())
+            .map(|offset| rows[(start + offset) % rows.len()])
+            .find(|row| {
+                !visits[*row].node.disabled
+                    && visits[*row].node.text().to_lowercase().starts_with(&search)
+            })
+    }
+}
+
+/// Why `target` has no shown row (RC-TREE-9.2).
+fn miss(visits: &[Visit<'_>], shown: Option<&BTreeSet<usize>>, target: &str) -> RevealMiss {
+    match visits.iter().position(|visit| visit.node.id == target) {
+        None => RevealMiss::Missing,
+        Some(index) if shown.is_some_and(|shown| !shown.contains(&index)) => RevealMiss::Filtered,
+        Some(_) => RevealMiss::Collapsed,
+    }
+}
+
+/// A 6 px dot, or a 5 px caret pointing to the end, centered on `center`.
+fn paint_mark(painter: &egui::Painter, center: egui::Pos2, caret: bool, color: Color32) {
+    if caret {
+        let points = vec![
+            center + vec2(-2.5, -4.0),
+            center + vec2(2.5, 0.0),
+            center + vec2(-2.5, 4.0),
+        ];
+        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+    } else {
+        painter.circle_filled(center, 3.0, color);
+    }
+}
+
+/// What a frame's rows share.
+struct Pass<'p, 'n> {
+    id: Id,
+    memory: &'p mut TreeMemory,
+    state: &'p mut TreeState,
+    response: &'p mut TreeResponse,
+    focused: &'p mut Option<usize>,
+    stop: Option<&'p str>,
+    mixed: &'p BTreeSet<String>,
+    filtering: bool,
+    nodes: &'n [TreeNode],
+}
+
+impl Pass<'_, '_> {
+    fn expanded_set(&self) -> &BTreeSet<String> {
+        if self.filtering {
+            &self.memory.filter_expanded
+        } else {
+            &self.state.expanded
+        }
+    }
+
+    fn toggle_expanded(&mut self, id: &str, open: bool) {
+        let set = if self.filtering {
+            &mut self.memory.filter_expanded
+        } else {
+            &mut self.state.expanded
+        };
+        if open {
+            set.insert(id.to_owned());
+        } else {
+            set.remove(id);
+        }
+        self.response.expanded_changed = true;
+    }
+}

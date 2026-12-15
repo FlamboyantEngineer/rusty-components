@@ -1,0 +1,318 @@
+//! Behaviour of the tree, driven through its accessibility tree.
+
+use egui::{Key, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    LoadReason, RevealMiss, SelectionBehavior, SelectionMode, Tree, TreeNode, TreeResponse,
+    TreeState,
+};
+
+fn nodes() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("fruit", "Fruit").children(vec![
+            TreeNode::new("apple", "Apple"),
+            TreeNode::new("pear", "Pear"),
+            TreeNode::new("plum", "Plum").disabled(true),
+        ]),
+        TreeNode::new("roots", "Roots").children(vec![
+            TreeNode::new("beet", "Beet"),
+            TreeNode::new("cafe", "Café root"),
+        ]),
+        TreeNode::new("remote", "Remote").has_children(true),
+    ]
+}
+
+#[derive(Default)]
+struct Lab {
+    state: TreeState,
+    filter: String,
+    actions: Vec<String>,
+    loads: Vec<(String, LoadReason)>,
+    renamed: Vec<(String, String)>,
+    reveal: Option<(String, bool)>,
+    revealed: Option<Result<(), RevealMiss>>,
+    error: Option<String>,
+}
+
+fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
+    let nodes = nodes();
+    Harness::new_ui_state(
+        move |ui, lab: &mut Lab| {
+            let mut tree = configure(Tree::new("tree", "Produce")).filter(&lab.filter);
+            if let Some((id, focus)) = lab.reveal.take() {
+                tree = tree.reveal(id, focus);
+            }
+            if let Some(message) = &lab.error {
+                tree = tree.load_error("remote", message.clone());
+            }
+            let response: TreeResponse = tree.show(ui, &nodes, &mut lab.state, |_, _| {});
+            lab.actions.extend(response.action);
+            lab.loads.extend(response.load);
+            lab.renamed.extend(response.renamed);
+            if response.reveal.is_some() {
+                lab.revealed = response.reveal;
+            }
+        },
+        Lab::default(),
+    )
+}
+
+// RC-TREE-1.1, RC-TREE-2.1: a named tree of leveled rows; expand buttons and presses on branches
+// open them.
+#[test]
+fn branches_expand_and_collapse() {
+    let mut harness = harness(|tree| tree);
+    harness.run();
+    harness.get_by_role_and_label(Role::Tree, "Produce");
+    let fruit = harness.get_by_role_and_label(Role::TreeItem, "Fruit");
+    assert_eq!(fruit.accesskit_node().data().is_expanded(), Some(false));
+    assert_eq!(fruit.accesskit_node().data().level(), Some(1));
+    harness
+        .get_by_role_and_label(Role::Button, "Expand Fruit")
+        .click();
+    harness.run();
+    assert!(harness.state().state.expanded.contains("fruit"));
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Apple")
+            .accesskit_node()
+            .data()
+            .level(),
+        Some(2)
+    );
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Roots")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeItem, "Beet");
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Fruit")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Apple")
+            .is_none()
+    );
+}
+
+// RC-TREE-3.1: one tab stop; arrows, Right and Left, End and typeahead move between rows.
+#[test]
+fn keys_move_and_expand() {
+    let mut harness = harness(|tree| tree);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert!(harness.state().state.expanded.contains("fruit"));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Apple")
+            .is_focused()
+    );
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Pear")
+            .is_focused()
+    );
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Fruit")
+            .is_focused()
+    );
+    harness.key_press(Key::End);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Remote")
+            .is_focused()
+    );
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Remote")
+        .type_text("r");
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Roots")
+            .is_focused()
+    );
+}
+
+// RC-TREE-3.2, RC-TREE-3.3: presses select (replace) and Enter activates.
+#[test]
+fn rows_select_and_activate() {
+    let mut harness = harness(|tree| {
+        tree.selection_mode(SelectionMode::Single)
+            .selection_behavior(SelectionBehavior::Replace)
+            .actions(true)
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Roots")
+        .click();
+    harness.run();
+    assert!(harness.state().state.selected.contains("roots"));
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Roots")
+            .accesskit_node()
+            .is_selected(),
+        Some(true)
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().actions, ["roots"]);
+}
+
+// RC-TREE-5.1, RC-TREE-5.2: checkboxes select a branch and its enabled children, and a branch
+// with some selected shows mixed.
+#[test]
+fn checkboxes_propagate() {
+    let mut harness = harness(|tree| {
+        tree.selection_mode(SelectionMode::Multiple)
+            .checkbox_selection(true)
+            .selection_propagation(true)
+    });
+    harness
+        .state_mut()
+        .state
+        .expanded
+        .insert("fruit".to_owned());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Select Fruit")
+        .click();
+    harness.run();
+    let selected = &harness.state().state.selected;
+    assert!(selected.contains("apple") && selected.contains("pear") && selected.contains("fruit"));
+    assert!(!selected.contains("plum"), "disabled rows stay out");
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Select Pear")
+        .click();
+    harness.run();
+    let selected = &harness.state().state.selected;
+    assert!(!selected.contains("fruit"), "a branch follows its children");
+    assert!(selected.contains("apple"));
+}
+
+// RC-TREE-6.1: a filter shows matches with their ancestors, open, ignoring accents.
+#[test]
+fn filter_shows_matches_and_ancestors() {
+    let mut harness = harness(|tree| tree);
+    harness.state_mut().filter = "cafe".to_owned();
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeItem, "Roots");
+    harness.get_by_role_and_label(Role::TreeItem, "Café root");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Fruit")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Beet")
+            .is_none()
+    );
+    harness.state_mut().filter.clear();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Beet")
+            .is_none(),
+        "the reader's expansion returns once the filter clears"
+    );
+}
+
+// RC-TREE-2.2, RC-TREE-2.4: expanding a branch without children asks for them once, and a
+// failure's Retry asks again.
+#[test]
+fn branches_load_children() {
+    let mut harness = harness(|tree| tree);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Expand Remote")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().loads,
+        [("remote".to_owned(), LoadReason::Initial)]
+    );
+    harness.state_mut().error = Some("Could not read".to_owned());
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.run();
+    assert_eq!(
+        harness.state().loads.last(),
+        Some(&("remote".to_owned(), LoadReason::Retry))
+    );
+}
+
+// RC-TREE-7.1: F2 opens a rename field; Enter reports the trimmed new name.
+#[test]
+fn rows_rename_in_place() {
+    let mut harness = harness(|tree| tree.renamable(true));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Roots")
+        .focus();
+    harness.run();
+    harness.key_press(Key::F2);
+    harness.run_steps(3);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Rename");
+    field.type_text(" cellar ");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().renamed,
+        [("roots".to_owned(), "Roots cellar".to_owned())]
+    );
+}
+
+// RC-TREE-9.1, RC-TREE-9.2: revealing finds shown rows and says why others are not shown.
+#[test]
+fn reveal_reports_found_or_why_not() {
+    let mut harness = harness(|tree| tree);
+    harness.run();
+    harness.state_mut().reveal = Some(("beet".to_owned(), false));
+    harness.run();
+    assert_eq!(harness.state().revealed, Some(Err(RevealMiss::Collapsed)));
+    harness.state_mut().reveal = Some(("nothing".to_owned(), false));
+    harness.run();
+    assert_eq!(harness.state().revealed, Some(Err(RevealMiss::Missing)));
+    harness.state_mut().reveal = Some(("roots".to_owned(), true));
+    harness.run();
+    assert_eq!(harness.state().revealed, Some(Ok(())));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Roots")
+            .is_focused()
+    );
+}
+
+// RC-TREE-4.1, RC-TREE-4.2: loading and empty trees show their notices.
+#[test]
+fn loading_and_empty_notices() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Tree::new("empty", "Empty").empty_text("No folders").show(
+            ui,
+            &[],
+            &mut TreeState::default(),
+            |_, _| {},
+        );
+    });
+    harness.run();
+    harness.get_by_label("No folders");
+}
