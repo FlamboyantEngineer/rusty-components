@@ -121,7 +121,7 @@ fn insert_items_match_by_label_and_keyword() {
     assert_eq!(labels("todo"), ["Task list"]);
     assert_eq!(labels("hr")[0], "Divider");
     assert_eq!(labels("").len(), items.len());
-    assert!(labels("zzz").is_empty());
+    assert_eq!(labels("zzz"), Vec::<String>::new());
 }
 
 // RC-RICH-TEXT-EDITOR-8.1, 8.2: typing / opens the insert commands, filtered by the query; the
