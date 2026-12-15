@@ -149,6 +149,11 @@ fn images_preview_and_fall_back_to_chips() {
         .click();
     harness.run();
     assert_eq!(harness.state().events[0].previewed.as_deref(), Some("ok"));
+    // RC-ATTACHMENT-2.2: the preview opens the gallery's viewer on that image.
+    harness.get_by_role_and_label(Role::Dialog, "sky.png");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_role(Role::Dialog).is_none());
     assert!(
         harness
             .query_by_role_and_label(Role::Button, "View lost.png")

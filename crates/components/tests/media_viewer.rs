@@ -1,0 +1,224 @@
+//! Behaviour of the media viewer, driven by role and label as a user would.
+
+use std::sync::Arc;
+
+use egui::{
+    ColorImage, Context, Key, Role,
+    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
+    vec2,
+};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{MediaItem, MediaStatus, MediaViewer, MediaViewerResponse};
+
+/// Serves `test://wide` (400 by 200) and `test://tall` (100 by 300); other `test://` addresses
+/// fail.
+struct TestImages;
+
+impl ImageLoader for TestImages {
+    fn id(&self) -> &'static str {
+        "media-test-images"
+    }
+
+    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+        let size = match uri {
+            "test://wide" => [400, 200],
+            "test://tall" => [100, 300],
+            other if other.starts_with("test://") => {
+                return Err(LoadError::Loading("missing".to_owned()));
+            }
+            _ => return Err(LoadError::NotSupported),
+        };
+        Ok(ImagePoll::Ready {
+            image: Arc::new(ColorImage::filled(size, egui::Color32::BLUE)),
+        })
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+struct Host {
+    items: Vec<MediaItem>,
+    open: bool,
+    selected: String,
+    events: Vec<MediaViewerResponse>,
+    status: MediaStatus,
+}
+
+fn items() -> Vec<MediaItem> {
+    vec![
+        MediaItem::new("wide", "wide.png", "test://wide")
+            .caption("A wide picture")
+            .download("https://example.com/wide.png"),
+        MediaItem::new("tall", "tall.png", "test://tall").alt("A tall picture"),
+        MediaItem::new("gone", "gone.png", "test://gone"),
+        MediaItem::new("notes", "notes.pdf", "test://notes.pdf").media_type("application/pdf"),
+    ]
+}
+
+fn harness(items: Vec<MediaItem>) -> Harness<'static, Host> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                ui.ctx().add_image_loader(Arc::new(TestImages));
+                let response = MediaViewer::new("viewer", &host.items)
+                    .selected(&mut host.selected)
+                    .show_zoom_reset(true)
+                    .host_downloads(true)
+                    .show(ui.ctx(), &mut host.open);
+                host.status = response.status;
+                if response != MediaViewerResponse::default()
+                    && response
+                        != (MediaViewerResponse {
+                            status: response.status,
+                            ..MediaViewerResponse::default()
+                        })
+                {
+                    host.events.push(response);
+                }
+            },
+            Host {
+                items,
+                open: true,
+                selected: String::new(),
+                events: Vec::new(),
+                status: MediaStatus::Loading,
+            },
+        );
+    harness.run();
+    harness
+}
+
+fn focused(harness: &Harness<'_, Host>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-MEDIA-VIEWER-1.1, 4.1: a dialog titled by the shown item, its stage focused and named.
+#[test]
+fn opens_on_the_first_item_with_its_stage_focused() {
+    let harness = harness(items());
+    let dialog = harness.get_by_role_and_label(Role::Dialog, "wide.png");
+    assert_eq!(
+        dialog.accesskit_node().description().as_deref(),
+        Some("A wide picture")
+    );
+    assert_eq!(focused(&harness).as_deref(), Some("wide.png, viewer"));
+    harness.get_by_role_and_label(Role::Image, "wide.png");
+    assert_eq!(harness.state().status, MediaStatus::Loaded);
+    harness.get_by_label("1 of 4");
+}
+
+// RC-MEDIA-VIEWER-1.2, 1.3, 1.4: buttons, thumbnails and keys move through the set; the ends
+// disable their button but keep it focusable.
+#[test]
+fn moves_through_the_set() {
+    let mut harness = harness(items());
+    let previous = harness.get_by_role_and_label(Role::Button, "Previous");
+    assert!(previous.accesskit_node().is_disabled());
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run();
+    assert_eq!(harness.state().selected, "tall");
+    harness.get_by_role_and_label(Role::Image, "A tall picture");
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(harness.state().selected, "gone");
+    harness.key_press(Key::PageUp);
+    harness.run();
+    assert_eq!(harness.state().selected, "tall");
+    harness
+        .get_by_role_and_label(Role::Button, "notes.pdf")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().selected, "notes");
+    harness.get_by_label("No preview is available for this file.");
+    let next = harness.get_by_role_and_label(Role::Button, "Next");
+    assert!(next.accesskit_node().is_disabled());
+    harness.get_by_role_and_label(Role::Group, "Thumbnails");
+}
+
+// RC-MEDIA-VIEWER-2.1, 2.2, 2.3: zoom and turn the image, then another item starts afresh.
+#[test]
+fn zooms_turns_and_starts_afresh() {
+    let mut harness = harness(items());
+    let before = harness
+        .get_by_role_and_label(Role::Image, "wide.png")
+        .rect();
+    harness.key_press(Key::Equals);
+    harness.run();
+    let zoomed = harness
+        .get_by_role_and_label(Role::Image, "wide.png")
+        .rect();
+    assert!(zoomed.width() > before.width() * 1.1);
+    harness
+        .get_by_role_and_label(Role::Button, "Reset zoom")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Rotate clockwise")
+        .click();
+    harness.run();
+    let turned = harness
+        .get_by_role_and_label(Role::Image, "wide.png")
+        .rect();
+    assert!(turned.height() > turned.width());
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Previous")
+        .click();
+    harness.run();
+    let again = harness
+        .get_by_role_and_label(Role::Image, "wide.png")
+        .rect();
+    assert!(again.width() > again.height());
+}
+
+// RC-MEDIA-VIEWER-2.4: a failed image says so once, with Retry.
+#[test]
+fn reports_a_failed_image() {
+    let mut harness = harness(items());
+    harness.state_mut().selected = "gone".to_owned();
+    harness.run();
+    assert_eq!(harness.state().status, MediaStatus::Failed);
+    harness.get_by_role(Role::Alert);
+    harness.get_by_role_and_label(Role::Button, "Retry");
+    let failures: Vec<_> = harness
+        .state()
+        .events
+        .iter()
+        .filter_map(|event| event.image_failed.clone())
+        .collect();
+    assert_eq!(failures, vec!["gone".to_owned()]);
+}
+
+// RC-MEDIA-VIEWER-4.2, 1.1: Download reports the item to a host that downloads; Escape closes.
+#[test]
+fn downloads_and_closes() {
+    let mut harness = harness(items());
+    harness
+        .get_by_role_and_label(Role::Button, "Download wide.png")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .events
+            .iter()
+            .any(|event| event.downloaded.as_deref() == Some("wide"))
+    );
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().open);
+}
