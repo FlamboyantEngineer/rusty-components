@@ -5,6 +5,8 @@
 mod engine;
 mod find;
 mod geometry;
+mod links;
+mod navigation;
 mod reading;
 mod search;
 mod text;
@@ -33,6 +35,9 @@ use find::FindState;
 pub use find::{PdfSearch, PdfSearchResult, PdfSearchStatus};
 pub use geometry::PdfPosition;
 use geometry::{Column, PADDING};
+pub use links::{PdfDocument, PdfPageTextRead, PdfPageViewport, PdfRevealRect};
+use navigation::Navigation;
+pub use navigation::{PageAction, PdfDestination, PdfLinkTarget, PdfOutlineItem};
 use reading::{OpenMenu, Selection};
 pub use reading::{PdfMenuEntries, PdfMenuTarget, PdfPageSpot, PdfSelection};
 pub use search::{PdfMatch, PdfSearchOptions};
@@ -76,6 +81,10 @@ mod strings {
 
     pub fn controls_for(name: &str) -> String {
         format!("{name} controls")
+    }
+
+    pub fn page_number(page_number: usize) -> String {
+        format!("Page {page_number}")
     }
 
     pub fn page_failed(page_number: usize) -> String {
@@ -141,6 +150,15 @@ pub struct PdfViewerResponse {
     /// A caller's context menu entry was chosen this frame, with what the menu was opened for
     /// (RC-PDF-VIEWER-8.3, 8.4).
     pub menu_action: Option<(String, PdfMenuTarget)>,
+    /// A link was followed this frame, with where it went (RC-PDF-VIEWER-2.4).
+    pub link_followed: Option<PdfLinkTarget>,
+    /// The document's outline, empty without one (RC-PDF-VIEWER-10.3).
+    pub outline: Arc<[PdfOutlineItem]>,
+    /// The pages drawn this frame, as they sit on screen (`onPageViewports`,
+    /// RC-PDF-VIEWER-7.2).
+    pub page_viewports: Vec<PdfPageViewport>,
+    /// The open document, `None` while none is open (`onDocumentChange`, RC-PDF-VIEWER-11.1).
+    pub document: Option<PdfDocument>,
 }
 
 /// Where a navigation request lands.
@@ -148,6 +166,8 @@ pub struct PdfViewerResponse {
 enum Target {
     Page(usize),
     Position(PdfPosition),
+    Destination(PdfDestination),
+    Reveal(PdfRevealRect),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -200,6 +220,10 @@ struct Inner {
     selection: Option<Selection>,
     reported_selection: Option<PdfSelection>,
     menu: Option<OpenMenu>,
+    navigation: Navigation,
+    outline: Arc<[PdfOutlineItem]>,
+    destination_seen: Option<String>,
+    revealed: Option<PdfRevealRect>,
 }
 
 impl Inner {
@@ -235,6 +259,10 @@ impl Inner {
             selection: None,
             reported_selection: None,
             menu: None,
+            navigation: Navigation::default(),
+            outline: Arc::from(Vec::new()),
+            destination_seen: None,
+            revealed: None,
         }
     }
 
@@ -261,6 +289,10 @@ impl Inner {
         self.find.reset();
         self.selection = None;
         self.menu = None;
+        self.navigation = Navigation::default();
+        self.outline = Arc::from(Vec::new());
+        self.destination_seen = None;
+        self.revealed = None;
         match source {
             Some(bytes) => self.engine.open(self.lifetime, Arc::clone(bytes), None),
             None => self.engine.close(self.lifetime),
@@ -271,6 +303,7 @@ impl Inner {
 type Shared = Arc<Mutex<Inner>>;
 type SelectionMenu<'a> = Box<dyn FnMut(&PdfSelection) -> PdfMenuEntries + 'a>;
 type PageMenu<'a> = Box<dyn FnMut(&PdfPageSpot) -> PdfMenuEntries + 'a>;
+type PageOverlay<'a> = Box<dyn FnMut(&mut Ui, PdfPageViewport) + 'a>;
 
 /// A PDF reader: the document's pages drawn in a scrolling column under a toolbar of zoom, fit
 /// modes and page navigation (RC-PDF-VIEWER-1 to 4).
@@ -306,6 +339,9 @@ pub struct PdfViewer<'a> {
     find_controls: bool,
     selection_menu: Option<SelectionMenu<'a>>,
     page_menu: Option<PageMenu<'a>>,
+    destination: Option<&'a str>,
+    reveal_rect: Option<PdfRevealRect>,
+    page_overlay: Option<PageOverlay<'a>>,
 }
 
 impl<'a> PdfViewer<'a> {
@@ -329,6 +365,9 @@ impl<'a> PdfViewer<'a> {
             find_controls: true,
             selection_menu: None,
             page_menu: None,
+            destination: None,
+            reveal_rect: None,
+            page_overlay: None,
         }
     }
 
@@ -418,6 +457,28 @@ impl<'a> PdfViewer<'a> {
         self
     }
 
+    /// A named destination of the document to go to: each new name goes there once, also when
+    /// a document opens with it; a name the document does not define does nothing
+    /// (RC-PDF-VIEWER-4.5).
+    pub fn destination(mut self, name: Option<&'a str>) -> Self {
+        self.destination = name;
+        self
+    }
+
+    /// A rectangle of a page to bring into view, each time it changes value; a new document
+    /// reveals it again (RC-PDF-VIEWER-7.3).
+    pub fn reveal_rect(mut self, reveal: Option<PdfRevealRect>) -> Self {
+        self.reveal_rect = reveal;
+        self
+    }
+
+    /// The caller's content over each page drawn, laid out in the page's rectangle on screen
+    /// (`renderPageOverlay`, RC-PDF-VIEWER-7.1).
+    pub fn page_overlay(mut self, overlay: impl FnMut(&mut Ui, PdfPageViewport) + 'a) -> Self {
+        self.page_overlay = Some(Box::new(overlay));
+        self
+    }
+
     /// Draws the viewer in the space it is given.
     pub fn show(mut self, ui: &mut Ui) -> PdfViewerResponse {
         let id = ui.make_persistent_id(self.id_salt);
@@ -440,6 +501,8 @@ impl<'a> PdfViewer<'a> {
         }
         self.receive(ui, id, &mut inner, &mut out);
         self.take_search(&mut inner);
+        self.take_destination(&mut inner);
+        self.take_reveal(&mut inner);
         // A caller's page other than the one last written goes there (RC-PDF-VIEWER-4.3).
         if inner.phase == Phase::Open
             && let Some(page) = self.page.as_deref().copied()
@@ -514,6 +577,10 @@ impl<'a> PdfViewer<'a> {
             selection_changed: out.selection_changed,
             page_click: out.page_click,
             menu_action: out.menu_action,
+            link_followed: out.link_followed,
+            outline: Arc::clone(&inner.outline),
+            page_viewports: std::mem::take(&mut out.page_viewports),
+            document: ready.then(|| PdfDocument::new(&shared, &inner)),
         }
     }
 
@@ -539,8 +606,10 @@ impl<'a> PdfViewer<'a> {
         for done in inner.engine.poll(ui.ctx()) {
             match done {
                 Done::Opened { lifetime, result } if lifetime == inner.lifetime => match result {
-                    Ok(sizes) => {
+                    Ok((sizes, navigation)) => {
                         inner.sizes = sizes;
+                        inner.outline = Arc::from(navigation.outline.clone());
+                        inner.navigation = navigation;
                         inner.phase = Phase::Open;
                         inner.password.clear();
                         let page = self.page.as_deref().copied().unwrap_or(self.default_page);
@@ -939,12 +1008,18 @@ impl<'a> PdfViewer<'a> {
                 offset = Some(revealed);
             }
             if let Some(target) = inner.target.take() {
-                let y = match target {
-                    Target::Page(page) => column.landing(page),
-                    Target::Position(position) => column.offset_of(position),
-                };
                 let x = offset.map_or(inner.offset.x, |o| o.x) + std::mem::take(&mut inner.nudge_x);
-                offset = Some(vec2(x, y));
+                let y = match target {
+                    Target::Page(page) => Some(column.landing(page)),
+                    Target::Position(position) => Some(column.offset_of(position)),
+                    Target::Destination(_) | Target::Reveal(_) => None,
+                };
+                offset = match y {
+                    Some(y) => Some(vec2(x, y)),
+                    None => {
+                        links::landing(&column, target, vec2(x, inner.offset.y), view).or(offset)
+                    }
+                };
             }
         }
         // A mouse drag selects text over the pages (egui drags them only by touch,
@@ -971,6 +1046,14 @@ impl<'a> PdfViewer<'a> {
                 Self::draw_page(ui, inner, index, page, pixels_per_point, &theme);
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
+                Self::page_links(ui, inner, index, page, column.scale, out);
+                let viewport = PdfPageViewport {
+                    page: index,
+                    rect: page,
+                    scale: column.scale,
+                };
+                self.draw_overlay(ui, viewport);
+                out.page_viewports.push(viewport);
             }
             let painter = ui.painter();
             for index in near.clone() {
@@ -1265,6 +1348,8 @@ struct Report {
     selection_changed: bool,
     page_click: Option<PdfPageSpot>,
     menu_action: Option<(String, PdfMenuTarget)>,
+    link_followed: Option<PdfLinkTarget>,
+    page_viewports: Vec<PdfPageViewport>,
 }
 
 /// A group's start in the toolbar: a 1 px rule and 8 px before its controls

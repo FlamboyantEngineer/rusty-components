@@ -4,8 +4,12 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use egui::Ui;
-use rusty_components::{FindBar, PdfMenuTarget, PdfSearchOptions, PdfStatus, PdfViewer, PdfZoom};
+use egui::{Rect, Stroke, StrokeKind, Ui, pos2};
+use rusty_components::{
+    Button, FindBar, PdfLinkTarget, PdfMenuTarget, PdfOutlineItem, PdfPageTextRead, PdfRevealRect,
+    PdfSearchOptions, PdfStatus, PdfViewer, PdfZoom,
+};
+use rusty_theme::Theme;
 
 use crate::section::{caption, section};
 
@@ -33,7 +37,24 @@ pub struct PdfState {
     outside_index: usize,
     /// The outside find's count, current match and pending state, as the viewer last reported.
     outside_found: (usize, Option<usize>, bool),
+    /// The named destination or rectangle the caller asks for this frame.
+    going: Going,
+    show_note: bool,
+    moves_event: String,
 }
+
+/// What the links section asks of its viewer for one frame.
+#[derive(Debug, Default)]
+struct Going {
+    destination: Option<&'static str>,
+    reveal: Option<PdfRevealRect>,
+}
+
+/// The note the overlay draws and the reveal button brings into view, in page points.
+const NOTE: Rect = Rect {
+    min: pos2(260.0, 520.0),
+    max: pos2(400.0, 580.0),
+};
 
 impl Default for PdfState {
     fn default() -> Self {
@@ -51,6 +72,9 @@ impl Default for PdfState {
             outside_options: PdfSearchOptions::default(),
             outside_index: 0,
             outside_found: (0, None, false),
+            going: Going::default(),
+            show_note: true,
+            moves_event: String::new(),
         }
     }
 }
@@ -134,6 +158,12 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
         "Find from outside",
         "The caller draws the find controls outside the viewer and steps through the ordered results; the viewer highlights them and brings each into view.",
         |ui| outside_find(ui, state),
+    );
+    section(
+        ui,
+        "Links, destinations and overlays",
+        "The report's links go to pages and to a web address; the buttons go to its named destinations and reveal a rectangle; the caller draws a note over page 2.",
+        |ui| moves(ui, state),
     );
     section(
         ui,
@@ -330,4 +360,93 @@ fn outside_find(ui: &mut Ui, state: &mut PdfState) {
         }
         caption(ui, &results);
     });
+}
+
+fn moves(ui: &mut Ui, state: &mut PdfState) {
+    ui.horizontal(|ui| {
+        if ui.add(Button::new("Varieties")).clicked() {
+            state.going.destination = Some("varieties");
+        }
+        if ui.add(Button::new("Markets")).clicked() {
+            state.going.destination = Some("markets");
+        }
+        if ui.add(Button::new("Reveal the note")).clicked() {
+            state.going.reveal = Some(PdfRevealRect {
+                page: 1,
+                rect: NOTE,
+            });
+        }
+        ui.checkbox(&mut state.show_note, "Draw the note");
+    });
+    ui.add_space(8.0);
+    let show_note = state.show_note;
+    let (fill, edge, radius) = {
+        let theme = Theme::of(ui);
+        (
+            theme.tokens.highlight.color(),
+            theme.tokens.accent.color(),
+            theme.tokens.radius_sm,
+        )
+    };
+    stage(ui, 460.0, |ui| {
+        let mut viewer = PdfViewer::new("lab-moves", Some(&state.report))
+            .label("Report with links")
+            .destination(state.going.destination)
+            .reveal_rect(state.going.reveal);
+        if show_note {
+            viewer = viewer.page_overlay(move |ui, viewport| {
+                if viewport.page == 1 {
+                    let rect = viewport.rect_to_screen(NOTE);
+                    let painter = ui.painter();
+                    painter.rect_filled(rect, radius, fill);
+                    painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
+                }
+            });
+        }
+        let response = viewer.show(ui);
+        state.going = Going::default();
+        if let Some(target) = &response.link_followed {
+            state.moves_event = match target {
+                PdfLinkTarget::Uri(address) => format!("Opened {address}."),
+                PdfLinkTarget::Destination(place) => {
+                    format!("Went to page {}.", place.page + 1)
+                }
+                PdfLinkTarget::Page(action) => format!("Went to the {action:?} page."),
+            };
+        }
+        ui.add_space(8.0);
+        caption(
+            ui,
+            &format!("Outline: {}.", outline_titles(&response.outline)),
+        );
+        let first_line = response
+            .document
+            .map(|document| match document.page_text(0) {
+                PdfPageTextRead::Ready(text) => text.lines().next().unwrap_or_default().to_owned(),
+                PdfPageTextRead::Pending => "reading".to_owned(),
+                _ => "unavailable".to_owned(),
+            });
+        caption(
+            ui,
+            &format!(
+                "First line of page 1: {}.",
+                first_line.as_deref().unwrap_or("not open")
+            ),
+        );
+        caption(ui, &state.moves_event);
+    });
+}
+
+fn outline_titles(items: &[PdfOutlineItem]) -> String {
+    items
+        .iter()
+        .map(|item| {
+            if item.children.is_empty() {
+                item.title.clone()
+            } else {
+                format!("{} ({})", item.title, outline_titles(&item.children))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
