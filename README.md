@@ -6,20 +6,21 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   radii, shadows, focus and motion) into egui styles for light and dark, in both of its
   stylesheets (reference and shadcn/ui), and installs the Geist fonts. The tokens are resolved
   from ui-components by a browser and generated, so ui-components stays their single source.
-- **`rusty-components`** draws basic widgets with those tokens, after the ui-components
-  components of the same names: button, toggle button, button group, link, badge, checkbox, radio,
-  switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
-  input, text field (with the field around it: label, description, validation message), number field (exact decimals), spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
-  that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
-  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and, on
-  a zoomable numeric axis, the event chart and the linked line chart with measuring cursors; and
+- **`rusty-components`** draws basic widgets with those tokens, after the ui-components components
+  of the same names: button, toggle button, button group, link, badge, checkbox, radio, switch,
+  segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select, input,
+  text field (with the field around it: label, description, validation message), number field (exact
+  decimals), spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the
+  layouts that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view
+  and dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
+  on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors; and
   navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag handle,
-  trace, reaction bar, list rows, the list view, card and card grid; and display pieces: marker,
-  skeleton, label, meta line, bubble, message, expand toggle, copy button, save status, inline
-  error, banner, empty state, section header and section; and overlays: disclosure and accordion,
-  popover, hover card, dialog and confirmation, unsaved changes guard, drawer, toast, announcer,
-  loading overlay and tour; and people and facts: avatar, avatar group, user identity, steps,
-  description list and relative time; and prose table, segmented bar, pagination, load more,
+  trace, reaction bar, list rows, the list view, card, card grid and attribution; and display
+  pieces: marker, skeleton, label, meta line, bubble, message, expand toggle, copy button, save
+  status, inline error, banner, empty state, section header and section; and overlays: disclosure
+  and accordion, popover, hover card, dialog and confirmation, unsaved changes guard, drawer, toast,
+  announcer, loading overlay and tour; and people and facts: avatar, avatar group, user identity,
+  steps, description list and relative time; and prose table, segmented bar, pagination, load more,
   image and text match.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 

@@ -79,3 +79,12 @@ pub fn number_increase(label: &str) -> String {
 pub fn number_decrease(label: &str) -> String {
     format!("Decrease {label}")
 }
+
+/// `attribution`: the default attribution sentence with a person.
+pub const ATTRIBUTION: &str = "{time} by {person}";
+
+/// `unnamed`: names a person whose name is blank.
+pub const UNNAMED: &str = "Unnamed";
+
+/// `unknownTime`: a missing or unreadable time in an attribution.
+pub const UNKNOWN_TIME: &str = "unknown time";

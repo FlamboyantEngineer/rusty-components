@@ -214,6 +214,19 @@ pub fn describe_relative_time(
     })
 }
 
+/// `text` with its first letter upper-cased, or lower-cased when `upper` is false.
+fn recase(text: &str, upper: bool) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        let first: String = if upper {
+            first.to_uppercase().collect()
+        } else {
+            first.to_lowercase().collect()
+        };
+        first + chars.as_str()
+    })
+}
+
 /// A timestamp relative to now (`5 minutes ago`, `Yesterday`) that stays current, with the
 /// absolute date in a tooltip; an unreadable value draws its placeholder (RC-RELATIVE-TIME-1).
 #[must_use = "add it with `ui.add(relative_time)`"]
@@ -225,6 +238,8 @@ pub struct RelativeTime {
     fallback_after_days: i64,
     placeholder: String,
     font_size: Option<f32>,
+    capitalize: bool,
+    tooltip: bool,
 }
 
 impl RelativeTime {
@@ -238,6 +253,8 @@ impl RelativeTime {
             fallback_after_days: 7,
             placeholder: String::new(),
             font_size: None,
+            capitalize: true,
+            tooltip: true,
         }
     }
 
@@ -256,6 +273,21 @@ impl RelativeTime {
     /// What a missing or unreadable value shows; nothing by default (RC-RELATIVE-TIME-1.4).
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// `true` (the default) upper-cases the first letter of relative words and the placeholder,
+    /// as at the start of a label; `false` gives relative words their mid-sentence form
+    /// (`yesterday`, `in 2 hours`). An absolute date is never re-cased (RC-RELATIVE-TIME-1.5).
+    pub fn capitalize(mut self, capitalize: bool) -> Self {
+        self.capitalize = capitalize;
+        self
+    }
+
+    /// `false` drops the absolute-date tooltip, where a surrounding control already shows the
+    /// time (RC-RELATIVE-TIME-3.2).
+    pub fn show_tooltip(mut self, show: bool) -> Self {
+        self.tooltip = show;
         self
     }
 
@@ -283,31 +315,29 @@ impl Widget for RelativeTime {
             self.utc_offset,
             self.fallback_after_days,
         );
-        let text = description
-            .as_ref()
-            .map_or(self.placeholder.as_str(), |description| {
-                description.text.as_str()
-            });
-        let text = galley(ui, text, font);
+        let words = match &description {
+            Some(description) if description.relative => recase(&description.text, self.capitalize),
+            Some(description) => description.text.clone(),
+            None if self.capitalize => recase(&self.placeholder, true),
+            None => self.placeholder.clone(),
+        };
+        let text = galley(ui, words.as_str(), font);
         let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
-        let name = description
-            .as_ref()
-            .map_or(self.placeholder.clone(), |description| {
-                description.text.clone()
-            });
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &words));
         ui.painter().galley(rect.min, text, color);
-        match description {
-            Some(description) if description.relative => {
-                // Keep the words current: ask for a frame when they may change.
-                ui.ctx()
-                    .request_repaint_after_secs(description.next_change.max(1.0) as f32);
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_description(description.absolute.clone());
-                });
-                response.tooltip(description.absolute)
-            }
-            _ => response,
+        let Some(description) = description.filter(|description| description.relative) else {
+            return response;
+        };
+        // Keep the words current: ask for a frame when they may change.
+        ui.ctx()
+            .request_repaint_after_secs(description.next_change.max(1.0) as f32);
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_description(description.absolute.clone());
+        });
+        if self.tooltip {
+            response.tooltip(description.absolute)
+        } else {
+            response
         }
     }
 }

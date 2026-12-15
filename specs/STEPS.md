@@ -41,7 +41,12 @@
 - **1.3** `describe_relative_time` returns the words, the absolute text, the relation and when
   the words next change, so hosts can repaint then.
 - **1.4** An unreadable value shows `placeholder` ("Not set").
+- **1.5** `capitalize` (true by default) upper-cases the first letter of relative words and the
+  placeholder, as at the start of a label; `false` gives relative words their mid-sentence form
+  ("yesterday", "in 2 hours"). An absolute date is never re-cased.
 
 ## RC-RELATIVE-TIME-3 Naming
 
 - **3.1** The words are the label; the absolute date is the description and the hover tooltip.
+- **3.2** `show_tooltip(false)` drops the tooltip, where a surrounding control already shows the
+  time; the words still stay current.

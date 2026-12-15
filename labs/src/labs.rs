@@ -8,6 +8,7 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::attribution_lab::{self, AttributionState};
 use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
 use crate::collection_labs::{self, CollectionState};
@@ -105,6 +106,8 @@ pub enum Lab {
     Card,
     /// Card grids.
     CardGrid,
+    /// Attributions.
+    Attribution,
     /// Markers.
     Marker,
     /// Skeletons.
@@ -220,6 +223,7 @@ impl Lab {
         Self::ListView,
         Self::Card,
         Self::CardGrid,
+        Self::Attribution,
         Self::Marker,
         Self::Skeleton,
         Self::Label,
@@ -300,6 +304,7 @@ impl Lab {
             Self::ListView => "list-view",
             Self::Card => "card",
             Self::CardGrid => "card-grid",
+            Self::Attribution => "attribution",
             Self::Marker => "marker",
             Self::Skeleton => "skeleton",
             Self::Label => "label",
@@ -386,6 +391,7 @@ impl Lab {
             Self::ListView => "List view",
             Self::Card => "Card",
             Self::CardGrid => "Card grid",
+            Self::Attribution => "Attribution",
             Self::Marker => "Marker",
             Self::Skeleton => "Skeleton",
             Self::Label => "Label",
@@ -514,6 +520,9 @@ impl Lab {
             }
             Self::CardGrid => {
                 "Cards as a grid the arrow keys move through, with selection and actions."
+            }
+            Self::Attribution => {
+                "Who did something and when, as one sentence: a template, a live time and a name that can open a card."
             }
             Self::Marker => {
                 "Muted lines that set apart a point in a list: plain, between rules or over a rule."
@@ -658,6 +667,7 @@ impl Lab {
             Self::ListView => list_labs::list_view(ui, &mut state.list),
             Self::Card => card_labs::card(ui, &mut state.card),
             Self::CardGrid => card_labs::card_grid(ui, &mut state.card),
+            Self::Attribution => attribution_lab::attribution(ui, &mut state.attribution),
             Self::Marker => display_labs::marker(ui),
             Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
             Self::Label => display_labs::label(ui),
@@ -734,6 +744,7 @@ pub struct State {
     navigation: NavigationState,
     list: ListState,
     card: CardState,
+    attribution: AttributionState,
     chart: ChartState,
     display: DisplayState,
     people: PeopleState,
@@ -767,6 +778,7 @@ impl Default for State {
             navigation: NavigationState::default(),
             list: ListState::default(),
             card: CardState::default(),
+            attribution: AttributionState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
             people: PeopleState::default(),
