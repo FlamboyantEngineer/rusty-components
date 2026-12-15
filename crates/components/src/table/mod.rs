@@ -4,6 +4,7 @@
 mod draw;
 mod edit;
 mod filter;
+mod group;
 mod layout;
 mod reorder;
 mod rows;
@@ -17,6 +18,7 @@ use rusty_theme::Size;
 
 pub use edit::{CellChange, CellEditor, read_cell_text};
 pub use filter::{ColumnFilter, ColumnFilterValue, column_filter_matches, filter_set_text};
+pub use group::{Aggregate, AggregateOf, GroupBy};
 pub use layout::{
     ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, arrange_columns, move_column,
     ordered_columns, step_column,
@@ -66,6 +68,7 @@ pub struct TableColumn<'a, T> {
     parse: Option<ParseText<'a, T>>,
     validate: Option<Validate<'a, T>>,
     footer: Option<FooterOf<'a, T>>,
+    aggregate: Option<Aggregate<'a, T>>,
 }
 
 type ParseText<'a, T> = Box<dyn Fn(&str, &T) -> CellValue + 'a>;
@@ -101,6 +104,7 @@ impl<'a, T> TableColumn<'a, T> {
             parse: None,
             validate: None,
             footer: None,
+            aggregate: None,
         }
     }
 
@@ -223,6 +227,13 @@ impl<'a, T> TableColumn<'a, T> {
         self
     }
 
+    /// The column's cell in group header rows, from the group's rows (`aggregate`,
+    /// RC-TABLE-13.3); the first data column holds the group's heading instead.
+    pub fn aggregate(mut self, aggregate: Aggregate<'a, T>) -> Self {
+        self.aggregate = Some(aggregate);
+        self
+    }
+
     /// The column's id.
     pub fn id(&self) -> &str {
         &self.id
@@ -265,6 +276,9 @@ pub struct TableState {
     pub filters: BTreeMap<String, ColumnFilterValue>,
     /// The expanded rows' keys (`expandedKeys`, RC-TABLE-9.1).
     pub expanded: BTreeSet<String>,
+    /// The collapsed groups' keys (`collapsedGroups`, RC-TABLE-13.4); groups not drawn now keep
+    /// theirs.
+    pub collapsed_groups: BTreeSet<String>,
 }
 
 /// What a custom cell draws, in [`Table::show_with`].
@@ -306,6 +320,9 @@ pub struct TableResponse {
     pub filter_changed: bool,
     /// Rows dropped somewhere else (`reorder.onMove`, RC-TABLE-5.1); the owner applies it.
     pub row_move: Option<TableMove>,
+    /// A group collapsed or expanded in [`TableState::collapsed_groups`]
+    /// (`onCollapsedGroupsChange`, RC-TABLE-13.4).
+    pub groups_changed: bool,
     /// A row expanded or collapsed in [`TableState::expanded`] (`onExpandedChange`).
     pub expanded_changed: bool,
     /// The end of the rows scrolled into view while no loading is under way (`onLoadMore`,
@@ -346,6 +363,7 @@ pub struct Table<'a, T> {
     loading: bool,
     load_more: bool,
     loading_more: bool,
+    group_by: Vec<GroupBy<'a, T>>,
     loading_message: Option<String>,
     empty_text: Option<String>,
     error: Option<String>,
@@ -394,6 +412,7 @@ impl<'a, T> Table<'a, T> {
             loading: false,
             load_more: false,
             loading_more: false,
+            group_by: Vec::new(),
             loading_message: None,
             empty_text: None,
             error: None,
@@ -503,6 +522,13 @@ impl<'a, T> Table<'a, T> {
     /// Replaces the rows with a loading notice (`loadingState="loading"`, RC-TABLE-6.2).
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Draws the current page's rows under group header rows, one per value of the first
+    /// grouping, holding the groups of the next, and so on (`groupBy`, RC-TABLE-13.1).
+    pub fn group_by(mut self, groupings: Vec<GroupBy<'a, T>>) -> Self {
+        self.group_by = groupings;
         self
     }
 

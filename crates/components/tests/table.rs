@@ -9,9 +9,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnPin,
-    ColumnWidth, Decimal, DragTrigger, DropPosition, NumberBounds, SelectionMode, SortDescriptor,
-    Table, TableColumn, TableMove, TableSlot, TableState, apply_table_move,
+    Aggregate, CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup,
+    ColumnPin, ColumnWidth, Decimal, DragTrigger, DropPosition, GroupBy, NumberBounds,
+    SelectionMode, SortDescriptor, Table, TableColumn, TableMove, TableSlot, TableState,
+    apply_table_move,
 };
 
 #[derive(Clone)]
@@ -1636,4 +1637,142 @@ fn an_empty_table_loading_more_shows_only_the_loader() {
     );
     assert!(harness.query_by_label("No results").is_none());
     assert_eq!(harness.state().asks, 0);
+}
+
+#[derive(Default)]
+struct Sorter {
+    rows: Vec<Fruit>,
+    state: TableState,
+    changes: usize,
+}
+
+fn grouped_table(sorter: Sorter) -> Harness<'static, Sorter> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, sorter: &mut Sorter| {
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                        .sortable(true)
+                        .aggregate(Aggregate::Count),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .align(ColumnAlign::End)
+                        .aggregate(Aggregate::Sum),
+                ];
+                let response = Table::new("Fruit", &sorter.rows, &columns, |row| row.id.clone())
+                    .selection_mode(SelectionMode::Multiple)
+                    .group_by(vec![GroupBy::column("color")])
+                    .show(ui, &mut sorter.state);
+                sorter.changes += usize::from(response.groups_changed);
+            },
+            sorter,
+        )
+}
+
+fn group_order(harness: &Harness<'_, Sorter>) -> Vec<String> {
+    let mut found: Vec<(f32, String)> = harness
+        .query_all_by_role(Role::Row)
+        .filter_map(|node| {
+            let label = node.accesskit_node().label()?;
+            label
+                .starts_with("Color: ")
+                .then(|| (node.rect().min.y, label))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, label)| label).collect()
+}
+
+#[test]
+fn rows_group_under_header_rows_with_counts_and_aggregates() {
+    // RC-TABLE-13.1, RC-TABLE-13.2, RC-TABLE-13.3
+    let mut harness = grouped_table(Sorter {
+        rows: fruit(),
+        ..Sorter::default()
+    });
+    harness.run();
+    assert_eq!(
+        group_order(&harness),
+        [
+            "Color: Brown 2 items",
+            "Color: Red 2 items",
+            "Color: Yellow 1 item"
+        ]
+    );
+    // Each group's rows follow it, a level deeper.
+    let red = row_top_of(&harness, "Color: Red 2 items");
+    let apple = row_top_of(&harness, "Apple");
+    let banana = row_top_of(&harness, "Banana");
+    assert!(red < apple && apple < banana);
+    // Weight sums the group's numbers; Brown's empty weight counts nothing.
+    harness.get_by_label("188");
+    assert_eq!(
+        harness.query_all_by_label("90").count(),
+        2,
+        "Éclair's 90 and Brown's sum"
+    );
+    // Sorting the grouping's column descending reverses the groups.
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Color")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Color")
+        .click();
+    harness.run();
+    assert_eq!(
+        group_order(&harness),
+        [
+            "Color: Yellow 1 item",
+            "Color: Red 2 items",
+            "Color: Brown 2 items"
+        ]
+    );
+}
+
+fn row_top_of(harness: &Harness<'_, Sorter>, name: &str) -> f32 {
+    harness.get_by_role_and_label(Role::Row, name).rect().min.y
+}
+
+#[test]
+fn groups_collapse_by_their_button_and_the_arrows_and_are_never_selected() {
+    // RC-TABLE-13.2, RC-TABLE-13.4
+    let mut harness = grouped_table(Sorter {
+        rows: fruit(),
+        ..Sorter::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Color: Red")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Apple")
+            .is_none()
+    );
+    assert_eq!(
+        harness.state().state.collapsed_groups,
+        BTreeSet::from(["ui-table-group:color=Red".to_owned()])
+    );
+    assert_eq!(harness.state().changes, 1);
+    // The first group row holds focus first: Left collapses it, Right expands it again.
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Color: Brown 2 items")
+            .is_focused()
+    );
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert!(harness.query_by_role_and_label(Role::Row, "Date").is_none());
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Date");
+    // Space on a group row selects nothing.
+    harness.key_press(Key::Space);
+    harness.run();
+    assert_eq!(harness.state().state.selected, BTreeSet::new());
 }
