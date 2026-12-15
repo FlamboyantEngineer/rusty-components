@@ -33,11 +33,24 @@ pulldown-latex = "0.8"
 # Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
 pulldown-cmark = { version = "0.13", default-features = false }
 
+# The emoji picker draws emoji from the system's color emoji font, as ui-components does in the
+# browser: found with fontdb and drawn with swash natively, drawn on a canvas on the web.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"], optional = true }
+swash = { version = "0.2", default-features = false, features = ["std", "scale", "render"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["ContextAttributes2d", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ImageData", "TextMetrics"], optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+
 [features]
-default = ["color-emoji"]
+default = ["color-emoji", "system-emoji"]
 # Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
 # draws the font's monochrome glyphs.
 color-emoji = ["dep:twemoji-assets", "dep:image"]
+# Draws emoji from the system's color emoji font when there is one, as ui-components does, falling
+# back to the bundled images (`color-emoji`) for an emoji the font lacks.
+system-emoji = ["dep:fontdb", "dep:swash", "dep:web-sys", "dep:wasm-bindgen"]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
 persistence = ["egui/persistence", "dep:serde"]
 
