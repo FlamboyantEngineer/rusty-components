@@ -25,7 +25,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   count, follows it.
 - **1.5** Density: `Default` keeps one line under the control for the message, so a message
   coming never moves the field or its neighbours; `Compact` takes the line only while a message
-  shows.
+  shows. The text, number, select, combobox, date and time and people fields
+  pass their `density` to their field.
 - **1.6** A field is 280 px wide by default, never wider than its space; `width` sets it.
 
 ## RC-FIELD-2 Control frame

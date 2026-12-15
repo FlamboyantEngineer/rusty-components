@@ -629,6 +629,51 @@ pub fn condition_field_unavailable(field: &str) -> String {
     format!("{field} is no longer available")
 }
 
+/// `conditions`: names a condition builder.
+pub const CONDITIONS: &str = "Conditions";
+
+/// `conditionGroup`: names a nested group of conditions.
+pub const CONDITION_GROUP: &str = "Group";
+
+/// `conditionRule`: names a rule by its position, "Rule 2".
+#[must_use]
+pub fn condition_rule(position: usize) -> String {
+    format!("Rule {position}")
+}
+
+/// `conditionCombinator`: names a group's all-or-any choice.
+pub const CONDITION_COMBINATOR: &str = "Match";
+
+/// `combinatorAnd`: a group that matches all of its rules.
+pub const COMBINATOR_AND: &str = "All";
+
+/// `combinatorOr`: a group that matches any of its rules.
+pub const COMBINATOR_OR: &str = "Any";
+
+/// `addRule`: adds a rule to a group.
+pub const ADD_RULE: &str = "Add rule";
+
+/// `addGroup`: adds a nested group.
+pub const ADD_GROUP: &str = "Add group";
+
+/// `noRules`: a group with no rules.
+pub const NO_RULES: &str = "No rules yet.";
+
+/// `conditionActions`: names a rule's or group's menu.
+pub const CONDITION_ACTIONS: &str = "Actions";
+
+/// `moveItem` up: moves an entry before its previous sibling.
+pub const MOVE_UP: &str = "Move up";
+
+/// `moveItem` down: moves an entry after its next sibling.
+pub const MOVE_DOWN: &str = "Move down";
+
+/// `duplicate`: copies an entry after itself.
+pub const DUPLICATE: &str = "Duplicate";
+
+/// `delete`: deletes an entry.
+pub const DELETE: &str = "Delete";
+
 /// `actionFailed`: the fallback message of a failure that gave none.
 pub const ACTION_FAILED: &str = "The action could not be completed.";
 

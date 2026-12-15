@@ -39,6 +39,7 @@ mod color_field;
 mod color_swatch;
 mod combobox;
 mod common;
+mod condition_builder;
 mod content;
 mod conversation;
 mod date_time_field;
@@ -169,6 +170,10 @@ pub use combobox::{
     ComboboxVariant, MenuTrigger,
 };
 pub use common::{Tone, focus_visible};
+pub use condition_builder::{
+    ConditionBuilder, ConditionBuilderResponse, ConditionCombinator, ConditionGroup,
+    ConditionMatcher, ConditionNode, ConditionRule,
+};
 pub use content::{
     Label, META_SEPARATOR, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_line,
 };

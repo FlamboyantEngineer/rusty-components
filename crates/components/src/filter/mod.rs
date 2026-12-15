@@ -9,6 +9,7 @@ mod matching;
 use crate::{Date, DateRange, Decimal};
 
 pub use format::{FilterConditionText, filter_condition_text};
+pub(crate) use matching::{ConditionTest, system_zone};
 pub use matching::{FilterMatcher, FilterRecordValue, matches_filter_condition};
 
 /// The kind of value a field holds, which sets its operators and its value control.
