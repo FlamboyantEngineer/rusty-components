@@ -1,9 +1,7 @@
 //! Combobox: a text input with a list of suggestions, picking one option or several shown as
 //! chips (`specs/COMBOBOX.md`).
 
-mod chips;
 mod field;
-mod list;
 
 use egui::{
     Align, Id, Key, Layout, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder, Vec2,
@@ -17,7 +15,10 @@ use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::focus_visible,
     field::{FrameState, ValidationStatus, control_frame_shapes},
-    picker::{Row, RowKey, entry_rows, filter_picker_entries, fold, picker_options, small_corner},
+    picker::{
+        Row, RowKey, chips, entry_rows, filter_picker_entries, fold, list, picker_options,
+        small_corner,
+    },
     strings,
 };
 
@@ -162,7 +163,7 @@ enum Source {
     Given(Vec<PickerEntry>),
 }
 
-pub(crate) type Header<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+use crate::picker::list::Header;
 
 /// A text input with a list of suggestions (RC-COMBOBOX-1 to RC-COMBOBOX-6). Name it with
 /// [`Combobox::label`], or put it in a [`ComboboxField`].
@@ -815,6 +816,8 @@ impl Combobox<'_> {
                 label: &self.label,
                 query: query_marks.as_ref(),
                 header: self.list_header.take(),
+                checkboxes: false,
+                blocked: &[],
             };
             let shown_list =
                 listed.show(ui.ctx(), &mut memory.highlight, memory.scroll_to_highlight);

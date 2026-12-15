@@ -1,0 +1,324 @@
+//! Behaviour of the select field, driven through its accessibility tree by role and label, with
+//! keys and clicks as a user would.
+
+use egui::{Key, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{PickerEntry, PickerOption, PickerSection, SelectField, ValidationStatus};
+
+fn fruits() -> Vec<PickerOption> {
+    ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
+        .into_iter()
+        .map(|label| PickerOption::new(label.to_lowercase(), label))
+        .chain([PickerOption::new("quince", "Quince").disabled(true)])
+        .collect()
+}
+
+#[derive(Default)]
+struct Picks {
+    value: Option<String>,
+    values: Vec<String>,
+    changes: usize,
+    opens: Vec<bool>,
+    open: bool,
+    status: ValidationStatus,
+}
+
+fn record(picks: &mut Picks, response: &rusty_components::SelectFieldResponse) {
+    if response.changed {
+        picks.changes += 1;
+    }
+    picks.opens.extend(response.open_changed);
+    picks.open = response.open;
+    picks.status = response.validation.status;
+}
+
+fn single(build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static) -> Harness<'static, Picks> {
+    Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response =
+                build(SelectField::single("Fruit", &mut picks.value).options(fruits())).show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    )
+}
+
+fn multiple(
+    build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static,
+) -> Harness<'static, Picks> {
+    Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response =
+                build(SelectField::multiple("Fruit", &mut picks.values).options(fruits())).show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    )
+}
+
+fn options(harness: &Harness<'_, Picks>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+fn trigger_text(harness: &Harness<'_, Picks>) -> String {
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+fn open(harness: &mut Harness<'_, Picks>) {
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .click();
+    harness.run();
+}
+
+// RC-SELECT-FIELD-1.1, RC-SELECT-FIELD-2.1: the trigger is a combobox named by the field's label
+// that shows the placeholder until a value is chosen.
+#[test]
+fn the_trigger_shows_the_placeholder() {
+    let harness = single(|select| select);
+    assert_eq!(trigger_text(&harness), "Select an option");
+    let harness = single(|select| select.placeholder("Pick a fruit"));
+    assert_eq!(trigger_text(&harness), "Pick a fruit");
+}
+
+// RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-3.3: pressing the trigger lists the options; picking one
+// sets the value, shows its label and closes the list.
+#[test]
+fn picking_an_option_sets_the_value() {
+    let mut harness = single(|select| select);
+    assert_eq!(options(&harness), Vec::<String>::new(), "closed at first");
+    open(&mut harness);
+    assert!(harness.state().open);
+    assert_eq!(
+        options(&harness),
+        [
+            "Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear", "Quince"
+        ]
+    );
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Cherry")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("cherry"));
+    assert_eq!(harness.state().changes, 1);
+    assert!(!harness.state().open);
+    assert_eq!(harness.state().opens, [true, false]);
+    assert_eq!(trigger_text(&harness), "Cherry");
+}
+
+// RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.3: arrow keys open the list and move the highlight;
+// Enter picks the highlighted option and skips disabled ones.
+#[test]
+fn keys_open_move_and_pick() {
+    let mut harness = single(|select| select);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(harness.state().open);
+    harness.key_press(Key::ArrowDown);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("banana"));
+    assert!(!harness.state().open);
+    let quince = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .find(|node| node.accesskit_node().label().as_deref() == Some("Quince"));
+    assert!(quince.is_none(), "the list closed after the pick");
+}
+
+// RC-SELECT-FIELD-3.6: Escape closes the list without changing the value.
+#[test]
+fn escape_closes_without_a_change() {
+    let mut harness = single(|select| select);
+    harness.state_mut().value = Some("pear".to_owned());
+    harness.run();
+    open(&mut harness);
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().open);
+    assert_eq!(harness.state().value.as_deref(), Some("pear"));
+    assert_eq!(harness.state().changes, 0);
+}
+
+// RC-SELECT-FIELD-3.1: opening marks the chosen option as selected.
+#[test]
+fn the_chosen_option_is_selected_in_the_list() {
+    let mut harness = single(|select| select);
+    harness.state_mut().value = Some("mango".to_owned());
+    harness.run();
+    open(&mut harness);
+    let selected: Vec<String> = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .filter(|node| node.accesskit_node().is_selected() == Some(true))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert_eq!(selected, ["Mango"]);
+}
+
+// RC-SELECT-FIELD-3.5: a search box filters a long list; it shows by default past ten options.
+#[test]
+fn the_search_box_filters_the_options() {
+    let mut harness = single(|select| select.filterable(true));
+    open(&mut harness);
+    let search = harness.get_by_label("Filter Fruit");
+    search.type_text("ap");
+    harness.run();
+    assert_eq!(options(&harness), ["Apple", "Apricot"]);
+    let mut harness = single(|select| select);
+    open(&mut harness);
+    assert!(harness.query_by_label("Filter Fruit").is_none());
+}
+
+// RC-SELECT-FIELD-3.4, RC-SELECT-FIELD-4.1: a multiple select toggles options and keeps its list
+// open; the trigger counts the values and chips name them.
+#[test]
+fn multiple_toggles_options_and_shows_chips() {
+    let mut harness = multiple(|select| select);
+    open(&mut harness);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Apple")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Pear")
+        .click();
+    harness.run();
+    assert!(harness.state().open);
+    assert_eq!(harness.state().values, ["apple", "pear"]);
+    assert_eq!(trigger_text(&harness), "2 selected");
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Apple")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().values, ["pear"]);
+    assert!(harness.query_by_label("Remove Pear").is_some());
+}
+
+// RC-SELECT-FIELD-4.2: a chip's remove button takes its value out.
+#[test]
+fn a_chip_removes_its_value() {
+    let mut harness = multiple(|select| select);
+    harness.state_mut().values = vec!["apple".to_owned(), "cherry".to_owned()];
+    harness.run();
+    harness.get_by_label("Remove Apple").click();
+    harness.run();
+    assert_eq!(harness.state().values, ["cherry"]);
+    assert_eq!(harness.state().changes, 1);
+}
+
+// RC-SELECT-FIELD-8.2: once a multiple select holds its maximum, unchosen options are disabled.
+#[test]
+fn max_values_blocks_further_choices() {
+    let mut harness = multiple(|select| select.max_values(2));
+    harness.state_mut().values = vec!["apple".to_owned(), "cherry".to_owned()];
+    harness.run();
+    open(&mut harness);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Mango")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().values, ["apple", "cherry"]);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Apple")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().values, ["cherry"]);
+}
+
+// RC-SELECT-FIELD-8.1: a clearable select ends with a clear button while it has a value.
+#[test]
+fn the_clear_button_empties_the_value() {
+    let mut harness = single(|select| select.clearable(true));
+    assert!(harness.query_by_label("Clear Fruit").is_none());
+    harness.state_mut().value = Some("pear".to_owned());
+    harness.run();
+    harness.get_by_label("Clear Fruit").click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    assert_eq!(harness.state().changes, 1);
+}
+
+// RC-SELECT-FIELD-1.3: a required field without a value is invalid; a value makes it valid.
+#[test]
+fn required_reports_an_empty_value() {
+    let mut harness = single(|select| select.required(true));
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert!(harness.query_by_label("A value is required.").is_some());
+    open(&mut harness);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Apple")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+}
+
+// RC-SELECT-FIELD-1.3: a read-only or disabled select does not open.
+#[test]
+fn read_only_and_disabled_do_not_open() {
+    for build in [
+        (|select: SelectField<'_>| select.read_only(true))
+            as fn(SelectField<'_>) -> SelectField<'_>,
+        |select| select.enabled(false),
+    ] {
+        let mut harness = single(build);
+        harness.state_mut().value = Some("pear".to_owned());
+        harness.run();
+        open(&mut harness);
+        assert!(!harness.state().open);
+        assert_eq!(options(&harness), Vec::<String>::new());
+    }
+}
+
+// RC-SELECT-FIELD-7.1: groups name their options under a header.
+#[test]
+fn groups_list_their_options() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let groups: Vec<PickerEntry> = vec![
+                PickerSection::new(
+                    "trees",
+                    [
+                        PickerOption::new("fig", "Fig"),
+                        PickerOption::new("plum", "Plum"),
+                    ],
+                )
+                .label("Trees")
+                .into(),
+                PickerSection::new("herbs", [PickerOption::new("mint", "Mint")])
+                    .label("Herbs")
+                    .into(),
+            ];
+            let response = SelectField::single("Fruit", &mut picks.value)
+                .options(groups)
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    );
+    open(&mut harness);
+    assert_eq!(options(&harness), ["Fig", "Plum", "Mint"]);
+    assert!(harness.query_by_label("Herbs").is_some());
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Mint")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("mint"));
+}

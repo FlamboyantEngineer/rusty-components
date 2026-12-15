@@ -1,6 +1,6 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their
-//! labelled field; comboboxes and combobox fields; textareas, input groups, inline text fields,
+//! labelled field; comboboxes, combobox fields and select fields; textareas, input groups, inline text fields,
 //! search fields, boolean fields, choice groups and rating fields; and the layouts that hold them:
 //! stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and charts:
 //! bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
@@ -73,6 +73,7 @@ mod search_pane;
 mod search_snippet;
 mod section;
 mod segmented_bar;
+mod select_field;
 mod skeleton;
 mod split;
 mod steps;
@@ -217,6 +218,7 @@ pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};
 pub use segmented_bar::{
     BarSize, Segment, SegmentShape, SegmentedBar, format_count, format_share, segment_shares,
 };
+pub use select_field::{ChipPlacement, SelectField, SelectFieldResponse, SelectValue};
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,

@@ -1,9 +1,9 @@
-//! The picker labs: combobox and combobox field.
+//! The picker labs: combobox, combobox field and select field.
 
 use egui::Ui;
 use rusty_components::{
-    Combobox, ComboboxField, ComboboxVariant, Glyph, MenuTrigger, PickerEntry, PickerOption,
-    PickerSection, Size, Switch, ValidationMode,
+    ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Glyph, LabelLayout, MenuTrigger,
+    PickerEntry, PickerOption, PickerSection, SelectField, Size, Switch, ValidationMode,
 };
 
 use crate::section::{caption, section};
@@ -41,6 +41,8 @@ pub struct PickerState {
     field: Option<String>,
     field_tags: Vec<String>,
     open_on_focus: bool,
+    selects: [Option<String>; 8],
+    select_many: [Vec<String>; 4],
 }
 
 impl Default for PickerState {
@@ -61,6 +63,22 @@ impl Default for PickerState {
             field: None,
             field_tags: vec!["plum".to_owned()],
             open_on_focus: false,
+            selects: [
+                None,
+                Some("pear".to_owned()),
+                Some("basil".to_owned()),
+                None,
+                Some("fig".to_owned()),
+                Some("plum".to_owned()),
+                None,
+                None,
+            ],
+            select_many: [
+                vec!["apple".to_owned(), "kiwi".to_owned()],
+                vec!["mint".to_owned(), "tomato".to_owned()],
+                vec!["cherry".to_owned()],
+                Vec::new(),
+            ],
         }
     }
 }
@@ -350,4 +368,102 @@ pub fn combobox_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
+}
+
+/// The select field lab.
+pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
+    section(
+        ui,
+        "Single",
+        "Pick one option from a list: the trigger shows the choice, arrows move through the list and typing jumps to a match. Long lists get a search box.",
+        |ui| {
+            row(ui, |ui| {
+                let response = SelectField::single("Fruit", &mut state.selects[0])
+                    .options(state.fruits.clone())
+                    .description("Shown on your card.")
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("fruit: {:?}", response.value));
+                }
+                SelectField::single("Pear by default", &mut state.selects[1])
+                    .options(state.fruits.clone())
+                    .clearable(true)
+                    .show(ui);
+                SelectField::single("Plant", &mut state.selects[2])
+                    .options(garden())
+                    .filterable(true)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Multiple",
+        "Several values as chips, below the select or inside its frame; a limit blocks further choices once reached.",
+        |ui| {
+            row(ui, |ui| {
+                let response = SelectField::multiple("Fruits", &mut state.select_many[0])
+                    .options(state.fruits.clone())
+                    .clearable(true)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("fruits: {:?}", response.value));
+                }
+                SelectField::multiple("Plants", &mut state.select_many[1])
+                    .options(garden())
+                    .chip_placement(ChipPlacement::Inside)
+                    .width(280.0)
+                    .show(ui);
+                SelectField::multiple("Up to two", &mut state.select_many[2])
+                    .options(state.fruits.clone())
+                    .max_values(2)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required with an empty choice, a server error, read only, disabled, a side label and the small and large sizes.",
+        |ui| {
+            row(ui, |ui| {
+                SelectField::single("Required", &mut state.selects[3])
+                    .options(state.fruits.clone())
+                    .required(true)
+                    .empty_label("None")
+                    .show(ui);
+                SelectField::single("With error", &mut state.selects[4])
+                    .options(state.fruits.clone())
+                    .error(Some("This fruit is out of season."))
+                    .show(ui);
+                SelectField::single("Read only", &mut state.selects[5])
+                    .options(state.fruits.clone())
+                    .read_only(true)
+                    .show(ui);
+                SelectField::single("Disabled", &mut state.selects[6])
+                    .options(state.fruits.clone())
+                    .placeholder("Nothing to pick")
+                    .enabled(false)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                SelectField::single("Side label", &mut state.selects[7])
+                    .options(state.fruits.clone())
+                    .label_layout(LabelLayout::LabelColonControl)
+                    .show(ui);
+                SelectField::multiple("Small", &mut state.select_many[3])
+                    .options(state.fruits.clone())
+                    .size(Size::Sm)
+                    .show(ui);
+                SelectField::single("Large", &mut state.selects[1])
+                    .id_salt("large")
+                    .options(state.fruits.clone())
+                    .size(Size::Lg)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
 }
