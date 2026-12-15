@@ -2,7 +2,7 @@
 //! editors.
 
 use egui::Ui;
-use rusty_components::{Glyph, TransferItem, TransferList};
+use rusty_components::{FacetList, FacetOption, Glyph, TransferItem, TransferList};
 
 use crate::section::{caption, section};
 
@@ -14,6 +14,9 @@ pub struct ArrangeState {
     toppings: Vec<String>,
     long: Vec<String>,
     locked: Vec<String>,
+    status: Vec<String>,
+    cities: Vec<String>,
+    colors: Vec<String>,
 }
 
 impl Default for ArrangeState {
@@ -24,6 +27,9 @@ impl Default for ArrangeState {
             toppings: vec!["basil".to_owned()],
             long: Vec::new(),
             locked: vec!["b".to_owned()],
+            status: vec!["open".to_owned()],
+            cities: vec!["city-3".to_owned()],
+            colors: Vec::new(),
         }
     }
 }
@@ -122,6 +128,95 @@ pub fn transfer_list(ui: &mut Ui, state: &mut ArrangeState) {
                 .enabled(false)
                 .show(ui, &mut state.locked);
             caption(ui, "The value stays as it was.");
+        },
+    );
+}
+
+const CITY_NAMES: [&str; 12] = [
+    "Ålesund",
+    "Bergen",
+    "Córdoba",
+    "Dresden",
+    "Évora",
+    "Florence",
+    "Göteborg",
+    "Helsinki",
+    "Innsbruck",
+    "Jönköping",
+    "Kraków",
+    "Lisbon",
+];
+
+fn city_options() -> Vec<FacetOption> {
+    (0..240)
+        .map(|index| {
+            let name = CITY_NAMES[index % CITY_NAMES.len()];
+            let round = index / CITY_NAMES.len();
+            let label = if round == 0 {
+                name.to_owned()
+            } else {
+                format!("{name} {}", round + 1)
+            };
+            let count = 4800 / (index as u64 + 1) + 3;
+            FacetOption::new(format!("city-{index}"), label).count(count)
+        })
+        .collect()
+}
+
+/// Facet lists: counts, a fold past the limit, search past ten values, selected first.
+pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
+    let events = &mut state.events;
+    section(
+        ui,
+        "Values with counts",
+        "Each checkbox is named with its count; Archived is disabled.",
+        |ui| {
+            ui.set_width(ui.available_width().min(260.0));
+            let options = vec![
+                FacetOption::new("open", "Open").count(1284),
+                FacetOption::new("review", "In review").count(96),
+                FacetOption::new("done", "Done").count(5402),
+                FacetOption::new("archived", "Archived")
+                    .count(0)
+                    .disabled(true),
+            ];
+            let response = FacetList::new("status", "Status", &options).show(ui, &mut state.status);
+            if response.changed {
+                events.push(format!("Status: {}", state.status.join(", ")));
+            }
+        },
+    );
+    section(
+        ui,
+        "Search, fold and selected first",
+        "240 cities: a search field (try \"gote\" or \"evora\"), five shown, Show more reveals a page at a time, ticked values first while focus stays in the list.",
+        |ui| {
+            ui.set_width(ui.available_width().min(260.0));
+            let options = city_options();
+            let response = FacetList::new("cities", "City", &options)
+                .selected_first(true)
+                .show(ui, &mut state.cities);
+            if response.changed {
+                events.push(format!("Cities: {}", state.cities.join(", ")));
+            }
+        },
+    );
+    section(
+        ui,
+        "Without counts",
+        "Seven colors, folded at three.",
+        |ui| {
+            ui.set_width(ui.available_width().min(260.0));
+            let options: Vec<FacetOption> = [
+                "Red", "Orange", "Yellow", "Green", "Blue", "Indigo", "Violet",
+            ]
+            .into_iter()
+            .map(|label| FacetOption::new(label.to_lowercase(), label))
+            .collect();
+            let _ = FacetList::new("colors", "Color", &options)
+                .limit(3)
+                .show(ui, &mut state.colors);
+            caption(ui, &format!("Ticked: {}", state.colors.join(", ")));
         },
     );
 }

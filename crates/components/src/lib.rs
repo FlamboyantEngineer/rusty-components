@@ -38,6 +38,7 @@ mod conversation;
 mod description_list;
 mod dock;
 mod drag_handle;
+mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
@@ -137,6 +138,10 @@ pub use conversation::{
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
+pub use facet_list::{
+    FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
+    list_facet_options, order_ticked, show_more_values_text,
+};
 pub use feedback::{
     Banner, CopyButton, CopyResponse, EmptyState, EmptyVariant, FeedbackAction, FeedbackResponse,
     InlineError, SavePhase, SaveStatus,
