@@ -399,3 +399,30 @@ pub fn too_many_dates(max_values: usize) -> String {
         format!("Choose up to {max_values} dates.")
     }
 }
+
+/// `qrCodeOf`: names a QR code from the text it holds.
+pub fn qr_code_of(value: &str) -> String {
+    format!("QR code: {value}")
+}
+
+/// `qrCodeTooLong`: names a QR code whose text no version holds.
+pub const QR_CODE_TOO_LONG: &str = "The text is too long for a QR code.";
+
+/// `barcodeOf`: names a barcode from its format's name and the value it holds.
+pub fn barcode_of(format: &str, value: &str) -> String {
+    format!("{format} barcode: {value}")
+}
+
+/// `barcodeInvalid`: names a barcode whose value its format cannot hold.
+pub fn barcode_invalid(format: &str) -> String {
+    format!("This value cannot be encoded in {format}.")
+}
+
+/// `characterGrid`: the default name of a character grid.
+pub const CHARACTER_GRID: &str = "Special characters";
+
+/// `searchCharacters`: the name of a character grid's search field.
+pub const SEARCH_CHARACTERS: &str = "Search characters";
+
+/// `recentCharacters`: the heading of the recently chosen characters.
+pub const RECENT_CHARACTERS: &str = "Recently used";

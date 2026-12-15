@@ -11,7 +11,9 @@ use rusty_components::{
 use crate::arrange_labs::{self, ArrangeState};
 use crate::attribution_lab::{self, AttributionState};
 use crate::card_labs::{self, CardState};
+use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
+use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
@@ -234,6 +236,12 @@ pub enum Lab {
     RelationColumns,
     /// Step list editors.
     StepListEditor,
+    /// Character grids.
+    CharacterGrid,
+    /// QR codes.
+    QrCode,
+    /// Linear barcodes.
+    Barcode,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -360,6 +368,9 @@ impl Lab {
         Self::FacetList,
         Self::RelationColumns,
         Self::StepListEditor,
+        Self::CharacterGrid,
+        Self::QrCode,
+        Self::Barcode,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -476,6 +487,9 @@ impl Lab {
             Self::FacetList => "facet-list",
             Self::RelationColumns => "relation-columns",
             Self::StepListEditor => "step-list-editor",
+            Self::CharacterGrid => "character-grid",
+            Self::QrCode => "qr-code",
+            Self::Barcode => "barcode",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -598,6 +612,9 @@ impl Lab {
             Self::FacetList => "Facet list",
             Self::RelationColumns => "Relation columns",
             Self::StepListEditor => "Step list editor",
+            Self::CharacterGrid => "Character grid",
+            Self::QrCode => "QR code",
+            Self::Barcode => "Barcode",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -850,6 +867,15 @@ impl Lab {
             Self::Carousel => {
                 "Slides a page at a time with previous and next, dots or thumbnails, arrow keys, swiping and rotation."
             }
+            Self::CharacterGrid => {
+                "Choose a character from headed sections: search, recently used first, arrow keys and a preview."
+            }
+            Self::QrCode => {
+                "Text as a QR code: byte mode, versions 1 to 40, four error correction levels, quiet zones and names."
+            }
+            Self::Barcode => {
+                "Values as linear barcodes: Code 128, EAN-13, UPC-A and EAN-8, check digits, the human-readable value and invalid values."
+            }
             Self::StepListEditor => {
                 "Edit an ordered list of steps: a field per column, menus, handles, Alt+Arrow moves and dirty marks."
             }
@@ -1004,6 +1030,9 @@ impl Lab {
             Self::FacetList => arrange_labs::facet_list(ui, &mut state.arrange),
             Self::RelationColumns => arrange_labs::relation_columns(ui, &mut state.arrange),
             Self::StepListEditor => arrange_labs::step_list_editor(ui, &mut state.arrange),
+            Self::CharacterGrid => character_labs::character_grid(ui, &mut state.characters),
+            Self::QrCode => code_labs::qr_code(ui, &mut state.codes),
+            Self::Barcode => code_labs::barcode(ui, &mut state.codes),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
@@ -1071,6 +1100,8 @@ pub struct State {
     collection: CollectionState,
     scroll: ScrollState,
     arrange: ArrangeState,
+    codes: CodeState,
+    characters: CharacterState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -1111,6 +1142,8 @@ impl Default for State {
             collection: CollectionState::default(),
             scroll: ScrollState::default(),
             arrange: ArrangeState::default(),
+            codes: CodeState::default(),
+            characters: CharacterState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
