@@ -10,6 +10,7 @@ const positions = {
     'period-field': { click: [118, 443] },
     'time-zone-field': { click: [160, 258] },
     'color-field': { click: [86, 498] },
+    'cascader-field': { click: [434, 275] },
   },
   shadcn: {
     combobox: { click: [170, 672], type: 'a' },
@@ -20,6 +21,7 @@ const positions = {
     'period-field': { click: [124, 478] },
     'time-zone-field': { click: [160, 272] },
     'color-field': { click: [90, 540] },
+    'cascader-field': { click: [434, 290] },
   },
 };
 

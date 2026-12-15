@@ -166,6 +166,18 @@ pub fn color_picker(label: &str) -> String {
     format!("{label} picker")
 }
 
+/// `cascaderPathSeparator`: between the options of a cascader's chosen path.
+pub const CASCADER_PATH_SEPARATOR: &str = "/";
+
+/// `cascaderOpensLevel`: describes a cascader option that opens a further level.
+pub const CASCADER_OPENS_LEVEL: &str = "Opens more options";
+
+/// `cascaderLoadFailed`: a cascader level whose options could not load.
+pub const CASCADER_LOAD_FAILED: &str = "Could not load these options";
+
+/// `retry`: tries a failed load again.
+pub const RETRY: &str = "Retry";
+
 /// `colorSwatches`: names a color swatch picker.
 pub const COLOR_SWATCHES: &str = "Color swatches";
 
