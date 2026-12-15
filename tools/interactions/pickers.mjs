@@ -7,6 +7,7 @@ const positions = {
     'select-tree-field': { click: [700, 275] },
     'date-time-field': { click: [148, 555] },
     'relative-date-field': { click: [108, 343] },
+    'period-field': { click: [118, 443] },
   },
   shadcn: {
     combobox: { click: [170, 672], type: 'a' },
@@ -14,6 +15,7 @@ const positions = {
     'select-tree-field': { click: [700, 291] },
     'date-time-field': { click: [156, 614] },
     'relative-date-field': { click: [112, 395] },
+    'period-field': { click: [124, 478] },
   },
 };
 
