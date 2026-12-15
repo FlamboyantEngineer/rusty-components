@@ -597,9 +597,9 @@ mod tests {
     #[test]
     fn keeps_the_hue_of_a_gray() {
         let gray = parse_hsba("hsl(210, 0%, 50%)").unwrap();
-        assert_eq!(gray.hue, 210.0);
+        assert!((gray.hue - 210.0).abs() < 1e-9);
         let edited = gray.with_channel(ColorFormat::Rgb, Channel::Red, 128.0);
-        assert_eq!(edited.hue, 210.0);
+        assert!((edited.hue - 210.0).abs() < 1e-9);
         let hsl = gray.with_channel(ColorFormat::Hsl, Channel::Lightness, 40.0);
         assert_eq!(number_text(hsl.to_hsl()[2], 2), "40");
     }

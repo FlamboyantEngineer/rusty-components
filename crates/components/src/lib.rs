@@ -73,6 +73,7 @@ mod conversation;
 mod dashboard_grid;
 mod date_time_field;
 mod description_list;
+mod diagram_canvas;
 mod diff;
 mod dock;
 mod drag_handle;
@@ -342,6 +343,14 @@ pub use date_time_field::{
     RelativeDateFieldResponse, RelativePreset,
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
+pub use diagram_canvas::{
+    DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH, DiagramCanvas, DiagramCanvasResponse,
+    DiagramConnection, DiagramDirection, DiagramEdge, DiagramEdgeEnd, DiagramEdgeRouting,
+    DiagramLink, DiagramNode, DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem,
+    DiagramPort, DiagramPortSide, DiagramRoute, DiagramView, DiagramViewport, MAX_ZOOM, MIN_ZOOM,
+    PortPlace, RouteSegment, diagram_bounds, find_connected_node, node_links, port_point,
+    route_diagram_edge, snap_to_grid, spread_parallel_edges,
+};
 pub use diff::{
     DiffKind, DiffWork, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences,
     diff_words, diff_words_with, split_lines, split_words,

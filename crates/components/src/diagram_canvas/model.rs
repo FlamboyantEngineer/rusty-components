@@ -1,0 +1,404 @@
+//! The diagram's data and the pure rules over it: node boxes, bounds, the grid, parallel edge
+//! offsets, connected nodes by direction, link descriptions and the view that fits
+//! (`diagram-model.ts`, `diagram-links.ts`, `canvas-viewport.ts`).
+
+use std::collections::HashMap;
+
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
+
+use super::route::DiagramPortSide;
+
+/// The default node width (`defaultNodeWidth`).
+pub const DEFAULT_NODE_WIDTH: f32 = 160.0;
+/// The default node height (`defaultNodeHeight`).
+pub const DEFAULT_NODE_HEIGHT: f32 = 48.0;
+/// How far apart parallel edges spread (`parallelSpacing`).
+const PARALLEL_SPACING: f32 = 24.0;
+
+/// A connection point on a node's side (`DiagramPort`).
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct DiagramPort {
+    /// Unique within its node.
+    pub id: String,
+    /// The side it sits on.
+    pub side: DiagramPortSide,
+    /// Names the port, after its node's label.
+    pub label: String,
+    /// Its place along the side, from 0 (top or left) to 1; 0.5 by default.
+    pub position: f32,
+}
+
+impl DiagramPort {
+    /// A port in the middle of `side`.
+    pub fn new(id: impl Into<String>, side: DiagramPortSide, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            side,
+            label: label.into(),
+            position: 0.5,
+        }
+    }
+
+    /// Its place along the side.
+    #[must_use]
+    pub fn position(mut self, position: f32) -> Self {
+        self.position = position.clamp(0.0, 1.0);
+        self
+    }
+}
+
+/// A node: a box at a position in diagram points whose content the owner draws (`DiagramNode`).
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct DiagramNode {
+    /// Unique among the nodes and edges.
+    pub id: String,
+    /// The left edge.
+    pub x: f32,
+    /// The top edge.
+    pub y: f32,
+    /// The width, 160 by default.
+    pub width: Option<f32>,
+    /// The height, 48 by default.
+    pub height: Option<f32>,
+    /// The node's accessible name.
+    pub label: String,
+    /// Extra text read after the name, such as its status.
+    pub description: Option<String>,
+    /// Where edges can start and end on the node.
+    pub ports: Vec<DiagramPort>,
+}
+
+impl DiagramNode {
+    /// A node named `label` with its top left corner at `x`, `y`.
+    pub fn new(id: impl Into<String>, label: impl Into<String>, x: f32, y: f32) -> Self {
+        Self {
+            id: id.into(),
+            x,
+            y,
+            width: None,
+            height: None,
+            label: label.into(),
+            description: None,
+            ports: Vec::new(),
+        }
+    }
+
+    /// Its size.
+    #[must_use]
+    pub fn size(mut self, width: f32, height: f32) -> Self {
+        self.width = Some(width);
+        self.height = Some(height);
+        self
+    }
+
+    /// Text read after its name.
+    #[must_use]
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Its ports.
+    #[must_use]
+    pub fn ports(mut self, ports: Vec<DiagramPort>) -> Self {
+        self.ports = ports;
+        self
+    }
+
+    /// The node's box, with the default size where it has none (`resolveNodeRect`).
+    pub fn rect(&self) -> Rect {
+        Rect::from_min_size(
+            pos2(self.x, self.y),
+            vec2(
+                self.width.unwrap_or(DEFAULT_NODE_WIDTH),
+                self.height.unwrap_or(DEFAULT_NODE_HEIGHT),
+            ),
+        )
+    }
+}
+
+/// A directed edge from one node (or one of its ports) to another (`DiagramEdge`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct DiagramEdge {
+    /// Unique among the nodes and edges.
+    pub id: String,
+    /// The node it leaves.
+    pub source: String,
+    /// The node it reaches.
+    pub target: String,
+    /// The port it leaves from.
+    pub source_port: Option<String>,
+    /// The port it reaches.
+    pub target_port: Option<String>,
+    /// Text drawn at its middle.
+    pub label: Option<String>,
+}
+
+impl DiagramEdge {
+    /// An edge from `source` to `target`.
+    pub fn new(
+        id: impl Into<String>,
+        source: impl Into<String>,
+        target: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            source: source.into(),
+            target: target.into(),
+            source_port: None,
+            target_port: None,
+            label: None,
+        }
+    }
+
+    /// The ports it uses.
+    #[must_use]
+    pub fn ports(mut self, source: Option<&str>, target: Option<&str>) -> Self {
+        self.source_port = source.map(str::to_owned);
+        self.target_port = target.map(str::to_owned);
+        self
+    }
+
+    /// Its label.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+}
+
+/// The part of the diagram in view: the pan offset in screen points and the zoom in percent
+/// (`DiagramViewport`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct DiagramViewport {
+    /// The pan across.
+    pub x: f32,
+    /// The pan down.
+    pub y: f32,
+    /// 100 draws one diagram point per screen point.
+    pub zoom: f32,
+}
+
+impl Default for DiagramViewport {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            zoom: 100.0,
+        }
+    }
+}
+
+impl DiagramViewport {
+    /// The diagram point under a point of the viewport, from its top left (`toCanvasPoint`).
+    pub fn to_diagram(self, point: Pos2) -> Pos2 {
+        let factor = self.zoom / 100.0;
+        pos2((point.x - self.x) / factor, (point.y - self.y) / factor)
+    }
+
+    /// The viewport point of a diagram point.
+    pub fn to_view(self, point: Pos2) -> Pos2 {
+        let factor = self.zoom / 100.0;
+        pos2(point.x * factor + self.x, point.y * factor + self.y)
+    }
+
+    /// The view at `zoom` that keeps the diagram point under the view point `at` in place
+    /// (`zoomCanvasViewport`).
+    #[must_use]
+    pub fn zoomed(self, zoom: f32, at: Pos2) -> Self {
+        let ratio = zoom / self.zoom;
+        Self {
+            x: at.x - (at.x - self.x) * ratio,
+            y: at.y - (at.y - self.y) * ratio,
+            zoom,
+        }
+    }
+
+    /// The view that shows all of `bounds` centred in a view of `size`, zoomed as far as fits
+    /// between the limits (`fitCanvasViewport`).
+    pub fn fit(bounds: Rect, size: Vec2, min_zoom: f32, max_zoom: f32) -> Self {
+        let scale = (size.x / bounds.width().max(1.0)).min(size.y / bounds.height().max(1.0));
+        // Whole percents, rounded down so the nodes still fit: the zoom control shows the value
+        // unrounded.
+        let zoom = (scale * 100.0).floor().clamp(min_zoom, max_zoom);
+        let factor = zoom / 100.0;
+        Self {
+            x: (size.x - bounds.width() * factor) / 2.0 - bounds.left() * factor,
+            y: (size.y - bounds.height() * factor) / 2.0 - bounds.top() * factor,
+            zoom,
+        }
+    }
+}
+
+/// The smallest box around `rects`, grown by `padding`, or `None` without boxes
+/// (`findDiagramBounds`).
+pub fn diagram_bounds(rects: impl IntoIterator<Item = Rect>, padding: f32) -> Option<Rect> {
+    rects
+        .into_iter()
+        .reduce(Rect::union)
+        .map(|rect| rect.expand(padding))
+}
+
+/// `value` rounded to the nearest multiple of `grid`, or unchanged without a grid
+/// (`snapToGrid`).
+pub fn snap_to_grid(value: f32, grid: f32) -> f32 {
+    if grid > 0.0 {
+        (value / grid).round() * grid
+    } else {
+        value
+    }
+}
+
+/// A direction to look for a connected node in (`DiagramDirection`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagramDirection {
+    /// Up the screen.
+    Up,
+    /// Down the screen.
+    Down,
+    /// To the left.
+    Left,
+    /// To the right.
+    Right,
+}
+
+/// How far `point` lies from `origin` in `direction`, or `None` outside the 45° cone around it.
+fn score_direction(origin: Pos2, point: Pos2, direction: DiagramDirection) -> Option<f32> {
+    let vertical = matches!(direction, DiagramDirection::Up | DiagramDirection::Down);
+    let sign = if matches!(direction, DiagramDirection::Up | DiagramDirection::Left) {
+        -1.0
+    } else {
+        1.0
+    };
+    let delta = point - origin;
+    let (ahead, aside) = if vertical {
+        (sign * delta.y, delta.x.abs())
+    } else {
+        (sign * delta.x, delta.y.abs())
+    };
+    (ahead > 0.0 && ahead >= aside).then_some(ahead + aside * 2.0)
+}
+
+/// The node connected to `id` (by an edge either way) that lies closest in `direction`: within
+/// 45° of it, weighing sideways distance double (`findConnectedNode`).
+pub fn find_connected_node<'a>(
+    id: &str,
+    direction: DiagramDirection,
+    nodes: &'a [DiagramNode],
+    edges: &[DiagramEdge],
+) -> Option<&'a str> {
+    let by_id: HashMap<&str, &DiagramNode> =
+        nodes.iter().map(|node| (node.id.as_str(), node)).collect();
+    let from = by_id.get(id)?.rect().center();
+    let mut best: Option<(&'a str, f32)> = None;
+    for edge in edges {
+        if edge.source == edge.target {
+            continue;
+        }
+        let other = if edge.source == id {
+            &edge.target
+        } else if edge.target == id {
+            &edge.source
+        } else {
+            continue;
+        };
+        let Some(node) = by_id.get(other.as_str()) else {
+            continue;
+        };
+        if let Some(score) = score_direction(from, node.rect().center(), direction)
+            && best.is_none_or(|(_, best)| score < best)
+        {
+            best = Some((node.id.as_str(), score));
+        }
+    }
+    best.map(|(id, _)| id)
+}
+
+/// Sideways offsets that keep edges between the same two nodes apart, by edge id
+/// (`spreadParallelEdges`): spread evenly around the line between the nodes, in each edge's own
+/// direction of travel; loops on one node get 0, then one more spacing each.
+pub fn spread_parallel_edges(edges: &[DiagramEdge]) -> HashMap<String, f32> {
+    let mut groups: HashMap<(&str, &str), Vec<&DiagramEdge>> = HashMap::new();
+    let mut order: Vec<(&str, &str)> = Vec::new();
+    for edge in edges {
+        let key = if edge.source <= edge.target {
+            (edge.source.as_str(), edge.target.as_str())
+        } else {
+            (edge.target.as_str(), edge.source.as_str())
+        };
+        let group = groups.entry(key).or_insert_with(|| {
+            order.push(key);
+            Vec::new()
+        });
+        group.push(edge);
+    }
+    let mut offsets = HashMap::new();
+    for key in order {
+        let group = &groups[&key];
+        let (first, second) = key;
+        let count = group.len() as f32;
+        for (index, edge) in group.iter().enumerate() {
+            if first == second {
+                offsets.insert(edge.id.clone(), index as f32 * PARALLEL_SPACING);
+                continue;
+            }
+            let spread = (index as f32 - (count - 1.0) / 2.0) * PARALLEL_SPACING;
+            let offset = if edge.source == first {
+                spread
+            } else {
+                -spread
+            };
+            offsets.insert(edge.id.clone(), offset);
+        }
+    }
+    offsets
+}
+
+/// One connection a node has, for its description and the outline (`diagram-links.ts`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiagramLink {
+    /// The edge.
+    pub edge: String,
+    /// The node at the other end.
+    pub node: String,
+    /// What the reader hears: the other node's label, then the edge's label in parentheses.
+    pub text: String,
+}
+
+/// The nodes a node leads to and comes from, in edge order, with parallel edges and self-links;
+/// connections whose other node is missing are left out.
+pub fn node_links(
+    id: &str,
+    nodes: &[DiagramNode],
+    edges: &[DiagramEdge],
+) -> (Vec<DiagramLink>, Vec<DiagramLink>) {
+    let labels: HashMap<&str, &str> = nodes
+        .iter()
+        .map(|node| (node.id.as_str(), node.label.as_str()))
+        .collect();
+    let link = |edge: &DiagramEdge, other: &str| {
+        labels.get(other).map(|label| DiagramLink {
+            edge: edge.id.clone(),
+            node: other.to_owned(),
+            text: match &edge.label {
+                Some(text) => format!("{label} ({text})"),
+                None => (*label).to_owned(),
+            },
+        })
+    };
+    let outgoing = edges
+        .iter()
+        .filter(|edge| edge.source == id)
+        .filter_map(|edge| link(edge, &edge.target))
+        .collect();
+    let incoming = edges
+        .iter()
+        .filter(|edge| edge.target == id)
+        .filter_map(|edge| link(edge, &edge.source))
+        .collect();
+    (outgoing, incoming)
+}
