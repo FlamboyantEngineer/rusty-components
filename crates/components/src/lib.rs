@@ -557,7 +557,8 @@ pub use relation_matrix::{
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rich_text::{
-    FormatItem, FormatToolbar, RichTextCommand, RichTextController, RichTextDocument,
+    BlockDirection, FormatItem, FormatToolbar, RichTextCommand, RichTextController,
+    RichTextDocument,
     RichTextEditor, RichTextEditorResponse, RichTextError, SelectionToolbar, block_items,
     history_items, mark_items, wrap_items,
 };

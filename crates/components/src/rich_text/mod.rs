@@ -14,7 +14,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 pub use command::{
-    FormatItem, RichTextCommand, block_items, history_items, mark_items, wrap_items,
+    BlockDirection, FormatItem, RichTextCommand, block_items, history_items, mark_items, wrap_items,
 };
 pub use controller::RichTextController;
 pub use editor::{RichTextEditor, RichTextEditorResponse};
