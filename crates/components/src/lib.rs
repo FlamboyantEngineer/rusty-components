@@ -124,6 +124,8 @@ mod outline;
 mod overflow_list;
 mod overlay;
 mod pagination;
+#[cfg(feature = "pdf")]
+mod pdf_viewer;
 mod people;
 mod people_picker;
 mod period_field;
@@ -504,6 +506,11 @@ pub use overlay::{
     unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
 };
 pub use pagination::{PageItem, Pagination, clamp_page, pagination_items};
+#[cfg(feature = "pdf")]
+pub use pdf_viewer::{
+    POINTS_PER_PDF_POINT, PdfPosition, PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom,
+    pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
+};
 pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
     UserIdentity, color_index, initials,
