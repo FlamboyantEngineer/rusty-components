@@ -1,5 +1,5 @@
 //! The form and command labs: find bar, search pane, form, problem list, form layout, property
-//! panel and four-side property strip.
+//! panel, four-side property strip, wizard and questionnaire.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -8,14 +8,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::{Ui, text::LayoutJob};
 use rusty_components::{
-    Arrangement, BooleanField, Button, Checkbox, EmptyNavigation, FindBar, FindBarResponse,
-    FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode,
-    FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, FourSideLink, FourSidePropertyStrip,
-    FourSideValueAlign, FourSides, Glyph, Input, PickerOption, Problem, ProblemList, PropertyCard,
-    PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel,
-    PropertyRow, PropertySection, PropertyStrip, PropertyStripCell, ReplaceMode, SearchPane,
+    Answers, Arrangement, BooleanField, Button, Checkbox, EmptyNavigation, FindBar,
+    FindBarResponse, FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode,
+    FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, FourSideLink,
+    FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph, Input, PickerOption, Problem,
+    ProblemList, PropertyCard, PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant,
+    PropertyInheritance, PropertyPanel, PropertyRow, PropertySection, PropertyStrip,
+    PropertyStripCell, Question, QuestionChoice, Questionnaire, ReplaceMode, SearchPane,
     SearchPaneResponse, SearchResult, SearchStatus, SelectField, Severity, Size, Switch, TextField,
-    TextFieldType, Theme, ValidationMode, Variant, theme::Weight,
+    TextFieldType, Theme, ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -111,6 +112,7 @@ pub struct FormState {
     locked_layout: Vec<FormLayoutNode<bool>>,
     locked_selected: Option<String>,
     property: PropertyLabState,
+    steps: StepLabState,
 }
 
 impl Default for FormState {
@@ -160,6 +162,7 @@ impl Default for FormState {
             locked_layout: locked_layout(),
             locked_selected: Some("street".to_owned()),
             property: PropertyLabState::default(),
+            steps: StepLabState::default(),
         }
     }
 }
@@ -1225,6 +1228,254 @@ pub fn four_side_property_strip(ui: &mut Ui, state: &mut FormState) {
                             .linked(&mut values.margin_linked)
                             .show(ui);
                     });
+            });
+        },
+    );
+    for event in log {
+        state.log(event);
+    }
+}
+
+/// What the wizard and questionnaire labs keep.
+#[derive(Debug)]
+pub struct StepLabState {
+    current: String,
+    vertical_current: String,
+    name: String,
+    email: String,
+    updates: bool,
+    /// When the finish started, in seconds of the lab's clock.
+    finishing: Option<f64>,
+    survey: Answers,
+    survey_current: String,
+    all_at_once: Answers,
+    read_only: Answers,
+}
+
+impl Default for StepLabState {
+    fn default() -> Self {
+        let mut read_only = Answers::new();
+        read_only.insert("size".to_owned(), vec!["large".to_owned()]);
+        read_only.insert(
+            "tools".to_owned(),
+            vec!["notes".to_owned(), "boards".to_owned()],
+        );
+        read_only.insert(
+            "goal".to_owned(),
+            vec!["Plan the spring planting".to_owned()],
+        );
+        Self {
+            current: String::new(),
+            vertical_current: "details".to_owned(),
+            name: String::new(),
+            email: String::new(),
+            updates: true,
+            finishing: None,
+            survey: Answers::new(),
+            survey_current: String::new(),
+            all_at_once: Answers::new(),
+            read_only,
+        }
+    }
+}
+
+fn wizard_steps() -> Vec<WizardStep> {
+    vec![
+        WizardStep::new("account", "Account").description("Name and email"),
+        WizardStep::new("details", "Preferences").optional(true),
+        WizardStep::new("review", "Review"),
+    ]
+}
+
+/// The wizard lab.
+pub fn wizard(ui: &mut Ui, state: &mut FormState) {
+    let steps = wizard_steps();
+    let mut log = Vec::new();
+    let lab = &mut state.steps;
+    let now = ui.input(|input| input.time);
+    section(
+        ui,
+        "Steps above the panel",
+        "Next checks the step's fields, then the step: the name \u{201c}taken\u{201d} fails with a \
+         message. Preferences can be skipped; Finish runs for a moment, pending.",
+        |ui| {
+            at_width(ui, 620.0, |ui| {
+                let name = lab.name.clone();
+                let finishing = &mut lab.finishing;
+                let response = Wizard::new("signup-wizard", &steps)
+                    .current(&mut lab.current)
+                    .cancellable(true)
+                    .label("Create an account")
+                    .validate(|step, _| {
+                        if step.id == "account" && name.trim() == "taken" {
+                            WizardCheck::Fail("That name is taken. Try another.".to_owned())
+                        } else {
+                            WizardCheck::Pass
+                        }
+                    })
+                    .on_finish(|first| {
+                        if first {
+                            *finishing = Some(now);
+                        }
+                        match *finishing {
+                            Some(start) if now - start < 1.2 => WizardCheck::Pending,
+                            _ => {
+                                *finishing = None;
+                                WizardCheck::Pass
+                            }
+                        }
+                    })
+                    .show(ui, |ui, step| match step.id.as_str() {
+                        "account" => {
+                            TextField::new("Name", &mut lab.name)
+                                .required(true)
+                                .show(ui);
+                            TextField::new("Email", &mut lab.email)
+                                .kind(TextFieldType::Email)
+                                .show(ui);
+                        }
+                        "details" => {
+                            ui.add(Switch::new(&mut lab.updates, "Send me product updates"));
+                        }
+                        _ => {
+                            caption(
+                                ui,
+                                &format!(
+                                    "{} \u{b7} {} \u{b7} updates {}",
+                                    if lab.name.is_empty() {
+                                        "No name"
+                                    } else {
+                                        &lab.name
+                                    },
+                                    if lab.email.is_empty() {
+                                        "no email"
+                                    } else {
+                                        &lab.email
+                                    },
+                                    if lab.updates { "on" } else { "off" },
+                                ),
+                            );
+                        }
+                    });
+                if response.moved {
+                    log.push(format!(
+                        "Wizard: moved to {}",
+                        response.current.unwrap_or_default()
+                    ));
+                }
+                if response.finished {
+                    log.push("Wizard: finished".to_owned());
+                }
+                if response.cancelled {
+                    log.push("Wizard: cancelled".to_owned());
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Steps beside the panel",
+        "The vertical wizard, opened on its second step: the first is complete and can be \
+         pressed to go back.",
+        |ui| {
+            at_width(ui, 620.0, |ui| {
+                let _ = Wizard::new("vertical-wizard", &steps)
+                    .current(&mut lab.vertical_current)
+                    .vertical(true)
+                    .finish_label("Create account")
+                    .show(ui, |ui, step| {
+                        caption(
+                            ui,
+                            &format!("The {} step's content.", step.label.to_lowercase()),
+                        );
+                    });
+            });
+        },
+    );
+    for event in log {
+        state.log(event);
+    }
+}
+
+fn survey_questions() -> Vec<Question> {
+    vec![
+        Question::choices(
+            "size",
+            "How large is your team?",
+            [
+                QuestionChoice::new("small", "Just me or a few people"),
+                QuestionChoice::new("medium", "A team").description("Up to twenty people"),
+                QuestionChoice::new("large", "Several teams").description("More than twenty"),
+            ],
+            false,
+        )
+        .required(true),
+        Question::choices(
+            "tools",
+            "What do you plan with today?",
+            [
+                QuestionChoice::new("notes", "Notes"),
+                QuestionChoice::new("boards", "Boards"),
+                QuestionChoice::new("sheets", "Spreadsheets"),
+                QuestionChoice::new("paper", "Paper").disabled(true),
+            ],
+            true,
+        )
+        .description("Pick as many as apply."),
+        Question::input("goal", "What is your main goal?")
+            .placeholder("Type your answer")
+            .required(true),
+    ]
+}
+
+/// The questionnaire lab.
+pub fn questionnaire(ui: &mut Ui, state: &mut FormState) {
+    let questions = survey_questions();
+    let mut log = Vec::new();
+    let lab = &mut state.steps;
+    section(
+        ui,
+        "One question at a time",
+        "Next stops at a required question without an answer; Skip passes over the optional one. \
+         Enter in the last answer submits.",
+        |ui| {
+            at_width(ui, 520.0, |ui| {
+                let response = Questionnaire::new("survey", &questions, &mut lab.survey)
+                    .stepping(true)
+                    .current(&mut lab.survey_current)
+                    .label("Survey")
+                    .show(ui);
+                if let Some(answers) = response.submitted {
+                    log.push(format!("Survey: submitted {answers:?}"));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Every question at once",
+        "Without stepping every question shows, with Submit at the end.",
+        |ui| {
+            at_width(ui, 520.0, |ui| {
+                let response = Questionnaire::new("all-at-once", &questions, &mut lab.all_at_once)
+                    .label("Survey, all questions")
+                    .show(ui);
+                if let Some(answers) = response.submitted {
+                    log.push(format!("All at once: submitted {answers:?}"));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Read-only answers",
+        "The answers show but cannot change, and Submit is unavailable.",
+        |ui| {
+            at_width(ui, 520.0, |ui| {
+                let _ = Questionnaire::new("read-only", &questions, &mut lab.read_only)
+                    .read_only(true)
+                    .label("Submitted survey")
+                    .show(ui);
             });
         },
     );

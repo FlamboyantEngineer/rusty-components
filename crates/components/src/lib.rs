@@ -85,6 +85,7 @@ mod progress;
 mod property_panel;
 mod prose_table;
 mod qr_code;
+mod questionnaire;
 mod rating_field;
 mod reaction_bar;
 mod relation_columns;
@@ -115,6 +116,7 @@ mod tooltip;
 mod trace;
 mod transfer_list;
 mod tree;
+mod wizard;
 mod zoom_control;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
@@ -282,6 +284,10 @@ pub use property_panel::{
 };
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 pub use qr_code::{QrCode, QrErrorCorrection, QrSymbol, encode_qr};
+pub use questionnaire::{
+    Answers, Question, QuestionAnswer, QuestionChoice, QuestionStatus, Questionnaire,
+    QuestionnaireResponse,
+};
 pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
@@ -340,6 +346,7 @@ pub use tree::{
     CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
     TreeNode, TreeResponse, TreeState,
 };
+pub use wizard::{Wizard, WizardCheck, WizardResponse, WizardStep};
 pub use zoom_control::{
     DEFAULT_ZOOM_LEVELS, ZoomControl, ZoomPreset, ZoomResponse, find_next_zoom_level, format_zoom,
 };
