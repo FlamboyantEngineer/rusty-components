@@ -1120,3 +1120,33 @@ pub fn tile_actions(tile: &str) -> String {
 
 /// `gridSpaceActions`: names the menu of a dashboard grid's empty space.
 pub const GRID_SPACE_ACTIONS: &str = "Empty space actions";
+
+/// `relationItems`: the corner header of a relation matrix, naming its rows.
+pub const RELATION_ITEMS: &str = "Items";
+
+/// `related`: a relation without a known kind.
+pub const RELATED: &str = "Related";
+
+/// `relationCount`: how many relations a matrix row or column holds.
+pub fn relation_count(count: usize) -> String {
+    match count {
+        0 => "No relations".to_owned(),
+        1 => "1 relation".to_owned(),
+        _ => format!("{count} relations"),
+    }
+}
+
+/// `removeRelation`: removes a matrix cell's relation, from its menu.
+pub const REMOVE_RELATION: &str = "Remove relation";
+
+/// `moveItem`: moves a matrix row or column one place, `direction` being `left`, `right`, `up`
+/// or `down`.
+pub fn move_item(direction: &str) -> String {
+    format!("Move {direction}")
+}
+
+/// `insertRelationItem`: inserts a matrix row or column beside one, `side` being `above`,
+/// `below`, `left` or `right`.
+pub fn insert_relation_item(side: &str) -> String {
+    format!("Insert {side}")
+}
