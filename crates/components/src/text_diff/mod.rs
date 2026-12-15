@@ -233,31 +233,10 @@ impl<'a> TextDiff<'a> {
     /// `n` and `p` while focus is inside the diff, outside its line widgets and text inputs
     /// (RC-TEXT-DIFF-2.3).
     fn navigation_keys(ui: &Ui, state: &State, changes: usize) -> Option<usize> {
-        let ctx = ui.ctx();
-        let focused = ctx.memory(egui::Memory::focused)?;
-        let rect = ctx.read_response(focused)?.rect;
-        if !state.rect.is_some_and(|diff| diff.contains_rect(rect))
-            || state.widgets.iter().any(|widget| widget.intersects(rect))
-            || ctx.text_edit_focused()
-        {
-            return None;
+        match step_keys(ui, state.rect, &state.widgets)? {
+            Step::Next => next_change(state.current, changes),
+            Step::Previous => previous_change(state.current),
         }
-        let modifiers = ui.input(|input| input.modifiers);
-        if modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.mac_cmd {
-            return None;
-        }
-        let pressed = |key: Key| {
-            ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, key) || input.consume_key(Modifiers::SHIFT, key)
-            })
-        };
-        if pressed(Key::N) {
-            return next_change(state.current, changes);
-        }
-        if pressed(Key::P) {
-            return previous_change(state.current);
-        }
-        None
     }
 
     /// `.ui-text-diff__header`: the counts and the change navigation (RC-TEXT-DIFF-2.1, 2.2).
@@ -310,30 +289,19 @@ impl<'a> TextDiff<'a> {
                     );
                     let text = strings::text_diff_summary(counts.added, counts.removed);
                     summary.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
-                    // The navigation sits at the end, laid out left to right so Previous
-                    // comes first in focus order.
-                    let room = ui.max_rect().right() - ui.cursor().min.x - state.navigation;
-                    ui.add_space(room.max(0.0));
-                    let start = ui.cursor().min.x;
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let previous =
-                        Button::icon(Glyph::ChevronUp, strings::TEXT_DIFF_PREVIOUS_CHANGE)
-                            .variant(Variant::Ghost)
-                            .size(Size::Sm)
-                            .enabled(state.current.is_some_and(|current| current > 0))
-                            .focusable_when_disabled(true);
-                    if ui.add(previous).clicked() {
-                        *target = previous_change(state.current);
+                    let enabled = [
+                        state.current.is_some_and(|current| current > 0),
+                        next_change(state.current, counts.changes).is_some(),
+                    ];
+                    let labels = [
+                        strings::TEXT_DIFF_PREVIOUS_CHANGE,
+                        strings::TEXT_DIFF_NEXT_CHANGE,
+                    ];
+                    match change_navigation(ui, labels, enabled, &mut state.navigation) {
+                        Some(Step::Previous) => *target = previous_change(state.current),
+                        Some(Step::Next) => *target = next_change(state.current, counts.changes),
+                        None => {}
                     }
-                    let next = Button::icon(Glyph::ChevronDown, strings::TEXT_DIFF_NEXT_CHANGE)
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .enabled(next_change(state.current, counts.changes).is_some())
-                        .focusable_when_disabled(true);
-                    if ui.add(next).clicked() {
-                        *target = next_change(state.current, counts.changes);
-                    }
-                    state.navigation = ui.min_rect().right() - start;
                 });
             });
         let rect = header.response.rect;
@@ -739,7 +707,7 @@ fn line_job(theme: &Theme, font: &FontId, line: &DiffLine, tone: Option<Color32>
 }
 
 /// `.ui-text-diff__filler`: a hatch of thin lines at -45 degrees, every 5 points.
-fn paint_filler(ui: &Ui, theme: &Theme, cell: Rect) {
+pub(crate) fn paint_filler(ui: &Ui, theme: &Theme, cell: Rect) {
     let tokens = theme.tokens;
     let color = theme.tint(theme.border(), tokens.tint_border);
     let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
@@ -795,4 +763,75 @@ fn next_change(current: Option<usize>, changes: usize) -> Option<usize> {
 /// The change Previous moves to: none before any move or at the first.
 fn previous_change(current: Option<usize>) -> Option<usize> {
     current.and_then(|current| current.checked_sub(1))
+}
+
+/// A step between changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Previous,
+    Next,
+}
+
+/// `n` and `p` (either case) while focus is inside `inside`, outside `excluded` and outside text
+/// inputs, without Alt, Control or Command.
+pub(crate) fn step_keys(ui: &Ui, inside: Option<Rect>, excluded: &[Rect]) -> Option<Step> {
+    let ctx = ui.ctx();
+    let focused = ctx.memory(egui::Memory::focused)?;
+    let rect = ctx.read_response(focused)?.rect;
+    if !inside.is_some_and(|inside| inside.contains_rect(rect))
+        || excluded.iter().any(|widget| widget.intersects(rect))
+        || ctx.text_edit_focused()
+    {
+        return None;
+    }
+    let modifiers = ui.input(|input| input.modifiers);
+    if modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.mac_cmd {
+        return None;
+    }
+    let pressed = |key: Key| {
+        ui.input_mut(|input| {
+            input.consume_key(Modifiers::NONE, key) || input.consume_key(Modifiers::SHIFT, key)
+        })
+    };
+    if pressed(Key::N) {
+        return Some(Step::Next);
+    }
+    if pressed(Key::P) {
+        return Some(Step::Previous);
+    }
+    None
+}
+
+/// The previous and next icon buttons at the end of a horizontal row
+/// (`.ui-text-diff__navigation`), laid out left to right after a space so Previous comes first
+/// in focus order; `width` remembers their width from the last frame.
+pub(crate) fn change_navigation(
+    ui: &mut Ui,
+    labels: [&str; 2],
+    enabled: [bool; 2],
+    width: &mut f32,
+) -> Option<Step> {
+    let room = ui.max_rect().right() - ui.cursor().min.x - *width;
+    ui.add_space(room.max(0.0));
+    let start = ui.cursor().min.x;
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let mut step = None;
+    for ((glyph, label), (enabled, kind)) in [
+        (Glyph::ChevronUp, labels[0]),
+        (Glyph::ChevronDown, labels[1]),
+    ]
+    .into_iter()
+    .zip(enabled.into_iter().zip([Step::Previous, Step::Next]))
+    {
+        let button = Button::icon(glyph, label)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .enabled(enabled)
+            .focusable_when_disabled(true);
+        if ui.add(button).clicked() {
+            step = Some(kind);
+        }
+    }
+    *width = ui.min_rect().right() - start;
+    step
 }
