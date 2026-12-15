@@ -4,11 +4,13 @@
 //! its layout (`canvist::layout`) breaks lines, answers hit tests and caret motion and lists what
 //! to paint, which [`measure`] measures and [`paint`] draws with egui (RC-RICH-TEXT-EDITOR-1.2).
 
+mod commands;
 mod json;
 mod measure;
 mod paint;
 mod style;
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,16 +20,17 @@ use canvist::core::{
 };
 use canvist::extensions::{Heading, HeadingLevel, Link, StarterKit};
 use canvist::layout::{Caret, DisplayOptions, DocumentLayout, LayoutOptions};
-use canvist::model::{BlockId, Document, Point, Selection};
+use canvist::model::{Attrs, BlockId, Document, Point, Selection};
 use egui::epaint::text::FontsView;
 use egui::{Pos2, Rect, pos2};
 use serde_json::Value;
 
 pub(crate) use json::is_empty_document;
-pub(crate) use paint::PaintOptions;
+pub(crate) use paint::{PaintOptions, Slot};
 pub(crate) use style::EditorLook;
 
 use self::measure::EguiMeasurer;
+use super::RichTextCommand;
 
 /// Why a document could not be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +157,11 @@ pub(crate) struct Engine {
     /// What the last copy put on the clipboard, with its structure, so a paste of the same text
     /// keeps its blocks and marks (egui's clipboard carries text only).
     copied: Option<(String, canvist::core::Slice)>,
+    /// Counts the edits (selection and stored marks included), so answers about the selection
+    /// are worked out once per state.
+    revision: u64,
+    /// Whether each command asked about could run, for `revision`.
+    can_cache: RefCell<(u64, Vec<(RichTextCommand, bool)>)>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -186,6 +194,8 @@ impl Engine {
             look,
             clock: Duration::ZERO,
             copied: None,
+            revision: 0,
+            can_cache: RefCell::new((u64::MAX, Vec::new())),
         })
     }
 
@@ -324,6 +334,7 @@ impl Engine {
         };
         let mut env = Env::new(now, &mut navigator);
         let result = change(editor, &mut env);
+        self.revision += 1;
         let update = result.ok().flatten();
         if let Some(update) = &update
             && update.doc_changed()
@@ -413,14 +424,110 @@ impl Engine {
         self.editor.state().composition().is_some()
     }
 
-    /// Runs `command` (a toolbar's or a menu's).
+    /// Runs a library command (a toolbar's or a menu's).
     pub(crate) fn run(
         &mut self,
         fonts: &mut FontsView<'_>,
         now: Duration,
-        command: &Command,
+        command: &RichTextCommand,
     ) -> Changed {
-        self.edit(fonts, now, |editor, env| editor.run(command, env))
+        match command {
+            RichTextCommand::Undo => self.edit(fonts, now, Editor::undo),
+            RichTextCommand::Redo => self.edit(fonts, now, Editor::redo),
+            command => {
+                let command = command.clone();
+                let bound: Command =
+                    canvist::core::command(move |state| commands::apply(state, &command));
+                self.edit(fonts, now, |editor, env| editor.run(&bound, env))
+            }
+        }
+    }
+
+    /// Whether `command` would change the document or the selection now.
+    pub(crate) fn can(&self, command: &RichTextCommand) -> bool {
+        match command {
+            RichTextCommand::Undo => return self.editor.can_undo(),
+            RichTextCommand::Redo => return self.editor.can_redo(),
+            _ => {}
+        }
+        let mut cache = self.can_cache.borrow_mut();
+        if cache.0 != self.revision {
+            *cache = (self.revision, Vec::new());
+        }
+        if let Some((_, can)) = cache.1.iter().find(|(asked, _)| asked == command) {
+            return *can;
+        }
+        let mut state = self.editor.state().clone();
+        let can = commands::apply(&mut state, command).is_ok_and(|update| update.is_some());
+        cache.1.push((command.clone(), can));
+        can
+    }
+
+    /// Whether `command`'s effect holds at the selection.
+    pub(crate) fn is_active(&self, command: &RichTextCommand) -> bool {
+        commands::is_active(self.editor.state(), command)
+    }
+
+    /// Whether the schema has what `command` needs.
+    pub(crate) fn supports(&self, command: &RichTextCommand) -> bool {
+        commands::supports(self.editor.state(), command)
+    }
+
+    /// The address of the link at the selection.
+    pub(crate) fn link(&self) -> Option<String> {
+        commands::link_at(self.editor.state())
+    }
+
+    /// Whether the selection is a caret.
+    pub(crate) fn is_selection_empty(&self) -> bool {
+        self.editor.state().selection().is_caret()
+    }
+
+    /// The selected text's bounds in document coordinates, for a range of text.
+    pub(crate) fn selection_rect(&self) -> Option<Rect> {
+        let selection = self.editor.state().selection();
+        if selection.is_caret() || !matches!(selection, Selection::Text { .. }) {
+            return None;
+        }
+        self.layout.selection_bounds(&selection).map(paint::rect)
+    }
+
+    /// Ticks or clears the task `block` (RC-RICH-TEXT-EDITOR-2.3).
+    pub(crate) fn set_checked(
+        &mut self,
+        fonts: &mut FontsView<'_>,
+        now: Duration,
+        block: BlockId,
+        checked: bool,
+    ) -> Changed {
+        let bound: Command = canvist::core::command(move |state| {
+            canvist::core::commands::set_block_attrs(
+                state,
+                block,
+                &Attrs::new().with("checked", checked),
+            )
+        });
+        self.edit(fonts, now, |editor, env| editor.run(&bound, env))
+    }
+
+    /// The text of block `block` and the blocks inside it, such as a task's.
+    pub(crate) fn block_text(&self, block: BlockId) -> String {
+        fn collect(doc: &Document, block: BlockId, text: &mut String) {
+            if let Some(inline) = doc.inline(block) {
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(inline.as_str());
+            }
+            if let Some(found) = doc.block(block) {
+                for child in found.children() {
+                    collect(doc, *child, text);
+                }
+            }
+        }
+        let mut text = String::new();
+        collect(self.editor.state().doc(), block, &mut text);
+        text
     }
 
     /// The caret nearest document point `at`.
@@ -569,7 +676,7 @@ impl Engine {
                 (selected, replaced) => replaced.or(selected),
             })
         });
-        self.run(fonts, now, &command);
+        self.edit(fonts, now, |editor, env| editor.run(&command, env));
         if self.to_json() != json::write(&doc) {
             let template = template(self.editor.platform())?;
             self.editor = template
@@ -580,6 +687,7 @@ impl Engine {
                 self.look.theme(),
                 *self.layout.options(),
             );
+            self.revision += 1;
         }
         Ok(())
     }

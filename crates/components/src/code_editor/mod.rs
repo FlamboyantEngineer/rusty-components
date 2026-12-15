@@ -3,9 +3,12 @@
 //! (`specs/CODE-EDITOR.md`, after ui-components' `CodeEditor` surface).
 
 mod brackets;
+mod diagnostics;
 mod edit;
 mod keys;
 mod paint;
+mod search;
+mod tools;
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -23,11 +26,12 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::{
-    CodeSyntax, CodeToken,
+    CodeSyntax, CodeToken, Severity,
     code_syntax::{Reader, retokenize, tokenize_with},
     field::{FrameState, ValidationStatus, control_frame_shapes},
 };
 
+pub use diagnostics::CodeDiagnostic;
 pub(crate) use edit::{byte_to_char, char_to_byte};
 
 /// How long lines show (`wrap`).
@@ -69,6 +73,9 @@ pub struct CodeEditorResponse {
 /// The caller's toolbar content.
 type Toolbar<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
+/// The caller's hover content at a byte offset of the source (`renderHover`).
+pub type CodeHover<'a> = &'a dyn Fn(usize) -> Option<String>;
+
 /// A caller's tokenizer of the whole source (`tokenize`).
 pub type CodeTokenizer<'a> = &'a dyn Fn(&str) -> Vec<CodeToken>;
 
@@ -97,6 +104,10 @@ pub struct CodeEditor<'a> {
     submits: bool,
     width: Option<f32>,
     toolbar: Option<Toolbar<'a>>,
+    diagnostics: &'a [CodeDiagnostic],
+    list_diagnostics: bool,
+    hover: Option<CodeHover<'a>>,
+    allows_search: bool,
 }
 
 impl std::fmt::Debug for CodeEditor<'_> {
@@ -136,6 +147,10 @@ impl<'a> CodeEditor<'a> {
             submits: false,
             width: None,
             toolbar: None,
+            diagnostics: &[],
+            list_diagnostics: true,
+            hover: None,
+            allows_search: false,
         }
     }
 
@@ -263,6 +278,32 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
+    /// Problems to mark in the source, list below it and step through with F8
+    /// (RC-CODE-EDITOR-3).
+    pub fn diagnostics(mut self, diagnostics: &'a [CodeDiagnostic]) -> Self {
+        self.diagnostics = diagnostics;
+        self
+    }
+
+    /// Whether the diagnostics are listed below the source; the marks, gutter, hover tips and F8
+    /// stay either way (RC-CODE-EDITOR-3.1). On by default.
+    pub fn list_diagnostics(mut self, on: bool) -> Self {
+        self.list_diagnostics = on;
+        self
+    }
+
+    /// The caller's hover tip content at a byte offset of the source (RC-CODE-EDITOR-3.6).
+    pub fn hover(mut self, hover: CodeHover<'a>) -> Self {
+        self.hover = Some(hover);
+        self
+    }
+
+    /// Ctrl+F opens a find and replace row (RC-CODE-EDITOR-7).
+    pub fn allows_search(mut self, on: bool) -> Self {
+        self.allows_search = on;
+        self
+    }
+
     /// A row above the source for the caller's label, counts and tools (RC-CODE-EDITOR-1.5).
     pub fn toolbar(mut self, toolbar: impl FnOnce(&mut Ui) + 'a) -> Self {
         self.toolbar = Some(Box::new(toolbar));
@@ -301,6 +342,12 @@ impl<'a> CodeEditor<'a> {
         let focused = ui.memory(|m| m.has_focus(text_id));
         if !focused {
             memory.escaped = false;
+        }
+        let marks = diagnostics::marks(self.value, self.diagnostics, self.first_line_number);
+        let mut reveal = None;
+        let mut search_replaced = false;
+        if focused {
+            reveal = self.editor_keys(ui, text_id, &marks, &mut memory);
         }
         let mut outcome = keys::Outcome::default();
         if focused && editable {
@@ -346,6 +393,25 @@ impl<'a> CodeEditor<'a> {
             separators.push(y);
         }
 
+        if memory.search.open {
+            // `.ui-code-editor__search`: `padding: 4px 8px`, the surface fill, a rule under it.
+            let rect = Rect::from_min_size(pos2(top_left.x, y), vec2(width, 32.0));
+            ui.painter()
+                .rect_filled(rect.shrink(1.0), egui::CornerRadius::ZERO, theme.surface());
+            let mut row = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(rect.shrink2(vec2(8.0, 4.0)))
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            let (found, replaced) = self.search_bar(&mut row, text_id, editable, &mut memory);
+            if found.is_some() {
+                reveal = found;
+            }
+            search_replaced = replaced;
+            y += (row.min_rect().height() + 8.0).max(32.0);
+            separators.push(y);
+        }
+
         let surface_height = if self.multiline {
             memory.height.unwrap_or(metrics.surface_height).max(72.0)
         } else {
@@ -374,14 +440,21 @@ impl<'a> CodeEditor<'a> {
             code_rect,
             &metrics,
             &theme,
-            (&tokens, memory.window.clone()),
+            Plan {
+                tokens: &tokens,
+                window: memory.window.clone(),
+                reveal: if outcome.changed {
+                    Some(Reveal::Caret)
+                } else {
+                    reveal.map(Reveal::Range)
+                },
+            },
         );
         let galley = output.galley.clone();
         let galley_pos = output.galley_pos;
         let mut response = output.response.response.clone();
-        if outcome.changed {
+        if outcome.changed || search_replaced {
             response.mark_changed();
-            scroll_to_caret(ui, &output);
         }
         if !self.multiline && self.value.contains('\n') {
             // RC-CODE-EDITOR-1.7: line breaks that arrived another way become spaces in place.
@@ -431,9 +504,50 @@ impl<'a> CodeEditor<'a> {
                 }
             }
         }
+        if memory.search.open {
+            let matches = search::find_matches(self.value, &memory.search.query);
+            for (index, range) in matches.iter().enumerate() {
+                let current = memory.search.current == Some(index);
+                let chars =
+                    byte_to_char(self.value, range.start)..byte_to_char(self.value, range.end);
+                for rect in paint::range_rects(&galley, chars) {
+                    let rect = rect.translate(galley_pos.to_vec2());
+                    let corner = rusty_theme::radius(theme.tokens.radius_xs);
+                    // `.ui-code-editor__match`, the current one with a warning outline.
+                    let fill = if current {
+                        theme.tokens.highlight_current.color()
+                    } else {
+                        theme.tokens.highlight.color()
+                    };
+                    behind_shapes.push(Shape::rect_filled(rect, corner, fill));
+                    if current {
+                        behind_shapes.push(Shape::rect_stroke(
+                            rect,
+                            corner,
+                            Stroke::new(1.0, theme.tokens.warning.color()),
+                            egui::StrokeKind::Outside,
+                        ));
+                    }
+                }
+            }
+        }
         ui.painter()
             .with_clip_rect(scroll_clip)
             .set(behind, Shape::Vec(behind_shapes));
+        // RC-CODE-EDITOR-3.4: the marked ranges, with a wavy underline in their severity's tone.
+        let mark_painter = ui.painter().with_clip_rect(scroll_clip);
+        for mark in &marks {
+            let chars = byte_to_char(self.value, mark.range.start)
+                ..byte_to_char(self.value, mark.range.end)
+                    .max(byte_to_char(self.value, mark.range.start) + 1);
+            for rect in paint::range_rects(&galley, chars) {
+                diagnostics::squiggle(
+                    &mark_painter,
+                    rect.translate(galley_pos.to_vec2()),
+                    severity_color(&theme, mark.severity),
+                );
+            }
+        }
 
         if gutter_width > 0.0 {
             let gutter = Rect::from_min_size(surface.min, vec2(gutter_width, surface.height()));
@@ -442,11 +556,25 @@ impl<'a> CodeEditor<'a> {
                 &theme,
                 &metrics,
                 gutter,
-                &galley,
-                galley_pos,
+                (&galley, galley_pos),
                 self.first_line_number,
+                &|line| {
+                    diagnostics::line_severity(self.diagnostics, self.first_line_number, line)
+                        .map(|severity| severity_color(&theme, severity))
+                },
             );
         }
+        if self.multiline && !marks.is_empty() {
+            paint::scroll_marks(ui, &theme, code_rect, &galley, &marks, self.value);
+        }
+        self.hover_tip(
+            ui,
+            id,
+            &theme,
+            (&response, &galley, galley_pos),
+            &marks,
+            &mut memory,
+        );
 
         // RC-CODE-EDITOR-1.10: only the lines within a viewport above and below the visible ones
         // draw their tokens; the rest are plain runs, which lay out the same.
@@ -493,14 +621,38 @@ impl<'a> CodeEditor<'a> {
                 );
             }
         }
-        bottom = bottom.max(surface.bottom());
+        if self.list_diagnostics && !self.diagnostics.is_empty() {
+            separators.push(bottom);
+            bottom = self.diagnostic_list(ui, &theme, pos2(top_left.x, bottom), width);
+        }
+        if !self.diagnostics.is_empty() {
+            // `.ui-code-editor__announcement`: a polite status that reads a problem out.
+            let status = ui.interact(
+                Rect::from_min_size(pos2(top_left.x, bottom - 1.0), vec2(1.0, 1.0)),
+                id.with("announcement"),
+                Sense::hover(),
+            );
+            let text = memory.announcement.clone();
+            status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, &text));
+            crate::common::live_region(
+                ui,
+                status.id,
+                accesskit::Role::Status,
+                accesskit::Live::Polite,
+            );
+        }
 
         let frame_rect = Rect::from_min_max(top_left, pos2(top_left.x + width, bottom));
         let mut shapes = control_frame_shapes(
             frame_rect,
             &theme,
             FrameState {
-                status: if self.invalid {
+                status: if self.invalid
+                    || self
+                        .diagnostics
+                        .iter()
+                        .any(|diagnostic| diagnostic.severity == Severity::Error)
+                {
                     ValidationStatus::Invalid
                 } else {
                     ValidationStatus::Valid
@@ -521,7 +673,11 @@ impl<'a> CodeEditor<'a> {
         ui.allocate_rect(frame_rect, Sense::hover());
 
         let label = self.label.clone();
-        let invalid = self.invalid;
+        let invalid = self.invalid
+            || self
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.severity == Severity::Error);
         let read_only = self.read_only;
         let multiline = self.multiline;
         ui.ctx().accesskit_node_builder(text_id, |node| {
@@ -608,8 +764,13 @@ impl<'a> CodeEditor<'a> {
         rect: Rect,
         metrics: &Metrics,
         theme: &Theme,
-        (tokens, window): (&Arc<Vec<CodeToken>>, Option<Range<usize>>),
+        plan: Plan<'_>,
     ) -> (egui::text_edit::TextEditOutput, Rect) {
+        let Plan {
+            tokens,
+            window,
+            reveal,
+        } = plan;
         let font = theme.mono(metrics.font_size);
         let color = if ui.is_enabled() {
             theme.text()
@@ -708,7 +869,7 @@ impl<'a> CodeEditor<'a> {
         let read_only = self.read_only;
         let value = &mut *self.value;
         let shown = scroll.show(&mut child, |ui| {
-            if read_only {
+            let output = if read_only {
                 let mut view = value.as_str();
                 look.apply(TextEdit::multiline(&mut view))
                     .desired_rows(1)
@@ -719,7 +880,28 @@ impl<'a> CodeEditor<'a> {
                     .desired_rows(1)
                     .layouter(&mut layouter)
                     .show(ui)
+            };
+            // The scroll area follows a reveal asked for in the same frame.
+            let chars = match reveal {
+                Some(Reveal::Caret) => output
+                    .state
+                    .cursor
+                    .char_range()
+                    .map(|range| range.primary.index.0..range.primary.index.0),
+                Some(Reveal::Range(range)) => {
+                    Some(byte_to_char(value, range.start)..byte_to_char(value, range.end))
+                }
+                None => None,
+            };
+            if let Some(chars) = chars {
+                let start = output.galley.pos_from_cursor(CCursor::new(chars.start));
+                let end = output.galley.pos_from_cursor(CCursor::new(chars.end));
+                ui.scroll_to_rect(
+                    start.union(end).translate(output.galley_pos.to_vec2()),
+                    None,
+                );
             }
+            output
         });
         (shown.inner, shown.inner_rect)
     }
@@ -781,6 +963,51 @@ impl Metrics {
     }
 }
 
+/// What the text area lays out and draws this frame.
+struct Plan<'a> {
+    tokens: &'a Arc<Vec<CodeToken>>,
+    /// The bytes whose tokens are drawn.
+    window: Option<Range<usize>>,
+    /// What to scroll into view.
+    reveal: Option<Reveal>,
+}
+
+/// What the text area scrolls into view.
+enum Reveal {
+    /// The caret, after an edit.
+    Caret,
+    /// A range of bytes: a problem F8 selected or a match.
+    Range(Range<usize>),
+}
+
+/// The find row's state.
+#[derive(Clone, Debug, Default)]
+struct SearchMemory {
+    open: bool,
+    query: String,
+    replacement: String,
+    /// The match the row is on.
+    current: Option<usize>,
+    /// The find box takes focus next frame.
+    focus_query: bool,
+}
+
+/// The hover tip: where it points, whether F8 pinned it, and when an unpinned tip goes.
+#[derive(Clone, Copy, Debug)]
+struct Tip {
+    offset: usize,
+    pinned: bool,
+    hide_at: Option<f64>,
+}
+
+/// The tone of a problem: `--ui-color-danger` for errors, `--ui-color-warning` for warnings.
+fn severity_color(theme: &Theme, severity: Severity) -> egui::Color32 {
+    match severity {
+        Severity::Error => theme.tokens.danger.color(),
+        Severity::Warning => theme.tokens.warning.color(),
+    }
+}
+
 /// What an editor keeps between frames.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Memory {
@@ -794,6 +1021,13 @@ pub(crate) struct Memory {
     composing: bool,
     /// The bytes whose tokens are drawn; all of them before the editor has been laid out.
     window: Option<Range<usize>>,
+    /// The find row.
+    search: SearchMemory,
+    /// The hover tip, and where it was drawn last frame.
+    tip: Option<Tip>,
+    tip_rect: Option<Rect>,
+    /// The last problem F8 read out.
+    announcement: String,
     /// The reader's resized height and width.
     height: Option<f32>,
     width: Option<f32>,
@@ -865,16 +1099,4 @@ pub(crate) fn apply_edit(ui: &Ui, text_id: Id, text: &mut String, edit: &alumina
     undoer.add_undo(&(after, text.clone()));
     state.set_undoer(undoer);
     state.store(ui.ctx(), text_id);
-}
-
-/// Scrolls the caret into view after an edit the text area did not make itself.
-fn scroll_to_caret(ui: &Ui, output: &egui::text_edit::TextEditOutput) {
-    let galley: &Arc<Galley> = &output.galley;
-    let Some(range) = output.state.cursor.char_range() else {
-        return;
-    };
-    let rect = galley
-        .pos_from_cursor(range.primary)
-        .translate(output.galley_pos.to_vec2());
-    ui.scroll_to_rect(rect, None);
 }

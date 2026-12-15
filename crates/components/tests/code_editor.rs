@@ -6,7 +6,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{CodeEditor, Input};
+use rusty_components::{CodeDiagnostic, CodeEditor, Input};
 
 #[derive(Default)]
 struct Source {
@@ -232,4 +232,237 @@ fn editor_edits_undo() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     harness.run();
     assert_eq!(harness.state().text, "");
+}
+
+const PROBLEMS: &str = "let a = 1;\nlet b = c;\nlet d = e;\n";
+
+/// An error at `c` (line 2) and a warning at `e` (line 3) of [`PROBLEMS`].
+fn problems() -> &'static [CodeDiagnostic] {
+    Box::leak(Box::new([
+        CodeDiagnostic::error(2, "Unknown name c").column(9),
+        CodeDiagnostic::warning(3, "Unused e").column(9),
+    ]))
+}
+
+fn status(harness: &Harness<'_, Source>) -> String {
+    harness
+        .get_by_role(Role::Status)
+        .accesskit_node()
+        .label()
+        .unwrap_or_default()
+}
+
+// RC-CODE-EDITOR-3.1, 3.2: the problems are listed below the source; an error marks the text
+// area invalid.
+#[test]
+fn diagnostics_are_listed_and_invalidate() {
+    let diagnostics = problems();
+    let mut harness = harness(PROBLEMS, move |editor| editor.diagnostics(diagnostics));
+    harness.run();
+    assert!(harness.query_by_label("2:9 Unknown name c").is_some());
+    assert!(harness.query_by_label("3:9 Unused e").is_some());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Source")
+            .accesskit_node()
+            .data()
+            .invalid()
+            .is_some()
+    );
+}
+
+// RC-CODE-EDITOR-3.1, 3.2: warnings alone leave the editor valid; list_diagnostics(false) drops
+// the list.
+#[test]
+fn warnings_leave_the_editor_valid() {
+    let diagnostics: &'static [CodeDiagnostic] =
+        Box::leak(Box::new([CodeDiagnostic::warning(3, "Unused e").column(9)]));
+    let mut harness = harness(PROBLEMS, move |editor| {
+        editor.diagnostics(diagnostics).list_diagnostics(false)
+    });
+    harness.run();
+    assert!(harness.query_by_label("3:9 Unused e").is_none());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Source")
+            .accesskit_node()
+            .data()
+            .invalid()
+            .is_none()
+    );
+}
+
+// RC-CODE-EDITOR-3.4, 3.5: F8 selects the next marked word after the caret, wrapping, Shift+F8
+// the previous one, and the status reads the problem out.
+#[test]
+fn f8_steps_through_problems() {
+    let diagnostics = problems();
+    let mut harness = harness(PROBLEMS, move |editor| {
+        editor.diagnostics(diagnostics).list_diagnostics(false)
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.key_press(Key::F8);
+    harness.run();
+    assert_eq!(harness.state().selection, Some(19..20));
+    assert_eq!(status(&harness), "Unknown name c");
+    harness.key_press(Key::F8);
+    harness.run();
+    assert_eq!(harness.state().selection, Some(30..31));
+    assert_eq!(status(&harness), "Unused e");
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::F8);
+    harness.run();
+    assert_eq!(harness.state().selection, Some(19..20));
+}
+
+// RC-CODE-EDITOR-3.6: F8 shows the problem's tip; Escape closes it and goes no further, so the
+// text area keeps focus.
+#[test]
+fn escape_closes_the_tip() {
+    let diagnostics = problems();
+    let mut harness = harness(PROBLEMS, move |editor| {
+        editor.diagnostics(diagnostics).list_diagnostics(false)
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.key_press(Key::F8);
+    harness.run();
+    let tip = harness.get_by_role(Role::Tooltip);
+    assert!(tip.query_by_label("Unknown name c").is_some());
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_role(Role::Tooltip).is_none());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Source")
+            .is_focused()
+    );
+}
+
+// RC-CODE-EDITOR-3.6: an edit closes the tip.
+#[test]
+fn an_edit_closes_the_tip() {
+    let diagnostics = problems();
+    let mut harness = harness(PROBLEMS, move |editor| {
+        editor.diagnostics(diagnostics).list_diagnostics(false)
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.key_press(Key::F8);
+    harness.run();
+    assert!(harness.query_by_role(Role::Tooltip).is_some());
+    type_text(&mut harness, "x");
+    assert!(harness.query_by_role(Role::Tooltip).is_none());
+}
+
+fn searchable() -> impl Fn(CodeEditor<'_>) -> CodeEditor<'_> + 'static {
+    |editor| editor.allows_search(true)
+}
+
+const FRUIT: &str = "apple pear\nApple plum\nAPPLE";
+
+// RC-CODE-EDITOR-7.1, 7.2: Ctrl+F opens the find box seeded with a one-line selection; the count
+// reads the current match of the total and Enter moves on, wrapping.
+#[test]
+fn ctrl_f_finds_the_selection() {
+    let mut harness = harness(FRUIT, searchable());
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run();
+    harness.run();
+    let find = harness.get_by_role_and_label(Role::SearchInput, "Find");
+    assert!(find.is_focused());
+    assert_eq!(find.accesskit_node().value().as_deref(), Some("apple"));
+    assert!(harness.query_by_label("1 of 3").is_some());
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.query_by_label("2 of 3").is_some());
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    harness.run();
+    assert!(harness.query_by_label("3 of 3").is_some());
+}
+
+/// Opens the find row and types `query` into its find box.
+fn open_find(harness: &mut Harness<'_, Source>, query: &str) {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run();
+    harness.run();
+    type_text(harness, query);
+}
+
+// RC-CODE-EDITOR-7.3: Replace takes the current match and moves on; Replace all replaces the rest
+// in one edit, and focus moves to the find box when no match is left.
+#[test]
+fn replace_and_replace_all() {
+    let mut harness = harness(FRUIT, searchable());
+    open_find(&mut harness, "apple");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Replace with")
+        .focus();
+    harness.run();
+    type_text(&mut harness, "fig");
+    harness
+        .get_by_role_and_label(Role::Button, "Replace")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().text, "fig pear\nApple plum\nAPPLE");
+    assert!(harness.query_by_label("1 of 2").is_some());
+    harness
+        .get_by_role_and_label(Role::Button, "Replace all")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().text, "fig pear\nfig plum\nfig");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::SearchInput, "Find")
+            .is_focused()
+    );
+    // One undo step takes the whole Replace all back.
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(harness.state().text, "fig pear\nApple plum\nAPPLE");
+}
+
+// RC-CODE-EDITOR-7.3: a read-only editor finds but offers no replacing.
+#[test]
+fn read_only_finds_without_replacing() {
+    let mut harness = harness(FRUIT, |editor| editor.allows_search(true).read_only(true));
+    open_find(&mut harness, "plum");
+    assert!(harness.query_by_label("1 of 1").is_some());
+    assert!(harness.query_by_label("Replace with").is_none());
+}
+
+// RC-CODE-EDITOR-7.4: Escape closes the row and gives focus back with the current match selected.
+#[test]
+fn escape_closes_the_find_row() {
+    let mut harness = harness(FRUIT, searchable());
+    open_find(&mut harness, "plum");
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_role(Role::SearchInput).is_none());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Source")
+            .is_focused()
+    );
+    assert_eq!(harness.state().selection, Some(17..21));
 }
