@@ -1,7 +1,10 @@
 //! One pass of a [`Table`]: the rows it presents, the column tracks, and the grid drawn in a
 //! windowed scroll area with its header, notice and trailing rows.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use egui::{
     Align, Color32, CornerRadius, Frame, Galley, Id, Key, Layout, Modifiers, Pos2, Rect, Response,
@@ -12,10 +15,11 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    CellWrap, ColumnFilter, RowMark, SortDirection, Table, TableColumn, TableResponse, TableSlot,
-    TableState,
+    CellChange, CellWrap, ColumnFilter, RowMark, SortDirection, Table, TableColumn, TableResponse,
+    TableSlot, TableState,
     filter::{column_filter_matches, filter_fields, prune, set_options},
     group::{GroupBy, GroupHead, Grouped, Grouping, group_rows},
+    history::Step,
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     reorder,
     rows::{next_sort, sort_order},
@@ -168,6 +172,58 @@ struct Outcome {
     retry: bool,
 }
 
+/// Records the commits of this pass in the table's edit history, then applies the step it waits
+/// for: each change whose row is still among the rows, nested ones included, and enabled, whose
+/// column still takes edits and whose cell still holds the value the entry left, reported back
+/// as a change for the owner to apply (RC-TABLE-17.1, RC-TABLE-17.3).
+fn step_history<T>(table: &mut Table<'_, T>, changes: &mut Vec<CellChange>) {
+    let Some(history) = table.history.as_deref_mut() else {
+        return;
+    };
+    history.record(changes);
+    let Some(step) = history.take_pending() else {
+        return;
+    };
+    let forest = Forest::build(table.rows, table.child_rows.as_ref());
+    let rows: BTreeMap<String, &T> = forest
+        .rows
+        .iter()
+        .map(|row| ((table.key)(row), *row))
+        .collect();
+    let columns = table.columns;
+    let disabled = &table.disabled;
+    let applied = history.step(step, |entry| {
+        entry
+            .iter()
+            .filter(|change| {
+                let Some(row) = rows.get(&change.row) else {
+                    return false;
+                };
+                let Some(column) = columns.iter().find(|column| column.id == change.column) else {
+                    return false;
+                };
+                let expected = match step {
+                    Step::Undo => &change.value,
+                    Step::Redo => &change.before,
+                };
+                column.editable
+                    && !disabled.contains(&change.row)
+                    && (column.value)(row) == *expected
+            })
+            .cloned()
+            .collect()
+    });
+    changes.extend(applied.into_iter().map(|change| match step {
+        Step::Undo => CellChange {
+            row: change.row.clone(),
+            column: change.column.clone(),
+            before: change.value,
+            value: change.before,
+        },
+        Step::Redo => change,
+    }));
+}
+
 /// Which notice replaces the rows (RC-TABLE-6.1): an error wins over loading, loading over
 /// empty.
 #[derive(Clone, Debug, PartialEq)]
@@ -242,6 +298,7 @@ pub(super) fn show<T>(
         run.out.sort_changed = dropped;
         let response = run.grid(ui, &mut cell);
         let mut out = std::mem::take(&mut run.out);
+        step_history(&mut table, &mut out.cells_changed);
 
         if let Some(count) = page_count {
             // `.ui-table__pagination { align-self: flex-end }`: placed by last pass's width.
@@ -2953,8 +3010,23 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The keys of the focused row, cell or header (RC-TABLE-3.1, RC-TABLE-4.2).
     fn keys(&mut self, ui: &Ui, at: Spot) {
+        let has_history = self.table.history.is_some();
         let pressed = ui.input_mut(|input| {
             let modifiers = input.modifiers;
+            if has_history && modifiers.command && !modifiers.alt {
+                // Control or Command with Z undoes, with Shift+Z or Y redoes (RC-TABLE-17.2).
+                if input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) {
+                    return Some(Press::History(Step::Redo));
+                }
+                if !modifiers.shift {
+                    if input.consume_key(Modifiers::COMMAND, Key::Z) {
+                        return Some(Press::History(Step::Undo));
+                    }
+                    if input.consume_key(Modifiers::COMMAND, Key::Y) {
+                        return Some(Press::History(Step::Redo));
+                    }
+                }
+            }
             let command = modifiers.command_only();
             if command {
                 if input.consume_key(Modifiers::COMMAND, Key::Home) {
@@ -3040,6 +3112,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                         self.out.layout_changed = true;
                         self.memory.refocus = true;
                     }
+                }
+            }
+            Press::History(step) => {
+                if let Some(history) = self.table.history.as_deref_mut() {
+                    history.ask(step);
                 }
             }
             Press::All => {
@@ -3280,6 +3357,8 @@ enum Press {
     Row(isize),
     /// F2: the focused cell's editor opens (RC-TABLE-11.1).
     Edit,
+    /// Control or Command with Z, Shift+Z or Y: the edit history steps (RC-TABLE-17.2).
+    History(Step),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
