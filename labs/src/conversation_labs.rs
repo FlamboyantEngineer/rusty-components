@@ -42,6 +42,7 @@ pub struct ConversationState {
     questions: Option<QuestionSamples>,
     actions: Option<ActionSamples>,
     pickers: Option<PickerSamples>,
+    stream: Option<StreamSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -3061,6 +3062,271 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
             } else {
                 samples.events.join(", ")
             }
+        ),
+    );
+}
+
+/// The streamed reply sample: a scripted stream folded one event at a time.
+#[derive(Debug)]
+pub(crate) struct StreamSamples {
+    script: Vec<rusty_components::ChatStreamEvent>,
+    at: usize,
+    reply: rusty_components::ChatMessageData,
+    finished: rusty_components::ChatMessageData,
+    playing: bool,
+    next_at: f64,
+    expansion: rusty_components::ChatPartsExpansion,
+    refused: Option<String>,
+}
+
+/// The id of the call in the script that asks for approval.
+const STREAM_APPROVAL: &str = "save";
+
+impl StreamSamples {
+    fn new() -> Self {
+        let script = stream_script();
+        let mut finished = stream_reply();
+        for event in &script {
+            let _ = rusty_components::reduce_chat_stream(&mut finished, event, &stream_context());
+        }
+        // The finished sample's reader approved the call, which then succeeded.
+        approve_stream_call(
+            &mut finished,
+            ApprovalDecision::Approved,
+            ToolCallStatus::Succeeded,
+        );
+        let mut samples = Self {
+            script,
+            at: 0,
+            reply: stream_reply(),
+            finished,
+            playing: false,
+            next_at: 0.0,
+            expansion: rusty_components::ChatPartsExpansion::default(),
+            refused: None,
+        };
+        // Starts paused at the approval request, so the page opens on a reply at work.
+        while samples.at < samples.script.len() && !samples.waits() {
+            samples.step();
+        }
+        samples
+    }
+
+    /// Whether the reply waits for the reader's decision.
+    fn waits(&self) -> bool {
+        self.reply.parts.iter().any(|part| {
+            matches!(part, rusty_components::ChatPart::ToolCall(call)
+                if call.call.status == ToolCallStatus::ApprovalRequested)
+        })
+    }
+
+    /// Folds the next event.
+    fn step(&mut self) {
+        let Some(event) = self.script.get(self.at) else {
+            return;
+        };
+        if let Err(error) =
+            rusty_components::reduce_chat_stream(&mut self.reply, event, &stream_context())
+        {
+            self.refused = Some(error.to_string());
+        }
+        self.at += 1;
+    }
+}
+
+fn stream_reply() -> rusty_components::ChatMessageData {
+    rusty_components::ChatMessageData::streaming_reply("reply", "assistant", "2026-03-02T10:00:00Z")
+}
+
+fn stream_context() -> rusty_components::ChatStreamContext<'static> {
+    rusty_components::ChatStreamContext::default()
+}
+
+fn approve_stream_call(
+    reply: &mut rusty_components::ChatMessageData,
+    decision: ApprovalDecision,
+    status: ToolCallStatus,
+) {
+    for part in &mut reply.parts {
+        if let rusty_components::ChatPart::ToolCall(call) = part
+            && call.call.id == STREAM_APPROVAL
+        {
+            call.call.status = status;
+            if let Some(approval) = call.call.approval.as_mut() {
+                approval.decision = Some(decision);
+            }
+        }
+    }
+}
+
+/// A reply that reads a file, answers with a source, and asks to save a summary.
+fn stream_script() -> Vec<rusty_components::ChatStreamEvent> {
+    use rusty_components::{ChatSource, ChatStreamEvent as E, ToolCallEvent};
+    let call = |id: &str, name: &str, target: &str, kind: ChatToolKind, args: &str| {
+        E::ToolCall(ToolCallEvent {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            target: Some(target.to_owned()),
+            kind: Some(kind),
+            args: Some(args.to_owned()),
+            ..ToolCallEvent::default()
+        })
+    };
+    let think = |text: &str| E::ReasoningDelta {
+        id: "think".to_owned(),
+        text: text.to_owned(),
+    };
+    let mut script = vec![
+        E::Status("Reading the trip notes…".to_owned()),
+        think("The reader wants the trip notes summed up. "),
+        think("I should read the file, then write a short summary."),
+        call(
+            "read",
+            "read_file",
+            "notes/trip.md",
+            ChatToolKind::Read,
+            "{\"path\": \"notes/trip.md\"}",
+        ),
+        E::ToolResult {
+            id: "read".to_owned(),
+            result: Some("Day 1: harbour walk. Day 2: museum. Day 3: hills.".to_owned()),
+            error: None,
+            duration_ms: Some(320),
+        },
+        E::Status(String::new()),
+    ];
+    let words = "The notes cover three days [1]: a walk along the harbour, a morning at the museum and a climb into the hills. ";
+    script.extend(
+        words
+            .split_inclusive(' ')
+            .map(|word| E::TextDelta(word.to_owned())),
+    );
+    script.push(E::Source(
+        ChatSource::new("Trip notes")
+            .id("notes")
+            .url("https://example.com/notes/trip"),
+    ));
+    script.extend(
+        "I can save this as a summary next to them."
+            .split_inclusive(' ')
+            .map(|w| E::TextDelta(w.to_owned())),
+    );
+    script.push(call(
+        STREAM_APPROVAL,
+        "write_file",
+        "notes/summary.md",
+        ChatToolKind::Edit,
+        "{\"path\": \"notes/summary.md\"}",
+    ));
+    script.push(E::ApprovalRequest {
+        id: STREAM_APPROVAL.to_owned(),
+        scope_label: Some("Writing files".to_owned()),
+    });
+    script.push(E::ToolResult {
+        id: STREAM_APPROVAL.to_owned(),
+        result: Some("Saved".to_owned()),
+        error: None,
+        duration_ms: Some(140),
+    });
+    script.extend(
+        "Saved the summary to notes/summary.md."
+            .split_inclusive(' ')
+            .map(|w| E::TextDelta(w.to_owned())),
+    );
+    script.push(E::Finish);
+    script
+}
+
+/// A streamed reply folded one event at a time by `reduce_chat_stream`.
+pub fn chat_stream(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.stream.get_or_insert_with(StreamSamples::new);
+    section(
+        ui,
+        "Reply at work",
+        "A scripted stream folds into the reply event by event. Play runs it; it waits while the call asks for approval. Step folds one event; Reset starts over.",
+        |ui| stream_controls(ui, samples),
+    );
+    section(
+        ui,
+        "Finished reply",
+        "The whole script folded: the reasoning and calls fold into a group, the text keeps its citation and the source list follows.",
+        |ui| {
+            let parts = samples.finished.parts.clone();
+            rusty_components::ChatParts::new("stream-finished", &parts).show(ui);
+        },
+    );
+}
+
+fn stream_controls(ui: &mut Ui, samples: &mut StreamSamples) {
+    let now = ui.input(|input| input.time);
+    ui.horizontal(|ui| {
+        let play = if samples.playing { "Pause" } else { "Play" };
+        if ui.add(rusty_components::Button::new(play)).clicked() {
+            samples.playing = !samples.playing;
+            samples.next_at = now;
+        }
+        if ui.add(rusty_components::Button::new("Step")).clicked() {
+            samples.step();
+        }
+        if ui.add(rusty_components::Button::new("Reset")).clicked() {
+            *samples = StreamSamples {
+                at: 0,
+                reply: stream_reply(),
+                playing: false,
+                refused: None,
+                ..StreamSamples::new()
+            };
+        }
+    });
+    if samples.playing && !samples.waits() {
+        if now >= samples.next_at {
+            samples.step();
+            samples.next_at = now + 0.12;
+        }
+        if samples.at >= samples.script.len() {
+            samples.playing = false;
+        }
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(8.0);
+    let streaming = samples.reply.status == ChatStatus::Streaming;
+    if let Some(text) = samples.reply.status_text.as_deref() {
+        ChatStatusLine::new("stream-status")
+            .text(Some(text))
+            .show(ui);
+    }
+    let parts = samples.reply.parts.clone();
+    let response = rusty_components::ChatParts::new("stream", &parts)
+        .streaming(streaming)
+        .approvable(true)
+        .deniable(true)
+        .expansion(&mut samples.expansion)
+        .show(ui);
+    if response.approved.is_some() {
+        approve_stream_call(
+            &mut samples.reply,
+            ApprovalDecision::Approved,
+            ToolCallStatus::Running,
+        );
+    } else if response.denied.is_some() {
+        approve_stream_call(
+            &mut samples.reply,
+            ApprovalDecision::Denied,
+            ToolCallStatus::Denied,
+        );
+    }
+    caption(
+        ui,
+        &format!(
+            "Event {} of {} · reply {:?}{}",
+            samples.at,
+            samples.script.len(),
+            samples.reply.status,
+            samples
+                .refused
+                .as_deref()
+                .map(|error| format!(" · refused: {error}"))
+                .unwrap_or_default()
         ),
     );
 }
