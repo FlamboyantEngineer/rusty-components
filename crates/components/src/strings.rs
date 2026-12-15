@@ -175,6 +175,27 @@ pub fn grid_size_cell(rows: usize, columns: usize) -> String {
     format!("{rows} by {columns}")
 }
 
+/// `search`: placeholder of a search box.
+pub const SEARCH: &str = "Search";
+
+/// `selectPlaceholder`: an empty select field.
+pub const SELECT_PLACEHOLDER: &str = "Select an option";
+
+/// `selectedCount`: a multiple select field's summary, such as `2 selected`.
+pub fn selected_count(count: usize) -> String {
+    format!("{count} selected")
+}
+
+/// `clearValue`: names a field's clear button.
+pub fn clear_value(label: &str) -> String {
+    format!("Clear {label}")
+}
+
+/// `filterLabel`: names a list's filter box.
+pub fn filter_label(label: &str) -> String {
+    format!("Filter {label}")
+}
+
 /// `save`: names an inline edit's save button.
 pub const SAVE: &str = "Save";
 
