@@ -32,6 +32,8 @@ regex-automata = "0.4"
 pulldown-latex = "0.8"
 # Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
 pulldown-cmark = { version = "0.13", default-features = false }
+# A code editor keeps the indentation on Enter, Tab, Shift+Tab, Backspace and closing brackets.
+alumina-code = "=0.1.1"
 
 [features]
 default = ["color-emoji"]

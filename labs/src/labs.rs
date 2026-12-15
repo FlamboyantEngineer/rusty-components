@@ -15,6 +15,7 @@ use crate::canvas_labs::{self, CanvasState};
 use crate::card_labs::{self, CardState};
 use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
+use crate::code_editor_labs;
 use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
 use crate::conversation_labs::{self, ConversationState};
@@ -177,6 +178,8 @@ pub enum Lab {
     CommandPalette,
     /// Code blocks.
     CodeBlock,
+    /// The code editor.
+    CodeEditor,
     /// LaTeX typeset as math, and the math field.
     MathPreview,
     /// Attachments, their lists and composed attachments.
@@ -444,6 +447,7 @@ impl Lab {
         Self::FloatingToolbar,
         Self::CommandPalette,
         Self::CodeBlock,
+        Self::CodeEditor,
         Self::MathPreview,
         Self::Attachment,
         Self::ImageHotspots,
@@ -614,6 +618,7 @@ impl Lab {
             Self::FloatingToolbar => "floating-toolbar",
             Self::CommandPalette => "command-palette",
             Self::CodeBlock => "code-block",
+            Self::CodeEditor => "code-editor",
             Self::MathPreview => "math-preview",
             Self::Attachment => "attachment",
             Self::ImageHotspots => "image-hotspots",
@@ -790,6 +795,7 @@ impl Lab {
             Self::FloatingToolbar => "Floating toolbar",
             Self::CommandPalette => "Command palette",
             Self::CodeBlock => "Code block",
+            Self::CodeEditor => "Code editor",
             Self::MathPreview => "Math preview",
             Self::Attachment => "Attachment",
             Self::ImageHotspots => "Image hotspots",
@@ -1056,6 +1062,9 @@ impl Lab {
             }
             Self::CodeBlock => {
                 "Code to read and reuse: highlighting, line numbers, terminals, Copy and Apply."
+            }
+            Self::CodeEditor => {
+                "Source to edit: highlighting, line numbers, indentation keys, bracket pairs."
             }
             Self::MathPreview => {
                 "LaTeX typeset as math through a MathML allow-list, and a field that previews it."
@@ -1410,6 +1419,7 @@ impl Lab {
             Self::FloatingToolbar => form_labs::floating_toolbar(ui, &mut state.forms),
             Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
             Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
+            Self::CodeEditor => code_editor_labs::code_editor(ui, &mut state.code_editor),
             Self::MathPreview => text_labs::math_preview(ui, &mut state.text),
             Self::Attachment => text_labs::attachment(ui, &mut state.text),
             Self::ImageHotspots => text_labs::image_hotspots(ui, &mut state.text),
@@ -1584,6 +1594,7 @@ pub struct State {
     arrange: ArrangeState,
     codes: CodeState,
     text: TextState,
+    code_editor: code_editor_labs::CodeEditorState,
     conversation: ConversationState,
     characters: CharacterState,
     emoji: EmojiState,
@@ -1633,6 +1644,7 @@ impl Default for State {
             arrange: ArrangeState::default(),
             codes: CodeState::default(),
             text: TextState::default(),
+            code_editor: code_editor_labs::CodeEditorState::default(),
             conversation: ConversationState::default(),
             characters: CharacterState::default(),
             emoji: EmojiState::default(),
