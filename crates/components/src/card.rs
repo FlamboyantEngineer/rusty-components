@@ -440,9 +440,11 @@ impl<'a> Card<'a> {
             .stroke(Stroke::new(1.0, border))
             .corner_radius(corner)
             .inner_margin(interior.map_or(Margin::ZERO, |(margin, _)| margin));
+        // The parts stack top to bottom whatever the parent's layout.
         let builder = UiBuilder::new()
             .id_salt(id)
-            .accessibility_role(Role::Region);
+            .accessibility_role(Role::Region)
+            .layout(egui::Layout::top_down(egui::Align::Min));
         let mut inner = None;
         let shown = ui.scope_builder(builder, |ui| {
             let region = ui.unique_id();

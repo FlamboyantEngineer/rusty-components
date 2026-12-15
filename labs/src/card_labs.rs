@@ -168,39 +168,49 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
     section(
         ui,
         "Adaptive presentations",
-        "Below 360 px the card goes compact, below 200 px minimal; More shows what moved.",
+        "Below 360 px a card goes compact, below 200 px minimal; More shows what moved. The first follows the slider.",
         |ui| {
             row(ui, |ui| {
                 ui.add(Slider::new(&mut state.width, 120.0..=520.0).text("Width"));
             });
-            let width = state.width;
-            ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
-                ui.set_width(width);
-                Card::new("adaptive")
-                    .title("Orchard row 4")
-                    .abbreviation("R4")
-                    .leading(|ui| {
-                        ui.add(Badge::new("Active").tone(Tone::Success));
-                    })
-                    .description("Twelve plum trees along the south wall")
-                    .meta("Updated Monday")
-                    .actions(|ui| {
-                        ui.add(Button::new("Water").size(Size::Sm));
-                    })
-                    .collapsible(true)
-                    .summary(|ui| {
-                        ui.add(ProgressBar::new(0.4).label("Harvest"));
-                    })
-                    .presentation_steps(PresentationSteps {
-                        compact: Some(PresentationStep::width(360.0)),
-                        minimal: Some(PresentationStep::width(200.0)),
-                    })
-                    .show(ui, |ui| {
-                        ui.label("Notes about the row.");
+            let widths = [state.width, 280.0, 160.0];
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for (index, width) in widths.into_iter().enumerate() {
+                    ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
+                        ui.set_width(width);
+                        adaptive_card(ui, index);
                     });
+                }
             });
         },
     );
+}
+
+/// The adaptive sample, keyed by `index`.
+fn adaptive_card(ui: &mut Ui, index: usize) {
+    Card::new(("adaptive", index))
+        .title("Orchard row 4")
+        .abbreviation("R4")
+        .leading(|ui| {
+            ui.add(Badge::new("Active").tone(Tone::Success));
+        })
+        .description("Twelve plum trees along the south wall")
+        .meta("Updated Monday")
+        .actions(|ui| {
+            ui.add(Button::new("Water").size(Size::Sm));
+        })
+        .collapsible(true)
+        .summary(|ui| {
+            ui.add(ProgressBar::new(0.4).label("Harvest"));
+        })
+        .presentation_steps(PresentationSteps {
+            compact: Some(PresentationStep::width(360.0)),
+            minimal: Some(PresentationStep::width(200.0)),
+        })
+        .show(ui, |ui| {
+            ui.label("Notes about the row.");
+        });
 }
 
 /// The card grid lab.
