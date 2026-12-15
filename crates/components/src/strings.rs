@@ -2100,3 +2100,21 @@ pub fn diagram_removed(count: usize) -> String {
 pub fn diagram_remove_connection(source: &str, target: &str) -> String {
     format!("Remove connection from {source} to {target}")
 }
+
+/// `stateMachine`: names a state machine view.
+pub const STATE_MACHINE: &str = "State machine";
+
+/// `stateMachineCurrent`: read in the description of the current state.
+pub const STATE_MACHINE_CURRENT: &str = "Current state.";
+
+/// `stateMachineInitial`: read in the description of the initial state.
+pub const STATE_MACHINE_INITIAL: &str = "Initial state.";
+
+/// `stateMachineFinal`: read in the description of a final state.
+pub const STATE_MACHINE_FINAL: &str = "Final state.";
+
+/// `stateMachineAddTransition`: names a state's port that starts a new transition.
+pub const STATE_MACHINE_ADD_TRANSITION: &str = "new transition";
+
+/// `stateMachineEmpty`: names the note a sequence shows while it has no states.
+pub const STATE_MACHINE_EMPTY: &str = "No states";

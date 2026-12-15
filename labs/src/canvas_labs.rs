@@ -1,5 +1,4 @@
-//! The canvas labs: the annotation layer, the diagram canvas (and, in a later part, the state
-//! machine view). The labs own their data and apply each change, as an owner does.
+//! The canvas labs: the annotation layer, the diagram canvas and the state machine view. The labs own their data and apply each change, as an owner does.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -8,8 +7,9 @@ use egui::{FontId, Rect, Sense, Ui, pos2, vec2};
 use rusty_components::{
     Annotation, AnnotationLayer, AnnotationMargin, AnnotationPresentation, AnnotationTargets,
     CardCrowding, CommentAuthor, CommentThread, DiagramCanvas, DiagramEdge, DiagramEdgeRouting,
-    DiagramNode, DiagramPaletteItem, DiagramPort, DiagramPortSide, DiagramView, Glyph,
-    SegmentedChoice, Size, Theme, ThreadComment, theme::Weight,
+    DiagramNode, DiagramPaletteItem, DiagramPort, DiagramPortSide, DiagramView, Glyph, Orientation,
+    SegmentedChoice, Size, StateMachineGraph, StateMachineState, StateMachineTransition, Theme,
+    ThreadComment, theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -19,6 +19,7 @@ use crate::section::{caption, section};
 pub struct CanvasState {
     annotation: AnnotationLab,
     diagram: DiagramLab,
+    machine: MachineLab,
 }
 
 /// The annotation layer lab's review.
@@ -592,6 +593,232 @@ pub fn diagram_canvas(ui: &mut Ui, state: &mut CanvasState) {
                     ui.add_space(12.0);
                 }
             });
+        },
+    );
+}
+
+/// The state machine view lab: an order's lifecycle to follow, a door to edit, the sample
+/// states and a machine that starts in its second state.
+#[derive(Debug)]
+struct MachineLab {
+    orders: Vec<StateMachineState>,
+    order_transitions: Vec<StateMachineTransition>,
+    order_current: String,
+    door: Vec<StateMachineState>,
+    door_transitions: Vec<StateMachineTransition>,
+    door_event: String,
+    samples: Vec<(Vec<StateMachineState>, Vec<StateMachineTransition>)>,
+    kettles: Vec<(Vec<StateMachineState>, Vec<StateMachineTransition>)>,
+}
+
+fn transition(id: &str, from: &str, to: &str) -> StateMachineTransition {
+    StateMachineTransition::new(id, from, to).label(id.replace('-', " "))
+}
+
+fn door_machine() -> (Vec<StateMachineState>, Vec<StateMachineTransition>) {
+    (
+        vec![
+            StateMachineState::new("closed", "Closed"),
+            StateMachineState::new("open", "Open"),
+            StateMachineState::new("locked", "Locked"),
+        ],
+        // The `open` transition shares its id with the `open` state: the view keeps them apart.
+        vec![
+            transition("open", "closed", "open"),
+            transition("close", "open", "closed"),
+            transition("lock", "closed", "locked"),
+            transition("unlock", "locked", "closed"),
+        ],
+    )
+}
+
+impl Default for MachineLab {
+    fn default() -> Self {
+        let (door, door_transitions) = door_machine();
+        // Listed out of order: the kettle starts in Cold, the second state.
+        let kettle = (
+            vec![
+                StateMachineState::new("done", "Done").final_state(),
+                StateMachineState::new("cold", "Cold"),
+                StateMachineState::new("heating", "Heating"),
+            ],
+            vec![
+                transition("switch-on", "cold", "heating"),
+                transition("boil", "heating", "done"),
+                transition("switch-off", "heating", "cold"),
+            ],
+        );
+        Self {
+            orders: vec![
+                StateMachineState::new("placed", "Placed"),
+                StateMachineState::new("paid", "Paid"),
+                StateMachineState::new("packed", "Packed"),
+                StateMachineState::new("shipped", "Shipped"),
+                StateMachineState::new("delivered", "Delivered").final_state(),
+                StateMachineState::new("cancelled", "Cancelled").final_state(),
+                StateMachineState::new("refunded", "Refunded").final_state(),
+            ],
+            order_transitions: vec![
+                transition("pay", "placed", "paid"),
+                transition("cancel", "placed", "cancelled"),
+                transition("pack", "paid", "packed"),
+                transition("refund", "paid", "refunded"),
+                transition("ship", "packed", "shipped"),
+                transition("deliver", "shipped", "delivered"),
+                transition("return", "shipped", "packed"),
+                transition("remind", "placed", "placed"),
+            ],
+            order_current: "placed".to_owned(),
+            door,
+            door_transitions,
+            door_event: String::from("none"),
+            samples: vec![door_machine(); 6],
+            kettles: vec![kettle; 2],
+        }
+    }
+}
+
+/// The state machine view lab.
+pub fn state_machine_view(ui: &mut Ui, state: &mut CanvasState) {
+    let lab = &mut state.machine;
+    section(
+        ui,
+        "Current state",
+        "Follow a transition with the buttons; the current state moves. Tab to a state and move between connected states with the arrow keys. In the outline each entry reads whether it is the initial, current or a final state.",
+        |ui| {
+            let _ = StateMachineGraph::new(&mut lab.orders, &mut lab.order_transitions)
+                .label("Order lifecycle")
+                .current(Some(&lab.order_current))
+                .height(420.0)
+                .show(ui);
+            ui.horizontal_wrapped(|ui| {
+                let next: Vec<(String, String)> = lab
+                    .order_transitions
+                    .iter()
+                    .filter(|transition| transition.from == lab.order_current)
+                    .map(|transition| {
+                        (
+                            transition.label.clone().unwrap_or_default(),
+                            transition.to.clone(),
+                        )
+                    })
+                    .collect();
+                for (label, to) in next {
+                    if ui.button(label).clicked() {
+                        lab.order_current = to;
+                    }
+                }
+                if ui.button("Start over").clicked() {
+                    lab.order_current = String::from("placed");
+                }
+            });
+            caption(ui, &format!("Current: {}.", lab.order_current));
+        },
+    );
+    section(
+        ui,
+        "Edit mode",
+        "Drag or arrow-key states into place, connect a state's port to another state to add a transition, and press Delete to remove a state with its transitions.",
+        |ui| {
+            let response = StateMachineGraph::new(&mut lab.door, &mut lab.door_transitions)
+                .label("Door editor")
+                .editing(true)
+                .show(ui);
+            if let Some(request) = response.transition_add {
+                let count = lab.door_transitions.len() + 1;
+                lab.door_event = format!("added {} to {}", request.from, request.to);
+                lab.door_transitions.push(
+                    StateMachineTransition::new(format!("t{count}"), request.from, request.to)
+                        .label(format!("step {count}")),
+                );
+            } else if response.states_changed {
+                lab.door_event = String::from("states moved or removed");
+            }
+            let names: Vec<&str> = lab.door.iter().map(|state| state.label.as_str()).collect();
+            let links: Vec<String> = lab
+                .door_transitions
+                .iter()
+                .map(|link| format!("{} to {}", link.from, link.to))
+                .collect();
+            caption(
+                ui,
+                &format!(
+                    "States: {}. Transitions: {}. Last change: {}.",
+                    names.join(", "),
+                    links.join(", "),
+                    lab.door_event
+                ),
+            );
+            if ui.button("Put the door back").clicked() {
+                (lab.door, lab.door_transitions) = door_machine();
+                lab.door_event = String::from("none");
+            }
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Read only, with a current state, and in edit mode with a transition port on each state; left to right, then top to bottom.",
+        |ui| {
+            for (index, (states, transitions)) in lab.samples.iter_mut().enumerate() {
+                let vertical = index >= 3;
+                let kind = ["resting", "current", "editing"][index % 3];
+                ui.allocate_ui_with_layout(
+                    vec2(460.0, 320.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(460.0);
+                        let _ = StateMachineGraph::new(states, transitions)
+                            .label(format!(
+                                "Door, {kind}, {}",
+                                if vertical { "vertical" } else { "horizontal" }
+                            ))
+                            .orientation(if vertical {
+                                Orientation::Vertical
+                            } else {
+                                Orientation::Horizontal
+                            })
+                            .current((kind == "current").then_some("open"))
+                            .editing(kind == "editing")
+                            .height(if vertical { 300.0 } else { 220.0 })
+                            .show(ui);
+                    },
+                );
+                ui.add_space(12.0);
+            }
+        },
+    );
+    section(
+        ui,
+        "Initial state and starting view",
+        "Done is listed first, yet the initial state is Cold: it carries the dot and reads Initial state, while Heating is current and Done final. The first copy starts in the outline.",
+        |ui| {
+            for (index, (states, transitions)) in lab.kettles.iter_mut().enumerate() {
+                let view = if index == 0 {
+                    DiagramView::Outline
+                } else {
+                    DiagramView::Canvas
+                };
+                ui.allocate_ui_with_layout(
+                    vec2(460.0, 300.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(460.0);
+                        let _ = StateMachineGraph::new(states, transitions)
+                            .label(if index == 0 {
+                                "Kettle, starts in outline"
+                            } else {
+                                "Kettle, starts in canvas"
+                            })
+                            .initial("cold")
+                            .current(Some("heating"))
+                            .default_view(view)
+                            .height(240.0)
+                            .show(ui);
+                    },
+                );
+                ui.add_space(12.0);
+            }
         },
     );
 }

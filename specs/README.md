@@ -104,6 +104,7 @@ same pull request.
 | [TOAST.md](TOAST.md) | Toast queue, region and list |
 | [ANNOTATION-LAYER.md](ANNOTATION-LAYER.md) | Annotation layer and margin |
 | [DIAGRAM-CANVAS.md](DIAGRAM-CANVAS.md) | Diagram canvas, edge routes and outline |
+| [STATE-MACHINE-VIEW.md](STATE-MACHINE-VIEW.md) | State machine graph and layered layout |
 | [ANNOUNCER.md](ANNOUNCER.md) | Live-region announcer |
 | [LOADING-OVERLAY.md](LOADING-OVERLAY.md) | Loading card, overlay and region |
 | [TOUR.md](TOUR.md) | Tour |
