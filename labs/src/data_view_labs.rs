@@ -9,12 +9,12 @@ use rusty_components::{
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
     CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
     ColumnLabels, ColumnPin, ColumnWidth, DashboardGrid, DashboardItem, DashboardTile,
-    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem,
-    MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation,
-    RelationKind, RelationMatrix, RowMark, SegmentedChoice, SelectionMode, Size, SortDescriptor,
-    Table, TableColumn, TableSlot, TableState, Theme, Timeline, TimelineDependency, TimelineItem,
-    TimelineRow, TimelineScale, Tone, Variant, apply_board_move, apply_column_move, set_relation,
-    toggle_relation,
+    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, DragTrigger,
+    DropPosition, Glyph, MatrixItem, MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup,
+    RelationAxisOperation, RelationKind, RelationMatrix, RowMark, SegmentedChoice, SelectionMode,
+    Size, SortDescriptor, Table, TableColumn, TableSlot, TableState, Theme, Timeline,
+    TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone, Variant, apply_board_move,
+    apply_column_move, apply_table_move, set_relation, toggle_relation,
 };
 use rusty_theme::Weight;
 
@@ -1055,6 +1055,9 @@ struct TableLab {
     layout: TableState,
     filters: TableState,
     nested: TableState,
+    ordered: Vec<Fruit>,
+    ordering: TableState,
+    last_move: Option<String>,
     assemblies: Vec<Assembly>,
     pages: TableState,
     large: TableState,
@@ -1104,7 +1107,7 @@ impl Default for TableLab {
             selected: std::iter::once("banana".to_owned()).collect(),
             ..TableState::default()
         };
-        Self {
+        let mut lab = Self {
             fruit: vec![
                 fruit(
                     "apple",
@@ -1158,7 +1161,12 @@ impl Default for TableLab {
             large_rows: stock(10_000),
             added: 0,
             log: Vec::new(),
-        }
+            ordered: Vec::new(),
+            ordering: TableState::default(),
+            last_move: None,
+        };
+        lab.ordered = lab.fruit.iter().take(6).cloned().collect();
+        lab
     }
 }
 
@@ -1376,6 +1384,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
         },
     );
     column_layout(ui, lab);
+    reordering(ui, lab);
     nested_rows(ui, lab);
     column_filters(ui, lab);
     let stock_columns = stock_columns();
@@ -1410,6 +1419,40 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
 }
 
 /// The table's column layout section: pins, groups, the columns menu and moves.
+fn reordering(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Reordering",
+        "Drag a row, or focus one and press Alt with Up or Down, to move it; with Right from a row, the handle takes Enter, the arrows and Enter for a keyboard drag. Cherry is fixed. Moving a selected row moves the whole selection. A sort by a header suspends reordering.",
+        |ui| {
+            let columns = fruit_columns();
+            let response = Table::new("Ordered fruit", &lab.ordered, &columns, |row| {
+                row.id.clone()
+            })
+            .reorder(Some(DragTrigger::Row))
+            .can_move(|row| row.id != "cherry")
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &mut lab.ordering);
+            if let Some(moved) = response.row_move {
+                lab.ordered = apply_table_move(&lab.ordered, |row| row.id.clone(), &moved);
+                lab.last_move = Some(format!(
+                    "{} {} {}",
+                    moved.keys.join(", "),
+                    match moved.position {
+                        DropPosition::Before => "before",
+                        DropPosition::After => "after",
+                    },
+                    moved.target
+                ));
+            }
+            caption(
+                ui,
+                &format!("Last move: {}.", lab.last_move.as_deref().unwrap_or("none")),
+            );
+        },
+    );
+}
+
 fn nested_rows(ui: &mut Ui, lab: &mut TableLab) {
     section(
         ui,

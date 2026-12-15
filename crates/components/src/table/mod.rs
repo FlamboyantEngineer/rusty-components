@@ -4,6 +4,7 @@
 mod draw;
 mod filter;
 mod layout;
+mod reorder;
 mod rows;
 mod sizing;
 mod tree;
@@ -18,13 +19,14 @@ pub use layout::{
     ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, arrange_columns, move_column,
     ordered_columns, step_column,
 };
+pub use reorder::{TableMove, apply_table_move};
 pub use rows::{
     CellValue, SortDescriptor, SortDirection, compare_cell_values, filter_order, next_sort,
     sort_order,
 };
 pub use sizing::ColumnWidth;
 
-use crate::{ColumnAlign, SelectionBehavior, SelectionMode, Tone};
+use crate::{ColumnAlign, DragTrigger, SelectionBehavior, SelectionMode, Tone};
 
 /// How a column's cells wrap their text (`cellWrap`, RC-TABLE-1.6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -247,6 +249,8 @@ pub struct TableResponse {
     pub layout_changed: bool,
     /// A column filter changed in [`TableState::filters`] (`onFilterChange`, RC-TABLE-2.8).
     pub filter_changed: bool,
+    /// Rows dropped somewhere else (`reorder.onMove`, RC-TABLE-5.1); the owner applies it.
+    pub row_move: Option<TableMove>,
     /// A row expanded or collapsed in [`TableState::expanded`] (`onExpandedChange`).
     pub expanded_changed: bool,
     /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
@@ -293,6 +297,8 @@ pub struct Table<'a, T> {
     child_rows: Option<tree::ChildRows<'a, T>>,
     has_detail: Option<RowTest<'a, T>>,
     tree_column: Option<String>,
+    reorder: Option<DragTrigger>,
+    can_move: Option<RowTest<'a, T>>,
 }
 
 impl<'a, T> Table<'a, T> {
@@ -337,6 +343,8 @@ impl<'a, T> Table<'a, T> {
             child_rows: None,
             has_detail: None,
             tree_column: None,
+            reorder: None,
+            can_move: None,
         }
     }
 
@@ -511,6 +519,20 @@ impl<'a, T> Table<'a, T> {
     /// column by default (`treeColumn`, RC-TABLE-9.1).
     pub fn tree_column(mut self, column: impl Into<String>) -> Self {
         self.tree_column = Some(column.into());
+        self
+    }
+
+    /// Lets the reader reorder the top-level rows of the page by drag and drop or Alt and the up
+    /// and down arrows, a pointer drag started by `trigger`; reported in
+    /// [`TableResponse::row_move`]. `None`, the default, turns it off (`reorder`, RC-TABLE-5.1).
+    pub fn reorder(mut self, trigger: Option<DragTrigger>) -> Self {
+        self.reorder = trigger;
+        self
+    }
+
+    /// Which rows may move; the others keep their place (`reorder.canMove`, RC-TABLE-5.2).
+    pub fn can_move(mut self, can: impl Fn(&T) -> bool + 'a) -> Self {
+        self.can_move = Some(Box::new(can));
         self
     }
 

@@ -16,14 +16,15 @@ use super::{
     TableState,
     filter::{column_filter_matches, filter_fields, prune, set_options},
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
+    reorder,
     rows::{next_sort, sort_order},
     sizing::{ColumnWidth, Track, track_widths},
     tree::{Forest, Node, NodeKind, lay_out},
 };
 use crate::{
-    ColumnAlign, DropdownMenu, EmptyState, EmptyVariant, Glyph, InlineError, MatchOptions,
-    Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior, SelectionMode,
-    TextMatchQuery,
+    ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
+    InlineError, MatchOptions, Pagination, Placement, PlacementAlign, Popover, SearchField,
+    SelectionBehavior, SelectionMode, TextMatchQuery,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset},
     fit::{hold_arrows, one_line},
@@ -99,6 +100,8 @@ enum Part {
     Cell,
     Filter,
     Resizer,
+    /// A body row's drag handle, in its first data cell (RC-TABLE-5.1).
+    Handle,
 }
 
 /// A resize under way.
@@ -122,6 +125,11 @@ struct Memory {
     anchor: Option<String>,
     /// The column whose filter dialog is open.
     filter_open: Option<String>,
+    /// The rows a pointer drag moves, and the spot it would drop them at.
+    row_drag: Option<Vec<String>>,
+    row_drop: Option<usize>,
+    /// A keyboard drag from a handle: the rows it moves and the spot it would drop them at.
+    key_drag: Option<(Vec<String>, usize)>,
     /// Each detail row's measured height, by its key.
     detail_heights: std::collections::BTreeMap<String, f32>,
     /// The column a header drag moves, and where it would land.
@@ -140,6 +148,7 @@ struct Outcome {
     layout_changed: bool,
     filter_changed: bool,
     expanded_changed: bool,
+    row_move: Option<super::TableMove>,
     retry: bool,
 }
 
@@ -254,6 +263,7 @@ pub(super) fn show<T>(
         layout_changed: done.layout_changed || layout_changed,
         filter_changed: done.filter_changed,
         expanded_changed: done.expanded_changed,
+        row_move: done.row_move,
         retry: done.retry,
     }
 }
@@ -420,6 +430,14 @@ struct Run<'r, 'a, T> {
     row_header: usize,
     /// The lane holding the expand buttons and the nesting indent, while rows nest or expand.
     tree_lane: Option<usize>,
+    /// Whether the rows reorder this pass: asked for, and no sort the table owns (RC-TABLE-5.1).
+    reorders: bool,
+    /// The lane whose cells start with the drag handles.
+    handle_lane: Option<usize>,
+    /// The keys of the page's top-level rows, the rows that move and the drop targets.
+    order: Vec<String>,
+    /// Where the body starts on screen while the grid draws.
+    body_top: f32,
 }
 
 impl<'r, 'a, T> Run<'r, 'a, T> {
@@ -511,7 +529,30 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             out: Outcome::default(),
             row_header,
             tree_lane: None,
+            reorders: false,
+            handle_lane: None,
+            order: Vec::new(),
+            body_top: 0.0,
         };
+        // A sort the table owns suspends reordering: it would sort a moved row straight back.
+        run.reorders = run.table.reorder.is_some()
+            && (run.table.owner_sorts || run.state.sort.is_empty())
+            && run.notice.is_none();
+        if run.reorders {
+            run.handle_lane = run
+                .lanes
+                .iter()
+                .position(|lane| matches!(lane, Lane::Data(_)));
+            run.order = run
+                .page
+                .iter()
+                .filter(|node| node.level == 1 && node.kind == NodeKind::Data)
+                .map(|node| node.key.clone())
+                .collect();
+        } else {
+            run.memory.row_drag = None;
+            run.memory.key_drag = None;
+        }
         if run.table.child_rows.is_some() || run.table.has_detail.is_some() {
             let named = run.table.tree_column.as_ref().and_then(|id| {
                 run.lanes
@@ -809,6 +850,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Part::Filter if row == 0 && lane.is_some_and(|lane| self.filterable(lane)) => {
                 Part::Filter
             }
+            Part::Handle if row > 0 && lane.is_some() && lane == self.handle_lane => {
+                if self.has_handle(row) {
+                    Part::Handle
+                } else {
+                    Part::Cell
+                }
+            }
             _ => Part::Cell,
         };
         self.current = Some(Spot { row, lane, part });
@@ -1001,6 +1049,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.body_row(ui, at, rect, cell);
             }
             body_end = body_top + self.tops.last().copied().unwrap_or(0.0);
+            self.body_top = body_top;
+            if self.reorders {
+                self.drag_feedback(ui, body_end);
+            }
         }
         if self.table.trailing.is_some() {
             let height = self.memory.trailing_height.max(self.row_height);
@@ -1091,7 +1143,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// A row's expand button, at its level's indent in the tree column, or the spacer that keeps
     /// its siblings' text in line; returns the room it takes (RC-TABLE-9.1).
-    fn expand_button(&mut self, ui: &Ui, at: usize, cell: Rect, name: &str) -> f32 {
+    fn expand_button(&mut self, ui: &Ui, at: usize, cell: Rect, start: f32, name: &str) -> f32 {
         let theme = self.theme;
         let tokens = theme.tokens;
         let node = &self.page[at];
@@ -1101,7 +1153,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let size = 20.0;
         if node.expandable {
             let rect = Rect::from_min_size(
-                pos2(cell.left() + PADDING + indent, cell.center().y - size / 2.0),
+                pos2(
+                    cell.left() + PADDING + start + indent,
+                    cell.center().y - size / 2.0,
+                ),
                 egui::Vec2::splat(size),
             );
             let expanded = node.expanded;
@@ -1134,6 +1189,210 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
         }
         indent + size + 4.0
+    }
+
+    /// Whether the row `key` may move: a top-level row of the page, enabled and accepted by
+    /// `can_move` (RC-TABLE-5.2).
+    fn movable(&self, key: &str) -> bool {
+        if !self.reorders || self.is_disabled(key) || !self.order.iter().any(|known| known == key) {
+            return false;
+        }
+        let Some(node) = self.page.iter().find(|node| node.key == key) else {
+            return false;
+        };
+        self.table.can_move.as_ref().is_none_or(|can| can(node.row))
+    }
+
+    /// Whether body row `row` (from 1) draws a drag handle: a top-level row while reordering.
+    fn has_handle(&self, row: usize) -> bool {
+        self.reorders
+            && self
+                .page
+                .get(row.wrapping_sub(1))
+                .is_some_and(|node| node.level == 1 && node.kind == NodeKind::Data)
+    }
+
+    /// The rows a drag of `key` moves: the selected movable rows when it is selected, else it.
+    fn drag_keys(&self, key: &str) -> Vec<String> {
+        if self.state.selected.contains(key) {
+            self.order
+                .iter()
+                .filter(|known| self.state.selected.contains(*known) && self.movable(known))
+                .cloned()
+                .collect()
+        } else {
+            vec![key.to_owned()]
+        }
+    }
+
+    fn start_drag(&mut self, key: &str) {
+        if self.movable(key) {
+            self.memory.row_drag = Some(self.drag_keys(key));
+            self.memory.row_drop = None;
+        }
+    }
+
+    /// A row's drag handle at the start of its first data cell, disabled for a row that cannot
+    /// move, or the room of one; returns the room it takes (RC-TABLE-5.1, RC-TABLE-5.3).
+    fn handle(&mut self, ui: &Ui, at: usize, cell: Rect, name: &str) -> f32 {
+        // `.ui-drag-handle { width: 20px }`, `.ui-table__drag-handle { margin-inline-end: 6px }`.
+        let size = 20.0;
+        let room = size + 6.0;
+        if !self.has_handle(at + 1) {
+            return room;
+        }
+        let theme = self.theme;
+        let tokens = theme.tokens;
+        let key = self.page[at].key.clone();
+        let enabled = self.movable(&key);
+        let rect = Rect::from_min_size(
+            pos2(cell.left() + PADDING, cell.center().y - size / 2.0),
+            egui::Vec2::splat(size),
+        );
+        let spot = Spot {
+            row: at + 1,
+            lane: self.handle_lane,
+            part: Part::Handle,
+        };
+        let is_current = self.current == Some(spot);
+        let mut sense = if is_current {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        };
+        if enabled {
+            sense |= Sense::DRAG;
+        }
+        let id = self.row_id(&key).with("handle");
+        let response = ui.interact(rect, id, sense);
+        let label = format!("Drag {name}");
+        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
+        let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+        if enabled && (response.hovered() || response.dragged()) {
+            painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
+        }
+        let color = if enabled {
+            theme.muted()
+        } else {
+            theme.disabled(theme.muted())
+        };
+        Glyph::GripVertical.paint(
+            &painter,
+            Rect::from_center_size(rect.center(), egui::Vec2::splat(tokens.icon_size_md)),
+            color,
+        );
+        if enabled {
+            let _ = response.clone().on_hover_cursor(if response.dragged() {
+                egui::CursorIcon::Grabbing
+            } else {
+                egui::CursorIcon::Grab
+            });
+            if response.drag_started() {
+                self.start_drag(&key);
+            }
+        }
+        let key_dragging = self.memory.key_drag.is_some();
+        if is_current && key_dragging && ui.input(|input| input.key_pressed(Key::Escape)) {
+            // Escape cancels a keyboard drag; egui drops focus on Escape, so the handle takes
+            // it back.
+            self.memory.key_drag = None;
+            self.memory.refocus = true;
+            self.refocus = true;
+        }
+        if is_current {
+            self.focus_spot(ui, &response, rect, spot);
+            if response.has_focus() {
+                if self.memory.key_drag.is_some() {
+                    self.key_drag_keys(ui);
+                } else {
+                    self.keys(ui, spot);
+                }
+            }
+        }
+        if response.clicked() && response.has_focus() && keyed(ui) == Some(Key::Enter) && enabled {
+            // Enter starts a keyboard drag at the first spot past the row, and drops it there.
+            if let Some((keys, spot)) = self.memory.key_drag.take() {
+                self.out.row_move =
+                    reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
+            } else {
+                let keys = self.drag_keys(&key);
+                let from = self
+                    .order
+                    .iter()
+                    .position(|known| *known == key)
+                    .unwrap_or(0);
+                let spot = reorder::next_spot(&self.order, &keys, from, true);
+                self.memory.key_drag = Some((keys, spot));
+            }
+        } else if response.clicked() && self.current != Some(spot) {
+            self.next = Some(spot);
+        }
+        room
+    }
+
+    /// The up and down arrows during a keyboard drag step its drop spot.
+    fn key_drag_keys(&mut self, ui: &Ui) {
+        let (up, down) = ui.input_mut(|input| {
+            (
+                input.consume_key(Modifiers::NONE, Key::ArrowUp),
+                input.consume_key(Modifiers::NONE, Key::ArrowDown),
+            )
+        });
+        if let Some((keys, spot)) = self.memory.key_drag.as_mut()
+            && (up || down)
+        {
+            *spot = reorder::next_spot(&self.order, keys, *spot, down);
+        }
+    }
+
+    /// While rows drag: the spot under the pointer, the drop when the pointer lets go, and the
+    /// accent line where they would land (RC-TABLE-5.1).
+    fn drag_feedback(&mut self, ui: &Ui, body_end: f32) {
+        let tops: Vec<(f32, f32)> = self
+            .order
+            .iter()
+            .filter_map(|key| {
+                let at = self.page.iter().position(|node| &node.key == key)?;
+                Some((
+                    self.body_top + self.tops[at],
+                    self.body_top + self.tops[at + 1],
+                ))
+            })
+            .collect();
+        if let Some(keys) = self.memory.row_drag.clone() {
+            if let Some(pointer) = ui.ctx().pointer_latest_pos() {
+                let spot = tops
+                    .iter()
+                    .position(|(top, bottom)| pointer.y < f32::midpoint(*top, *bottom))
+                    .unwrap_or(tops.len());
+                self.memory.row_drop =
+                    reorder::spot_allowed(&self.order, &keys, spot).then_some(spot);
+            }
+            if !ui.input(|input| input.pointer.any_down()) {
+                if let Some(spot) = self.memory.row_drop.take() {
+                    self.out.row_move =
+                        reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
+                }
+                self.memory.row_drag = None;
+            }
+        }
+        let spot = self
+            .memory
+            .row_drag
+            .as_ref()
+            .and(self.memory.row_drop)
+            .or(self.memory.key_drag.as_ref().map(|(_, spot)| *spot));
+        if let Some(spot) = spot {
+            // `.ui-table__drop-indicator[data-drop-target] { outline: 2px solid var(--ref-accent) }`.
+            let y = tops.get(spot).map_or(body_end, |(top, _)| *top);
+            let left = self.origin.x + self.view.min.x;
+            let right = self.origin.x + self.view.max.x.min(self.content_width());
+            ui.painter().rect_filled(
+                Rect::from_min_max(pos2(left, y - 1.0), pos2(right, y + 1.0)),
+                CornerRadius::ZERO,
+                self.theme.accent(),
+            );
+        }
     }
 
     fn set_expanded(&mut self, key: &str, expanded: bool) {
@@ -1256,6 +1515,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let theme = self.theme;
         let tokens = theme.tokens;
         let current = self.current.filter(|spot| spot.row == spot_row);
+        let drags_by_row =
+            self.reorders && self.table.reorder == Some(DragTrigger::Row) && self.movable(&key);
 
         // The row: focusable when it holds the tab stop with no cell focused.
         let row_id = self.row_id(&key);
@@ -1363,17 +1624,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 lane: Some(lane),
                 part: Part::Cell,
             };
-            let is_current = current.is_some_and(|spot| spot.lane == Some(lane));
+            let is_current = current == Some(spot);
             let id = self.cell_id(&key, kind);
-            let response = ui.interact(
-                cell_rect,
-                id,
-                if is_current {
-                    Sense::click()
-                } else {
-                    Sense::CLICK
-                },
-            );
+            let mut sense = if is_current {
+                Sense::click()
+            } else {
+                Sense::CLICK
+            };
+            if drags_by_row {
+                sense |= Sense::DRAG;
+            }
+            let response = ui.interact(cell_rect, id, sense);
+            if drags_by_row && response.drag_started() {
+                self.start_drag(&key);
+            }
             self.cell_node(ui, &response, kind, row, spot_row, lane, selected, disabled);
             if let Some(last) = mark.last_cell
                 && Some(lane) == last_data
@@ -1384,12 +1648,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     theme.tint(last.color(&theme), tokens.tint),
                 );
             }
-            let content_rect = if self.tree_lane == Some(lane) {
-                let room = self.expand_button(ui, at, cell_rect, &name);
-                cell_rect.with_min_x(cell_rect.min.x + room)
-            } else {
-                cell_rect
-            };
+            let mut room = 0.0;
+            if self.reorders && self.handle_lane == Some(lane) {
+                room += self.handle(ui, at, cell_rect, &name);
+            }
+            if self.tree_lane == Some(lane) {
+                room += self.expand_button(ui, at, cell_rect, room, &name);
+            }
+            let content_rect = cell_rect.with_min_x(cell_rect.min.x + room);
             self.cell_content(
                 ui,
                 kind,
@@ -1416,6 +1682,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 };
                 pressed = Some((spot, kind == Lane::Select, via, response.double_clicked()));
             }
+        }
+        let dragging = self
+            .memory
+            .row_drag
+            .as_ref()
+            .or(self.memory.key_drag.as_ref().map(|(keys, _)| keys))
+            .is_some_and(|keys| keys.contains(&key));
+        if dragging {
+            // `.ui-table__row[data-dragging] { opacity: var(--ref-dragging-opacity) }`.
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::ZERO,
+                theme.canvas().gamma_multiply(1.0 - tokens.dragging_opacity),
+            );
         }
         if row_current {
             let spot = Spot {
@@ -2472,6 +2752,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 if input.consume_key(Modifiers::ALT, Key::ArrowRight) {
                     return Some(Press::Column(1));
                 }
+                if input.consume_key(Modifiers::ALT, Key::ArrowUp) {
+                    return Some(Press::Row(-1));
+                }
+                if input.consume_key(Modifiers::ALT, Key::ArrowDown) {
+                    return Some(Press::Row(1));
+                }
                 return None;
             }
             if !modifiers.is_none() {
@@ -2503,6 +2789,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     self.next = Some(next);
                 }
             }
+            Press::Row(step) => self.step_row(at, step),
             Press::Column(step) => {
                 // A reorderable header moves within its pinned group, keeping focus
                 // (RC-TABLE-8.5).
@@ -2565,6 +2852,39 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
             _ => false,
         }
+    }
+
+    /// Alt and the up or down arrow on a movable row: a move before the previous top-level row
+    /// or after the next; nothing at either end (RC-TABLE-5.3).
+    fn step_row(&mut self, at: Spot, step: isize) {
+        if at.row == 0 || !self.reorders {
+            return;
+        }
+        let Some(key) = self.page.get(at.row - 1).map(|node| node.key.clone()) else {
+            return;
+        };
+        if !self.movable(&key) {
+            return;
+        }
+        let Some(from) = self.order.iter().position(|known| *known == key) else {
+            return;
+        };
+        let (target, position) = if step < 0 {
+            let Some(before) = from.checked_sub(1) else {
+                return;
+            };
+            (self.order[before].clone(), DropPosition::Before)
+        } else {
+            let Some(after) = self.order.get(from + 1) else {
+                return;
+            };
+            (after.clone(), DropPosition::After)
+        };
+        self.out.row_move = Some(super::TableMove {
+            keys: vec![key],
+            target,
+            position,
+        });
     }
 
     /// Enter on a row: its action, else a selection (RC-TABLE-3.2).
@@ -2662,10 +2982,32 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             (Move::End, None) => body(last, None),
             (Move::Home, Some(_)) => body(at.row, Some(0)),
             (Move::End, Some(_)) => body(at.row, Some(lanes - 1)),
-            (Move::Right, None) if !notice => body(at.row, Some(0)),
-            (Move::Right, Some(lane)) if lane + 1 < lanes => body(at.row, Some(lane + 1)),
-            (Move::Left, Some(0)) => body(at.row, None),
-            (Move::Left, Some(lane)) => body(at.row, Some(lane - 1)),
+            (Move::Right | Move::Left, _) if !notice => {
+                // The row, then each cell, the drag handle before its cell.
+                let mut stops = vec![(None, Part::Cell)];
+                for lane in 0..lanes {
+                    if Some(lane) == self.handle_lane && self.has_handle(at.row) {
+                        stops.push((Some(lane), Part::Handle));
+                    }
+                    stops.push((Some(lane), Part::Cell));
+                }
+                let place = stops
+                    .iter()
+                    .position(|stop| *stop == (at.lane, at.part))
+                    .unwrap_or(0);
+                let next = if step == Move::Right {
+                    (place + 1).min(stops.len() - 1)
+                } else {
+                    place.saturating_sub(1)
+                };
+                let (lane, part) = stops[next];
+                let spot = body(at.row, lane);
+                if spot.lane == lane {
+                    Spot { part, ..spot }
+                } else {
+                    spot
+                }
+            }
             _ => at,
         }
     }
@@ -2683,8 +3025,10 @@ impl Spot {
 enum Press {
     Move(Move),
     All,
-    /// Alt and an arrow: a column steps along.
+    /// Alt and the left or right arrow: a column steps along.
     Column(isize),
+    /// Alt and the up or down arrow: a row steps along.
+    Row(isize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

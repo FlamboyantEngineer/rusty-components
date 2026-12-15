@@ -10,8 +10,8 @@ use egui_kittest::{
 };
 use rusty_components::{
     CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnPin, ColumnWidth,
-    Decimal, NumberBounds, SelectionMode, SortDescriptor, Table, TableColumn, TableSlot,
-    TableState,
+    Decimal, DragTrigger, DropPosition, NumberBounds, SelectionMode, SortDescriptor, Table,
+    TableColumn, TableMove, TableSlot, TableState, apply_table_move,
 };
 
 #[derive(Clone)]
@@ -1046,4 +1046,162 @@ fn detail_rows_draw_the_owner_content_and_are_never_selected() {
     harness.run();
     assert_eq!(harness.state().state.selected, BTreeSet::new());
     assert_eq!(harness.state().actions, Vec::<String>::new());
+}
+
+#[derive(Default)]
+struct Bench {
+    rows: Vec<Fruit>,
+    state: TableState,
+    trigger: Option<DragTrigger>,
+    moves: Vec<TableMove>,
+}
+
+fn reorder_table(bench: Bench) -> Harness<'static, Bench> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            |ui, bench: &mut Bench| {
+                let columns = columns();
+                let response =
+                    Table::new("Fruit", &bench.rows, &columns, |row: &Fruit| row.id.clone())
+                        .reorder(bench.trigger)
+                        .can_move(|row| row.id != "cherry")
+                        .show(ui, &mut bench.state);
+                if let Some(moved) = response.row_move {
+                    bench.rows = apply_table_move(&bench.rows, |row| row.id.clone(), &moved);
+                    bench.moves.push(moved);
+                }
+            },
+            bench,
+        )
+}
+
+fn bench_order(harness: &Harness<'_, Bench>) -> Vec<String> {
+    harness
+        .state()
+        .rows
+        .iter()
+        .map(|row| row.id.clone())
+        .collect()
+}
+
+fn press_key(harness: &mut Harness<'_, Bench>, modifiers: Modifiers, key: Key) {
+    harness.key_press_modifiers(modifiers, key);
+    harness.run();
+    harness.run();
+}
+
+#[test]
+fn alt_and_the_arrows_move_the_focused_row() {
+    // RC-TABLE-5.2, RC-TABLE-5.3, RC-TABLE-5.4
+    let mut harness = reorder_table(Bench {
+        rows: fruit(),
+        trigger: Some(DragTrigger::Row),
+        ..Bench::default()
+    });
+    harness.run();
+    press_key(&mut harness, Modifiers::NONE, Key::Tab);
+    press_key(&mut harness, Modifiers::ALT, Key::ArrowDown);
+    assert_eq!(
+        harness.state().moves,
+        [TableMove {
+            keys: vec!["apple".to_owned()],
+            target: "banana".to_owned(),
+            position: DropPosition::After,
+        }]
+    );
+    assert_eq!(
+        bench_order(&harness),
+        ["banana", "apple", "cherry", "date", "éclair"]
+    );
+    // Focus follows the moved row; at the top, nothing moves.
+    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    assert_eq!(harness.state().moves.len(), 2);
+    assert_eq!(bench_order(&harness)[0], "apple");
+    // A fixed row keeps its place.
+    harness.get_by_role_and_label(Role::Row, "Cherry").focus();
+    harness.run();
+    press_key(&mut harness, Modifiers::ALT, Key::ArrowUp);
+    assert_eq!(harness.state().moves.len(), 2);
+}
+
+#[test]
+fn the_handle_drags_from_the_keyboard_and_a_sort_suspends_it() {
+    // RC-TABLE-5.1, RC-TABLE-5.2
+    let mut harness = reorder_table(Bench {
+        rows: fruit(),
+        trigger: Some(DragTrigger::Handle),
+        ..Bench::default()
+    });
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Drag Cherry")
+            .accesskit_node()
+            .is_disabled()
+    );
+    press_key(&mut harness, Modifiers::NONE, Key::Tab);
+    press_key(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    assert!(harness.get_by_label("Drag Apple").is_focused());
+    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(
+        bench_order(&harness),
+        ["banana", "cherry", "apple", "date", "éclair"]
+    );
+    // Escape cancels a keyboard drag.
+    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    press_key(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    press_key(&mut harness, Modifiers::NONE, Key::Escape);
+    press_key(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(harness.state().moves.len(), 1);
+    // A sort the table owns hides the handles.
+    harness.state_mut().state.sort = vec![SortDescriptor::ascending("name")];
+    harness.run();
+    assert!(harness.query_by_label("Drag Apple").is_none());
+}
+
+#[test]
+fn dragging_a_row_drops_it_where_the_line_shows() {
+    // RC-TABLE-5.1
+    let mut harness = reorder_table(Bench {
+        rows: fruit(),
+        trigger: Some(DragTrigger::Row),
+        ..Bench::default()
+    });
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Cell, "Yellow")
+        .rect()
+        .center();
+    let to = harness
+        .get_by_role_and_label(Role::Row, "Apple")
+        .rect()
+        .left_top()
+        + vec2(200.0, 4.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(button(from, true));
+    harness.run();
+    for step in 1..=4 {
+        #[allow(clippy::cast_precision_loss)]
+        let at = from + (to - from) * (step as f32 / 4.0);
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    harness.event(button(to, false));
+    harness.run();
+    harness.run();
+    assert_eq!(
+        bench_order(&harness),
+        ["banana", "apple", "cherry", "date", "éclair"]
+    );
 }

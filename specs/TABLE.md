@@ -11,14 +11,14 @@ selection and the widths the reader set. Every change lands in the state and is 
 
 Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
 and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
-moving, pinning and groups), column filters and nested and detail rows. Not ported yet: the layout
-persisted by key (the owner keeps `TableState`, serializable with the `persistence` feature), time
-zones for date filters (days are read as written), row reordering, editing, the summary row and
-loading more, row groups, cell ranges and the clipboard, the selection bar and bulk edit, CSV, the
-edit history, pinned rows and reveal handles. Also not ported: locale collation (text orders by
-folded Unicode code points, naturally for digits), right-to-left mirroring, measured custom cells
-(a custom cell is a row tall), and the reuse of derivations across passes (the rows are searched
-and sorted each pass).
+moving, pinning and groups), column filters, row reordering and nested and detail rows. Not ported
+yet: the layout persisted by key (the owner keeps `TableState`, serializable with the `persistence`
+feature), time zones for date filters (days are read as written), editing, the drag preview, the
+summary row and loading more, row groups, cell ranges and the clipboard, the selection bar and bulk
+edit, CSV, the edit history, pinned rows and reveal handles. Also not ported: locale collation
+(text orders by folded Unicode code points, naturally for digits), right-to-left mirroring,
+measured custom cells (a custom cell is a row tall), and the reuse of derivations across passes
+(the rows are searched and sorted each pass).
 
 ## RC-TABLE-1 Columns and rows
 
@@ -120,6 +120,27 @@ and sorted each pass).
   stay within the column's bounds.
 - **4.3** A kept width goes into `TableState::widths` and is reported once in `widths_changed`; a
   resize that changed nothing keeps nothing.
+
+## RC-TABLE-5 Reordering
+
+- **5.1** With `reorder(Some(trigger))`, the first data cell of each top-level row of the page
+  starts with a drag handle named `Drag <row>` (20 points, 6 before the cell's content). Dragging
+  a row by pointer (from anywhere on it with `DragTrigger::Row`, from its handle only with
+  `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
+  to drop, Escape to cancel) reports one `row_move` (`TableMove { keys, target, position }`)
+  while a 2 point accent line marks where the rows would land and the dragged rows fade. Drops
+  that would leave the order unchanged are refused. Dragging a selected row moves the selected
+  movable rows. The table never reorders its rows itself. A sort the table owns suspends
+  reordering: no handles, no drags, and Alt with the arrows is left alone. Nested and detail
+  rows never move and nothing lands among them.
+- **5.2** A row `can_move` refuses keeps its place: its handle is disabled, it does not drag, and
+  Alt with the arrows leaves it. Disabled rows never move. A drop moves only the dragged rows
+  still movable when it lands.
+- **5.3** Alt with the up or down arrow on a focused movable row, or a cell or handle of it,
+  reports a move before the previous top-level row or after the next; at either end nothing
+  moves. The handle sits between its row and its cell for the left and right arrows.
+- **5.4** `apply_table_move(rows, key, move)` returns a copy of the rows with the moved rows, in
+  their current order, placed before or after the target.
 
 ## RC-TABLE-6 Notices
 
