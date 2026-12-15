@@ -104,6 +104,7 @@ mod inline_edit;
 mod inline_links;
 mod inline_text_field;
 mod input_group;
+mod json;
 mod layered_layout;
 mod layout;
 mod list_row;
@@ -294,8 +295,9 @@ pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
 pub use code_editor::{
-    CodeCompletionSource, CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeHover, CodeResize,
-    CodeTokenizer, CodeWrap, CompletionAnswer, CompletionRequest,
+    CodeCompletionSource, CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeField,
+    CodeFieldResponse, CodeHover, CodeResize, CodeTokenizer, CodeWrap, CompletionAnswer,
+    CompletionRequest,
 };
 pub use code_syntax::{
     CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,

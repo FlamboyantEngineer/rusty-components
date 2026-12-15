@@ -8,8 +8,7 @@ The editor is an egui `TextEdit` whose layout is coloured by the code editor pre
 it. Enter, Tab, Shift+Tab, Backspace and closing brackets take their edits from the crate
 alumina-code (MIT or Apache-2.0); bracket and quote pairs follow ui-components' own rules.
 
-Not ported yet: the field variant with JSON checks,
-formatting and schemas (sections 8 to 14). Not ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
+Not ported yet: JSON schemas (section 13). Not ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
 code out left to right already), hook classes and caller attributes, and redrawing only the
 changed lines (egui lays the whole source out; its galley cache lays out again only the
 paragraphs that changed).
@@ -169,9 +168,64 @@ paragraphs that changed).
 - **7.4** Escape in the bar, or its Close button, closes it and returns focus to the text area
   with the current match selected.
 
+## RC-CODE-EDITOR-8 Field
+
+- **8.1** `CodeField::new(label, &mut value)` is a field (label, description, message line) whose
+  control is a code editor named by the label, with line numbers unless `line_numbers(false)`,
+  long lines scrolling sideways unless `wrap(CodeWrap::Soft)`, the starting height of `size`
+  (`sm`, `md` by default, `lg`, also the field's size) and the caller's `placeholder`.
+- **8.2** `language("json")` colours JSON with tokens covering the text exactly: object keys,
+  other strings, numbers (`-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`), `true`, `false` and `null`
+  (literals, not followed by a word character), braces, brackets, colons and commas
+  (punctuation), and any other character outside white space (invalid). A string without its
+  closing quote ends with its line. The code editor's `language("json")` colours it the same way.
+
+## RC-CODE-EDITOR-9 JSON validation
+
+- **9.1** Text that does not parse as JSON makes a JSON field invalid with "Enter valid JSON:
+  check line L, column C." naming where parsing stopped; this check runs before the caller's
+  `validate`. Blank text parses as no value: valid unless the field is required. Otherwise the
+  caller's first error diagnostic makes the field invalid with its message.
+- **9.2** The line and column, counted from 1 (the column in characters, the line as the gutter
+  numbers it), are those of the first token that breaks JSON's grammar (a missing value, a
+  trailing comma, an unclosed bracket at the end of the text), read with an explicit stack so
+  deep nesting costs no recursion; when the tokens follow the grammar, the first character a
+  string refuses (a bad escape, a raw control character).
+- **9.3** That place is an error diagnostic with the field's message: underlined, its line number
+  in the danger tone, read by the hover tip and F8. The editor does not list it below the source
+  (`list_diagnostics(false)` by default), since the field shows it.
+
+## RC-CODE-EDITOR-10 JSON formatting
+
+- **10.1** A JSON field that is not read-only shows a Format button (an extra-small ghost button)
+  in the editor's toolbar. Pressing it lays the text out with `indent` spaces a level (2 by
+  default, at most 10), an empty container on one line, and commits it. Formatting changes only
+  white space, so every number, string and repeated key keeps the text it was written with. The
+  button is disabled while the field is disabled, the text is blank, does not parse or is
+  already formatted; a read-only field shows none.
+
+## RC-CODE-EDITOR-11 Field behaviour
+
+- **11.1** The field commits its text when focus leaves the field (moving between the text and
+  the toolbar buttons does not) and reports it in `committed`; `committed(&text)` lets the caller
+  hold the committed value. While the text differs from it the field is dirty and, with
+  `show_restore_button(true)`, the toolbar offers "Restore <label>", which puts the committed text
+  back and returns focus to the text.
+- **11.3** A read-only field keeps its text and line numbers visible and refuses edits; a disabled
+  field disables its editor. Neither is ever dirty.
+
+Not ported from section 11: the field's own undo history (the editor's undo applies) and the
+field menu.
+
 ## RC-CODE-EDITOR-12 Scrollbar marks
 
 - **12.3** A multiline editor with diagnostics draws a mark for each marked range along the right
   edge of the source (`min-height: 2px`), the danger tone for errors and the warning fill for
   warnings, at the range's place in the whole laid-out source, wrapped rows and excerpts
   included. F8 still reaches each one.
+
+## RC-CODE-EDITOR-14 JSON editing
+
+- **14.1** A JSON field marks the bracket at the caret and its partner (6.5), pairs brackets and
+  quotes with `auto_close_brackets(true)` (6.4) and keeps the indentation on Enter with `indent`
+  spaces a level (6.2).
