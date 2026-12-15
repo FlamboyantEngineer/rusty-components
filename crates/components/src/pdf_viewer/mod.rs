@@ -1,9 +1,13 @@
 //! PDF Viewer: reads a PDF drawn by hayro, page after page in a scrolling column, with zoom and
-//! its fit modes, page navigation, a password prompt and the keys of a document reader
-//! (RC-PDF-VIEWER-1 to 4).
+//! its fit modes, page navigation, a password prompt, the keys of a document reader, a text layer
+//! to find and select text in, and a context menu (RC-PDF-VIEWER-1 to 5, 8, 11).
 
 mod engine;
+mod find;
 mod geometry;
+mod reading;
+mod search;
+mod text;
 mod zoom;
 
 use std::collections::{HashMap, HashSet};
@@ -25,8 +29,14 @@ use crate::zoom_control::{ZoomControl, find_next_zoom_level};
 use crate::{Button, Glyph, LabelLayout, LoadingRegion, Variant};
 
 use engine::{Done, Engine, OpenError, RenderKey};
+use find::FindState;
+pub use find::{PdfSearch, PdfSearchResult, PdfSearchStatus};
 pub use geometry::PdfPosition;
 use geometry::{Column, PADDING};
+use reading::{OpenMenu, Selection};
+pub use reading::{PdfMenuEntries, PdfMenuTarget, PdfPageSpot, PdfSelection};
+pub use search::{PdfMatch, PdfSearchOptions};
+use text::PageText;
 pub use zoom::{
     POINTS_PER_PDF_POINT, PdfZoom, pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent,
     zoom_scale,
@@ -39,8 +49,8 @@ const NOTCH: f32 = 100.0;
 /// How far an arrow key scrolls the pages.
 const ARROW_STEP: f32 = 40.0;
 
-/// Strings of the provider's `content` set (`src/core/locales/en.json`).
-mod text {
+/// Strings of the provider's `content` and `common` sets (`src/core/locales/en.json`).
+mod strings {
     pub const DOCUMENT: &str = "Document";
     pub const DOCUMENT_FAILED: &str = "The document could not be opened.";
     pub const PASSWORD: &str = "Password";
@@ -53,6 +63,12 @@ mod text {
     pub const PAGE: &str = "Page";
     pub const PREVIOUS_PAGE: &str = "Previous page";
     pub const NEXT_PAGE: &str = "Next page";
+    pub const FIND_IN_DOCUMENT: &str = "Find in document";
+    pub const HIGHLIGHT_ALL: &str = "Highlight all";
+    pub const MATCH_CASE: &str = "Match case";
+    pub const IGNORE_ACCENTS: &str = "Ignore accents";
+    pub const WHOLE_WORDS: &str = "Whole words";
+    pub const COPY: &str = "Copy";
 
     pub fn of_total(total: usize) -> String {
         format!("of {total}")
@@ -107,6 +123,24 @@ pub struct PdfViewerResponse {
     pub visible_position: Option<PdfPosition>,
     /// Pages near the view are still being drawn.
     pub drawing: bool,
+    /// The find: its query, options, status, count and current match (RC-PDF-VIEWER-5).
+    pub search: PdfSearch,
+    /// The query typed or cleared this frame (`onSearchQueryChange`, RC-PDF-VIEWER-5.4).
+    pub query_changed: Option<String>,
+    /// The find options chosen this frame (`onSearchOptionsChange`, RC-PDF-VIEWER-5.7).
+    pub options_changed: Option<PdfSearchOptions>,
+    /// The match the find moved to this frame (`onMatchIndexChange`, RC-PDF-VIEWER-5.5).
+    pub match_changed: Option<usize>,
+    /// The reader's selection, as last reported: set when the pointer or a key is released
+    /// with text selected, `None` once it is gone (RC-PDF-VIEWER-11.3).
+    pub selection: Option<PdfSelection>,
+    /// [`Self::selection`] changed this frame (`onSelectionChange`).
+    pub selection_changed: bool,
+    /// A page was clicked this frame (`onPageClick`, RC-PDF-VIEWER-11.2).
+    pub page_click: Option<PdfPageSpot>,
+    /// A caller's context menu entry was chosen this frame, with what the menu was opened for
+    /// (RC-PDF-VIEWER-8.3, 8.4).
+    pub menu_action: Option<(String, PdfMenuTarget)>,
 }
 
 /// Where a navigation request lands.
@@ -159,6 +193,13 @@ struct Inner {
     position: Option<PdfPosition>,
     zoom_requested: bool,
     nudge_x: f32,
+    texts: HashMap<usize, Arc<PageText>>,
+    text_requested: HashSet<usize>,
+    text_failed: HashSet<usize>,
+    find: FindState,
+    selection: Option<Selection>,
+    reported_selection: Option<PdfSelection>,
+    menu: Option<OpenMenu>,
 }
 
 impl Inner {
@@ -187,6 +228,13 @@ impl Inner {
             position: None,
             zoom_requested: false,
             nudge_x: 0.0,
+            texts: HashMap::new(),
+            text_requested: HashSet::new(),
+            text_failed: HashSet::new(),
+            find: FindState::default(),
+            selection: None,
+            reported_selection: None,
+            menu: None,
         }
     }
 
@@ -207,6 +255,12 @@ impl Inner {
         self.offset = Vec2::ZERO;
         self.password.clear();
         self.position = None;
+        self.texts.clear();
+        self.text_requested.clear();
+        self.text_failed.clear();
+        self.find.reset();
+        self.selection = None;
+        self.menu = None;
         match source {
             Some(bytes) => self.engine.open(self.lifetime, Arc::clone(bytes), None),
             None => self.engine.close(self.lifetime),
@@ -215,6 +269,8 @@ impl Inner {
 }
 
 type Shared = Arc<Mutex<Inner>>;
+type SelectionMenu<'a> = Box<dyn FnMut(&PdfSelection) -> PdfMenuEntries + 'a>;
+type PageMenu<'a> = Box<dyn FnMut(&PdfPageSpot) -> PdfMenuEntries + 'a>;
 
 /// A PDF reader: the document's pages drawn in a scrolling column under a toolbar of zoom, fit
 /// modes and page navigation (RC-PDF-VIEWER-1 to 4).
@@ -244,6 +300,12 @@ pub struct PdfViewer<'a> {
     zoom_levels: Option<Vec<f64>>,
     page: Option<&'a mut usize>,
     default_page: usize,
+    search_query: Option<&'a mut String>,
+    search_options: Option<&'a mut PdfSearchOptions>,
+    match_index: Option<&'a mut usize>,
+    find_controls: bool,
+    selection_menu: Option<SelectionMenu<'a>>,
+    page_menu: Option<PageMenu<'a>>,
 }
 
 impl<'a> PdfViewer<'a> {
@@ -255,12 +317,18 @@ impl<'a> PdfViewer<'a> {
         Self {
             id_salt: Id::unique(("pdf-viewer", id_salt)),
             source,
-            label: text::DOCUMENT.to_owned(),
+            label: strings::DOCUMENT.to_owned(),
             zoom: None,
             default_zoom: PdfZoom::default(),
             zoom_levels: None,
             page: None,
             default_page: 0,
+            search_query: None,
+            search_options: None,
+            match_index: None,
+            find_controls: true,
+            selection_menu: None,
+            page_menu: None,
         }
     }
 
@@ -304,6 +372,52 @@ impl<'a> PdfViewer<'a> {
         self
     }
 
+    /// The find's query, held by the caller: the find runs on it and the find box shows it
+    /// (RC-PDF-VIEWER-5.4).
+    pub fn search_query(mut self, query: &'a mut String) -> Self {
+        self.search_query = Some(query);
+        self
+    }
+
+    /// The find's options, held by the caller (RC-PDF-VIEWER-5.7).
+    pub fn search_options(mut self, options: &'a mut PdfSearchOptions) -> Self {
+        self.search_options = Some(options);
+        self
+    }
+
+    /// The current match, held by the caller: a new value, taken modulo the number of matches,
+    /// becomes current and is brought into view; the find's steps write it
+    /// (RC-PDF-VIEWER-5.5).
+    pub fn match_index(mut self, index: &'a mut usize) -> Self {
+        self.match_index = Some(index);
+        self
+    }
+
+    /// Whether the toolbar draws the find row (on by default). Off, the caller drives the find
+    /// with [`Self::search_query`] and [`Self::match_index`] and reads
+    /// [`PdfViewerResponse::search`], results included (RC-PDF-VIEWER-5.6, 5.9).
+    pub fn find_controls(mut self, shown: bool) -> Self {
+        self.find_controls = shown;
+        self
+    }
+
+    /// Entries after Copy in the context menu over a selection, keyed for
+    /// [`PdfViewerResponse::menu_action`] (`getSelectionMenuItems`, RC-PDF-VIEWER-8.3).
+    pub fn selection_menu(
+        mut self,
+        entries: impl FnMut(&PdfSelection) -> PdfMenuEntries + 'a,
+    ) -> Self {
+        self.selection_menu = Some(Box::new(entries));
+        self
+    }
+
+    /// Entries of the context menu over a page without a selection; none opens no menu
+    /// (`getPageMenuItems`, RC-PDF-VIEWER-8.4).
+    pub fn page_menu(mut self, entries: impl FnMut(&PdfPageSpot) -> PdfMenuEntries + 'a) -> Self {
+        self.page_menu = Some(Box::new(entries));
+        self
+    }
+
     /// Draws the viewer in the space it is given.
     pub fn show(mut self, ui: &mut Ui) -> PdfViewerResponse {
         let id = ui.make_persistent_id(self.id_salt);
@@ -321,8 +435,11 @@ impl<'a> PdfViewer<'a> {
         if !same_source {
             inner.own_zoom = self.default_zoom;
             inner.load(self.source);
+            // A closed document takes its selection with it (RC-PDF-VIEWER-11.3).
+            Self::report_selection(&mut inner, &mut out);
         }
         self.receive(ui, id, &mut inner, &mut out);
+        self.take_search(&mut inner);
         // A caller's page other than the one last written goes there (RC-PDF-VIEWER-4.3).
         if inner.phase == Phase::Open
             && let Some(page) = self.page.as_deref().copied()
@@ -372,6 +489,11 @@ impl<'a> PdfViewer<'a> {
             Phase::Open => PdfStatus::Open,
         };
         let zoom_percent = inner.applied.unwrap_or(100.0);
+        self.give_search(&mut inner);
+        if inner.find.reveal || inner.find.pending {
+            ui.ctx().request_repaint();
+        }
+        let search = self.search_report(&inner);
         PdfViewerResponse {
             response,
             status,
@@ -384,6 +506,14 @@ impl<'a> PdfViewer<'a> {
             page_error: out.page_error,
             visible_position: out.visible_position,
             drawing: ready && !inner.requested.is_empty(),
+            search,
+            query_changed: out.query_changed,
+            options_changed: out.options_changed,
+            match_changed: out.match_changed,
+            selection: inner.reported_selection.clone(),
+            selection_changed: out.selection_changed,
+            page_click: out.page_click,
+            menu_action: out.menu_action,
         }
     }
 
@@ -456,12 +586,28 @@ impl<'a> PdfViewer<'a> {
                         }
                     }
                 }
-                Done::Opened { .. } | Done::Rendered { .. } => {}
+                Done::Text {
+                    lifetime,
+                    page,
+                    result,
+                } if lifetime == inner.lifetime => {
+                    inner.text_requested.remove(&page);
+                    match result {
+                        Ok(text) => {
+                            inner.texts.insert(page, text);
+                        }
+                        Err(_) => {
+                            inner.text_failed.insert(page);
+                        }
+                    }
+                }
+                Done::Opened { .. } | Done::Rendered { .. } | Done::Text { .. } => {}
             }
         }
     }
 
-    /// The toolbar: zoom, fit modes and page navigation in one scrolling row (RC-PDF-VIEWER-6.1).
+    /// The toolbar: zoom, fit modes, page navigation and the find in one scrolling row
+    /// (RC-PDF-VIEWER-6.1).
     fn toolbar(
         &mut self,
         ui: &mut Ui,
@@ -491,12 +637,20 @@ impl<'a> PdfViewer<'a> {
                                 self.zoom_group(ui, inner, levels, ready, out);
                                 group_start(ui);
                                 Self::page_group(ui, inner, ready);
+                                if self.find_controls {
+                                    group_start(ui);
+                                    Self::find_group(ui, inner, out);
+                                }
                             },
                         );
                     });
             });
         toolbar.response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Toolbar, true, text::controls_for(&self.label))
+            egui::WidgetInfo::labeled(
+                egui::Role::Toolbar,
+                true,
+                strings::controls_for(&self.label),
+            )
         });
         let bottom = toolbar.response.rect.bottom();
         let line = Rect::from_x_y_ranges(toolbar.response.rect.x_range(), bottom - 1.0..=bottom);
@@ -530,8 +684,8 @@ impl<'a> PdfViewer<'a> {
         }
         let current = self.zoom_value(inner);
         for (fit, glyph, label) in [
-            (PdfZoom::PageWidth, Glyph::PageFitWidth, text::FIT_WIDTH),
-            (PdfZoom::PageFit, Glyph::Document, text::FIT_PAGE),
+            (PdfZoom::PageWidth, Glyph::PageFitWidth, strings::FIT_WIDTH),
+            (PdfZoom::PageFit, Glyph::Document, strings::FIT_PAGE),
         ] {
             let button = Button::icon(glyph, label)
                 .variant(Variant::Ghost)
@@ -549,7 +703,7 @@ impl<'a> PdfViewer<'a> {
         let theme = Theme::of(ui);
         let count = inner.sizes.len();
         let current = inner.current_page;
-        let previous = Button::icon(Glyph::ChevronUp, text::PREVIOUS_PAGE)
+        let previous = Button::icon(Glyph::ChevronUp, strings::PREVIOUS_PAGE)
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .enabled(ready && current > 0)
@@ -560,7 +714,7 @@ impl<'a> PdfViewer<'a> {
         // `.ui-pdf-viewer__page-field { gap: 6px }`
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.label(
-            egui::RichText::new(text::PAGE)
+            egui::RichText::new(strings::PAGE)
                 .color(theme.muted())
                 .size(theme.tokens.font_size_sm),
         );
@@ -580,7 +734,7 @@ impl<'a> PdfViewer<'a> {
                 .max_rect(slot_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        let field = NumberField::new(text::PAGE, page_field)
+        let field = NumberField::new(strings::PAGE, page_field)
             .id_salt(field_id)
             .committed_value(Some(shown))
             .min(1)
@@ -601,12 +755,12 @@ impl<'a> PdfViewer<'a> {
             inner.target = Some(Target::Page(page.clamp(1, count.max(1)) - 1));
         }
         ui.label(
-            egui::RichText::new(text::of_total(count))
+            egui::RichText::new(strings::of_total(count))
                 .color(theme.muted())
                 .size(theme.tokens.font_size_sm),
         );
         ui.spacing_mut().item_spacing.x = 8.0;
-        let next = Button::icon(Glyph::ChevronDown, text::NEXT_PAGE)
+        let next = Button::icon(Glyph::ChevronDown, strings::NEXT_PAGE)
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .enabled(ready && current + 1 < count)
@@ -650,7 +804,7 @@ impl<'a> PdfViewer<'a> {
                     .inner_margin(Margin::same(8))
                     .corner_radius(radius(theme.tokens.radius))
                     .show(&mut child, |ui| {
-                        if InlineError::new(text::DOCUMENT_FAILED)
+                        if InlineError::new(strings::DOCUMENT_FAILED)
                             .retry()
                             .show(ui)
                             .retry
@@ -696,10 +850,10 @@ impl<'a> PdfViewer<'a> {
             .show(&mut child, |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 ui.set_width(width - 32.0);
-                let field = TextField::new(text::PASSWORD, &mut inner.password)
+                let field = TextField::new(strings::PASSWORD, &mut inner.password)
                     .kind(TextFieldType::Password)
-                    .description(text::PASSWORD_REQUIRED)
-                    .error(incorrect.then_some(text::PASSWORD_INCORRECT))
+                    .description(strings::PASSWORD_REQUIRED)
+                    .error(incorrect.then_some(strings::PASSWORD_INCORRECT))
                     .id_salt(id.with("password-field"))
                     .show(ui);
                 if field.changed && incorrect {
@@ -712,7 +866,7 @@ impl<'a> PdfViewer<'a> {
                     || (field.response.has_focus() || field.response.lost_focus())
                         && ui.input(|input| input.key_pressed(Key::Enter));
                 submit |= ui
-                    .add(Button::new(text::OPEN_DOCUMENT).pending(pending))
+                    .add(Button::new(strings::OPEN_DOCUMENT).pending(pending))
                     .clicked();
             });
         if submit
@@ -781,6 +935,9 @@ impl<'a> PdfViewer<'a> {
                 inner.reported_zoom = Some(reported);
             }
             inner.applied = Some(percent);
+            if let Some(revealed) = Self::reveal_offset(inner, &column, view) {
+                offset = Some(revealed);
+            }
             if let Some(target) = inner.target.take() {
                 let y = match target {
                     Target::Page(page) => column.landing(page),
@@ -790,6 +947,14 @@ impl<'a> PdfViewer<'a> {
                 offset = Some(vec2(x, y));
             }
         }
+        // A mouse drag selects text over the pages (egui drags them only by touch,
+        // RC-PDF-VIEWER-11.3); the scroller sits under the pages so their own controls take the
+        // pointer first.
+        let scroller = ui.interact(
+            area,
+            id.with("document"),
+            Sense::CLICK | Sense::DRAG | Sense::FOCUSABLE,
+        );
         let mut scroll = ScrollArea::both()
             .id_salt(id.with("scroller"))
             .auto_shrink([false, false]);
@@ -804,6 +969,8 @@ impl<'a> PdfViewer<'a> {
             for index in near.clone() {
                 let page = column.pages[index].translate(origin.to_vec2());
                 Self::draw_page(ui, inner, index, page, pixels_per_point, &theme);
+                Self::paint_matches(ui, inner, index, page, column.scale);
+                Self::paint_selection(ui, inner, index, page, column.scale);
             }
             let painter = ui.painter();
             for index in near.clone() {
@@ -815,9 +982,9 @@ impl<'a> PdfViewer<'a> {
                     StrokeKind::Outside,
                 );
             }
-            near
+            (near, origin)
         });
-        let near = output.inner;
+        let (near, origin) = output.inner;
         // Pages away from the view give back their bitmaps and drawings in flight.
         inner.textures.retain(|page, _| near.contains(page));
         inner.requested.retain(|key| near.contains(&key.page));
@@ -847,12 +1014,13 @@ impl<'a> PdfViewer<'a> {
                 out.visible_position = Some(position);
             }
         }
-        let scroller = ui.interact(
-            output.inner_rect,
-            id.with("document"),
-            Sense::CLICK | Sense::FOCUSABLE,
-        );
-        if scroller.clicked() {
+        let near_pages: Vec<usize> = near.clone().collect();
+        self.update_search(inner, &near_pages, out);
+        if ready {
+            Self::pointer(inner, &scroller, origin, out);
+            self.context_menu(inner, &scroller, origin, out);
+        }
+        if scroller.clicked() || scroller.drag_started() {
             scroller.request_focus();
         }
         let label = self.label.clone();
@@ -914,7 +1082,7 @@ impl<'a> PdfViewer<'a> {
                     .max_rect(page.shrink(16.0))
                     .layout(Layout::top_down(Align::Min)),
             );
-            let retry = InlineError::new(text::page_failed(index + 1))
+            let retry = InlineError::new(strings::page_failed(index + 1))
                 .retry()
                 .show(&mut child)
                 .retry;
@@ -974,9 +1142,17 @@ impl<'a> PdfViewer<'a> {
             if reset {
                 self.request_zoom(inner, self.default_zoom, out);
             }
+            // Ctrl or Command + F focuses the find box (RC-PDF-VIEWER-5.8).
+            if self.find_controls
+                && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, Key::F))
+            {
+                inner.find.focus = true;
+                ctx.request_repaint();
+            }
         }
         let document = id.with("document");
         if ctx.memory(|memory| memory.has_focus(document)) {
+            Self::copy_keys(&ctx, inner);
             let count = inner.sizes.len();
             let fits_page = self.zoom_value(inner) == PdfZoom::PageFit;
             let view = inner.view.y;
@@ -1083,6 +1259,12 @@ struct Report {
     error: Option<String>,
     page_error: Option<(usize, String)>,
     visible_position: Option<PdfPosition>,
+    query_changed: Option<String>,
+    options_changed: Option<PdfSearchOptions>,
+    match_changed: Option<usize>,
+    selection_changed: bool,
+    page_click: Option<PdfPageSpot>,
+    menu_action: Option<(String, PdfMenuTarget)>,
 }
 
 /// A group's start in the toolbar: a 1 px rule and 8 px before its controls
