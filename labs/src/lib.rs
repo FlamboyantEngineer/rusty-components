@@ -16,6 +16,7 @@ mod collection_labs;
 mod display_labs;
 mod editing_labs;
 mod field_labs;
+mod file_labs;
 mod form_labs;
 mod labs;
 mod layout_labs;

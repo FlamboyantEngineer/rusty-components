@@ -566,3 +566,96 @@ pub const LINK_LEFT_AND_RIGHT: &str = "Link left and right";
 
 /// `linkSides` for the inline pair.
 pub const LINK_START_AND_END: &str = "Link start and end";
+
+/// `actionFailed`: the fallback message of a failure that gave none.
+pub const ACTION_FAILED: &str = "The action could not be completed.";
+
+/// `attachmentList`: names a file upload's list of files.
+pub const ATTACHMENTS: &str = "Attachments";
+
+/// `browse`: the drop zone's button that opens the file chooser.
+pub const BROWSE: &str = "Browse";
+
+/// `addFile`: a single-file field's command.
+pub const ADD_FILE: &str = "Add a file";
+
+/// `addFiles`: a several-file field's command.
+pub const ADD_FILES: &str = "Add files";
+
+/// `removedFiles`: titles a file field's removed committed files.
+pub const REMOVED_FILES: &str = "Removed files";
+
+/// `fileSizeLimit`: the size limit in a file upload's description.
+pub fn file_size_limit(size: &str) -> String {
+    format!("Up to {size}")
+}
+
+/// `fileCountLimit`: the count limit in a file upload's description.
+pub fn file_count_limit(count: usize) -> String {
+    if count == 1 {
+        "One file".to_owned()
+    } else {
+        format!("Up to {count} files")
+    }
+}
+
+/// `fileKindFamily`: an accepted MIME family (`image/*`) as readers name it.
+pub fn file_kind_family(family: &str) -> String {
+    match family {
+        "image" => "images".to_owned(),
+        "video" => "videos".to_owned(),
+        "audio" => "audio files".to_owned(),
+        "text" => "text files".to_owned(),
+        other => format!("{other} files"),
+    }
+}
+
+/// `rejectedFileType`, `rejectedFileSize`, `rejectedFileSmall`, `rejectedFileCount` and
+/// `rejectedFileUnchecked`: counts the files refused for one reason (`type`, `size`, `small`,
+/// `count` or `unchecked`).
+pub fn rejected_files(reason: &str, count: usize) -> String {
+    let (one, other) = match reason {
+        "type" => ("is not an accepted type.", "are not an accepted type."),
+        "size" => ("is too large.", "are too large."),
+        "small" => ("is too small.", "are too small."),
+        "count" => ("is over the file limit.", "are over the file limit."),
+        _ => ("could not be checked.", "could not be checked."),
+    };
+    if count == 1 {
+        format!("1 file {one}")
+    } else {
+        format!("{count} files {other}")
+    }
+}
+
+/// `rejectedFileNamed`: names the files refused for one reason (`type`, `size`, `small` or
+/// `unchecked`); `names` is already joined as a list.
+pub fn rejected_files_named(reason: &str, names: &str, count: usize) -> String {
+    let (one, other) = match reason {
+        "type" => ("is not an accepted type.", "are not an accepted type."),
+        "size" => ("is too large.", "are too large."),
+        "small" => ("is too small.", "are too small."),
+        _ => ("could not be checked.", "could not be checked."),
+    };
+    format!("{names} {}", if count == 1 { one } else { other })
+}
+
+/// `rejectedFileReason`: a file the owner's check refused, with its message.
+pub fn rejected_file_reason(name: &str, reason: &str) -> String {
+    format!("{name}: {reason}")
+}
+
+/// `moveFile`: names a listed file's drag handle.
+pub fn move_file(name: &str) -> String {
+    format!("Move {name}")
+}
+
+/// `fileMoved`: announces a listed file's move.
+pub fn file_moved(name: &str, position: usize, count: usize) -> String {
+    format!("{name} moved to position {position} of {count}")
+}
+
+/// `downloadFile`: names a file's download link.
+pub fn download_file(name: &str) -> String {
+    format!("Download {name}")
+}

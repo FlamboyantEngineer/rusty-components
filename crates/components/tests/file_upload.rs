@@ -1,0 +1,321 @@
+//! Behaviour of the file upload and the file field, driven through their accessibility tree by
+//! role and label, with keys and clicks as a user would. The harness stands in for the system
+//! file chooser: a press of the command offers the files queued in its state.
+
+use egui::{Key, Modifiers, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    FileField, FileFieldItem, FileUpload, FileUploadItem, FileUploadMove, FileUploadVariant,
+    FileVerdict, OfferedFile, RejectionReason,
+};
+
+#[derive(Default)]
+struct UploadState {
+    files: Vec<FileUploadItem>,
+    chooser: Vec<OfferedFile>,
+    offer: Vec<OfferedFile>,
+    selected: Vec<String>,
+    refused: Vec<(String, RejectionReason)>,
+    moves: Vec<FileUploadMove>,
+    max_files: Option<usize>,
+}
+
+fn upload(state: UploadState) -> Harness<'static, UploadState> {
+    Harness::new_ui_state(
+        |ui, state: &mut UploadState| {
+            let mut upload = FileUpload::new("Upload files")
+                .accepted_file_types(&[".pdf", "image/*"])
+                .max_size(1000)
+                .allows_multiple(true)
+                .files(&state.files)
+                .offer(std::mem::take(&mut state.offer))
+                .removable(true)
+                .reorderable(true)
+                .validate_file(|file, _| {
+                    if file.name.starts_with("taken") {
+                        FileVerdict::Refuse("is already listed".to_owned())
+                    } else {
+                        FileVerdict::Accept
+                    }
+                });
+            if let Some(max) = state.max_files {
+                upload = upload.max_files(max);
+            }
+            let response = upload.show(ui);
+            if response.browse_requested {
+                state.offer = std::mem::take(&mut state.chooser);
+            }
+            state
+                .selected
+                .extend(response.selected.iter().map(|file| file.name.clone()));
+            state.refused.extend(
+                response
+                    .rejected
+                    .iter()
+                    .map(|refusal| (refusal.file.name.clone(), refusal.reason)),
+            );
+            if let Some(removed) = response.removed {
+                state.files.retain(|file| file.id != removed);
+            }
+            if let Some(moved) = response.moved {
+                moved.apply(&mut state.files, |file| file.id.as_str());
+                state.moves.push(moved);
+            }
+        },
+        state,
+    )
+}
+
+fn listed(names: &[&str]) -> Vec<FileUploadItem> {
+    names
+        .iter()
+        .map(|name| {
+            FileUploadItem::new(*name, *name)
+                .mime("application/pdf")
+                .size(10)
+        })
+        .collect()
+}
+
+/// RC-FILE-UPLOAD-1.2, RC-FILE-UPLOAD-2.1 to 2.3, RC-FILE-UPLOAD-2.7: the description names the
+/// accepted kinds and limits; the chooser's files are checked by type, size and the owner's
+/// check, and the refusals are named below the command.
+#[test]
+fn checks_offered_files_and_names_the_refusals() {
+    let mut harness = upload(UploadState {
+        chooser: vec![
+            OfferedFile::new("report.pdf", "application/pdf", 100),
+            OfferedFile::new("notes.txt", "text/plain", 100),
+            OfferedFile::new("huge.png", "image/png", 5000),
+            OfferedFile::new("taken.pdf", "application/pdf", 100),
+        ],
+        ..UploadState::default()
+    });
+    let button = harness.get_by_role_and_label(Role::Button, "Upload files");
+    assert_eq!(
+        button.accesskit_node().description().as_deref(),
+        Some("PDF or images · Up to 1000 B")
+    );
+    button.click();
+    harness.run();
+    let state = harness.state();
+    assert_eq!(state.selected, ["report.pdf"]);
+    assert_eq!(
+        state.refused,
+        [
+            ("notes.txt".to_owned(), RejectionReason::Type),
+            ("huge.png".to_owned(), RejectionReason::Size),
+            ("taken.pdf".to_owned(), RejectionReason::Invalid),
+        ]
+    );
+    harness.get_by_role_and_label(
+        Role::Alert,
+        "notes.txt is not an accepted type. huge.png is too large. taken.pdf: is already listed",
+    );
+}
+
+/// RC-FILE-UPLOAD-2.6: the count limit counts the listed files and the files handed on until
+/// the owner gives a new list.
+#[test]
+fn counts_listed_and_handed_on_files_against_the_limit() {
+    let mut harness = upload(UploadState {
+        files: listed(&["a.pdf"]),
+        chooser: vec![
+            OfferedFile::new("b.pdf", "application/pdf", 10),
+            OfferedFile::new("c.pdf", "application/pdf", 10),
+        ],
+        max_files: Some(2),
+        ..UploadState::default()
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Upload files")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().selected, ["b.pdf"]);
+    assert_eq!(
+        harness.state().refused,
+        [("c.pdf".to_owned(), RejectionReason::Count)]
+    );
+    // The owner has not listed b.pdf yet: the place it took stays counted.
+    harness.state_mut().chooser = vec![OfferedFile::new("d.pdf", "application/pdf", 10)];
+    harness
+        .get_by_role_and_label(Role::Button, "Upload files")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().selected, ["b.pdf"]);
+    harness.get_by_role_and_label(Role::Alert, "1 file is over the file limit.");
+}
+
+/// RC-FILE-UPLOAD-3.1, RC-FILE-UPLOAD-3.4: the files are listed by name under `Attachments`;
+/// a remove button reports its file, and focus moves to the next file's remove button.
+#[test]
+fn removes_a_file_and_keeps_focus_in_the_list() {
+    let mut harness = upload(UploadState {
+        files: listed(&["one.pdf", "two.pdf", "three.pdf"]),
+        ..UploadState::default()
+    });
+    harness.get_by_role_and_label(Role::List, "Attachments");
+    assert_eq!(harness.query_all_by_role(Role::ListItem).count(), 3);
+    harness
+        .get_by_role_and_label(Role::Button, "Remove two.pdf")
+        .click();
+    harness.run();
+    let names: Vec<String> = harness
+        .state()
+        .files
+        .iter()
+        .map(|file| file.name.clone())
+        .collect();
+    assert_eq!(names, ["one.pdf", "three.pdf"]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Remove three.pdf")
+            .is_focused()
+    );
+}
+
+/// RC-FILE-UPLOAD-3.10: Alt+ArrowDown on a row's handle moves the file one place.
+#[test]
+fn moves_a_file_with_alt_and_the_arrow_keys() {
+    let mut harness = upload(UploadState {
+        files: listed(&["one.pdf", "two.pdf"]),
+        ..UploadState::default()
+    });
+    harness.get_by_label("Move one.pdf").focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run();
+    let state = harness.state();
+    let names: Vec<&str> = state.files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["two.pdf", "one.pdf"]);
+    assert_eq!(state.moves[0].target_key, "two.pdf");
+}
+
+/// RC-FILE-UPLOAD-1.1: the drop zone's Browse button opens the chooser, named by its text and
+/// described by the zone's title.
+#[test]
+fn the_drop_zone_offers_browse() {
+    let mut harness = Harness::new_ui_state(
+        |ui, asked: &mut bool| {
+            let response = FileUpload::new("Import contacts")
+                .variant(FileUploadVariant::Dropzone)
+                .accepted_file_types(&[".csv"])
+                .show(ui);
+            *asked |= response.browse_requested;
+        },
+        false,
+    );
+    let browse = harness.get_by_role_and_label(Role::Button, "Browse");
+    assert_eq!(
+        browse.accesskit_node().description().as_deref(),
+        Some("Import contacts CSV")
+    );
+    browse.click();
+    harness.run();
+    assert!(*harness.state());
+}
+
+#[derive(Default)]
+struct FieldState {
+    value: Vec<FileFieldItem>,
+    committed: Vec<FileFieldItem>,
+    offer: Vec<OfferedFile>,
+    selected: Vec<String>,
+}
+
+fn stored(id: &str) -> FileFieldItem {
+    FileFieldItem::new(id, format!("{id}.pdf"))
+        .mime("application/pdf")
+        .size(2048)
+        .download_url(format!("https://example.com/{id}"))
+}
+
+fn field(value: &[&str], committed: &[&str]) -> Harness<'static, FieldState> {
+    Harness::new_ui_state(
+        |ui, state: &mut FieldState| {
+            let response = FileField::new("Attachments", &mut state.value)
+                .committed(state.committed.clone())
+                .allows_multiple(true)
+                .show_restore_button(true)
+                .offer(std::mem::take(&mut state.offer))
+                .show(ui);
+            state
+                .selected
+                .extend(response.selected.iter().map(|file| file.name.clone()));
+        },
+        FieldState {
+            value: value.iter().map(|id| stored(id)).collect(),
+            committed: committed.iter().map(|id| stored(id)).collect(),
+            ..FieldState::default()
+        },
+    )
+}
+
+/// RC-FILE-FIELD-1.1, RC-FILE-FIELD-2.1: the command is named by the field's label and its own
+/// text; each held file has a download link.
+#[test]
+fn names_the_command_and_offers_downloads() {
+    let harness = field(&["report"], &["report"]);
+    harness.get_by_role_and_label(Role::Button, "Attachments Add files");
+    harness.get_by_role_and_label(Role::Link, "Download report.pdf");
+    harness.get_by_role_and_label(Role::List, "Attachments");
+}
+
+/// RC-FILE-FIELD-2.3, RC-FILE-FIELD-3.2: removing a held file commits the value without it, and
+/// the removed file is listed with a restore button that puts it back in its committed place.
+#[test]
+fn removes_and_restores_a_file() {
+    let mut harness = field(&["a", "b", "c"], &["a", "b", "c"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Remove b.pdf")
+        .click();
+    harness.run();
+    let ids = |harness: &Harness<'_, FieldState>| -> Vec<String> {
+        harness
+            .state()
+            .value
+            .iter()
+            .map(|item| item.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&harness), ["a", "c"]);
+    harness.get_by_role_and_label(Role::Group, "Removed files");
+    harness
+        .get_by_role_and_label(Role::Button, "Restore b.pdf")
+        .click();
+    harness.run();
+    assert_eq!(ids(&harness), ["a", "b", "c"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Removed files")
+            .is_none()
+    );
+}
+
+/// RC-FILE-FIELD-1.2: a single-file field takes one file and reads `Add a file`.
+#[test]
+fn a_single_file_field_takes_one_file() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut FieldState| {
+            let response = FileField::new("Photo", &mut state.value)
+                .offer(std::mem::take(&mut state.offer))
+                .show(ui);
+            state
+                .selected
+                .extend(response.selected.iter().map(|file| file.name.clone()));
+        },
+        FieldState {
+            offer: vec![
+                OfferedFile::new("one.png", "image/png", 10),
+                OfferedFile::new("two.png", "image/png", 10),
+            ],
+            ..FieldState::default()
+        },
+    );
+    harness.run();
+    assert_eq!(harness.state().selected, ["one.png"]);
+    harness.get_by_role_and_label(Role::Button, "Photo Add a file");
+}
