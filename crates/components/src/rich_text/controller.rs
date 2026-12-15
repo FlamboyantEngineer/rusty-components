@@ -136,7 +136,7 @@ impl<'a> RichTextController<'a> {
 
     /// The slash query at the caret, while the document has focus and can change, with the
     /// slash's box on screen.
-    pub(super) fn slash(&self) -> Option<(String, Rect)> {
+    pub(super) fn slash(&self) -> Option<(super::engine::SlashQuery, Rect)> {
         if !self.is_editable() || !self.document_focused() {
             return None;
         }
@@ -146,7 +146,7 @@ impl<'a> RichTextController<'a> {
         let rect = engine
             .point_rect(super::engine::point(slash.block, slash.from))?
             .translate(origin.to_vec2());
-        surface.contains(rect.center()).then_some((slash.query, rect))
+        surface.contains(rect.center()).then_some((slash, rect))
     }
 
     /// Whether `command` could run in place of the slash query.
@@ -218,7 +218,9 @@ impl<'a> RichTextController<'a> {
 
     /// The document's version, which every edit changes.
     pub(super) fn version(&self) -> u64 {
-        self.surface.engine().map_or(0, super::engine::Engine::version)
+        self.surface
+            .engine()
+            .map_or(0, super::engine::Engine::version)
     }
 
     /// Selects top-level block `id`, unless the selection already spans it among others.

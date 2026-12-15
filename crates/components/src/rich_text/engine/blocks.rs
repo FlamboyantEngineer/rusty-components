@@ -120,7 +120,11 @@ fn end_in(doc: &Document, id: BlockId) -> Selection {
 /// `insertNode` for a block type that holds no text (a divider): in place of the empty text
 /// block at the caret, else after it, the caret going into the text block after the new block,
 /// which is added when none follows.
-pub(super) fn insert_block(state: &mut EditorState, kind: BlockTypeId, given: &Attrs) -> CommandResult {
+pub(super) fn insert_block(
+    state: &mut EditorState,
+    kind: BlockTypeId,
+    given: &Attrs,
+) -> CommandResult {
     let doc = state.doc();
     let Some(range) = text_range(doc, state.selection()) else {
         return Ok(None);
@@ -131,7 +135,9 @@ pub(super) fn insert_block(state: &mut EditorState, kind: BlockTypeId, given: &A
     };
     let parent = parent_of(doc, block);
     let schema = doc.schema();
-    let parent_kind = parent.and_then(|id| doc.block(id)).map(canvist::model::Block::kind);
+    let parent_kind = parent
+        .and_then(|id| doc.block(id))
+        .map(canvist::model::Block::kind);
     if !schema.allows_child(parent_kind, kind) {
         return Ok(None);
     }

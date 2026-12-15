@@ -170,9 +170,7 @@ pub(super) fn supports(state: &EditorState, command: &RichTextCommand) -> bool {
         RichTextCommand::SetLink { .. } => schema.mark_type("link").is_some(),
         RichTextCommand::SetBlock { node, .. }
         | RichTextCommand::ToggleWrap { node }
-        | RichTextCommand::Insert { node, .. } => {
-            schema.block_type(node).is_some()
-        }
+        | RichTextCommand::Insert { node, .. } => schema.block_type(node).is_some(),
         _ => true,
     }
 }

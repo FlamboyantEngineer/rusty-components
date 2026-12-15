@@ -27,11 +27,11 @@ use egui::epaint::text::FontsView;
 use egui::{Pos2, Rect, pos2};
 use serde_json::Value;
 
+/// Names a block of the open document.
+pub(crate) use canvist::model::BlockId;
 pub(crate) use json::is_empty_document;
 pub(crate) use paint::{PaintOptions, Slot};
 pub(crate) use slash::SlashQuery;
-/// Names a block of the open document.
-pub(crate) use canvist::model::BlockId;
 pub(crate) use style::EditorLook;
 
 use self::measure::EguiMeasurer;
@@ -152,6 +152,10 @@ pub(crate) struct Keys {
     pub meta: bool,
 }
 
+/// The revision the answers hold for, and whether each command asked about (alone, or in place
+/// of the slash query) could run.
+type CanCache = (u64, Vec<(bool, RichTextCommand, bool)>);
+
 /// One open document: canvist's editor (document, selection, history) and its layout.
 pub(crate) struct Engine {
     editor: Editor,
@@ -167,7 +171,7 @@ pub(crate) struct Engine {
     revision: u64,
     /// Whether each command asked about could run (alone, or in place of the slash query), for
     /// `revision`.
-    can_cache: RefCell<(u64, Vec<(bool, RichTextCommand, bool)>)>,
+    can_cache: RefCell<CanCache>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -514,9 +518,7 @@ impl Engine {
 
     /// The caret's rectangle at `point`, in document coordinates.
     pub(crate) fn point_rect(&self, point: Point) -> Option<Rect> {
-        self.layout
-            .caret_rect(Caret::new(point))
-            .map(paint::rect)
+        self.layout.caret_rect(Caret::new(point)).map(paint::rect)
     }
 
     /// The top-level blocks with rows between `top` and `bottom` (document coordinates), with
@@ -559,7 +561,12 @@ impl Engine {
 
     /// Selects top-level block `id` (the block menu acts on it), unless the selection already
     /// touches it among several blocks.
-    pub(crate) fn select_block(&mut self, fonts: &mut FontsView<'_>, now: Duration, id: BlockId) -> Changed {
+    pub(crate) fn select_block(
+        &mut self,
+        fonts: &mut FontsView<'_>,
+        now: Duration,
+        id: BlockId,
+    ) -> Changed {
         let state = self.editor.state();
         let doc = state.doc();
         if let Some(range) = blocks::top_blocks(state)
@@ -581,7 +588,8 @@ impl Engine {
         id: BlockId,
         gap: usize,
     ) -> Changed {
-        let bound: Command = canvist::core::command(move |state| blocks::drop_block(state, id, gap));
+        let bound: Command =
+            canvist::core::command(move |state| blocks::drop_block(state, id, gap));
         self.edit(fonts, now, |editor, env| editor.run(&bound, env))
     }
 
