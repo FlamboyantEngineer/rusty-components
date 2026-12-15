@@ -188,7 +188,7 @@ fn rc_pdf_viewer_3_1_3_7_ladder_and_fits_resolve() {
 fn rc_pdf_viewer_1_1_2_1_opens_the_document_and_draws_its_pages() {
     let mut harness = open(Host::new(Some(report())));
     assert_eq!(harness.state().page_count, 3);
-    assert!(harness.state().errors.is_empty());
+    assert_eq!(harness.state().errors, Vec::<String>::new());
     let document = harness.get_by_role_and_label(Role::Document, "Report");
     assert!(!document.accesskit_node().is_busy());
     harness.get_by_role_and_label(Role::Toolbar, "Report controls");
