@@ -3,8 +3,10 @@
 use egui::Ui;
 use rusty_components::{
     AttachmentData, AttachmentList, AttachmentParts, AttachmentPartsSize, AttachmentStatus,
-    CodeBlock, CodeBlockVariant, CodeLineMark, Glyph, Hotspot, ImageHotspots, MathDisplay,
-    MathField, MathPreview, MediaItem, MediaViewer, Tone, attachment_group,
+    CodeBlock, CodeBlockVariant, CodeLineMark, Glyph, Hotspot, ImageHotspots, InlineTextDiff,
+    InlineTextDiffView, MathDisplay, MathField, MathPreview, MediaItem, MediaViewer, TextDiff,
+    TextDiffLayout, TextDiffLine, Tone, attachment_group, inline_text_diff_excerpt,
+    inline_word_diff,
 };
 
 use crate::section::{caption, section};
@@ -24,6 +26,9 @@ pub struct TextState {
     viewer_open: bool,
     viewer_selected: String,
     viewer_event: Option<String>,
+    diff_split: bool,
+    diff_notes: bool,
+    diff_current: Option<usize>,
 }
 
 impl Default for TextState {
@@ -41,6 +46,9 @@ impl Default for TextState {
             viewer_open: true,
             viewer_selected: String::new(),
             viewer_event: None,
+            diff_split: false,
+            diff_notes: true,
+            diff_current: None,
         }
     }
 }
@@ -591,6 +599,131 @@ pub fn media_viewer(ui: &mut Ui, state: &mut TextState) {
                         .unwrap_or("Download reports here.")
                 ),
             );
+        },
+    );
+}
+
+const PLAN_BEFORE: &str = "# Planting plan
+season: spring
+water: twice a week
+beds:
+  - name: north
+    rows: 4
+    crop: beans
+    covered: yes
+  - name: south
+    rows: 6
+    crop: squash
+    covered: no
+  - name: east
+    rows: 2
+    crop: herbs
+    covered: no
+notes:
+  - mulch the paths in April
+  - check the fence after storms
+  - order seed potatoes
+  - sharpen the hoes
+  - label every row
+harvest: late summer
+";
+
+const PLAN_AFTER: &str = "# Planting plan
+season: spring
+water: three times a week
+beds:
+  - name: north
+    rows: 5
+    crop: runner beans
+    covered: yes
+  - name: south
+    rows: 6
+    crop: squash
+    covered: yes
+  - name: east
+    rows: 2
+    crop: herbs
+    covered: no
+notes:
+  - mulch the paths in April
+  - check the fence after storms
+  - order seed potatoes
+  - sharpen the hoes
+  - label every row
+  - net the berries in June
+harvest: late summer
+";
+
+/// The text diff lab.
+pub fn text_diff(ui: &mut Ui, state: &mut TextState) {
+    section(
+        ui,
+        "Text diff",
+        "Two versions of a plan, unified or side by side; move between changes with the arrows, n and p.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(rusty_components::Switch::new(
+                    &mut state.diff_split,
+                    "Side by side",
+                ));
+                ui.add_space(16.0);
+                ui.add(rusty_components::Switch::new(
+                    &mut state.diff_notes,
+                    "Line notes",
+                ));
+            });
+            ui.add_space(8.0);
+            let layout = if state.diff_split {
+                TextDiffLayout::Split
+            } else {
+                TextDiffLayout::Unified
+            };
+            let mut notes = |ui: &mut Ui, line: &TextDiffLine| {
+                if line.id == "a6" {
+                    ui.label("Runner beans climb: put the poles in before planting.");
+                }
+            };
+            let mut diff = TextDiff::new(PLAN_BEFORE, PLAN_AFTER)
+                .layout(layout)
+                .label("Plan changes");
+            if state.diff_notes {
+                diff = diff.line_widget(&mut notes);
+            }
+            let response = diff.show(ui);
+            state.diff_current = response.current;
+            caption(
+                ui,
+                &match state.diff_current {
+                    Some(change) => {
+                        format!("Change {} of {}.", change + 1, response.counts.changes)
+                    }
+                    None => format!("{} changes.", response.counts.changes),
+                },
+            );
+        },
+    );
+    section(
+        ui,
+        "Inline text diff",
+        "One value's change in the flow of the text: every changed word, one excerpt, or the final text.",
+        |ui| {
+            let before = "Water the north bed twice a week until the seedlings are tall.";
+            let after =
+                "Water the north beds three times a week until the seedlings are 10 cm tall.";
+            let words = inline_word_diff(before, after);
+            let _ = InlineTextDiff::new(&words).show(ui);
+            ui.add_space(8.0);
+            let excerpt = inline_text_diff_excerpt(
+                "The south bed grows squash, pumpkins and marrows along the fence.",
+                "The south bed grows squash and melons along the fence.",
+                12,
+                100,
+            );
+            let _ = InlineTextDiff::new(&excerpt).show(ui);
+            ui.add_space(8.0);
+            let _ = InlineTextDiff::new(&words)
+                .view(InlineTextDiffView::Final)
+                .show(ui);
         },
     );
 }

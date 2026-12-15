@@ -1,0 +1,248 @@
+//! Behaviour of the text diff, driven by role and label as a user would.
+
+use egui::{Key, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    InlineTextDiff, InlineTextDiffView, TextDiff, TextDiffLayout, TextDiffLine, inline_word_diff,
+};
+
+struct Host {
+    old: String,
+    new: String,
+    layout: TextDiffLayout,
+    widgets: bool,
+    current: Option<usize>,
+}
+
+fn host(old: &str, new: &str, layout: TextDiffLayout) -> Host {
+    Host {
+        old: old.to_owned(),
+        new: new.to_owned(),
+        layout,
+        widgets: false,
+        current: None,
+    }
+}
+
+fn harness(host: Host) -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(egui::vec2(640.0, 500.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                let mut widget = |ui: &mut egui::Ui, line: &TextDiffLine| {
+                    if line.id == "a2" {
+                        ui.label("Note on the new line");
+                    }
+                };
+                let mut diff = TextDiff::new(&host.old, &host.new)
+                    .layout(host.layout)
+                    .label("Changes");
+                if host.widgets {
+                    diff = diff.line_widget(&mut widget);
+                }
+                host.current = diff.show(ui).current;
+            },
+            host,
+        )
+}
+
+fn numbered(lines: std::ops::Range<usize>) -> String {
+    lines
+        .flat_map(|n| ["line ".to_owned(), n.to_string(), "\n".to_owned()])
+        .collect()
+}
+
+fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-TEXT-DIFF-1.1, 1.3, 2.1, 3.1, 3.2: unified rows read their change and both numbers, under a
+// summary, inside a named group with a "Lines" pane.
+#[test]
+fn unified_rows_read_their_changes() {
+    let mut harness = harness(host(
+        "one\nthe quick fox\nthree\n",
+        "one\nthe slow fox\nthree\nfour\n",
+        TextDiffLayout::Unified,
+    ));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Changes")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Lines")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Label, "2 lines added, 1 line removed")
+            .is_some()
+    );
+    let row = harness.get_by_role_and_label(Role::Row, "Removed, old line 2");
+    assert_eq!(row.value().as_deref(), Some("the quick fox"));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Added, new line 2")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Added, new line 4")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Unchanged, old line 1, new line 1")
+            .is_some()
+    );
+}
+
+// RC-TEXT-DIFF-1.4, 3.2: split panes are named Before and After and each reads its own numbers.
+#[test]
+fn split_panes_read_their_sides() {
+    let mut harness = harness(host("a\nb\n", "a\nx\ny\n", TextDiffLayout::Split));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Before")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "After")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Removed, old line 2")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Added, new line 3")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Unchanged, old line 1")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Unchanged, new line 1")
+            .is_some()
+    );
+}
+
+// RC-TEXT-DIFF-2.2, 2.3: Next and Previous, and n and p, move between changes and focus the
+// change's first added line; the buttons disable at the ends.
+#[test]
+fn moves_between_changes() {
+    let old = numbered(0..12);
+    let new = old
+        .replace("line 2\n", "line two\n")
+        .replace("line 9\n", "");
+    let mut harness = harness(host(&old, &new, TextDiffLayout::Unified));
+    harness.run();
+    let previous = harness.get_by_role_and_label(Role::Button, "Previous change");
+    assert!(previous.accesskit_node().is_disabled());
+    harness
+        .get_by_role_and_label(Role::Button, "Next change")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().current, Some(0));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("Added, new line 3")
+    );
+    harness.key_press(Key::N);
+    harness.run();
+    assert_eq!(harness.state().current, Some(1));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("Removed, old line 10")
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Next change")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.key_press(Key::P);
+    harness.run();
+    assert_eq!(harness.state().current, Some(0));
+    // RC-TEXT-DIFF-2.2: new texts reset the current change.
+    harness.state_mut().new = old.replace("line 5\n", "line five\n");
+    harness.run();
+    assert_eq!(harness.state().current, None);
+}
+
+// RC-TEXT-DIFF-1.6: unchanged runs fold to their context; showing them focuses the first line.
+#[test]
+fn folds_and_shows_unchanged_lines() {
+    let old = numbered(0..20);
+    let new = old.replace("line 10\n", "line ten\n");
+    let mut harness = harness(host(&old, &new, TextDiffLayout::Unified));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Unchanged, old line 1, new line 1")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Show 7 more lines")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Show 7 more lines")
+            .is_none()
+    );
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("Unchanged, old line 1, new line 1")
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Show 6 more lines")
+            .is_some()
+    );
+}
+
+// RC-TEXT-DIFF-1.7: a line widget draws under its line only.
+#[test]
+fn draws_line_widgets() {
+    let mut state = host("one\ntwo\n", "one\nzwei\n", TextDiffLayout::Split);
+    state.widgets = true;
+    let mut harness = harness(state);
+    harness.run();
+    assert!(harness.query_by_label("Note on the new line").is_some());
+}
+
+// RC-TEXT-DIFF-4.3, 5: the inline diff reads its changes in words, or only the final text.
+#[test]
+fn inline_diff_reads_changes() {
+    let mut harness = Harness::new_ui(|ui| {
+        let segments = inline_word_diff("the quick fox", "the slow fox");
+        let _ = InlineTextDiff::new(&segments).show(ui);
+        let _ = InlineTextDiff::new(&segments)
+            .view(InlineTextDiffView::Final)
+            .show(ui);
+    });
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("the  [deleted: quick]  [inserted: slow]  fox")
+            .is_some()
+    );
+    assert!(harness.query_by_label("the slow fox").is_some());
+}
