@@ -32,6 +32,7 @@ same pull request.
 | [PEOPLE-PICKER.md](PEOPLE-PICKER.md) | People picker |
 | [FILE-UPLOAD.md](FILE-UPLOAD.md) | File upload |
 | [FILE-FIELD.md](FILE-FIELD.md) | File field |
+| [SIGNATURE-PAD.md](SIGNATURE-PAD.md) | Signature pad |
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |

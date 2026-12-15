@@ -1,0 +1,785 @@
+//! Signature pad: a field for a signature drawn with the pointer, typed as a name, or given as an
+//! image (`specs/SIGNATURE-PAD.md`, after ui-components' `SignaturePad`).
+
+mod image;
+mod path;
+
+use egui::{
+    Align, Id, Key, Layout, Pos2, Rect, Response, Sense, Shape, Stroke, TextFormat, Ui, UiBuilder,
+    Vec2, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+pub use image::DEFAULT_MAX_IMAGE_SIZE;
+pub use path::{
+    DrawnSignature, ImageSignature, SIGNATURE_SPACE, SignatureStroke, SignatureValue,
+    format_signature_data_url, format_signature_svg, without_last_stroke,
+};
+
+use crate::{
+    Button, Glyph, Issue, SegmentedChoice, Validation,
+    field::{FrameState, paint_control_frame},
+    field_value::{
+        FieldOptions, Saved, field_option_setters, restore_button, validation_shown,
+        validation_was_shown,
+    },
+    strings,
+};
+
+/// A way to sign (`modes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SignatureMode {
+    /// Drawing with the pointer.
+    Draw,
+    /// Typing the name.
+    Type,
+    /// Giving an image.
+    Image,
+}
+
+impl SignatureMode {
+    fn of(value: &SignatureValue) -> Self {
+        match value {
+            SignatureValue::Drawn(_) => Self::Draw,
+            SignatureValue::Typed(_) => Self::Type,
+            SignatureValue::Image(_) => Self::Image,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Draw => strings::SIGNATURE_DRAW,
+            Self::Type => strings::SIGNATURE_TYPE,
+            Self::Image => strings::SIGNATURE_IMAGE,
+        }
+    }
+
+    fn glyph(self) -> Glyph {
+        match self {
+            Self::Draw => Glyph::PencilSquare,
+            Self::Type => Glyph::Italic,
+            Self::Image => Glyph::Photo,
+        }
+    }
+}
+
+/// What a signature pad did this frame.
+#[derive(Debug)]
+pub struct SignaturePadResponse {
+    /// The control: the drawing area, the name input or the image area.
+    pub response: Response,
+    /// The value changed this frame.
+    pub changed: bool,
+    /// A stroke, Enter or leaving the name, an image, Undo stroke, Clear or a mode change
+    /// committed the value this frame (`onCommit`); a restore commits nothing.
+    pub committed: bool,
+    /// The value differs from the committed value the caller gave.
+    pub dirty: bool,
+    /// The validation the field shows.
+    pub validation: Validation,
+    /// The mode shown.
+    pub mode: SignatureMode,
+    /// Upload image was pressed: open a file chooser for PNG, JPEG, WebP and GIF images and
+    /// pass the chosen file to [`SignaturePad::offer_image`].
+    pub upload_requested: bool,
+    /// Paste image was pressed: read an image from the clipboard and pass it to
+    /// [`SignaturePad::offer_image`], or call [`SignaturePad::no_image_pasted`].
+    pub paste_requested: bool,
+}
+
+/// A caller's check of the signature.
+type SignatureCheck<'a> = Box<dyn Fn(Option<&SignatureValue>) -> Vec<Issue> + 'a>;
+
+/// What a pad remembers between frames.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    /// The mode last chosen or last held.
+    mode: Option<SignatureMode>,
+    /// The stroke under way, in drawing space.
+    stroke: Option<SignatureStroke>,
+    /// Why the last image was refused.
+    message: Option<String>,
+    /// The typed name before it is committed.
+    typing: bool,
+}
+
+/// A field for a signature: drawn with the pointer as smoothed strokes with Undo stroke and
+/// Clear, typed as the signer's name, or given as an image the owner reads from a file or the
+/// clipboard (RC-SIGNATURE-PAD-1 to 4). The value is plain data ([`SignatureValue`]), `None`
+/// while empty.
+#[must_use = "show it with `.show(ui)`"]
+pub struct SignaturePad<'a> {
+    options: FieldOptions,
+    value: &'a mut Option<SignatureValue>,
+    committed: Option<Saved<Option<SignatureValue>>>,
+    modes: Vec<SignatureMode>,
+    max_image_size: u64,
+    offered: Option<(Vec<u8>, String)>,
+    no_paste: bool,
+    validate: Option<SignatureCheck<'a>>,
+}
+
+impl<'a> SignaturePad<'a> {
+    /// A pad named `label` editing the signature in `value`.
+    pub fn new(label: impl Into<String>, value: &'a mut Option<SignatureValue>) -> Self {
+        let mut options = FieldOptions::new(label.into());
+        // `.ui-signature-pad__surface { width: 300px }`.
+        options.width = Some(300.0);
+        Self {
+            options,
+            value,
+            committed: None,
+            modes: vec![
+                SignatureMode::Draw,
+                SignatureMode::Type,
+                SignatureMode::Image,
+            ],
+            max_image_size: DEFAULT_MAX_IMAGE_SIZE,
+            offered: None,
+            no_paste: false,
+            validate: None,
+        }
+    }
+
+    field_option_setters!();
+
+    /// The saved signature, which the pad shows dirty against and restores.
+    pub fn committed(mut self, committed: Option<SignatureValue>) -> Self {
+        self.committed = Some(Saved(committed));
+        self
+    }
+
+    /// The ways the signer may sign, in the order offered; all three by default, and an empty
+    /// list counts as drawing (RC-SIGNATURE-PAD-3.1).
+    pub fn modes(mut self, modes: &[SignatureMode]) -> Self {
+        self.modes = if modes.is_empty() {
+            vec![SignatureMode::Draw]
+        } else {
+            modes.to_vec()
+        };
+        self
+    }
+
+    /// The largest image accepted, in bytes; 2 MB by default.
+    pub fn max_image_size(mut self, bytes: u64) -> Self {
+        self.max_image_size = bytes;
+        self
+    }
+
+    /// An image the owner read from a file or the clipboard, with its media type (empty when
+    /// unknown): checked, and taken as the value when it passes (RC-SIGNATURE-PAD-4.2).
+    pub fn offer_image(mut self, bytes: Vec<u8>, mime: impl Into<String>) -> Self {
+        self.offered = Some((bytes, mime.into()));
+        self
+    }
+
+    /// The clipboard held no image: the image area says so.
+    pub fn no_image_pasted(mut self) -> Self {
+        self.no_paste = true;
+        self
+    }
+
+    /// The caller's check of the signature.
+    pub fn validate(
+        mut self,
+        validate: impl Fn(Option<&SignatureValue>) -> Vec<Issue> + 'a,
+    ) -> Self {
+        self.validate = Some(Box::new(validate));
+        self
+    }
+
+    /// Draws the pad.
+    pub fn show(self, ui: &mut Ui) -> SignaturePadResponse {
+        let Self {
+            options,
+            value,
+            committed,
+            modes,
+            max_image_size,
+            offered,
+            no_paste,
+            validate,
+        } = self;
+        let committed = committed.map(|saved| saved.0);
+        let (field, salt) = options.field();
+        let enabled = options.enabled && ui.is_enabled();
+        let locked = !enabled || options.read_only;
+        let decide = |value: &Option<SignatureValue>, shown: bool| {
+            if shown {
+                let issues = validate
+                    .as_ref()
+                    .map(|validate| validate(value.as_ref()))
+                    .unwrap_or_default();
+                Validation::decide(
+                    options.required,
+                    value.as_ref().is_none_or(SignatureValue::is_empty),
+                    issues,
+                    false,
+                )
+            } else {
+                Validation::hidden()
+            }
+        };
+        ui.add_enabled_ui(enabled, |ui| {
+            field
+                .show(ui, salt, |ui, context| {
+                    let id = context.id;
+                    let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+                    let was_shown = validation_was_shown(ui, id, options.validation_mode);
+                    let status = decide(value, was_shown).status;
+                    let dirty_before = committed
+                        .as_ref()
+                        .is_some_and(|committed| committed != value);
+                    let mut outcome = Outcome::default();
+                    let mode = shown_mode(value.as_ref(), &modes, &memory);
+                    let control = ui
+                        .scope_builder(
+                            UiBuilder::new().layout(Layout::top_down(Align::Min)),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.y = 6.0;
+                                let mut chosen = mode;
+                                if modes.len() > 1 {
+                                    let choice = ui.add_enabled(
+                                        !locked,
+                                        SegmentedChoice::new(
+                                            &mut chosen,
+                                            modes.iter().map(|mode| (*mode, mode.label())),
+                                        )
+                                        .size(Size::Sm)
+                                        .icon_only(modes.iter().map(|mode| mode.glyph()).collect()),
+                                    );
+                                    ui.ctx().accesskit_node_builder(choice.id, |node| {
+                                        node.set_label(strings::SIGNATURE_METHOD);
+                                    });
+                                    outcome.focus_within |= ui
+                                        .ctx()
+                                        .memory(egui::Memory::focused)
+                                        .is_some_and(|focused| {
+                                            (0..modes.len())
+                                                .any(|index| focused == choice.id.with(index))
+                                        });
+                                }
+                                if chosen != mode {
+                                    memory.mode = Some(chosen);
+                                    memory.stroke = None;
+                                    memory.message = None;
+                                    // A value of the old mode never stays hidden.
+                                    if value.is_some() {
+                                        outcome.set(value, None, true);
+                                    }
+                                }
+                                let look = Look {
+                                    label: &options.label,
+                                    state: FrameState {
+                                        focused: false,
+                                        dirty: dirty_before,
+                                        status,
+                                        read_only: options.read_only,
+                                        disabled: !enabled,
+                                    },
+                                    locked,
+                                    enabled,
+                                };
+                                let control = match chosen {
+                                    SignatureMode::Draw => {
+                                        draw_mode(ui, id, value, &look, &mut memory, &mut outcome)
+                                    }
+                                    SignatureMode::Type => {
+                                        type_mode(ui, id, value, &look, &mut memory, &mut outcome)
+                                    }
+                                    SignatureMode::Image => {
+                                        if !locked {
+                                            if let Some((bytes, mime)) = &offered {
+                                                match image::read_image(bytes, mime, max_image_size)
+                                                {
+                                                    Ok(image) => {
+                                                        memory.message = None;
+                                                        outcome.set(
+                                                            value,
+                                                            Some(SignatureValue::Image(image)),
+                                                            true,
+                                                        );
+                                                    }
+                                                    Err(message) => {
+                                                        memory.message = Some(message);
+                                                    }
+                                                }
+                                            } else if no_paste {
+                                                memory.message = Some(
+                                                    strings::SIGNATURE_IMAGE_NO_PASTE.to_owned(),
+                                                );
+                                            }
+                                        }
+                                        image_mode(ui, value, &look, &mut memory, &mut outcome)
+                                    }
+                                };
+                                if let Some(kind) = value.as_ref().map(SignatureMode::of) {
+                                    memory.mode = Some(kind);
+                                } else if outcome.changed && memory.mode.is_none() {
+                                    memory.mode = Some(chosen);
+                                }
+                                (control, chosen)
+                            },
+                        )
+                        .inner;
+                    let (control, chosen) = control;
+                    let restore = (options.show_restore_button
+                        && committed
+                            .as_ref()
+                            .is_some_and(|committed| committed != value)
+                        && !locked)
+                        .then(|| restore_button(ui, id, &options.label, options.size));
+                    if let Some(restore) = &restore {
+                        outcome.focus_within |= restore.has_focus();
+                        if restore.clicked()
+                            && let Some(committed) = &committed
+                        {
+                            memory.stroke = None;
+                            outcome.set(value, committed.clone(), false);
+                            outcome.committed = false;
+                        }
+                    }
+                    let shown = validation_shown(
+                        ui,
+                        id,
+                        options.validation_mode,
+                        outcome.changed,
+                        outcome.focus_within,
+                    );
+                    let (validation, actual) = crate::form::split(shown, decide(value, true));
+                    let mut response = control;
+                    if outcome.changed {
+                        response.mark_changed();
+                        ui.ctx().request_repaint();
+                    }
+                    ui.data_mut(|data| data.insert_temp(id, memory));
+                    let report = crate::FieldReport {
+                        validation: validation.clone(),
+                        note: None,
+                        control_id: Some(response.id),
+                        read_only: options.read_only,
+                        actual,
+                        focus_id: None,
+                    };
+                    (
+                        SignaturePadResponse {
+                            response,
+                            changed: outcome.changed,
+                            committed: outcome.committed,
+                            dirty: committed
+                                .as_ref()
+                                .is_some_and(|committed| committed != value),
+                            validation,
+                            mode: chosen,
+                            upload_requested: outcome.upload,
+                            paste_requested: outcome.paste,
+                        },
+                        report,
+                    )
+                })
+                .inner
+        })
+        .inner
+    }
+}
+
+/// The mode shown: the value's own, else the mode last held or chosen while offered, else the
+/// first offered (RC-SIGNATURE-PAD-3.1).
+fn shown_mode(
+    value: Option<&SignatureValue>,
+    modes: &[SignatureMode],
+    memory: &Memory,
+) -> SignatureMode {
+    if let Some(value) = value {
+        return SignatureMode::of(value);
+    }
+    memory
+        .mode
+        .filter(|mode| modes.contains(mode))
+        .unwrap_or(modes[0])
+}
+
+#[derive(Default)]
+struct Outcome {
+    changed: bool,
+    committed: bool,
+    focus_within: bool,
+    upload: bool,
+    paste: bool,
+}
+
+impl Outcome {
+    fn set(
+        &mut self,
+        value: &mut Option<SignatureValue>,
+        next: Option<SignatureValue>,
+        commit: bool,
+    ) {
+        if *value != next {
+            *value = next;
+            self.changed = true;
+        }
+        self.committed |= commit;
+    }
+}
+
+struct Look<'l> {
+    label: &'l str,
+    state: FrameState,
+    locked: bool,
+    enabled: bool,
+}
+
+/// The area's size: 300 by 100 pixels, narrower when the field is (`aspect-ratio: 3 / 1`).
+fn area_size(ui: &Ui) -> Vec2 {
+    let width = ui.available_width().min(300.0);
+    vec2(width, width / 3.0)
+}
+
+/// The draw mode: the drawing area, then Undo stroke and Clear (RC-SIGNATURE-PAD-1.2, 2).
+fn draw_mode(
+    ui: &mut Ui,
+    id: Id,
+    value: &mut Option<SignatureValue>,
+    look: &Look<'_>,
+    memory: &mut Memory,
+    outcome: &mut Outcome,
+) -> Response {
+    let theme = Theme::of(ui);
+    let drawing = match value {
+        Some(SignatureValue::Drawn(drawing)) => Some(drawing.clone()),
+        _ => None,
+    };
+    let (space_width, space_height) = drawing
+        .as_ref()
+        .map_or(SIGNATURE_SPACE, |drawing| (drawing.width, drawing.height));
+    let (rect, _) = ui.allocate_exact_size(area_size(ui), Sense::hover());
+    let surface = ui.interact(rect, id.with("surface"), Sense::CLICK | Sense::DRAG);
+    let to_space = |at: Pos2| {
+        let x = ((at.x - rect.min.x) / rect.width() * space_width).clamp(0.0, space_width);
+        let y = ((at.y - rect.min.y) / rect.height() * space_height).clamp(0.0, space_height);
+        pos2(x, y)
+    };
+    if look.locked {
+        // Becoming locked during a stroke abandons it (RC-SIGNATURE-PAD-1.4).
+        memory.stroke = None;
+    } else {
+        let (pressed, down, released, pointer) = ui.input(|input| {
+            (
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.pointer.primary_released(),
+                input.pointer.interact_pos(),
+            )
+        });
+        if pressed
+            && surface.hovered()
+            && let Some(at) = pointer
+        {
+            memory.stroke = Some(SignatureStroke::new(to_space(at)));
+        } else if let Some(stroke) = &mut memory.stroke {
+            if let Some(at) = pointer
+                && (down || released)
+            {
+                stroke.add(to_space(at));
+            }
+            if released || !down {
+                let path = stroke.path().to_owned();
+                memory.stroke = None;
+                let mut next = drawing.clone().unwrap_or(DrawnSignature {
+                    width: space_width,
+                    height: space_height,
+                    paths: Vec::new(),
+                });
+                next.paths.push(path);
+                outcome.set(value, Some(SignatureValue::Drawn(next)), true);
+            }
+        }
+    }
+    let drawing_now = match value {
+        Some(SignatureValue::Drawn(drawing)) => Some(drawing.clone()),
+        _ => None,
+    };
+    let state = FrameState {
+        focused: memory.stroke.is_some() || surface.has_focus(),
+        ..look.state
+    };
+    paint_control_frame(ui.painter(), rect, &theme, state);
+    let ink = if look.enabled {
+        theme.text()
+    } else {
+        theme.muted()
+    };
+    let scale = rect.width() / space_width;
+    let painter = ui.painter_at(rect);
+    let mut paths: Vec<&str> = drawing_now
+        .as_ref()
+        .map(|drawing| drawing.paths.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    if let Some(stroke) = &memory.stroke {
+        paths.push(stroke.path());
+    }
+    for path in paths {
+        for subpath in crate::glyph::path::flatten(path, 0.25) {
+            let points: Vec<Pos2> = subpath
+                .points
+                .iter()
+                .map(|at| rect.min + at.to_vec2() * scale)
+                .collect();
+            // `.ui-signature-pad__stroke { stroke-width: 2.5px }`, a dot where it does not move.
+            let still = points
+                .windows(2)
+                .all(|pair| pair[0].distance(pair[1]) < 0.01);
+            if still {
+                if let Some(at) = points.first() {
+                    painter.circle_filled(*at, 1.25, ink);
+                }
+            } else {
+                painter.add(Shape::line(points, Stroke::new(2.5, ink)));
+            }
+        }
+    }
+    let count = drawing_now
+        .as_ref()
+        .map_or(0, |drawing| drawing.paths.len());
+    let label = look.label.to_owned();
+    surface.widget_info(|| WidgetInfo::labeled(Role::Image, look.enabled, &label));
+    let description = strings::signature_strokes(count);
+    ui.ctx()
+        .accesskit_node_builder(surface.id, |node| node.set_value(description));
+    if memory.stroke.is_none() && look.enabled && !look.locked {
+        surface.clone().on_hover_cursor(egui::CursorIcon::Crosshair);
+    }
+    let empty = count == 0;
+    actions(ui, |ui| {
+        let undo = action(ui, Glyph::ArrowUturnLeft, strings::UNDO_STROKE, look, empty);
+        let clear = action(ui, Glyph::Trash, strings::CLEAR, look, empty);
+        outcome.focus_within |= undo.has_focus() || clear.has_focus();
+        if undo.clicked()
+            && let Some(drawing) = &drawing_now
+        {
+            let next = without_last_stroke(drawing).map(SignatureValue::Drawn);
+            outcome.set(value, next, true);
+        }
+        if clear.clicked() {
+            outcome.set(value, None, true);
+        }
+    });
+    surface
+}
+
+/// A row of the pad's small icon buttons (`.ui-signature-pad__actions { gap: 6px }`).
+fn actions(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        content(ui);
+    });
+}
+
+/// One icon action, disabled while it has nothing to act on but still focusable in an editable
+/// pad, so the press that empties the drawing keeps focus (RC-SIGNATURE-PAD-2.3).
+fn action(ui: &mut Ui, glyph: Glyph, label: &str, look: &Look<'_>, empty: bool) -> Response {
+    ui.add(
+        Button::icon(glyph, label)
+            .size(Size::Sm)
+            .enabled(!look.locked && !empty)
+            .focusable_when_disabled(!look.locked),
+    )
+}
+
+/// The type mode: the name input, in the italic script type (RC-SIGNATURE-PAD-3.2).
+fn type_mode(
+    ui: &mut Ui,
+    id: Id,
+    value: &mut Option<SignatureValue>,
+    look: &Look<'_>,
+    memory: &mut Memory,
+    outcome: &mut Outcome,
+) -> Response {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    // `height: calc(var(--ref-control-height-lg) + 0.5rem); padding: 0 10px`.
+    let size = vec2(
+        ui.available_width().min(300.0),
+        tokens.control_height_lg + 8.0,
+    );
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let frame_slot = ui.painter().add(Shape::Noop);
+    let mut text = match value {
+        Some(SignatureValue::Typed(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let font = theme.font(tokens.font_size_xl, Weight::Regular);
+    let ink = theme.text();
+    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
+        let mut job = LayoutJob::single_section(
+            buffer.as_str().to_owned(),
+            TextFormat {
+                font_id: font.clone(),
+                color: ink,
+                italics: true,
+                ..TextFormat::default()
+            },
+        );
+        job.wrap.max_width = wrap;
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let edit = egui::TextEdit::singleline(&mut text)
+        .id(id.with("name"))
+        .frame(egui::Frame::NONE)
+        .hint_text(
+            egui::RichText::new(strings::SIGNATURE_TYPE_PLACEHOLDER)
+                .size(tokens.font_size_md)
+                .color(theme.muted()),
+        )
+        .desired_width(rect.width() - 20.0)
+        .align(egui::Align2::LEFT_CENTER)
+        .return_key(None)
+        .interactive(!look.locked)
+        .layouter(&mut layouter);
+    let inner = Rect::from_min_max(rect.min + vec2(10.0, 0.0), rect.max - vec2(10.0, 0.0));
+    let response = ui.put(inner, edit);
+    if response.changed() && !look.locked {
+        memory.typing = true;
+        let next = (!text.trim().is_empty()).then(|| SignatureValue::Typed(text.clone()));
+        outcome.set(value, next, false);
+    }
+    let enter = response.has_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+    if memory.typing && (enter || response.lost_focus()) {
+        memory.typing = false;
+        outcome.committed = true;
+    }
+    outcome.focus_within |= response.has_focus();
+    let state = FrameState {
+        focused: response.has_focus(),
+        ..look.state
+    };
+    let shapes = crate::field::control_frame_shapes(rect, &theme, state);
+    ui.painter().set(frame_slot, Shape::Vec(shapes));
+    let label = look.label.to_owned();
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_label(label));
+    response
+}
+
+/// The image mode: the image area, then Upload image, Paste image and Clear, then why an image
+/// was refused (RC-SIGNATURE-PAD-4).
+fn image_mode(
+    ui: &mut Ui,
+    value: &mut Option<SignatureValue>,
+    look: &Look<'_>,
+    memory: &mut Memory,
+    outcome: &mut Outcome,
+) -> Response {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let held = match value {
+        Some(SignatureValue::Image(image)) if !image.src.is_empty() => Some(image.clone()),
+        _ => None,
+    };
+    let (rect, area) = ui.allocate_exact_size(area_size(ui), Sense::hover());
+    paint_control_frame(ui.painter(), rect, &theme, look.state);
+    // `.ui-signature-pad__image-surface { padding: 8px }`, the image fitted inside it.
+    let inner = rect.shrink(8.0);
+    let mut description = strings::SIGNATURE_IMAGE_EMPTY.to_owned();
+    if let Some(image) = &held {
+        description = format!("{} × {}", image.width, image.height);
+        let fitted = fit(inner, image.width, image.height);
+        let shown = image::data_url_bytes(&image.src).and_then(|bytes| {
+            let uri = format!(
+                "bytes://signature-{}.{}",
+                hash(&image.src),
+                extension(&image.mime)
+            );
+            let picture = egui::Image::from_bytes(uri, bytes);
+            picture
+                .load_for_size(ui.ctx(), fitted.size())
+                .is_ok()
+                .then_some(picture)
+        });
+        if let Some(picture) = shown {
+            picture.paint_at(ui, fitted);
+        } else {
+            // Without an image loader the area names the image instead.
+            let text = format!("{} · {description}", image.mime);
+            hint(ui, inner, &text, &theme);
+        }
+    } else {
+        hint(ui, inner, strings::SIGNATURE_IMAGE_EMPTY, &theme);
+    }
+    let label = look.label.to_owned();
+    area.widget_info(|| WidgetInfo::labeled(Role::Image, look.enabled, &label));
+    ui.ctx()
+        .accesskit_node_builder(area.id, |node| node.set_value(description));
+    actions(ui, |ui| {
+        let upload = action(
+            ui,
+            Glyph::ArrowUpTray,
+            strings::UPLOAD_SIGNATURE_IMAGE,
+            look,
+            false,
+        );
+        let paste = action(
+            ui,
+            Glyph::Clipboard,
+            strings::PASTE_SIGNATURE_IMAGE,
+            look,
+            false,
+        );
+        let clear = action(ui, Glyph::Trash, strings::CLEAR, look, held.is_none());
+        outcome.focus_within |= upload.has_focus() || paste.has_focus() || clear.has_focus();
+        outcome.upload = upload.clicked();
+        outcome.paste = paste.clicked();
+        if clear.clicked() {
+            memory.message = None;
+            outcome.set(value, None, true);
+        }
+    });
+    if let Some(message) = &memory.message {
+        let status = ui.label(
+            egui::RichText::new(message.as_str())
+                .size(tokens.font_size_sm)
+                .color(tokens.danger.color()),
+        );
+        let text = message.clone();
+        status.widget_info(|| WidgetInfo::labeled(Role::Status, true, &text));
+    }
+    area
+}
+
+/// The empty area's hint, muted and centred (`.ui-signature-pad__image-hint`).
+fn hint(ui: &Ui, rect: Rect, text: &str, theme: &Theme) {
+    let galley = crate::common::galley(
+        ui,
+        text,
+        theme.font(theme.tokens.font_size_sm, Weight::Regular),
+    );
+    let at = egui::Align2::CENTER_CENTER
+        .anchor_size(rect.center(), galley.size())
+        .min;
+    ui.painter().galley(at, galley, theme.muted());
+}
+
+/// The largest rect of the image's aspect ratio inside `area` (`object-fit: contain`), never
+/// larger than the image itself.
+fn fit(area: Rect, width: u32, height: u32) -> Rect {
+    let (width, height) = (width as f32, height as f32);
+    let scale = (area.width() / width).min(area.height() / height).min(1.0);
+    Rect::from_center_size(area.center(), vec2(width * scale, height * scale))
+}
+
+fn hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn extension(mime: &str) -> &'static str {
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "png",
+    }
+}
