@@ -164,6 +164,8 @@ pub enum Lab {
     MathPreview,
     /// Attachments, their lists and composed attachments.
     Attachment,
+    /// Hotspot buttons over a zoomable image.
+    ImageHotspots,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -378,6 +380,7 @@ impl Lab {
         Self::CodeBlock,
         Self::MathPreview,
         Self::Attachment,
+        Self::ImageHotspots,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -519,6 +522,7 @@ impl Lab {
             Self::CodeBlock => "code-block",
             Self::MathPreview => "math-preview",
             Self::Attachment => "attachment",
+            Self::ImageHotspots => "image-hotspots",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -666,6 +670,7 @@ impl Lab {
             Self::CodeBlock => "Code block",
             Self::MathPreview => "Math preview",
             Self::Attachment => "Attachment",
+            Self::ImageHotspots => "Image hotspots",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -893,6 +898,9 @@ impl Lab {
             }
             Self::Attachment => {
                 "Files attached to a message: thumbnails, chips, upload progress, errors, removal."
+            }
+            Self::ImageHotspots => {
+                "Pressable parts of an image that stay in place as the reader zooms and scrolls."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1172,6 +1180,7 @@ impl Lab {
             Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
             Self::MathPreview => text_labs::math_preview(ui, &mut state.text),
             Self::Attachment => text_labs::attachment(ui, &mut state.text),
+            Self::ImageHotspots => text_labs::image_hotspots(ui, &mut state.text),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

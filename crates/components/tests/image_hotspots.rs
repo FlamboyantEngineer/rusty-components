@@ -1,0 +1,216 @@
+//! Behaviour of image hotspots, driven by role and label as a user would.
+
+use std::sync::Arc;
+
+use egui::{
+    ColorImage, Context, Key, Role,
+    accesskit::Toggled,
+    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
+    vec2,
+};
+use egui_kittest::{Harness, kittest::NodeT as _, kittest::Queryable as _};
+
+use rusty_components::{Hotspot, HotspotRect, ImageHotspots, ImageStatus, Tone};
+
+/// Serves `test://ok` as a 400 by 200 picture; every other `test://` address fails.
+struct TestImages;
+
+impl ImageLoader for TestImages {
+    fn id(&self) -> &'static str {
+        "hotspot-test-images"
+    }
+
+    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+        match uri {
+            "test://ok" => Ok(ImagePoll::Ready {
+                image: Arc::new(ColorImage::filled([400, 200], egui::Color32::BLUE)),
+            }),
+            other if other.starts_with("test://") => Err(LoadError::Loading("missing".to_owned())),
+            _ => Err(LoadError::NotSupported),
+        }
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+struct Host {
+    source: String,
+    hotspots: Vec<Hotspot>,
+    zoom: f64,
+    actions: Vec<String>,
+    status: ImageStatus,
+    wheel: bool,
+}
+
+fn harness(source: &str, hotspots: Vec<Hotspot>) -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(vec2(600.0, 420.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                ui.ctx().add_image_loader(Arc::new(TestImages));
+                let response = ImageHotspots::new(
+                    host.source.clone(),
+                    "A test card",
+                    vec2(400.0, 200.0),
+                    &host.hotspots,
+                )
+                .label("Card")
+                .zoom(&mut host.zoom)
+                .show_zoom_reset(true)
+                .zooms_on_wheel(host.wheel)
+                .show(ui);
+                host.status = response.status;
+                if let Some(id) = response.action {
+                    host.actions.push(id);
+                }
+            },
+            Host {
+                source: source.to_owned(),
+                hotspots,
+                zoom: 100.0,
+                actions: Vec::new(),
+                status: ImageStatus::Loading,
+                wheel: false,
+            },
+        )
+}
+
+fn sample() -> Vec<Hotspot> {
+    vec![
+        Hotspot::new("left", "Left half", [0.0, 0.0, 50.0, 100.0]),
+        Hotspot::new("corner", "Top right", [75.0, 0.0, 25.0, 25.0]).pressed(true),
+        Hotspot::new("locked", "Bottom right", [75.0, 75.0, 25.0, 25.0])
+            .disabled(true)
+            .tone(Tone::Warning)
+            .message("Locked for review"),
+    ]
+}
+
+// RC-IMAGE-HOTSPOTS-1.1, 1.4: hotspots are buttons named by their labels after the named viewport;
+// a press reports the hotspot's key and changes nothing itself.
+#[test]
+fn hotspots_report_presses() {
+    let mut harness = harness("test://ok", sample());
+    harness.run();
+    assert_eq!(harness.state().status, ImageStatus::Loaded);
+    harness.get_by_role_and_label(Role::Group, "Card");
+    harness.get_by_role_and_label(Role::Image, "A test card");
+    harness
+        .get_by_role_and_label(Role::Button, "Left half")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, vec!["left".to_owned()]);
+    let corner = harness.get_by_role_and_label(Role::Button, "Top right");
+    assert_eq!(corner.accesskit_node().toggled(), Some(Toggled::True));
+    let left = harness.get_by_role_and_label(Role::Button, "Left half");
+    assert_eq!(left.accesskit_node().toggled(), None);
+}
+
+// RC-IMAGE-HOTSPOTS-1.5, 1.6: a disabled hotspot stays focusable, refuses presses and is described
+// by its message.
+#[test]
+fn disabled_hotspots_refuse_presses() {
+    let mut harness = harness("test://ok", sample());
+    harness.run();
+    let locked = harness.get_by_role_and_label(Role::Button, "Bottom right");
+    assert!(locked.accesskit_node().is_disabled());
+    assert_eq!(
+        locked.accesskit_node().description().as_deref(),
+        Some("Locked for review")
+    );
+    locked.focus();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Bottom right")
+            .is_focused()
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().actions, Vec::<String>::new());
+}
+
+// RC-IMAGE-HOTSPOTS-1.2, 1.3: the zoom keys and control scale the canvas, and hotspots keep their
+// share of the image.
+#[test]
+fn zoom_scales_hotspots_with_the_image() {
+    let mut harness = harness("test://ok", sample());
+    harness.run();
+    let before = harness
+        .get_by_role_and_label(Role::Button, "Left half")
+        .rect();
+    harness.get_by_role_and_label(Role::Group, "Card").focus();
+    harness.run();
+    harness.key_press(Key::Equals);
+    harness.run();
+    assert!(harness.state().zoom > 100.0);
+    let zoomed = harness.state().zoom;
+    let after = harness
+        .get_by_role_and_label(Role::Button, "Left half")
+        .rect();
+    let ratio = after.height() / before.height();
+    assert!(
+        (f64::from(ratio) - zoomed / 100.0).abs() < 0.02,
+        "ratio {ratio}"
+    );
+    // The point at the viewport's centre stays there: the image's middle.
+    let viewport = harness.get_by_role_and_label(Role::Group, "Card").rect();
+    assert!((after.max.x - viewport.center().x).abs() < 1.0);
+    harness.key_press(Key::Minus);
+    harness.run();
+    assert!((harness.state().zoom - 100.0).abs() < f64::EPSILON);
+    harness
+        .get_by_role_and_label(Role::Button, "Zoom in")
+        .click();
+    harness.run();
+    assert!((harness.state().zoom - zoomed).abs() < f64::EPSILON);
+    harness
+        .get_by_role_and_label(Role::Button, "Reset zoom")
+        .click();
+    harness.run();
+    assert!((harness.state().zoom - 100.0).abs() < f64::EPSILON);
+}
+
+// RC-IMAGE-HOTSPOTS-1.7: a failed or empty source shows an alert and keeps the hotspots.
+#[test]
+fn failed_images_say_so() {
+    let mut harness = harness("test://gone", sample());
+    harness.run();
+    assert_eq!(harness.state().status, ImageStatus::Error);
+    let alert = harness.get_by_role(Role::Alert);
+    assert_eq!(
+        alert.accesskit_node().label().as_deref(),
+        Some("\u{201c}A test card\u{201d} could not be loaded.")
+    );
+    harness.get_by_role_and_label(Role::Button, "Left half");
+    harness.state_mut().source = "  ".to_owned();
+    harness.run();
+    assert_eq!(harness.state().status, ImageStatus::Error);
+}
+
+// RC-IMAGE-HOTSPOTS-1.3: rectangles stay on the image.
+#[test]
+fn rectangles_stay_on_the_image() {
+    let rect = HotspotRect {
+        x: 90.0,
+        y: -5.0,
+        width: 30.0,
+        height: f32::NAN,
+    }
+    .clamped();
+    assert_eq!(
+        rect,
+        HotspotRect {
+            x: 90.0,
+            y: 0.0,
+            width: 10.0,
+            height: 0.0
+        }
+    );
+}

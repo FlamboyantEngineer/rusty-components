@@ -70,6 +70,7 @@ pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
 mod image;
+mod image_hotspots;
 mod inline_edit;
 mod inline_text_field;
 mod input_group;
@@ -133,6 +134,7 @@ mod transfer_list;
 mod tree;
 mod wizard;
 mod zoom_control;
+mod zoom_view;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
 pub use asset_picker::{
@@ -264,6 +266,7 @@ pub use grid_size_picker::{
 };
 pub use heading::Heading;
 pub use image::{Image, ImageResponse, ImageStatus};
+pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsResponse};
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
