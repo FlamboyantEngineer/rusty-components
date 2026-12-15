@@ -342,6 +342,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         control_id: Some(response.id),
                         read_only: options.read_only,
                         actual,
+                        focus_id: None,
                     };
                     own_name = name;
                     (

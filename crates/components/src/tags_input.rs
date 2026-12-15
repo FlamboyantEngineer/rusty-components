@@ -868,6 +868,7 @@ impl<'a> TagsInput<'a> {
             control_id: Some(input_id),
             read_only: self.options.read_only,
             actual,
+            focus_id: None,
         };
         (
             TagsInputResponse {

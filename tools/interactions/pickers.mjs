@@ -4,10 +4,14 @@ const positions = {
   reference: {
     combobox: { click: [170, 654], type: 'a' },
     'select-field': { click: [700, 258] },
+    'select-tree-field': { click: [700, 275] },
+    'date-time-field': { click: [148, 555] },
   },
   shadcn: {
     combobox: { click: [170, 672], type: 'a' },
     'select-field': { click: [700, 262] },
+    'select-tree-field': { click: [700, 291] },
+    'date-time-field': { click: [156, 614] },
   },
 };
 

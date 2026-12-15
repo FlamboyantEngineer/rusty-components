@@ -958,6 +958,7 @@ impl<'a> TextField<'a> {
             control_id: Some(control_id),
             read_only: self.read_only,
             actual,
+            focus_id: None,
         };
         (
             TextFieldResponse {

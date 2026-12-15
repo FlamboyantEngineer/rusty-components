@@ -368,6 +368,7 @@ impl<'a> PinInput<'a> {
             control_id: Some(group_id),
             read_only: self.options.read_only,
             actual,
+            focus_id: None,
         };
         (
             PinInputResponse {

@@ -2,8 +2,9 @@
 
 use egui::Ui;
 use rusty_components::{
-    ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Glyph, LabelLayout, MenuTrigger,
-    PickerEntry, PickerOption, PickerSection, SelectField, Size, Switch, ValidationMode,
+    ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
+    DateTimeField, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger, PickerEntry,
+    PickerOption, PickerSection, SelectField, Size, Switch, TreeNode, ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -43,6 +44,10 @@ pub struct PickerState {
     open_on_focus: bool,
     selects: [Option<String>; 8],
     select_many: [Vec<String>; 4],
+    tree_one: [Option<String>; 2],
+    tree_many: [Vec<String>; 2],
+    dates: [Option<String>; 14],
+    ranges: [Option<DateRange>; 2],
 }
 
 impl Default for PickerState {
@@ -78,6 +83,23 @@ impl Default for PickerState {
                 vec!["mint".to_owned(), "tomato".to_owned()],
                 vec!["cherry".to_owned()],
                 Vec::new(),
+            ],
+            tree_one: [Some("oslo".to_owned()), Some("nordics".to_owned())],
+            dates: {
+                let mut dates: [Option<String>; 14] = Default::default();
+                dates[1] = Some("09:30".to_owned());
+                dates[2] = Some("2026-03-12T14:45".to_owned());
+                dates[5] = Some("2026-03-02".to_owned());
+                dates[7] = Some("2026-02-30".to_owned());
+                dates[8] = Some("2026-03-20".to_owned());
+                dates[9] = Some("2026-03-20".to_owned());
+                dates[11] = Some("21:15:40".to_owned());
+                dates
+            },
+            ranges: [Some(DateRange::new("2026-03-09", "2026-03-13")), None],
+            tree_many: [
+                vec!["bergen".to_owned(), "oslo".to_owned(), "lyon".to_owned()],
+                vec!["norway".to_owned()],
             ],
         }
     }
@@ -370,6 +392,35 @@ pub fn combobox_field(ui: &mut Ui, state: &mut PickerState) {
     );
 }
 
+fn places() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("europe", "Europe").children(vec![
+            TreeNode::new("nordics", "Nordics").children(vec![
+                TreeNode::new("norway", "Norway").children(vec![
+                    TreeNode::new("oslo", "Oslo"),
+                    TreeNode::new("bergen", "Bergen"),
+                ]),
+                TreeNode::new("sweden", "Sweden").children(vec![
+                    TreeNode::new("stockholm", "Stockholm"),
+                    TreeNode::new("malmo", "Malmö"),
+                ]),
+            ]),
+            TreeNode::new("france", "France").children(vec![
+                TreeNode::new("paris", "Paris"),
+                TreeNode::new("lyon", "Lyon"),
+                TreeNode::new("nice", "Nice").disabled(true),
+            ]),
+        ]),
+        TreeNode::new("asia", "Asia").children(vec![
+            TreeNode::new("japan", "Japan").children(vec![
+                TreeNode::new("tokyo", "Tokyo"),
+                TreeNode::new("osaka", "Osaka"),
+            ]),
+            TreeNode::new("vietnam", "Vietnam").children(vec![TreeNode::new("hanoi", "Hanoi")]),
+        ]),
+    ]
+}
+
 /// The select field lab.
 pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
     section(
@@ -459,6 +510,153 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
                     .id_salt("large")
                     .options(state.fruits.clone())
                     .size(Size::Lg)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The tree select field lab.
+pub fn select_tree_field(ui: &mut Ui, state: &mut PickerState) {
+    section(
+        ui,
+        "Tree",
+        "Choosing among nested nodes: branches expand (arrow keys, the chevron or a press on the row), the search shows matches with their ancestors, and a multiple choice propagates through branches.",
+        |ui| {
+            row(ui, |ui| {
+                SelectField::single("City", &mut state.tree_one[0])
+                    .tree(places())
+                    .value_display(ValueDisplay::Path)
+                    .clearable(true)
+                    .show(ui);
+                SelectField::single("Region", &mut state.tree_one[1])
+                    .tree(places())
+                    .selectable_branches(true)
+                    .show(ui);
+                SelectField::multiple("Cities", &mut state.tree_many[0])
+                    .tree(places())
+                    .width(260.0)
+                    .show(ui);
+                SelectField::multiple("Places", &mut state.tree_many[1])
+                    .tree(places())
+                    .selection_propagation(false)
+                    .selectable_branches(true)
+                    .show(ui);
+            });
+        },
+    );
+}
+
+/// The lab's clock: 5 March 2026, 9:30, so shots stay the same.
+fn lab_now() -> f64 {
+    let day = Date::new(2026, 3, 5).map_or(0, Date::days);
+    (day * 86_400 + 9 * 3_600 + 30 * 60) as f64
+}
+
+fn weekend(date: Date) -> bool {
+    date.weekday() == 0 || date.weekday() == 6
+}
+
+/// The date time field lab.
+pub fn date_time_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Modes",
+        "A date, a time, a date and time and a range of dates. Type digits into a segment, step it with the arrow keys or the wheel (times), or open the calendar.",
+        |ui| {
+            row(ui, |ui| {
+                let response = DateTimeField::date("Due date", &mut state.dates[0])
+                    .description("Type it or pick it in the calendar.")
+                    .now(now)
+                    .show(ui);
+                if response.committed {
+                    state.log(format!("due date: commit {:?}", state.dates[0]));
+                }
+                DateTimeField::time("Start time", &mut state.dates[1])
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date_time("Meeting", &mut state.dates[2])
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date_range("Trip", &mut state.ranges[0])
+                    .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Calendar rules",
+        "Presets before the calendar, weekends refused, and bounds: days outside them cannot be picked, and a typed value outside them shows why.",
+        |ui| {
+            row(ui, |ui| {
+                DateTimeField::date("Delivery", &mut state.dates[3])
+                    .now(now)
+                    .unavailable(weekend)
+                    .presets([
+                        DatePreset::new("Today", "2026-03-05"),
+                        DatePreset::new("Next Monday", "2026-03-09"),
+                        DatePreset::new("Saturday", "2026-03-07"),
+                    ])
+                    .show(ui);
+                DateTimeField::date("In March", &mut state.dates[4])
+                    .now(now)
+                    .min_value("2026-03-01")
+                    .max_value("2026-03-31")
+                    .description("Between March 1 and March 31.")
+                    .show(ui);
+                DateTimeField::date("Too early", &mut state.dates[5])
+                    .now(now)
+                    .min_value("2026-03-05")
+                    .show(ui);
+                DateTimeField::date_range("Work week", &mut state.ranges[1])
+                    .now(now)
+                    .unavailable(weekend)
+                    .presets([DatePreset::range("This week", "2026-03-02", "2026-03-06")])
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, unreadable, an error, read only and disabled, a 24 hour clock with seconds, and the small and large sizes.",
+        |ui| {
+            row(ui, |ui| {
+                DateTimeField::date("Required", &mut state.dates[6])
+                    .required(true)
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("Unreadable", &mut state.dates[7])
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("With error", &mut state.dates[8])
+                    .error(Some("This day is already booked."))
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("Read only", &mut state.dates[9])
+                    .read_only(true)
+                    .show(ui);
+                DateTimeField::date("Disabled", &mut state.dates[10])
+                    .enabled(false)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                DateTimeField::time("24 hour", &mut state.dates[11])
+                    .hour_cycle(HourCycle::H24)
+                    .granularity(Granularity::Second)
+                    .show(ui);
+                DateTimeField::date("Small", &mut state.dates[12])
+                    .size(Size::Sm)
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("Large", &mut state.dates[13])
+                    .size(Size::Lg)
+                    .now(now)
                     .show(ui);
             });
         },

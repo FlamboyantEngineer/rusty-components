@@ -165,6 +165,7 @@ impl<'a> ComboboxField<'a> {
                 control_id: Some(context.control_id),
                 read_only,
                 actual,
+                focus_id: None,
             };
             (response, report)
         });

@@ -207,6 +207,8 @@ pub struct FieldReport {
     /// The validation the value has while the validation mode still hides it, which a form
     /// blocks a submit on; `None` when it is `validation`.
     pub actual: Option<Validation>,
+    /// What a form focuses when the field blocks its submit; `control_id` when `None`.
+    pub focus_id: Option<Id>,
 }
 
 /// What a field hands the control it holds.
@@ -345,7 +347,7 @@ impl Field {
             ui,
             crate::form::FormEntry {
                 label: self.label.clone(),
-                control_id: report.control_id,
+                control_id: report.focus_id.or(report.control_id),
                 shown: report.validation.clone(),
                 actual: report
                     .actual
