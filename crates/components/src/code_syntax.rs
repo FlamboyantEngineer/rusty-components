@@ -115,53 +115,154 @@ impl CodeSyntax {
 
     /// The tokens of `source`, covering it exactly in order, neighbouring plain runs joined.
     pub fn tokenize(&self, source: &str) -> Vec<CodeToken> {
-        let mut tokens: Vec<CodeToken> = Vec::new();
-        let mut push = |range: Range<usize>, kind: Option<&str>| {
-            if let Some(last) = tokens.last_mut()
-                && kind.is_none()
-                && last.kind.is_none()
-            {
-                last.range.end = range.end;
-                return;
-            }
-            tokens.push(CodeToken {
-                range,
-                kind: kind.map(str::to_owned),
-            });
-        };
-        let mut offset = 0;
-        while offset < source.len() {
-            let line_start = offset == 0 || source.as_bytes()[offset - 1] == b'\n';
-            if line_start {
-                let end = source[offset..]
-                    .find('\n')
-                    .map_or(source.len(), |at| offset + at);
-                if end - offset > MAX_HIGHLIGHTED_LINE {
-                    push(offset..end, None);
-                    offset = end;
-                    continue;
-                }
-            }
-            if let Some((end, kind)) = self.match_at(source, offset) {
-                push(offset..end, Some(kind));
-                offset = end;
-                continue;
-            }
-            let first = source[offset..].chars().next().map_or(1, char::len_utf8);
-            let end = if self.word_starts && source[offset..].chars().next().is_some_and(is_word) {
-                offset
-                    + source[offset..]
-                        .char_indices()
-                        .find(|(_, c)| !is_word(*c))
-                        .map_or(source.len() - offset, |(at, _)| at)
-            } else {
-                offset + first
-            };
-            push(offset..end, None);
-            offset = end;
-        }
-        tokens
+        tokenize_with(Reader::Syntax(self), source)
     }
+
+    /// The token at `offset`: its end and its type, `None` for plain text.
+    fn step(&self, source: &str, offset: usize) -> (usize, Option<&str>) {
+        let line_start = offset == 0 || source.as_bytes()[offset - 1] == b'\n';
+        if line_start {
+            let end = source[offset..]
+                .find('\n')
+                .map_or(source.len(), |at| offset + at);
+            if end - offset > MAX_HIGHLIGHTED_LINE {
+                return (end, None);
+            }
+        }
+        if let Some((end, kind)) = self.match_at(source, offset) {
+            return (end, Some(kind));
+        }
+        let first = source[offset..].chars().next().map_or(1, char::len_utf8);
+        let end = if self.word_starts && source[offset..].chars().next().is_some_and(is_word) {
+            offset
+                + source[offset..]
+                    .char_indices()
+                    .find(|(_, c)| !is_word(*c))
+                    .map_or(source.len() - offset, |(at, _)| at)
+        } else {
+            offset + first
+        };
+        (end, None)
+    }
+}
+
+/// What reads code one token at a time: a set of syntax rules, or JSON's reader.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Reader<'a> {
+    Syntax(&'a CodeSyntax),
+    Json,
+}
+
+impl<'a> Reader<'a> {
+    /// The reader of the preset `language` names; `None` for plain text or an unknown name.
+    pub(crate) fn for_language(language: &str) -> Option<Reader<'static>> {
+        let language = code_language(language)?;
+        if language == "json" {
+            return Some(Reader::Json);
+        }
+        presets()
+            .iter()
+            .find(|(name, _)| *name == language)
+            .map(|(_, syntax)| Reader::Syntax(syntax))
+    }
+
+    fn step(self, source: &str, offset: usize) -> (usize, Option<&'a str>) {
+        match self {
+            Reader::Syntax(syntax) => syntax.step(source, offset),
+            Reader::Json => json_step(source, offset),
+        }
+    }
+
+    /// Whether neighbouring plain runs join into one token.
+    fn joins_plain(self) -> bool {
+        matches!(self, Reader::Syntax(_))
+    }
+}
+
+/// Appends a token, joining it to a plain run before it when `join` and it is plain too.
+fn push(tokens: &mut Vec<CodeToken>, range: Range<usize>, kind: Option<&str>, join: bool) {
+    if join
+        && kind.is_none()
+        && let Some(last) = tokens.last_mut()
+        && last.kind.is_none()
+        && last.range.end == range.start
+    {
+        last.range.end = range.end;
+        return;
+    }
+    tokens.push(CodeToken {
+        range,
+        kind: kind.map(str::to_owned),
+    });
+}
+
+/// The tokens of `source` as `reader` reads it, covering it exactly in order.
+pub(crate) fn tokenize_with(reader: Reader<'_>, source: &str) -> Vec<CodeToken> {
+    let mut tokens = Vec::new();
+    let mut offset = 0;
+    while offset < source.len() {
+        let (end, kind) = reader.step(source, offset);
+        let end = end.max(offset + 1).min(source.len());
+        push(&mut tokens, offset..end, kind, reader.joins_plain());
+        offset = end;
+    }
+    tokens
+}
+
+/// The tokens of `source` after an edit, read again only from the line above the edit up to the
+/// first token past it that starts where an old one started (RC-CODE-EDITOR-1.2). `old` are the
+/// tokens before the edit; the edit replaced old bytes `changed.start..old_end` by new bytes
+/// `changed.start..changed.end`. Every preset rule reads only to its token's or its line's end, so
+/// this gives exactly the tokens a whole reading gives.
+pub(crate) fn retokenize(
+    reader: Reader<'_>,
+    old: &[CodeToken],
+    old_end: usize,
+    source: &str,
+    changed: Range<usize>,
+) -> Vec<CodeToken> {
+    // An old offset past the edit moves by the change in length.
+    let shift = |at: usize| at - old_end + changed.end;
+    let line_above = source[..changed.start].rfind('\n').map_or(0, |at| {
+        source[..at].rfind('\n').map_or(0, |above| above + 1)
+    });
+    // Restart at the start of the old token holding the line above's start.
+    let first = old.partition_point(|token| token.range.end <= line_above);
+    let restart = old
+        .get(first)
+        .map_or(line_above, |token| token.range.start.min(line_above));
+    let mut tokens: Vec<CodeToken> = old[..first].to_vec();
+    if let Some(last) = tokens.last_mut() {
+        last.range.end = last.range.end.min(restart);
+    }
+    tokens.retain(|token| !token.range.is_empty());
+    let join = reader.joins_plain();
+    let mut offset = restart;
+    while offset < source.len() {
+        if offset >= changed.end {
+            let old_at = offset - changed.end + old_end;
+            let index = old.partition_point(|token| token.range.start < old_at);
+            if let Some(token) = old.get(index)
+                && token.range.start == old_at
+                && old_at >= old_end
+            {
+                for token in &old[index..] {
+                    push(
+                        &mut tokens,
+                        shift(token.range.start)..shift(token.range.end),
+                        token.kind.as_deref(),
+                        join,
+                    );
+                }
+                return tokens;
+            }
+        }
+        let (end, kind) = reader.step(source, offset);
+        let end = end.max(offset + 1).min(source.len());
+        push(&mut tokens, offset..end, kind, join);
+        offset = end;
+    }
+    tokens
 }
 
 fn is_word(c: char) -> bool {
@@ -434,71 +535,99 @@ fn presets() -> &'static [(&'static str, CodeSyntax)] {
 /// The tokens of `code` in the preset `language` names, or `None` for plain text or an unknown
 /// name (RC-CODE-BLOCK-1.4).
 pub fn tokenize_code(language: &str, code: &str) -> Option<Vec<CodeToken>> {
-    let language = code_language(language)?;
-    if language == "json" {
-        return Some(tokenize_json(code));
-    }
-    presets()
-        .iter()
-        .find(|(name, _)| *name == language)
-        .map(|(_, syntax)| syntax.tokenize(code))
+    Reader::for_language(language).map(|reader| tokenize_with(reader, code))
 }
 
-/// JSON read one token at a time: strings (keys before a colon), numbers, `true`, `false` and
-/// `null` as literals, punctuation, and anything else invalid.
-fn tokenize_json(source: &str) -> Vec<CodeToken> {
+/// The JSON token at `at`: its end and its type, `None` for white space.
+fn json_step(source: &str, at: usize) -> (usize, Option<&'static str>) {
     let bytes = source.as_bytes();
-    let mut tokens = Vec::new();
-    let mut at = 0;
-    let token = |range: Range<usize>, kind: Option<&str>| CodeToken {
-        range,
-        kind: kind.map(str::to_owned),
-    };
-    while at < source.len() {
-        let rest = &source[at..];
-        let c = rest.chars().next().unwrap_or(' ');
-        let (end, kind) = if c.is_whitespace() {
-            let len = rest
-                .find(|c: char| !c.is_whitespace())
-                .unwrap_or(rest.len());
-            (at + len, None)
-        } else if c == '"' {
-            let mut end = at + 1;
-            while end < bytes.len() && bytes[end] != b'"' && bytes[end] != b'\n' {
-                end += if bytes[end] == b'\\' { 2 } else { 1 };
-            }
-            let end = (end + usize::from(end < bytes.len() && bytes[end] == b'"')).min(bytes.len());
-            let key = source[end..].trim_start().starts_with(':');
-            (end, Some(if key { "key" } else { "string" }))
-        } else if c == '-' || c.is_ascii_digit() {
-            let len = rest
-                .char_indices()
-                .skip(1)
-                .find(|(_, c)| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')))
-                .map_or(rest.len(), |(at, _)| at);
-            (at + len, Some("number"))
-        } else if let Some(word) = ["true", "false", "null"]
-            .into_iter()
-            .find(|word| rest.starts_with(word))
-        {
-            (at + word.len(), Some("literal"))
+    let rest = &source[at..];
+    let c = rest.chars().next().unwrap_or(' ');
+    if c.is_whitespace() {
+        let len = rest
+            .find(|c: char| !c.is_whitespace())
+            .unwrap_or(rest.len());
+        (at + len, None)
+    } else if c == '"' {
+        let mut end = at + 1;
+        while end < bytes.len() && bytes[end] != b'"' && bytes[end] != b'\n' {
+            end += if bytes[end] == b'\\' { 2 } else { 1 };
+        }
+        let end = (end + usize::from(end < bytes.len() && bytes[end] == b'"')).min(bytes.len());
+        // An escape before a multi-byte character ends on its first byte: step to its end.
+        let end = (end..=bytes.len())
+            .find(|&end| source.is_char_boundary(end))
+            .unwrap_or(bytes.len());
+        let key = source[end..].trim_start().starts_with(':');
+        (end, Some(if key { "key" } else { "string" }))
+    } else if c == '-' || c.is_ascii_digit() {
+        let len = rest
+            .char_indices()
+            .skip(1)
+            .find(|(_, c)| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')))
+            .map_or(rest.len(), |(at, _)| at);
+        (at + len, Some("number"))
+    } else if let Some(word) = ["true", "false", "null"]
+        .into_iter()
+        .find(|word| rest.starts_with(word))
+    {
+        (at + word.len(), Some("literal"))
+    } else {
+        let kind = if "{}[]:,".contains(c) {
+            "punctuation"
         } else {
-            let kind = if "{}[]:,".contains(c) {
-                "punctuation"
-            } else {
-                "invalid"
-            };
-            (at + c.len_utf8(), Some(kind))
+            "invalid"
         };
-        tokens.push(token(at..end, kind));
-        at = end;
+        (at + c.len_utf8(), Some(kind))
     }
-    tokens
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-CODE-EDITOR-1.2: reading again around an edit gives exactly the tokens a whole reading
+    // gives, for presets, custom syntax and JSON, across lines and multi-line forms.
+    #[test]
+    fn reading_around_an_edit_matches_a_whole_reading() {
+        let custom = CodeSyntax::new([("string", r#""[^"]*""#), ("number", r"\d+")]).unwrap();
+        let cases: [(Reader<'_>, &str); 4] = [
+            (
+                Reader::for_language("js").unwrap(),
+                "const a = 1; /* note\n still */ let b = `x\ny`;\nfoo(\"s\")\n",
+            ),
+            (
+                Reader::for_language("python").unwrap(),
+                "def f():\n    s = \"\"\"doc\n\"\"\"\n    return 2\n",
+            ),
+            (
+                Reader::for_language("json").unwrap(),
+                "{\n  \"a\": [1, true],\n  \"b\": \"x\"\n}\n",
+            ),
+            (Reader::Syntax(&custom), "a \"b\nc\" 12 d\n34\n"),
+        ];
+        let inserts = ["/*", "*/", "\"", "\n", "x", "`", "", "12"];
+        for (reader, source) in cases {
+            let old = tokenize_with(reader, source);
+            let boundaries: Vec<usize> = (0..=source.len())
+                .filter(|&at| source.is_char_boundary(at))
+                .collect();
+            for &start in &boundaries {
+                for &end in boundaries.iter().filter(|&&end| end >= start).take(3) {
+                    for insert in inserts {
+                        let new = format!("{}{insert}{}", &source[..start], &source[end..]);
+                        let incremental =
+                            retokenize(reader, &old, end, &new, start..start + insert.len());
+                        assert_eq!(
+                            incremental,
+                            tokenize_with(reader, &new),
+                            "{source:?} -> {new:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     fn typed(code: &str, tokens: &[CodeToken]) -> Vec<(String, String)> {
         tokens

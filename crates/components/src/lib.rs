@@ -15,7 +15,7 @@
 //! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
 //! columns and step list editors;
 //! character grids, emoji pickers, QR codes and barcodes; and annotation layers with their
-//! margins.
+//! margins; and the rich text editor.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -56,6 +56,7 @@ mod chat_transcript;
 mod choice;
 mod choice_group;
 mod code_block;
+mod code_editor;
 mod code_syntax;
 mod color_field;
 mod color_swatch;
@@ -142,6 +143,7 @@ mod redline_compare;
 mod relation_columns;
 mod relation_matrix;
 mod relative_time;
+mod rich_text;
 mod safe_url;
 mod scroll_region;
 mod search_field;
@@ -290,6 +292,7 @@ pub use chat_transcript::{
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
+pub use code_editor::{CodeEditor, CodeEditorResponse, CodeResize, CodeTokenizer, CodeWrap};
 pub use code_syntax::{
     CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
 };
@@ -553,6 +556,7 @@ pub use relation_matrix::{
     set_relation, toggle_relation,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
+pub use rich_text::{RichTextDocument, RichTextEditor, RichTextEditorResponse, RichTextError};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 pub use scroll_region::{

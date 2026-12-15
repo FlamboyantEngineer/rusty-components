@@ -15,6 +15,7 @@ use crate::canvas_labs::{self, CanvasState};
 use crate::card_labs::{self, CardState};
 use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
+use crate::code_editor_labs;
 use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
 use crate::conversation_labs::{self, ConversationState};
@@ -33,6 +34,7 @@ use crate::overlay_labs::{self, OverlayState};
 use crate::pdf_labs::{self, PdfState};
 use crate::people_labs::{self, PeopleState};
 use crate::picker_labs::{self, PickerState};
+use crate::rich_text_labs::{self, RichTextState};
 use crate::scroll_labs::{self, ScrollState};
 use crate::section::{caption, row, section};
 use crate::simple_field_labs::{self, SimpleFieldState};
@@ -178,6 +180,8 @@ pub enum Lab {
     CommandPalette,
     /// Code blocks.
     CodeBlock,
+    /// The code editor.
+    CodeEditor,
     /// LaTeX typeset as math, and the math field.
     MathPreview,
     /// Attachments, their lists and composed attachments.
@@ -198,6 +202,8 @@ pub enum Lab {
     RedlineCompare,
     /// Markdown drawn as prose.
     Markdown,
+    /// A field for formatted text.
+    RichTextEditor,
     /// A comment box with submit, cancel and mentions.
     CommentComposer,
     /// A comment thread with replies, resolve, reactions and activity.
@@ -447,6 +453,7 @@ impl Lab {
         Self::FloatingToolbar,
         Self::CommandPalette,
         Self::CodeBlock,
+        Self::CodeEditor,
         Self::MathPreview,
         Self::Attachment,
         Self::ImageHotspots,
@@ -457,6 +464,7 @@ impl Lab {
         Self::MergeView,
         Self::RedlineCompare,
         Self::Markdown,
+        Self::RichTextEditor,
         Self::CommentComposer,
         Self::CommentThread,
         Self::ChatTranscript,
@@ -618,6 +626,7 @@ impl Lab {
             Self::FloatingToolbar => "floating-toolbar",
             Self::CommandPalette => "command-palette",
             Self::CodeBlock => "code-block",
+            Self::CodeEditor => "code-editor",
             Self::MathPreview => "math-preview",
             Self::Attachment => "attachment",
             Self::ImageHotspots => "image-hotspots",
@@ -628,6 +637,7 @@ impl Lab {
             Self::MergeView => "merge-view",
             Self::RedlineCompare => "redline-compare",
             Self::Markdown => "markdown",
+            Self::RichTextEditor => "rich-text-editor",
             Self::CommentComposer => "comment-composer",
             Self::CommentThread => "comment-thread",
             Self::ChatTranscript => "chat-transcript",
@@ -795,6 +805,7 @@ impl Lab {
             Self::FloatingToolbar => "Floating toolbar",
             Self::CommandPalette => "Command palette",
             Self::CodeBlock => "Code block",
+            Self::CodeEditor => "Code editor",
             Self::MathPreview => "Math preview",
             Self::Attachment => "Attachment",
             Self::ImageHotspots => "Image hotspots",
@@ -805,6 +816,7 @@ impl Lab {
             Self::MergeView => "Merge view",
             Self::RedlineCompare => "Redline compare",
             Self::Markdown => "Markdown",
+            Self::RichTextEditor => "Rich text editor",
             Self::CommentComposer => "Comment composer",
             Self::CommentThread => "Comment thread",
             Self::ChatTranscript => "Chat transcript",
@@ -1063,6 +1075,9 @@ impl Lab {
             Self::CodeBlock => {
                 "Code to read and reuse: highlighting, line numbers, terminals, Copy and Apply."
             }
+            Self::CodeEditor => {
+                "Source to edit: highlighting, line numbers, indentation keys, bracket pairs."
+            }
             Self::MathPreview => {
                 "LaTeX typeset as math through a MathML allow-list, and a field that previews it."
             }
@@ -1092,6 +1107,9 @@ impl Lab {
             }
             Self::Markdown => {
                 "Markdown as prose: headings, lists, tasks, quotes, code, tables, links and images."
+            }
+            Self::RichTextEditor => {
+                "Formatted text: headings, lists, tasks, quotes, code, marks and links, with shortcuts and Markdown shortcuts."
             }
             Self::CommentComposer => {
                 "A comment box: post with Ctrl+Enter, cancel, pending and failed saves, compact states and @ mentions."
@@ -1419,6 +1437,7 @@ impl Lab {
             Self::FloatingToolbar => form_labs::floating_toolbar(ui, &mut state.forms),
             Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
             Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
+            Self::CodeEditor => code_editor_labs::code_editor(ui, &mut state.code_editor),
             Self::MathPreview => text_labs::math_preview(ui, &mut state.text),
             Self::Attachment => text_labs::attachment(ui, &mut state.text),
             Self::ImageHotspots => text_labs::image_hotspots(ui, &mut state.text),
@@ -1429,6 +1448,7 @@ impl Lab {
             Self::MergeView => text_labs::merge_view(ui, &mut state.text),
             Self::RedlineCompare => text_labs::redline_compare(ui, &mut state.text),
             Self::Markdown => text_labs::markdown(ui, &mut state.text),
+            Self::RichTextEditor => rich_text_labs::rich_text_editor(ui, &mut state.rich_text),
             Self::CommentComposer => {
                 conversation_labs::comment_composer(ui, &mut state.conversation);
             }
@@ -1595,6 +1615,8 @@ pub struct State {
     codes: CodeState,
     text: TextState,
     pdf: PdfState,
+    code_editor: code_editor_labs::CodeEditorState,
+    rich_text: RichTextState,
     conversation: ConversationState,
     characters: CharacterState,
     emoji: EmojiState,
@@ -1645,6 +1667,8 @@ impl Default for State {
             codes: CodeState::default(),
             text: TextState::default(),
             pdf: PdfState::default(),
+            code_editor: code_editor_labs::CodeEditorState::default(),
+            rich_text: RichTextState::default(),
             conversation: ConversationState::default(),
             characters: CharacterState::default(),
             emoji: EmojiState::default(),

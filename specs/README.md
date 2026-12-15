@@ -64,6 +64,7 @@ same pull request.
 | [FLOATING-TOOLBAR.md](FLOATING-TOOLBAR.md) | Floating toolbar over a selection |
 | [COMMAND-PALETTE.md](COMMAND-PALETTE.md) | Command palette, its ranking and pages |
 | [CODE-BLOCK.md](CODE-BLOCK.md) | Code block, syntax presets and terminals |
+| [CODE-EDITOR.md](CODE-EDITOR.md) | Code editor |
 | [MATH-PREVIEW.md](MATH-PREVIEW.md) | Math preview, math field and the MathML allow-list |
 | [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
 | [IMAGE-HOTSPOTS.md](IMAGE-HOTSPOTS.md) | Image hotspots and the shared zoomable viewport |
@@ -75,6 +76,7 @@ same pull request.
 | [MERGE-VIEW.md](MERGE-VIEW.md) | The three-way merge view |
 | [REDLINE-COMPARE.md](REDLINE-COMPARE.md) | Rich documents compared block by block |
 | [MARKDOWN.md](MARKDOWN.md) | Markdown parsed and drawn as prose |
+| [RICH-TEXT-EDITOR.md](RICH-TEXT-EDITOR.md) | A field for formatted text on the canvist engine |
 | [COMMENT-COMPOSER.md](COMMENT-COMPOSER.md) | Comment box with submit, cancel and `@` mentions |
 | [COMMENT-THREAD.md](COMMENT-THREAD.md) | Comments on an anchor: replies, resolve, edit, delete and activity |
 | [CHAT-TRANSCRIPT.md](CHAT-TRANSCRIPT.md) | Conversation feed, chat messages, parts and grouping |
