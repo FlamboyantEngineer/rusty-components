@@ -352,8 +352,8 @@ pub fn load_more(ui: &mut Ui, state: &mut CollectionState) {
     );
 }
 
-/// The lab's image loader: `lab://landscape` and `lab://scene/<n>` at once, `lab://slow` after a
-/// second and a half, `lab://loading` never, anything else fails.
+/// The lab's image loader: `lab://landscape`, `lab://scene/<n>` and `lab://badge/<n>` at once,
+/// `lab://slow` after a second and a half, `lab://loading` never, anything else fails.
 #[derive(Default)]
 struct LabImages {
     first_seen: Mutex<HashMap<String, f64>>,
@@ -409,6 +409,48 @@ fn scene(seed: u32) -> ColorImage {
     ColorImage::new([width, height], pixels)
 }
 
+/// A small round badge, its hue and mark varied by `seed`: a stand-in for a custom emoji.
+fn badge(seed: u32) -> ColorImage {
+    let side = 44_usize;
+    let (ground, mark) = [
+        (Color32::from_rgb(91, 141, 239), Color32::WHITE),
+        (
+            Color32::from_rgb(234, 128, 76),
+            Color32::from_rgb(255, 238, 214),
+        ),
+        (
+            Color32::from_rgb(70, 170, 120),
+            Color32::from_rgb(224, 255, 236),
+        ),
+        (
+            Color32::from_rgb(162, 110, 214),
+            Color32::from_rgb(250, 232, 255),
+        ),
+    ][seed as usize % 4];
+    let center = (side as f32 - 1.0) / 2.0;
+    let mut pixels = Vec::with_capacity(side * side);
+    for y in 0..side {
+        for x in 0..side {
+            let (dx, dy) = (x as f32 - center, y as f32 - center);
+            let distance = (dx * dx + dy * dy).sqrt();
+            // A ring, a bar or a dot inside the disc, by seed.
+            let marked = match seed % 3 {
+                0 => (9.0..13.0).contains(&distance),
+                1 => dx.abs() < 3.0 || dy.abs() < 3.0,
+                _ => distance < 7.0,
+            };
+            pixels.push(if distance > center {
+                Color32::TRANSPARENT
+            } else if marked {
+                mark
+            } else {
+                ground
+            });
+        }
+    }
+    ColorImage::new([side, side], pixels)
+}
+
 impl ImageLoader for LabImages {
     fn id(&self) -> &'static str {
         "rusty-labs-images"
@@ -424,6 +466,14 @@ impl ImageLoader for LabImages {
             .lock()
             .map_err(|_| LoadError::Loading("lock".to_owned()))?;
         let first = *seen.entry(uri.to_owned()).or_insert(now);
+        if let Some(seed) = name
+            .strip_prefix("badge/")
+            .and_then(|seed| seed.parse().ok())
+        {
+            return Ok(ImagePoll::Ready {
+                image: Arc::new(badge(seed)),
+            });
+        }
         if let Some(seed) = name
             .strip_prefix("scene/")
             .and_then(|seed| seed.parse().ok())

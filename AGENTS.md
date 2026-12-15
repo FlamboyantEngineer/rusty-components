@@ -26,9 +26,10 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   lab there for behaviour, `labs/reference/<name>.css` for drawing. Colors, type, sizes, radii,
   shadows, focus and durations come from the tokens (`Theme`, `Size`), never literals; a
   component-specific length (a padding, a gap) carries the CSS it came from in a comment.
-- Never edit `crates/theme/tokens.json`, `crates/theme/src/generated.rs` or
-  `crates/components/src/glyph/generated.rs` by hand. Change the tokens in ui-components and run
-  `npm run sync` in `tools/` against a ui-components checkout.
+- Never edit `crates/theme/tokens.json`, `crates/theme/src/generated.rs`,
+  `crates/components/src/glyph/generated.rs` or `crates/components/src/emoji_picker/generated.txt`
+  by hand. Change the tokens or emoji data in ui-components and run `npm run sync` in `tools/`
+  against a ui-components checkout.
 - Every behaviour change updates its spec (`specs/`) and its tests, which name the `RC-` ids.
   Tests drive widgets through `egui_kittest` by role and label, as a user would.
 - Every widget has a lab in `labs/src/labs.rs` (layouts in `labs/src/layout_labs.rs`, charts in
@@ -40,12 +41,13 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   `labs/src/form_labs.rs`, scrolling collections and trees in `labs/src/scroll_labs.rs`,
   transfer lists, facet lists, relation columns and step list editors in
   `labs/src/arrange_labs.rs`, QR codes and barcodes in `labs/src/code_labs.rs`, character
-  grids in `labs/src/character_labs.rs`, the data views (timeline, calendar view, board,
-  dashboard grid, relation matrix, table, pivot table) in `labs/src/data_view_labs.rs`, text and
-  comparison in `labs/src/text_labs.rs`, comment composers and threads, chat transcripts, message
-  scrollers, message composers and the chat in `labs/src/conversation_labs.rs`, the annotation
-  layer, diagram canvas and state machine view in `labs/src/canvas_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget
-  change updates its lab in the same pull request.
+  grids in `labs/src/character_labs.rs`, emoji pickers in `labs/src/emoji_labs.rs`, the data
+  views (timeline, calendar view, board, dashboard grid, relation matrix, table, pivot table) in
+  `labs/src/data_view_labs.rs`, text and comparison in `labs/src/text_labs.rs`, comment
+  composers and threads, chat transcripts, message scrollers, message composers and the chat in
+  `labs/src/conversation_labs.rs`, the annotation layer, diagram canvas and state machine view
+  in `labs/src/canvas_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget change
+  updates its lab in the same pull request.
 - Keep the scope to basic widgets, layouts (stacks, rows, split views, dock panels), the chart
   family, overlays (popovers, dialogs, drawers, toasts, tours and the like) and the fields asked
   for (input, text field, number field, and the simple fields from textarea to pin input, masked

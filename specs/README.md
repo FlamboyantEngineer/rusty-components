@@ -138,6 +138,7 @@ same pull request.
 | [RELATION-COLUMNS.md](RELATION-COLUMNS.md) | Relation columns |
 | [STEP-LIST-EDITOR.md](STEP-LIST-EDITOR.md) | Step list editor |
 | [CHARACTER-GRID.md](CHARACTER-GRID.md) | Character grid |
+| [EMOJI-PICKER.md](EMOJI-PICKER.md) | Emoji picker |
 | [QR-CODE.md](QR-CODE.md) | QR code |
 | [BARCODE.md](BARCODE.md) | Barcode |
 | [LABS.md](LABS.md) | Labs and showcases |
