@@ -426,7 +426,13 @@ fn fade(color: egui::Color32, enabled: bool, theme: &Theme) -> egui::Color32 {
 
 /// Steps the zoom once per wheel notch over the control, adding small trackpad deltas up to a
 /// notch, and keeps the page still while it does (RC-ZOOM-CONTROL-1.11).
-fn wheel_step(ui: &Ui, id: Id, response: &Response, levels: &[f64], value: f64) -> Option<f64> {
+pub(crate) fn wheel_step(
+    ui: &Ui,
+    id: Id,
+    response: &Response,
+    levels: &[f64],
+    value: f64,
+) -> Option<f64> {
     if !response.contains_pointer() {
         return None;
     }

@@ -1,0 +1,71 @@
+# Markdown
+
+Reference: ui-components `specs/MARKDOWN.md`, `labs/reference/markdown.css`.
+
+`parse_markdown` reads CommonMark with `pulldown-cmark` (tables, task lists and strikethrough
+on, HTML output off) and turns its events into ui-components' node model; ui-components' own
+parser is not ported, so edge cases follow `pulldown-cmark`'s reading of CommonMark. Not ported:
+streaming (incomplete syntax, settled blocks, cached finished blocks), inline node overrides
+(`render_block` sees blocks only), formatting inside table cells and task labels (they draw
+their plain text), find highlighting, images inside a line of text (an image that shows draws on
+a line of its own), the code-reads-left-to-right isolation, caller attributes and hook classes.
+
+## RC-MARKDOWN-1 Parsing
+
+- **1.1** `parse_markdown(source)` answers a `MarkdownDocument` whose `children` are
+  `MarkdownBlock`s in source order: `Heading`, `Paragraph`, `CodeBlock`, `Blockquote`, `List`
+  (of `MarkdownListItem`s), `Table` and `ThematicBreak`, holding `MarkdownInline`s: `Text` (a
+  soft break is a `\n`), `InlineCode`, `Emphasis`, `Strong`, `Strikethrough`, `Link`, `Image` and
+  `LineBreak`. Every construct the parser does not recognise is text.
+- **1.2** Headings carry their level and an `id`: a slug of their plain text (accents folded,
+  lower case, every run of characters other than letters and digits one hyphen, `section` when
+  nothing is left), suffixed `-2`, `-3`, … after an earlier heading with the same slug.
+- **1.3** to **1.9** Paragraphs and hard breaks, fenced and indented code (`language` the first
+  word of the info string), block quotes, lists (`ordered`, `start`, `tight` when no paragraph of
+  an item stands apart), task items (`checked`), tables (`align` per column, header, rows) and
+  thematic breaks read as CommonMark and GitHub's extensions say.
+- **1.5** Block quotes and lists open at most 32 deep; deeper markers keep their content in the
+  enclosing container. Inline containers nest at most 32 deep the same way. The tree is built
+  and walked without recursion.
+- **1.10**, **1.11** Emphasis, strong, `~`/`~~` strikethrough, code spans, escapes and
+  character references; inline, reference and autolinks (an email autolink gets `mailto:`), with
+  their titles; images with the plain text of their description as `alt`.
+- **1.12** Raw HTML stays text. A link whose destination is not relative or `http`, `https`,
+  `mailto` or `tel` (`is_safe_url`) is replaced by its content, and an image whose source is not
+  relative or `http` or `https` by its alt text.
+
+## RC-MARKDOWN-2 Drawing
+
+- **2.1** `Markdown::new(id_salt, source).show(ui)` draws `source` (text, parsed once while it
+  stays the same, or a `MarkdownDocument`) top-down with the reference sheet's spacing: headings
+  strong at 1.6, 1.3, 1.1 and 1 em with `1.2em` above and `0.5em` below, paragraphs, lists and
+  quotes `0.75em` apart (margins collapse; none above the first block or below the last),
+  paragraphs of tight list items without spacing. Lists draw their bullet or number in a `1.5em`
+  gutter; block quotes after a 3-point border in the muted color; thematic breaks as a
+  separator.
+- **2.2** With `.heading_id_prefix`, the response's document and `list_markdown_headings`
+  carry prefixed ids. A link to `#slug` of one of the document's headings (as written or
+  percent-decoded once) scrolls to it.
+- **2.3** Links draw in the accent ink, underlined, as link nodes named by their text. A click
+  reports the destination in `clicked_link` and opens it through egui (an absolute `http` or
+  `https` URL in a new tab), unless it scrolls to a heading. A link holds no other link.
+- **2.4** Code blocks draw monospace at `0.9em` on the surface with a border, scrolling
+  sideways; inline code monospace on the surface.
+- **2.5** Tables draw through Prose Table, aligned as the divider row says, scrolling sideways
+  when wider than the document.
+- **2.6** A task item draws a read-only checkbox labelled by its first paragraph, then its other
+  blocks.
+- **2.8** `.render_block(&mut |ui, block| -> bool)` is called for every block before it is
+  drawn; answering `true` means it drew it. The lab draws code blocks through Code Block this
+  way.
+- **2.9** `list_markdown_headings(document, prefix)` lists the headings in order as Outline
+  headings (prefixed id, plain text, level); `markdown_plain_text` gives inline nodes' text.
+- **2.14** `.images(MarkupImagePolicy::Show)` (the default) loads each image through Image, with
+  its alt text as the fallback; `Link` loads none and draws each as an italic link to its
+  source, named by its text or its source. Inside a link an image is its italic text.
+
+## RC-MARKDOWN-3 Accessibility
+
+- **3.1** Headings are heading nodes with their level, paragraphs paragraph nodes, lists and
+  their items list and list item nodes, block quotes blockquote nodes, code blocks code nodes
+  holding their text, task checkboxes read-only. Raw HTML is never interpreted.

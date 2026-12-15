@@ -1,0 +1,257 @@
+//! Behaviour of the message scroller, driven by role and label with keys and clicks as a user
+//! would.
+
+use egui::{Key, Role, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening,
+};
+
+/// Each row is this tall, so positions are exact.
+const ROW: f32 = 60.0;
+const VIEWPORT: f32 = 300.0;
+
+#[derive(Clone)]
+struct Row {
+    id: String,
+    mine: bool,
+    lines: usize,
+    streaming: bool,
+}
+
+struct Host {
+    rows: Vec<Row>,
+    mode: ScrollerMode,
+    opening: ScrollerOpening,
+    jumped: Vec<ScrollerEdge>,
+}
+
+fn host(count: usize, mode: ScrollerMode, opening: ScrollerOpening) -> Host {
+    Host {
+        rows: (0..count)
+            .map(|n| Row {
+                id: format!("m{n}"),
+                mine: n % 2 == 0,
+                lines: 1,
+                streaming: false,
+            })
+            .collect(),
+        mode,
+        opening,
+        jumped: Vec::new(),
+    }
+}
+
+fn harness(host: Host) -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(vec2(500.0, 400.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                let items: Vec<ScrollerItem> = host
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        ScrollerItem::message(r.id.clone())
+                            .scroll_anchor(r.mine)
+                            .streaming(r.streaming)
+                    })
+                    .collect();
+                let rows = &host.rows;
+                let out = MessageScroller::new("scroller", &items)
+                    .scroll_mode(host.mode)
+                    .default_position(host.opening)
+                    .height(VIEWPORT)
+                    .jump_button(ScrollerEdge::Start, None)
+                    .jump_button(ScrollerEdge::End, None)
+                    .show(ui, |ui, index| {
+                        let row = &rows[index];
+                        let width = ui.available_width();
+                        ui.add_sized(
+                            vec2(width, ROW * row.lines as f32),
+                            egui::Label::new(format!("Row {}", row.id)),
+                        );
+                    });
+                host.jumped.extend(out.jumped);
+            },
+            host,
+        )
+}
+
+/// The top of a row relative to the viewport's top, or none when it is out of view.
+fn top_in_view(harness: &Harness<'_, Host>, id: &str) -> Option<f32> {
+    let viewport = harness
+        .get_by_role_and_label(Role::Region, "Conversation")
+        .rect();
+    let row = harness.query_by_label(&format!("Row {id}"))?.rect();
+    (row.max.y > viewport.min.y + 0.5 && row.min.y < viewport.max.y - 0.5)
+        .then_some(row.min.y - viewport.min.y)
+}
+
+fn visible(harness: &Harness<'_, Host>, id: &str) -> bool {
+    top_in_view(harness, id).is_some()
+}
+
+// RC-MESSAGE-SCROLLER-1.1: a region named "Conversation" holding a log, one keyboard scroll
+// stop whose arrows, page keys, Home and End scroll it.
+#[test]
+fn a_named_region_that_scrolls_by_keyboard() {
+    let mut harness = harness(host(20, ScrollerMode::None, ScrollerOpening::End));
+    harness.run_steps(6);
+    harness.get_by_role(Role::Log);
+    assert!(visible(&harness, "m19"));
+    assert!(!visible(&harness, "m0"));
+    harness.key_press(Key::Tab);
+    harness.run_steps(2);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Region, "Conversation")
+            .accesskit_node()
+            .is_focused()
+    );
+    harness.key_press(Key::Home);
+    harness.run_steps(4);
+    assert!(visible(&harness, "m0"));
+    harness.key_press(Key::PageDown);
+    harness.run_steps(4);
+    assert!(!visible(&harness, "m0"));
+    harness.key_press(Key::End);
+    harness.run_steps(4);
+    assert!(visible(&harness, "m19"));
+}
+
+// RC-MESSAGE-SCROLLER-2.2: a conversation opens at its end, its start or its last anchor.
+#[test]
+fn opens_at_the_default_position() {
+    let mut start = harness(host(20, ScrollerMode::None, ScrollerOpening::Start));
+    start.run_steps(6);
+    assert!(top_in_view(&start, "m0").is_some_and(|top| top < ROW));
+
+    let mut end = harness(host(20, ScrollerMode::Follow, ScrollerOpening::End));
+    end.run_steps(6);
+    assert!(visible(&end, "m19"));
+
+    let mut rows = host(20, ScrollerMode::None, ScrollerOpening::LastAnchor);
+    for row in &mut rows.rows[11..] {
+        row.mine = false;
+    }
+    let mut anchor = harness(rows);
+    anchor.run_steps(6);
+    // m10 is the last row the reader sent: it opens at the top of the view.
+    let top = top_in_view(&anchor, "m10");
+    assert!(top.is_some_and(|top| top < 20.0), "{top:?}");
+}
+
+// RC-MESSAGE-SCROLLER-2.1: in anchor mode a new prompt is held at the top while the reply
+// grows below it, then the scroller follows once the reply outgrows the room.
+#[test]
+fn anchors_a_new_prompt_then_follows() {
+    let mut harness = harness(host(10, ScrollerMode::Anchor, ScrollerOpening::End));
+    harness.run_steps(6);
+    harness.state_mut().rows.push(Row {
+        id: "p".to_owned(),
+        mine: true,
+        lines: 1,
+        streaming: false,
+    });
+    harness.state_mut().rows.push(Row {
+        id: "r".to_owned(),
+        mine: false,
+        lines: 1,
+        streaming: true,
+    });
+    harness.run_steps(6);
+    let held = top_in_view(&harness, "p");
+    assert!(held.is_some_and(|top| top < 20.0), "{held:?}");
+    if let Some(reply) = harness.state_mut().rows.last_mut() {
+        reply.lines = 2;
+    }
+    harness.run_steps(6);
+    assert_eq!(top_in_view(&harness, "p"), held);
+    if let Some(reply) = harness.state_mut().rows.last_mut() {
+        reply.lines = 8;
+    }
+    harness.run_steps(6);
+    assert!(!visible(&harness, "p"));
+    let reply = harness.get_by_label("Row r").rect();
+    let viewport = harness
+        .get_by_role_and_label(Role::Region, "Conversation")
+        .rect();
+    assert!(reply.max.y <= viewport.max.y + 0.5);
+    assert!(reply.max.y >= viewport.max.y - 30.0);
+}
+
+// RC-MESSAGE-SCROLLER-2.2: history prepended while reading keeps the first visible message in
+// place.
+#[test]
+fn keeps_its_place_when_history_is_prepended() {
+    let mut harness = harness(host(10, ScrollerMode::None, ScrollerOpening::End));
+    harness.run_steps(6);
+    let before = top_in_view(&harness, "m9");
+    assert!(before.is_some());
+    let older: Vec<Row> = (0..5)
+        .map(|n| Row {
+            id: format!("o{n}"),
+            mine: false,
+            lines: 1,
+            streaming: false,
+        })
+        .collect();
+    harness.state_mut().rows.splice(0..0, older);
+    harness.run_steps(6);
+    assert_eq!(top_in_view(&harness, "m9"), before);
+}
+
+// RC-MESSAGE-SCROLLER-2.2: a jump button shows while its edge is out of view and brings it into
+// view, returning focus to the viewport.
+#[test]
+fn jump_buttons() {
+    let mut harness = harness(host(20, ScrollerMode::Follow, ScrollerOpening::End));
+    harness.run_steps(6);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Jump to latest")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Scroll backward")
+        .click();
+    harness.run_steps(6);
+    assert!(visible(&harness, "m0"));
+    assert_eq!(harness.state().jumped, vec![ScrollerEdge::Start]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Region, "Conversation")
+            .accesskit_node()
+            .is_focused()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Jump to latest")
+        .click();
+    harness.run_steps(6);
+    assert!(visible(&harness, "m19"));
+}
+
+// RC-MESSAGE-SCROLLER-1.2: a completed arrival is announced; a streaming one once it completes.
+#[test]
+fn announces_completed_arrivals() {
+    let mut harness = harness(host(3, ScrollerMode::Follow, ScrollerOpening::End));
+    harness.run_steps(4);
+    assert!(harness.query_by_label_contains("new message").is_none());
+    harness.state_mut().rows.push(Row {
+        id: "r".to_owned(),
+        mine: false,
+        lines: 1,
+        streaming: true,
+    });
+    harness.run_steps(4);
+    assert!(harness.query_by_label_contains("new message").is_none());
+    if let Some(reply) = harness.state_mut().rows.last_mut() {
+        reply.streaming = false;
+    }
+    harness.run_steps(4);
+    harness.get_by_label_contains("1 new message");
+}

@@ -1,0 +1,672 @@
+//! Code block: a block of code to read and reuse, under a header with its title, Copy and an
+//! optional Apply (`specs/CODE-BLOCK.md`, after ui-components' `CodeBlock`).
+
+use std::{collections::BTreeMap, ops::Range, sync::Arc};
+
+use egui::{
+    Color32, CornerRadius, FontId, Galley, Id, IdSalt, Key, Margin, Modifiers, Rect, Response,
+    RichText, Sense, Stroke, Ui, WidgetInfo,
+    accesskit::Role,
+    pos2,
+    text::{LayoutJob, TextFormat},
+    vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Button, CodeToken, CopyButton, TextMatchQuery, Variant,
+    common::{focus_visible, paint_focus_inset},
+    strings,
+    text_match::{mark_color, published_query},
+    tokenize_code,
+};
+
+/// What a block holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CodeBlockVariant {
+    /// Code, highlighted by its language.
+    #[default]
+    Code,
+    /// Commands after a prompt, and their output.
+    Terminal,
+}
+
+/// How a line stands out (`CodeBlockLine` `variant`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeLineMark {
+    /// An added line, tinted with the success tone.
+    Added,
+    /// A removed line, tinted with the danger tone.
+    Removed,
+    /// A line that draws the eye, tinted with the accent and barred at its start.
+    Highlighted,
+}
+
+/// What [`CodeBlock::show`] reports.
+#[derive(Debug)]
+pub struct CodeBlockResponse {
+    /// The block.
+    pub response: Response,
+    /// Apply was pressed: the block's value (`onApply`).
+    pub applied: Option<String>,
+    /// Copy was pressed this frame.
+    pub copied: bool,
+}
+
+/// A block of code under a header, as ui-components' `CodeBlock` (RC-CODE-BLOCK-1).
+#[must_use = "show it with `.show(ui)`"]
+#[derive(Debug)]
+pub struct CodeBlock<'a> {
+    code: &'a str,
+    id_salt: IdSalt,
+    title: Option<String>,
+    language: Option<String>,
+    variant: CodeBlockVariant,
+    prompt: String,
+    line_numbers: bool,
+    first_line_number: usize,
+    wrap: bool,
+    small: bool,
+    tokens: Option<Vec<CodeToken>>,
+    apply: Option<String>,
+    marks: BTreeMap<usize, CodeLineMark>,
+    footer: Option<String>,
+}
+
+/// One line as the block draws it.
+struct Line {
+    /// The line's text, without its line break.
+    range: Range<usize>,
+    /// A terminal line: a command (`true`) or output.
+    command: Option<bool>,
+    /// A command line that shows the prompt (not a continuation).
+    prompted: bool,
+}
+
+impl<'a> CodeBlock<'a> {
+    /// A code block of `code`, exactly as given.
+    pub fn new(code: &'a str) -> Self {
+        Self {
+            code,
+            id_salt: IdSalt::new("rusty-code-block"),
+            title: None,
+            language: None,
+            variant: CodeBlockVariant::Code,
+            prompt: "$".to_owned(),
+            line_numbers: false,
+            first_line_number: 1,
+            wrap: false,
+            small: false,
+            tokens: None,
+            apply: None,
+            marks: BTreeMap::new(),
+            footer: None,
+        }
+    }
+
+    /// Tells blocks with the same code apart.
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id_salt = IdSalt::new(id_salt);
+        self
+    }
+
+    /// The header's title; the language, or "Code" or "Terminal", by default.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// The code's language, which also picks its highlighting (`json`, `ts`, `py`, `sh`…).
+    pub fn language(mut self, language: impl Into<String>) -> Self {
+        self.language = Some(language.into());
+        self
+    }
+
+    /// Code (the default) or a terminal of commands and output.
+    pub fn variant(mut self, variant: CodeBlockVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// A terminal block's prompt; `$` by default.
+    pub fn prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.prompt = prompt.into();
+        self
+    }
+
+    /// Numbers the lines, from `first` (1 by default, `firstLineNumber`).
+    pub fn line_numbers(mut self, on: bool) -> Self {
+        self.line_numbers = on;
+        self
+    }
+
+    /// The first line's number.
+    pub fn first_line_number(mut self, first: usize) -> Self {
+        self.first_line_number = first;
+        self
+    }
+
+    /// Wraps long lines (`wrap="soft"`) instead of scrolling sideways.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    /// The small size: tighter padding and one step smaller type (`size="sm"`).
+    pub fn small(mut self, small: bool) -> Self {
+        self.small = small;
+        self
+    }
+
+    /// The caller's tokens of the code, covering it exactly in order, in place of the language's
+    /// highlighting (`tokenize`).
+    pub fn tokens(mut self, tokens: Vec<CodeToken>) -> Self {
+        self.tokens = Some(tokens);
+        self
+    }
+
+    /// Shows Apply, named `label` (or "Apply"), which reports the block's value in `applied`.
+    pub fn apply(mut self, label: Option<&str>) -> Self {
+        self.apply = Some(label.unwrap_or(strings::CODE_BLOCK_APPLY).to_owned());
+        self
+    }
+
+    /// Marks line `index` (from 0): added, removed or highlighted.
+    pub fn mark_line(mut self, index: usize, mark: CodeLineMark) -> Self {
+        self.marks.insert(index, mark);
+        self
+    }
+
+    /// Text under the code, under a rule, such as a caption.
+    pub fn footer(mut self, footer: impl Into<String>) -> Self {
+        self.footer = Some(footer.into());
+        self
+    }
+
+    /// The lines of the code: their ranges, and for a terminal block whether each is a command
+    /// (RC-CODE-BLOCK-3.1).
+    fn lines(&self) -> Vec<Line> {
+        let code = self.code;
+        let mut lines = Vec::new();
+        let mut start = 0;
+        loop {
+            let end = code[start..].find('\n').map_or(code.len(), |at| start + at);
+            let text_end = if end > start && code.as_bytes()[end - 1] == b'\r' {
+                end - 1
+            } else {
+                end
+            };
+            lines.push(Line {
+                range: start..text_end,
+                command: None,
+                prompted: false,
+            });
+            if end == code.len() {
+                break;
+            }
+            start = end + 1;
+        }
+        // The empty line after a final line break is no line of its own.
+        if lines.len() > 1 && lines.last().is_some_and(|line| line.range.is_empty()) {
+            lines.pop();
+        }
+        if self.variant == CodeBlockVariant::Terminal {
+            let mut continues = false;
+            for line in &mut lines {
+                let text = &code[line.range.clone()];
+                let prompted = text == self.prompt
+                    || text
+                        .strip_prefix(self.prompt.as_str())
+                        .is_some_and(|rest| rest.starts_with(' '));
+                let command = prompted || continues;
+                line.command = Some(command);
+                line.prompted = prompted;
+                let slashes = text.len() - text.trim_end_matches('\\').len();
+                continues = command && slashes % 2 == 1;
+            }
+        }
+        lines
+    }
+
+    /// The block's value: the code, or a terminal block's commands without their prompts
+    /// (RC-CODE-BLOCK-2.1).
+    fn value(&self, lines: &[Line]) -> (String, usize) {
+        if self.variant == CodeBlockVariant::Code {
+            return (self.code.to_owned(), 0);
+        }
+        let separator = if self.code.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let mut parts = Vec::new();
+        let mut count = 0;
+        for line in lines.iter().filter(|line| line.command == Some(true)) {
+            let text = &self.code[line.range.clone()];
+            if line.prompted {
+                count += 1;
+                let command = text
+                    .strip_prefix(self.prompt.as_str())
+                    .unwrap_or(text)
+                    .strip_prefix(' ')
+                    .unwrap_or("");
+                parts.push(command);
+            } else {
+                parts.push(text);
+            }
+        }
+        if count == 0 {
+            return (self.code.to_owned(), 0);
+        }
+        (parts.join(separator), count)
+    }
+
+    /// Draws the block.
+    pub fn show(self, ui: &mut Ui) -> CodeBlockResponse {
+        let theme = Theme::of(ui);
+        let tokens_theme = theme.tokens;
+        let id = ui.make_persistent_id(self.id_salt);
+        let lines = self.lines();
+        let (value, commands) = self.value(&lines);
+        let title = self
+            .title
+            .clone()
+            .or_else(|| self.language.clone())
+            .unwrap_or_else(|| {
+                match self.variant {
+                    CodeBlockVariant::Code => strings::CODE_BLOCK_CODE,
+                    CodeBlockVariant::Terminal => strings::CODE_BLOCK_TERMINAL,
+                }
+                .to_owned()
+            });
+        let copy_label = match (self.variant, commands) {
+            (CodeBlockVariant::Code, _) => strings::CODE_BLOCK_COPY.to_owned(),
+            (CodeBlockVariant::Terminal, 0) => strings::CODE_BLOCK_COPY_OUTPUT.to_owned(),
+            (CodeBlockVariant::Terminal, count) => strings::code_block_copy_commands(count),
+        };
+        let tokens = match (&self.tokens, self.variant) {
+            (_, CodeBlockVariant::Terminal) => None,
+            (Some(tokens), _) => Some(tokens.clone()),
+            (None, _) => self
+                .language
+                .as_deref()
+                .and_then(|language| tokenize_code(language, self.code)),
+        };
+        let query = published_query(ui.ctx());
+        let mut applied = None;
+        let mut copied = false;
+        let frame = egui::Frame::new()
+            .fill(theme.surface())
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(rusty_theme::radius(tokens_theme.radius));
+        let inner = frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            // `.ui-code-block__header`: `padding: 2px 4px 2px 12px`, a rule under it.
+            let header = egui::Frame::new()
+                .inner_margin(Margin {
+                    left: if self.small { 10 } else { 12 },
+                    right: 4,
+                    top: 2,
+                    bottom: 2,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(Size::Sm.control_height(tokens_theme));
+                    crate::common::row_with_trail(
+                        ui,
+                        id.with("header"),
+                        egui::Align::Center,
+                        0.0,
+                        8.0,
+                        |ui| {
+                            let size = if self.small {
+                                tokens_theme.font_size_xs
+                            } else {
+                                tokens_theme.font_size_sm
+                            };
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&title)
+                                        .font(theme.mono(size))
+                                        .color(theme.muted()),
+                                )
+                                .truncate()
+                                .selectable(false),
+                            );
+                        },
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            if let Some(label) = &self.apply
+                                && ui
+                                    .add(
+                                        Button::new(label.as_str())
+                                            .variant(Variant::Ghost)
+                                            .size(Size::Sm),
+                                    )
+                                    .clicked()
+                            {
+                                applied = Some(value.clone());
+                            }
+                            copied = CopyButton::new(value.clone())
+                                .label(copy_label.clone())
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm)
+                                .show(ui)
+                                .copied;
+                        },
+                    );
+                });
+            let rule = header.response.rect;
+            ui.painter().hline(
+                rule.x_range(),
+                rule.bottom(),
+                Stroke::new(1.0, theme.border()),
+            );
+            self.code_area(ui, &theme, id, &lines, tokens.as_deref(), query.as_ref());
+            if let Some(footer) = &self.footer {
+                let top = ui.cursor().top();
+                ui.painter().hline(
+                    ui.max_rect().x_range(),
+                    top,
+                    Stroke::new(1.0, theme.border()),
+                );
+                // `.ui-code-block__footer { padding: 6px 12px }`, muted small type.
+                let (x, y) = if self.small { (10, 4) } else { (12, 6) };
+                egui::Frame::new()
+                    .inner_margin(Margin::symmetric(x, y))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let size = if self.small {
+                            tokens_theme.font_size_xs
+                        } else {
+                            tokens_theme.font_size_sm
+                        };
+                        ui.label(
+                            RichText::new(footer)
+                                .font(theme.font(size, Weight::Regular))
+                                .color(theme.muted()),
+                        );
+                    });
+            }
+        });
+        let response = inner.response;
+        // RC-CODE-BLOCK-1.1: a group named by its title.
+        let group = ui.interact(response.rect, id.with("group"), Sense::hover());
+        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
+        CodeBlockResponse {
+            response,
+            applied,
+            copied,
+        }
+    }
+
+    /// `.ui-code-block__code`: the lines, a gutter of numbers when asked, scrolling sideways
+    /// unless they wrap (RC-CODE-BLOCK-1.2, 1.3, 1.5, 1.6).
+    fn code_area(
+        &self,
+        ui: &mut Ui,
+        theme: &Theme,
+        id: Id,
+        lines: &[Line],
+        tokens: Option<&[CodeToken]>,
+        query: Option<&TextMatchQuery>,
+    ) {
+        let tokens_theme = theme.tokens;
+        // `padding: 10px 12px; font-size: 0.9em; line-height: 1.45`; small `8px 10px`, `0.8em`.
+        let (pad_x, pad_y, scale) = if self.small {
+            (10.0, 8.0, 0.8)
+        } else {
+            (12.0, 10.0, 0.9)
+        };
+        let font = theme.mono(tokens_theme.font_size_md * scale);
+        let line_height = font.size * 1.45;
+        let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
+        let last_number = self.first_line_number + lines.len().saturating_sub(1);
+        let digits = last_number.to_string().len();
+        // `--ref-code-block-gutter: digits * 1ch + 20px`, numbers `padding-inline: 8px 12px`.
+        let gutter = if self.line_numbers {
+            digits as f32 * char_width + 20.0
+        } else {
+            pad_x
+        };
+        let width = ui.available_width();
+        let wrap_width = if self.wrap {
+            (width - gutter - pad_x).max(char_width * 8.0)
+        } else {
+            f32::INFINITY
+        };
+        let galleys: Vec<Arc<Galley>> = lines
+            .iter()
+            .map(|line| {
+                let job = self.line_job(theme, &font, line_height, line, tokens, query, wrap_width);
+                ui.fonts_mut(|fonts| fonts.layout_job(job))
+            })
+            .collect();
+        let heights: Vec<f32> = galleys
+            .iter()
+            .map(|galley| galley.size().y.max(line_height))
+            .collect();
+        let total_height: f32 = heights.iter().sum::<f32>() + pad_y * 2.0;
+        let content_width = galleys
+            .iter()
+            .map(|galley| galley.size().x)
+            .fold(0.0_f32, f32::max)
+            + pad_x;
+        let (area, _) = ui.allocate_exact_size(vec2(width, total_height), Sense::hover());
+        let view = Rect::from_min_max(pos2(area.left() + gutter, area.top()), area.max);
+        let scroll_id = id.with("scroll");
+        let overflowing = !self.wrap && content_width > view.width() + 0.5;
+        let mut offset = 0.0;
+        let max_offset = (content_width - view.width()).max(0.0);
+        // RC-CODE-BLOCK-1.3: scrolling code joins the tab order and scrolls with the arrows, the
+        // pointer's wheel or a drag.
+        let sense = if overflowing {
+            Sense::FOCUSABLE | Sense::DRAG
+        } else {
+            Sense::hover()
+        };
+        let scroller = ui.interact(view, scroll_id, sense);
+        if overflowing {
+            offset = scroll_sideways(ui, &scroller, scroll_id, max_offset);
+        }
+        let code_text = self.code.to_owned();
+        scroller.widget_info(|| WidgetInfo::labeled(Role::Label, true, &code_text));
+        let painter = ui.painter_at(area);
+        let mut y = area.top() + pad_y;
+        let code_painter = painter.with_clip_rect(view.intersect(area));
+        for (index, (galley, height)) in galleys.iter().zip(&heights).enumerate() {
+            let row = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), *height));
+            if let Some(mark) = self.marks.get(&index) {
+                let tint =
+                    |tone: Color32, amount: f32| Theme::mix(Color32::TRANSPARENT, tone, amount);
+                let fill = match mark {
+                    CodeLineMark::Added => tint(tokens_theme.success.color(), tokens_theme.tint),
+                    CodeLineMark::Removed => tint(tokens_theme.danger.color(), tokens_theme.tint),
+                    CodeLineMark::Highlighted => tint(theme.accent(), tokens_theme.tint_subtle),
+                };
+                painter.rect_filled(row, CornerRadius::ZERO, fill);
+                if *mark == CodeLineMark::Highlighted {
+                    painter.rect_filled(
+                        Rect::from_min_size(row.min, vec2(2.0, row.height())),
+                        CornerRadius::ZERO,
+                        theme.accent(),
+                    );
+                }
+            }
+            code_painter.galley(pos2(view.left() - offset, y), galley.clone(), theme.text());
+            if self.line_numbers {
+                let number = (self.first_line_number + index).to_string();
+                let number = painter.layout_no_wrap(number, font.clone(), theme.muted());
+                painter.galley(
+                    pos2(area.left() + gutter - 12.0 - number.size().x, y),
+                    number,
+                    theme.muted(),
+                );
+            }
+            y += height;
+        }
+        if overflowing && focus_visible(&scroller) {
+            paint_focus_inset(&painter, area, CornerRadius::ZERO, theme);
+        }
+    }
+
+    /// One line's text as a layout: a terminal prompt muted, output muted, and code coloured by
+    /// its tokens' types, the published query's hits marked.
+    #[allow(clippy::too_many_arguments)]
+    fn line_job(
+        &self,
+        theme: &Theme,
+        font: &FontId,
+        line_height: f32,
+        line: &Line,
+        tokens: Option<&[CodeToken]>,
+        query: Option<&TextMatchQuery>,
+        wrap_width: f32,
+    ) -> LayoutJob {
+        let tokens_theme = theme.tokens;
+        let text = &self.code[line.range.clone()];
+        let plain = TextFormat {
+            font_id: font.clone(),
+            color: theme.text(),
+            line_height: Some(line_height),
+            ..TextFormat::default()
+        };
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = wrap_width;
+        job.wrap.break_anywhere = true;
+        // Pieces of the line, each with its format, before the query's marks split them.
+        let mut pieces: Vec<(Range<usize>, TextFormat)> = Vec::new();
+        match line.command {
+            Some(true) => {
+                if line.prompted {
+                    let muted = TextFormat {
+                        color: theme.muted(),
+                        ..plain.clone()
+                    };
+                    job.append(&format!("{} ", self.prompt), 0.0, muted);
+                    let start = line.range.start + self.prompt.len();
+                    let start =
+                        (start + usize::from(text.len() > self.prompt.len())).min(line.range.end);
+                    pieces.push((start..line.range.end, plain.clone()));
+                } else {
+                    pieces.push((line.range.clone(), plain.clone()));
+                }
+            }
+            Some(false) => pieces.push((
+                line.range.clone(),
+                TextFormat {
+                    color: theme.muted(),
+                    ..plain.clone()
+                },
+            )),
+            None => match tokens {
+                Some(tokens) => {
+                    for token in tokens {
+                        let start = token.range.start.max(line.range.start);
+                        let end = token.range.end.min(line.range.end);
+                        if start >= end {
+                            continue;
+                        }
+                        let color = match token.kind.as_deref() {
+                            Some("keyword") => theme.accent_ink(),
+                            Some("string" | "key") => tokens_theme.success.color(),
+                            Some("number" | "literal") => tokens_theme.warning.color(),
+                            Some("comment" | "punctuation") => theme.muted(),
+                            _ => theme.text(),
+                        };
+                        pieces.push((
+                            start..end,
+                            TextFormat {
+                                color,
+                                italics: token.kind.as_deref() == Some("comment"),
+                                ..plain.clone()
+                            },
+                        ));
+                    }
+                }
+                None => pieces.push((line.range.clone(), plain.clone())),
+            },
+        }
+        let hits: Vec<(Range<usize>, usize)> = query
+            .map(|query| {
+                query
+                    .ranges(text)
+                    .into_iter()
+                    .map(|hit| {
+                        (
+                            hit.range.start + line.range.start..hit.range.end + line.range.start,
+                            hit.term,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (range, format) in pieces {
+            let mut at = range.start;
+            for (hit, term) in &hits {
+                let start = hit.start.max(at);
+                let end = hit.end.min(range.end);
+                if start >= end {
+                    continue;
+                }
+                job.append(&self.code[at..start], 0.0, format.clone());
+                job.append(
+                    &self.code[start..end],
+                    0.0,
+                    TextFormat {
+                        background: mark_color(theme, *term),
+                        ..format.clone()
+                    },
+                );
+                at = end;
+            }
+            job.append(&self.code[at..range.end], 0.0, format);
+        }
+        if job.sections.is_empty() {
+            job.append("", 0.0, plain);
+        }
+        job
+    }
+}
+
+/// Scrolls overflowing content sideways (RC-CODE-BLOCK-1.3, RC-MATH-PREVIEW-1.1): the arrows,
+/// Home and End while `scroller` has focus, a drag, and the wheel over it. Answers the offset,
+/// kept in temp memory under `scroll_id`.
+pub(crate) fn scroll_sideways(ui: &Ui, scroller: &Response, scroll_id: Id, max_offset: f32) -> f32 {
+    let mut offset: f32 = ui.data(|data| data.get_temp(scroll_id)).unwrap_or(0.0);
+    if scroller.has_focus() {
+        let step = ui.input_mut(|input| {
+            let mut step = 0.0;
+            if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
+                step += 40.0;
+            }
+            if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
+                step -= 40.0;
+            }
+            if input.consume_key(Modifiers::NONE, Key::Home) {
+                step = -f32::INFINITY;
+            }
+            if input.consume_key(Modifiers::NONE, Key::End) {
+                step = f32::INFINITY;
+            }
+            step
+        });
+        offset += step;
+    }
+    offset -= scroller.drag_delta().x;
+    if scroller.hovered() {
+        let delta = ui.input(|input| input.smooth_scroll_delta);
+        let sideways = if delta.x.abs() > 0.0 {
+            delta.x
+        } else if ui.input(|input| input.modifiers.shift) {
+            delta.y
+        } else {
+            0.0
+        };
+        offset -= sideways;
+    }
+    offset = offset.clamp(0.0, max_offset);
+    ui.data_mut(|data| data.insert_temp(scroll_id, offset));
+    offset
+}

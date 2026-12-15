@@ -1,0 +1,248 @@
+//! What a chat is made of besides its messages: participants, presets and the outgoing message
+//! (`chat-model.ts`).
+
+use crate::{ChatAuthor, ChatMessageData, ChatPart, ComposerMessage, MessageToken, PresenceStatus};
+
+/// Who takes part: a person or an assistant (`ChatParticipant.kind`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ParticipantKind {
+    /// A person: the default.
+    #[default]
+    Person,
+    /// An assistant, an agent or a bot.
+    Assistant,
+}
+
+/// One participant of a conversation (`ChatParticipant`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatParticipant {
+    /// Identifies the participant; messages name it as their `author_id`.
+    pub id: String,
+    /// Their display name.
+    pub name: String,
+    /// A person or an assistant.
+    pub kind: ParticipantKind,
+    /// Their presence, when known.
+    pub status: Option<PresenceStatus>,
+}
+
+impl ChatParticipant {
+    /// A person `id` named `name`.
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    /// An assistant `id` named `name`.
+    pub fn assistant(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            kind: ParticipantKind::Assistant,
+            ..Self::new(id, name)
+        }
+    }
+
+    /// Their presence.
+    #[must_use]
+    pub fn status(mut self, status: PresenceStatus) -> Self {
+        self.status = Some(status);
+        self
+    }
+
+    /// The author a message of theirs shows.
+    pub(crate) fn author(&self) -> ChatAuthor {
+        let author = ChatAuthor::new(self.name.clone()).color_key(self.id.clone());
+        match self.status {
+            Some(status) => author.status(status),
+            None => author,
+        }
+    }
+}
+
+/// A ready-made kind of chat (`preset`, RC-CHAT-1.6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ChatPreset {
+    /// Every option is the host's: the default.
+    #[default]
+    None,
+    /// Two or more people talk, with or without assistants among them.
+    Standard,
+    /// The reader talks with an assistant.
+    Assistant,
+}
+
+/// How long a streaming reply shows its thinking line (`thinkingUntil`, RC-CHAT-3.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ThinkingUntil {
+    /// Until the reply shows any part.
+    Content,
+    /// Until its text streams in: the default.
+    #[default]
+    Text,
+    /// Until it ends, as a writing indicator while its text streams.
+    End,
+}
+
+/// What the chat waits for the host to do (`data-action` of the progress line, RC-CHAT-4.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChatProgressAction {
+    /// A message is sent.
+    Send,
+    /// A message sent while a reply runs is queued.
+    Queue,
+    /// A message steers the running reply.
+    Steer,
+    /// An edit is saved.
+    Save,
+    /// A queued message is removed.
+    Remove,
+}
+
+/// A message the reader sent while a reply ran, waiting for it to end (`ChatQueuedMessage`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatQueuedMessage {
+    /// Identifies the queued message.
+    pub id: String,
+    /// The text, pills as their text.
+    pub text: String,
+    /// The mentions and commands, by byte ranges of the text.
+    pub tokens: Vec<MessageToken>,
+    /// The message it replies to.
+    pub reply_to: Option<String>,
+}
+
+impl ChatQueuedMessage {
+    /// A queued message `id` of plain `text`.
+    pub fn new(id: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// What the reader did to the queue (`ChatQueueOperation`): the host applies it, or takes the
+/// whole proposed queue the response carries beside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatQueueOperation {
+    /// A queued message's text was edited.
+    Edit {
+        /// The message.
+        id: String,
+        /// Its new text.
+        text: String,
+        /// Its new tokens.
+        tokens: Vec<MessageToken>,
+    },
+    /// A queued message was removed.
+    Remove {
+        /// The message.
+        id: String,
+    },
+    /// The queue was reordered: every id, in the new order.
+    Reorder {
+        /// The ids.
+        ids: Vec<String>,
+    },
+}
+
+/// The reader's message as the chat sends it (`ChatOutgoingMessage`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatOutgoingMessage {
+    /// The text, pills as their text.
+    pub text: String,
+    /// The mentions and commands, by byte ranges of the text.
+    pub tokens: Vec<MessageToken>,
+    /// The message it replies to.
+    pub reply_to: Option<String>,
+}
+
+impl ChatOutgoingMessage {
+    pub(crate) fn from_composer(message: ComposerMessage, reply_to: Option<String>) -> Self {
+        Self {
+            text: message.text,
+            tokens: message.tokens,
+            reply_to,
+        }
+    }
+}
+
+/// A message's text: its text parts, then its code, one block each (`readMessageText`).
+pub(crate) fn read_message_text(message: &ChatMessageData) -> String {
+    let blocks: Vec<&str> = message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            ChatPart::Text(text) => Some(text.text.as_str()),
+            ChatPart::Code(code) => Some(code.code.as_str()),
+            _ => None,
+        })
+        .collect();
+    blocks.join("\n\n")
+}
+
+/// The most characters a quote's excerpt keeps.
+const EXCERPT_LENGTH: usize = 140;
+
+/// One line of `text`, cut with an ellipsis past 140 characters (`toExcerpt`).
+pub(crate) fn to_excerpt(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= EXCERPT_LENGTH {
+        return line;
+    }
+    let cut: String = line.chars().take(EXCERPT_LENGTH - 1).collect();
+    format!("{}\u{2026}", cut.trim_end())
+}
+
+/// Whether the message has written text: a text part holding more than spaces.
+pub(crate) fn has_written_text(message: &ChatMessageData) -> bool {
+    message
+        .parts
+        .iter()
+        .any(|part| matches!(part, ChatPart::Text(text) if !text.text.trim().is_empty()))
+}
+
+/// The message's first text part as the composer edits it.
+pub(crate) fn editable_text(message: &ChatMessageData) -> Option<ComposerMessage> {
+    message.parts.iter().find_map(|part| match part {
+        ChatPart::Text(text) => Some(ComposerMessage {
+            text: text.text.clone(),
+            tokens: text.tokens.clone(),
+        }),
+        _ => None,
+    })
+}
+
+/// Whether a streaming reply waits for the reader: a call asks for approval or a question card
+/// waits for answers (RC-CHAT-1.2).
+pub(crate) fn awaits_reader(message: &ChatMessageData) -> bool {
+    message.parts.iter().any(|part| match part {
+        ChatPart::ToolCall(tool) => {
+            tool.call.status == crate::ToolCallStatus::ApprovalRequested
+                && tool
+                    .call
+                    .approval
+                    .as_ref()
+                    .is_none_or(|approval| approval.decision.is_none())
+        }
+        ChatPart::Question(question) => question.status == crate::ChatQuestionStatus::Pending,
+        _ => false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excerpts_are_one_line_and_cut() {
+        assert_eq!(to_excerpt("  two\n lines  "), "two lines");
+        let long = "word ".repeat(40);
+        let cut = to_excerpt(&long);
+        assert!(cut.chars().count() <= 140);
+        assert!(cut.ends_with('\u{2026}'));
+    }
+}

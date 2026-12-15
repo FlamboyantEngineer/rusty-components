@@ -479,6 +479,9 @@ impl<'a> InlineEdit<'a> {
                 autosize: false,
                 read_only: false,
                 ring_on_focus: true,
+                highlight: None,
+                mono: false,
+                tokens: None,
                 frame: FrameState {
                     focused: false,
                     dirty: false,

@@ -16,6 +16,8 @@ use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
 use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
+use crate::conversation_labs::{self, ConversationState};
+use crate::data_view_labs;
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
 use crate::emoji_labs::{self, EmojiState};
@@ -32,6 +34,7 @@ use crate::picker_labs::{self, PickerState};
 use crate::scroll_labs::{self, ScrollState};
 use crate::section::{caption, row, section};
 use crate::simple_field_labs::{self, SimpleFieldState};
+use crate::text_labs::{self, TextState};
 
 /// One lab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -107,6 +110,16 @@ pub enum Lab {
     SignaturePad,
     /// Pictures browsed and searched as thumbnails, one inserted.
     AssetPicker,
+    /// Rows of bars and milestones over time.
+    Timeline,
+    /// Events on a month, week or day grid or in an agenda.
+    CalendarView,
+    /// Cards in columns and lanes, moved by drag and keys.
+    Board,
+    /// Tiles on a grid of columns and rows.
+    DashboardGrid,
+    /// Two sets of items against each other, with coverage counts.
+    RelationMatrix,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -153,6 +166,54 @@ pub enum Lab {
     FloatingToolbar,
     /// The command palette.
     CommandPalette,
+    /// Code blocks.
+    CodeBlock,
+    /// LaTeX typeset as math, and the math field.
+    MathPreview,
+    /// Attachments, their lists and composed attachments.
+    Attachment,
+    /// Hotspot buttons over a zoomable image.
+    ImageHotspots,
+    /// A lightbox over a set of pictures and files.
+    MediaViewer,
+    /// Two texts compared line by line.
+    TextDiff,
+    /// Two hierarchies aligned row by row.
+    TreeCompare,
+    /// A three-way merge of two texts.
+    MergeView,
+    /// Two rich documents compared block by block.
+    RedlineCompare,
+    /// Markdown drawn as prose.
+    Markdown,
+    /// A comment box with submit, cancel and mentions.
+    CommentComposer,
+    /// A comment thread with replies, resolve, reactions and activity.
+    CommentThread,
+    /// A chat transcript with messages, grouping and conversation parts.
+    ChatTranscript,
+    /// A message scroller with anchor and follow modes and jump buttons.
+    MessageScroller,
+    /// A message composer with controls, editing, recall and a pending state.
+    MessageComposer,
+    /// Chat activity.
+    ChatActivity,
+    /// Chat tool call.
+    ChatToolCall,
+    /// Chat parts.
+    ChatParts,
+    /// Chat question.
+    ChatQuestion,
+    /// Chat message actions.
+    ChatMessageActions,
+    /// Chat model picker.
+    ChatModelPicker,
+    /// Chat stream.
+    ChatStream,
+    /// The chat.
+    Chat,
+    /// The chat list.
+    ChatList,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -341,6 +402,11 @@ impl Lab {
         Self::FileField,
         Self::SignaturePad,
         Self::AssetPicker,
+        Self::Timeline,
+        Self::CalendarView,
+        Self::Board,
+        Self::DashboardGrid,
+        Self::RelationMatrix,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -364,6 +430,30 @@ impl Lab {
         Self::ConditionBuilder,
         Self::FloatingToolbar,
         Self::CommandPalette,
+        Self::CodeBlock,
+        Self::MathPreview,
+        Self::Attachment,
+        Self::ImageHotspots,
+        Self::MediaViewer,
+        Self::TextDiff,
+        Self::TreeCompare,
+        Self::MergeView,
+        Self::RedlineCompare,
+        Self::Markdown,
+        Self::CommentComposer,
+        Self::CommentThread,
+        Self::ChatTranscript,
+        Self::MessageScroller,
+        Self::MessageComposer,
+        Self::ChatActivity,
+        Self::ChatToolCall,
+        Self::ChatParts,
+        Self::ChatQuestion,
+        Self::ChatMessageActions,
+        Self::ChatModelPicker,
+        Self::ChatStream,
+        Self::Chat,
+        Self::ChatList,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -478,6 +568,11 @@ impl Lab {
             Self::FileField => "file-field",
             Self::SignaturePad => "signature-pad",
             Self::AssetPicker => "asset-picker",
+            Self::Timeline => "timeline",
+            Self::CalendarView => "calendar-view",
+            Self::Board => "board",
+            Self::DashboardGrid => "dashboard-grid",
+            Self::RelationMatrix => "relation-matrix",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -501,6 +596,30 @@ impl Lab {
             Self::ConditionBuilder => "condition-builder",
             Self::FloatingToolbar => "floating-toolbar",
             Self::CommandPalette => "command-palette",
+            Self::CodeBlock => "code-block",
+            Self::MathPreview => "math-preview",
+            Self::Attachment => "attachment",
+            Self::ImageHotspots => "image-hotspots",
+            Self::MediaViewer => "media-viewer",
+            Self::TextDiff => "text-diff",
+            Self::TreeCompare => "tree-compare",
+            Self::MergeView => "merge-view",
+            Self::RedlineCompare => "redline-compare",
+            Self::Markdown => "markdown",
+            Self::CommentComposer => "comment-composer",
+            Self::CommentThread => "comment-thread",
+            Self::ChatTranscript => "chat-transcript",
+            Self::MessageScroller => "message-scroller",
+            Self::MessageComposer => "message-composer",
+            Self::ChatActivity => "chat-activity",
+            Self::ChatToolCall => "chat-tool-call",
+            Self::ChatParts => "chat-parts",
+            Self::ChatQuestion => "chat-question",
+            Self::ChatMessageActions => "chat-message-actions",
+            Self::ChatModelPicker => "chat-model-picker",
+            Self::ChatStream => "chat-stream",
+            Self::Chat => "chat",
+            Self::ChatList => "chat-list",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -621,6 +740,11 @@ impl Lab {
             Self::FileField => "File field",
             Self::SignaturePad => "Signature pad",
             Self::AssetPicker => "Asset picker",
+            Self::Timeline => "Timeline",
+            Self::CalendarView => "Calendar view",
+            Self::Board => "Board",
+            Self::DashboardGrid => "Dashboard grid",
+            Self::RelationMatrix => "Relation matrix",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -644,6 +768,30 @@ impl Lab {
             Self::ConditionBuilder => "Condition builder",
             Self::FloatingToolbar => "Floating toolbar",
             Self::CommandPalette => "Command palette",
+            Self::CodeBlock => "Code block",
+            Self::MathPreview => "Math preview",
+            Self::Attachment => "Attachment",
+            Self::ImageHotspots => "Image hotspots",
+            Self::MediaViewer => "Media viewer",
+            Self::TextDiff => "Text diff",
+            Self::TreeCompare => "Tree compare",
+            Self::MergeView => "Merge view",
+            Self::RedlineCompare => "Redline compare",
+            Self::Markdown => "Markdown",
+            Self::CommentComposer => "Comment composer",
+            Self::CommentThread => "Comment thread",
+            Self::ChatTranscript => "Chat transcript",
+            Self::MessageScroller => "Message scroller",
+            Self::MessageComposer => "Message composer",
+            Self::ChatActivity => "Chat activity",
+            Self::ChatToolCall => "Chat tool call",
+            Self::ChatParts => "Chat parts",
+            Self::ChatQuestion => "Chat question",
+            Self::ChatMessageActions => "Chat message actions",
+            Self::ChatModelPicker => "Chat model picker",
+            Self::ChatStream => "Chat stream",
+            Self::Chat => "Chat",
+            Self::ChatList => "Chat list",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -807,6 +955,21 @@ impl Lab {
                 "A signature drawn with the pointer, typed as a name, or given as an image."
             }
             Self::AssetPicker => "Browse and search pictures as thumbnails, then insert one.",
+            Self::Timeline => {
+                "Rows of bars and milestones over time, with dependencies, moves and resizes."
+            }
+            Self::CalendarView => {
+                "Events on a month, week or day grid or in an agenda, moved by drag and keys."
+            }
+            Self::Board => {
+                "Cards in columns and lanes, counted against limits and moved by drag and keys."
+            }
+            Self::DashboardGrid => {
+                "Tiles on a column grid, moved and resized by drag and keys, reflowed when narrow."
+            }
+            Self::RelationMatrix => {
+                "Rows against columns with a mark per relation, coverage counts and cell actions."
+            }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
             }
@@ -857,6 +1020,76 @@ impl Lab {
             }
             Self::CommandPalette => {
                 "A modal search over commands, opened from anywhere by Ctrl+K, with pages."
+            }
+            Self::CodeBlock => {
+                "Code to read and reuse: highlighting, line numbers, terminals, Copy and Apply."
+            }
+            Self::MathPreview => {
+                "LaTeX typeset as math through a MathML allow-list, and a field that previews it."
+            }
+            Self::Attachment => {
+                "Files attached to a message: thumbnails, chips, upload progress, errors, removal."
+            }
+            Self::ImageHotspots => {
+                "Pressable parts of an image that stay in place as the reader zooms and scrolls."
+            }
+            Self::MediaViewer => {
+                "A lightbox that pages through pictures and files, and zooms and turns pictures."
+            }
+            Self::TextDiff => {
+                "Two texts compared line by line, with word changes, folds and line notes."
+            }
+            Self::TreeCompare => {
+                "Two hierarchies side by side, marked added, removed, changed or moved."
+            }
+            Self::MergeView => {
+                "A three-way merge: both sides and their base, and a result with conflicts to resolve."
+            }
+            Self::RedlineCompare => {
+                "Two documents compared block by block: words, kinds, formatting and moves, with decisions."
+            }
+            Self::Markdown => {
+                "Markdown as prose: headings, lists, tasks, quotes, code, tables, links and images."
+            }
+            Self::CommentComposer => {
+                "A comment box: post with Ctrl+Enter, cancel, pending and failed saves, compact states and @ mentions."
+            }
+            Self::CommentThread => {
+                "Comments on an anchor: replies, resolve, edit and delete, reactions, activity rows and a reply box."
+            }
+            Self::ChatTranscript => {
+                "A conversation that follows or anchors, loads history in place, jumps to the latest, the unread and a highlight, with message states and parts."
+            }
+            Self::MessageScroller => {
+                "A scrolling message list that opens at an end or the last prompt, follows or anchors new prompts, keeps its place when history is prepended and offers jump buttons."
+            }
+            Self::MessageComposer => {
+                "A message box that grows, sends on Enter, queues or sends at once while a reply runs, edits and recalls messages, with a row of menu, attach, emoji, select and toggle controls."
+            }
+            Self::ChatActivity => {
+                "An assistant's reasoning, groups of steps, plan and status line, opening while the work goes on and collapsing once it ends."
+            }
+            Self::ChatToolCall => {
+                "A call of a tool by an assistant: its status, label and duration over its arguments and result, with the reader's approval when it asks."
+            }
+            Self::ChatParts => {
+                "The parts of one message: text with citations and pills, groups of steps, sources, files, code, diffs and approvals."
+            }
+            Self::ChatQuestion => {
+                "A card of questions from an assistant: options with previews, Other, free text and tabs, then a summary of the answers."
+            }
+            Self::ChatMessageActions => {
+                "A message's commands as a bar and a context menu: copy, ratings with feedback details, reply, react, edit and delete."
+            }
+            Self::ChatModelPicker => {
+                "Choosing the model and its reasoning effort from a composer control."
+            }
+            Self::ChatStream => "A streamed reply folded event by event into a message's parts.",
+            Self::Chat => {
+                "A conversation in one widget: header, transcript, thinking line, composer and disclaimer."
+            }
+            Self::ChatList => {
+                "The conversations to open: New chat, search, rows with avatars, last messages and unread counts, and Load more."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1105,6 +1338,11 @@ impl Lab {
             Self::FileField => file_labs::file_field(ui, &mut state.files),
             Self::SignaturePad => file_labs::signature_pad(ui, &mut state.files),
             Self::AssetPicker => asset_lab::asset_picker(ui, &mut state.assets),
+            Self::Timeline => data_view_labs::timeline(ui, &mut state.data_views),
+            Self::CalendarView => data_view_labs::calendar_view(ui, &mut state.data_views),
+            Self::Board => data_view_labs::board(ui, &mut state.data_views),
+            Self::DashboardGrid => data_view_labs::dashboard_grid(ui, &mut state.data_views),
+            Self::RelationMatrix => data_view_labs::relation_matrix(ui, &mut state.data_views),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
@@ -1134,6 +1372,44 @@ impl Lab {
             Self::ConditionBuilder => form_labs::condition_builder(ui, &mut state.forms),
             Self::FloatingToolbar => form_labs::floating_toolbar(ui, &mut state.forms),
             Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
+            Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
+            Self::MathPreview => text_labs::math_preview(ui, &mut state.text),
+            Self::Attachment => text_labs::attachment(ui, &mut state.text),
+            Self::ImageHotspots => text_labs::image_hotspots(ui, &mut state.text),
+            Self::MediaViewer => text_labs::media_viewer(ui, &mut state.text),
+            Self::TextDiff => text_labs::text_diff(ui, &mut state.text),
+            Self::TreeCompare => text_labs::tree_compare(ui, &mut state.text),
+            Self::MergeView => text_labs::merge_view(ui, &mut state.text),
+            Self::RedlineCompare => text_labs::redline_compare(ui, &mut state.text),
+            Self::Markdown => text_labs::markdown(ui, &mut state.text),
+            Self::CommentComposer => {
+                conversation_labs::comment_composer(ui, &mut state.conversation);
+            }
+            Self::CommentThread => {
+                conversation_labs::comment_thread(ui, &mut state.conversation);
+            }
+            Self::ChatTranscript => {
+                conversation_labs::chat_transcript(ui, &mut state.conversation);
+            }
+            Self::MessageScroller => {
+                conversation_labs::message_scroller(ui, &mut state.conversation);
+            }
+            Self::MessageComposer => {
+                conversation_labs::message_composer(ui, &mut state.conversation);
+            }
+            Self::ChatActivity => conversation_labs::chat_activity(ui, &mut state.conversation),
+            Self::ChatToolCall => conversation_labs::chat_tool_call(ui, &mut state.conversation),
+            Self::ChatParts => conversation_labs::chat_parts(ui, &mut state.conversation),
+            Self::ChatQuestion => conversation_labs::chat_question(ui, &mut state.conversation),
+            Self::ChatMessageActions => {
+                conversation_labs::chat_message_actions(ui, &mut state.conversation);
+            }
+            Self::ChatModelPicker => {
+                conversation_labs::chat_model_picker(ui, &mut state.conversation);
+            }
+            Self::ChatStream => conversation_labs::chat_stream(ui, &mut state.conversation),
+            Self::Chat => conversation_labs::chat(ui, &mut state.conversation),
+            Self::ChatList => conversation_labs::chat_list(ui, &mut state.conversation),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
@@ -1256,6 +1532,7 @@ pub struct State {
     pickers: PickerState,
     files: FileState,
     assets: asset_lab::AssetState,
+    data_views: data_view_labs::DataViewState,
     number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
@@ -1268,6 +1545,8 @@ pub struct State {
     scroll: ScrollState,
     arrange: ArrangeState,
     codes: CodeState,
+    text: TextState,
+    conversation: ConversationState,
     characters: CharacterState,
     emoji: EmojiState,
     overlay: OverlayState,
@@ -1301,6 +1580,7 @@ impl Default for State {
             pickers: PickerState::default(),
             files: FileState::default(),
             assets: asset_lab::AssetState::default(),
+            data_views: data_view_labs::DataViewState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
@@ -1313,6 +1593,8 @@ impl Default for State {
             scroll: ScrollState::default(),
             arrange: ArrangeState::default(),
             codes: CodeState::default(),
+            text: TextState::default(),
+            conversation: ConversationState::default(),
             characters: CharacterState::default(),
             emoji: EmojiState::default(),
             overlay: OverlayState::default(),

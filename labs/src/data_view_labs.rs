@@ -1,0 +1,967 @@
+//! The data view labs: timeline, calendar view, board, dashboard grid and relation matrix. The
+//! labs own their items and apply each change, as an owner does.
+
+use std::collections::BTreeSet;
+
+use egui::Ui;
+use rusty_components::{
+    Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
+    CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
+    CalendarViewState, Card, Checkbox, ColumnLabels, DashboardGrid, DashboardItem, DashboardTile,
+    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem,
+    MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation,
+    RelationKind, RelationMatrix, SegmentedChoice, SelectionMode, Size, Timeline,
+    TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone, Variant, apply_board_move,
+    apply_column_move, set_relation, toggle_relation,
+};
+
+use crate::section::{caption, section};
+
+fn day(text: &str) -> Date {
+    Date::parse(text).unwrap_or_else(|| Date::from_days(0))
+}
+
+/// The data view labs' state.
+#[derive(Debug, Default)]
+pub struct DataViewState {
+    timeline: TimelineLab,
+    calendar: CalendarLab,
+    board: BoardLab,
+    dashboard: DashboardLab,
+    matrix: MatrixLab,
+}
+
+/// The timeline lab's plan.
+#[derive(Debug)]
+struct TimelineLab {
+    rows: Vec<TimelineRow>,
+    items: Vec<TimelineItem>,
+    dependencies: Vec<TimelineDependency>,
+    scale: TimelineScale,
+    selection: BTreeSet<String>,
+    editable: bool,
+    events: Vec<String>,
+}
+
+impl Default for TimelineLab {
+    fn default() -> Self {
+        let rows = vec![
+            TimelineRow::new("discovery", "Discovery").children(vec![
+                TimelineRow::new("interviews", "Interviews"),
+                TimelineRow::new("survey", "Survey"),
+            ]),
+            TimelineRow::new("design", "Design").children(vec![
+                TimelineRow::new("flows", "Flows"),
+                TimelineRow::new("visuals", "Visuals"),
+            ]),
+            TimelineRow::new("build", "Build"),
+            TimelineRow::new("launch", "Launch"),
+        ];
+        let items = vec![
+            TimelineItem::bar(
+                "i1",
+                "interviews",
+                "User interviews",
+                day("2026-03-02"),
+                day("2026-03-10"),
+            )
+            .progress(1.0)
+            .tone(Tone::Success),
+            TimelineItem::bar(
+                "s1",
+                "survey",
+                "Survey",
+                day("2026-03-05"),
+                day("2026-03-16"),
+            )
+            .progress(0.7)
+            .tone(Tone::Info),
+            TimelineItem::bar(
+                "f1",
+                "flows",
+                "Key flows",
+                day("2026-03-11"),
+                day("2026-03-24"),
+            )
+            .progress(0.4)
+            .tone(Tone::Info),
+            TimelineItem::bar(
+                "v1",
+                "visuals",
+                "Visual design",
+                day("2026-03-20"),
+                day("2026-04-07"),
+            )
+            .progress(0.1),
+            TimelineItem::bar(
+                "b1",
+                "build",
+                "First build",
+                day("2026-03-30"),
+                day("2026-04-24"),
+            )
+            .tone(Tone::Warning),
+            TimelineItem::milestone("m1", "launch", "Review", day("2026-04-08")),
+            TimelineItem::milestone("m2", "launch", "Release", day("2026-04-28"))
+                .tone(Tone::Danger)
+                .read_only(true),
+        ];
+        let dependencies = vec![
+            TimelineDependency::new("i1", "f1"),
+            TimelineDependency::new("f1", "v1"),
+            TimelineDependency::new("v1", "m1"),
+            TimelineDependency::new("f1", "b1"),
+            TimelineDependency::new("b1", "m2"),
+        ];
+        Self {
+            rows,
+            items,
+            dependencies,
+            scale: TimelineScale::Week,
+            selection: BTreeSet::from(["f1".to_owned()]),
+            editable: true,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// The timeline: zoom, groups, dependencies, today, moves, resizes and selection.
+pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
+    let state = &mut state.timeline;
+    section(
+        ui,
+        "Plan",
+        "Drag a bar to move it, drag its ends to resize it, or focus it and use the arrow keys (Shift changes its end). Collapse a group with its chevron. The release milestone is read-only; today is Mar 11.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    SegmentedChoice::new(
+                        &mut state.scale,
+                        TimelineScale::ALL.map(|scale| (scale, scale.name())),
+                    )
+                    .size(Size::Sm),
+                );
+                ui.add_space(16.0);
+                ui.add(Checkbox::new(&mut state.editable, "Editable"));
+            });
+            ui.add_space(12.0);
+            let response = Timeline::new("Product plan", &state.rows, &state.items)
+                .dependencies(&state.dependencies)
+                .scale(state.scale)
+                .today(day("2026-03-11"))
+                .selection(SelectionMode::Multiple, &mut state.selection)
+                .editable(state.editable)
+                .show(ui);
+            if let Some(change) = response.change {
+                let (start, end) = change.next.days();
+                state.events.push(format!(
+                    "{}: {} to {}",
+                    change.next.label,
+                    start.medium(),
+                    end.medium()
+                ));
+                if let Some(item) = state
+                    .items
+                    .iter_mut()
+                    .find(|item| item.id == change.next.id)
+                {
+                    *item = change.next;
+                }
+            }
+            let selected: Vec<&str> = state
+                .items
+                .iter()
+                .filter(|item| state.selection.contains(&item.id))
+                .map(|item| item.label.as_str())
+                .collect();
+            caption(
+                ui,
+                &format!(
+                    "Selected: {}. Last change: {}.",
+                    if selected.is_empty() {
+                        "nothing".to_owned()
+                    } else {
+                        selected.join(", ")
+                    },
+                    state.events.last().map_or("none", String::as_str)
+                ),
+            );
+        },
+    );
+}
+
+fn at(text: &str, hour: u32, minute: u32) -> CalendarTime {
+    CalendarTime::new(day(text), hour, minute)
+}
+
+/// The calendar view lab's events and choices.
+#[derive(Debug)]
+struct CalendarLab {
+    events: Vec<CalendarEvent>,
+    state: CalendarViewState,
+    week: CalendarViewState,
+    agenda: CalendarViewState,
+    drag_mode: CalendarDragMode,
+    editable: bool,
+    log: Vec<String>,
+    added: usize,
+}
+
+impl Default for CalendarLab {
+    fn default() -> Self {
+        let events = vec![
+            CalendarEvent::all_day("trip", "Team offsite", day("2026-03-02"), day("2026-03-04"))
+                .tone(Tone::Info),
+            CalendarEvent::all_day("sprint", "Sprint 12", day("2026-03-09"), day("2026-03-20"))
+                .tone(Tone::Success),
+            CalendarEvent::all_day("holiday", "Holiday", day("2026-03-27"), day("2026-03-27"))
+                .tone(Tone::Warning)
+                .read_only(true),
+            CalendarEvent::timed(
+                "standup",
+                "Standup",
+                at("2026-03-11", 9, 0),
+                at("2026-03-11", 9, 30),
+            ),
+            CalendarEvent::timed(
+                "review",
+                "Design review",
+                at("2026-03-11", 10, 0),
+                at("2026-03-11", 11, 30),
+            )
+            .tone(Tone::Info),
+            CalendarEvent::timed(
+                "lunch",
+                "Lunch with Sam",
+                at("2026-03-11", 12, 0),
+                at("2026-03-11", 13, 0),
+            ),
+            CalendarEvent::timed(
+                "planning",
+                "Quarter planning",
+                at("2026-03-11", 10, 30),
+                at("2026-03-11", 12, 0),
+            )
+            .tone(Tone::Danger),
+            CalendarEvent::timed(
+                "retro",
+                "Retrospective",
+                at("2026-03-13", 15, 0),
+                at("2026-03-13", 16, 0),
+            ),
+            CalendarEvent::timed(
+                "launch",
+                "Launch night",
+                at("2026-03-18", 20, 0),
+                at("2026-03-19", 21, 0),
+            )
+            .tone(Tone::Warning),
+            CalendarEvent::at("dentist", "Dentist", at("2026-03-24", 8, 30)),
+        ];
+        Self {
+            events,
+            state: CalendarViewState::new(day("2026-03-11")),
+            week: CalendarViewState {
+                view: CalendarViewKind::Week,
+                date: day("2026-03-11"),
+            },
+            agenda: CalendarViewState {
+                view: CalendarViewKind::Agenda,
+                date: day("2026-03-11"),
+            },
+            drag_mode: CalendarDragMode::Move,
+            editable: true,
+            log: Vec::new(),
+            added: 0,
+        }
+    }
+}
+
+/// The calendar view: every view, crowded days, drags, key steps and event menus.
+pub fn calendar_view(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.calendar;
+    section(
+        ui,
+        "Calendar",
+        "Move between views and periods from the toolbar, or focus a day and use the arrow keys, Home, End and Page Up or Down. Drag an event to move it, drag its end to change it, or focus it and use the arrow keys. Right-click an event (or press Shift+F10) for its menu. The holiday is read-only; today is Mar 11.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    SegmentedChoice::new(
+                        &mut lab.drag_mode,
+                        [
+                            (CalendarDragMode::Move, "Drag moves"),
+                            (CalendarDragMode::Resize, "Drag resizes"),
+                        ],
+                    )
+                    .size(Size::Sm),
+                );
+                ui.add_space(16.0);
+                ui.add(Checkbox::new(&mut lab.editable, "Editable"));
+            });
+            ui.add_space(12.0);
+            let response = calendar(ui, lab, Which::Main);
+            apply(lab, response);
+            let view = match lab.state.view {
+                CalendarViewKind::Month => "month",
+                CalendarViewKind::Week => "week",
+                CalendarViewKind::Day => "day",
+                CalendarViewKind::Agenda => "agenda",
+            };
+            caption(
+                ui,
+                &format!(
+                    "View: {view}. Focused day: {}. Last: {}.",
+                    lab.state.date.medium(),
+                    lab.log.last().map_or("none", String::as_str)
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Agenda",
+        "The same events listed by day for the week on show: every event is in the Tab sequence.",
+        |ui| {
+            let response = calendar(ui, lab, Which::Agenda);
+            apply(lab, response);
+        },
+    );
+    section(
+        ui,
+        "Week",
+        "All-day bars above a time grid of 40 pixel hours; overlapping events share the width. Drag a timed event up or down to move it by 15 minutes, or its bottom edge to change its end.",
+        |ui| {
+            let response = calendar(ui, lab, Which::Week);
+            apply(lab, response);
+        },
+    );
+}
+
+/// Which of the lab's calendars to draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    Main,
+    Week,
+    Agenda,
+}
+
+/// One of the lab's calendars over the shared events.
+fn calendar(
+    ui: &mut Ui,
+    lab: &mut CalendarLab,
+    which: Which,
+) -> rusty_components::CalendarViewResponse {
+    let menu = vec![
+        CalendarMenuEntry::Edit,
+        CalendarMenuEntry::Entry(MenuEntry::Item(MenuEntry::item("duplicate", "Duplicate"))),
+        CalendarMenuEntry::Entry(MenuEntry::Separator),
+        CalendarMenuEntry::Entry(MenuEntry::Item(
+            MenuEntry::item("delete", "Delete").tone(Tone::Danger),
+        )),
+    ];
+    let (label, state) = match which {
+        Which::Main => ("Team calendar", &mut lab.state),
+        Which::Week => ("Team week", &mut lab.week),
+        Which::Agenda => ("Team agenda", &mut lab.agenda),
+    };
+    let mut view = CalendarView::new(label, &lab.events, state)
+        .today(day("2026-03-11"))
+        .editable(lab.editable)
+        .drag_mode(lab.drag_mode)
+        .menu(menu);
+    match which {
+        Which::Main => {
+            view = view.day_note(|day| {
+                (day.date.weekday() == 1 && !day.is_outside_month).then(|| "Week starts".to_owned())
+            });
+        }
+        Which::Week => {
+            view = view.views(&[CalendarViewKind::Week, CalendarViewKind::Day]);
+        }
+        Which::Agenda => {
+            view = view.views(&[CalendarViewKind::Agenda]);
+        }
+    }
+    view.show(ui)
+}
+
+/// Applies what a calendar reported to the lab's events, as an owner does.
+fn apply(lab: &mut CalendarLab, response: rusty_components::CalendarViewResponse) {
+    let title = |lab: &CalendarLab, id: &str| {
+        lab.events
+            .iter()
+            .find(|event| event.id == id)
+            .map_or_else(String::new, |event| event.title.clone())
+    };
+    if let Some(id) = response.action {
+        let pressed = title(lab, &id);
+        lab.log.push(format!("pressed {pressed}"));
+    }
+    if let Some(change) = response.change {
+        lab.log.push(format!("changed {}", change.next.title));
+        if let Some(event) = lab
+            .events
+            .iter_mut()
+            .find(|event| event.id == change.next.id)
+        {
+            *event = change.next;
+        }
+    }
+    if let Some(chosen) = response.menu_action {
+        let name = title(lab, &chosen.event);
+        match chosen.action.as_str() {
+            "duplicate" => {
+                if let Some(event) = lab
+                    .events
+                    .iter()
+                    .find(|event| event.id == chosen.event)
+                    .cloned()
+                {
+                    lab.added += 1;
+                    lab.events.push(CalendarEvent {
+                        id: format!("copy-{}", lab.added),
+                        title: format!("{} (copy)", event.title),
+                        ..event
+                    });
+                }
+            }
+            "delete" => lab.events.retain(|event| event.id != chosen.event),
+            _ => {}
+        }
+        lab.log.push(format!("{} {name}", chosen.action));
+    }
+}
+
+/// A card of the board lab.
+#[derive(Clone, Debug)]
+struct Task {
+    id: String,
+    title: String,
+    column: String,
+    lane: String,
+    tag: (&'static str, Tone),
+}
+
+fn task(id: &str, title: &str, column: &str, lane: &str, tag: (&'static str, Tone)) -> Task {
+    Task {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        column: column.to_owned(),
+        lane: lane.to_owned(),
+        tag,
+    }
+}
+
+/// The board lab's cards and choices.
+#[derive(Debug)]
+struct BoardLab {
+    columns: Vec<BoardColumn>,
+    tasks: Vec<Task>,
+    lanes: bool,
+    handle_only: bool,
+    log: Vec<String>,
+    added: usize,
+}
+
+impl Default for BoardLab {
+    fn default() -> Self {
+        const BUG: (&str, Tone) = ("Bug", Tone::Danger);
+        const FEATURE: (&str, Tone) = ("Feature", Tone::Info);
+        const CHORE: (&str, Tone) = ("Chore", Tone::Neutral);
+        Self {
+            columns: vec![
+                BoardColumn::new("backlog", "Backlog").icon(Glyph::ListBullet),
+                BoardColumn::new("doing", "In progress").limit(2),
+                BoardColumn::new("review", "Review"),
+                BoardColumn::new("done", "Done").icon(Glyph::CheckCircle),
+            ],
+            tasks: vec![
+                task("t1", "Sign-in page copy", "backlog", "web", FEATURE),
+                task("t2", "Broken link in footer", "backlog", "web", BUG),
+                task("t3", "Upgrade build tools", "backlog", "tools", CHORE),
+                task("t4", "Search suggestions", "doing", "web", FEATURE),
+                task("t5", "Crash on empty list", "doing", "tools", BUG),
+                task("t6", "Export to file", "doing", "web", FEATURE),
+                task("t7", "Dark theme pass", "review", "web", FEATURE),
+                task("t8", "Release notes", "done", "tools", CHORE),
+            ],
+            lanes: true,
+            handle_only: false,
+            log: Vec::new(),
+            added: 0,
+        }
+    }
+}
+
+/// The board: limits, collapsing, lanes, adding, and card and column moves.
+pub fn board(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.board;
+    section(
+        ui,
+        "Board",
+        "Drag a card to another place or column, or focus it and use Alt with the arrow keys; the arrow keys move between a cell's cards. Drag a column's handle, or focus it and press Alt with Left or Right. In progress has a limit of 2. Collapse a column or lane with its chevron.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(Checkbox::new(&mut lab.lanes, "Lanes"));
+                ui.add_space(16.0);
+                ui.add(Checkbox::new(&mut lab.handle_only, "Drag from handle only"));
+            });
+            ui.add_space(12.0);
+            let lanes = [
+                BoardLane::new("web", "Web app"),
+                BoardLane::new("tools", "Tools"),
+            ];
+            let mut board = Board::new(
+                "Sprint board",
+                &lab.columns,
+                &lab.tasks,
+                |task: &Task| task.id.clone(),
+                |task: &Task| task.column.clone(),
+            )
+            .text(|task: &Task| task.title.clone())
+            .reorder(true)
+            .drag_from_handle(lab.handle_only)
+            .column_moves(true)
+            .add_card(true)
+            .default_collapsed_columns(&["done"]);
+            if lab.lanes {
+                board = board.lanes(&lanes, |task: &Task| task.lane.clone());
+            }
+            let response = board.show(ui, |ui, task, collapsed| {
+                if collapsed {
+                    ui.label(egui::RichText::new(&task.title).small());
+                    return;
+                }
+                ui.label(&task.title);
+                ui.add_space(4.0);
+                ui.add(Badge::new(task.tag.0).tone(task.tag.1).size(Size::Sm));
+            });
+            if let Some(id) = response.action {
+                lab.log.push(format!("opened {id}"));
+            }
+            if let Some(moved) = response.moved {
+                lab.log
+                    .push(format!("moved {} to {}", moved.key, moved.column));
+                lab.tasks = apply_board_move(
+                    &lab.tasks,
+                    &moved,
+                    |task| task.id.clone(),
+                    |task, column, lane| {
+                        column.clone_into(&mut task.column);
+                        if let Some(lane) = lane {
+                            lane.clone_into(&mut task.lane);
+                        }
+                    },
+                );
+            }
+            if let Some(moved) = response.column_moved {
+                lab.log.push(format!("moved column {}", moved.key));
+                lab.columns = apply_column_move(&lab.columns, &moved);
+            }
+            if let Some(cell) = response.add_card {
+                lab.added += 1;
+                lab.tasks.push(task(
+                    &format!("new-{}", lab.added),
+                    &format!("New card {}", lab.added),
+                    &cell.column,
+                    cell.lane.as_deref().unwrap_or("web"),
+                    ("Feature", Tone::Info),
+                ));
+                lab.log.push(format!("added a card to {}", cell.column));
+            }
+            caption(
+                ui,
+                &format!("Last: {}.", lab.log.last().map_or("none", String::as_str)),
+            );
+        },
+    );
+}
+
+/// The dashboard grid lab's layouts.
+#[derive(Debug)]
+struct DashboardLab {
+    layout: Vec<DashboardItem>,
+    editing: bool,
+    notes: usize,
+    log: Vec<String>,
+    states: Vec<Vec<DashboardItem>>,
+}
+
+fn small_layout() -> Vec<DashboardItem> {
+    vec![
+        DashboardItem::new("a", 0, 0, 2, 1),
+        DashboardItem::new("b", 2, 0, 1, 1),
+        DashboardItem::new("c", 0, 1, 3, 1),
+    ]
+}
+
+impl Default for DashboardLab {
+    fn default() -> Self {
+        Self {
+            layout: vec![
+                DashboardItem::new("visitors", 0, 0, 3, 1),
+                DashboardItem::new("orders", 3, 0, 3, 1),
+                DashboardItem::new("results", 6, 0, 6, 3),
+                DashboardItem::new("crates", 0, 1, 6, 3),
+                DashboardItem::new("notes", 6, 3, 4, 1),
+            ],
+            editing: true,
+            notes: 0,
+            log: Vec::new(),
+            states: vec![small_layout(); 6],
+        }
+    }
+}
+
+/// A tile's title in the overview.
+fn tile_title(id: &str) -> String {
+    match id {
+        "visitors" => "Visitors".to_owned(),
+        "orders" => "Orders".to_owned(),
+        "results" => "Run results".to_owned(),
+        "crates" => "Crates by quarter".to_owned(),
+        "notes" => "Notes".to_owned(),
+        other => format!("Note {}", other.trim_start_matches("note-")),
+    }
+}
+
+/// The content of an overview tile.
+fn tile_content(ui: &mut Ui, item: &DashboardItem) {
+    let title = tile_title(&item.id);
+    match item.id.as_str() {
+        "visitors" | "orders" => {
+            let value = if item.id == "visitors" { "1284" } else { "312" };
+            let _ = Card::new(("tile", &item.id)).title(title).show(ui, |ui| {
+                ui.label(egui::RichText::new(value).strong().size(20.0));
+            });
+        }
+        "results" => {
+            egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                let _ = DonutChart::new("tile-results", title)
+                    .diameter(120.0)
+                    .segment(DonutSegment::new("passed", "Passed", 214.0).tone(Tone::Success))
+                    .segment(DonutSegment::new("failed", "Failed", 6.0).tone(Tone::Danger))
+                    .segment(DonutSegment::new("skipped", "Skipped", 2.0).tone(Tone::Neutral))
+                    .show(ui);
+            });
+        }
+        "crates" => {
+            egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                let _ = BarChart::new("tile-crates", title)
+                    .categories(["Q1", "Q2", "Q3", "Q4"])
+                    .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0, 48.0]))
+                    .series(BarSeries::new("pears", "Pears", [24.0, 31.0, 28.0, 35.0]))
+                    .height(200.0)
+                    .show(ui);
+            });
+        }
+        "notes" => {
+            let _ = Card::new(("tile", &item.id)).title(title).show(ui, |ui| {
+                ui.label("Release review on Thursday.");
+            });
+        }
+        _ => {
+            let _ = Card::new(("tile", &item.id)).title(title).show(ui, |ui| {
+                ui.label("Draft");
+            });
+        }
+    }
+}
+
+/// The layout as text: each tile's column, row, width and height.
+fn layout_text(layout: &[DashboardItem]) -> String {
+    layout
+        .iter()
+        .map(|item| format!("{} {},{} {}x{}", item.id, item.x, item.y, item.w, item.h))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The dashboard grid: edit mode, menus, minimum spans and reflow.
+pub fn dashboard_grid(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.dashboard;
+    section(
+        ui,
+        "Edit mode",
+        "Each tile shows a move grip at the middle of its top edge and a diagonal resize arrow at its end corner, laid over the tile. Drag them, or focus one and press the arrow keys; tiles in the way move down, and a resize stops at the last column. Crates by quarter and Run results keep at least 3 columns and the others 2; Crates by quarter keeps at least 2 rows. Right-click a tile, or press Shift+F10 in it, for Move, Resize, Remove and Full width; right-click the empty space to add a note there.",
+        |ui| {
+            let label = if lab.editing {
+                "Done editing"
+            } else {
+                "Edit layout"
+            };
+            if ui
+                .add(Button::new(label).variant(Variant::Outline))
+                .clicked()
+            {
+                lab.editing = !lab.editing;
+            }
+            ui.add_space(12.0);
+            let response = DashboardGrid::new("Overview", &mut lab.layout)
+                .editing(lab.editing)
+                .row_height(112.0)
+                .tile(|item| {
+                    let wide = item.id == "crates" || item.id == "results";
+                    DashboardTile::new(tile_title(&item.id))
+                        .min_columns(if wide { 3 } else { 2 })
+                        .min_rows(if item.id == "crates" { 2 } else { 1 })
+                })
+                .tile_menu(vec![
+                    DashboardTileMenuEntry::Builtin(DashboardTileAction::Move),
+                    DashboardTileMenuEntry::Builtin(DashboardTileAction::Resize),
+                    DashboardTileMenuEntry::Builtin(DashboardTileAction::Remove),
+                    DashboardTileMenuEntry::Entry(MenuEntry::Separator),
+                    DashboardTileMenuEntry::Entry(MenuEntry::Item(MenuEntry::item(
+                        "full-width",
+                        "Full width",
+                    ))),
+                ])
+                .tile_menu_icons(&[
+                    (DashboardTileAction::Move, Glyph::ArrowsPointingOut),
+                    (DashboardTileAction::Remove, Glyph::Trash),
+                ])
+                .space_menu(vec![MenuEntry::Item(MenuEntry::item(
+                    "add-note",
+                    "Add a note here",
+                ))])
+                .show(ui, tile_content);
+            if let Some(action) = response.tile_action {
+                lab.log
+                    .push(format!("{} {}", action.action, action.item.id));
+                if action.action == "full-width"
+                    && let Some(item) = lab.layout.iter_mut().find(|item| item.id == action.item.id)
+                {
+                    item.x = 0;
+                    item.w = 12;
+                }
+            }
+            if let Some(space) = response.space_action {
+                lab.notes += 1;
+                lab.layout.push(DashboardItem::new(
+                    format!("note-{}", lab.notes),
+                    space.x.min(10),
+                    space.y,
+                    2,
+                    1,
+                ));
+                lab.log
+                    .push(format!("added a note at {},{}", space.x, space.y));
+            }
+            ui.add_space(8.0);
+            caption(ui, &layout_text(&lab.layout));
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Reading and editing a small grid on three columns. At 320 points three 100 point columns and their two gaps no longer fit, so it reflows onto two columns, and narrower onto one, read only.",
+        |ui| {
+            let widths = [("wide", 360.0), ("tight", 320.0), ("narrow", 140.0)];
+            let mut layouts = lab.states.iter_mut();
+            for mode in ["reading", "editing"] {
+                ui.horizontal_top(|ui| {
+                    for (name, width) in widths {
+                        let Some(layout) = layouts.next() else {
+                            return;
+                        };
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, 220.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(width);
+                                caption(ui, &format!("{mode}, {name}"));
+                                let _ = DashboardGrid::new(format!("{mode} {name} grid"), layout)
+                                    .columns(3)
+                                    .min_column_width(100.0)
+                                    .row_height(48.0)
+                                    .editing(mode == "editing")
+                                    .tile(|item| {
+                                        DashboardTile::new(format!(
+                                            "Tile {}",
+                                            item.id.to_uppercase()
+                                        ))
+                                    })
+                                    .show(ui, |ui, item| {
+                                        egui::Frame::new().inner_margin(8).show(ui, |ui| {
+                                            ui.label(format!("Tile {}", item.id.to_uppercase()));
+                                        });
+                                    });
+                            },
+                        );
+                        ui.add_space(24.0);
+                    }
+                });
+                ui.add_space(16.0);
+            }
+        },
+    );
+}
+
+/// The relation matrix lab's items and relations.
+#[derive(Debug)]
+struct MatrixLab {
+    rows: Vec<MatrixItem>,
+    columns: Vec<MatrixItem>,
+    relations: Vec<MatrixRelation>,
+    added: usize,
+    log: Vec<String>,
+    large_rows: Vec<MatrixItem>,
+    large_columns: Vec<MatrixItem>,
+    large_relations: Vec<MatrixRelation>,
+}
+
+impl Default for MatrixLab {
+    fn default() -> Self {
+        let item = |id: &str, label: &str| MatrixItem::new(id, label);
+        let large_rows: Vec<MatrixItem> = (1..=150)
+            .map(|n| MatrixItem::new(format!("r{n}"), format!("Feature {n}")))
+            .collect();
+        let large_columns: Vec<MatrixItem> = (1..=120)
+            .map(|n| MatrixItem::new(format!("c{n}"), format!("Check {n}")))
+            .collect();
+        let large_relations = (1..=150_usize)
+            .filter(|n| n % 7 != 0)
+            .map(|n| MatrixRelation::new(format!("r{n}"), format!("c{}", (n * 13) % 120 + 1)))
+            .collect();
+        Self {
+            rows: vec![
+                item("f1", "Feature 1: Sign in with a passkey"),
+                item("f2", "Feature 2: Reset a forgotten password"),
+                item("f3", "Feature 3: Lock after five failures"),
+                item("f4", "Feature 4: Show the last sign-in time"),
+                item("f5", "Feature 5: Export the activity log"),
+            ],
+            columns: vec![
+                item("c1", "Check 1: Passkey happy path"),
+                item("c2", "Check 2: Expired reset link"),
+                item("c3", "Check 3: Five wrong passwords"),
+                item("c4", "Check 4: Sign-in banner"),
+                item("c5", "Check 5: Load test of the sign-in page"),
+            ],
+            relations: vec![
+                MatrixRelation::new("f1", "c1").kind("covers"),
+                MatrixRelation::new("f1", "c5").kind("partial"),
+                MatrixRelation::new("f2", "c2").kind("covers"),
+                MatrixRelation::new("f3", "c3").kind("blocked"),
+                MatrixRelation::new("f4", "c4").kind("covers"),
+            ],
+            added: 0,
+            log: Vec::new(),
+            large_rows,
+            large_columns,
+            large_relations,
+        }
+    }
+}
+
+/// Applies a header menu action to one axis's items, as an owner does.
+fn apply_axis(lab: &mut MatrixLab, axis: RelationAxis, key: &str, action: RelationAxisOperation) {
+    lab.added += 1;
+    let added = lab.added;
+    let (items, name) = match axis {
+        RelationAxis::Row => (&mut lab.rows, "Feature"),
+        RelationAxis::Column => (&mut lab.columns, "Check"),
+    };
+    let Some(at) = items.iter().position(|item| item.id == key) else {
+        return;
+    };
+    let new = || MatrixItem::new(format!("new-{added}"), format!("New {name} {added}"));
+    match action {
+        RelationAxisOperation::MoveBefore if at > 0 => items.swap(at, at - 1),
+        RelationAxisOperation::MoveAfter if at + 1 < items.len() => items.swap(at, at + 1),
+        RelationAxisOperation::InsertBefore => items.insert(at, new()),
+        RelationAxisOperation::InsertAfter => items.insert(at + 1, new()),
+        RelationAxisOperation::Remove => {
+            items.remove(at);
+            // Its relations go too, so they cannot come back with an item of the same id.
+            lab.relations.retain(|relation| match axis {
+                RelationAxis::Row => relation.row != key,
+                RelationAxis::Column => relation.column != key,
+            });
+        }
+        _ => {}
+    }
+}
+
+/// The relation matrix: marks, counts, keyboard, actions and menus, and a large windowed matrix.
+pub fn relation_matrix(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.matrix;
+    let kinds = [
+        RelationKind::new("covers", "Covers").tone(Tone::Success),
+        RelationKind::new("partial", "Partly covers").tone(Tone::Warning),
+        RelationKind::new("blocked", "Blocked")
+            .tone(Tone::Danger)
+            .glyph(Glyph::XMark),
+    ];
+    section(
+        ui,
+        "Coverage",
+        "Rows and columns without relations stand out in red. Tab into the grid and move with the arrows, Page Up and Down, Home and End (with Control to the corners). Press a cell or Enter to toggle a relation; right-click a cell, or press Shift+F10, to pick its kind or remove it; right-click a header to move, insert or remove its item.",
+        |ui| {
+            let response = RelationMatrix::new("Coverage", &lab.rows, &lab.columns, &lab.relations)
+                .rows_label("Features")
+                .kinds(&kinds)
+                .cell_actions(true)
+                .relation_menu(true)
+                .axis_menu(&[
+                    RelationAxisGroup::Move,
+                    RelationAxisGroup::Insert,
+                    RelationAxisGroup::Remove,
+                ])
+                .show(ui);
+            if let Some(cell) = response.cell_action {
+                lab.log
+                    .push(format!("toggled {} and {}", cell.row, cell.column));
+                lab.relations =
+                    toggle_relation(&lab.relations, &cell.row, &cell.column, Some("covers"));
+            }
+            if let Some(cell) = response.relation_change {
+                lab.log
+                    .push(format!("set {} and {}", cell.row, cell.column));
+                lab.relations =
+                    set_relation(&lab.relations, &cell.row, &cell.column, cell.relation);
+            }
+            if let Some(action) = response.axis_action {
+                lab.log.push(format!("{:?} {}", action.action, action.key));
+                apply_axis(lab, action.axis, &action.key, action.action);
+            }
+            ui.add_space(8.0);
+            caption(
+                ui,
+                &format!("Last: {}.", lab.log.last().map_or("none", String::as_str)),
+            );
+        },
+    );
+    section(
+        ui,
+        "Truncated labels",
+        "Column labels cut to the column's width; hover or focus a header for the whole label.",
+        |ui| {
+            let _ = RelationMatrix::new(
+                "Truncated coverage",
+                &lab.rows[..lab.rows.len().min(3)],
+                &lab.columns[..lab.columns.len().min(4)],
+                &lab.relations,
+            )
+            .kinds(&kinds)
+            .column_labels(ColumnLabels::Truncated)
+            .column_width(72.0)
+            .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Large matrix",
+        "150 rows by 120 columns: only the cells in view draw, and the headers stay pinned while it scrolls.",
+        |ui| {
+            let _ = RelationMatrix::new(
+                "Large coverage",
+                &lab.large_rows,
+                &lab.large_columns,
+                &lab.large_relations,
+            )
+            .show(ui);
+        },
+    );
+}

@@ -21,6 +21,13 @@ unicode-segmentation = "1"
 # same on every platform and on the web.
 jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive"], optional = true }
+# A code block highlights its language's syntax with ui-components' preset rules, read one token
+# at a time with anchored matches.
+regex-automata = "0.4"
+# A math preview typesets LaTeX to MathML, as ui-components does with KaTeX.
+pulldown-latex = "0.8"
+# Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [features]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.

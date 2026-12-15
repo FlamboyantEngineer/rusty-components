@@ -1,0 +1,801 @@
+//! Tree compare: two hierarchies side by side on one [`Tree`], aligned row by row and marked
+//! added, removed, changed or moved (`specs/TREE-COMPARE.md`, after ui-components'
+//! `TreeCompare`).
+
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, HashMap},
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
+
+use egui::{
+    Color32, CornerRadius, Id, IdSalt, Key, Margin, Modifiers, Rect, Response, RichText, Sense,
+    Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, accesskit::Role, pos2,
+    vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Button, CompareTreeNode, ComparedTreeRow, Glyph, Switch, Tree, TreeChange, TreeChangeCounts,
+    TreeComparison, TreeNode, TreeRowLabel, TreeState, Variant, compare_trees_with, strings,
+};
+
+/// Which tree a cell shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeCompareSide {
+    /// The left (old) tree.
+    Left,
+    /// The right (new) tree.
+    Right,
+}
+
+/// Draws a row's label in one side's cell (`renderLabel`); the label text by default.
+pub type TreeCompareLabel<'r> = &'r mut dyn FnMut(&mut Ui, &ComparedTreeRow, TreeCompareSide);
+
+/// Whether a node on both sides is unchanged (`isEqual`); equal labels by default.
+pub type TreeCompareEqual<'e> = &'e dyn Fn(&CompareTreeNode, &CompareTreeNode) -> bool;
+
+/// What [`TreeCompare::show`] reports.
+#[derive(Debug)]
+pub struct TreeCompareResponse {
+    /// The comparison.
+    pub response: Response,
+    /// The counts of each difference.
+    pub counts: TreeChangeCounts,
+    /// The expanded rows changed this frame.
+    pub expanded_changed: bool,
+    /// The row last focused.
+    pub current: Option<String>,
+}
+
+/// Two hierarchies aligned row by row, as ui-components' `TreeCompare` (RC-TREE-COMPARE).
+#[must_use = "show it with `.show(ui)`"]
+pub struct TreeCompare<'a> {
+    id_salt: IdSalt,
+    left: &'a [CompareTreeNode],
+    right: &'a [CompareTreeNode],
+    left_label: String,
+    right_label: String,
+    label: String,
+    is_equal: Option<TreeCompareEqual<'a>>,
+    render_label: Option<TreeCompareLabel<'a>>,
+    expanded: Option<&'a mut BTreeSet<String>>,
+    changes_only: Option<&'a mut bool>,
+    max_height: Option<f32>,
+    virtualized: Option<bool>,
+}
+
+/// What a comparison keeps between frames, in temp memory.
+#[derive(Clone, Default)]
+struct Memory {
+    /// Names the compared trees.
+    key: u64,
+    comparison: Arc<TreeComparison>,
+    expanded: BTreeSet<String>,
+    changes_only: bool,
+    /// The row last focused, where steps start.
+    current: Option<String>,
+    /// A row to reveal and focus.
+    reveal: Option<String>,
+    /// The tree's id, which names its rows.
+    tree: Option<Id>,
+    /// The toolbar's step buttons' width last frame, to lay them out from the right.
+    steps: f32,
+}
+
+/// The shown rows in reading order, with each one's place and parent.
+struct RowIndex<'r> {
+    order: Vec<&'r ComparedTreeRow>,
+    position: HashMap<&'r str, usize>,
+    parent: HashMap<&'r str, &'r str>,
+}
+
+impl<'r> RowIndex<'r> {
+    fn new(rows: &'r [ComparedTreeRow]) -> Self {
+        let mut index = Self {
+            order: Vec::new(),
+            position: HashMap::new(),
+            parent: HashMap::new(),
+        };
+        let mut stack: Vec<&ComparedTreeRow> = rows.iter().rev().collect();
+        while let Some(row) = stack.pop() {
+            index.position.insert(row.id.as_str(), index.order.len());
+            index.order.push(row);
+            for child in &row.children {
+                index.parent.insert(child.id.as_str(), row.id.as_str());
+            }
+            stack.extend(row.children.iter().rev());
+        }
+        index
+    }
+
+    fn row(&self, id: &str) -> Option<&'r ComparedTreeRow> {
+        self.position.get(id).map(|at| self.order[*at])
+    }
+
+    /// The row with a difference after (`forward`) or before the row `from`, wrapping around
+    /// (RC-TREE-COMPARE-4.1).
+    fn next_change(&self, from: Option<&str>, forward: bool) -> Option<&'r ComparedTreeRow> {
+        let count = self.order.len();
+        let start = from.and_then(|id| self.position.get(id).copied());
+        // Before any row: one before the first going forward, one past the last going back.
+        let mut at = start.unwrap_or(if forward { count.saturating_sub(1) } else { 0 });
+        for checked in 0..count {
+            at = match (forward, start.is_none() && checked == 0) {
+                (true, true) => 0,
+                (true, false) => (at + 1) % count,
+                (false, true) => count - 1,
+                (false, false) => (at + count - 1) % count,
+            };
+            let row = self.order[at];
+            if row.change != TreeChange::Unchanged {
+                return Some(row);
+            }
+        }
+        None
+    }
+
+    /// The collapsed rows above a row.
+    fn collapsed_above(&self, id: &str, expanded: &BTreeSet<String>) -> Vec<String> {
+        let mut hidden = Vec::new();
+        let mut at = self.parent.get(id).copied();
+        while let Some(parent) = at {
+            if !expanded.contains(parent) {
+                hidden.push(parent.to_owned());
+            }
+            at = self.parent.get(parent).copied();
+        }
+        hidden
+    }
+}
+
+/// The rows that differ, with the rows above them as context (RC-TREE-COMPARE-3.2).
+fn changed_rows(rows: &[ComparedTreeRow]) -> Vec<ComparedTreeRow> {
+    let index = RowIndex::new(rows);
+    let mut kept: HashMap<&str, ComparedTreeRow> = HashMap::new();
+    for row in index.order.iter().rev() {
+        let children: Vec<ComparedTreeRow> = row
+            .children
+            .iter()
+            .filter_map(|child| kept.remove(child.id.as_str()))
+            .collect();
+        if row.change != TreeChange::Unchanged || !children.is_empty() {
+            kept.insert(
+                row.id.as_str(),
+                ComparedTreeRow {
+                    children,
+                    ..ComparedTreeRow::clone_shallow(row)
+                },
+            );
+        }
+    }
+    rows.iter()
+        .filter_map(|row| kept.remove(row.id.as_str()))
+        .collect()
+}
+
+/// The ids of the rows with a difference somewhere below them: the rows that start expanded
+/// (RC-TREE-COMPARE-3.1).
+fn rows_above_changes(rows: &[ComparedTreeRow]) -> BTreeSet<String> {
+    let index = RowIndex::new(rows);
+    let mut keys = BTreeSet::new();
+    let mut changed: BTreeSet<&str> = BTreeSet::new();
+    for row in index.order.iter().rev() {
+        let below = row
+            .children
+            .iter()
+            .any(|child| changed.contains(child.id.as_str()));
+        if below {
+            keys.insert(row.id.clone());
+        }
+        if below || row.change != TreeChange::Unchanged {
+            changed.insert(row.id.as_str());
+        }
+    }
+    keys
+}
+
+impl ComparedTreeRow {
+    fn clone_shallow(row: &Self) -> Self {
+        Self {
+            id: row.id.clone(),
+            node_id: row.node_id.clone(),
+            left: row.left.clone(),
+            right: row.right.clone(),
+            change: row.change,
+            counterpart_id: row.counterpart_id.clone(),
+            children: Vec::new(),
+        }
+    }
+}
+
+/// A row's name and typeahead text: its label and how it differs (RC-TREE-COMPARE-2.2).
+pub(crate) fn name_row(row: &ComparedTreeRow) -> String {
+    let label = row.right.as_deref().or(row.left.as_deref()).unwrap_or("");
+    match row.change {
+        TreeChange::Unchanged => label.to_owned(),
+        TreeChange::Added => strings::tree_row_name(label, "added", None),
+        TreeChange::Removed => strings::tree_row_name(label, "removed", None),
+        TreeChange::Changed => strings::tree_row_name(
+            label,
+            "changed",
+            row.left.as_deref().filter(|left| *left != label),
+        ),
+        TreeChange::Moved if row.right.is_some() => {
+            strings::tree_row_name(label, "moved here", None)
+        }
+        TreeChange::Moved => strings::tree_row_name(label, "moved away", None),
+    }
+}
+
+/// The tree's nodes for the rows: ids, names and children.
+fn tree_nodes(rows: &[ComparedTreeRow]) -> Vec<TreeNode> {
+    rows.iter()
+        .map(|row| {
+            let name = name_row(row);
+            TreeNode::new(row.id.clone(), name.clone())
+                .text_value(name)
+                .children(tree_nodes(&row.children))
+        })
+        .collect()
+}
+
+/// The tone of a difference.
+fn tone(theme: &Theme, change: TreeChange) -> Option<Color32> {
+    let tokens = theme.tokens;
+    match change {
+        TreeChange::Unchanged => None,
+        TreeChange::Added => Some(tokens.success.color()),
+        TreeChange::Removed => Some(tokens.danger.color()),
+        TreeChange::Changed => Some(tokens.warning.color()),
+        TreeChange::Moved => Some(tokens.info.color()),
+    }
+}
+
+/// `--ref-tree-compare-marker: 24px`.
+const MARKER: f32 = 24.0;
+/// `--ref-tree-compare-actions: 28px`.
+const ACTIONS: f32 = 28.0;
+/// `.ui-tree-compare .ui-tree { --ref-indent: 16px }`.
+const INDENT: f32 = 16.0;
+
+impl<'a> TreeCompare<'a> {
+    /// Compares `left` with `right`.
+    pub fn new(
+        id_salt: impl Hash + std::fmt::Debug,
+        left: &'a [CompareTreeNode],
+        right: &'a [CompareTreeNode],
+    ) -> Self {
+        Self {
+            id_salt: IdSalt::new(id_salt),
+            left,
+            right,
+            left_label: strings::VALUE_BEFORE.to_owned(),
+            right_label: strings::VALUE_AFTER.to_owned(),
+            label: strings::TREE_COMPARISON.to_owned(),
+            is_equal: None,
+            render_label: None,
+            expanded: None,
+            changes_only: None,
+            max_height: None,
+            virtualized: None,
+        }
+    }
+
+    /// The column labels; "Before" and "After" by default (RC-TREE-COMPARE-2.1).
+    pub fn column_labels(mut self, left: impl Into<String>, right: impl Into<String>) -> Self {
+        self.left_label = left.into();
+        self.right_label = right.into();
+        self
+    }
+
+    /// Names the tree; "Comparison" by default (RC-TREE-COMPARE-6.1).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// Whether a node on both sides is unchanged; equal labels by default. Read when the trees
+    /// change (RC-TREE-COMPARE-1.1, 3.3).
+    pub fn is_equal(mut self, is_equal: TreeCompareEqual<'a>) -> Self {
+        self.is_equal = Some(is_equal);
+        self
+    }
+
+    /// Draws each cell's label (RC-TREE-COMPARE-2.1).
+    pub fn render_label(mut self, render: TreeCompareLabel<'a>) -> Self {
+        self.render_label = Some(render);
+        self
+    }
+
+    /// Holds the expanded rows (`expandedKeys`); without it the comparison keeps its own,
+    /// starting with every row above a difference (RC-TREE-COMPARE-3.1).
+    pub fn expanded(mut self, expanded: &'a mut BTreeSet<String>) -> Self {
+        self.expanded = Some(expanded);
+        self
+    }
+
+    /// Holds whether only differences show (`changesOnly`, RC-TREE-COMPARE-3.2).
+    pub fn changes_only(mut self, changes_only: &'a mut bool) -> Self {
+        self.changes_only = Some(changes_only);
+        self
+    }
+
+    /// The tree's greatest height before it scrolls.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = Some(height);
+        self
+    }
+
+    /// Whether the tree draws only the rows in view, as [`Tree::virtualized`] takes it.
+    pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
+        self.virtualized = virtualized;
+        self
+    }
+
+    /// Draws the comparison.
+    pub fn show(mut self, ui: &mut Ui) -> TreeCompareResponse {
+        let theme = Theme::of(ui);
+        let id = ui.make_persistent_id(("rusty-tree-compare", &self.id_salt));
+        let mut memory = self.load(ui, id);
+        if let Some(on) = self.changes_only.as_deref() {
+            memory.changes_only = *on;
+        }
+        let comparison = Arc::clone(&memory.comparison);
+        let filtered;
+        let rows: &[ComparedTreeRow] = if memory.changes_only {
+            filtered = changed_rows(&comparison.rows);
+            &filtered
+        } else {
+            &comparison.rows
+        };
+        let index = RowIndex::new(rows);
+        let mut expanded = self
+            .expanded
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| memory.expanded.clone());
+        let counts = comparison.counts;
+        // F7 and Shift+F7 in a row step between differences (RC-TREE-COMPARE-4.1).
+        let mut step: Option<bool> = None;
+        let focused = ui.memory(egui::Memory::focused);
+        let in_row = memory
+            .tree
+            .zip(memory.current.as_ref())
+            .is_some_and(|(tree, current)| focused == Some(tree.with(("row", current.as_str()))));
+        if in_row {
+            ui.input_mut(|input| {
+                if input.consume_key(Modifiers::SHIFT, Key::F7) {
+                    step = Some(false);
+                } else if input.consume_key(Modifiers::NONE, Key::F7) {
+                    step = Some(true);
+                }
+            });
+        }
+        let mut changes_only = memory.changes_only;
+        let root = ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            Self::toolbar(
+                ui,
+                &theme,
+                &mut memory,
+                &mut changes_only,
+                counts,
+                &mut step,
+            );
+            self.header(ui, &theme);
+            if let Some(forward) = step
+                && let Some(target) = index.next_change(memory.current.as_deref(), forward)
+            {
+                memory.reveal = Some(target.id.clone());
+            }
+            let mut reveal = memory.reveal.take();
+            if let Some(target) = &reveal {
+                let hidden = index.collapsed_above(target, &expanded);
+                expanded.extend(hidden);
+                memory.current = Some(target.clone());
+            }
+            let nodes = tree_nodes(rows);
+            let mut state = TreeState {
+                expanded: expanded.clone(),
+                selected: BTreeSet::new(),
+            };
+            let jump: RefCell<Option<String>> = RefCell::new(None);
+            let render = &mut self.render_label;
+            let mut painter = |ui: &mut Ui, node: &TreeNode, place: TreeRowLabel| {
+                if let Some(row) = index.row(&node.id) {
+                    paint_row(ui, &theme, row, place, render);
+                }
+            };
+            let frame = egui::Frame::new()
+                .inner_margin(Margin::same(4))
+                .stroke(Stroke::new(1.0, theme.border()))
+                .corner_radius(rusty_theme::radius(theme.tokens.radius))
+                .fill(theme.raised());
+            let inner = frame.show(ui, |ui| {
+                let mut tree = Tree::new(id.with("tree"), self.label.clone())
+                    .actions(true)
+                    .indent(INDENT)
+                    .empty_text(strings::TREE_NO_DIFFERENCES)
+                    .virtualized(self.virtualized)
+                    .label_painter(&mut painter);
+                if let Some(height) = self.max_height {
+                    tree = tree.max_height(height);
+                }
+                if let Some(target) = reveal.take() {
+                    tree = tree.reveal(target, true);
+                }
+                tree.show(ui, &nodes, &mut state, |ui, node| {
+                    let Some(row) = index.row(&node.id) else {
+                        return;
+                    };
+                    let Some(counterpart) = &row.counterpart_id else {
+                        return;
+                    };
+                    // RC-TREE-COMPARE-4.2: a moved row's button goes to its other position.
+                    let old_position = row.right.is_none();
+                    let (glyph, label) = if old_position {
+                        (Glyph::ArrowRight, strings::TREE_GO_TO_NEW_POSITION)
+                    } else {
+                        (Glyph::ArrowLeft, strings::TREE_GO_TO_OLD_POSITION)
+                    };
+                    if ui
+                        .add(
+                            Button::icon(glyph, label)
+                                .variant(Variant::Ghost)
+                                .size(Size::Xs),
+                        )
+                        .clicked()
+                    {
+                        *jump.borrow_mut() = Some(counterpart.clone());
+                    }
+                })
+            });
+            let tree = inner.inner;
+            memory.tree = Some(tree.response.id);
+            if let Some(focused) = &tree.focused {
+                memory.current = Some(focused.clone());
+            }
+            // A moved row goes to its other position; a row with child rows opens or closes.
+            if let Some(action) = &tree.action
+                && let Some(row) = index.row(action)
+            {
+                if let Some(counterpart) = &row.counterpart_id {
+                    *jump.borrow_mut() = Some(counterpart.clone());
+                } else if !row.children.is_empty() && !state.expanded.remove(action) {
+                    state.expanded.insert(action.clone());
+                }
+            }
+            if let Some(target) = jump.into_inner() {
+                memory.reveal = Some(target);
+                ui.ctx().request_repaint();
+            }
+            state.expanded
+        });
+        let new_expanded = root.inner;
+        let expanded_changed = new_expanded != expanded
+            || self
+                .expanded
+                .as_deref()
+                .is_some_and(|held| *held != new_expanded);
+        if let Some(held) = self.expanded.as_deref_mut() {
+            held.clone_from(&new_expanded);
+        }
+        memory.expanded = new_expanded;
+        memory.changes_only = changes_only;
+        if let Some(held) = self.changes_only.as_deref_mut() {
+            *held = changes_only;
+        }
+        let response = root.response;
+        let current = memory.current.clone();
+        ui.data_mut(|data| data.insert_temp(id, memory));
+        TreeCompareResponse {
+            response,
+            counts,
+            expanded_changed,
+            current,
+        }
+    }
+
+    /// The memory for these trees: last frame's, or a fresh comparison when either tree changed,
+    /// its expansion starting over (RC-TREE-COMPARE-3.1, 3.3).
+    fn load(&self, ui: &Ui, id: Id) -> Memory {
+        let mut hasher = DefaultHasher::new();
+        (self.left, self.right).hash(&mut hasher);
+        let key = hasher.finish();
+        let memory: Option<Memory> = ui.data(|data| data.get_temp(id));
+        match memory {
+            Some(memory) if memory.key == key => memory,
+            last => {
+                let comparison = match self.is_equal {
+                    Some(is_equal) => compare_trees_with(self.left, self.right, is_equal),
+                    None => compare_trees_with(self.left, self.right, |left, right| {
+                        left.label == right.label
+                    }),
+                };
+                Memory {
+                    key,
+                    expanded: rows_above_changes(&comparison.rows),
+                    comparison: Arc::new(comparison),
+                    changes_only: last.as_ref().is_some_and(|last| last.changes_only),
+                    steps: last.map_or(64.0, |last| last.steps),
+                    ..Memory::default()
+                }
+            }
+        }
+    }
+
+    /// `.ui-tree-compare__toolbar`: the summary, the filter switch and the step buttons
+    /// (RC-TREE-COMPARE-3.2, 4.1, 5.1).
+    fn toolbar(
+        ui: &mut Ui,
+        theme: &Theme,
+        memory: &mut Memory,
+        changes_only: &mut bool,
+        counts: TreeChangeCounts,
+        step: &mut Option<bool>,
+    ) {
+        let tokens = theme.tokens;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let kinds = [
+                ("added", counts.added, tokens.success.color()),
+                ("removed", counts.removed, tokens.danger.color()),
+                ("changed", counts.changed, tokens.warning.color()),
+                ("moved", counts.moved, tokens.info.color()),
+            ];
+            if counts.any() {
+                for (kind, count, color) in kinds {
+                    if count > 0 {
+                        count_chip(ui, theme, &strings::tree_change_count(kind, count), color);
+                    }
+                }
+            } else {
+                ui.label(
+                    RichText::new(strings::TREE_NO_DIFFERENCES)
+                        .font(theme.font(tokens.font_size_md, Weight::Regular))
+                        .color(theme.muted()),
+                );
+            }
+            ui.add_space(8.0);
+            ui.add(Switch::new(changes_only, strings::TREE_CHANGES_ONLY).size(Size::Sm));
+            let room = ui.max_rect().right() - ui.cursor().min.x - memory.steps;
+            ui.add_space(room.max(8.0));
+            let start = ui.cursor().min.x;
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (glyph, label, forward) in [
+                (Glyph::ChevronUp, strings::TREE_PREVIOUS_CHANGE, false),
+                (Glyph::ChevronDown, strings::TREE_NEXT_CHANGE, true),
+            ] {
+                let button = Button::icon(glyph, label)
+                    .variant(Variant::Ghost)
+                    .size(Size::Sm)
+                    .enabled(counts.any());
+                if ui.add(button).clicked() {
+                    *step = Some(forward);
+                }
+            }
+            memory.steps = ui.min_rect().right() - start;
+        });
+    }
+
+    /// `.ui-tree-compare__header`: the two column labels (RC-TREE-COMPARE-2.1).
+    fn header(&self, ui: &mut Ui, theme: &Theme) {
+        let tokens = theme.tokens;
+        let font = theme.font(tokens.font_size_xs, Weight::Strong);
+        let height = tokens.font_size_xs * 1.5;
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        // `padding-inline: 5px calc(actions + 5px)`, column labels `padding-inline-start: 24px`.
+        let inner = Rect::from_x_y_ranges(
+            rect.left() + 5.0..=rect.right() - ACTIONS - 5.0,
+            rect.y_range(),
+        );
+        let cell = (inner.width() - MARKER) / 2.0;
+        for (text, x) in [
+            (&self.left_label, inner.left()),
+            (&self.right_label, inner.left() + cell + MARKER),
+        ] {
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(text.to_uppercase(), font.clone(), theme.muted());
+            ui.painter().with_clip_rect(rect).galley(
+                pos2(x + 24.0, rect.center().y - galley.size().y / 2.0),
+                galley,
+                theme.muted(),
+            );
+        }
+    }
+}
+
+/// One count of the summary: a chip tinted by its kind (`.ui-tree-compare__count`).
+fn count_chip(ui: &mut Ui, theme: &Theme, text: &str, tone: Color32) {
+    let tokens = theme.tokens;
+    let galley = WidgetText::from(
+        RichText::new(text).font(theme.font(tokens.font_size_sm, Weight::Regular)),
+    )
+    .into_galley(
+        ui,
+        Some(TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    // `padding: 0 8px; line-height: 1.25rem`.
+    let size = vec2(galley.size().x + 16.0, 20.0_f32.max(galley.size().y));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let corner = rusty_theme::radius(tokens.radius);
+    ui.painter().rect(
+        rect,
+        corner,
+        theme.tint(tone, tokens.tint_subtle),
+        Stroke::new(1.0, Theme::mix(theme.border(), tone, tokens.tint_border)),
+        StrokeKind::Inside,
+    );
+    let top = rect.center().y - galley.size().y / 2.0;
+    ui.painter()
+        .galley(pos2(rect.left() + 8.0, top), galley, theme.text());
+    let text = text.to_owned();
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+}
+
+/// `.ui-tree-compare__row`: the left cell, the change marker and the right cell, each side
+/// indented on its own (RC-TREE-COMPARE-2.1 to 2.3).
+fn paint_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    row: &ComparedTreeRow,
+    place: TreeRowLabel,
+    render: &mut Option<TreeCompareLabel<'_>>,
+) {
+    let tokens = theme.tokens;
+    let rect = place.rect;
+    let inner = Rect::from_x_y_ranges(rect.left()..=rect.right() - ACTIONS, rect.y_range());
+    let cell = (inner.width() - MARKER) / 2.0;
+    let indent = (place.level as f32 - 1.0) * place.indent;
+    let tone = tone(theme, row.change);
+    let corner = CornerRadius::from(tokens.radius_sm);
+    let sides = [
+        (TreeCompareSide::Left, &row.left, inner.left()),
+        (
+            TreeCompareSide::Right,
+            &row.right,
+            inner.left() + cell + MARKER,
+        ),
+    ];
+    for (side, label, x) in sides {
+        let cell_rect = Rect::from_min_size(pos2(x, rect.top()), vec2(cell, rect.height()));
+        let Some(label) = label else {
+            paint_hatch(ui, theme, cell_rect);
+            continue;
+        };
+        let fill = match (row.change, side) {
+            (TreeChange::Removed, TreeCompareSide::Left)
+            | (TreeChange::Added, TreeCompareSide::Right)
+            | (TreeChange::Moved, _) => tone.map(|tone| theme.tint(tone, tokens.tint_subtle)),
+            (TreeChange::Changed, _) => Some(theme.tint(tokens.warning.color(), tokens.tint)),
+            _ => None,
+        };
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(cell_rect, corner, fill);
+        }
+        // The right cell repeats the expand glyph, decoratively.
+        if side == TreeCompareSide::Right && !row.children.is_empty() {
+            let glyph = if place.expanded {
+                Glyph::ChevronDown
+            } else {
+                Glyph::ChevronRight
+            };
+            let side_len = tokens.icon_size_sm;
+            let at = Rect::from_min_size(
+                pos2(x + indent + 4.0, rect.center().y - side_len / 2.0),
+                vec2(side_len, side_len),
+            );
+            glyph.paint(ui.painter(), at, theme.muted());
+        }
+        // `padding-inline: calc(indent + 24px) 6px`.
+        let text_rect = Rect::from_x_y_ranges(
+            (x + indent + 24.0).min(cell_rect.right())..=cell_rect.right() - 6.0,
+            rect.y_range(),
+        );
+        if text_rect.width() <= 0.0 {
+            continue;
+        }
+        if let Some(render) = render.as_mut() {
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(text_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.set_clip_rect(text_rect.intersect(ui.clip_rect()));
+            render(&mut child, row, side);
+            continue;
+        }
+        let galley = WidgetText::from(
+            RichText::new(label.as_str()).font(theme.font(tokens.font_size_md, Weight::Regular)),
+        )
+        .into_galley(
+            ui,
+            Some(TextWrapMode::Truncate),
+            text_rect.width(),
+            egui::TextStyle::Body,
+        );
+        let top = rect.center().y - galley.size().y / 2.0;
+        ui.painter()
+            .galley(pos2(text_rect.left(), top), galley, theme.text());
+    }
+    if let Some(tone) = tone {
+        let glyph = match row.change {
+            TreeChange::Added => Glyph::Plus,
+            TreeChange::Removed => Glyph::Minus,
+            TreeChange::Changed => Glyph::PencilSquare,
+            _ => Glyph::Pan,
+        };
+        let side_len = tokens.icon_size_sm;
+        let center = pos2(inner.left() + cell + MARKER / 2.0, rect.center().y);
+        glyph.paint(
+            ui.painter(),
+            Rect::from_center_size(center, vec2(side_len, side_len)),
+            tone,
+        );
+    }
+}
+
+/// An empty cell: a hatch of thin lines at -45 degrees, every 5 points.
+fn paint_hatch(ui: &Ui, theme: &Theme, cell: Rect) {
+    let color = theme.tint(theme.border(), theme.tokens.tint_border);
+    let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+    let stroke = Stroke::new(1.0, color);
+    let mut x = cell.left() - cell.height();
+    while x < cell.right() {
+        painter.line_segment(
+            [pos2(x, cell.bottom()), pos2(x + cell.height(), cell.top())],
+            stroke,
+        );
+        x += 5.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compare_trees;
+
+    fn node(id: &str, children: Vec<CompareTreeNode>) -> CompareTreeNode {
+        CompareTreeNode::new(id, id.to_uppercase()).children(children)
+    }
+
+    // RC-TREE-COMPARE-3.1, 3.2, 4.1: filtering keeps context, expansion opens rows above changes,
+    // steps wrap.
+    #[test]
+    fn filters_expands_and_steps() {
+        let left = vec![
+            node("a", vec![node("a1", vec![]), node("a2", vec![])]),
+            node("b", vec![]),
+        ];
+        let right = vec![
+            node("a", vec![node("a1", vec![]), node("a3", vec![])]),
+            node("b", vec![]),
+        ];
+        let comparison = compare_trees(&left, &right);
+        let filtered = changed_rows(&comparison.rows);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].children.len(), 2);
+        assert_eq!(
+            rows_above_changes(&comparison.rows),
+            BTreeSet::from(["a".to_owned()])
+        );
+        let index = RowIndex::new(&comparison.rows);
+        let first = index.next_change(None, true).map(|row| row.id.as_str());
+        assert_eq!(first, Some("a2"));
+        let second = index.next_change(first, true).map(|row| row.id.as_str());
+        assert_eq!(second, Some("a3"));
+        assert_eq!(
+            index.next_change(second, true).map(|row| row.id.as_str()),
+            Some("a2")
+        );
+        assert_eq!(
+            index.next_change(None, false).map(|row| row.id.as_str()),
+            Some("a3")
+        );
+    }
+}

@@ -1,0 +1,1262 @@
+//! Board: cards in columns (and lanes), counted against limits, collapsed, added to, and moved
+//! by pointer drag and drop and by keyboard, the owner applying each move (`specs/BOARD.md`).
+
+mod moves;
+
+use std::collections::{BTreeSet, HashMap};
+
+use egui::{
+    Align, CornerRadius, Id, Key, Layout, Modifiers, Pos2, Rect, Response, Role, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, apply_column_move};
+
+use crate::{
+    Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
+    common::{galley, paint_focus_inset},
+    focus_visible, strings,
+};
+
+/// `.ui-board__column, .ui-board__cell { width: 264px }`.
+const COLUMN_WIDTH: f32 = 264.0;
+/// `[data-collapsed] { width: 44px }`.
+const COLLAPSED_WIDTH: f32 = 44.0;
+/// `.ui-board__columns, .ui-board__cells { gap: 8px }`.
+const GAP: f32 = 8.0;
+/// `.ui-board__column { min-height: 40px }`.
+const HEADER_HEIGHT: f32 = 40.0;
+/// `.ui-board__lane-header { padding: 4px 0 }` around a small control.
+const LANE_HEADER_HEIGHT: f32 = 32.0;
+/// `.ui-board__cell { min-height: 96px }`.
+const CELL_MIN_HEIGHT: f32 = 96.0;
+/// A card's height before it is measured.
+const CARD_ESTIMATE: f32 = 40.0;
+/// `.ui-board__card { border-bottom: 6px solid transparent }` and the cell's 4px gap.
+const CARD_SPACING: f32 = 10.0;
+
+/// One column of a [`Board`] (`BoardColumn`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoardColumn {
+    /// The column's key, which items name.
+    pub id: String,
+    /// Its title.
+    pub title: String,
+    /// The most cards it should hold.
+    pub limit: Option<usize>,
+    /// A decorative icon before the title.
+    pub icon: Option<Glyph>,
+}
+
+impl BoardColumn {
+    /// A column keyed by `id`, titled `title`.
+    pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            limit: None,
+            icon: None,
+        }
+    }
+
+    /// The most cards it should hold.
+    #[must_use]
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    /// A decorative icon before the title.
+    #[must_use]
+    pub fn icon(mut self, icon: Glyph) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+}
+
+/// One lane of a [`Board`] (`BoardLane`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoardLane {
+    /// The lane's key, which items name.
+    pub id: String,
+    /// Its title.
+    pub title: String,
+    /// A decorative icon before the title.
+    pub icon: Option<Glyph>,
+}
+
+impl BoardLane {
+    /// A lane keyed by `id`, titled `title`.
+    pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            icon: None,
+        }
+    }
+
+    /// A decorative icon before the title.
+    #[must_use]
+    pub fn icon(mut self, icon: Glyph) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+}
+
+/// A cell of a board: its column and lane (`BoardCellAddress`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BoardCell {
+    /// The column's key.
+    pub column: String,
+    /// The lane's key, `None` without lanes.
+    pub lane: Option<String>,
+}
+
+/// What a board reports.
+#[derive(Debug)]
+pub struct BoardResponse {
+    /// The board's response.
+    pub response: Response,
+    /// The key of the card pressed this pass (`onAction`).
+    pub action: Option<String>,
+    /// A card move to apply (`reorder.onMove`).
+    pub moved: Option<BoardMove>,
+    /// A column move to apply (`onColumnMove`).
+    pub column_moved: Option<BoardColumnMove>,
+    /// The cell whose add button was pressed (`onAddCard`).
+    pub add_card: Option<BoardCell>,
+    /// A column or lane collapsed or expanded this pass.
+    pub collapsed_changed: bool,
+}
+
+type Accessor<'a, T> = Box<dyn Fn(&T) -> String + 'a>;
+type ColumnActions<'a> = Box<dyn FnMut(&mut Ui, &BoardColumn) + 'a>;
+
+/// Columns of cards, optionally split into lanes (`Board`, RC-BOARD-1).
+#[must_use = "show it with `.show(ui, |ui, item, collapsed| …)`"]
+pub struct Board<'a, T> {
+    label: String,
+    columns: &'a [BoardColumn],
+    items: &'a [T],
+    key: Accessor<'a, T>,
+    column_of: Accessor<'a, T>,
+    lanes: &'a [BoardLane],
+    lane_of: Option<Accessor<'a, T>>,
+    text: Option<Accessor<'a, T>>,
+    reorder: bool,
+    handle_drag: bool,
+    column_moves: bool,
+    add_card: bool,
+    empty_text: Option<String>,
+    collapsed_columns: Vec<String>,
+    collapsed_lanes: Vec<String>,
+    column_actions: Option<ColumnActions<'a>>,
+}
+
+impl<'a, T> Board<'a, T> {
+    /// A board named `label` of `items`, each keyed by `key` and placed in a column by
+    /// `column_of` (items whose column is not on the board are left out).
+    pub fn new(
+        label: impl Into<String>,
+        columns: &'a [BoardColumn],
+        items: &'a [T],
+        key: impl Fn(&T) -> String + 'a,
+        column_of: impl Fn(&T) -> String + 'a,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            columns,
+            items,
+            key: Box::new(key),
+            column_of: Box::new(column_of),
+            lanes: &[],
+            lane_of: None,
+            text: None,
+            reorder: false,
+            handle_drag: false,
+            column_moves: false,
+            add_card: false,
+            empty_text: None,
+            collapsed_columns: Vec::new(),
+            collapsed_lanes: Vec::new(),
+            column_actions: None,
+        }
+    }
+
+    /// Splits the board into `lanes`, each card placed by `lane_of` (RC-BOARD-1.3).
+    pub fn lanes(mut self, lanes: &'a [BoardLane], lane_of: impl Fn(&T) -> String + 'a) -> Self {
+        self.lanes = lanes;
+        self.lane_of = Some(Box::new(lane_of));
+        self
+    }
+
+    /// Each card's text, which names it (`getTextValue`); its key by default.
+    pub fn text(mut self, text: impl Fn(&T) -> String + 'a) -> Self {
+        self.text = Some(Box::new(text));
+        self
+    }
+
+    /// Lets the reader move cards (`reorder`, RC-BOARD-2.2).
+    pub fn reorder(mut self, reorder: bool) -> Self {
+        self.reorder = reorder;
+        self
+    }
+
+    /// Starts a card's pointer drag only from its handle (`dragTrigger: 'handle'`).
+    pub fn drag_from_handle(mut self, handle: bool) -> Self {
+        self.handle_drag = handle;
+        self
+    }
+
+    /// Lets the reader move columns (`onColumnMove`, RC-BOARD-3).
+    pub fn column_moves(mut self, moves: bool) -> Self {
+        self.column_moves = moves;
+        self
+    }
+
+    /// Ends every open cell with an add button (`onAddCard`, RC-BOARD-1.6).
+    pub fn add_card(mut self, add: bool) -> Self {
+        self.add_card = add;
+        self
+    }
+
+    /// What an empty cell reads (`emptyState`); `No cards` by default.
+    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
+        self.empty_text = Some(text.into());
+        self
+    }
+
+    /// The columns collapsed when the board first shows (`defaultCollapsedColumns`).
+    pub fn default_collapsed_columns(mut self, columns: &[&str]) -> Self {
+        self.collapsed_columns = columns.iter().map(|key| (*key).to_owned()).collect();
+        self
+    }
+
+    /// The lanes collapsed when the board first shows (`defaultCollapsedLanes`).
+    pub fn default_collapsed_lanes(mut self, lanes: &[&str]) -> Self {
+        self.collapsed_lanes = lanes.iter().map(|key| (*key).to_owned()).collect();
+        self
+    }
+
+    /// Controls drawn at the end of each open column header (`renderColumnActions`).
+    pub fn column_actions(mut self, actions: impl FnMut(&mut Ui, &BoardColumn) + 'a) -> Self {
+        self.column_actions = Some(Box::new(actions));
+        self
+    }
+}
+
+/// What a board keeps between passes.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    seeded: bool,
+    collapsed_columns: BTreeSet<String>,
+    collapsed_lanes: BTreeSet<String>,
+    /// Each card's measured height.
+    heights: HashMap<String, f32>,
+    /// Each lane's measured cell height.
+    rows: HashMap<usize, f32>,
+    /// Each cell's tab stop: the card last focused there.
+    current: HashMap<(usize, usize), String>,
+    /// A card to focus this pass.
+    focus: Option<String>,
+    /// A column handle to focus this pass.
+    focus_column: Option<String>,
+    /// Where cells, cards and headers were drawn last pass.
+    cells: Vec<(Rect, usize, usize)>,
+    cards: Vec<(Rect, String, usize, usize)>,
+    headers: Vec<(Rect, usize)>,
+    drag: Option<Drag>,
+    column_drag: Option<Drag>,
+}
+
+/// A pointer drag of a card or a column.
+#[derive(Clone, Debug)]
+struct Drag {
+    key: String,
+    origin: Pos2,
+    moved: bool,
+}
+
+/// Where a dragged card would land.
+#[derive(Clone, Debug)]
+struct Landing {
+    lane: usize,
+    column: usize,
+    target: Option<String>,
+    position: BoardPosition,
+    /// The indicator's height, `NaN` for an empty cell.
+    line: f32,
+}
+
+impl<T> Board<'_, T> {
+    /// Shows the board, drawing each card's content with `card(ui, item, collapsed)`.
+    #[allow(clippy::too_many_lines)] // One pass over headers, lanes and cells.
+    pub fn show(mut self, ui: &mut Ui, mut card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
+        let id = ui.make_persistent_id(("board", &self.label));
+        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        if !memory.seeded {
+            memory.seeded = true;
+            memory.collapsed_columns = self.collapsed_columns.iter().cloned().collect();
+            memory.collapsed_lanes = self.collapsed_lanes.iter().cloned().collect();
+        }
+        let theme = Theme::of(ui);
+        let keys: Vec<String> = self.items.iter().map(|item| (self.key)(item)).collect();
+        let texts: Vec<String> = match &self.text {
+            Some(text) => self.items.iter().map(text).collect(),
+            None => keys.clone(),
+        };
+        // Cells from data, keeping the items' order (RC-BOARD-2.1).
+        let lane_count = self.lanes.len().max(1);
+        let mut cells: Vec<Vec<Vec<usize>>> =
+            vec![vec![Vec::new(); self.columns.len()]; lane_count];
+        for (index, item) in self.items.iter().enumerate() {
+            let column_key = (self.column_of)(item);
+            let Some(column) = self
+                .columns
+                .iter()
+                .position(|column| column.id == column_key)
+            else {
+                continue;
+            };
+            let lane = match &self.lane_of {
+                Some(lane_of) if !self.lanes.is_empty() => {
+                    let lane_key = lane_of(item);
+                    let Some(lane) = self.lanes.iter().position(|lane| lane.id == lane_key) else {
+                        continue;
+                    };
+                    lane
+                }
+                _ => 0,
+            };
+            cells[lane][column].push(index);
+        }
+        let counts: Vec<usize> = (0..self.columns.len())
+            .map(|column| cells.iter().map(|lane| lane[column].len()).sum())
+            .collect();
+        let collapsed: Vec<bool> = self
+            .columns
+            .iter()
+            .map(|column| memory.collapsed_columns.contains(&column.id))
+            .collect();
+        let widths: Vec<f32> = collapsed
+            .iter()
+            .map(|collapsed| {
+                if *collapsed {
+                    COLLAPSED_WIDTH
+                } else {
+                    COLUMN_WIDTH
+                }
+            })
+            .collect();
+        let mut lefts = Vec::with_capacity(widths.len());
+        let mut x = 0.0;
+        for width in &widths {
+            lefts.push(x);
+            x += width + GAP;
+        }
+        let total_width = (x - GAP).max(0.0);
+
+        // Escape abandons a drag; a release ends it.
+        if ui.input(|input| input.key_pressed(Key::Escape)) {
+            memory.drag = None;
+            memory.column_drag = None;
+        }
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let released = ui.input(|input| input.pointer.any_released());
+        for drag in [&mut memory.drag, &mut memory.column_drag]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(now) = pointer
+                && (now - drag.origin).length() >= 4.0
+            {
+                drag.moved = true;
+            }
+        }
+        let landing = Self::landing(&memory, pointer);
+        let column_landing = self.column_landing(&memory, pointer);
+
+        let mut out = BoardResponse {
+            response: ui.interact(Rect::NOTHING, id, Sense::hover()),
+            action: None,
+            moved: None,
+            column_moved: None,
+            add_card: None,
+            collapsed_changed: false,
+        };
+        let mut next_cells = Vec::new();
+        let mut next_cards = Vec::new();
+        let mut next_headers = Vec::new();
+        let mut dragged_now = false;
+        let start = ui.cursor().min;
+        let scroll = ScrollArea::horizontal()
+            .id_salt(id.with("viewport"))
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_min_width(total_width);
+                ui.spacing_mut().item_spacing.y = GAP;
+                let (header_row, _) =
+                    ui.allocate_exact_size(vec2(total_width, HEADER_HEIGHT), Sense::hover());
+                let origin = header_row.min;
+                // Column headers (RC-BOARD-1.1, 1.2, 1.4, 1.9, 1.10, 3).
+                for (index, column) in self.columns.iter().enumerate() {
+                    let rect = Rect::from_min_size(
+                        pos2(origin.x + lefts[index], origin.y),
+                        vec2(widths[index], HEADER_HEIGHT),
+                    );
+                    next_headers.push((rect, index));
+                    self.header(
+                        ui,
+                        id,
+                        &theme,
+                        &mut memory,
+                        &mut out,
+                        rect,
+                        index,
+                        counts[index],
+                        column_landing.as_ref(),
+                    );
+                    let _ = column;
+                }
+                for (lane_index, lane_cells) in cells.iter().enumerate() {
+                    let lane = self.lanes.get(lane_index);
+                    let lane_top = ui.cursor().min.y;
+                    let lane_collapsed =
+                        lane.is_some_and(|lane| memory.collapsed_lanes.contains(&lane.id));
+                    if let Some(lane) = lane {
+                        let count: usize = lane_cells.iter().map(Vec::len).sum();
+                        Self::lane_header(
+                            ui,
+                            &theme,
+                            &mut memory,
+                            &mut out,
+                            lane,
+                            count,
+                            total_width,
+                        );
+                    }
+                    if lane_collapsed {
+                        continue;
+                    }
+                    let height = memory
+                        .rows
+                        .get(&lane_index)
+                        .copied()
+                        .unwrap_or(CELL_MIN_HEIGHT);
+                    let (row, _) =
+                        ui.allocate_exact_size(vec2(total_width, height), Sense::hover());
+                    let mut tallest: f32 = CELL_MIN_HEIGHT;
+                    for (column_index, column) in self.columns.iter().enumerate() {
+                        let rect = Rect::from_min_size(
+                            pos2(row.min.x + lefts[column_index], row.min.y),
+                            vec2(widths[column_index], height),
+                        );
+                        next_cells.push((rect, lane_index, column_index));
+                        let mut name = column.title.clone();
+                        if let Some(lane) = lane {
+                            name = format!("{name}, {}", lane.title);
+                        }
+                        let cell_response = ui.interact(
+                            rect,
+                            id.with(("cell", lane_index, column_index)),
+                            Sense::hover(),
+                        );
+                        cell_response.widget_info(|| WidgetInfo::labeled(Role::Grid, true, &name));
+                        ui.painter().rect_filled(
+                            rect,
+                            rusty_theme::radius(theme.tokens.radius),
+                            theme.canvas(),
+                        );
+                        let mut cell_ui = ui.new_child(
+                            UiBuilder::new()
+                                .id_salt(("cell", lane_index, column_index))
+                                .max_rect(Rect::from_min_size(
+                                    rect.min,
+                                    vec2(rect.width(), f32::INFINITY),
+                                ))
+                                .layout(Layout::top_down(Align::Min)),
+                        );
+                        cell_ui.spacing_mut().item_spacing.y = 0.0;
+                        cell_ui.add_space(4.0);
+                        let cell_keys: Vec<String> = lane_cells[column_index]
+                            .iter()
+                            .map(|index| keys[*index].clone())
+                            .collect();
+                        let current = memory
+                            .current
+                            .get(&(lane_index, column_index))
+                            .filter(|key| cell_keys.contains(key))
+                            .cloned()
+                            .or_else(|| cell_keys.first().cloned());
+                        for (position, item_index) in lane_cells[column_index].iter().enumerate() {
+                            let key = &keys[*item_index];
+                            let item = &self.items[*item_index];
+                            let rect = self.card(
+                                &mut cell_ui,
+                                id,
+                                &theme,
+                                &mut memory,
+                                &mut out,
+                                &mut card,
+                                &CardPlace {
+                                    item,
+                                    key,
+                                    text: &texts[*item_index],
+                                    lane: lane_index,
+                                    column: column_index,
+                                    position,
+                                    current: current.as_deref() == Some(key.as_str()),
+                                    collapsed: collapsed[column_index],
+                                    cell_keys: &cell_keys,
+                                    neighbours: (
+                                        column_index
+                                            .checked_sub(1)
+                                            .map(|left| keys_of(&lane_cells[left], &keys)),
+                                        (column_index + 1 < self.columns.len())
+                                            .then(|| keys_of(&lane_cells[column_index + 1], &keys)),
+                                    ),
+                                },
+                                &mut dragged_now,
+                            );
+                            next_cards.push((rect, key.clone(), lane_index, column_index));
+                            cell_ui.add_space(CARD_SPACING);
+                        }
+                        let open = !collapsed[column_index];
+                        if open && cell_keys.is_empty() {
+                            let text = self.empty_text.as_deref().unwrap_or(strings::NO_CARDS);
+                            cell_ui.vertical_centered(|ui| {
+                                EmptyState::new(text).size(Size::Sm).show(ui, |_| {});
+                            });
+                        }
+                        if open && self.add_card {
+                            cell_ui.add_space(4.0);
+                            let added = cell_ui.add(
+                                Button::new(strings::ADD_CARD)
+                                    .start_glyph(Glyph::Plus)
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm)
+                                    .full_width(true),
+                            );
+                            if added.clicked() {
+                                out.add_card = Some(BoardCell {
+                                    column: column.id.clone(),
+                                    lane: lane.map(|lane| lane.id.clone()),
+                                });
+                            }
+                        }
+                        cell_ui.add_space(4.0);
+                        tallest = tallest.max(cell_ui.min_rect().height());
+                        // Where a dragged card would land (RC-BOARD-2.2).
+                        if let Some(landing) = &landing
+                            && landing.lane == lane_index
+                            && landing.column == column_index
+                        {
+                            let accent = theme.accent();
+                            if landing.line.is_nan() {
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    rusty_theme::radius(theme.tokens.radius),
+                                    Stroke::new(2.0, accent),
+                                    StrokeKind::Inside,
+                                );
+                            } else {
+                                let y = match landing.position {
+                                    BoardPosition::Before => landing.line - 3.0,
+                                    BoardPosition::After => landing.line + 3.0,
+                                };
+                                ui.painter().line_segment(
+                                    [pos2(rect.min.x + 4.0, y), pos2(rect.max.x - 4.0, y)],
+                                    Stroke::new(2.0, accent),
+                                );
+                            }
+                        }
+                    }
+                    if (tallest - height).abs() > 0.5 {
+                        memory.rows.insert(lane_index, tallest);
+                        ui.ctx().request_repaint();
+                    }
+                    if let Some(lane) = lane {
+                        let rect = Rect::from_min_max(
+                            pos2(origin.x, lane_top),
+                            pos2(origin.x + total_width, ui.cursor().min.y),
+                        );
+                        let lane_response =
+                            ui.interact(rect, id.with(("lane", lane_index)), Sense::hover());
+                        let title = lane.title.clone();
+                        lane_response
+                            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
+                    }
+                }
+            });
+        let _ = scroll;
+
+        // Drops (RC-BOARD-2.2, 3.1).
+        if released {
+            if let Some(drag) = memory.drag.take()
+                && drag.moved
+                && let Some(landing) = landing
+            {
+                out.moved = Some(BoardMove {
+                    key: drag.key.clone(),
+                    column: self.columns[landing.column].id.clone(),
+                    lane: self.lanes.get(landing.lane).map(|lane| lane.id.clone()),
+                    target: landing.target,
+                    position: landing.position,
+                });
+                memory
+                    .current
+                    .insert((landing.lane, landing.column), drag.key);
+            }
+            if let Some(drag) = memory.column_drag.take()
+                && drag.moved
+                && let Some((target, position)) = column_landing
+            {
+                out.column_moved = Some(BoardColumnMove {
+                    key: drag.key,
+                    target: self.columns[target].id.clone(),
+                    position,
+                });
+            }
+        }
+        let _ = dragged_now;
+        memory.cells = next_cells;
+        memory.cards = next_cards;
+        memory.headers = next_headers;
+        let rect = Rect::from_min_max(start, ui.min_rect().max);
+        let response = ui.interact(rect, id, Sense::hover());
+        let label = self.label.clone();
+        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        out.response = response;
+        ui.data_mut(|data| data.insert_temp(id, memory));
+        self.column_actions = None;
+        out
+    }
+
+    /// Where the dragged card would land under the pointer, from last pass's layout.
+    fn landing(memory: &Memory, pointer: Option<Pos2>) -> Option<Landing> {
+        let drag = memory.drag.as_ref().filter(|drag| drag.moved)?;
+        let pointer = pointer?;
+        let &(_, lane, column) = memory.cells.iter().find(|(rect, _, _)| {
+            rect.x_range().contains(pointer.x)
+                && rect.min.y <= pointer.y
+                && pointer.y <= rect.max.y + GAP
+        })?;
+        let cards: Vec<(String, f32, f32)> = memory
+            .cards
+            .iter()
+            .filter(|(_, _, card_lane, card_column)| *card_lane == lane && *card_column == column)
+            .map(|(rect, key, _, _)| (key.clone(), rect.min.y, rect.max.y))
+            .collect();
+        let (target, position, indicator) = moves::drop_spot(&cards, &drag.key, pointer.y)?;
+        Some(Landing {
+            lane,
+            column,
+            target,
+            position,
+            line: indicator,
+        })
+    }
+
+    /// The column header the dragged column would take the slot of.
+    fn column_landing(
+        &self,
+        memory: &Memory,
+        pointer: Option<Pos2>,
+    ) -> Option<(usize, BoardPosition)> {
+        let drag = memory.column_drag.as_ref().filter(|drag| drag.moved)?;
+        let pointer = pointer?;
+        let from = self
+            .columns
+            .iter()
+            .position(|column| column.id == drag.key)?;
+        let &(_, target) = memory
+            .headers
+            .iter()
+            .find(|(rect, _)| rect.x_range().contains(pointer.x))?;
+        if target == from {
+            return None;
+        }
+        // From the start side it lands after the target, else before.
+        let position = if from < target {
+            BoardPosition::After
+        } else {
+            BoardPosition::Before
+        };
+        Some((target, position))
+    }
+
+    /// One column header.
+    #[allow(clippy::too_many_arguments)] // The pass's shared state.
+    fn header(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        theme: &Theme,
+        memory: &mut Memory,
+        out: &mut BoardResponse,
+        rect: Rect,
+        index: usize,
+        count: usize,
+        landing: Option<&(usize, BoardPosition)>,
+    ) {
+        let tokens = theme.tokens;
+        let column = &self.columns[index];
+        let over = column.limit.is_some_and(|limit| count > limit);
+        let collapsed = memory.collapsed_columns.contains(&column.id);
+        let radius = rusty_theme::radius(tokens.radius);
+        let warning = tokens.warning_fill.color();
+        let (fill, border) = if over {
+            (Theme::mix(theme.canvas(), warning, tokens.tint), warning)
+        } else {
+            (theme.surface(), theme.border())
+        };
+        let dragging = memory
+            .column_drag
+            .as_ref()
+            .is_some_and(|drag| drag.moved && drag.key == column.id);
+        let mut painter = ui.painter().clone();
+        if dragging {
+            painter.set_opacity(tokens.dragging_opacity);
+        }
+        painter.rect_filled(rect, radius, fill);
+        painter.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+        let count_text = match column.limit {
+            Some(limit) => strings::card_count_of_limit(count, limit),
+            None => count.to_string(),
+        };
+        let count_name = strings::card_count(count, column.limit);
+        let inner = if collapsed {
+            rect.shrink2(vec2(2.0, 4.0))
+        } else {
+            rect.shrink2(vec2(8.0, 4.0))
+        };
+        let layout = if collapsed {
+            Layout::centered_and_justified(egui::Direction::LeftToRight)
+        } else {
+            Layout::left_to_right(Align::Center)
+        };
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("column", &column.id))
+                .max_rect(inner)
+                .layout(layout),
+        );
+        child.spacing_mut().item_spacing.x = 4.0;
+        let mut expanded = !collapsed;
+        let toggle_label = if collapsed {
+            strings::expand_panel(&column.title)
+        } else {
+            strings::collapse_panel(&column.title)
+        };
+        if collapsed {
+            let mut toggle = ExpandToggle::new(&mut expanded).label(toggle_label);
+            if let Some(icon) = column.icon {
+                toggle = toggle.glyph(icon);
+            }
+            let response = child
+                .scope(|ui| {
+                    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                        ui.add_space((inner.height() - 24.0).max(0.0) / 2.0);
+                        ui.add(toggle)
+                    })
+                    .inner
+                })
+                .inner
+                .on_hover_text(format!("{}, {count_name}", column.title));
+            if response.clicked() || response.changed() {
+                memory.collapsed_columns.remove(&column.id);
+                out.collapsed_changed = true;
+            }
+            column_keys(
+                ui,
+                &response,
+                self.columns,
+                index,
+                self.column_moves,
+                out,
+                memory,
+            );
+            if self.column_moves && response.drag_started() {
+                memory.column_drag = Some(Drag {
+                    key: column.id.clone(),
+                    origin: response.rect.center(),
+                    moved: false,
+                });
+            }
+        } else {
+            if self.column_moves {
+                let handle =
+                    child.add(DragHandle::new(strings::move_column(&column.title)).tab_stop(true));
+                if memory.focus_column.as_deref() == Some(column.id.as_str()) {
+                    handle.request_focus();
+                    memory.focus_column = None;
+                }
+                if handle.drag_started() {
+                    let origin = ui
+                        .input(|input| input.pointer.press_origin())
+                        .unwrap_or(handle.rect.center());
+                    memory.column_drag = Some(Drag {
+                        key: column.id.clone(),
+                        origin,
+                        moved: false,
+                    });
+                }
+                column_keys(ui, &handle, self.columns, index, true, out, memory);
+            }
+            let toggle = child.add(ExpandToggle::new(&mut expanded).label(toggle_label));
+            if toggle.clicked() || toggle.changed() {
+                memory.collapsed_columns.insert(column.id.clone());
+                out.collapsed_changed = true;
+            }
+            if let Some(icon) = column.icon {
+                let (icon_rect, _) = child.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                icon.paint(child.painter(), icon_rect, theme.muted());
+            }
+            // The title takes the room the count and the actions leave.
+            child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if let Some(actions) = self.column_actions.as_mut() {
+                    actions(ui, column);
+                }
+                count_pill(ui, theme, &count_text, &count_name, over);
+                let title = egui::Label::new(
+                    egui::RichText::new(&column.title)
+                        .font(theme.font(tokens.font_size_md, Weight::Strong))
+                        .color(theme.text()),
+                )
+                .truncate();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(title));
+            });
+        }
+        if let Some(&(target, position)) = landing
+            && target == index
+        {
+            let accent = theme.accent();
+            let bar = match position {
+                BoardPosition::Before => Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
+                BoardPosition::After => {
+                    Rect::from_min_max(pos2(rect.max.x - 3.0, rect.min.y), rect.max)
+                }
+            };
+            ui.painter().rect_filled(bar, CornerRadius::ZERO, accent);
+        }
+        let _ = id;
+    }
+
+    /// A lane's header: its toggle, icon, title and count (RC-BOARD-1.3).
+    #[allow(clippy::too_many_arguments)] // The pass's shared state.
+    fn lane_header(
+        ui: &mut Ui,
+        theme: &Theme,
+        memory: &mut Memory,
+        out: &mut BoardResponse,
+        lane: &BoardLane,
+        count: usize,
+        width: f32,
+    ) {
+        let tokens = theme.tokens;
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(width.min(400.0), LANE_HEADER_HEIGHT), Sense::hover());
+        let collapsed = memory.collapsed_lanes.contains(&lane.id);
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("lane", &lane.id))
+                .max_rect(rect.shrink2(vec2(0.0, 4.0)))
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        child.spacing_mut().item_spacing.x = 4.0;
+        let mut expanded = !collapsed;
+        let label = if collapsed {
+            strings::expand_panel(&lane.title)
+        } else {
+            strings::collapse_panel(&lane.title)
+        };
+        let toggle = child.add(ExpandToggle::new(&mut expanded).label(label));
+        if toggle.clicked() || toggle.changed() {
+            if collapsed {
+                memory.collapsed_lanes.remove(&lane.id);
+            } else {
+                memory.collapsed_lanes.insert(lane.id.clone());
+            }
+            out.collapsed_changed = true;
+        }
+        if let Some(icon) = lane.icon {
+            let (icon_rect, _) = child.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+            icon.paint(child.painter(), icon_rect, theme.muted());
+        }
+        child.add(
+            egui::Label::new(
+                egui::RichText::new(&lane.title)
+                    .font(theme.font(tokens.font_size_md, Weight::Strong))
+                    .color(theme.text()),
+            )
+            .truncate(),
+        );
+        count_pill(
+            &mut child,
+            theme,
+            &count.to_string(),
+            &strings::card_count(count, None),
+            false,
+        );
+        ui.painter().hline(
+            rect.x_range(),
+            rect.max.y - 0.5,
+            Stroke::new(1.0, theme.border()),
+        );
+    }
+
+    /// One card: its row, handle and content, its press, keys and drag.
+    #[allow(clippy::too_many_arguments)] // The pass's shared state.
+    fn card(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        theme: &Theme,
+        memory: &mut Memory,
+        out: &mut BoardResponse,
+        content: &mut impl FnMut(&mut Ui, &T, bool),
+        place: &CardPlace<'_, T>,
+        dragged_now: &mut bool,
+    ) -> Rect {
+        let tokens = theme.tokens;
+        let key = place.key;
+        let width = ui.available_width();
+        let height = memory.heights.get(key).copied().unwrap_or(CARD_ESTIMATE);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let card_id = id.with(("card", key));
+        let mut sense = if place.current {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        };
+        if self.reorder && !self.handle_drag {
+            sense |= Sense::DRAG;
+        }
+        let response = ui.interact(rect, card_id, sense);
+        // A card that is not its cell's tab stop still takes focus asked for by assistive
+        // technology, becoming the tab stop.
+        if !place.current
+            && ui.input(|input| {
+                input.has_accesskit_action_request(card_id, egui::accesskit::Action::Focus)
+            })
+        {
+            memory.focus = Some(key.to_owned());
+            memory
+                .current
+                .insert((place.lane, place.column), key.to_owned());
+            ui.ctx().request_repaint();
+        }
+        let name = place.text.to_owned();
+        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &name));
+        if memory.focus.as_deref() == Some(key) {
+            response.request_focus();
+            memory.focus = None;
+        }
+        if response.has_focus() || response.clicked() {
+            memory
+                .current
+                .insert((place.lane, place.column), key.to_owned());
+        }
+        let dragging = memory
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.moved && drag.key == key);
+        let radius = rusty_theme::radius(tokens.radius);
+        let mut painter = ui.painter().clone();
+        if dragging {
+            painter.set_opacity(tokens.dragging_opacity);
+        }
+        painter.rect_filled(rect, radius, theme.raised());
+        let edge = if response.hovered() {
+            theme.border_strong()
+        } else {
+            theme.border()
+        };
+        painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
+        // `.ui-board__card { padding: 8px; gap: 4px }`; collapsed: `padding: 4px`, the handle above.
+        let pad = if place.collapsed { 4.0 } else { 8.0 };
+        let mut inner = rect.shrink(pad);
+        let mut handle_height: f32 = 0.0;
+        let mut handle_response = None;
+        if self.reorder {
+            let handle_rect = Rect::from_min_size(inner.min, vec2(16.0, 20.0));
+            // A child, so the cell's cursor stays below the card.
+            let mut handle_ui = ui.new_child(
+                UiBuilder::new()
+                    .id_salt(("card-handle", key))
+                    .max_rect(handle_rect)
+                    .layout(Layout::left_to_right(Align::Min)),
+            );
+            let handle = handle_ui.add(DragHandle::new(format!("Drag {}", place.text)));
+            handle_height = 20.0;
+            if place.collapsed {
+                inner.min.y += 24.0;
+            } else {
+                inner.min.x += 20.0;
+            }
+            handle_response = Some(handle);
+        }
+        let mut content_ui = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("card-content", key))
+                .max_rect(Rect::from_min_size(
+                    inner.min,
+                    vec2(inner.width(), f32::INFINITY),
+                ))
+                .layout(Layout::top_down(Align::Min)),
+        );
+        // Text in a card selects nothing, so a press anywhere on it presses or drags the card.
+        content_ui.style_mut().interaction.selectable_labels = false;
+        if dragging {
+            content_ui.multiply_opacity(tokens.dragging_opacity);
+        }
+        if place.collapsed {
+            content_ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        }
+        content(&mut content_ui, place.item, place.collapsed);
+        let used = content_ui.min_rect().height();
+        let measured = if place.collapsed {
+            used + handle_height + 4.0 + pad * 2.0
+        } else {
+            used.max(handle_height) + pad * 2.0
+        };
+        if (measured - height).abs() > 0.5 {
+            memory.heights.insert(key.to_owned(), measured);
+            ui.ctx().request_repaint();
+        }
+        if focus_visible(&response) {
+            paint_focus_inset(ui.painter(), rect, radius, theme);
+        }
+
+        // Drags from the card or its handle (RC-BOARD-2.2).
+        let sources = [Some(&response), handle_response.as_ref()];
+        for source in sources.into_iter().flatten() {
+            let from_card = source.id == response.id;
+            if self.reorder && (!from_card || !self.handle_drag) && source.drag_started() {
+                let origin = ui
+                    .input(|input| input.pointer.press_origin())
+                    .unwrap_or(rect.center());
+                memory.drag = Some(Drag {
+                    key: key.to_owned(),
+                    origin,
+                    moved: false,
+                });
+                *dragged_now = true;
+            }
+        }
+        if self.reorder {
+            let cursor = if dragging {
+                egui::CursorIcon::Grabbing
+            } else {
+                egui::CursorIcon::Grab
+            };
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(cursor);
+            }
+        }
+
+        // Keys: the arrows move between the cell's cards; Alt moves the card (RC-BOARD-2.3, 4.1).
+        if response.has_focus() {
+            let position = place.position;
+            let cell = place.cell_keys;
+            let pressed = ui.input_mut(|input| {
+                // Alt first: a plain pattern also matches a chord with Alt held.
+                let moved = [
+                    (Key::ArrowUp, Step::Previous),
+                    (Key::ArrowDown, Step::Next),
+                    (Key::ArrowLeft, Step::Left),
+                    (Key::ArrowRight, Step::Right),
+                ]
+                .into_iter()
+                .find(|(key, _)| input.consume_key(Modifiers::ALT, *key))
+                .map(|(_, step)| step);
+                let plain = if moved.is_none() && input.modifiers.is_none() {
+                    [
+                        (Key::ArrowUp, Step::Previous),
+                        (Key::ArrowDown, Step::Next),
+                        (Key::Home, Step::First),
+                        (Key::End, Step::Last),
+                    ]
+                    .into_iter()
+                    .find(|(key, _)| input.consume_key(Modifiers::NONE, *key))
+                    .map(|(_, step)| step)
+                } else {
+                    None
+                };
+                (plain, moved)
+            });
+            match pressed {
+                (Some(step), _) => {
+                    let next = match step {
+                        Step::Previous => position.checked_sub(1),
+                        Step::Next => Some(position + 1),
+                        Step::First => Some(0),
+                        _ => cell.len().checked_sub(1),
+                    };
+                    if let Some(next) = next.and_then(|next| cell.get(next)) {
+                        memory.focus = Some(next.clone());
+                        memory
+                            .current
+                            .insert((place.lane, place.column), next.clone());
+                    }
+                    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                }
+                (None, Some(step)) if self.reorder => {
+                    let lane = self.lanes.get(place.lane).map(|lane| lane.id.clone());
+                    let within = |target: Option<&String>, position| {
+                        target.map(|target| BoardMove {
+                            key: key.to_owned(),
+                            column: self.columns[place.column].id.clone(),
+                            lane: lane.clone(),
+                            target: Some(target.clone()),
+                            position,
+                        })
+                    };
+                    let across = |column: usize, keys: &Vec<String>| {
+                        let (target, position) = moves::same_place(keys, position);
+                        BoardMove {
+                            key: key.to_owned(),
+                            column: self.columns[column].id.clone(),
+                            lane: lane.clone(),
+                            target,
+                            position,
+                        }
+                    };
+                    let chosen = match step {
+                        Step::Previous => within(
+                            position.checked_sub(1).and_then(|at| cell.get(at)),
+                            BoardPosition::Before,
+                        ),
+                        Step::Next => within(cell.get(position + 1), BoardPosition::After),
+                        Step::Left => place
+                            .neighbours
+                            .0
+                            .as_ref()
+                            .map(|keys| across(place.column - 1, keys)),
+                        _ => place
+                            .neighbours
+                            .1
+                            .as_ref()
+                            .map(|keys| across(place.column + 1, keys)),
+                    };
+                    if let Some(chosen) = chosen {
+                        let column = self
+                            .columns
+                            .iter()
+                            .position(|column| column.id == chosen.column)
+                            .unwrap_or(place.column);
+                        memory.current.insert((place.lane, column), key.to_owned());
+                        memory.focus = Some(key.to_owned());
+                        out.moved = Some(chosen);
+                    }
+                    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                }
+                _ => {}
+            }
+        }
+        // A press, Enter or Space (RC-BOARD-1.1); the release of a drag is no press.
+        let was_dragged = memory
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.key == key && drag.moved);
+        if response.clicked() && !was_dragged {
+            out.action = Some(key.to_owned());
+        }
+        rect
+    }
+}
+
+/// The keys of the items at `indices`.
+fn keys_of(indices: &[usize], keys: &[String]) -> Vec<String> {
+    indices.iter().map(|index| keys[*index].clone()).collect()
+}
+
+/// Where a card is drawn and what is around it.
+struct CardPlace<'p, T> {
+    item: &'p T,
+    key: &'p str,
+    text: &'p str,
+    lane: usize,
+    column: usize,
+    position: usize,
+    current: bool,
+    collapsed: bool,
+    cell_keys: &'p [String],
+    /// The keys of the cells to the start and end in the same lane.
+    neighbours: (Option<Vec<String>>, Option<Vec<String>>),
+}
+
+/// A key's step among cards or cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Previous,
+    Next,
+    First,
+    Last,
+    Left,
+    Right,
+}
+
+/// Alt+Left and Alt+Right on a column's handle move the column one place (RC-BOARD-3.2).
+fn column_keys(
+    ui: &Ui,
+    handle: &Response,
+    columns: &[BoardColumn],
+    index: usize,
+    moves: bool,
+    out: &mut BoardResponse,
+    memory: &mut Memory,
+) {
+    if !moves || !handle.has_focus() {
+        return;
+    }
+    let step = ui.input_mut(|input| {
+        if input.consume_key(Modifiers::ALT, Key::ArrowLeft) {
+            Some(-1)
+        } else if input.consume_key(Modifiers::ALT, Key::ArrowRight) {
+            Some(1)
+        } else {
+            None
+        }
+    });
+    let Some(step) = step else { return };
+    ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    let target = if step < 0 {
+        index.checked_sub(1)
+    } else {
+        Some(index + 1).filter(|next| *next < columns.len())
+    };
+    if let Some(target) = target {
+        out.column_moved = Some(BoardColumnMove {
+            key: columns[index].id.clone(),
+            target: columns[target].id.clone(),
+            position: if step < 0 {
+                BoardPosition::Before
+            } else {
+                BoardPosition::After
+            },
+        });
+        memory.focus_column = Some(columns[index].id.clone());
+    }
+}
+
+/// A count in a pill, read as `count_name` (`.ui-board__column-count`).
+fn count_pill(ui: &mut Ui, theme: &Theme, text: &str, name: &str, over: bool) {
+    let tokens = theme.tokens;
+    let (fill, color) = if over {
+        (tokens.warning_fill.color(), tokens.on_warning_fill.color())
+    } else {
+        (theme.hover(), theme.muted())
+    };
+    let text = galley(ui, text, theme.font(tokens.font_size_sm, Weight::Regular));
+    let size = vec2(text.size().x + 12.0, text.size().y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(u8::MAX), fill);
+    ui.painter()
+        .galley(rect.center() - text.size() / 2.0, text, color);
+    let name = name.to_owned();
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+}

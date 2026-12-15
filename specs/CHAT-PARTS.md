@@ -1,0 +1,94 @@
+# Chat Parts
+
+Reference: ui-components `specs/CHAT.md` (Chat Parts, UIC-CHAT-25 to UIC-CHAT-30),
+`labs/reference/chat.css`.
+
+`ChatParts` draws the content of one message: its ordered parts (`ChatPart`), each by the widget
+for its kind. Text renders as Markdown or plain text with citations, code blocks and pills,
+reasoning as `ChatReasoning`, tool calls as `ChatToolCall` rows, plans, sources, files, code and
+diffs through their own widgets, and custom parts through the host's drawing. Consecutive reasoning
+and tool calls fold into a `ChatSteps` group. The widget holds no conversation state: the host owns
+the parts and records the reader's approvals, retries and applied code, which the response
+reports by message and part id.
+
+Not ported: Markdown's streaming mode (a
+streaming text part is busy and draws its text as it stands), record reference chips
+(`getReference`: a reference token draws as a pill of its label), the animated running kind
+glyph on a group, DOM ids, hook classes and caller attributes.
+
+## RC-CHAT-PARTS-1 Parts
+
+- **1.1** Order: the parts draw in order, 8 px apart, each keyed by its kind and id, or its kind and
+  position without an id, so a part keeps its state while parts stream in after it.
+
+## RC-CHAT-PARTS-2 Text
+
+- **2.1** Format: a text part renders as Markdown unless its `format`, else the widget's
+  `.text_format`, is plain. Plain text keeps its line breaks at 1.5 line height and is a label
+  named by its text. A streaming text part is busy.
+- **2.2** Code and citations: Markdown draws fenced and indented code as a `CodeBlock`, highlighted
+  by its fence language, a plain-text fence wrapping its lines; with `.apply_code`, each block shows
+  Apply, which reports the block's value with a code part made from the fence. `[n]` markers become
+  citations of the message's sources, taken in order across its sources parts
+  (RC-CHAT-SOURCES-3).
+- **2.3** Tokens: each of a text part's `tokens` (byte ranges of its text) shows its trigger and
+  label as a pill in place of the text it covers, in both formats: a mention tinted from the
+  accent in medium weight, a command tinted from category 2 in the monospace face (padding 0 4px,
+  small radius). Tokens outside the text, off character boundaries or overlapping an earlier token
+  are ignored. In Markdown the pill takes the place of the token wherever Markdown reads it as text;
+  in code it shows as its text. The text's own interlinear annotation characters (U+FFF9 to U+FFFB)
+  are dropped, so no text can spell a token.
+
+## RC-CHAT-PARTS-3 Agent parts
+
+- **3.1** Tool calls: a tool-call part renders as a `ChatToolCall` row, in a group of steps unless
+  `ToolGrouping::Standalone`. Its details are open by the reader's choice, else its
+  `default_expanded`, else while its approval is requested. Approve, Deny and Always allow show
+  only with `.approvable`, `.deniable` and `.always_allowable`, and report the message and call
+  ids (`approved`, `denied` with the reason, `always_allowed`).
+- **3.2** Renderers: `.tool_renderer(name, replaces, render)` draws the calls of tool `name` in
+  place of the card's body (`ToolReplaces::Body`, the card keeping its title, status, error and
+  approval) or of the whole card (`ToolReplaces::Card`); the drawing may answer a decision, which
+  reports as the card's would.
+- **3.3** Glyphs: `.tool_glyph(name, glyph)` gives the calls of tool `name` that glyph once they
+  succeed.
+- **3.4** Reasoning: a reasoning part renders as `ChatReasoning`, opening on its own while it
+  streams unless `.expands_activity(false)`.
+- **3.5** Questions: a question part renders as a `ChatQuestion` card; with
+  `.answers_questions(true)` Submit reports the message and part ids with the answers
+  (`answered`), with `.dismisses_questions(true)` Dismiss reports them (`dismissed_question`),
+  `.question_request(part_id, request)` passes on how the host handles them, and
+  `.question_answered_mark` marks answered tabs.
+
+## RC-CHAT-PARTS-4 Other parts
+
+- **4.1** Plan: a plan part renders as `ChatPlan`.
+- **4.2** Sources: a sources part renders as `ChatSources`, collapsed until the reader opens it,
+  numbered on from the sources of earlier parts; one with an `id` keeps the reader's choice by it.
+- **4.3** Files: a files part renders as an `AttachmentList`; with `.retries_attachments(true)` a
+  failed upload offers Retry, reported by attachment id.
+- **4.4** Code: a code part renders as a `CodeBlock` with its language, title and variant; with
+  `.apply_code`, Apply reports its value and the part.
+- **4.5** Diff: a diff part shows its title (small, muted, monospace), 4 px above a `TextDiff` of its
+  texts named by that title.
+- **4.6** Custom: a custom part draws what `.render_part` draws, and nothing without it.
+
+## RC-CHAT-PARTS-5 Steps
+
+- **5.1** Grouping: a run of consecutive reasoning and tool-call parts folds into one `ChatSteps`
+  group, keyed by its first step's id, when it holds a tool call, even a single one. A run of
+  reasoning alone stays ungrouped; a standalone call or any other part ends the run.
+- **5.2** Running and summary: a group runs (open, "Working…") while the message streams and the
+  group ends the message or a step in it is still at work (reasoning streaming, a call pending or
+  running); otherwise it collapses, summed up by how many calls of each kind it made. While its
+  latest step is reasoning that streams, it is labelled by that reasoning's title.
+- **5.3** Approvals: when a call in a group starts waiting for approval, or already waits as the
+  parts first draw, the group opens as if the reader had opened it, reporting the change; the
+  reader can close it again. A failed call opens nothing.
+
+## RC-CHAT-PARTS-6 Expansion
+
+- **6.1** Reader's choices: the reader's open and closed choices are kept by part id and by group
+  id (`ChatPartsExpansion`), in egui memory by message id, or with the caller through
+  `.expansion(&mut store)` so they outlive the widget, as in a windowed transcript;
+  `expansion_changed` reports each change.

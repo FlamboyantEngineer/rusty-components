@@ -23,29 +23,56 @@
 mod action_row;
 mod ascii_digits;
 mod asset_picker;
+mod attachment;
 mod attribution;
 mod barcode;
+mod board;
 mod boolean_field;
 mod breadcrumb;
 mod button;
+mod calendar_view;
 mod card;
 mod card_grid;
 mod carousel;
 mod cascader_field;
 mod character_grid;
 mod chart;
+mod chat;
+mod chat_activity;
+mod chat_conversation;
+mod chat_list;
+mod chat_message_actions;
+mod chat_model_picker;
+mod chat_parts;
+mod chat_question;
+mod chat_reactions;
+mod chat_sources;
+mod chat_stream;
+mod chat_text_tokens;
+mod chat_tool_call;
+mod chat_transcript;
 mod choice;
 mod choice_group;
+mod code_block;
+mod code_syntax;
 mod color_field;
 mod color_swatch;
 mod combobox;
 mod command_palette;
+mod comment_composer;
+mod comment_mentions;
+mod comment_text;
+mod comment_thread;
 mod common;
+mod compare_blocks;
+mod compare_trees;
 mod condition_builder;
 mod content;
 mod conversation;
+mod dashboard_grid;
 mod date_time_field;
 mod description_list;
+mod diff;
 mod dock;
 mod drag_handle;
 mod emoji_picker;
@@ -67,16 +94,24 @@ pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
 mod image;
+mod image_hotspots;
 mod inline_edit;
+mod inline_links;
 mod inline_text_field;
 mod input_group;
 mod layout;
 mod list_row;
 mod list_view;
 mod load_more;
+mod markdown;
 mod masked_text_field;
+mod math_preview;
+mod media_viewer;
 mod menu;
 mod menu_entries;
+mod merge_view;
+mod message_composer;
+mod message_scroller;
 mod navigation_menu;
 mod navigation_rail;
 mod number_field;
@@ -97,8 +132,11 @@ mod qr_code;
 mod questionnaire;
 mod rating_field;
 mod reaction_bar;
+mod redline_compare;
 mod relation_columns;
+mod relation_matrix;
 mod relative_time;
+mod safe_url;
 mod scroll_region;
 mod search_field;
 mod search_pane;
@@ -117,21 +155,32 @@ mod symbol;
 mod tag_group;
 mod tags_input;
 mod text;
+mod text_diff;
 mod text_field;
 mod text_mask;
 mod text_match;
 mod textarea;
+mod three_way_merge;
 mod time_zone_field;
+mod timeline;
+mod token_text;
 mod tooltip;
 mod trace;
 mod transfer_list;
 mod tree;
+mod tree_compare;
 mod wizard;
 mod zoom_control;
+mod zoom_view;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
 pub use asset_picker::{
     AssetPicker, AssetPickerItem, AssetPickerResponse, AssetSearchState, DEFAULT_SEARCH_DELAY,
+};
+pub use attachment::{
+    Attachment, AttachmentData, AttachmentEvents, AttachmentKind, AttachmentList,
+    AttachmentListResponse, AttachmentParts, AttachmentPartsResponse, AttachmentPartsSize,
+    AttachmentResponse, AttachmentStatus, attachment_group, attachment_kind,
 };
 pub use attribution::{
     Attribution, AttributionResponse, AttributionSegment, CardTrigger, parse_attribution_template,
@@ -140,9 +189,18 @@ pub use barcode::{
     Barcode, BarcodeFormat, BarcodeInvalid, BarcodeSymbol, code128_values, ean_check_digit,
     encode_barcode,
 };
+pub use board::{
+    Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
+    BoardResponse, apply_board_move, apply_column_move,
+};
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
+pub use calendar_view::{
+    AgendaRange, CalendarChangeKind, CalendarDay, CalendarDragMode, CalendarEvent,
+    CalendarEventChange, CalendarMenuAction, CalendarMenuEntry, CalendarTime, CalendarView,
+    CalendarViewKind, CalendarViewResponse, CalendarViewState, CalendarWhen,
+};
 pub use card::{
     Card, CardDensity, CardResponse, CardSelection, CardVariant, Presentation, PresentationStep,
     PresentationSteps,
@@ -164,8 +222,64 @@ pub use chart::{
     ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
     ValueRef, ViewResponse, XValue, series_color,
 };
+pub use chat::{
+    Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction,
+    ChatQueueOperation, ChatQueuedMessage, ChatResponse, ParticipantKind, ThinkingUntil,
+};
+pub use chat_activity::{
+    ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,
+    ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
+    StatusLineIcon, StepsAction,
+};
+pub use chat_conversation::{ChatMessageData, set_message_reaction};
+pub use chat_list::{
+    ChatConversation, ChatConversationStatus, ChatList, ChatListLoadingRows, ChatListParticipant,
+    ChatListResponse,
+};
+pub use chat_message_actions::{
+    ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
+};
+pub use chat_model_picker::{
+    ChatEffortOption, ChatModelOption, ChatModelPicker, ChatModelPickerResponse,
+};
+pub use chat_parts::{
+    AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
+    ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
+    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, RenderPartFn, TextStatus,
+    ToolDecision, ToolGrouping, ToolRenderFn, ToolReplaces,
+};
+pub use chat_question::{
+    AnsweredMark, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
+    ChatQuestionOption, ChatQuestionResponse, ChatQuestionStatus, QuestionRequest,
+    QuestionSelection,
+};
+pub use chat_reactions::{
+    ChatReaction, ChatReactionChange, chat_reaction_entries, is_reader_reaction, set_chat_reaction,
+};
+pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
+pub use chat_stream::{
+    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ElapsedFn,
+    ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
+};
+pub use chat_tool_call::{
+    ApprovalDecision, ChatToolCall, Denial, ToolApproval, ToolCallData, ToolCallResponse,
+    ToolCallStatus, ToolCallVariant, duration_long, duration_short, format_tool_name,
+    format_tool_value,
+};
+pub use chat_transcript::{
+    ChatAuthor, ChatDateSeparator, ChatDelivery, ChatMessage, ChatMessageResponse, ChatOrigin,
+    ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
+    ChatTypingIndicator, ChatUnreadDivider, ChatVariant, ChatWidth, DeliveryPresentation,
+    EntryKind, GroupOptions, GroupPosition, GroupableMessage, ScrollMode, TimePlacement,
+    TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptResponse, TranscriptRow,
+    chat_day_label, group_chat_messages,
+};
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
+pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
+pub use code_syntax::{
+    CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
+};
 pub use color_field::{ColorField, ColorFieldResponse, ColorFormat};
 pub use color_swatch::{
     ColorSwatch, ColorSwatchButton, ColorSwatchPicker, SwatchItem, SwatchLayout,
@@ -179,7 +293,27 @@ pub use combobox::{
 pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
 };
+pub use comment_composer::{
+    CommentComposer, CommentComposerResponse, MentionSearch, MentionSource, Submission,
+};
+pub use comment_mentions::{
+    CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
+    parse_mentions, serialize_mention,
+};
+pub use comment_text::{CommentFormat, CommentText};
+pub use comment_thread::{
+    ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
+    ThreadActivity, ThreadComment,
+};
 pub use common::{Tone, focus_visible};
+pub use compare_blocks::{
+    BlockChange, BlockChangeCounts, BlockComparison, BlockId, BlockMove, ComparedBlockRow,
+    DocumentBlock, DocumentBlockType, DocumentMark, DocumentMarkType, compare_blocks,
+};
+pub use compare_trees::{
+    CompareTreeNode, ComparedTreeRow, TreeChange, TreeChangeCounts, TreeComparison, compare_trees,
+    compare_trees_with,
+};
 pub use condition_builder::{
     ConditionBuilder, ConditionBuilderResponse, ConditionCombinator, ConditionGroup,
     ConditionMatcher, ConditionNode, ConditionRule,
@@ -190,12 +324,22 @@ pub use content::{
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
 };
+pub use dashboard_grid::{
+    DashboardGrid, DashboardGridResponse, DashboardItem, DashboardSpaceAction, DashboardTile,
+    DashboardTileAction, DashboardTileMenuAction, DashboardTileMenuEntry, fit_columns,
+    normalize_dashboard_layout, place_dashboard_item, place_dashboard_tiles,
+    reflow_dashboard_layout,
+};
 pub use date_time_field::{
     DatePreset, DateRange, DateTimeField, DateTimeFieldResponse, DateTimeMode, DateUnit,
     Granularity, HourCycle, MultiDateField, MultiDateFieldResponse, PresetValue, RelativeDateField,
     RelativeDateFieldResponse, RelativePreset,
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
+pub use diff::{
+    DiffKind, DiffWork, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences,
+    diff_words, diff_words_with, split_lines, split_words,
+};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
 pub use emoji_picker::{
@@ -255,6 +399,7 @@ pub use grid_size_picker::{
 };
 pub use heading::Heading;
 pub use image::{Image, ImageResponse, ImageStatus};
+pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsResponse};
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
@@ -270,9 +415,32 @@ pub use list_view::{
     ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
+pub use markdown::{
+    Markdown, MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList,
+    MarkdownListItem, MarkdownRenderBlock, MarkdownResponse, MarkdownSource, MarkdownTable,
+    MarkupImagePolicy, list_markdown_headings, markdown_plain_text, parse_markdown,
+};
 pub use masked_text_field::{MaskedTextField, MaskedTextFieldResponse};
+pub use math_preview::{
+    DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathField, MathFieldResponse, MathNode,
+    MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
+    render_latex_math, sanitize_math_markup,
+};
+pub use media_viewer::{MediaItem, MediaRenderer, MediaStatus, MediaViewer, MediaViewerResponse};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
+pub use merge_view::{
+    ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
+    merge_view_result,
+};
+pub use message_composer::{
+    ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
+    ComposerMessage, ComposerOption, ComposerSelect, ComposerShortcuts, ComposerSuggestion,
+    ComposerToggle, MessageComposer, MessageComposerResponse, MessageToken, TokenKind,
+};
+pub use message_scroller::{
+    MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, ScrollerResponse,
+};
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
 };
@@ -336,13 +504,23 @@ pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
 };
+pub use redline_compare::{
+    RedlineCompare, RedlineCompareLayout, RedlineCompareResponse, RedlineDecision,
+    RedlineDecisions, RedlineResolution,
+};
 pub use relation_columns::{
     RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
     RelationPath, choose_relation, related_count_text, relation_column_title,
     resolve_relation_columns,
 };
+pub use relation_matrix::{
+    ColumnLabels, MatrixItem, MatrixRelation, RelationAxis, RelationAxisAction, RelationAxisGroup,
+    RelationAxisOperation, RelationCell, RelationKind, RelationMatrix, RelationMatrixResponse,
+    set_relation, toggle_relation,
+};
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
+pub use safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 pub use scroll_region::{
     EDGE_DISTANCE_CAP, EdgeDistances, OverviewMarker, ScrollAxis, ScrollRegion,
     ScrollRegionResponse, ScrollbarMode, ScrollbarVisibility, overview_segments, scroll_spy,
@@ -375,6 +553,11 @@ pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
+pub use text_diff::{
+    InlineSegmentKind, InlineTextDiff, InlineTextDiffSegment, InlineTextDiffView, LineWidget,
+    TextDiff, TextDiffChange, TextDiffCounts, TextDiffLayout, TextDiffLine, TextDiffParts,
+    TextDiffResponse, inline_text_diff_excerpt, inline_word_diff, split_text_diff,
+};
 pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
 pub use text_mask::{MaskToken, default_mask_tokens};
 pub use text_match::{
@@ -382,7 +565,12 @@ pub use text_match::{
     is_word_match_at, normalize_match_text, split_match_terms, text_matches_terms, with_text_match,
 };
 pub use textarea::Textarea;
+pub use three_way_merge::{MergeChunk, MergeChunkKind, merge_three_way};
 pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
+pub use timeline::{
+    Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
+    TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale,
+};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use transfer_list::{
@@ -392,7 +580,10 @@ pub use transfer_list::{
 };
 pub use tree::{
     CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
-    TreeNode, TreeResponse, TreeState,
+    TreeLabelPainter, TreeNode, TreeResponse, TreeRowLabel, TreeState,
+};
+pub use tree_compare::{
+    TreeCompare, TreeCompareEqual, TreeCompareLabel, TreeCompareResponse, TreeCompareSide,
 };
 pub use wizard::{Wizard, WizardCheck, WizardResponse, WizardStep};
 pub use zoom_control::{

@@ -14,6 +14,8 @@ mod character_labs;
 mod chart_labs;
 mod code_labs;
 mod collection_labs;
+mod conversation_labs;
+mod data_view_labs;
 mod display_labs;
 mod editing_labs;
 mod emoji_labs;
@@ -31,6 +33,7 @@ mod picker_labs;
 mod scroll_labs;
 mod section;
 mod simple_field_labs;
+mod text_labs;
 
 pub use app::{LabApp, Options};
 pub use labs::Lab;

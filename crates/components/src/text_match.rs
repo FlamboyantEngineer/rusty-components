@@ -305,6 +305,11 @@ impl TextMatchQuery {
     }
 }
 
+/// The query [`with_text_match`] published, if any.
+pub(crate) fn published_query(ctx: &egui::Context) -> Option<TextMatchQuery> {
+    ctx.data(|data| data.get_temp::<TextMatchQuery>(query_id()))
+}
+
 fn query_id() -> egui::Id {
     egui::Id::unique("rusty-components-text-match-query")
 }
@@ -384,6 +389,34 @@ pub(crate) fn mark_color(theme: &Theme, term: usize) -> Color32 {
     }
 }
 
+/// `text` in `font` and `color` with each hit of `query` marked, unwrapped.
+pub(crate) fn match_job(
+    theme: &Theme,
+    text: &str,
+    query: Option<&TextMatchQuery>,
+    font: FontId,
+    color: Color32,
+) -> LayoutJob {
+    let ranges = query.map(|query| query.ranges(text)).unwrap_or_default();
+    let plain = TextFormat::simple(font, color);
+    let mut job = LayoutJob::default();
+    let mut at = 0;
+    for hit in &ranges {
+        job.append(&text[at..hit.range.start], 0.0, plain.clone());
+        job.append(
+            &text[hit.range.clone()],
+            0.0,
+            TextFormat {
+                background: mark_color(theme, hit.term),
+                ..plain.clone()
+            },
+        );
+        at = hit.range.end;
+    }
+    job.append(&text[at..], 0.0, plain);
+    job
+}
+
 impl Widget for TextMatch {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
@@ -395,25 +428,7 @@ impl Widget for TextMatch {
             ui.ctx()
                 .data(|data| data.get_temp::<TextMatchQuery>(query_id()))
         });
-        let ranges = query
-            .map(|query| query.ranges(&self.text))
-            .unwrap_or_default();
-        let plain = TextFormat::simple(font, color);
-        let mut job = LayoutJob::default();
-        let mut at = 0;
-        for hit in &ranges {
-            job.append(&self.text[at..hit.range.start], 0.0, plain.clone());
-            job.append(
-                &self.text[hit.range.clone()],
-                0.0,
-                TextFormat {
-                    background: mark_color(&theme, hit.term),
-                    ..plain.clone()
-                },
-            );
-            at = hit.range.end;
-        }
-        job.append(&self.text[at..], 0.0, plain);
+        let mut job = match_job(&theme, &self.text, query.as_ref(), font, color);
         job.wrap.max_width = ui.available_width();
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());

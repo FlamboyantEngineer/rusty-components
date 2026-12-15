@@ -54,6 +54,50 @@ pub(crate) struct TextBox<'b> {
     /// keyboard focus, as a plain input does.
     pub ring_on_focus: bool,
     pub frame: FrameState,
+    /// Colors runs of the text, as a code editor highlights its source.
+    pub highlight: Option<Highlight<'b>>,
+    /// Sets the text in the monospace face, as code (a merge conflict's editor).
+    pub mono: bool,
+    /// Draws tokens of the text as pills (a comment composer's mentions).
+    pub tokens: Option<TokenBox<'b>>,
+}
+
+/// The tokens a text box draws as pills, and how.
+#[derive(Clone, Copy)]
+pub(crate) struct TokenBox<'t> {
+    pub tokens: &'t [crate::token_text::Token],
+    pub look: &'t crate::token_text::TokenLook,
+}
+
+/// Colors runs of a text box's text: byte ranges and their colors, in order.
+pub(crate) type Highlight<'h> = &'h dyn Fn(&str) -> Vec<(std::ops::Range<usize>, egui::Color32)>;
+
+/// Lays a highlighted text out: the box's type and color, with the highlighted runs colored.
+fn highlighted_job(
+    text: &str,
+    font: &egui::FontId,
+    color: egui::Color32,
+    runs: &[(std::ops::Range<usize>, egui::Color32)],
+    wrap_width: f32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let format = |color| egui::TextFormat::simple(font.clone(), color);
+    let mut at = 0;
+    for (range, run_color) in runs {
+        if range.start < at || range.end > text.len() || range.start > range.end {
+            continue;
+        }
+        if range.start > at {
+            job.append(&text[at..range.start], 0.0, format(color));
+        }
+        job.append(&text[range.clone()], 0.0, format(*run_color));
+        at = range.end;
+    }
+    if at < text.len() {
+        job.append(&text[at..], 0.0, format(color));
+    }
+    job.wrap.max_width = wrap_width;
+    job
 }
 
 /// Draws the field frame around an egui text edit of `value`, with `end` drawn right to left at
@@ -125,7 +169,11 @@ pub(crate) fn text_box(
         start_width = child.min_rect().width() + gap;
     }
 
-    let font = theme.control_font(options.size, Weight::Regular);
+    let font = if options.mono {
+        theme.mono(theme.control_font(options.size, Weight::Regular).size)
+    } else {
+        theme.control_font(options.size, Weight::Regular)
+    };
     let text_color = if options.frame.disabled {
         match theme.flavor {
             Flavor::Reference => theme.muted(),
@@ -167,6 +215,30 @@ pub(crate) fn text_box(
             })
     });
     let look = (&font, text_color, (text_width, height), placeholder);
+    let mut highlighter = options.highlight.map(|highlight| {
+        let font = font.clone();
+        move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+            let text = text.as_str();
+            let job = highlighted_job(text, &font, text_color, &highlight(text), wrap_width);
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        }
+    });
+    let mut tokenizer = options.tokens.map(|tokens| {
+        move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+            let measure =
+                |font: &egui::FontId, c: char| ui.fonts_mut(|fonts| fonts.glyph_width(font, c));
+            let mut job =
+                crate::token_text::token_job(text.as_str(), tokens.tokens, tokens.look, &measure);
+            job.wrap.max_width = wrap_width;
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        }
+    });
+    let layouter = match (highlighter.as_mut(), tokenizer.as_mut()) {
+        (_, Some(t)) => Some(t as &mut Layouter<'_>),
+        (Some(h), None) => Some(h as &mut Layouter<'_>),
+        (None, None) => None,
+    };
+    let pills = options.tokens;
     let response = if options.multiline {
         let line = child.fonts_mut(|fonts| fonts.row_height(&font));
         let mut scroll = egui::ScrollArea::vertical()
@@ -178,24 +250,40 @@ pub(crate) fn text_box(
         scroll
             .show(&mut child, |ui| {
                 if options.read_only {
-                    configure(&look, options, TextEdit::multiline(&mut value.as_str())).show(ui)
+                    configure(
+                        &look,
+                        options,
+                        TextEdit::multiline(&mut value.as_str()),
+                        layouter,
+                    )
+                    .show(ui)
+                    .response
+                    .response
                 } else {
-                    configure(&look, options, TextEdit::multiline(value)).show(ui)
+                    show_edit(
+                        ui,
+                        configure(&look, options, TextEdit::multiline(value), layouter),
+                        pills,
+                    )
                 }
             })
             .inner
-            .response
-            .response
     } else if options.read_only {
-        configure(&look, options, TextEdit::singleline(&mut value.as_str()))
-            .show(&mut child)
-            .response
-            .response
+        configure(
+            &look,
+            options,
+            TextEdit::singleline(&mut value.as_str()),
+            layouter,
+        )
+        .show(&mut child)
+        .response
+        .response
     } else {
-        configure(&look, options, TextEdit::singleline(value))
-            .show(&mut child)
-            .response
-            .response
+        show_edit(
+            &mut child,
+            configure(&look, options, TextEdit::singleline(value), layouter),
+            pills,
+        )
     };
     let used_height = if options.multiline {
         // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
@@ -226,6 +314,27 @@ pub(crate) fn text_box(
     response
 }
 
+/// Shows an editable text, with its tokens' pills painted behind the text.
+fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>) -> Response {
+    let behind = pills.map(|_| ui.painter().add(Shape::Noop));
+    let output = edit.show(ui);
+    if let (Some(slot), Some(pills)) = (behind, pills) {
+        let text = output.galley.job.text.as_str();
+        let shapes = crate::token_text::pill_shapes(
+            &output.galley,
+            output.galley_pos,
+            text,
+            pills.tokens,
+            pills.look,
+        );
+        ui.painter().set(slot, Shape::Vec(shapes));
+    }
+    output.response.response
+}
+
+/// Lays a text box's text out.
+type Layouter<'l> = dyn FnMut(&Ui, &dyn egui::TextBuffer, f32) -> std::sync::Arc<egui::Galley> + 'l;
+
 /// The type, text color, size and placeholder of a text box's text.
 type TextLook<'f> = (
     &'f egui::FontId,
@@ -236,7 +345,12 @@ type TextLook<'f> = (
 
 /// Sets an egui text edit up as the text of a text box: no frame or margin of its own, the
 /// field's type, and Enter left to the field on a single line.
-fn configure<'t>(look: &TextLook<'_>, options: &TextBox<'_>, edit: TextEdit<'t>) -> TextEdit<'t> {
+fn configure<'t>(
+    look: &TextLook<'_>,
+    options: &TextBox<'_>,
+    edit: TextEdit<'t>,
+    layouter: Option<&'t mut Layouter<'_>>,
+) -> TextEdit<'t> {
     let &(font, text_color, (width, height), ref placeholder) = look;
     let edit = edit
         .id(options.control_id)
@@ -249,6 +363,10 @@ fn configure<'t>(look: &TextLook<'_>, options: &TextBox<'_>, edit: TextEdit<'t>)
         .interactive(!options.frame.disabled);
     let edit = match placeholder {
         Some(text) => edit.hint_text(text.clone()),
+        None => edit,
+    };
+    let edit = match layouter {
+        Some(layouter) => edit.layouter(layouter),
         None => edit,
     };
     if options.multiline {
@@ -367,6 +485,9 @@ impl Widget for Input<'_> {
             autosize: false,
             read_only: self.read_only,
             ring_on_focus: false,
+            highlight: None,
+            mono: false,
+            tokens: None,
             frame: FrameState {
                 focused: false,
                 dirty: false,
@@ -471,7 +592,16 @@ pub struct TextField<'a> {
     start_adornment: Option<Adornment<'a>>,
     end_adornment: Option<Adornment<'a>>,
     id_salt: Option<IdSalt>,
+    /// Colors the text, as a code editor highlights its source (the math field's editor).
+    pub(crate) highlight: Option<Highlight<'a>>,
+    /// Draws below the text box, inside the field's control, given the value as it stands.
+    pub(crate) below: Option<Below<'a>>,
+    /// Commits this frame, as a submit key does (the math field's submit).
+    pub(crate) commit_now: bool,
 }
+
+/// Draws below a text field's text box, given its value.
+pub(crate) type Below<'b> = Box<dyn FnMut(&mut Ui, &str) + 'b>;
 
 impl<'a> TextField<'a> {
     /// A field named `label` editing `value`. Unless [`Self::committed`] says otherwise, the
@@ -508,6 +638,9 @@ impl<'a> TextField<'a> {
             start_adornment: None,
             end_adornment: None,
             id_salt: None,
+            highlight: None,
+            below: None,
+            commit_now: false,
         }
     }
 
@@ -837,6 +970,9 @@ impl<'a> TextField<'a> {
             autosize: self.autosize,
             read_only: locked,
             ring_on_focus: true,
+            highlight: self.highlight,
+            mono: false,
+            tokens: None,
             frame: FrameState {
                 focused: false,
                 dirty: dirty_before,
@@ -901,6 +1037,10 @@ impl<'a> TextField<'a> {
             crate::form::request_submit(ui);
         }
 
+        if self.commit_now {
+            commit = true;
+        }
+
         let control_focused = response.has_focus() || reverting;
         let focus_within = control_focused
             || reveal_clicked.as_ref().is_some_and(Response::has_focus)
@@ -926,6 +1066,10 @@ impl<'a> TextField<'a> {
             _ => committed,
         };
         let dirty = !locked && *self.value != committed_now;
+
+        if let Some(below) = self.below.as_mut() {
+            below(ui, self.value);
+        }
 
         // Validation, as the mode lets it show.
         let mode = crate::form::field_mode(ui, self.validation_mode);
