@@ -13,7 +13,8 @@
 //! avatars, avatar groups, user identities, steps, description lists and relative times; and prose
 //! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
 //! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
-//! columns and step list editors.
+//! columns and step list editors;
+//! character grids, QR codes and barcodes.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -22,12 +23,14 @@
 mod action_row;
 mod ascii_digits;
 mod attribution;
+mod barcode;
 mod boolean_field;
 mod breadcrumb;
 mod button;
 mod card;
 mod card_grid;
 mod carousel;
+mod character_grid;
 mod chart;
 mod choice;
 mod choice_group;
@@ -75,6 +78,7 @@ mod pin_input;
 mod problem_list;
 mod progress;
 mod prose_table;
+mod qr_code;
 mod rating_field;
 mod reaction_bar;
 mod relation_columns;
@@ -92,6 +96,7 @@ mod step_list_editor;
 mod steps;
 pub mod strings;
 mod swatch_color;
+mod symbol;
 mod tag_group;
 mod tags_input;
 mod text;
@@ -110,6 +115,10 @@ pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
 pub use attribution::{
     Attribution, AttributionResponse, AttributionSegment, CardTrigger, parse_attribution_template,
 };
+pub use barcode::{
+    Barcode, BarcodeFormat, BarcodeInvalid, BarcodeSymbol, code128_values, ean_check_digit,
+    encode_barcode,
+};
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
@@ -120,6 +129,11 @@ pub use card::{
 pub use card_grid::{CardGrid, CardGridItem, CardGridResponse, CardGridSlot};
 pub use carousel::{
     CAROUSEL_INTERVAL, Carousel, CarouselPagination, CarouselResponse, MountSlides, carousel_step,
+};
+pub use character_grid::{
+    CHARACTER_SEARCH_LIMIT, CharacterCategory, CharacterGrid, CharacterGridResponse, GridCharacter,
+    RECENT_CHARACTER_LIMIT, filter_character_categories, format_character_code, format_code_points,
+    record_recent_character,
 };
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
@@ -241,6 +255,7 @@ pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use problem_list::{ProblemList, ProblemListResponse};
 pub use progress::{ProgressBar, Spinner};
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
+pub use qr_code::{QrCode, QrErrorCorrection, QrSymbol, encode_qr};
 pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
