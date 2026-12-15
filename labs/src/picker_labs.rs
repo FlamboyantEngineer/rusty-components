@@ -2,11 +2,11 @@
 
 use egui::Ui;
 use rusty_components::{
-    ChipPlacement, ColorField, ColorFormat, Combobox, ComboboxField, ComboboxVariant, Date,
-    DatePreset, DateRange, DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout,
-    MenuTrigger, MultiDateField, PeriodField, PickerEntry, PickerOption, PickerSection,
-    PresetValue, RelativeDateField, RelativePreset, SelectField, Size, Switch, TimeZoneField,
-    TreeNode, ValidationMode, ValueDisplay,
+    CascaderField, CascaderOption, ChipPlacement, ColorField, ColorFormat, Combobox, ComboboxField,
+    ComboboxVariant, Date, DatePreset, DateRange, DateTimeField, DateUnit, Glyph, Granularity,
+    HourCycle, LabelLayout, MenuTrigger, MultiDateField, PeriodField, PickerEntry, PickerOption,
+    PickerSection, PresetValue, RelativeDateField, RelativePreset, SelectField, Size, Switch,
+    TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -57,6 +57,11 @@ pub struct PickerState {
     zones: [Option<String>; 7],
     colors: [Option<String>; 12],
     color_format: ColorFormat,
+    paths: [Option<Vec<String>>; 6],
+    places: Vec<CascaderOption>,
+    /// Loads the lab answers after a delay: the branch path and when it was asked.
+    loads: Vec<(Vec<String>, f64)>,
+    failed_once: bool,
 }
 
 impl Default for PickerState {
@@ -120,6 +125,21 @@ impl Default for PickerState {
                 None,
             ],
             color_format: ColorFormat::Hex,
+            paths: [
+                None,
+                Some(vec![
+                    "south".to_owned(),
+                    "coast".to_owned(),
+                    "harbour".to_owned(),
+                ]),
+                None,
+                Some(vec!["north".to_owned(), "gone".to_owned()]),
+                Some(vec!["east".to_owned(), "plain".to_owned()]),
+                None,
+            ],
+            places: cascader_places(),
+            loads: Vec::new(),
+            failed_once: false,
             zones: {
                 let mut zones: [Option<String>; 7] = Default::default();
                 zones[0] = Some("Europe/Paris".to_owned());
@@ -1150,6 +1170,153 @@ pub fn color_field(ui: &mut Ui, state: &mut PickerState) {
                 ColorField::new("Large", &mut state.colors[0])
                     .id_salt("large")
                     .size(Size::Lg)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// A sample hierarchy of regions, areas and towns; the far islands load their children.
+fn cascader_places() -> Vec<CascaderOption> {
+    vec![
+        CascaderOption::new("north", "North")
+            .icon(Glyph::GlobeAlt)
+            .children([
+                CascaderOption::new("lakes", "Lakes").children([
+                    CascaderOption::new("mere", "Mere"),
+                    CascaderOption::new("tarn", "Tarn End"),
+                    CascaderOption::new("fell", "Fellside").disabled(true),
+                ]),
+                CascaderOption::new("moor", "Moor").children([
+                    CascaderOption::new("heath", "Heath Cross"),
+                    CascaderOption::new("ridge", "Ridgeway"),
+                ]),
+            ]),
+        CascaderOption::new("south", "South")
+            .icon(Glyph::GlobeAlt)
+            .children([
+                CascaderOption::new("coast", "Coast")
+                    .description("Towns by the sea")
+                    .children([
+                        CascaderOption::new("harbour", "Pine Harbour"),
+                        CascaderOption::new("bay", "Shell Bay"),
+                    ]),
+                CascaderOption::new("downs", "Downs").children([
+                    CascaderOption::new("harbour", "Pine Harbour").description("The inland one"),
+                    CascaderOption::new("vale", "Vale"),
+                ]),
+            ]),
+        CascaderOption::new("east", "East")
+            .icon(Glyph::GlobeAlt)
+            .children([
+                CascaderOption::new("plain", "Plainfield"),
+                CascaderOption::new("fen", "Fen Ditton"),
+            ]),
+        CascaderOption::new("islands", "Far islands")
+            .icon(Glyph::GlobeAlt)
+            .description("Loads its areas")
+            .has_children(true),
+        CascaderOption::new("west", "West").disabled(true),
+    ]
+}
+
+/// The children the lab's loader answers for the far islands: the first load fails.
+fn island_children() -> Vec<CascaderOption> {
+    vec![
+        CascaderOption::new("outer", "Outer isles").children([
+            CascaderOption::new("gull", "Gull Rock"),
+            CascaderOption::new("skerry", "Long Skerry"),
+        ]),
+        CascaderOption::new("inner", "Inner isles")
+            .children([CascaderOption::new("ferry", "Ferry Point")]),
+    ]
+}
+
+pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
+    // The lab's loader answers after 0.8 s; its first answer is a failure, so Retry shows.
+    let now = ui.input(|input| input.time);
+    let mut answered = Vec::new();
+    state.loads.retain(|(path, at)| {
+        let ready = now - at > 0.8;
+        if ready {
+            answered.push(path.clone());
+        }
+        !ready
+    });
+    for path in answered {
+        if let Some(islands) = state
+            .places
+            .iter_mut()
+            .find(|option| path == [option.id.clone()])
+        {
+            if state.failed_once {
+                islands.children = Some(island_children());
+                islands.load_failed = false;
+            } else {
+                islands.load_failed = true;
+                state.failed_once = true;
+            }
+        }
+    }
+    if !state.loads.is_empty() {
+        ui.ctx().request_repaint();
+    }
+    let places = state.places.clone();
+    section(
+        ui,
+        "Choosing a place",
+        "Each level opens beside the last; a leaf is chosen. Right opens a branch, Left goes back, typing moves to a match. The far islands load their areas (the first try fails: press Retry).",
+        |ui| {
+            row(ui, |ui| {
+                let response = CascaderField::new("Place", &mut state.paths[0])
+                    .options(&places)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("place: {:?}", state.paths[0]));
+                }
+                for path in response.load_requested {
+                    state.log(format!("load {path:?}"));
+                    if let Some(islands) = state
+                        .places
+                        .iter_mut()
+                        .find(|option| path == [option.id.clone()])
+                    {
+                        islands.load_failed = false;
+                    }
+                    state.loads.push((path, now));
+                }
+                CascaderField::new("Shipping town", &mut state.paths[1])
+                    .options(&places)
+                    .description("Two towns share a name; the path tells them apart.")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, an unknown id shown as itself, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                CascaderField::new("Required", &mut state.paths[2])
+                    .options(&places)
+                    .required(true)
+                    .show(ui);
+                CascaderField::new("Unknown", &mut state.paths[3])
+                    .options(&places)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                CascaderField::new("Read only", &mut state.paths[4])
+                    .options(&places)
+                    .read_only(true)
+                    .show(ui);
+                CascaderField::new("Disabled", &mut state.paths[5])
+                    .options(&places)
+                    .enabled(false)
                     .show(ui);
             });
         },
