@@ -81,6 +81,7 @@ mod diff;
 mod dock;
 mod drag_handle;
 mod emoji_picker;
+mod expression_field;
 mod facet_list;
 mod feedback;
 mod field;
@@ -389,6 +390,7 @@ pub use emoji_picker::{
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
     system_emoji_font,
 };
+pub use expression_field::{ExpressionField, ExpressionFieldResponse, ExpressionResult};
 pub use facet_list::{
     FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
     list_facet_options, order_ticked, show_more_values_text,

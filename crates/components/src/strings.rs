@@ -2317,3 +2317,15 @@ pub fn pivot_value_label(aggregate: &str, field: &str) -> String {
 pub fn pivot_aggregation_of(field: &str) -> String {
     format!("Aggregation of {field}")
 }
+
+/// `expressionResult`: names an expression field's result for assistive technology.
+pub const EXPRESSION_RESULT: &str = "Result";
+
+/// `expressionPending`: an expression field's result while the host evaluates.
+pub const EXPRESSION_PENDING: &str = "Evaluating…";
+
+/// `expressionStale`: an expression field's result for older source.
+pub const EXPRESSION_STALE: &str = "Out of date";
+
+/// `expressionUnavailable`: an expression field without a result.
+pub const EXPRESSION_UNAVAILABLE: &str = "No result";

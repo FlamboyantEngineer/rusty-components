@@ -67,6 +67,7 @@ same pull request.
 | [CODE-BLOCK.md](CODE-BLOCK.md) | Code block, syntax presets and terminals |
 | [CODE-EDITOR.md](CODE-EDITOR.md) | Code editor |
 | [COMPLETION-LIST.md](COMPLETION-LIST.md) | Completion list and completion matching |
+| [EXPRESSION-FIELD.md](EXPRESSION-FIELD.md) | Expression field |
 | [MATH-PREVIEW.md](MATH-PREVIEW.md) | Math preview, math field and the MathML allow-list |
 | [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
 | [IMAGE-HOTSPOTS.md](IMAGE-HOTSPOTS.md) | Image hotspots and the shared zoomable viewport |

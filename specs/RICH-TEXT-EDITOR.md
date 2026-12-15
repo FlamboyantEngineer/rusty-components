@@ -11,8 +11,8 @@ answers hit tests and caret motion; this crate measures its text with egui's fon
 display list with egui. Every use of canvist goes through `rich_text/engine/`.
 
 Ported so far: the editor and its field, the commands and controller (block commands
-included), the format toolbar, the selection toolbar, the insert menus and the block handle. Not
-ported yet: HTML and text export (10), block markers (12.2), caller schemas and extensions (2.2,
+included), the format toolbar, the selection toolbar, the insert menus, the block handle and the
+HTML and text export. Not ported: block markers (12.2), caller schemas and extensions (2.2,
 13), engines and views outside the field (14), form submission (4.3, egui has no forms) and the
 block type select's `preview` labels (6.2: a host's styles cannot reach egui's options, so
 options show a glyph and a name). The slash menu's caret placement under a scaled ancestor (8.1)
@@ -218,6 +218,20 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   either control is shown, the surface keeps a gutter before the document for the controls it
   is drawn with (`data-gutter`: 36 px for both, 22 px for the grip, 24 px for the menu); without
   one it keeps its 12 px padding.
+
+## RC-RICH-TEXT-EDITOR-10 Export
+
+- **10.1** `RichTextDocument::to_html` (ui-components' `serializeRichTextHtml` with the default
+  schema) writes the document as HTML, each node and mark as the default schema renders it: `p`,
+  `h1` to `h3`, `blockquote`, `pre` and `code`, `hr`, `ul`, `ol` (with `start` when it is not
+  1), `li`, task lists as `ul data-type="taskList"` and task items as `li data-type="taskItem"
+  data-checked` holding a disabled checkbox (checked when done) and a `div` of their content,
+  `br`, and the marks nested link, `strong`, `em`, `u`, `s`, `code`, outermost first. Runs of
+  shared marks stay in one element. Text and attribute values are escaped, so a mark's element
+  stays whole whatever its attributes hold; void elements have no closing tag. A link renders an
+  `a` with its safe `href` and its `title` only, opening in the same tab. It needs no engine.
+- **10.2** `RichTextDocument::to_text` (`serializeRichTextText`) writes the document's text: one
+  line per text block, empty ones included, and a line break for each hard break.
 
 ## RC-RICH-TEXT-EDITOR-12 Long documents
 
