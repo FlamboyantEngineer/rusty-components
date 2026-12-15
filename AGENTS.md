@@ -32,12 +32,13 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
 - Every behaviour change updates its spec (`specs/`) and its tests, which name the `RC-` ids.
   Tests drive widgets through `egui_kittest` by role and label, as a user would.
 - Every widget has a lab in `labs/src/labs.rs` (layouts in `labs/src/layout_labs.rs`, charts in
-  `labs/src/chart_labs.rs`, overlays in `labs/src/overlay_labs.rs`) with a binary in
-  `labs/src/bin/<lab>.rs`; a widget change updates its lab in the same pull request.
+  `labs/src/chart_labs.rs`, overlays in `labs/src/overlay_labs.rs`, fields in
+  `labs/src/field_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget change updates its
+  lab in the same pull request.
 - Keep the scope to basic widgets, layouts (stacks, rows, split views, dock panels), the chart
-  family and overlays (popovers, dialogs, drawers, toasts, tours and the like) unless asked: no
-  fields (text, number, date) and no other complex components (chat, editors, tables) without an
-  explicit request.
+  family, overlays (popovers, dialogs, drawers, toasts, tours and the like) and the fields asked
+  for (input, text field, number field) unless asked: no other fields (date, color, pickers) and
+  no other complex components (chat, editors, tables) without an explicit request.
 - Never name a host application or its domain terms anywhere in the repository, including
   commit messages and pull request text. Use neutral sample data in labs and tests.
 

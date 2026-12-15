@@ -14,6 +14,8 @@ same pull request.
 | [CHOICE.md](CHOICE.md) | Checkbox, radio, switch, segmented choice, tabs |
 | [TOOLTIP.md](TOOLTIP.md) | Tooltip |
 | [MENU.md](MENU.md) | Menu rows, dropdown menu, context menu, menubar, select |
+| [FIELD.md](FIELD.md) | Field layout, control frame, validation |
+| [TEXT-FIELD.md](TEXT-FIELD.md) | Input, text field |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
