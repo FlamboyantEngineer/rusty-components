@@ -2,24 +2,30 @@
 //! for formatted text whose value is the document as ProseMirror JSON, edited on the canvist
 //! engine and drawn with egui.
 
+mod block_handle;
 mod command;
 mod controller;
 mod editor;
 mod engine;
 mod format_toolbar;
+mod insert_menu;
 mod view;
 
 use std::sync::Arc;
 
 use serde_json::Value;
 
+pub use block_handle::BlockHandle;
 pub use command::{
-    FormatItem, RichTextCommand, block_items, history_items, mark_items, wrap_items,
+    BlockDirection, FormatItem, RichTextCommand, block_items, history_items, mark_items, wrap_items,
 };
 pub use controller::RichTextController;
 pub use editor::{RichTextEditor, RichTextEditorResponse};
 pub use engine::RichTextError;
 pub use format_toolbar::{FormatToolbar, SelectionToolbar};
+pub use insert_menu::{
+    InsertMenu, InsertMenuButton, InsertMenuItem, insert_items, match_insert_items,
+};
 
 /// A rich text document: ProseMirror JSON (`{ "type": "doc", "content": [...] }` with nodes of
 /// `type`, `attrs`, `content`, `text` and `marks`), as ui-components' `RichTextDocument` is

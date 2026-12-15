@@ -77,6 +77,17 @@ impl FormatToolbar {
 
     /// Draws the controls in a row and runs what the reader picks on `controller`.
     pub fn show(self, ui: &mut Ui, controller: &mut RichTextController<'_>) {
+        self.show_with(ui, controller, |_, _| {});
+    }
+
+    /// Shows the toolbar with `extra` controls after its own, such as an
+    /// [`InsertMenuButton`](super::InsertMenuButton) (ui-components' `children`).
+    pub fn show_with(
+        self,
+        ui: &mut Ui,
+        controller: &mut RichTextController<'_>,
+        extra: impl FnOnce(&mut Ui, &mut RichTextController<'_>),
+    ) {
         let label = self.label.unwrap_or_else(|| TEXT_FORMATTING.to_owned());
         // One row of small controls; its height bounds the separators.
         let height = Size::Sm.control_height(Theme::of(ui).tokens);
@@ -100,6 +111,7 @@ impl FormatToolbar {
                 }
                 toolbar_separator(ui);
                 format_buttons(ui, controller, &wrap_items(), false);
+                extra(ui, controller);
             },
         );
     }

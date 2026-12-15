@@ -5,7 +5,8 @@
 use egui::{Context, Id, Rect, Response};
 
 use super::RichTextCommand;
-use super::view::Surface;
+use super::engine::BlockId;
+use super::view::{Pending, Surface};
 
 /// The enclosing [`RichTextEditor`](super::RichTextEditor)'s controller, which its
 /// [`toolbar`](super::RichTextEditor::toolbar) and
@@ -85,7 +86,7 @@ impl<'a> RichTextController<'a> {
         if !self.can(&command) {
             return false;
         }
-        self.surface.queue(command);
+        self.surface.queue(Pending::Command(command));
         self.focus();
         self.ctx.request_repaint();
         true
@@ -131,5 +132,111 @@ impl<'a> RichTextController<'a> {
     /// The content's id.
     pub(super) fn content(&self) -> Id {
         self.content
+    }
+
+    /// The slash query at the caret, while the document has focus and can change, with the
+    /// slash's box on screen.
+    pub(super) fn slash(&self) -> Option<(super::engine::SlashQuery, Rect)> {
+        if !self.is_editable() || !self.document_focused() {
+            return None;
+        }
+        let engine = self.surface.engine()?;
+        let slash = engine.slash()?;
+        let (origin, surface) = self.surface.placement()?;
+        let rect = engine
+            .point_rect(super::engine::point(slash.block, slash.from))?
+            .translate(origin.to_vec2());
+        surface.contains(rect.center()).then_some((slash, rect))
+    }
+
+    /// Whether `command` could run in place of the slash query.
+    pub(super) fn can_slash(&self, command: &RichTextCommand) -> bool {
+        self.is_editable()
+            && self
+                .surface
+                .engine()
+                .is_some_and(|engine| engine.can_slash(command))
+    }
+
+    /// Runs `command` in place of the slash query, keeping focus in the document.
+    pub(super) fn run_slash(&mut self, command: RichTextCommand) {
+        self.surface.queue(Pending::Slash(command));
+        self.focus();
+        self.ctx.request_repaint();
+    }
+
+    /// The open slash menu takes the list keys from the document.
+    pub(super) fn take_menu_keys(&mut self) {
+        self.surface.take_menu_keys();
+    }
+
+    /// Keeps a gutter of `width` before the document (`data-gutter`).
+    pub(super) fn keep_gutter(&mut self, width: f32) {
+        self.surface.keep_gutter(width);
+    }
+
+    /// The surface's box on screen, as last drawn.
+    pub(super) fn surface_rect(&self) -> Option<Rect> {
+        self.surface.placement().map(|(_, rect)| rect)
+    }
+
+    /// The top-level blocks the surface shows, with their boxes on screen (their full width
+    /// spanning the gutter), in document order.
+    pub(super) fn visible_blocks(&self) -> Vec<(BlockId, Rect)> {
+        let (Some(engine), Some((origin, surface))) =
+            (self.surface.engine(), self.surface.placement())
+        else {
+            return Vec::new();
+        };
+        let top = surface.top() - origin.y;
+        let bottom = surface.bottom() - origin.y;
+        engine
+            .top_blocks_between(top, bottom)
+            .into_iter()
+            .map(|(id, rect)| (id, rect.translate(origin.to_vec2())))
+            .collect()
+    }
+
+    /// The box on screen of top-level block `id`.
+    pub(super) fn block_rect(&self, id: BlockId) -> Option<Rect> {
+        let (origin, _) = self.surface.placement()?;
+        let engine = self.surface.engine()?;
+        engine
+            .block_rect(id)
+            .map(|rect| rect.translate(origin.to_vec2()))
+    }
+
+    /// The first top-level block the selection touches.
+    pub(super) fn selected_block(&self) -> Option<BlockId> {
+        self.surface.engine()?.selected_top_block()
+    }
+
+    /// The index of top-level block `id` and the number of top-level blocks.
+    pub(super) fn top_index(&self, id: BlockId) -> Option<(usize, usize)> {
+        self.surface.engine()?.top_index(id)
+    }
+
+    /// The document's version, which every edit changes.
+    pub(super) fn version(&self) -> u64 {
+        self.surface
+            .engine()
+            .map_or(0, super::engine::Engine::version)
+    }
+
+    /// Selects top-level block `id`, unless the selection already spans it among others.
+    pub(super) fn select_block(&mut self, id: BlockId) {
+        self.surface.queue(Pending::Select(id));
+        self.ctx.request_repaint();
+    }
+
+    /// Drops dragged block `block` into gap `gap`, if the document is still at `version`.
+    pub(super) fn drop_block(&mut self, block: BlockId, gap: usize, version: u64) {
+        self.surface.queue(Pending::Drop {
+            block,
+            gap,
+            version,
+        });
+        self.focus();
+        self.ctx.request_repaint();
     }
 }
