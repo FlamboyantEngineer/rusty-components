@@ -246,7 +246,7 @@ pub struct RelativeDateField<'a> {
     max: Option<String>,
     now: Option<f64>,
     error: Option<String>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> RelativeDateField<'a> {
@@ -272,7 +272,7 @@ impl<'a> RelativeDateField<'a> {
             max: None,
             now: None,
             error: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
         }
     }
 
@@ -393,7 +393,7 @@ impl<'a> RelativeDateField<'a> {
 
     /// Sets when validation shows.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 
@@ -412,12 +412,14 @@ impl<'a> RelativeDateField<'a> {
         let salt = self.id_salt;
         let read_only = self.read_only;
         let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation) = self.control(ui, context.id, context.control_id);
+            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
                 validation,
                 note: None,
                 control_id: Some(context.control_id),
                 read_only,
+                actual,
+                focus_id: None,
             };
             (outcome, report)
         });
@@ -557,7 +559,12 @@ impl<'a> RelativeDateField<'a> {
 
     /// The trigger, the preview, the open presets and calendar.
     #[allow(clippy::too_many_lines)]
-    fn control(mut self, ui: &mut Ui, id: Id, trigger_id: Id) -> (Outcome, Validation) {
+    fn control(
+        mut self,
+        ui: &mut Ui,
+        id: Id,
+        trigger_id: Id,
+    ) -> (Outcome, Validation, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("relative-date");
@@ -864,14 +871,14 @@ impl<'a> RelativeDateField<'a> {
             }
         }
         issues.extend(self.error.iter().map(Issue::error));
-        if (changed && self.validation_mode == ValidationMode::Change) || trigger.lost_focus() {
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        if crate::form::starts_showing(mode, changed, trigger.lost_focus()) {
             memory.shown = true;
         }
-        let validation = if self.validation_mode == ValidationMode::Immediate || memory.shown {
-            Validation::decide(self.required, current.is_none(), issues, false)
-        } else {
-            Validation::hidden()
-        };
+        let (validation, actual) = crate::form::split(
+            crate::form::shows(ui, mode, memory.shown),
+            Validation::decide(self.required, current.is_none(), issues, false),
+        );
 
         // Painting.
         let focused =
@@ -945,6 +952,7 @@ impl<'a> RelativeDateField<'a> {
                 relation,
             },
             validation,
+            actual,
         )
     }
 }

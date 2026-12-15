@@ -62,7 +62,7 @@ pub struct MultiDateField<'a> {
     hide_tags: bool,
     now: Option<f64>,
     error: Option<String>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> MultiDateField<'a> {
@@ -86,7 +86,7 @@ impl<'a> MultiDateField<'a> {
             hide_tags: false,
             now: None,
             error: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
         }
     }
 
@@ -177,7 +177,7 @@ impl<'a> MultiDateField<'a> {
 
     /// Sets when validation shows.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 
@@ -243,13 +243,15 @@ impl<'a> MultiDateField<'a> {
         let salt = self.id_salt;
         let read_only = self.read_only;
         let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation) = self.control(ui, context.id);
+            let (outcome, validation, actual) = self.control(ui, context.id);
             let report = FieldReport {
                 validation,
                 note: None,
                 // The calendar's days are named by themselves; the grid carries the label.
                 control_id: None,
                 read_only,
+                actual,
+                focus_id: None,
             };
             (outcome, report)
         });
@@ -263,7 +265,7 @@ impl<'a> MultiDateField<'a> {
 
     /// The framed calendar, then the tags.
     #[allow(clippy::too_many_lines)]
-    fn control(self, ui: &mut Ui, id: Id) -> ((Response, bool), Validation) {
+    fn control(self, ui: &mut Ui, id: Id) -> ((Response, bool), Validation, Option<Validation>) {
         let theme = Theme::of(ui);
         let memory_id = id.with("multi-date");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
@@ -399,23 +401,23 @@ impl<'a> MultiDateField<'a> {
         let has_focus = inner.has_focus || ui.memory(|m| m.focused().is_some_and(|f| f == id));
         let left = memory.had_focus && !has_focus;
         memory.had_focus = has_focus;
-        if (changed && self.validation_mode == ValidationMode::Change) || left {
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
         let current: Vec<Date> = if changed { next } else { dates };
         let unreadable = unreadable && !changed;
         let mut issues: Vec<Issue> = self.issue(&current, unreadable).into_iter().collect();
         issues.extend(self.error.iter().map(Issue::error));
-        let validation = if self.validation_mode == ValidationMode::Immediate || memory.shown {
+        let (validation, actual) = crate::form::split(
+            crate::form::shows(ui, mode, memory.shown),
             Validation::decide(
                 self.required,
                 current.is_empty() && !unreadable,
                 issues,
                 false,
-            )
-        } else {
-            Validation::hidden()
-        };
+            ),
+        );
         ui.painter().set(
             frame_slot,
             control_frame_shapes(
@@ -431,6 +433,6 @@ impl<'a> MultiDateField<'a> {
             ),
         );
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
-        ((response, changed), validation)
+        ((response, changed), validation, actual)
     }
 }
