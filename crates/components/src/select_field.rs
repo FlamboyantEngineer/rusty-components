@@ -1,0 +1,910 @@
+//! Select field: a field whose control opens a list of options to choose one or several values,
+//! with a search box for long lists and chips for several values (`specs/SELECT-FIELD.md`).
+
+use egui::{
+    Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Field, FieldReport, Glyph, Issue, LabelLayout, PickerEntry, PickerOption, PickerSection,
+    Validation, ValidationMode,
+    common::{focus_visible, galley, paint_focus_halo},
+    field::{FrameState, control_frame_shapes},
+    picker::{Row, RowKey, chips, entry_rows, list, picker_options, step_key},
+    strings,
+    text_match::{MatchOptions, normalize_match_text},
+};
+
+/// Where a multiple select draws its chips (`chipPlacement`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ChipPlacement {
+    /// After the select (the default).
+    #[default]
+    Below,
+    /// Inside the field's frame, before the trigger.
+    Inside,
+}
+
+/// What a select field holds.
+#[derive(Debug)]
+pub enum SelectValue<'a> {
+    /// One option or none.
+    Single(&'a mut Option<String>),
+    /// Several options (`selectionMode="multiple"`).
+    Multiple(&'a mut Vec<String>),
+}
+
+impl SelectValue<'_> {
+    fn ids(&self) -> Vec<String> {
+        match self {
+            Self::Single(value) => value.iter().cloned().collect(),
+            Self::Multiple(values) => {
+                let mut seen: Vec<String> = Vec::new();
+                for id in values.iter() {
+                    if !seen.contains(id) {
+                        seen.push(id.clone());
+                    }
+                }
+                seen
+            }
+        }
+    }
+}
+
+/// What a select field reports.
+#[derive(Debug)]
+pub struct SelectFieldResponse {
+    /// The trigger.
+    pub response: Response,
+    /// Whether the value changed (and was committed) this pass.
+    pub changed: bool,
+    /// Whether the list opened (`Some(true)`) or closed this pass (`onOpenChange`).
+    pub open_changed: Option<bool>,
+    /// Whether the list is open after this pass.
+    pub open: bool,
+    /// The chosen ids after this pass.
+    pub value: Vec<String>,
+    /// The field's validation, as its message line shows it.
+    pub validation: Validation,
+}
+
+/// What a select keeps between passes.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    open: bool,
+    highlight: Option<RowKey>,
+    scroll: bool,
+    filter: String,
+    focus_search: bool,
+    popup: Option<Rect>,
+    committed: Option<Vec<String>>,
+    shown: bool,
+}
+
+/// The id that stands for no value in a single select's list (`emptyLabel`).
+const EMPTY_ID: &str = "\u{0}empty";
+
+/// A field that chooses one or several of its options from a list (RC-SELECT-FIELD-1 to
+/// RC-SELECT-FIELD-8).
+#[must_use = "show it with `.show(ui)`"]
+pub struct SelectField<'a> {
+    id_salt: IdSalt,
+    label: String,
+    value: SelectValue<'a>,
+    options: Vec<PickerEntry>,
+    placeholder: Option<String>,
+    description: Option<String>,
+    layout: LabelLayout,
+    required: bool,
+    size: Size,
+    width: Option<f32>,
+    enabled: bool,
+    read_only: bool,
+    filterable: Option<bool>,
+    clearable: bool,
+    max_values: Option<usize>,
+    empty_label: Option<String>,
+    chip_placement: ChipPlacement,
+    committed: Option<Vec<String>>,
+    error: Option<String>,
+    validation_mode: ValidationMode,
+}
+
+impl<'a> SelectField<'a> {
+    fn new(label: impl Into<String>, value: SelectValue<'a>) -> Self {
+        let label = label.into();
+        Self {
+            id_salt: IdSalt::new(&label),
+            label,
+            value,
+            options: Vec::new(),
+            placeholder: None,
+            description: None,
+            layout: LabelLayout::default(),
+            required: false,
+            size: Size::Md,
+            width: None,
+            enabled: true,
+            read_only: false,
+            filterable: None,
+            clearable: false,
+            max_values: None,
+            empty_label: None,
+            chip_placement: ChipPlacement::Below,
+            committed: None,
+            error: None,
+            validation_mode: ValidationMode::Immediate,
+        }
+    }
+
+    /// A field named `label` choosing one option into `value`.
+    pub fn single(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
+        Self::new(label, SelectValue::Single(value))
+    }
+
+    /// A field named `label` choosing several options into `values`, shown as chips.
+    pub fn multiple(label: impl Into<String>, values: &'a mut Vec<String>) -> Self {
+        Self::new(label, SelectValue::Multiple(values))
+    }
+
+    /// Keys the field's state when two fields share a label.
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id_salt = IdSalt::new(id_salt);
+        self
+    }
+
+    /// The options and groups (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
+    pub fn options(mut self, entries: impl IntoIterator<Item = impl Into<PickerEntry>>) -> Self {
+        self.options = entries.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// What the trigger shows without a choice; "Select an option" by default.
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Help text under the control.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Where the label sits.
+    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// No value is invalid with "A value is required."
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    /// The control size.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// The field's width; 280 pixels by default.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// `false` disables it.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Shows the value without letting it change.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Leads the list with a search box; on by default past 10 options (RC-SELECT-FIELD-3.5).
+    pub fn filterable(mut self, filterable: bool) -> Self {
+        self.filterable = Some(filterable);
+        self
+    }
+
+    /// Ends the frame with a clear button while there is a value to clear (RC-SELECT-FIELD-8.1).
+    pub fn clearable(mut self, clearable: bool) -> Self {
+        self.clearable = clearable;
+        self
+    }
+
+    /// Caps a multiple select's values (RC-SELECT-FIELD-8.2).
+    pub fn max_values(mut self, max: usize) -> Self {
+        self.max_values = Some(max);
+        self
+    }
+
+    /// Lists a first option of this label that stands for no value, in a single select.
+    pub fn empty_label(mut self, label: impl Into<String>) -> Self {
+        self.empty_label = Some(label.into());
+        self
+    }
+
+    /// Where a multiple select draws its chips (RC-SELECT-FIELD-4.4).
+    pub fn chip_placement(mut self, placement: ChipPlacement) -> Self {
+        self.chip_placement = placement;
+        self
+    }
+
+    /// The committed value, which marks the field dirty while the value differs; the value it
+    /// first showed by default.
+    pub fn committed(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.committed = Some(ids.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// An error from outside, such as a form's.
+    pub fn error(mut self, message: Option<&str>) -> Self {
+        self.error = message.map(str::to_owned);
+        self
+    }
+
+    /// When the field shows its validation.
+    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
+        self.validation_mode = mode;
+        self
+    }
+}
+
+/// `true` when the option's label or description holds `filter`, ignoring case and accents.
+fn matches_filter(option: &PickerOption, filter: &str) -> bool {
+    let options = MatchOptions {
+        ignore_accents: true,
+        ..MatchOptions::default()
+    };
+    let needle = normalize_match_text(filter.trim(), options);
+    needle.is_empty()
+        || normalize_match_text(&option.label, options).contains(&needle)
+        || option
+            .description
+            .as_deref()
+            .is_some_and(|text| normalize_match_text(text, options).contains(&needle))
+}
+
+/// The entries left by `filter`; groups none of whose options match are hidden.
+fn filter_entries(entries: &[PickerEntry], filter: &str) -> Vec<PickerEntry> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            PickerEntry::Option(option) => matches_filter(option, filter).then(|| entry.clone()),
+            PickerEntry::Section(section) => {
+                let options: Vec<PickerOption> = section
+                    .options
+                    .iter()
+                    .filter(|option| matches_filter(option, filter))
+                    .cloned()
+                    .collect();
+                (!options.is_empty()).then(|| {
+                    PickerEntry::Section(PickerSection {
+                        options,
+                        ..section.clone()
+                    })
+                })
+            }
+        })
+        .collect()
+}
+
+/// What the control decided, for the field's response.
+struct Outcome {
+    response: Response,
+    changed: bool,
+    open_changed: Option<bool>,
+    open: bool,
+    value: Vec<String>,
+}
+
+impl SelectField<'_> {
+    /// Draws the field.
+    pub fn show(self, ui: &mut Ui) -> SelectFieldResponse {
+        let mut field = Field::new(self.label.clone())
+            .label_layout(self.layout)
+            .required(self.required)
+            .size(self.size);
+        if let Some(description) = &self.description {
+            field = field.description(description.clone());
+        }
+        if let Some(width) = self.width {
+            field = field.width(width);
+        }
+        let salt = self.id_salt;
+        let response = field.show(ui, salt, |ui, context| {
+            let read_only = self.read_only;
+            let (outcome, validation) = self.control(ui, context.id, context.control_id);
+            let report = FieldReport {
+                validation,
+                note: None,
+                control_id: Some(context.control_id),
+                read_only,
+            };
+            (outcome, report)
+        });
+        let outcome = response.inner;
+        SelectFieldResponse {
+            response: outcome.response,
+            changed: outcome.changed,
+            open_changed: outcome.open_changed,
+            open: outcome.open,
+            value: outcome.value,
+            validation: response.validation,
+        }
+    }
+
+    /// The select: its trigger, clear button, chips and open list.
+    #[allow(clippy::too_many_lines)]
+    fn control(mut self, ui: &mut Ui, id: Id, trigger_id: Id) -> (Outcome, Validation) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let memory_id = id.with("select");
+        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let editable = self.enabled && !self.read_only && ui.is_enabled();
+        let multiple = matches!(self.value, SelectValue::Multiple(_));
+        let mut entries = self.options.clone();
+        if let (Some(label), false) = (&self.empty_label, multiple) {
+            entries.insert(0, PickerOption::new(EMPTY_ID, label.clone()).into());
+        }
+        let option_count = picker_options(&entries).count();
+        let filterable = self.filterable.unwrap_or(option_count > 10);
+        let ids = self.value.ids();
+        let committed = self
+            .committed
+            .clone()
+            .or_else(|| memory.committed.clone())
+            .unwrap_or_else(|| ids.clone());
+        memory.committed.get_or_insert_with(|| ids.clone());
+        let mut changed = false;
+        let mut open_changed = None;
+        let set_open = |memory: &mut Memory, open: bool, open_changed: &mut Option<bool>| {
+            if memory.open != open {
+                memory.open = open;
+                *open_changed = Some(open);
+                if !open {
+                    memory.filter.clear();
+                    memory.highlight = None;
+                }
+            }
+        };
+        if !editable && memory.open {
+            set_open(&mut memory, false, &mut open_changed);
+        }
+        let find = |chosen: &str| picker_options(&entries).find(|option| option.id == chosen);
+        let height = self.size.control_height(tokens);
+        let font = theme.control_font(self.size, Weight::Regular);
+        let has_icons = picker_options(&entries).any(|option| option.icon.is_some());
+        let placeholder = self
+            .placeholder
+            .clone()
+            .or_else(|| self.empty_label.clone())
+            .unwrap_or_else(|| strings::SELECT_PLACEHOLDER.to_owned());
+
+        // The trigger's text: the chosen label, a count, or the placeholder (RC-SELECT-FIELD-2.1).
+        let (shown, shown_icon, placeholder_shown, missing) = match &self.value {
+            SelectValue::Single(value) => match value.as_deref() {
+                Some(chosen) => match find(chosen) {
+                    Some(option) => (option.label.clone(), option.icon, false, false),
+                    None => (chosen.to_owned(), None, false, true),
+                },
+                None => (placeholder.clone(), None, true, false),
+            },
+            SelectValue::Multiple(_) if ids.is_empty() => (placeholder.clone(), None, true, false),
+            SelectValue::Multiple(_) => (strings::selected_count(ids.len()), None, false, false),
+        };
+
+        // Width: the widest label, the padding, the 6 px gap, the chevron and the border
+        // (RC-SELECT-FIELD-2.2).
+        let widest = picker_options(&entries)
+            .map(|option| option.label.as_str())
+            .chain([placeholder.as_str()])
+            .map(|label| galley(ui, label, font.clone()).size().x)
+            .chain(multiple.then(|| {
+                galley(ui, strings::selected_count(option_count), font.clone())
+                    .size()
+                    .x
+            }))
+            .fold(0.0, f32::max);
+        let icon_room = if has_icons { 16.0 + 6.0 } else { 0.0 };
+        let clear_shown = self.clearable && editable && !self.required && !ids.is_empty();
+        let clear_side = height - 8.0;
+        let room = ui.available_width() - if clear_shown { clear_side + 4.0 } else { 0.0 };
+        let inside = multiple && self.chip_placement == ChipPlacement::Inside;
+        let trigger_width = if inside {
+            ui.available_width()
+        } else {
+            (widest + icon_room + 8.0 + 32.0).min(room).max(48.0)
+        };
+
+        // Keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6).
+        let search_id = id.with("search");
+        let trigger_focused = ui.memory(|m| m.has_focus(trigger_id));
+        let search_focused = ui.memory(|m| m.has_focus(search_id));
+        let filtered = filter_entries(&entries, if filterable { &memory.filter } else { "" });
+        let mut rows = entry_rows(&filtered);
+        let mut activate = None;
+        let mut focus_trigger = false;
+        let blocked: Vec<String> = match (self.max_values, &self.value) {
+            (Some(max), SelectValue::Multiple(_)) if ids.len() >= max => picker_options(&entries)
+                .filter(|option| !ids.contains(&option.id))
+                .map(|option| option.id.clone())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let navigable: Vec<Row<'_>> = rows
+            .iter()
+            .filter(|row| match row {
+                Row::Option(option) => !blocked.contains(&option.id),
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        if editable && (trigger_focused || search_focused) {
+            let (down, up, enter, space) = ui.input_mut(|input| {
+                (
+                    input.consume_key(Modifiers::NONE, Key::ArrowDown),
+                    input.consume_key(Modifiers::NONE, Key::ArrowUp),
+                    memory.open && input.consume_key(Modifiers::NONE, Key::Enter),
+                    memory.open && !filterable && input.consume_key(Modifiers::NONE, Key::Space),
+                )
+            });
+            if down || up {
+                let step = if down { 1 } else { -1 };
+                if memory.open {
+                    memory.highlight = step_key(&navigable, memory.highlight.as_ref(), step)
+                        .or(memory.highlight.take());
+                } else {
+                    set_open(&mut memory, true, &mut open_changed);
+                }
+                memory.scroll = true;
+            }
+            if enter || space {
+                activate.clone_from(&memory.highlight);
+            }
+        }
+        // egui drops focus on Escape before the pass, so an open list closes on it wherever
+        // focus was (RC-SELECT-FIELD-3.6).
+        if editable && memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
+            set_open(&mut memory, false, &mut open_changed);
+            focus_trigger = true;
+        }
+        if editable && (trigger_focused || search_focused) {
+            // A printable key on the closed trigger opens the list with it in the filter, or
+            // picks the next option it starts.
+            if trigger_focused && !memory.open {
+                let typed: String = ui.input(|input| {
+                    input
+                        .events
+                        .iter()
+                        .filter_map(|event| match event {
+                            egui::Event::Text(text) if text.trim() == text.as_str() => {
+                                Some(text.clone())
+                            }
+                            _ => None,
+                        })
+                        .collect()
+                });
+                if !typed.is_empty() {
+                    if filterable {
+                        set_open(&mut memory, true, &mut open_changed);
+                        memory.filter = typed;
+                    } else if let SelectValue::Single(_) = &self.value {
+                        let lowered = typed.to_lowercase();
+                        let start = ids.first().cloned();
+                        let options: Vec<&PickerOption> = picker_options(&entries)
+                            .filter(|option| !option.disabled)
+                            .collect();
+                        let at = start
+                            .and_then(|chosen| {
+                                options.iter().position(|option| option.id == chosen)
+                            })
+                            .map_or(0, |at| at + 1);
+                        if let Some(option) = options
+                            .iter()
+                            .cycle()
+                            .skip(at)
+                            .take(options.len())
+                            .find(|option| option.label.to_lowercase().starts_with(&lowered))
+                        {
+                            activate = Some(RowKey::Option(option.id.clone()));
+                        }
+                    }
+                }
+            }
+        }
+
+        // The frame: chips inside it, or the trigger alone.
+        let top_left = ui.cursor().min;
+        let mut removed = None;
+        let trigger_rect;
+        let frame_rect;
+        let frame_shape = ui.painter().add(Shape::Noop);
+        let named: Vec<(String, String, Option<Glyph>)> = ids
+            .iter()
+            .map(|chosen| match find(chosen) {
+                Some(option) => (chosen.clone(), option.label.clone(), option.icon),
+                None => (chosen.clone(), chosen.clone(), None),
+            })
+            .collect();
+        if inside {
+            // `.ui-select-field__chip-frame`: the chips wrap before the trigger's chevron.
+            let chevron_room = 8.0 + 16.0 + 8.0;
+            let chips_rect = Rect::from_min_size(
+                top_left + vec2(4.0, 3.0),
+                vec2(trigger_width - chevron_room - 4.0, height - 6.0),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(id.with("chips-inside"))
+                    .max_rect(chips_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)),
+            );
+            child.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            child.set_row_height(height - 6.0);
+            if !named.is_empty() {
+                removed = chips::chips(&mut child, id, &named, self.size, editable, trigger_id);
+            }
+            let used = if named.is_empty() {
+                height
+            } else {
+                (child.min_rect().height() + 6.0).max(height)
+            };
+            frame_rect = Rect::from_min_size(top_left, vec2(trigger_width, used));
+            trigger_rect = frame_rect;
+        } else {
+            trigger_rect = Rect::from_min_size(top_left, vec2(trigger_width, height));
+            frame_rect = trigger_rect;
+        }
+        // The trigger takes presses on the frame not taken by a chip.
+        let trigger = ui.interact(
+            trigger_rect,
+            trigger_id,
+            if self.enabled && ui.is_enabled() {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let label = self.label.clone();
+        let shown_for_info = shown.clone();
+        trigger.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, editable || self.read_only, &label);
+            info.current_text_value = Some(shown_for_info.clone());
+            info
+        });
+        if trigger.clicked() && editable {
+            let open = !memory.open;
+            set_open(&mut memory, open, &mut open_changed);
+        }
+        let clear = clear_shown.then(|| {
+            let rect = Rect::from_min_size(
+                pos2(frame_rect.right() + 4.0, frame_rect.top() + 4.0),
+                Vec2::splat(clear_side),
+            );
+            let response = ui.interact(rect, id.with("clear"), Sense::click());
+            let name = strings::clear_value(&self.label);
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            response
+        });
+        if let Some(clear) = &clear
+            && clear.clicked()
+        {
+            match &mut self.value {
+                SelectValue::Single(value) => **value = None,
+                SelectValue::Multiple(values) => values.clear(),
+            }
+            changed = true;
+            focus_trigger = true;
+        }
+        if memory.open && open_changed == Some(true) {
+            // Opening highlights the chosen option, else the first (RC-SELECT-FIELD-3.1).
+            memory.highlight = ids
+                .first()
+                .map(|chosen| RowKey::Option(chosen.clone()))
+                .filter(|key| navigable.iter().any(|row| row.key().as_ref() == Some(key)))
+                .or_else(|| step_key(&navigable, None, 1));
+            memory.scroll = true;
+            memory.focus_search = filterable;
+        }
+
+        // The open list.
+        if memory.highlight.is_none() && memory.open && !memory.filter.is_empty() {
+            memory.highlight = step_key(&navigable, None, 1);
+        }
+        if !rows.iter().any(|row| row.key().is_some()) {
+            rows.push(Row::Message(strings::NO_RESULTS.to_owned()));
+        }
+        let mut pressed_inside = false;
+        if memory.open {
+            let mut filter = std::mem::take(&mut memory.filter);
+            let focus_search = std::mem::take(&mut memory.focus_search);
+            let mut filter_changed = false;
+            let filter_label = strings::filter_label(&self.label);
+            let header: Option<list::Header<'_>> = filterable.then(|| {
+                let filter = &mut filter;
+                let changed = &mut filter_changed;
+                let header: list::Header<'_> = Box::new(move |ui: &mut Ui| {
+                    *changed = search_box(ui, search_id, filter, &filter_label, focus_search);
+                });
+                header
+            });
+            let selected: Vec<String> = match &self.value {
+                SelectValue::Single(None) if self.empty_label.is_some() => {
+                    vec![EMPTY_ID.to_owned()]
+                }
+                _ => ids.clone(),
+            };
+            let shown_list = list::List {
+                id: id.with("list"),
+                anchor: frame_rect,
+                rows: &rows,
+                size: self.size,
+                selected: &selected,
+                multiple,
+                label: &self.label,
+                query: None,
+                header,
+                checkboxes: multiple,
+                blocked: &blocked,
+            }
+            .show(ui.ctx(), &mut memory.highlight, memory.scroll);
+            memory.scroll = false;
+            memory.filter = filter;
+            if filter_changed {
+                memory.highlight = None;
+            }
+            memory.popup = Some(shown_list.rect);
+            pressed_inside = shown_list.pressed_inside;
+            if shown_list.activated.is_some() {
+                activate = shown_list.activated;
+            }
+        } else {
+            memory.popup = None;
+        }
+
+        // Picking (RC-SELECT-FIELD-3.3, RC-SELECT-FIELD-3.4).
+        if let Some(RowKey::Option(picked)) = activate
+            && editable
+            && find(&picked).is_some_and(|option| !option.disabled)
+        {
+            match &mut self.value {
+                SelectValue::Single(value) => {
+                    let new = (picked != EMPTY_ID).then_some(picked);
+                    if **value != new {
+                        **value = new;
+                        changed = true;
+                    }
+                    set_open(&mut memory, false, &mut open_changed);
+                    focus_trigger = true;
+                }
+                SelectValue::Multiple(values) => {
+                    if let Some(at) = values.iter().position(|id| *id == picked) {
+                        values.remove(at);
+                        changed = true;
+                    } else if !blocked.contains(&picked) {
+                        values.push(picked);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // A press outside the trigger and the list closes it.
+        let pressed_outside = ui.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !frame_rect.contains(pos))
+        });
+        if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
+            set_open(&mut memory, false, &mut open_changed);
+        }
+        if focus_trigger {
+            ui.memory_mut(|m| m.request_focus(trigger_id));
+        }
+
+        // Chips after the select (RC-SELECT-FIELD-4.1, RC-SELECT-FIELD-4.2).
+        let mut used = frame_rect.union(clear.as_ref().map_or(frame_rect, |clear| clear.rect));
+        if multiple && !inside && !named.is_empty() {
+            let chips_top = used.bottom() + 4.0;
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(id.with("chips"))
+                    .max_rect(Rect::from_min_size(
+                        pos2(top_left.x, chips_top),
+                        vec2(ui.available_width(), chips::chip_height(self.size)),
+                    ))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)),
+            );
+            child.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            removed = removed.or(chips::chips(
+                &mut child,
+                id.with("below"),
+                &named,
+                self.size,
+                editable,
+                trigger_id,
+            ));
+            used = used.union(child.min_rect());
+        }
+        if let Some(chip) = removed
+            && let SelectValue::Multiple(values) = &mut self.value
+        {
+            values.retain(|value| *value != chip);
+            changed = true;
+        }
+
+        // Validation (RC-SELECT-FIELD-1.3).
+        let value = self.value.ids();
+        let dirty = value != committed;
+        let left = open_changed == Some(false) || trigger.lost_focus();
+        if (changed && self.validation_mode == ValidationMode::Change) || left {
+            memory.shown = true;
+        }
+        let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
+        let validation = if self.validation_mode == ValidationMode::Immediate || memory.shown {
+            Validation::decide(self.required, value.is_empty(), issues, false)
+        } else {
+            Validation::hidden()
+        };
+
+        // Painting the trigger.
+        let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
+        let disabled = !self.enabled || !ui.is_enabled();
+        ui.painter().set(
+            frame_shape,
+            Shape::Vec(control_frame_shapes(
+                frame_rect,
+                &theme,
+                FrameState {
+                    focused,
+                    dirty,
+                    status: validation.status,
+                    read_only: self.read_only,
+                    disabled,
+                },
+            )),
+        );
+        let painter = ui.painter();
+        let chevron = Rect::from_center_size(
+            pos2(
+                trigger_rect.right() - 8.0 - 8.0,
+                trigger_rect.top() + height / 2.0,
+            ),
+            Vec2::splat(16.0),
+        );
+        let muted = if disabled {
+            theme.disabled(theme.muted())
+        } else {
+            theme.muted()
+        };
+        Glyph::ChevronDown.paint(painter, chevron, muted);
+        if !inside || named.is_empty() {
+            let mut x = trigger_rect.left() + 8.0;
+            let center = trigger_rect.top() + height / 2.0;
+            if let Some(glyph) = shown_icon {
+                glyph.paint(
+                    painter,
+                    Rect::from_min_size(pos2(x, center - 8.0), Vec2::splat(16.0)),
+                    muted,
+                );
+                x += 16.0 + 6.0;
+            }
+            let color = if placeholder_shown || disabled {
+                theme.muted()
+            } else {
+                theme.text()
+            };
+            let mut font = font.clone();
+            if missing {
+                font = theme.font(font.size, Weight::Regular);
+            }
+            let text = galley(ui, shown.as_str(), font);
+            let clip = Rect::from_min_max(
+                pos2(x, trigger_rect.top()),
+                pos2(chevron.left() - 6.0, trigger_rect.top() + height),
+            );
+            painter
+                .with_clip_rect(clip)
+                .galley(pos2(x, center - text.size().y / 2.0), text, color);
+        }
+        if let Some(clear) = &clear {
+            if clear.hovered() {
+                ui.painter()
+                    .circle_filled(clear.rect.center(), clear_side / 2.0, theme.hover());
+            }
+            Glyph::XMark.paint(
+                ui.painter(),
+                Rect::from_center_size(
+                    clear.rect.center(),
+                    Vec2::splat(self.size.icon_size(tokens)),
+                ),
+                theme.muted(),
+            );
+            if focus_visible(clear) {
+                paint_focus_halo(
+                    ui.painter(),
+                    clear.rect,
+                    rusty_theme::radius(clear_side / 2.0),
+                    &theme,
+                );
+            }
+        }
+        ui.allocate_rect(used, Sense::hover());
+        let expanded = memory.open;
+        ui.ctx().accesskit_node_builder(trigger_id, |node| {
+            node.set_expanded(expanded);
+        });
+        let open = memory.open;
+        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        (
+            Outcome {
+                response: trigger,
+                changed,
+                open_changed,
+                open,
+                value,
+            },
+            validation,
+        )
+    }
+}
+
+/// `.ui-select-field__search`: a framed search input above the list, `padding: 4px` and a rule
+/// under it; returns whether its text changed.
+fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, focus: bool) -> bool {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let height = tokens.control_height_md;
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    ui.painter().extend(control_frame_shapes(
+        rect,
+        &theme,
+        FrameState {
+            focused: ui.memory(|m| m.has_focus(id)),
+            ..FrameState::default()
+        },
+    ));
+    let font = theme.control_font(Size::Md, Weight::Regular);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(8.0, 0.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let response = child.add(
+        TextEdit::singleline(text)
+            .id(id)
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::ZERO)
+            .font(font.clone())
+            .desired_width(width - 16.0)
+            .min_size(vec2(width - 16.0, height))
+            .align(egui::Align2::LEFT_CENTER)
+            .return_key(None)
+            .hint_text(
+                egui::RichText::new(strings::SEARCH)
+                    .font(font)
+                    .color(theme.muted()),
+            ),
+    );
+    let label = label.to_owned();
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_label(label.clone());
+    });
+    if focus {
+        response.request_focus();
+    }
+    response.changed()
+}

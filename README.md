@@ -10,7 +10,7 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   of the same names: button, toggle button, button group, link, badge, checkbox, radio, switch,
   segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select, input,
   text field (with the field around it: label, description, validation message), number field (exact
-  decimals), combobox and combobox field, spinner, progress bar, shortcut and separator, plus every
+  decimals), combobox and combobox field, select field, spinner, progress bar, shortcut and separator, plus every
   ui-components glyph; and the layouts that hold them: stack, cluster, grid, toolbar row, status
   bar, resize handle, split view and dock panel; and charts: bar, line, donut and scatter charts,
   calendar heatmap, sparkline, and, on a zoomable numeric axis, the event chart and the linked line
