@@ -1449,6 +1449,25 @@ pub const CONVERSATION: &str = "Conversation";
 pub const JUMP_TO_LATEST: &str = "Jump to latest";
 /// The jump button that scrolls a message scroller back to its start.
 pub const SCROLL_BACKWARD: &str = "Scroll backward";
+/// A message composer's text box.
+pub const MESSAGE: &str = "Message";
+/// A message composer's send button.
+pub const SEND: &str = "Send";
+/// The send button while a sent message waits for the host.
+pub const SENDING: &str = "Sending";
+/// The send button while a reply runs and can be stopped.
+pub const STOP: &str = "Stop";
+/// A message composer's attach button.
+pub const ATTACH_FILES: &str = "Attach files";
+/// A message composer's emoji button.
+pub const INSERT_EMOJI: &str = "Insert emoji";
+/// A message composer's "+" menu button.
+pub const COMPOSER_MENU: &str = "Add and more";
+
+/// A composer select's name: its label and the current option ("Approval: Ask first").
+pub fn composer_select_trigger(label: &str, value: &str) -> String {
+    format!("{label}: {value}")
+}
 /// `jumpToUnread`: jumps to the first unread message.
 pub const JUMP_TO_UNREAD: &str = "Jump";
 /// `loadingOlderMessages`: names the indicator, and is announced, while older messages load.

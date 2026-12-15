@@ -96,6 +96,7 @@ mod media_viewer;
 mod menu;
 mod menu_entries;
 mod merge_view;
+mod message_composer;
 mod message_scroller;
 mod navigation_menu;
 mod navigation_rail;
@@ -235,7 +236,7 @@ pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
 };
 pub use comment_composer::{
-    CommentComposer, CommentComposerResponse, CommentSubmission, MentionSearch, MentionSource,
+    CommentComposer, CommentComposerResponse, MentionSearch, MentionSource, Submission,
 };
 pub use comment_mentions::{
     CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
@@ -363,6 +364,11 @@ pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use merge_view::{
     ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
     merge_view_result,
+};
+pub use message_composer::{
+    ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
+    ComposerOption, ComposerSelect, ComposerShortcuts, ComposerToggle, MessageComposer,
+    MessageComposerResponse,
 };
 pub use message_scroller::{
     MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, ScrollerResponse,

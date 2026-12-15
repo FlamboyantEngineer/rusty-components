@@ -537,6 +537,11 @@ impl<'a> ToggleButton<'a> {
         }
     }
 
+    /// A toggle drawn as `button`.
+    pub(crate) fn from_button(on: &'a mut bool, button: Button) -> Self {
+        Self { on, button }
+    }
+
     /// Changes the button it draws: variant, size, glyphs.
     pub fn button(mut self, change: impl FnOnce(Button) -> Button) -> Self {
         self.button = change(self.button);

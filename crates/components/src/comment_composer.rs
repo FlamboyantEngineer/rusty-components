@@ -19,12 +19,12 @@ use crate::{
     token_text::{Token, TokenLook, byte_index, char_index, repair_edit, snap_range},
 };
 
-/// Where a submitted comment stands, as the host reports it the frames after
+/// Where a submitted comment or message stands, as the host reports it the frames after
 /// [`CommentComposerResponse::submitted`] (`onSubmit`'s returned promise, RC-COMMENT-COMPOSER-1.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CommentSubmission {
-    /// Nothing is in flight: a submit seen through without [`CommentSubmission::Pending`] or
-    /// [`CommentSubmission::Failed`] was accepted, and its unchanged draft clears.
+pub enum Submission {
+    /// Nothing is in flight: a submit seen through without [`Submission::Pending`] or
+    /// [`Submission::Failed`] was accepted, and its unchanged draft clears.
     #[default]
     Idle,
     /// The host is still saving the submitted comment: the composer waits.
@@ -109,7 +109,7 @@ pub struct CommentComposer<'a> {
     placeholder: Option<String>,
     submit_label: Option<String>,
     persist: bool,
-    submission: CommentSubmission,
+    submission: Submission,
     failure_alert: bool,
     cancellable: bool,
     enabled: bool,
@@ -156,7 +156,7 @@ impl<'a> CommentComposer<'a> {
             placeholder: None,
             submit_label: None,
             persist: false,
-            submission: CommentSubmission::Idle,
+            submission: Submission::Idle,
             failure_alert: true,
             cancellable: false,
             enabled: true,
@@ -207,7 +207,7 @@ impl<'a> CommentComposer<'a> {
     }
 
     /// Where the last submitted comment stands (RC-COMMENT-COMPOSER-1.3).
-    pub fn submission(mut self, submission: CommentSubmission) -> Self {
+    pub fn submission(mut self, submission: Submission) -> Self {
         self.submission = submission;
         self
     }
@@ -290,12 +290,12 @@ impl<'a> CommentComposer<'a> {
         // The outcome of the last submit (RC-COMMENT-COMPOSER-1.3).
         if let Some(sent) = memory.awaiting.clone() {
             match self.submission {
-                CommentSubmission::Pending => {}
-                CommentSubmission::Failed => {
+                Submission::Pending => {}
+                Submission::Failed => {
                     memory.awaiting = None;
                     memory.failed = self.failure_alert;
                 }
-                CommentSubmission::Idle => {
+                Submission::Idle => {
                     memory.awaiting = None;
                     if draft == sent {
                         draft.clear();
@@ -303,7 +303,7 @@ impl<'a> CommentComposer<'a> {
                 }
             }
         }
-        let pending = self.submission == CommentSubmission::Pending;
+        let pending = self.submission == Submission::Pending;
         if !memory.started {
             memory.started = true;
             if self.auto_focus && enabled {

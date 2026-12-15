@@ -3,14 +3,16 @@
 
 use egui::Ui;
 use rusty_components::{
-    ActivityKind, ChatAuthor, ChatDateSeparator, ChatDelivery, ChatMessage, ChatOrigin, ChatQuote,
-    ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
-    ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor, CommentComposer,
-    CommentFormat, CommentSubmission, CommentThread, DeliveryPresentation, GroupOptions,
-    GroupableMessage, MentionCandidate, MentionSearch, MenuEntry, MessageScroller, Reaction,
-    ReactionBar, ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode,
-    ScrollerOpening, Switch, ThreadActivity, ThreadComment, TimePlacement, TranscriptEntry,
-    TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages, parse_mentions,
+    ActivityKind, Attachment, AttachmentData, ChatAuthor, ChatDateSeparator, ChatDelivery,
+    ChatMessage, ChatOrigin, ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem,
+    ChatStatus, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor,
+    CommentComposer, CommentFormat, CommentThread, ComposerAction, ComposerMenuEvent,
+    ComposerMenuItem, ComposerMenuSection, ComposerOption, ComposerSelect, ComposerToggle,
+    DeliveryPresentation, GroupOptions, GroupableMessage, MentionCandidate, MentionSearch,
+    MenuEntry, MessageComposer, MessageScroller, Reaction, ReactionBar, ReplyOptions, ScrollMode,
+    ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, Submission, Switch, ThreadActivity,
+    ThreadComment, TimePlacement, TranscriptEntry, TranscriptMessage, TranscriptPresentation,
+    TranscriptRow, group_chat_messages, parse_mentions,
 };
 
 use crate::section::{caption, section};
@@ -29,6 +31,7 @@ pub struct ConversationState {
     transcripts: Option<TranscriptSamples>,
     chat_event: Option<String>,
     scrollers: Option<ScrollerSamples>,
+    composers: Option<ComposerSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -198,7 +201,7 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
             let submission = match &state.slow_save {
                 Some((_, started)) if now - started < 1.5 => {
                     ui.ctx().request_repaint();
-                    CommentSubmission::Pending
+                    Submission::Pending
                 }
                 Some((text, _)) => {
                     let failed = state.fail_next;
@@ -210,12 +213,12 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                     state.fail_next = false;
                     state.slow_save = None;
                     if failed {
-                        CommentSubmission::Failed
+                        Submission::Failed
                     } else {
-                        CommentSubmission::Idle
+                        Submission::Idle
                     }
                 }
-                None => CommentSubmission::Idle,
+                None => Submission::Idle,
             };
             let slow = CommentComposer::new("lab-slow")
                 .label("Slow reply")
@@ -1367,6 +1370,332 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
                 });
                 ui.add_space(8.0);
             }
+        },
+    );
+}
+
+/// The message composer samples' drafts, modes and what they sent.
+#[derive(Debug)]
+struct ComposerSamples {
+    sent: Vec<String>,
+    pending_until: Option<f64>,
+    queued: Vec<String>,
+    approval: String,
+    search: bool,
+    plan: bool,
+    attachments: Vec<AttachmentData>,
+    files: usize,
+    editing: Option<usize>,
+    history: Vec<String>,
+    event: Option<String>,
+    disabled_draft: String,
+    narrow_mode: String,
+}
+
+impl ComposerSamples {
+    fn new() -> Self {
+        Self {
+            sent: Vec::new(),
+            pending_until: None,
+            queued: Vec::new(),
+            approval: "ask".to_owned(),
+            search: false,
+            plan: false,
+            attachments: vec![AttachmentData::new(
+                "a1",
+                "Starter notes.pdf",
+                "application/pdf",
+            )],
+            files: 1,
+            editing: None,
+            history: vec![
+                "Proof the dough overnight in the fridge.".to_owned(),
+                "Feed the starter twice before baking.".to_owned(),
+                "Shape it tight, seam side up.".to_owned(),
+            ],
+            event: None,
+            disabled_draft: "Waiting for the room to open".to_owned(),
+            narrow_mode: "fast".to_owned(),
+        }
+    }
+}
+
+fn approval_options() -> Vec<ComposerOption> {
+    vec![
+        ComposerOption::new("ask", "Ask first")
+            .glyph(rusty_components::Glyph::HandRaised)
+            .description("Ask before every change."),
+        ComposerOption::new("auto", "Auto edit")
+            .glyph(rusty_components::Glyph::PencilSquare)
+            .description("Make changes, then report."),
+        ComposerOption::new("locked", "Read only")
+            .glyph(rusty_components::Glyph::LockClosed)
+            .disabled(Some("Not allowed in this room.")),
+    ]
+}
+
+fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
+    vec![
+        ComposerMenuSection::new(
+            "add",
+            "Add",
+            vec![
+                ComposerMenuItem::new("files", "Files")
+                    .glyph(rusty_components::Glyph::PaperClip)
+                    .description("From this device")
+                    .action(ComposerAction::AttachFiles),
+                ComposerMenuItem::new("snippet", "Recipe card")
+                    .glyph(rusty_components::Glyph::Document)
+                    .action(ComposerAction::InsertText(
+                        "Recipe: country loaf, 75% hydration".to_owned(),
+                    )),
+                ComposerMenuItem::new("more", "More sources")
+                    .glyph(rusty_components::Glyph::Folder)
+                    .items(vec![
+                        ComposerMenuItem::new("notes", "Notebook"),
+                        ComposerMenuItem::new("archive", "Archive")
+                            .disabled(Some("Sign in to use the archive.")),
+                    ]),
+            ],
+        ),
+        ComposerMenuSection::new(
+            "modes",
+            "Modes",
+            vec![
+                ComposerMenuItem::new("plan", "Plan first")
+                    .glyph(rusty_components::Glyph::ListBullet)
+                    .description("Outline before answering")
+                    .selected(plan),
+            ],
+        ),
+    ]
+}
+
+/// The message composer lab.
+#[allow(clippy::too_many_lines)]
+pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
+    let now = ui.input(|input| input.time);
+    let samples = state.composers.get_or_insert_with(ComposerSamples::new);
+    if samples.pending_until.is_some_and(|until| now >= until) {
+        samples.pending_until = None;
+        if !samples.queued.is_empty() {
+            let next = samples.queued.remove(0);
+            samples.sent.push(next);
+            samples.pending_until = Some(now + 4.0);
+        }
+    }
+    if samples.pending_until.is_some() {
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Assistant chat",
+        "Enter sends and Shift+Enter breaks the line. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle.",
+        |ui| {
+            let options = approval_options();
+            let sections = composer_sections(samples.plan);
+            let pending = samples.pending_until.is_some();
+            let attachments = samples.attachments.clone();
+            let mut removed = None;
+            let mut search = samples.search;
+            let mut approval = samples.approval.clone();
+            let out = MessageComposer::new("lab-chat")
+                .placeholder("Ask about the bake")
+                .persist_key("lab-chat")
+                .pending(pending)
+                .stoppable(true)
+                .allows_pending_submit(true)
+                .submit_now(true)
+                .accepts_files(true)
+                .width(560.0)
+                .attachments(|ui| {
+                    for data in &attachments {
+                        let shown = Attachment::new(data).removes(true).show(ui);
+                        if shown.events.removed {
+                            removed = Some(data.id.clone());
+                        }
+                    }
+                })
+                .start_controls(|ui, controls| {
+                    controls.menu(ui, &sections);
+                    controls.attach(ui);
+                    controls.emoji(ui);
+                })
+                .end_controls(|ui, controls| {
+                    controls.select(ui, ComposerSelect::new("Approval", &options, &mut approval));
+                    controls.toggle(
+                        ui,
+                        ComposerToggle::new("Search", &mut search)
+                            .glyph(rusty_components::Glyph::GlobeAlt),
+                    );
+                })
+                .show(ui);
+            samples.search = search;
+            samples.approval = approval;
+            if let Some(id) = removed {
+                samples.attachments.retain(|a| a.id != id);
+            }
+            if let Some(text) = out.submitted {
+                if pending {
+                    samples.queued.push(text.clone());
+                    samples.event = Some(format!("Queued: {text}"));
+                } else {
+                    samples.sent.push(text);
+                    samples.pending_until = Some(now + 4.0);
+                    samples.event = Some("Sent; the reply runs for 4 s.".to_owned());
+                }
+                samples.attachments.clear();
+            }
+            if let Some(text) = out.submitted_now {
+                samples.sent.push(text);
+                samples.pending_until = Some(now + 4.0);
+                samples.event = Some("Stopped the reply and sent at once.".to_owned());
+            }
+            if out.stopped {
+                samples.pending_until = None;
+                samples.event = Some("Stopped the reply.".to_owned());
+            }
+            if out.attach || !out.dropped.is_empty() {
+                samples.files += 1;
+                samples.attachments.push(AttachmentData::new(
+                    format!("a{}", samples.files),
+                    format!("Photo {}.jpg", samples.files),
+                    "image/jpeg",
+                ));
+                samples.event = Some("Attached a file.".to_owned());
+            }
+            match out.menu {
+                Some(ComposerMenuEvent::Toggled(id, on)) if id == "plan" => {
+                    samples.plan = on;
+                    samples.event = Some(format!("Plan first {}.", if on { "on" } else { "off" }));
+                }
+                Some(ComposerMenuEvent::Chosen(id)) => {
+                    samples.event = Some(format!("Chose {id}."));
+                }
+                _ => {}
+            }
+            caption(
+                ui,
+                &format!(
+                    "Sent {} \u{b7} queued {} \u{b7} approval {} \u{b7} search {} \u{b7} {}",
+                    samples.sent.len(),
+                    samples.queued.len(),
+                    samples.approval,
+                    if samples.search { "on" } else { "off" },
+                    samples.event.as_deref().unwrap_or("Type a message.")
+                ),
+            );
+            if let Some(last) = samples.sent.last() {
+                caption(ui, &format!("Last sent: {last}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "Edit, recall and states",
+        "Up in the empty first composer recalls earlier messages and Down walks forward. In the second, Up edits the last message: Save or Enter keeps it, Cancel or Escape leaves. Below, a disabled composer and a pending one without Stop.",
+        |ui| {
+            let history = samples.history.clone();
+            let out = MessageComposer::new("lab-recall")
+                .placeholder("Press Up to recall")
+                .history(&history)
+                .width(560.0)
+                .show(ui);
+            if let Some(text) = out.submitted {
+                samples.history.push(text);
+            }
+            ui.add_space(8.0);
+            let editing = samples.editing;
+            let mut composer = MessageComposer::new("lab-edit")
+                .placeholder("Press Up to edit your last message")
+                .edit_last(true)
+                .width(560.0);
+            if let Some(index) = editing {
+                let text = samples.history[index].clone();
+                composer = composer.edit(index, text).banner(|ui| {
+                    ui.label("Editing your message");
+                });
+            }
+            let out = composer.show(ui);
+            if out.edit_last && !samples.history.is_empty() {
+                samples.editing = Some(samples.history.len() - 1);
+            }
+            if let Some(text) = out.saved
+                && let Some(index) = samples.editing.take()
+            {
+                samples.history[index] = text;
+            }
+            if out.cancelled {
+                samples.editing = None;
+            }
+            caption(
+                ui,
+                &format!(
+                    "Last message: {}",
+                    samples.history.last().map_or("none", String::as_str)
+                ),
+            );
+            ui.add_space(8.0);
+            let _ = MessageComposer::new("lab-disabled")
+                .value(&mut samples.disabled_draft)
+                .enabled(false)
+                .accepts_files(true)
+                .width(560.0)
+                .start_controls(|ui, controls| {
+                    controls.attach(ui);
+                    controls.emoji(ui);
+                })
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = MessageComposer::new("lab-spinner")
+                .placeholder("A reply is on its way")
+                .pending(true)
+                .width(560.0)
+                .banner(|ui| {
+                    ui.label("Replying to Ben Okafor: Photo please!");
+                })
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Compact row",
+        "When the row cannot hold its controls, the select and the toggle show their icons alone. This one is 260 points wide.",
+        |ui| {
+            let options = vec![
+                ComposerOption::new("fast", "Fast answers")
+                    .glyph(rusty_components::Glyph::Sparkles),
+                ComposerOption::new("deep", "Deep answers")
+                    .glyph(rusty_components::Glyph::BookOpen),
+            ];
+            let mut mode = samples.narrow_mode.clone();
+            let mut plan = samples.plan;
+            let out = MessageComposer::new("lab-narrow")
+                .placeholder("Narrow")
+                .width(260.0)
+                .menu_sections(composer_sections(plan))
+                .end_controls(|ui, controls| {
+                    controls.select(ui, ComposerSelect::new("Mode", &options, &mut mode));
+                    controls.toggle(
+                        ui,
+                        ComposerToggle::new("Plan first", &mut plan)
+                            .glyph(rusty_components::Glyph::ListBullet),
+                    );
+                })
+                .show(ui);
+            samples.narrow_mode = mode;
+            samples.plan = plan;
+            if let Some(ComposerMenuEvent::Toggled(_, on)) = out.menu {
+                samples.plan = on;
+            }
+            caption(
+                ui,
+                if out.compact {
+                    "Compact: icons only."
+                } else {
+                    "Not compact."
+                },
+            );
         },
     );
 }

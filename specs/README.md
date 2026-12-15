@@ -77,6 +77,7 @@ same pull request.
 | [COMMENT-THREAD.md](COMMENT-THREAD.md) | Comments on an anchor: replies, resolve, edit, delete and activity |
 | [CHAT-TRANSCRIPT.md](CHAT-TRANSCRIPT.md) | Conversation feed, chat messages, parts and grouping |
 | [MESSAGE-SCROLLER.md](MESSAGE-SCROLLER.md) | Message viewport: opening, anchoring, following, jump buttons |
+| [MESSAGE-COMPOSER.md](MESSAGE-COMPOSER.md) | Chat message box: sending, pending, editing, recall, controls row |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

@@ -411,7 +411,7 @@ fn show_menu<R>(
 }
 
 /// [`show_menu`] with the clicks that close it: any click, or only one outside the menu.
-fn show_menu_closing<R>(
+pub(crate) fn show_menu_closing<R>(
     ui: &Ui,
     popup: Popup<'_>,
     (size, min_width): (Size, f32),

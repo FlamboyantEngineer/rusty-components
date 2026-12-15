@@ -193,6 +193,8 @@ pub enum Lab {
     ChatTranscript,
     /// A message scroller with anchor and follow modes and jump buttons.
     MessageScroller,
+    /// A message composer with controls, editing, recall and a pending state.
+    MessageComposer,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -421,6 +423,7 @@ impl Lab {
         Self::CommentThread,
         Self::ChatTranscript,
         Self::MessageScroller,
+        Self::MessageComposer,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -576,6 +579,7 @@ impl Lab {
             Self::CommentThread => "comment-thread",
             Self::ChatTranscript => "chat-transcript",
             Self::MessageScroller => "message-scroller",
+            Self::MessageComposer => "message-composer",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -737,6 +741,7 @@ impl Lab {
             Self::CommentThread => "Comment thread",
             Self::ChatTranscript => "Chat transcript",
             Self::MessageScroller => "Message scroller",
+            Self::MessageComposer => "Message composer",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -1006,6 +1011,9 @@ impl Lab {
             }
             Self::MessageScroller => {
                 "A scrolling message list that opens at an end or the last prompt, follows or anchors new prompts, keeps its place when history is prepended and offers jump buttons."
+            }
+            Self::MessageComposer => {
+                "A message box that grows, sends on Enter, queues or sends at once while a reply runs, edits and recalls messages, with a row of menu, attach, emoji, select and toggle controls."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1306,6 +1314,9 @@ impl Lab {
             }
             Self::MessageScroller => {
                 conversation_labs::message_scroller(ui, &mut state.conversation);
+            }
+            Self::MessageComposer => {
+                conversation_labs::message_composer(ui, &mut state.conversation);
             }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
