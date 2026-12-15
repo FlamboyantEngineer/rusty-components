@@ -16,6 +16,10 @@ egui.workspace = true
 eframe.workspace = true
 rusty-theme.workspace = true
 rusty-components.workspace = true
+# The signature pad lab shows image signatures through egui's image loaders and encodes its
+# sample image.
+egui_extras = { version = "0.38", default-features = false, features = ["image"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

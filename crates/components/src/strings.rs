@@ -659,3 +659,51 @@ pub fn file_moved(name: &str, position: usize, count: usize) -> String {
 pub fn download_file(name: &str) -> String {
     format!("Download {name}")
 }
+
+/// `signatureMethod`: names a signature pad's mode choice.
+pub const SIGNATURE_METHOD: &str = "Signature method";
+
+/// `signatureDraw`, `signatureType` and `signatureImage`: the signature pad's modes.
+pub const SIGNATURE_DRAW: &str = "Draw";
+/// See [`SIGNATURE_DRAW`].
+pub const SIGNATURE_TYPE: &str = "Type";
+/// See [`SIGNATURE_DRAW`].
+pub const SIGNATURE_IMAGE: &str = "Image";
+
+/// `signatureTypePlaceholder`: the typed signature's hint.
+pub const SIGNATURE_TYPE_PLACEHOLDER: &str = "Type your name";
+
+/// `signatureStrokes`: describes the drawing area by its stroke count.
+pub fn signature_strokes(count: usize) -> String {
+    match count {
+        0 => "Drawing area, empty".to_owned(),
+        1 => "Drawing area, 1 stroke".to_owned(),
+        count => format!("Drawing area, {count} strokes"),
+    }
+}
+
+/// `undoStroke`: removes a drawing's last stroke.
+pub const UNDO_STROKE: &str = "Undo stroke";
+
+/// `uploadSignatureImage`: asks for a signature image file.
+pub const UPLOAD_SIGNATURE_IMAGE: &str = "Upload image";
+
+/// `pasteSignatureImage`: takes a signature image from the clipboard.
+pub const PASTE_SIGNATURE_IMAGE: &str = "Paste image";
+
+/// `signatureImageEmpty`: the empty image area's hint.
+pub const SIGNATURE_IMAGE_EMPTY: &str = "No image yet. Upload or paste one.";
+
+/// `signatureImageType`: refuses a file that is not a PNG, JPEG, WebP or GIF image.
+pub const SIGNATURE_IMAGE_TYPE: &str = "Choose a PNG, JPEG, WebP or GIF image.";
+
+/// `signatureImageSize`: refuses an image over the size limit.
+pub fn signature_image_size(size: &str) -> String {
+    format!("Choose an image of {size} or less.")
+}
+
+/// `signatureImageUnreadable`: refuses an image that cannot be read.
+pub const SIGNATURE_IMAGE_UNREADABLE: &str = "The image could not be read.";
+
+/// `signatureImageNoPaste`: a paste that found no image.
+pub const SIGNATURE_IMAGE_NO_PASTE: &str = "The clipboard holds no image.";

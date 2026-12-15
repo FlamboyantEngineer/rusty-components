@@ -23,6 +23,8 @@
 - **1.2** The focused segment takes the arrow keys: Right and Down move the choice forward, Left
   and Up back, wrapping, and focus follows the choice.
 - **1.3** Equal segments share the widest label's width.
+- **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
+  label, which shows in a tooltip on hover and keyboard focus.
 
 ## RC-TABS-1 Tabs
 

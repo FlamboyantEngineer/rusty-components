@@ -4,8 +4,9 @@
 
 use egui::Ui;
 use rusty_components::{
-    FileField, FileFieldItem, FileFieldResponse, FileUpload, FileUploadItem, FileUploadResponse,
-    FileUploadVariant, FileVerdict, OfferedFile,
+    DrawnSignature, FileField, FileFieldItem, FileFieldResponse, FileUpload, FileUploadItem,
+    FileUploadResponse, FileUploadVariant, FileVerdict, ImageSignature, OfferedFile,
+    SIGNATURE_SPACE, SignatureMode, SignaturePad, SignatureStroke, SignatureValue,
 };
 
 use crate::{
@@ -62,6 +63,17 @@ pub struct FileState {
     zone_offer: Vec<OfferedFile>,
     next_id: usize,
     events: Vec<String>,
+    signature: Option<SignatureValue>,
+    signature_offer: Option<SignatureOffer>,
+    initials: Option<SignatureValue>,
+    approver: Option<SignatureValue>,
+}
+
+/// What the lab's stand-in chooser or clipboard hands the signature pad next.
+#[derive(Clone, Copy, Debug)]
+enum SignatureOffer {
+    Image,
+    NoPaste,
 }
 
 fn stored(id: &str, name: &str, mime: &str, size: u64) -> FileFieldItem {
@@ -142,6 +154,18 @@ impl Default for FileState {
             zone_offer: Vec::new(),
             next_id: 0,
             events: Vec::new(),
+            signature: None,
+            signature_offer: None,
+            initials: Some(SignatureValue::Drawn(DrawnSignature {
+                paths: sample_drawing().paths[..1].to_vec(),
+                ..sample_drawing()
+            })),
+            approver: Some(SignatureValue::Image(ImageSignature {
+                src: String::new(),
+                mime: "image/png".to_owned(),
+                width: 320,
+                height: 90,
+            })),
         }
     }
 }
@@ -492,6 +516,132 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
                 .read_only(true)
                 .id_salt("read-only upload")
                 .show(ui);
+        },
+    );
+}
+
+/// A wavy line through the drawing space, as a drawn stroke.
+fn sample_stroke(points: &[(f32, f32)]) -> String {
+    let mut stroke = SignatureStroke::new(egui::pos2(points[0].0, points[0].1));
+    for &(x, y) in &points[1..] {
+        stroke.add(egui::pos2(x, y));
+    }
+    stroke.path().to_owned()
+}
+
+/// A drawn signature of two strokes: a looping name and an underline.
+fn sample_drawing() -> DrawnSignature {
+    let name: Vec<(f32, f32)> = (0..=120)
+        .map(|step| {
+            let t = step as f32 / 120.0;
+            let x = 60.0 + t * 420.0;
+            let y = 110.0 - 45.0 * (t * 18.0).sin() * (1.0 - t * 0.5) - 20.0 * (t * 3.0).cos();
+            (x, y)
+        })
+        .collect();
+    let underline: Vec<(f32, f32)> = (0..=20)
+        .map(|step| {
+            (
+                80.0 + step as f32 * 21.0,
+                165.0 - (step as f32 * 0.3).sin() * 6.0,
+            )
+        })
+        .collect();
+    DrawnSignature {
+        width: SIGNATURE_SPACE.0,
+        height: SIGNATURE_SPACE.1,
+        paths: vec![sample_stroke(&name), sample_stroke(&underline)],
+    }
+}
+
+/// A transparent PNG of a dark signature-like curve, 320 by 90 pixels: the lab's stand-in for
+/// an image chosen from a file.
+fn sample_png() -> Vec<u8> {
+    let (width, height) = (320_u32, 90_u32);
+    let mut pixels = image::RgbaImage::new(width, height);
+    for step in 0..4000 {
+        let t = step as f32 / 4000.0;
+        let x = 16.0 + t * 288.0;
+        let y = 45.0 - 24.0 * (t * 14.0).sin() * (1.0 - t * 0.4);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let px = (x as u32).saturating_add_signed(dx).min(width - 1);
+                let py = (y as u32).saturating_add_signed(dy).min(height - 1);
+                pixels.put_pixel(px, py, image::Rgba([28, 40, 92, 255]));
+            }
+        }
+    }
+    let mut bytes = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+    let _ = image::ImageEncoder::write_image(
+        encoder,
+        pixels.as_raw(),
+        width,
+        height,
+        image::ExtendedColorType::Rgba8,
+    );
+    bytes
+}
+
+/// Signature pad: every mode with a sample image upload, a drawn signature against its saved
+/// one, and read-only and disabled pads.
+pub fn signature_pad(ui: &mut Ui, state: &mut FileState) {
+    egui_extras::install_image_loaders(ui.ctx());
+    section(
+        ui,
+        "Draw, type or give an image",
+        "Draw with the pointer, switch to Type to sign with your name, or to Image: Upload image offers a sample PNG and Paste image finds the clipboard empty.",
+        |ui| {
+            let mut pad = SignaturePad::new("Signature", &mut state.signature)
+                .required(true)
+                .description("Sign as you would on paper.");
+            match state.signature_offer.take() {
+                Some(SignatureOffer::Image) => pad = pad.offer_image(sample_png(), "image/png"),
+                Some(SignatureOffer::NoPaste) => pad = pad.no_image_pasted(),
+                None => {}
+            }
+            let response = pad.show(ui);
+            if response.upload_requested {
+                state.signature_offer = Some(SignatureOffer::Image);
+            }
+            if response.paste_requested {
+                state.signature_offer = Some(SignatureOffer::NoPaste);
+            }
+            if response.committed {
+                state.events.push("Signature: committed".to_owned());
+            }
+        },
+    );
+    section(
+        ui,
+        "Saved drawing",
+        "A drawn signature with its saved copy: a new stroke or Undo stroke marks it changed, and the restore button puts the saved one back.",
+        |ui| {
+            let _ = SignaturePad::new("Initials", &mut state.initials)
+                .modes(&[SignatureMode::Draw])
+                .committed(Some(SignatureValue::Drawn(sample_drawing())))
+                .show_restore_button(true)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Read-only and disabled",
+        "A typed signature, read-only, and an image signature, disabled: both refuse every change.",
+        |ui| {
+            row(ui, |ui| {
+                column(ui, 300.0, |ui| {
+                    let mut typed = Some(SignatureValue::Typed("Ada Park".to_owned()));
+                    let _ = SignaturePad::new("Witness", &mut typed)
+                        .read_only(true)
+                        .show(ui);
+                });
+                column(ui, 300.0, |ui| {
+                    let _ = SignaturePad::new("Approver", &mut state.approver)
+                        .enabled(false)
+                        .show(ui);
+                });
+            });
         },
     );
 }

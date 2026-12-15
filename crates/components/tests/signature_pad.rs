@@ -1,0 +1,323 @@
+//! Behaviour of the signature pad, driven through its accessibility tree by role and label, with
+//! pointer strokes, keys and clicks as a user would. The harness stands in for the owner that
+//! reads image files and the clipboard.
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    DrawnSignature, SIGNATURE_SPACE, SignatureMode, SignaturePad, SignatureValue,
+    format_signature_svg, without_last_stroke,
+};
+
+#[derive(Default)]
+struct PadState {
+    value: Option<SignatureValue>,
+    committed: Option<SignatureValue>,
+    modes: Option<Vec<SignatureMode>>,
+    offer: Option<(Vec<u8>, String)>,
+    no_paste: bool,
+    commits: usize,
+    uploads: usize,
+    pastes: usize,
+    read_only: bool,
+}
+
+fn pad(state: PadState) -> Harness<'static, PadState> {
+    Harness::new_ui_state(
+        |ui, state: &mut PadState| {
+            let mut pad = SignaturePad::new("Signature", &mut state.value)
+                .committed(state.committed.clone())
+                .max_image_size(400)
+                .read_only(state.read_only)
+                .show_restore_button(true);
+            if let Some(modes) = &state.modes {
+                pad = pad.modes(modes);
+            }
+            if let Some((bytes, mime)) = state.offer.take() {
+                pad = pad.offer_image(bytes, mime);
+            }
+            if std::mem::take(&mut state.no_paste) {
+                pad = pad.no_image_pasted();
+            }
+            let response = pad.show(ui);
+            if response.committed {
+                state.commits += 1;
+            }
+            state.uploads += usize::from(response.upload_requested);
+            state.pastes += usize::from(response.paste_requested);
+        },
+        state,
+    )
+}
+
+fn press(harness: &mut Harness<'_, PadState>, at: Pos2, pressed: bool) {
+    harness.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+}
+
+/// Draws a stroke across the drawing area through `points`, given as fractions of its size.
+fn stroke(harness: &mut Harness<'_, PadState>, points: &[(f32, f32)]) {
+    let rect = harness
+        .get_by_role_and_label(Role::Image, "Signature")
+        .rect();
+    let at = |(x, y): (f32, f32)| {
+        pos2(
+            rect.min.x + rect.width() * x,
+            rect.min.y + rect.height() * y,
+        )
+    };
+    harness.event(Event::PointerMoved(at(points[0])));
+    harness.run();
+    press(harness, at(points[0]), true);
+    harness.run();
+    for point in &points[1..] {
+        harness.event(Event::PointerMoved(at(*point)));
+        harness.run();
+    }
+    press(harness, at(points[points.len() - 1]), false);
+    harness.run();
+}
+
+fn drawing(harness: &Harness<'_, PadState>) -> DrawnSignature {
+    match &harness.state().value {
+        Some(SignatureValue::Drawn(drawing)) => drawing.clone(),
+        other => panic!("expected a drawing, got {other:?}"),
+    }
+}
+
+/// A one-pixel PNG header claiming 40 by 20 pixels: enough for the pad to read its size.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+    bytes.extend_from_slice(b"IHDR");
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&height.to_be_bytes());
+    bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
+    bytes
+}
+
+#[test]
+fn a_pointer_stroke_becomes_one_smoothed_path_in_the_signature_space() {
+    // RC-SIGNATURE-PAD-1.1, 1.2, 1.3
+    let mut harness = pad(PadState::default());
+    harness.run();
+    stroke(
+        &mut harness,
+        &[(0.1, 0.5), (0.3, 0.4), (0.5, 0.6), (0.8, 0.5)],
+    );
+    let first = drawing(&harness);
+    assert_eq!((first.width, first.height), SIGNATURE_SPACE);
+    assert_eq!(first.paths.len(), 1);
+    assert!(first.paths[0].starts_with("M60 100"), "{}", first.paths[0]);
+    assert!(first.paths[0].contains('Q'), "{}", first.paths[0]);
+    assert_eq!(harness.state().commits, 1);
+    let area = harness.get_by_role_and_label(Role::Image, "Signature");
+    assert_eq!(area.value().as_deref(), Some("Drawing area, 1 stroke"));
+
+    stroke(&mut harness, &[(0.2, 0.8), (0.7, 0.8)]);
+    assert_eq!(drawing(&harness).paths.len(), 2);
+    let area = harness.get_by_role_and_label(Role::Image, "Signature");
+    assert_eq!(area.value().as_deref(), Some("Drawing area, 2 strokes"));
+}
+
+#[test]
+fn a_press_without_movement_draws_a_dot() {
+    // RC-SIGNATURE-PAD-1.2
+    let mut harness = pad(PadState::default());
+    harness.run();
+    stroke(&mut harness, &[(0.5, 0.5)]);
+    assert_eq!(
+        drawing(&harness).paths,
+        vec!["M300 100 L300 100".to_owned()]
+    );
+}
+
+#[test]
+fn undo_stroke_drops_the_last_stroke_and_clear_empties_the_pad() {
+    // RC-SIGNATURE-PAD-2.1, 2.2, 2.3
+    let mut harness = pad(PadState::default());
+    harness.run();
+    let undo = harness.get_by_role_and_label(Role::Button, "Undo stroke");
+    assert!(undo.accesskit_node().is_disabled());
+    stroke(&mut harness, &[(0.1, 0.5), (0.4, 0.5)]);
+    stroke(&mut harness, &[(0.5, 0.5), (0.9, 0.5)]);
+    let first = drawing(&harness).paths[0].clone();
+
+    harness
+        .get_by_role_and_label(Role::Button, "Undo stroke")
+        .click();
+    harness.run();
+    assert_eq!(drawing(&harness).paths, vec![first]);
+
+    harness
+        .get_by_role_and_label(Role::Button, "Undo stroke")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+
+    stroke(&mut harness, &[(0.1, 0.5), (0.4, 0.5)]);
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Clear")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn a_read_only_pad_ignores_strokes() {
+    // RC-SIGNATURE-PAD-1.4
+    let mut harness = pad(PadState {
+        read_only: true,
+        ..PadState::default()
+    });
+    harness.run();
+    stroke(&mut harness, &[(0.1, 0.5), (0.6, 0.5)]);
+    assert_eq!(harness.state().value, None);
+}
+
+#[test]
+fn the_method_choice_switches_modes_and_drops_the_other_modes_value() {
+    // RC-SIGNATURE-PAD-3.1
+    let mut harness = pad(PadState::default());
+    harness.run();
+    let draw = harness.get_by_role_and_label(Role::RadioButton, "Draw");
+    assert_eq!(
+        draw.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    stroke(&mut harness, &[(0.1, 0.5), (0.6, 0.5)]);
+    assert!(harness.state().value.is_some());
+
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Type")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Signature")
+        .focus();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Undo stroke")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_typed_name_commits_on_enter() {
+    // RC-SIGNATURE-PAD-3.2
+    let mut harness = pad(PadState {
+        modes: Some(vec![SignatureMode::Type]),
+        ..PadState::default()
+    });
+    harness.run();
+    assert!(harness.query_by_label("Signature method").is_none());
+    harness
+        .get_by_role_and_label(Role::TextInput, "Signature")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Signature")
+        .type_text("Ada Lane");
+    harness.run();
+    assert_eq!(
+        harness.state().value,
+        Some(SignatureValue::Typed("Ada Lane".to_owned()))
+    );
+    assert_eq!(harness.state().commits, 0);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().commits, 1);
+}
+
+#[test]
+fn an_offered_image_is_checked_and_refusals_are_announced() {
+    // RC-SIGNATURE-PAD-4.1, 4.2, 4.3
+    let mut harness = pad(PadState {
+        modes: Some(vec![SignatureMode::Image, SignatureMode::Draw]),
+        ..PadState::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Upload image")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().uploads, 1);
+
+    harness.state_mut().offer = Some((b"plain text".to_vec(), "text/plain".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    harness.get_by_role_and_label(Role::Status, "Choose a PNG, JPEG, WebP or GIF image.");
+
+    harness.state_mut().offer = Some((vec![0; 500], "image/png".to_owned()));
+    harness.run();
+    assert!(
+        harness
+            .get_by_role(Role::Status)
+            .accesskit_node()
+            .label()
+            .is_some_and(|label| label.contains("or less")),
+    );
+
+    harness.state_mut().offer = Some((png(40, 20), "image/png".to_owned()));
+    harness.run();
+    let Some(SignatureValue::Image(image)) = &harness.state().value else {
+        panic!("expected an image");
+    };
+    assert_eq!((image.width, image.height), (40, 20));
+    assert!(image.src.starts_with("data:image/png;base64,"));
+    assert!(harness.query_by_role(Role::Status).is_none());
+    let area = harness.get_by_role_and_label(Role::Image, "Signature");
+    assert_eq!(area.value().as_deref(), Some("40 × 20"));
+
+    harness
+        .get_by_role_and_label(Role::Button, "Paste image")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().pastes, 1);
+    harness.state_mut().no_paste = true;
+    harness.run();
+    harness.get_by_role_and_label(Role::Status, "The clipboard holds no image.");
+}
+
+#[test]
+fn restoring_brings_back_the_committed_signature() {
+    // RC-SIGNATURE-PAD-5.1
+    let saved = SignatureValue::Typed("Ada Lane".to_owned());
+    let mut harness = pad(PadState {
+        value: Some(SignatureValue::Typed("Someone".to_owned())),
+        committed: Some(saved.clone()),
+        ..PadState::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Restore Signature")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value, Some(saved));
+}
+
+#[test]
+fn signatures_export_as_svg_and_undo_by_value() {
+    // RC-SIGNATURE-PAD-1.3, 2.1
+    let drawing = DrawnSignature {
+        width: 600.0,
+        height: 200.0,
+        paths: vec!["M1 1 L2 2".to_owned(), "M3 3 L4 4".to_owned()],
+    };
+    let svg = format_signature_svg(&drawing);
+    assert!(svg.contains("viewBox=\"0 0 600 200\""), "{svg}");
+    assert!(svg.contains("d=\"M3 3 L4 4\""), "{svg}");
+    let fewer = without_last_stroke(&drawing).expect("one stroke stays");
+    assert_eq!(fewer.paths, vec!["M1 1 L2 2".to_owned()]);
+}

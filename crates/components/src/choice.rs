@@ -381,6 +381,7 @@ pub struct SegmentedChoice<'a, T: PartialEq + Clone> {
     options: Vec<(T, WidgetText)>,
     size: Size,
     equal: bool,
+    icons: Option<Vec<Glyph>>,
 }
 
 impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
@@ -397,7 +398,15 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
                 .collect(),
             size: Size::Md,
             equal: false,
+            icons: None,
         }
+    }
+
+    /// Draws each segment as a square holding `icons[i]`, named by its label, which shows as a
+    /// tooltip on hover and keyboard focus (`iconOnly`, RC-SEGMENTED-1.5).
+    pub fn icon_only(mut self, icons: Vec<Glyph>) -> Self {
+        self.icons = Some(icons);
+        self
     }
 
     /// The control size.
@@ -436,7 +445,13 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
             .fold(0.0, f32::max);
         let widths: Vec<f32> = labels
             .iter()
-            .map(|label| if self.equal { widest } else { label.size().x } + padding * 2.0)
+            .map(|label| {
+                if self.icons.is_some() {
+                    height - 2.0
+                } else {
+                    (if self.equal { widest } else { label.size().x }) + padding * 2.0
+                }
+            })
             .collect();
         let total: f32 = widths.iter().sum::<f32>() + 2.0;
         let (frame, mut group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
@@ -547,10 +562,21 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
                     Stroke::new(1.0, fade(theme.border())),
                 );
             }
-            let pos = Align2::CENTER_CENTER
-                .anchor_size(rect.center(), label.size())
-                .min;
-            painter.galley(pos, label, fade(theme.text()));
+            if let Some(glyph) = self.icons.as_ref().and_then(|icons| icons.get(index)) {
+                let side = self.size.icon_size(tokens);
+                glyph.paint(
+                    painter,
+                    Rect::from_center_size(rect.center(), vec2(side, side)),
+                    fade(theme.text()),
+                );
+                let _ = crate::tooltip::tooltip(response.clone(), label_text.text().to_owned());
+            } else {
+                let pos = Align2::CENTER_CENTER
+                    .anchor_size(rect.center(), label.size())
+                    .min;
+                painter.galley(pos, label, fade(theme.text()));
+            }
+            let painter = ui.painter();
             if focus_visible(&response) {
                 paint_focus_inset(painter, rect, segment_corner, &theme);
             }
