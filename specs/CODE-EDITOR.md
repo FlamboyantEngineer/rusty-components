@@ -8,7 +8,7 @@ The editor is an egui `TextEdit` whose layout is coloured by the code editor pre
 it. Enter, Tab, Shift+Tab, Backspace and closing brackets take their edits from the crate
 alumina-code (MIT or Apache-2.0); bracket and quote pairs follow ui-components' own rules.
 
-Not ported yet: completions and snippets (section 4), the field variant with JSON checks,
+Not ported yet: the field variant with JSON checks,
 formatting and schemas (sections 8 to 14). Not ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
 code out left to right already), hook classes and caller attributes, and redrawing only the
 changed lines (egui lays the whole source out; its galley cache lays out again only the
@@ -84,6 +84,45 @@ paragraphs that changed).
   then the caller's text (`max-width: 360px; padding: 6px 8px`, the popup surface). The tip
   stays while the pointer moves into it, hides 0.3 s after the pointer leaves both, and closes on
   Escape (which goes no further), on an edit and when the text area loses focus.
+
+## RC-CODE-EDITOR-4 Completions
+
+- **4.1** `completions(&[Completion])` completes the word before the caret (a letter, `_` or `$`
+  followed by letters, digits, `_`, `$` and `.`) with the completions that match it
+  (RC-COMPLETION-LIST-2.1). A label equal to the word is left out; an empty word is completed with
+  nothing unless the reader asks.
+- **4.2** Typing or moving the caret in an editable editor opens the list of matches, and
+  Ctrl+Space opens it whatever the word before the caret, an empty word matching every
+  completion. The list is a completion list (RC-COMPLETION-LIST-1) with its first option active.
+  The text area autocompletes from a list, has a listbox popup, names the list it controls and
+  the active option as its active descendant, and keeps focus. An open input method composition
+  closes the list.
+- **4.3** While the list is open, ArrowDown and ArrowUp move the active option, wrapping, Enter
+  or Tab insert it once the list has been drawn, and Escape closes it until the next edit; those
+  keys go no further than the editor. Without `indent_with_tab`, Tab while no list shows asks for
+  the completions at the caret and shows them without inserting; with nothing to show it moves
+  focus. Moving the pointer onto an option activates it and pressing it inserts it, focus staying
+  in the text area. Losing focus closes the list.
+- **4.4** Inserting an option replaces the word before the caret (or the range its source names)
+  with its label as an editor edit (6.1), puts the caret after it and closes the list.
+- **4.5** The list opens at the caret: below its line, or above it when there is more room there;
+  `flip_completions(false)` keeps it below. It follows the caret as the reader types.
+- **4.6** `completion_source(&source)` instead calls `source(&CompletionRequest { value, caret,
+  query, explicit })` on each edit, caret move, Ctrl+Space and revealing Tab, which answers at
+  once `None` or a `CompletionAnswer` of options and, optionally, the text they replace (`from`,
+  defaulting to the start of the word, `to`, defaulting to the caret). The options are matched
+  against the text from `from` to the caret unless the answer sets `filter(false)`; when that
+  text is empty, all of them show after an edit or Ctrl+Space and none after a bare caret move.
+- **4.7** An option shows its completion's `kind` as a tag; while an option with
+  `documentation` is active, the list shows it (RC-COMPLETION-LIST-1.4).
+- **4.8** A completion's `insert_text` is inserted instead of its label; only it reads `${…}` as
+  a field holding its default text, and a backslash before `$`, `}` or a backslash quotes it.
+  Completion text reads CRLF and CR as LF, and the lines after the first take the indentation of
+  the line the insertion goes into. The first field is selected (else the caret goes after the
+  insertion); while the selection stays in the current field, Tab selects the next field, then the
+  end of the insertion, and Shift+Tab the previous field. Tab elsewhere or after the end, any
+  change outside the current field, Escape, locking the editor and leaving it end the stepping;
+  edits inside the current field keep it and move the later fields.
 
 ## RC-CODE-EDITOR-6 Editing
 

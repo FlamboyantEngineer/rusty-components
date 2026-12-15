@@ -69,6 +69,7 @@ mod comment_thread;
 mod common;
 mod compare_blocks;
 mod compare_trees;
+mod completion_list;
 mod condition_builder;
 mod content;
 mod conversation;
@@ -293,7 +294,8 @@ pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
 pub use code_editor::{
-    CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeHover, CodeResize, CodeTokenizer, CodeWrap,
+    CodeCompletionSource, CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeHover, CodeResize,
+    CodeTokenizer, CodeWrap, CompletionAnswer, CompletionRequest,
 };
 pub use code_syntax::{
     CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
@@ -331,6 +333,10 @@ pub use compare_blocks::{
 pub use compare_trees::{
     CompareTreeNode, ComparedTreeRow, TreeChange, TreeChangeCounts, TreeComparison, compare_trees,
     compare_trees_with,
+};
+pub use completion_list::{
+    Completion, CompletionList, CompletionListResponse, completion_option_id, match_completions,
+    score_completion,
 };
 pub use condition_builder::{
     ConditionBuilder, ConditionBuilderResponse, ConditionCombinator, ConditionGroup,

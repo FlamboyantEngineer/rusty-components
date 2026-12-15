@@ -1,7 +1,10 @@
 //! Code editor labs: the editor surface, its keys, sizes and states.
 
-use egui::Ui;
-use rusty_components::{CodeDiagnostic, CodeEditor, CodeResize, CodeWrap};
+use egui::{Rect, Sense, Ui, vec2};
+use rusty_components::{
+    CodeDiagnostic, CodeEditor, CodeResize, CodeWrap, Completion, CompletionAnswer, CompletionList,
+    CompletionRequest,
+};
 use rusty_theme::Size;
 
 use crate::section::{caption, section};
@@ -72,10 +75,60 @@ south: beans, squash
 herbs: basil, chives, Kale sprouts
 ";
 
+/// The names the completions sample offers.
+fn vocabulary() -> Vec<Completion> {
+    vec![
+        Completion::new("water")
+            .kind("function")
+            .description("(bed, minutes)")
+            .documentation("Opens the bed's valve for the given minutes."),
+        Completion::new("weedCount")
+            .kind("variable")
+            .description("number"),
+        Completion::new("watering")
+            .kind("field")
+            .description("Settings"),
+        Completion::new("while").kind("keyword"),
+        Completion::new("forEachBed")
+            .kind("snippet")
+            .description("loop over beds")
+            .insert_text("for (const ${bed} of ${beds}) {\n  ${}\n}"),
+        Completion::new("ifDry")
+            .kind("snippet")
+            .description("check moisture")
+            .insert_text("if (${bed}.dry) {\n  water(${bed}, ${10});\n}"),
+    ]
+}
+
+/// A source that completes a bed's fields after `bed.`, replacing what follows the dot.
+fn bed_fields(request: &CompletionRequest<'_>) -> Option<CompletionAnswer> {
+    let before = &request.value[..request.caret];
+    let dot = before.rfind("bed.")? + 4;
+    if before[dot..].contains(|c: char| !c.is_alphanumeric()) {
+        return None;
+    }
+    let fields = [
+        ("dry", "boolean"),
+        ("moisture", "percent"),
+        ("lastWatered", "Date"),
+        ("rows", "number"),
+    ];
+    let options = fields
+        .into_iter()
+        .map(|(name, kind)| Completion::new(name).kind("property").description(kind))
+        .collect();
+    Some(CompletionAnswer::new(options).from(dot))
+}
+
+const COMPLETING: &str = "// Type w, ctrl+space or bed. to complete.\nconst bed = beds[0];\n";
+
 /// What the code editor samples keep between frames.
 #[derive(Debug)]
 pub struct CodeEditorState {
     script: String,
+    completing: String,
+    fields: String,
+    list_active: [usize; 2],
     checked: String,
     find: String,
     settings: String,
@@ -95,6 +148,9 @@ impl Default for CodeEditorState {
     fn default() -> Self {
         Self {
             script: SCRIPT.to_owned(),
+            completing: COMPLETING.to_owned(),
+            fields: "bed.".to_owned(),
+            list_active: [0, 1],
             checked: CHECKED.to_owned(),
             find: FIND.to_owned(),
             settings: SETTINGS.to_owned(),
@@ -169,6 +225,32 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
                 .auto_close_brackets(true)
                 .diagnostics(&diagnostics)
                 .hover(&hover)
+                .width(460.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Completions",
+        "Typing a word, or Ctrl+Space, opens the matches at the caret: arrows move, Enter or Tab \
+         inserts, Escape closes. A snippet's fields are selected in turn with Tab. The second \
+         editor's source completes a bed's fields after bed.",
+        |ui| {
+            let words = vocabulary();
+            let _ = CodeEditor::new(&mut state.completing)
+                .label("Completing script")
+                .language("javascript")
+                .line_numbers(true)
+                .auto_close_brackets(true)
+                .completions(&words)
+                .width(460.0)
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = CodeEditor::new(&mut state.fields)
+                .label("Field access")
+                .language("javascript")
+                .multiline(false)
+                .completion_source(&bed_fields)
                 .width(460.0)
                 .show(ui);
         },
@@ -291,4 +373,84 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
                 .show(ui);
         },
     );
+}
+
+/// The completion list lab: lists on their own, against a marker standing in for a caret.
+pub fn completion_list(ui: &mut Ui, state: &mut CodeEditorState) {
+    let words = vocabulary();
+    let cities = [
+        Completion::new("Lyon").description("France").kind("value"),
+        Completion::new("Lille").description("France").kind("value"),
+        Completion::new("Leeds")
+            .description("United Kingdom")
+            .kind("value"),
+        Completion::new("SUM").kind("function").group("Functions"),
+        Completion::new("SUMIF").kind("function").group("Functions"),
+        Completion::new("Sales").kind("column").group("Columns"),
+        Completion::new("Season").kind("column").group("Columns"),
+    ];
+    section(
+        ui,
+        "Kinds, descriptions and documentation",
+        "Each kind is a small tag tinted by what it names; the active option shows its \
+         documentation under the list. The pointer makes an option active.",
+        |ui| {
+            let items: Vec<&Completion> = words.iter().collect();
+            show_list(ui, "kinds", &items, &mut state.list_active[0], None, 250.0);
+        },
+    );
+    section(
+        ui,
+        "Groups and a footer",
+        "Neighbours of one group show under its heading; a footer closes the list.",
+        |ui| {
+            let items: Vec<&Completion> = cities.iter().collect();
+            show_list(
+                ui,
+                "groups",
+                &items,
+                &mut state.list_active[1],
+                Some("7 matches"),
+                300.0,
+            );
+        },
+    );
+    section(
+        ui,
+        "Empty state",
+        "Without options the list shows its empty state, or else stays closed.",
+        |ui| {
+            show_list(ui, "empty", &[], &mut 0, None, 60.0);
+        },
+    );
+}
+
+/// A caret marker with `items` in a list under it, in a block `height` tall.
+fn show_list(
+    ui: &mut Ui,
+    id: &str,
+    items: &[&Completion],
+    active: &mut usize,
+    footer: Option<&str>,
+    height: f32,
+) {
+    let (block, _) = ui.allocate_exact_size(
+        vec2(ui.available_width().min(460.0), height),
+        Sense::hover(),
+    );
+    let theme = rusty_theme::Theme::of(ui);
+    let caret = Rect::from_min_size(block.min + vec2(24.0, 4.0), vec2(1.5, 18.0));
+    ui.painter().rect_filled(caret, 0.0, theme.text());
+    let mut list = CompletionList::new(ui.make_persistent_id(id), caret, items)
+        .active(Some(*active))
+        .flip(false)
+        .empty_state("No matches");
+    if let Some(footer) = footer {
+        list = list.footer(footer);
+    }
+    if let Some(shown) = list.show(ui.ctx())
+        && let Some(index) = shown.hovered
+    {
+        *active = index;
+    }
 }
