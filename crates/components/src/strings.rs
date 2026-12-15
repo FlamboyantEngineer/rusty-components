@@ -893,6 +893,21 @@ pub const INSERT: &str = "Insert";
 /// `timeline`: names a timeline without a label.
 pub const TIMELINE: &str = "Timeline";
 
+/// `timelineItemColumn`: the table view's item column.
+pub const TIMELINE_ITEM_COLUMN: &str = "Item";
+
+/// `timelineRowColumn`: the table view's row column.
+pub const TIMELINE_ROW_COLUMN: &str = "Row";
+
+/// `timelineStartColumn`: the table view's first day column.
+pub const TIMELINE_START_COLUMN: &str = "Start";
+
+/// `timelineEndColumn`: the table view's last day column.
+pub const TIMELINE_END_COLUMN: &str = "End";
+
+/// `timelineProgressColumn`: the table view's progress column.
+pub const TIMELINE_PROGRESS_COLUMN: &str = "Progress";
+
 /// `timelineDates`: a bar's days.
 pub fn timeline_dates(start: &str, end: &str) -> String {
     format!("{start} to {end}")
@@ -2211,3 +2226,61 @@ pub const INVALID_JSON: &str = "Enter valid JSON.";
 pub fn invalid_json_at(line: usize, column: usize) -> String {
     format!("Enter valid JSON: check line {line}, column {column}.")
 }
+
+/// `jsonTypeMismatch`: a JSON value of a type its schema does not allow.
+pub fn json_type_mismatch(types: &[&str]) -> String {
+    format!("Expected {}.", item_list_or(types))
+}
+
+/// `jsonValueMismatch`: a JSON value its schema does not list.
+pub fn json_value_mismatch(values: &[&str]) -> String {
+    match values {
+        [one] => format!("Expected {one}."),
+        _ => format!("Expected one of {}.", item_list_or(values)),
+    }
+}
+
+/// `jsonMissingProperty`: an object without a property its schema requires.
+pub fn json_missing_property(name: &str) -> String {
+    format!("Missing property \"{name}\".")
+}
+
+/// `jsonUnknownProperty`: a property its object's schema refuses.
+pub fn json_unknown_property(name: &str) -> String {
+    format!("Property \"{name}\" is not allowed.")
+}
+
+/// `jsonTooFewItems`: an array shorter than its schema allows.
+pub fn json_too_few_items(count: usize) -> String {
+    if count == 1 {
+        "Use at least 1 item.".to_owned()
+    } else {
+        format!("Use at least {count} items.")
+    }
+}
+
+/// `jsonTooManyItems`: an array longer than its schema allows.
+pub fn json_too_many_items(count: usize) -> String {
+    if count == 1 {
+        "Use 1 item or fewer.".to_owned()
+    } else {
+        format!("Use {count} items or fewer.")
+    }
+}
+
+/// `jsonProblemAt`: the field's message for a schema problem, at a line and column.
+pub fn json_problem_at(line: usize, column: usize, message: &str) -> String {
+    format!("Line {line}, column {column}: {message}")
+}
+
+/// `expressionResult`: names an expression field's result for assistive technology.
+pub const EXPRESSION_RESULT: &str = "Result";
+
+/// `expressionPending`: an expression field's result while the host evaluates.
+pub const EXPRESSION_PENDING: &str = "Evaluating…";
+
+/// `expressionStale`: an expression field's result for older source.
+pub const EXPRESSION_STALE: &str = "Out of date";
+
+/// `expressionUnavailable`: an expression field without a result.
+pub const EXPRESSION_UNAVAILABLE: &str = "No result";

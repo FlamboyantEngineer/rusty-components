@@ -8,7 +8,7 @@ The editor is an egui `TextEdit` whose layout is coloured by the code editor pre
 it. Enter, Tab, Shift+Tab, Backspace and closing brackets take their edits from the crate
 alumina-code (MIT or Apache-2.0); bracket and quote pairs follow ui-components' own rules.
 
-Not ported yet: JSON schemas (section 13). Not ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
+Not ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
 code out left to right already), hook classes and caller attributes, and redrawing only the
 changed lines (egui lays the whole source out; its galley cache lays out again only the
 paragraphs that changed).
@@ -223,6 +223,40 @@ field menu.
   edge of the source (`min-height: 2px`), the danger tone for errors and the warning fill for
   warnings, at the range's place in the whole laid-out source, wrapped rows and excerpts
   included. F8 still reaches each one.
+
+## RC-CODE-EDITOR-13 JSON schema
+
+- **13.1** With `schema(&JsonSchema)`, text that parses is checked against this subset of JSON
+  Schema, built with `JsonSchema`'s keyword methods: `type` (one or a list of object, array,
+  string, number, integer, boolean, null), `enum`, `const`, `properties`, `required`,
+  `additionalProperties` (`false`, or a schema for the other keys), `items` (one schema for every
+  item), `minimum`, `maximum`, `minLength`, `maxLength` (in characters), `pattern` (matched
+  anywhere in the string with Rust's regex syntax; a pattern that does not compile is ignored),
+  `minItems` and `maxItems`. Both `enum` and `const` apply when both are given. Numbers compare by
+  their decimal digits and exponent, never rounded to a float nor expanded by the exponent; a
+  schema's number compares by its decimal spelling. Structured values compare by value: array
+  order matters, object key order does not, a repeated key takes its last value. A value of the
+  wrong type or outside its `enum` or `const` is not checked further. Parsing, checking and
+  comparing use explicit stacks. Each problem is an error diagnostic marking the value (a missing
+  property marks the object's `{`, a key `additionalProperties(false)` refuses marks the key),
+  reading "Expected …", "Missing property …", "Property … is not allowed", "Use at least N items",
+  "Use N items or fewer" or the field limits' messages. The field reports the first one as "Line
+  L, column C: message", before the caller's `validate`.
+- **13.2** At a key of an object the schema describes (through `properties`,
+  `additionalProperties` and `items`, in text that may not parse yet), the field completes with
+  the properties the object lacks: the quoted name, its types as description and its
+  `description` as documentation. Inserting one replaces the key typed so far, never past the
+  caret's line, and adds `: ` and a starting value as a snippet field (4.8): the `const`, first
+  `enum` value or `default`, else `""`, `0`, `false`, `null`, `{}` or `[]` by type. A key already
+  followed by a colon is replaced alone. Literal `$`, `}` and backslashes stay as written.
+- **13.3** At a value it completes with the values the schema lists (`const` or `enum`), else
+  `true` and `false` for a boolean, `null` for a null and the `default`, as JSON text.
+- **13.4** Schema completions open while a key or value is typed, after a colon and on
+  Ctrl+Space, never after a complete root value. Completions or hover content the caller gives
+  replace the schema's.
+- **13.5** Resting the pointer on a key or value (or F8 reaching a problem there) shows its
+  schema's `description` in the hover tip after any problem marked there. Escapes in keys are
+  decoded before the lookup.
 
 ## RC-CODE-EDITOR-14 JSON editing
 

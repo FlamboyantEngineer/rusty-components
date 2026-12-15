@@ -81,6 +81,7 @@ mod diff;
 mod dock;
 mod drag_handle;
 mod emoji_picker;
+mod expression_field;
 mod facet_list;
 mod feedback;
 mod field;
@@ -388,6 +389,7 @@ pub use emoji_picker::{
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
     system_emoji_font,
 };
+pub use expression_field::{ExpressionField, ExpressionFieldResponse, ExpressionResult};
 pub use facet_list::{
     FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
     list_facet_options, order_ticked, show_more_values_text,
@@ -439,6 +441,7 @@ pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsRespo
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
+pub use json::schema::{JsonSchema, JsonSchemaType};
 pub use layered_layout::{
     DEFAULT_LAYER_GAP, DEFAULT_NODE_GAP, LayeredEdge, LayeredNode, LayeredPosition,
     layout_layered_graph,
@@ -638,7 +641,7 @@ pub use three_way_merge::{MergeChunk, MergeChunkKind, merge_three_way};
 pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
 pub use timeline::{
     Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
-    TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale,
+    TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale, TimelineView,
 };
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
