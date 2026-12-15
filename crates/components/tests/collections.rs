@@ -13,6 +13,8 @@ use rusty_components::{
     segment_shares, split_match_terms, text_matches_terms, with_text_match,
 };
 
+const NO_HITS: [(String, usize); 0] = [];
+
 fn ranges(text: &str, query: &str, options: MatchOptions) -> Vec<(String, usize)> {
     find_term_ranges(text, &split_match_terms(query, options), options)
         .into_iter()
@@ -52,7 +54,7 @@ fn term_ranges_advance_and_merge() {
         ranges("open the door", "door open", plain),
         [("open".to_owned(), 1), ("door".to_owned(), 0)]
     );
-    assert!(ranges("anything", "", plain).is_empty());
+    assert_eq!(ranges("anything", "", plain), NO_HITS);
     assert!(text_matches_terms("anything", &[] as &[&str], plain));
     assert!(!text_matches_terms("anything", &[""], plain));
     assert!(text_matches_terms(
@@ -79,7 +81,7 @@ fn word_matching() {
         [("to".to_owned(), 0)]
     );
     assert_eq!(ranges("Favorites", "fav", words), [("Fav".to_owned(), 0)]);
-    assert!(ranges("prefavor", "fav", words).is_empty());
+    assert_eq!(ranges("prefavor", "fav", words), NO_HITS);
 }
 
 // RC-TEXT-MATCH-1.4: accents count unless ignored; a match never stops inside a letter's marks.
@@ -90,7 +92,7 @@ fn accents() {
         ignore_accents: true,
         ..MatchOptions::default()
     };
-    assert!(ranges("Café", "cafe", plain).is_empty());
+    assert_eq!(ranges("Café", "cafe", plain), NO_HITS);
     assert_eq!(
         ranges("cafe\u{301}", "café", plain),
         [("cafe\u{301}".to_owned(), 0)]
@@ -98,7 +100,7 @@ fn accents() {
     assert_eq!(ranges("Café", "cafe", loose), [("Café".to_owned(), 0)]);
     assert_eq!(ranges("résumé", "resume", loose).len(), 1);
     assert_eq!(ranges("ISPARTA", "ısparta", loose).len(), 1);
-    assert!(ranges("q\u{301}x", "q", plain).is_empty());
+    assert_eq!(ranges("q\u{301}x", "q", plain), NO_HITS);
 }
 
 // RC-TEXT-MATCH-1.5: distinct terms once, at most 64.
