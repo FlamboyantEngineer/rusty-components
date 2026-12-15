@@ -100,6 +100,7 @@ mod inline_edit;
 mod inline_links;
 mod inline_text_field;
 mod input_group;
+mod layered_layout;
 mod layout;
 mod list_row;
 mod list_view;
@@ -148,6 +149,7 @@ mod select_field;
 mod signature_pad;
 mod skeleton;
 mod split;
+mod state_machine_view;
 mod step_list_editor;
 mod steps;
 pub mod strings;
@@ -408,6 +410,10 @@ pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsRespo
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
+pub use layered_layout::{
+    DEFAULT_LAYER_GAP, DEFAULT_NODE_GAP, LayeredEdge, LayeredNode, LayeredPosition,
+    layout_layered_graph,
+};
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
 };
@@ -549,6 +555,10 @@ pub use signature_pad::{
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
+};
+pub use state_machine_view::{
+    StateMachineGraph, StateMachineGraphResponse, StateMachineState, StateMachineTransition,
+    StateMachineTransitionRequest,
 };
 pub use step_list_editor::{
     EditorStep, StepColumn, StepListEditor, StepListResponse, StepMove, is_step_dirty,

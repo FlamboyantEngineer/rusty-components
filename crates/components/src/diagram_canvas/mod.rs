@@ -112,6 +112,11 @@ pub struct DiagramNodeState {
     pub editing: bool,
     /// The scale the view draws at (zoom / 100): multiply sizes by it.
     pub scale: f32,
+    /// The node's box on screen.
+    pub rect: Rect,
+    /// The visible part of the viewport: content may draw outside its node within it, such as
+    /// a marker beside the box.
+    pub viewport: Rect,
 }
 
 /// What a diagram canvas reports.
@@ -204,6 +209,8 @@ pub struct DiagramCanvas<'a> {
     mode: SelectionMode,
     palette: Vec<DiagramPaletteItem>,
     minimap: bool,
+    bare: bool,
+    default_view: DiagramView,
     zoom_reset: bool,
     height: f32,
     announcer: Option<Announcer>,
@@ -231,6 +238,8 @@ impl<'a> DiagramCanvas<'a> {
             mode: SelectionMode::Multiple,
             palette: Vec::new(),
             minimap: true,
+            bare: false,
+            default_view: DiagramView::Canvas,
             zoom_reset: false,
             height: VIEWPORT_HEIGHT,
             announcer: None,
@@ -299,6 +308,19 @@ impl<'a> DiagramCanvas<'a> {
         self
     }
 
+    /// The view shown at first while the canvas holds the view itself (`defaultView`).
+    pub fn default_view(mut self, view: DiagramView) -> Self {
+        self.default_view = view;
+        self
+    }
+
+    /// Leaves node boxes undrawn: `node_content` draws each node's whole box (the focus halo,
+    /// the moving shadow and a connection's dashed frame stay the canvas's).
+    pub fn bare_nodes(mut self, bare: bool) -> Self {
+        self.bare = bare;
+        self
+    }
+
     /// Adds a reset to 100% to the zoom control (`showZoomReset`).
     pub fn zoom_reset(mut self, shown: bool) -> Self {
         self.zoom_reset = shown;
@@ -341,7 +363,7 @@ impl<'a> DiagramCanvas<'a> {
             .as_deref()
             .copied()
             .or(memory.view)
-            .unwrap_or_default();
+            .unwrap_or(self.default_view);
         let view_before = view;
         let mut selection = self
             .selection
@@ -393,6 +415,7 @@ impl<'a> DiagramCanvas<'a> {
             routing: self.routing,
             mode: self.mode,
             minimap: self.minimap,
+            bare: self.bare,
             height: self.height,
             label: &self.label,
             selection: &mut selection,
