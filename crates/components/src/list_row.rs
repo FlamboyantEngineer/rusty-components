@@ -1,0 +1,967 @@
+//! List row: a list of rows with one tab stop, and the row text they share with the list view
+//! (`specs/LIST-ROW.md`).
+
+use std::sync::Arc;
+
+use egui::{
+    Color32, CornerRadius, CursorIcon, Galley, Id, IdSalt, Painter, Pos2, Rect, Response, Role,
+    Sense, Stroke, StrokeKind, TextureId, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Glyph, Tone,
+    common::{focus_visible, paint_focus_inset},
+    fit::{Step, hold_arrows, one_line, step_pressed, step_target},
+};
+
+/// A row's chrome (`data-variant`, RC-LIST-ROW-2.10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RowVariant {
+    /// A plain row. The default.
+    #[default]
+    Default,
+    /// A bordered row with rounded corners.
+    Outline,
+    /// A row on the muted fill.
+    Muted,
+}
+
+/// What a row's leading media is (`data-variant` on the leading slot, RC-LIST-ROW-2.12).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LeadingVariant {
+    /// The media as given. The default.
+    #[default]
+    Default,
+    /// A small glyph in a framed 32 pixel square.
+    Icon,
+    /// A cropped square thumbnail sized with the row.
+    Image,
+}
+
+/// Decorative media drawn before a row's text, hidden from assistive technology.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Leading {
+    /// A glyph.
+    Glyph(Glyph),
+    /// A picture, cropped to a square.
+    Image(TextureId),
+}
+
+/// A list's pending state (`loadingState`, RC-LIST-ROW-1.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ListLoading {
+    /// The rows are loading.
+    Loading,
+    /// More rows are loading after the ones shown.
+    LoadingMore,
+}
+
+/// The text of a row: leading media or a glyph, a title and a meta line (RC-LIST-ROW-2.4). Draw
+/// it alone with [`ListRowContent::show`] inside a widget that is itself the link or button
+/// (RC-LIST-ROW-2.2).
+#[must_use = "show it with `content.show(ui)`"]
+#[derive(Clone, Debug)]
+pub struct ListRowContent {
+    title: String,
+    meta: String,
+    glyph: Option<Glyph>,
+    leading: Option<Leading>,
+    leading_variant: LeadingVariant,
+    size: Size,
+    tone: Tone,
+}
+
+/// The laid out row text.
+pub(crate) struct ContentLayout {
+    title: Arc<Galley>,
+    meta: Option<Arc<Galley>>,
+    lead: Option<(Lead, Vec2)>,
+    pub(crate) size: Vec2,
+}
+
+/// What the leading place holds once laid out.
+#[derive(Clone, Copy)]
+enum Lead {
+    Glyph(Glyph),
+    Framed(Glyph),
+    Image(TextureId),
+}
+
+impl ListRowContent {
+    /// Row text titled `title`.
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            meta: String::new(),
+            glyph: None,
+            leading: None,
+            leading_variant: LeadingVariant::Default,
+            size: Size::Md,
+            tone: Tone::Neutral,
+        }
+    }
+
+    /// The muted line under the title; an empty one draws nothing.
+    pub fn meta(mut self, meta: impl Into<String>) -> Self {
+        self.meta = meta.into();
+        self
+    }
+
+    /// A glyph beside both lines, sized to the text; it takes precedence over `leading`
+    /// (RC-LIST-ROW-2.4).
+    pub fn glyph(mut self, glyph: Glyph) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
+
+    /// Decorative media before the text.
+    pub fn leading(mut self, leading: Leading) -> Self {
+        self.leading = Some(leading);
+        self
+    }
+
+    /// How the leading media is framed (RC-LIST-ROW-2.12).
+    pub fn leading_variant(mut self, variant: LeadingVariant) -> Self {
+        self.leading_variant = variant;
+        self
+    }
+
+    /// `Xs`, `Sm` or `Md` (the default): the text size (RC-LIST-ROW-2.10).
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = match size {
+            Size::Lg => Size::Md,
+            other => other,
+        };
+        self
+    }
+
+    /// `Danger` draws the meta line in the danger color (RC-LIST-ROW-2.7).
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    pub(crate) fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The accessible name: the title and the meta line.
+    pub(crate) fn name(&self) -> String {
+        if self.meta.is_empty() {
+            self.title.clone()
+        } else {
+            format!("{}, {}", self.title, self.meta)
+        }
+    }
+
+    /// Lays the text out in `width`, with `color` for the title.
+    pub(crate) fn layout(&self, ui: &Ui, width: f32, color: Color32) -> ContentLayout {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let title_size = match self.size {
+            Size::Xs => tokens.font_size_xs,
+            Size::Sm => tokens.font_size_sm,
+            _ => tokens.font_size_md,
+        };
+        let lead = self.lead().map(|lead| {
+            let side = match lead {
+                // A glyph sized to the text (the Label icon).
+                Lead::Glyph(_) => self.size.icon_size(tokens),
+                // .ui-list-row-content__leading[data-variant='icon'] { width: 32px; height: 32px }
+                Lead::Framed(_) => 32.0,
+                // [data-variant='image'] { 40px }, 32px in sm rows, 24px in xs rows
+                Lead::Image(_) => match self.size {
+                    Size::Xs => 24.0,
+                    Size::Sm => 32.0,
+                    _ => 40.0,
+                },
+            };
+            (lead, Vec2::splat(side))
+        });
+        // .ui-list-row-content { gap: 8px }
+        let text_width = (width - lead.map_or(0.0, |(_, side)| side.x + 8.0)).max(0.0);
+        let (title, _) = one_line(
+            ui,
+            &self.title,
+            theme.font(title_size, Weight::Strong),
+            color,
+            text_width,
+        );
+        let meta_color = if self.tone == Tone::Danger {
+            tokens.danger.color()
+        } else {
+            theme.muted()
+        };
+        let meta = (!self.meta.is_empty()).then(|| {
+            one_line(
+                ui,
+                &self.meta,
+                theme.font(tokens.font_size_sm, Weight::Regular),
+                meta_color,
+                text_width,
+            )
+            .0
+        });
+        let text_height = title.size().y + meta.as_ref().map_or(0.0, |meta| meta.size().y);
+        let text_width_used = title
+            .size()
+            .x
+            .max(meta.as_ref().map_or(0.0, |meta| meta.size().x));
+        let lead_width = lead.map_or(0.0, |(_, side)| side.x + 8.0);
+        let height = text_height.max(lead.map_or(0.0, |(_, side)| side.y));
+        ContentLayout {
+            title,
+            meta,
+            lead,
+            size: vec2(lead_width + text_width_used, height),
+        }
+    }
+
+    fn lead(&self) -> Option<Lead> {
+        if let Some(glyph) = self.glyph {
+            return Some(Lead::Glyph(glyph));
+        }
+        match (self.leading?, self.leading_variant) {
+            (Leading::Glyph(glyph), LeadingVariant::Icon) => Some(Lead::Framed(glyph)),
+            (Leading::Glyph(glyph), _) => Some(Lead::Glyph(glyph)),
+            (Leading::Image(texture), _) => Some(Lead::Image(texture)),
+        }
+    }
+
+    /// Paints laid out text with its left edge at `left`, centred on `center_y`.
+    pub(crate) fn paint(
+        layout: &ContentLayout,
+        painter: &Painter,
+        left: f32,
+        center_y: f32,
+        color: Color32,
+        theme: &Theme,
+    ) {
+        let tokens = theme.tokens;
+        let mut x = left;
+        if let Some((lead, side)) = layout.lead {
+            let rect = Rect::from_min_size(pos2(x, center_y - side.y / 2.0), side);
+            match lead {
+                Lead::Glyph(glyph) => glyph.paint(painter, rect, color),
+                Lead::Framed(glyph) => {
+                    painter.rect(
+                        rect,
+                        rusty_theme::radius(tokens.radius),
+                        theme.surface(),
+                        Stroke::new(1.0, theme.border()),
+                        StrokeKind::Inside,
+                    );
+                    let inner = Rect::from_center_size(
+                        rect.center(),
+                        Vec2::splat(Size::Sm.icon_size(tokens)),
+                    );
+                    glyph.paint(painter, inner, color);
+                }
+                Lead::Image(texture) => {
+                    let corner = rusty_theme::radius(tokens.radius);
+                    painter.add(
+                        egui::epaint::RectShape::filled(rect, corner, Color32::WHITE)
+                            .with_texture(texture, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0))),
+                    );
+                }
+            }
+            x += side.x + 8.0;
+        }
+        let text_height =
+            layout.title.size().y + layout.meta.as_ref().map_or(0.0, |meta| meta.size().y);
+        let mut y = center_y - text_height / 2.0;
+        painter.galley(pos2(x, y), layout.title.clone(), color);
+        y += layout.title.size().y;
+        if let Some(meta) = &layout.meta {
+            painter.galley(pos2(x, y), meta.clone(), color);
+        }
+    }
+
+    /// Draws the text alone, taking the available width, with no control (RC-LIST-ROW-2.2).
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let color = theme.text();
+        let layout = self.layout(ui, ui.available_width(), color);
+        let (rect, response) = ui.allocate_exact_size(layout.size, Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.name()));
+        if ui.is_rect_visible(rect) {
+            Self::paint(
+                &layout,
+                ui.painter(),
+                rect.left(),
+                rect.center().y,
+                color,
+                &theme,
+            );
+        }
+        response
+    }
+}
+
+/// One row of a [`List`] (RC-LIST-ROW-2): a primary control holding the row text, and trailing
+/// controls beside it. With [`ListRow::url`] the primary control is a link, with
+/// [`ListRow::action`] a button, and otherwise a focusable read-only body (RC-LIST-ROW-2.1).
+#[must_use = "add it with `list.row(row)`"]
+#[derive(Clone, Debug)]
+pub struct ListRow {
+    key: String,
+    content: ListRowContent,
+    url: Option<String>,
+    action: bool,
+    current: bool,
+    enabled: bool,
+    variant: RowVariant,
+    header: String,
+    footer: String,
+}
+
+/// What a row's primary control is (`data-kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Link,
+    Action,
+    Static,
+}
+
+impl ListRow {
+    /// A read-only row keyed by `key` (unique in its list), titled `title`.
+    pub fn new(key: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            content: ListRowContent::new(title),
+            url: None,
+            action: false,
+            current: false,
+            enabled: true,
+            variant: RowVariant::Default,
+            header: String::new(),
+            footer: String::new(),
+        }
+    }
+
+    /// The muted line under the title.
+    pub fn meta(mut self, meta: impl Into<String>) -> Self {
+        self.content = self.content.meta(meta);
+        self
+    }
+
+    /// A glyph beside the title and meta (RC-LIST-ROW-2.4).
+    pub fn glyph(mut self, glyph: Glyph) -> Self {
+        self.content = self.content.glyph(glyph);
+        self
+    }
+
+    /// Decorative media before the text.
+    pub fn leading(mut self, leading: Leading) -> Self {
+        self.content = self.content.leading(leading);
+        self
+    }
+
+    /// How the leading media is framed (RC-LIST-ROW-2.12).
+    pub fn leading_variant(mut self, variant: LeadingVariant) -> Self {
+        self.content = self.content.leading_variant(variant);
+        self
+    }
+
+    /// Makes the primary control a link to `url` (RC-LIST-ROW-2.3).
+    pub fn url(mut self, url: impl Into<String>) -> Self {
+        self.url = Some(url.into());
+        self
+    }
+
+    /// Makes the primary control a button the list reports pressed (RC-LIST-ROW-2.1).
+    pub fn action(mut self) -> Self {
+        self.action = true;
+        self
+    }
+
+    /// Marks the current row (RC-LIST-ROW-2.5).
+    pub fn current(mut self, current: bool) -> Self {
+        self.current = current;
+        self
+    }
+
+    /// Disables the row (RC-LIST-ROW-2.6).
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// `Danger` for semantic emphasis, such as an overdue item (RC-LIST-ROW-2.7).
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.content = self.content.tone(tone);
+        self
+    }
+
+    /// The row's chrome (RC-LIST-ROW-2.10).
+    pub fn variant(mut self, variant: RowVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// `Xs`, `Sm` or `Md` (the default): padding and text size (RC-LIST-ROW-2.10).
+    pub fn size(mut self, size: Size) -> Self {
+        self.content = self.content.size(size);
+        self
+    }
+
+    /// A muted line before the primary control, across the row (RC-LIST-ROW-2.11).
+    pub fn header(mut self, header: impl Into<String>) -> Self {
+        self.header = header.into();
+        self
+    }
+
+    /// A muted line after the trailing controls, across the row (RC-LIST-ROW-2.11).
+    pub fn footer(mut self, footer: impl Into<String>) -> Self {
+        self.footer = footer.into();
+        self
+    }
+
+    fn kind(&self) -> Kind {
+        if self.url.is_some() {
+            Kind::Link
+        } else if self.action {
+            Kind::Action
+        } else {
+            Kind::Static
+        }
+    }
+}
+
+/// What a list reported this frame.
+#[derive(Debug)]
+pub struct ListResponse<R> {
+    /// The whole list.
+    pub response: Response,
+    /// What the content closure returned.
+    pub inner: R,
+    /// The key of the action row pressed, or of the link row followed.
+    pub pressed: Option<String>,
+    /// The key of the link row middle-clicked (`onAuxPress`).
+    pub aux_pressed: Option<String>,
+    /// Arrow Up was pressed on the first row (`onNavigatePastStart`, RC-LIST-ROW-1.4).
+    pub navigated_past_start: bool,
+}
+
+/// What the list remembers between frames: its tab stop, and the rows and focus of last frame.
+#[derive(Clone, Debug, Default)]
+struct ListMemory {
+    stop: Option<String>,
+    keys: Vec<String>,
+    focused: Option<String>,
+}
+
+/// A row drawn this frame.
+struct Drawn {
+    key: String,
+    id: Id,
+    enabled: bool,
+}
+
+/// Adds rows to a [`List`].
+pub struct ListUi<'a> {
+    ui: &'a mut Ui,
+    id: Id,
+    divided: bool,
+    stop: Option<String>,
+    drawn: Vec<Drawn>,
+    step: Option<(usize, Step)>,
+    pressed: Option<String>,
+    aux_pressed: Option<String>,
+    past_start: bool,
+    focused: Option<String>,
+    after_row: bool,
+}
+
+impl ListUi<'_> {
+    /// Adds a row with no trailing controls; returns its primary control.
+    pub fn row(&mut self, row: ListRow) -> Response {
+        self.row_with(row, |_| ()).0
+    }
+
+    /// Adds a row with `trailing` controls after its primary control, as its sibling
+    /// (RC-LIST-ROW-2.2); returns the primary control and what `trailing` returned.
+    pub fn row_with<R>(
+        &mut self,
+        row: ListRow,
+        trailing: impl FnOnce(&mut Ui) -> R,
+    ) -> (Response, R) {
+        let index = self.drawn.len();
+        let theme = Theme::of(self.ui);
+        let tokens = theme.tokens;
+        let row_id = self.id.with(("row", &row.key));
+        let primary_id = row_id.with("primary");
+        let kind = row.kind();
+        let enabled = row.enabled && self.ui.is_enabled();
+        let is_stop = enabled && self.stop.as_deref() == Some(row.key.as_str());
+        // .ui-list[data-divided] > .ui-list-row + .ui-list-row { border-top: 1px }
+        if self.divided && self.after_row {
+            let y = self.ui.cursor().min.y;
+            let rect = self.ui.available_rect_before_wrap();
+            self.ui
+                .painter()
+                .hline(rect.x_range(), y + 0.5, Stroke::new(1.0, theme.border()));
+            self.ui.add_space(1.0);
+        }
+        let outer_top = self.ui.cursor().min.y;
+        let width = self.ui.available_width();
+        let chrome = row.variant != RowVariant::Default;
+        // Variant rows carry a 1px border (outline) inside their rounded box.
+        let inset = if chrome { 1.0 } else { 0.0 };
+        let (min_height, pad_y, pad_x) = match row.content.size {
+            // .ui-list-row[data-size='xs'] > .ui-list-row__primary { min-height: 24px; padding: 0 6px }
+            Size::Xs => (24.0, 0.0, 6.0),
+            // [data-size='sm'] { min-height: 32px; padding: 2px 8px }
+            Size::Sm => (32.0, 2.0, 8.0),
+            // .ui-list-row__primary { min-height: 40px; padding: 4px 8px }
+            _ => (40.0, 4.0, 8.0),
+        };
+        let header_font = theme.font(tokens.font_size_sm, Weight::Regular);
+        let mut cursor_y = outer_top + inset;
+        let mut row_shapes = Vec::new();
+        // .ui-list-row__header { padding-inline: 8px; padding-block-start: 4px }
+        if !row.header.is_empty() {
+            let (galley, _) = one_line(
+                self.ui,
+                &row.header,
+                header_font.clone(),
+                theme.muted(),
+                width - 16.0,
+            );
+            cursor_y += 4.0;
+            row_shapes.push((pos2(self.ui.cursor().min.x + 8.0, cursor_y), galley.clone()));
+            cursor_y += galley.size().y + 4.0;
+        }
+        // Trailing controls take last frame's width; the primary control takes the rest.
+        let trail_key = row_id.with("trail");
+        let trail_width: f32 = self.ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let left = self.ui.cursor().min.x + inset;
+        let right = left + width - 2.0 * inset;
+        // .ui-list-row { gap: 4px 8px } .ui-list-row__trailing { padding-inline-end: 8px }
+        let trail_room = if trail_width > 0.0 {
+            trail_width + 8.0 + 8.0
+        } else {
+            0.0
+        };
+        let primary_width = (right - left - trail_room).max(0.0);
+        let color = if enabled { theme.text() } else { theme.muted() };
+        let layout = row
+            .content
+            .layout(self.ui, primary_width - 2.0 * pad_x, color);
+        let primary_height = (layout.size.y + 2.0 * pad_y).max(min_height);
+        let primary_rect =
+            Rect::from_min_size(pos2(left, cursor_y), vec2(primary_width, primary_height));
+        let sense = match (enabled, kind) {
+            (false, _) => Sense::hover(),
+            (true, _) if is_stop => Sense::click(),
+            (true, _) => Sense::CLICK,
+        };
+        let response = self.ui.interact(primary_rect, primary_id, sense);
+        let name = row.content.name();
+        response.widget_info(|| {
+            let role = match kind {
+                Kind::Link if enabled => Role::Link,
+                Kind::Action => Role::Button,
+                _ => Role::ListItem,
+            };
+            let mut info = WidgetInfo::labeled(role, enabled, &name);
+            if row.current {
+                info.selected = Some(true);
+            }
+            info
+        });
+        if enabled && kind != Kind::Static {
+            response.clone().on_hover_cursor(CursorIcon::PointingHand);
+        }
+        // Trailing controls, after the primary control.
+        let trail_rect = Rect::from_min_max(
+            pos2(primary_rect.right() + 8.0, cursor_y),
+            pos2(right - 8.0, cursor_y + primary_height),
+        );
+        let mut trail_ui = self.ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(trail_key)
+                .max_rect(trail_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        trail_ui.spacing_mut().item_spacing.x = 4.0;
+        let inner = trailing(&mut trail_ui);
+        let used = trail_ui.min_rect();
+        let measured = if used.width() > 0.5 {
+            used.width()
+        } else {
+            0.0
+        };
+        if (measured - trail_width).abs() > 0.5 {
+            self.ui
+                .data_mut(|data| data.insert_temp(trail_key, measured));
+            self.ui.ctx().request_repaint();
+        }
+        let trail_focused = self
+            .ui
+            .ctx()
+            .memory(egui::Memory::focused)
+            .is_some_and(|focused| {
+                focused != primary_id
+                    && self
+                        .ui
+                        .ctx()
+                        .read_response(focused)
+                        .is_some_and(|other| trail_rect.contains(other.rect.center()))
+            });
+        cursor_y += primary_height;
+        // .ui-list-row__footer { padding-block-end: 4px }
+        if !row.footer.is_empty() {
+            let (galley, _) = one_line(
+                self.ui,
+                &row.footer,
+                header_font,
+                theme.muted(),
+                width - 16.0,
+            );
+            row_shapes.push((pos2(left + 8.0, cursor_y), galley.clone()));
+            cursor_y += galley.size().y + 4.0;
+        }
+        let outer = Rect::from_min_max(
+            pos2(left - inset, outer_top),
+            pos2(right + inset, cursor_y + inset),
+        );
+        self.ui.allocate_rect(outer, Sense::hover());
+        if self.ui.is_rect_visible(outer) {
+            let painter = self.ui.painter();
+            let corner = rusty_theme::radius(tokens.radius);
+            match row.variant {
+                RowVariant::Default => {}
+                RowVariant::Outline => {
+                    painter.rect_stroke(
+                        outer,
+                        corner,
+                        Stroke::new(1.0, theme.border()),
+                        StrokeKind::Inside,
+                    );
+                }
+                RowVariant::Muted => {
+                    painter.rect_filled(
+                        outer,
+                        corner,
+                        Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle),
+                    );
+                }
+            }
+            paint_primary(painter, primary_rect, &response, &row, enabled, &theme);
+            ListRowContent::paint(
+                &layout,
+                painter,
+                primary_rect.left() + pad_x,
+                primary_rect.center().y,
+                color,
+                &theme,
+            );
+            for (pos, galley) in row_shapes {
+                painter.galley(pos, galley, theme.muted());
+            }
+        }
+        // Reports and keys.
+        if enabled && response.clicked() {
+            match kind {
+                Kind::Link => {
+                    if let Some(url) = &row.url {
+                        let open = if self.ui.input(|input| input.modifiers.command) {
+                            egui::OpenUrl::new_tab(url)
+                        } else {
+                            egui::OpenUrl::same_tab(url)
+                        };
+                        self.ui.ctx().open_url(open);
+                    }
+                    self.pressed = Some(row.key.clone());
+                }
+                Kind::Action => self.pressed = Some(row.key.clone()),
+                Kind::Static => {}
+            }
+        }
+        if enabled && kind == Kind::Link && response.middle_clicked() {
+            if let Some(url) = &row.url {
+                self.ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            }
+            self.aux_pressed = Some(row.key.clone());
+        }
+        // A press or a focus request on another row makes it the tab stop and focuses it.
+        let asked = self.ui.input(|input| {
+            input.has_accesskit_action_request(primary_id, egui::accesskit::Action::Focus)
+        });
+        if enabled && !is_stop && (asked || response.clicked()) {
+            self.ui
+                .memory_mut(|memory| memory.request_focus(primary_id));
+            self.stop = Some(row.key.clone());
+            self.focused = Some(row.key.clone());
+            self.ui.ctx().request_repaint();
+        }
+        if response.has_focus() {
+            hold_arrows(self.ui, &response);
+            if let Some(step) = step_pressed(self.ui, true, false) {
+                self.step = Some((index, step));
+            }
+            self.focused = Some(row.key.clone());
+        } else if trail_focused && enabled {
+            self.focused = Some(row.key.clone());
+        }
+        self.after_row = true;
+        self.drawn.push(Drawn {
+            key: row.key,
+            id: primary_id,
+            enabled,
+        });
+        (response, inner)
+    }
+
+    /// Adds a decorative rule between rows (RC-LIST-ROW-1.8).
+    pub fn separator(&mut self) {
+        self.after_row = false;
+        let theme = Theme::of(self.ui);
+        // .ui-list__separator { height: 1px; margin-block: 4px }
+        let (rect, _) = self
+            .ui
+            .allocate_exact_size(vec2(self.ui.available_width(), 9.0), Sense::hover());
+        self.ui.painter().hline(
+            rect.x_range(),
+            rect.center().y,
+            Stroke::new(1.0, theme.border()),
+        );
+    }
+
+    /// The `Ui` the rows go into, for content between them.
+    pub fn ui(&mut self) -> &mut Ui {
+        self.ui
+    }
+}
+
+fn paint_primary(
+    painter: &Painter,
+    rect: Rect,
+    response: &Response,
+    row: &ListRow,
+    enabled: bool,
+    theme: &Theme,
+) {
+    let corner: CornerRadius = rusty_theme::radius(theme.tokens.radius);
+    let interactive = enabled && row.kind() != Kind::Static;
+    let fill = if row.current {
+        Some(theme.selected())
+    } else if interactive && response.is_pointer_button_down_on() {
+        Some(theme.pressed())
+    } else if enabled && response.hovered() {
+        Some(theme.hover())
+    } else {
+        None
+    };
+    if let Some(fill) = fill {
+        painter.rect_filled(rect, corner, fill);
+    }
+    if focus_visible(response) {
+        paint_focus_inset(painter, rect, corner, theme);
+    }
+}
+
+/// A list of rows (`ui-list`, RC-LIST-ROW-1): one tab stop, the arrow keys moving between rows.
+#[must_use = "show it with `list.show(ui, |list| ..)`"]
+pub struct List {
+    id_salt: IdSalt,
+    label: String,
+    divided: bool,
+    loading: Option<ListLoading>,
+}
+
+impl List {
+    /// A list keyed by `id_salt`, unique among its siblings.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self {
+            id_salt: IdSalt::new(id_salt),
+            label: String::new(),
+            divided: false,
+            loading: None,
+        }
+    }
+
+    /// The list's accessible name.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// Draws dividers between rows (RC-LIST-ROW-1.6).
+    pub fn divided(mut self, divided: bool) -> Self {
+        self.divided = divided;
+        self
+    }
+
+    /// Marks the list busy while rows load (RC-LIST-ROW-1.6).
+    pub fn loading(mut self, loading: Option<ListLoading>) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// Moves focus to the first enabled row of the list keyed by `id_salt` in `ui`
+    /// (`focusFirst`, RC-LIST-ROW-1.4); it lands when the list draws next.
+    pub fn focus_first(ui: &Ui, id_salt: impl std::hash::Hash + std::fmt::Debug) {
+        let id = ui.make_persistent_id(IdSalt::new(id_salt));
+        ui.data_mut(|data| data.insert_temp(id.with("focus first"), true));
+        ui.ctx().request_repaint();
+    }
+
+    /// Shows the list; `content` adds its rows.
+    pub fn show<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut ListUi<'_>) -> R,
+    ) -> ListResponse<R> {
+        let id = ui.make_persistent_id(self.id_salt);
+        let memory: ListMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let focus_first: bool = ui
+            .data_mut(|data| data.remove_temp::<bool>(id.with("focus first")))
+            .unwrap_or(false);
+        let busy = self.loading.is_some();
+        let inner = ui.scope_builder(
+            egui::UiBuilder::new()
+                .id_salt(id)
+                .layout(egui::Layout::top_down_justified(egui::Align::Min)),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if busy {
+                    ui.ctx().set_cursor_icon(CursorIcon::Progress);
+                }
+                let mut list = ListUi {
+                    ui,
+                    id,
+                    divided: self.divided,
+                    stop: memory.stop.clone(),
+                    drawn: Vec::new(),
+                    step: None,
+                    pressed: None,
+                    aux_pressed: None,
+                    past_start: false,
+                    focused: None,
+                    after_row: false,
+                };
+                // Rows added for the first time draw against a provisional stop: the first row.
+                if list.stop.is_none() {
+                    list.stop = memory.keys.first().cloned();
+                }
+                let inner = content(&mut list);
+                let ListUi {
+                    drawn,
+                    step,
+                    pressed,
+                    aux_pressed,
+                    mut past_start,
+                    focused,
+                    stop,
+                    ..
+                } = list;
+                let mut next = ListMemory {
+                    stop,
+                    keys: drawn.iter().map(|row| row.key.clone()).collect(),
+                    focused: focused.clone(),
+                };
+                let mut focus_to: Option<usize> = None;
+                if let Some((from, step)) = step {
+                    match step_target(step, from, drawn.len(), |index| drawn[index].enabled) {
+                        Some(target) => focus_to = Some(target),
+                        None => past_start |= matches!(step, Step::Previous),
+                    }
+                    if matches!(step, Step::Previous)
+                        && (0..from).all(|index| !drawn[index].enabled)
+                    {
+                        past_start = true;
+                    }
+                }
+                if focus_first {
+                    focus_to = drawn.iter().position(|row| row.enabled);
+                }
+                // Focus recovery: the focused row went away while focus was in the list
+                // (RC-LIST-ROW-1.5).
+                let window_focused = ui.input(|input| input.focused);
+                if focus_to.is_none()
+                    && focused.is_none()
+                    && window_focused
+                    && let Some(lost) = &memory.focused
+                    && !next.keys.contains(lost)
+                    && ui.ctx().memory(|memory| {
+                        memory
+                            .focused()
+                            .is_none_or(|focused| focused == id.with(("row", lost)).with("primary"))
+                    })
+                {
+                    focus_to = nearest_remaining(&memory.keys, lost, &drawn);
+                }
+                if let Some(target) = focus_to {
+                    let row = &drawn[target];
+                    ui.memory_mut(|memory| memory.request_focus(row.id));
+                    next.stop = Some(row.key.clone());
+                    next.focused = Some(row.key.clone());
+                    ui.ctx().request_repaint();
+                } else if let Some(key) = &focused {
+                    next.stop = Some(key.clone());
+                }
+                // A stop on a disabled or removed row moves to a neighbouring enabled row
+                // (RC-LIST-ROW-1.2).
+                let stop_usable = next
+                    .stop
+                    .as_ref()
+                    .is_some_and(|stop| drawn.iter().any(|row| row.enabled && &row.key == stop));
+                if !stop_usable {
+                    let fallback = next
+                        .stop
+                        .as_ref()
+                        .and_then(|stop| nearest_remaining(&memory.keys, stop, &drawn))
+                        .or_else(|| drawn.iter().position(|row| row.enabled));
+                    next.stop = fallback.map(|index| drawn[index].key.clone());
+                    ui.ctx().request_repaint();
+                }
+                if !window_focused {
+                    next.focused = None;
+                }
+                ui.data_mut(|data| data.insert_temp(id, next));
+                (inner, pressed, aux_pressed, past_start)
+            },
+        );
+        let (inner_value, pressed, aux_pressed, navigated_past_start) = inner.inner;
+        let response = inner.response;
+        let label = self.label;
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(Role::List);
+            if !label.is_empty() {
+                node.set_label(label);
+            }
+            if busy {
+                node.set_busy();
+            }
+        });
+        ListResponse {
+            response,
+            inner: inner_value,
+            pressed,
+            aux_pressed,
+            navigated_past_start,
+        }
+    }
+}
+
+/// The enabled row nearest to `lost` in last frame's order, the next one winning a tie.
+fn nearest_remaining(old: &[String], lost: &str, drawn: &[Drawn]) -> Option<usize> {
+    let position = old.iter().position(|key| key == lost)?;
+    let usable = |key: &String| drawn.iter().position(|row| row.enabled && &row.key == key);
+    for distance in 1..=old.len() {
+        if let Some(index) = old.get(position + distance).and_then(usable) {
+            return Some(index);
+        }
+        if let Some(index) = position
+            .checked_sub(distance)
+            .and_then(|at| old.get(at))
+            .and_then(usable)
+        {
+            return Some(index);
+        }
+    }
+    drawn.iter().position(|row| row.enabled)
+}
