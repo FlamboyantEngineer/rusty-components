@@ -31,6 +31,8 @@ use crate::{
     strings,
 };
 
+mod editing;
+
 /// The selection column: `width: 44px`.
 const SELECTION_WIDTH: f32 = 44.0;
 /// `.ui-table__resizer { width: 8px }`.
@@ -135,6 +137,8 @@ struct Memory {
     /// The column a header drag moves, and where it would land.
     column_drag: Option<String>,
     column_drop: Option<(String, ColumnPosition)>,
+    /// The cell being edited (RC-TABLE-11).
+    editing: Option<editing::Editing>,
 }
 
 #[derive(Debug, Default)]
@@ -149,6 +153,7 @@ struct Outcome {
     filter_changed: bool,
     expanded_changed: bool,
     row_move: Option<super::TableMove>,
+    cells_changed: Vec<super::CellChange>,
     retry: bool,
 }
 
@@ -264,6 +269,7 @@ pub(super) fn show<T>(
         filter_changed: done.filter_changed,
         expanded_changed: done.expanded_changed,
         row_move: done.row_move,
+        cells_changed: done.cells_changed,
         retry: done.retry,
     }
 }
@@ -568,6 +574,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         run.layout_columns(ui);
         run.layout_rows(ui);
         run.resolve_current(ui);
+        run.revoke_edit();
         run
     }
 
@@ -1681,18 +1688,22 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 room += self.expand_button(ui, at, cell_rect, room, &name);
             }
             let content_rect = cell_rect.with_min_x(cell_rect.min.x + room);
-            self.cell_content(
-                ui,
-                kind,
-                row,
-                lane,
-                content_rect,
-                mark,
-                disabled,
-                hovered,
-                selected,
-                cell,
-            );
+            if self.edits(&key, lane) {
+                self.cell_editor(ui, at, lane, content_rect, cell);
+            } else {
+                self.cell_content(
+                    ui,
+                    kind,
+                    row,
+                    lane,
+                    content_rect,
+                    mark,
+                    disabled,
+                    hovered,
+                    selected,
+                    cell,
+                );
+            }
             if is_current {
                 self.focus_spot(ui, &response, cell_rect, spot);
                 if response.has_focus() {
@@ -1739,11 +1750,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         match pressed {
             // egui presses a focused widget on Space and Enter: Space selects, Enter acts.
             Some((_, _, Some(Key::Space), _)) => self.toggle(&key),
+            // Enter or a double click on an editable cell opens its editor (RC-TABLE-11.1).
+            Some((spot, _, Some(Key::Enter), _) | (spot, false, None, true))
+                if self.can_edit(&key, spot.lane) =>
+            {
+                if let Some(lane) = spot.lane {
+                    self.open_editor(&key, lane);
+                }
+            }
             Some((_, _, Some(_), _)) => self.enter(&key),
             Some((spot, checkbox, None, double)) => {
                 // A pointer press focuses the row, as React Aria's row focus does.
                 let target = Spot { lane: None, ..spot };
-                if self.current != Some(target) {
+                let row_focused = ui.memory(|memory| memory.has_focus(row_id));
+                if self.current != Some(target) || !row_focused {
                     self.next = Some(target);
                 }
                 if checkbox {
@@ -2798,6 +2818,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 (Key::PageDown, Press::Move(Move::PageDown)),
                 (Key::Home, Press::Move(Move::Home)),
                 (Key::End, Press::Move(Move::End)),
+                (Key::F2, Press::Edit),
             ]
             .into_iter()
             .find(|(key, _)| take(*key))
@@ -2815,6 +2836,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 }
             }
             Press::Row(step) => self.step_row(at, step),
+            Press::Edit => {
+                if at.row > 0
+                    && let Some(lane) = at.lane
+                    && let Some(key) = self.page.get(at.row - 1).map(|node| node.key.clone())
+                    && self.can_edit(&key, at.lane)
+                {
+                    self.open_editor(&key, lane);
+                }
+            }
             Press::Column(step) => {
                 // A reorderable header moves within its pinned group, keeping focus
                 // (RC-TABLE-8.5).
@@ -3054,6 +3084,8 @@ enum Press {
     Column(isize),
     /// Alt and the up or down arrow: a row steps along.
     Row(isize),
+    /// F2: the focused cell's editor opens (RC-TABLE-11.1).
+    Edit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
