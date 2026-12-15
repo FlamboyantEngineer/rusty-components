@@ -8,14 +8,14 @@ use rusty_components::{
     Aggregate, Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
     CalendarViewState, Card, CellValue, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
-    ColumnLabels, ColumnPin, ColumnWidth, DashboardGrid, DashboardItem, DashboardTile,
+    ColumnLabels, ColumnPin, ColumnWidth, CsvOptions, DashboardGrid, DashboardItem, DashboardTile,
     DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, DragTrigger,
-    DropPosition, Glyph, GroupBy, MatrixItem, MatrixRelation, MenuEntry, RelationAxis,
+    DropPosition, EditHistory, Glyph, GroupBy, MatrixItem, MatrixRelation, MenuEntry, RelationAxis,
     RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
     SegmentedChoice, SelectionMode, Size, SortDescriptor, Table, TableColumn, TableSlot,
     TableState, Theme, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale,
-    Tone, Variant, apply_board_move, apply_column_move, apply_table_move, set_relation,
-    toggle_relation,
+    Tone, Variant, apply_board_move, apply_column_move, apply_table_move, format_table_csv,
+    set_relation, toggle_relation,
 };
 use rusty_theme::Weight;
 
@@ -1058,6 +1058,8 @@ struct TableLab {
     edited: Vec<Fruit>,
     editing: TableState,
     last_edit: Option<String>,
+    history: EditHistory,
+    csv: Option<String>,
     nested: TableState,
     ordered: Vec<Fruit>,
     ordering: TableState,
@@ -1161,6 +1163,8 @@ impl Default for TableLab {
             edited: Vec::new(),
             editing: TableState::default(),
             last_edit: None,
+            history: EditHistory::new(),
+            csv: None,
             nested: TableState {
                 expanded: ["frame".to_owned()].into(),
                 ..TableState::default()
@@ -1639,7 +1643,7 @@ fn cell_editing(ui: &mut Ui, lab: &mut TableLab) {
     section(
         ui,
         "Editing",
-        "Name, Color and Weight edit in place: focus a cell and press F2 or Enter, or double click it. Enter commits and Escape cancels; leaving the field commits. Color opens its own editor of buttons, and Weight refuses anything but a whole number from 1 to 999, keeping the editor open with the message. Date's row is disabled and never edits.",
+        "Name, Color and Weight edit in place: focus a cell and press F2 or Enter, or double click it. Enter commits and Escape cancels; leaving the field commits. Color opens its own editor of buttons, and Weight refuses anything but a whole number from 1 to 999, keeping the editor open with the message. Date's row is disabled and never edits. Undo and Redo, or Control+Z and Control+Shift+Z on a focused cell, step through the edits; Export CSV writes the rows as comma-separated values.",
         |ui| {
             let columns = vec![
                 TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
@@ -1666,10 +1670,27 @@ fn cell_editing(ui: &mut Ui, lab: &mut TableLab) {
                         _ => Some("Enter a whole number from 1 to 999.".to_owned()),
                     }),
             ];
+            ui.horizontal(|ui| {
+                let undo = Button::new("Undo").size(Size::Sm).variant(Variant::Outline);
+                if ui.add_enabled(lab.history.can_undo(), undo).clicked() {
+                    lab.history.undo();
+                }
+                let redo = Button::new("Redo").size(Size::Sm).variant(Variant::Outline);
+                if ui.add_enabled(lab.history.can_redo(), redo).clicked() {
+                    lab.history.redo();
+                }
+                let export = Button::new("Export CSV")
+                    .size(Size::Sm)
+                    .variant(Variant::Outline);
+                if ui.add(export).clicked() {
+                    lab.csv = format_table_csv(&lab.edited, &columns, CsvOptions::default()).ok();
+                }
+            });
             let response = Table::new("Editable fruit", &lab.edited, &columns, |row| {
                 row.id.clone()
             })
             .disabled_keys(&["date"])
+            .edit_history(&mut lab.history)
             .show_with(ui, &mut lab.editing, |ui, _, slot| {
                 if let TableSlot::Editor(editor) = slot {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -1720,6 +1741,9 @@ fn cell_editing(ui: &mut Ui, lab: &mut TableLab) {
                 ui,
                 &format!("Last edit: {}.", lab.last_edit.as_deref().unwrap_or("none")),
             );
+            if let Some(csv) = &lab.csv {
+                ui.label(egui::RichText::new(csv.replace("\r\n", "\n")).monospace());
+            }
         },
     );
 }

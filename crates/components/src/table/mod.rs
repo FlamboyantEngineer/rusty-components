@@ -1,10 +1,12 @@
 //! Table: records a reader scans, sorts, searches, selects and acts on, as a grid of columns and
 //! rows with resizable columns, notices, pages and windowed rows (`specs/TABLE.md`).
 
+mod csv;
 mod draw;
 mod edit;
 mod filter;
 mod group;
+mod history;
 mod layout;
 mod reorder;
 mod rows;
@@ -16,9 +18,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
+pub use csv::{CSV_BYTE_ORDER_MARK, CsvOptions, InvalidDelimiter, format_csv, format_table_csv};
 pub use edit::{CellChange, CellEditor, read_cell_text};
 pub use filter::{ColumnFilter, ColumnFilterValue, column_filter_matches, filter_set_text};
 pub use group::{Aggregate, AggregateOf, GroupBy};
+pub use history::EditHistory;
 pub use layout::{
     ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, arrange_columns, move_column,
     ordered_columns, step_column,
@@ -69,9 +73,11 @@ pub struct TableColumn<'a, T> {
     validate: Option<Validate<'a, T>>,
     footer: Option<FooterOf<'a, T>>,
     aggregate: Option<Aggregate<'a, T>>,
+    export_text: Option<ExportText<'a, T>>,
 }
 
 type ParseText<'a, T> = Box<dyn Fn(&str, &T) -> CellValue + 'a>;
+type ExportText<'a, T> = Box<dyn Fn(&T) -> String + 'a>;
 type FooterOf<'a, T> = Box<dyn Fn(&[&T]) -> String + 'a>;
 type Validate<'a, T> = Box<dyn Fn(&CellValue, &T) -> Option<String> + 'a>;
 
@@ -105,6 +111,7 @@ impl<'a, T> TableColumn<'a, T> {
             validate: None,
             footer: None,
             aggregate: None,
+            export_text: None,
         }
     }
 
@@ -231,6 +238,13 @@ impl<'a, T> TableColumn<'a, T> {
     /// RC-TABLE-13.3); the first data column holds the group's heading instead.
     pub fn aggregate(mut self, aggregate: Aggregate<'a, T>) -> Self {
         self.aggregate = Some(aggregate);
+        self
+    }
+
+    /// The cell's text in [`format_table_csv`], in place of its value as plain text, such as a
+    /// locale's formatting (`getExportText`, RC-TABLE-16.2).
+    pub fn export_text(mut self, export: impl Fn(&T) -> String + 'a) -> Self {
+        self.export_text = Some(Box::new(export));
         self
     }
 
@@ -364,6 +378,7 @@ pub struct Table<'a, T> {
     load_more: bool,
     loading_more: bool,
     group_by: Vec<GroupBy<'a, T>>,
+    history: Option<&'a mut EditHistory>,
     loading_message: Option<String>,
     empty_text: Option<String>,
     error: Option<String>,
@@ -413,6 +428,7 @@ impl<'a, T> Table<'a, T> {
             load_more: false,
             loading_more: false,
             group_by: Vec::new(),
+            history: None,
             loading_message: None,
             empty_text: None,
             error: None,
@@ -529,6 +545,14 @@ impl<'a, T> Table<'a, T> {
     /// grouping, holding the groups of the next, and so on (`groupBy`, RC-TABLE-13.1).
     pub fn group_by(mut self, groupings: Vec<GroupBy<'a, T>>) -> Self {
         self.group_by = groupings;
+        self
+    }
+
+    /// Records each commit's [`TableResponse::cells_changed`] as one entry of `history`, and
+    /// reports its undo and redo there too: Control or Command with Z undoes, and with Shift+Z or
+    /// Y redoes, on a focused row or cell (`editHistory`, RC-TABLE-17).
+    pub fn edit_history(mut self, history: &'a mut EditHistory) -> Self {
+        self.history = Some(history);
         self
     }
 

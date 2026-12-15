@@ -289,6 +289,7 @@ impl<T> Run<'_, '_, T> {
             self.out.cells_changed.push(CellChange {
                 row: editing.row.clone(),
                 column: editing.column.clone(),
+                before: held.clone(),
                 value,
             });
         }
