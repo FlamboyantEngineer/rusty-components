@@ -1,0 +1,1167 @@
+//! Timeline: a Gantt-style view of rows over time with bars, milestones, dependencies and a
+//! today marker; items move and resize by pointer and keyboard, and the owner applies each change
+//! (`specs/TIMELINE.md`).
+
+mod geometry;
+
+use std::collections::{BTreeSet, HashMap};
+
+use egui::{
+    Align2, Color32, CornerRadius, Key, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+pub use geometry::TimelineScale;
+use geometry::{Placement, Tier, chart_range, connector, place, scale_cells, step};
+
+use crate::{
+    Date, ExpandToggle, SelectionMode, Tone, common::paint_focus_halo, fit::hold_arrows,
+    focus_visible, strings,
+};
+
+/// One row of a [`Timeline`]; a row with children is a group (RC-TIMELINE-1.4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimelineRow {
+    /// The row's key, which items name.
+    pub id: String,
+    /// The row's name.
+    pub label: String,
+    /// The rows of a group.
+    pub children: Vec<TimelineRow>,
+}
+
+impl TimelineRow {
+    /// A row keyed by `id`, named `label`.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            children: Vec::new(),
+        }
+    }
+
+    /// Makes the row a group of `children`.
+    #[must_use]
+    pub fn children(mut self, children: Vec<TimelineRow>) -> Self {
+        self.children = children;
+        self
+    }
+}
+
+/// Whether an item is a bar or a milestone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TimelineItemKind {
+    /// A bar from its first to its last day: the default.
+    #[default]
+    Bar,
+    /// One day, drawn as a diamond.
+    Milestone,
+}
+
+/// One bar or milestone (RC-TIMELINE-1.5, 1.6).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimelineItem {
+    /// The item's key.
+    pub id: String,
+    /// The key of the row it sits in.
+    pub row_id: String,
+    /// The item's name, drawn on it.
+    pub label: String,
+    /// Its first day.
+    pub start: Date,
+    /// A bar's last day, included; `None` (or a day before `start`) makes a one-day bar.
+    pub end: Option<Date>,
+    /// Bar or milestone.
+    pub kind: TimelineItemKind,
+    /// A bar's share done, 0 to 1.
+    pub progress: Option<f32>,
+    /// Its color.
+    pub tone: Tone,
+    /// Never moves or resizes.
+    pub read_only: bool,
+}
+
+impl TimelineItem {
+    /// A bar keyed by `id` in row `row_id`, from `start` to `end`.
+    pub fn bar(
+        id: impl Into<String>,
+        row_id: impl Into<String>,
+        label: impl Into<String>,
+        start: Date,
+        end: Date,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            row_id: row_id.into(),
+            label: label.into(),
+            start,
+            end: Some(end),
+            kind: TimelineItemKind::Bar,
+            progress: None,
+            tone: Tone::Neutral,
+            read_only: false,
+        }
+    }
+
+    /// A milestone keyed by `id` in row `row_id`, on `day`.
+    pub fn milestone(
+        id: impl Into<String>,
+        row_id: impl Into<String>,
+        label: impl Into<String>,
+        day: Date,
+    ) -> Self {
+        Self {
+            kind: TimelineItemKind::Milestone,
+            end: None,
+            ..Self::bar(id, row_id, label, day, day)
+        }
+    }
+
+    /// The share done, 0 to 1.
+    #[must_use]
+    pub fn progress(mut self, progress: f32) -> Self {
+        self.progress = Some(progress);
+        self
+    }
+
+    /// The item's tone.
+    #[must_use]
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// Never moves or resizes.
+    #[must_use]
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// The first and last days as drawn: a milestone's single day, a bar's end never before its
+    /// start.
+    pub fn days(&self) -> (Date, Date) {
+        match self.kind {
+            TimelineItemKind::Milestone => (self.start, self.start),
+            TimelineItemKind::Bar => (self.start, self.end.unwrap_or(self.start).max(self.start)),
+        }
+    }
+
+    /// The progress as the chart reads it: finite values clamped to 0 to 1, none on a milestone
+    /// (RC-TIMELINE-1.5).
+    pub fn shown_progress(&self) -> Option<f32> {
+        match self.kind {
+            TimelineItemKind::Milestone => None,
+            TimelineItemKind::Bar => self
+                .progress
+                .filter(|progress| progress.is_finite())
+                .map(|progress| progress.clamp(0.0, 1.0)),
+        }
+    }
+
+    fn with_days(&self, start: Date, end: Date) -> Self {
+        let mut next = self.clone();
+        next.start = start;
+        next.end = match self.kind {
+            TimelineItemKind::Milestone => None,
+            TimelineItemKind::Bar => Some(end),
+        };
+        next
+    }
+}
+
+/// A finish-to-start dependency: `to` follows `from` (RC-TIMELINE-1.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TimelineDependency {
+    /// The item that comes first.
+    pub from: String,
+    /// The item that follows it.
+    pub to: String,
+}
+
+impl TimelineDependency {
+    /// `to` follows `from`.
+    pub fn new(from: impl Into<String>, to: impl Into<String>) -> Self {
+        Self {
+            from: from.into(),
+            to: to.into(),
+        }
+    }
+}
+
+/// A change the timeline may make to an item, asked of `can_change` (RC-TIMELINE-2.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TimelineChangeKind {
+    /// Moving both days.
+    Move,
+    /// Moving one end of a bar.
+    Resize,
+}
+
+/// An item's new days, for the owner to apply to its items (`onItemChange`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimelineChange {
+    /// The item with its new days.
+    pub next: TimelineItem,
+    /// The item as it was.
+    pub previous: TimelineItem,
+}
+
+/// What [`Timeline::show`] reports.
+#[derive(Debug)]
+pub struct TimelineResponse {
+    /// The whole timeline.
+    pub response: Response,
+    /// An item moved or resized this pass.
+    pub change: Option<TimelineChange>,
+    /// The selection changed this pass.
+    pub selection_changed: bool,
+}
+
+type ChangeCheck<'a> = Box<dyn Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a>;
+
+/// Which part of an item a drag holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edge {
+    Body,
+    Start,
+    End,
+}
+
+#[derive(Clone, Debug)]
+struct Drag {
+    item: String,
+    edge: Edge,
+    /// The days the drag started from, and its pixels per day: a change to either gives it up.
+    source: (Date, Date),
+    pixels: f32,
+    draft: (Date, Date),
+    moved: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    collapsed: BTreeSet<String>,
+    drag: Option<Drag>,
+    offset: Vec2,
+}
+
+/// One visible row: its depth from 1, whether it is a group, and its place.
+struct VisibleRow<'r> {
+    row: &'r TimelineRow,
+    depth: usize,
+    group: bool,
+}
+
+/// The rows shown, top to bottom, without the descendants of collapsed groups; walked with a
+/// stack, not recursion (RC-TIMELINE-1.4).
+fn visible_rows<'r>(rows: &'r [TimelineRow], collapsed: &BTreeSet<String>) -> Vec<VisibleRow<'r>> {
+    let mut shown = Vec::new();
+    let mut stack: Vec<(&'r TimelineRow, usize)> = rows.iter().rev().map(|row| (row, 1)).collect();
+    while let Some((row, depth)) = stack.pop() {
+        let group = !row.children.is_empty();
+        shown.push(VisibleRow { row, depth, group });
+        if group && !collapsed.contains(&row.id) {
+            stack.extend(row.children.iter().rev().map(|child| (child, depth + 1)));
+        }
+    }
+    shown
+}
+
+/// A Gantt-style view of rows over time (`Timeline`, RC-TIMELINE-1 to 4).
+///
+/// The owner keeps the items: a move or resize comes back as [`TimelineResponse::change`] for it
+/// to apply. egui has no clock that knows the reader's time zone, so the owner passes `today`.
+#[must_use = "show it with `.show(ui)`"]
+pub struct Timeline<'a> {
+    label: String,
+    rows: &'a [TimelineRow],
+    items: &'a [TimelineItem],
+    dependencies: &'a [TimelineDependency],
+    scale: TimelineScale,
+    range: Option<(Date, Date)>,
+    first_day_of_week: u32,
+    today: Option<Date>,
+    row_height: f32,
+    max_height: f32,
+    selection_mode: SelectionMode,
+    selection: Option<&'a mut BTreeSet<String>>,
+    editable: bool,
+    can_change: Option<ChangeCheck<'a>>,
+}
+
+impl<'a> Timeline<'a> {
+    /// A timeline named `label` of `items` in `rows`.
+    pub fn new(
+        label: impl Into<String>,
+        rows: &'a [TimelineRow],
+        items: &'a [TimelineItem],
+    ) -> Self {
+        Self {
+            label: label.into(),
+            rows,
+            items,
+            dependencies: &[],
+            scale: TimelineScale::Week,
+            range: None,
+            first_day_of_week: 0,
+            today: None,
+            row_height: 36.0,
+            // `.ui-timeline__viewport { max-height: 24rem }`.
+            max_height: 384.0,
+            selection_mode: SelectionMode::None,
+            selection: None,
+            editable: false,
+            can_change: None,
+        }
+    }
+
+    /// The dependencies between items.
+    pub fn dependencies(mut self, dependencies: &'a [TimelineDependency]) -> Self {
+        self.dependencies = dependencies;
+        self
+    }
+
+    /// The zoom level; weeks by default.
+    pub fn scale(mut self, scale: TimelineScale) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// The days shown, both included; the items' days widened by default.
+    pub fn range(mut self, first: Date, last: Date) -> Self {
+        self.range = Some((first, last));
+        self
+    }
+
+    /// The first day of the week, 0 for Sunday (the default) to 6.
+    pub fn first_day_of_week(mut self, day: u32) -> Self {
+        self.first_day_of_week = day % 7;
+        self
+    }
+
+    /// Today, marked when it falls in the range (RC-TIMELINE-1.8).
+    pub fn today(mut self, today: Date) -> Self {
+        self.today = Some(today);
+        self
+    }
+
+    /// Each row's height; 36 by default.
+    pub fn row_height(mut self, height: f32) -> Self {
+        self.row_height = height.max(24.0);
+        self
+    }
+
+    /// The tallest the chart grows before it scrolls; 384 by default.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = height;
+        self
+    }
+
+    /// Whether pressing items selects them, and the selected item keys (RC-TIMELINE-2.4).
+    pub fn selection(mut self, mode: SelectionMode, selection: &'a mut BTreeSet<String>) -> Self {
+        self.selection_mode = mode;
+        self.selection = Some(selection);
+        self
+    }
+
+    /// Items move and resize by pointer and keyboard (`onItemChange`, RC-TIMELINE-2.1).
+    pub fn editable(mut self, editable: bool) -> Self {
+        self.editable = editable;
+        self
+    }
+
+    /// Decides which items may move and which bars may resize (RC-TIMELINE-2.3).
+    pub fn can_change(
+        mut self,
+        check: impl Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a,
+    ) -> Self {
+        self.can_change = Some(Box::new(check));
+        self
+    }
+
+    fn may(&self, item: &TimelineItem, change: TimelineChangeKind) -> bool {
+        self.editable
+            && !item.read_only
+            && (change == TimelineChangeKind::Move || item.kind == TimelineItemKind::Bar)
+            && self
+                .can_change
+                .as_ref()
+                .is_none_or(|check| check(item, change))
+    }
+
+    /// Draws the timeline.
+    #[allow(clippy::too_many_lines)] // The frame, the names, the header, then the body.
+    pub fn show(mut self, ui: &mut Ui) -> TimelineResponse {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let id = ui.make_persistent_id(("timeline", &self.label));
+        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let shown = visible_rows(self.rows, &memory.collapsed);
+        let row_index: HashMap<&str, usize> = shown
+            .iter()
+            .enumerate()
+            .map(|(index, row)| (row.row.id.as_str(), index))
+            .collect();
+        let fallback = self.today.unwrap_or_else(|| Date::from_days(0));
+        let (first, last) = chart_range(
+            self.range,
+            self.items.iter().map(TimelineItem::days),
+            fallback,
+            self.scale,
+            self.first_day_of_week,
+        );
+        let pixels = self.scale.pixels_per_day();
+        // A drag belongs to the days and scale it started with (RC-TIMELINE-2.1).
+        if let Some(drag) = &memory.drag {
+            let current = self.items.iter().find(|item| item.id == drag.item);
+            let keep = self.editable
+                && (drag.pixels - pixels).abs() < f32::EPSILON
+                && current.is_some_and(|item| {
+                    item.days() == drag.source
+                        && !item.read_only
+                        && row_index.contains_key(item.row_id.as_str())
+                });
+            if !keep {
+                memory.drag = None;
+            }
+        }
+        let chart_width = geometry::offset(first, last.add_days(1), self.scale);
+        let row_height = self.row_height;
+        // `.ui-timeline__scale-row { height: 24px }`, two of them.
+        let header_height = 48.0;
+        // `.ui-timeline__corner, .ui-timeline__list { width: 11rem }`.
+        let list_width = 176.0;
+        #[allow(clippy::cast_precision_loss)] // A row count.
+        let body_height = shown.len() as f32 * row_height;
+        let width = ui.available_width();
+        let height = (header_height + body_height + 1.0).min(self.max_height);
+        let (frame, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let radius = rusty_theme::radius(tokens.radius);
+        ui.painter().rect_filled(frame, radius, theme.canvas());
+        let corner = Rect::from_min_size(frame.min, vec2(list_width, header_height));
+        let header = Rect::from_min_max(
+            pos2(corner.max.x, frame.min.y),
+            pos2(frame.max.x, corner.max.y),
+        );
+        let names = Rect::from_min_max(
+            pos2(frame.min.x, corner.max.y),
+            pos2(corner.max.x, frame.max.y),
+        );
+        let body = Rect::from_min_max(corner.max, frame.max);
+        let scroll_id = id.with("scroll");
+        // The body's scroll offset of the last pass places the pinned names and header.
+        let offset = memory.offset;
+        let border = theme.border();
+        let soft = Theme::mix(Color32::TRANSPARENT, border, tokens.tint_border);
+
+        // The row names, pinned to the start (RC-TIMELINE-1.4, 1.9).
+        ui.painter()
+            .rect_filled(names, CornerRadius::ZERO, theme.surface());
+        let mut list_ui = ui.new_child(UiBuilder::new().id_salt(id.with("names")).max_rect(names));
+        list_ui.set_clip_rect(names.intersect(ui.clip_rect()));
+        for (index, row) in shown.iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)] // A row index.
+            let top = names.min.y + index as f32 * row_height - offset.y;
+            let rect = Rect::from_min_size(pos2(names.min.x, top), vec2(list_width, row_height));
+            if !rect.intersects(names) {
+                continue;
+            }
+            list_ui
+                .painter()
+                .hline(rect.x_range(), rect.max.y - 0.5, Stroke::new(1.0, border));
+            // `padding-inline: calc(4px + (level - 1) * 16px) 8px; gap: 4px`.
+            #[allow(clippy::cast_precision_loss)] // A small depth.
+            let indent = 4.0 + (row.depth - 1) as f32 * 16.0;
+            let toggle_size = 20.0;
+            let toggle_rect = Rect::from_min_size(
+                pos2(rect.min.x + indent, rect.center().y - toggle_size / 2.0),
+                Vec2::splat(toggle_size),
+            );
+            let mut expanded = !memory.collapsed.contains(&row.row.id);
+            let toggle = list_ui.put(
+                toggle_rect,
+                ExpandToggle::new(&mut expanded)
+                    .label(row.row.label.clone())
+                    .expandable(row.group),
+            );
+            if toggle.changed() || toggle.clicked() {
+                if expanded {
+                    memory.collapsed.remove(&row.row.id);
+                } else {
+                    memory.collapsed.insert(row.row.id.clone());
+                }
+            }
+            let weight = if row.group {
+                Weight::Strong
+            } else {
+                Weight::Regular
+            };
+            let name_left = toggle_rect.max.x + 4.0;
+            let name = truncated(
+                &list_ui,
+                &row.row.label,
+                theme.font(tokens.font_size_md, weight),
+                theme.text(),
+                rect.max.x - 8.0 - name_left,
+            );
+            list_ui.painter().galley(
+                pos2(name_left, rect.center().y - name.size().y / 2.0),
+                name,
+                theme.text(),
+            );
+        }
+
+        // The header, pinned to the top; decorative (RC-TIMELINE-1.3, 4.3).
+        let painter = ui.painter();
+        painter.rect_filled(corner, CornerRadius::ZERO, theme.surface());
+        painter.rect_filled(header, CornerRadius::ZERO, theme.surface());
+        let header_painter = ui.painter_at(header);
+        let minor_cells = scale_cells(first, last, self.scale, self.first_day_of_week, Tier::Minor);
+        let major_cells = scale_cells(first, last, self.scale, self.first_day_of_week, Tier::Major);
+        for (tier, cells, top) in [
+            (Tier::Major, &major_cells, header.min.y),
+            (Tier::Minor, &minor_cells, header.min.y + 24.0),
+        ] {
+            for cell in cells {
+                let left = header.min.x + cell.x - offset.x;
+                let rect = Rect::from_min_size(pos2(left, top), vec2(cell.width, 24.0));
+                if !rect.intersects(header) {
+                    continue;
+                }
+                header_painter.vline(left + 0.5, rect.y_range(), Stroke::new(1.0, border));
+                let (weight, color) = match tier {
+                    Tier::Major => (Weight::Strong, theme.text()),
+                    Tier::Minor => (Weight::Regular, theme.muted()),
+                };
+                // `.ui-timeline__scale-cell { padding: 3px 6px; text-overflow: clip }`.
+                let galley =
+                    crate::common::galley(ui, &cell.label, theme.font(tokens.font_size_sm, weight));
+                let clip = rect.shrink2(vec2(6.0, 0.0)).intersect(header);
+                ui.painter_at(clip).galley(
+                    pos2(left + 6.0, rect.center().y - galley.size().y / 2.0),
+                    galley,
+                    color,
+                );
+            }
+        }
+        header_painter.hline(
+            header.x_range(),
+            header.min.y + 24.5,
+            Stroke::new(1.0, border),
+        );
+
+        // The body: rows, gridlines, connectors, items and today, scrolling under the header and
+        // beside the names.
+        let mut change = None;
+        let mut selection_changed = false;
+        let mut body_ui = ui.new_child(
+            UiBuilder::new()
+                .id_salt(id.with("body"))
+                .max_rect(body)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let scroll = egui::ScrollArea::both()
+            .id_salt(scroll_id)
+            .auto_shrink([false, false])
+            .max_width(body.width())
+            .max_height(body.height())
+            .show(&mut body_ui, |ui| {
+                let (canvas, _) =
+                    ui.allocate_exact_size(vec2(chart_width, body_height), Sense::hover());
+                let origin = canvas.min;
+                let painter = ui.painter().clone();
+                // Gridlines at each minor unit, stronger where a major one starts.
+                let major_starts: BTreeSet<i64> =
+                    major_cells.iter().map(|cell| cell.start.days()).collect();
+                for cell in &minor_cells {
+                    let x = origin.x + cell.x + 0.5;
+                    let strong = major_starts.contains(&cell.start.days()) || cell.start < first;
+                    let color = if strong { border } else { soft };
+                    painter.vline(x, canvas.y_range(), Stroke::new(1.0, color));
+                }
+                for index in 0..shown.len() {
+                    #[allow(clippy::cast_precision_loss)] // A row index.
+                    let bottom = origin.y + (index + 1) as f32 * row_height - 0.5;
+                    painter.hline(canvas.x_range(), bottom, Stroke::new(1.0, soft));
+                }
+                // Where each drawn item sits, with drafts applied.
+                let mut placed: HashMap<&str, (Rect, (Date, Date))> = HashMap::new();
+                for item in self.items {
+                    let Some(&row) = row_index.get(item.row_id.as_str()) else {
+                        continue;
+                    };
+                    let days = match &memory.drag {
+                        Some(drag) if drag.item == item.id => drag.draft,
+                        _ => item.days(),
+                    };
+                    let source = item.days();
+                    if source.1 < first || source.0 > last {
+                        continue;
+                    }
+                    #[allow(clippy::cast_precision_loss)] // A row index.
+                    let top = origin.y + row as f32 * row_height;
+                    let rect = item_rect(item, days, first, self.scale, origin.x, top, row_height);
+                    placed.insert(item.id.as_str(), (rect, days));
+                }
+                // Connectors behind the items (RC-TIMELINE-1.7).
+                let mut conflicts: BTreeSet<&str> = BTreeSet::new();
+                for dependency in self.dependencies {
+                    let (Some((from_rect, from_days)), Some((to_rect, to_days))) = (
+                        placed.get(dependency.from.as_str()),
+                        placed.get(dependency.to.as_str()),
+                    ) else {
+                        continue;
+                    };
+                    let conflict = to_days.0 <= from_days.1;
+                    if conflict {
+                        conflicts.insert(dependency.to.as_str());
+                    }
+                    let is_milestone = |key: &str| {
+                        self.items
+                            .iter()
+                            .any(|item| item.id == key && item.kind == TimelineItemKind::Milestone)
+                    };
+                    let from_x = if is_milestone(&dependency.from) {
+                        from_rect.center().x
+                    } else {
+                        from_rect.max.x
+                    };
+                    let to_x = if is_milestone(&dependency.to) {
+                        to_rect.center().x
+                    } else {
+                        to_rect.min.x
+                    };
+                    let to_row_top = origin.y
+                        + ((to_rect.center().y - origin.y) / row_height).floor() * row_height;
+                    let path = connector(
+                        pos2(from_x, from_rect.center().y),
+                        pos2(to_x, to_rect.center().y),
+                        to_row_top,
+                    );
+                    let (color, dashed) = if conflict {
+                        (tokens.danger.color(), true)
+                    } else {
+                        (theme.border_strong(), false)
+                    };
+                    let stroke = Stroke::new(1.5, color);
+                    if dashed {
+                        painter.extend(Shape::dashed_line(&path, stroke, 4.0, 3.0));
+                    } else {
+                        painter.add(Shape::line(path.clone(), stroke));
+                    }
+                    let tip = to_x;
+                    let y = to_rect.center().y;
+                    painter.add(Shape::convex_polygon(
+                        vec![
+                            pos2(tip, y),
+                            pos2(tip - 5.0, y - 3.5),
+                            pos2(tip - 5.0, y + 3.5),
+                        ],
+                        color,
+                        Stroke::NONE,
+                    ));
+                }
+                // Items.
+                let selecting = self.selection_mode != SelectionMode::None;
+                for item in self.items {
+                    let Some(&(rect, days)) = placed.get(item.id.as_str()) else {
+                        continue;
+                    };
+                    let item_id = id.with(("item", &item.id));
+                    let movable = self.may(item, TimelineChangeKind::Move);
+                    let resizable = self.may(item, TimelineChangeKind::Resize);
+                    let sense = if movable {
+                        Sense::click() | Sense::DRAG
+                    } else {
+                        Sense::click()
+                    };
+                    let response = ui.interact(rect, item_id, sense);
+                    let selected = self
+                        .selection
+                        .as_ref()
+                        .is_some_and(|selection| selection.contains(&item.id));
+                    let conflict = conflicts.contains(item.id.as_str());
+                    let description = describe(
+                        item,
+                        days,
+                        self.items,
+                        self.dependencies,
+                        conflict,
+                        movable,
+                        resizable,
+                    );
+                    let label = item.label.clone();
+                    response.widget_info(|| {
+                        if selecting {
+                            WidgetInfo::selected(Role::Button, true, selected, &label)
+                        } else {
+                            WidgetInfo::labeled(Role::Button, true, &label)
+                        }
+                    });
+                    ui.ctx().accesskit_node_builder(item_id, |node| {
+                        node.set_description(description);
+                    });
+                    // Handles over the bar's ends.
+                    let mut edge_drag = None;
+                    if resizable && item.kind == TimelineItemKind::Bar {
+                        // `.ui-timeline__handle { width: 6px }`.
+                        for (edge, handle) in [
+                            (
+                                Edge::Start,
+                                Rect::from_min_size(rect.min, vec2(6.0, rect.height())),
+                            ),
+                            (
+                                Edge::End,
+                                Rect::from_min_size(
+                                    pos2(rect.max.x - 6.0, rect.min.y),
+                                    vec2(6.0, rect.height()),
+                                ),
+                            ),
+                        ] {
+                            let handle_response = ui
+                                .interact(handle, item_id.with(edge as u8), Sense::DRAG)
+                                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                            if response.hovered() || handle_response.hovered() {
+                                painter.rect_filled(
+                                    handle,
+                                    CornerRadius::ZERO,
+                                    Theme::mix(
+                                        Color32::TRANSPARENT,
+                                        item.tone.fill(&theme),
+                                        tokens.tint_border,
+                                    ),
+                                );
+                            }
+                            if handle_response.drag_started()
+                                || handle_response.dragged()
+                                || handle_response.drag_stopped()
+                            {
+                                edge_drag = Some((edge, handle_response));
+                            }
+                        }
+                    }
+                    let (edge, drag_response) = match edge_drag {
+                        Some((edge, handle)) => (edge, handle),
+                        None => (Edge::Body, response.clone()),
+                    };
+                    if (movable || edge != Edge::Body)
+                        && (drag_response.drag_started() || drag_response.dragged())
+                    {
+                        let press = ui.input(|input| input.pointer.press_origin());
+                        let now = ui.input(|input| input.pointer.interact_pos());
+                        if let (Some(press), Some(now)) = (press, now) {
+                            let travel = now.x - press.x;
+                            let drag = memory.drag.get_or_insert_with(|| Drag {
+                                item: item.id.clone(),
+                                edge,
+                                source: item.days(),
+                                pixels,
+                                draft: item.days(),
+                                moved: false,
+                            });
+                            if drag.item == item.id {
+                                if travel.abs() >= 3.0 {
+                                    drag.moved = true;
+                                }
+                                if drag.moved {
+                                    #[allow(clippy::cast_possible_truncation)]
+                                    // Whole days on screen.
+                                    let delta = (travel / pixels).round() as i64;
+                                    drag.draft =
+                                        dragged_days(drag.source, drag.edge, delta, self.range);
+                                }
+                            }
+                        }
+                    }
+                    // The release of a drag is not a press.
+                    let mut just_dragged = false;
+                    if drag_response.drag_stopped()
+                        && let Some(drag) = memory.drag.take()
+                        && drag.item == item.id
+                        && drag.moved
+                    {
+                        just_dragged = true;
+                        if drag.draft != drag.source {
+                            change = Some(TimelineChange {
+                                next: item.with_days(drag.draft.0, drag.draft.1),
+                                previous: item.clone(),
+                            });
+                        }
+                    }
+                    let dragging = memory
+                        .drag
+                        .as_ref()
+                        .is_some_and(|drag| drag.item == item.id && drag.moved);
+                    // Keys (RC-TIMELINE-2.2).
+                    if response.has_focus() && (movable || resizable) {
+                        hold_arrows(ui, &response);
+                        let keys = ui.input(|input| {
+                            let plain = !input.modifiers.alt
+                                && !input.modifiers.command
+                                && !input.modifiers.ctrl;
+                            let direction = i64::from(input.key_pressed(Key::ArrowRight))
+                                - i64::from(input.key_pressed(Key::ArrowLeft));
+                            (plain && direction != 0).then_some((direction, input.modifiers.shift))
+                        });
+                        if let Some((direction, shift)) = keys {
+                            let (start, end) = item.days();
+                            let next = if shift {
+                                resizable
+                                    .then(|| (start, step(end, self.scale, direction).max(start)))
+                            } else if movable {
+                                let length = end.days() - start.days();
+                                let moved = step(start, self.scale, direction);
+                                Some((moved, moved.add_days(length)))
+                            } else {
+                                None
+                            };
+                            let inside = |days: (Date, Date)| {
+                                self.range
+                                    .is_none_or(|(low, high)| days.1 >= low && days.0 <= high)
+                            };
+                            if let Some(next) =
+                                next.filter(|next| *next != (start, end) && inside(*next))
+                            {
+                                change = Some(TimelineChange {
+                                    next: item.with_days(next.0, next.1),
+                                    previous: item.clone(),
+                                });
+                            }
+                        }
+                    }
+                    // Presses select (RC-TIMELINE-2.4).
+                    if response.clicked()
+                        && !just_dragged
+                        && let Some(selection) = self.selection.as_deref_mut()
+                    {
+                        {
+                            match self.selection_mode {
+                                SelectionMode::None => {}
+                                SelectionMode::Single => {
+                                    let was = selection.contains(&item.id);
+                                    selection.clear();
+                                    if !was {
+                                        selection.insert(item.id.clone());
+                                    }
+                                    selection_changed = true;
+                                }
+                                SelectionMode::Multiple => {
+                                    if !selection.remove(&item.id) {
+                                        selection.insert(item.id.clone());
+                                    }
+                                    selection_changed = true;
+                                }
+                            }
+                        }
+                    }
+                    let selected = self
+                        .selection
+                        .as_ref()
+                        .is_some_and(|selection| selection.contains(&item.id));
+                    paint_item(ui, &theme, item, rect, selected, conflict, dragging);
+                    if focus_visible(&response) {
+                        paint_focus_halo(
+                            ui.painter(),
+                            rect,
+                            rusty_theme::radius(tokens.radius_sm),
+                            &theme,
+                        );
+                    }
+                    if movable {
+                        let cursor = if dragging {
+                            egui::CursorIcon::Grabbing
+                        } else {
+                            egui::CursorIcon::Grab
+                        };
+                        let _ = response.on_hover_cursor(cursor);
+                    }
+                }
+                // Today, over the rows (RC-TIMELINE-1.8).
+                if let Some(today) = self.today
+                    && today >= first
+                    && today <= last
+                {
+                    let x = origin.x + geometry::offset(first, today, self.scale) + pixels / 2.0;
+                    painter.vline(x, canvas.y_range(), Stroke::new(2.0, tokens.danger.color()));
+                }
+                canvas.min
+            });
+        let scrolled = scroll.inner_rect.min - scroll.inner;
+        if scrolled != offset {
+            memory.offset = scrolled;
+            ui.ctx().request_repaint();
+        }
+        let painter = ui.painter();
+        painter.vline(
+            corner.max.x - 0.5,
+            frame.y_range(),
+            Stroke::new(1.0, border),
+        );
+        painter.hline(
+            frame.x_range(),
+            corner.max.y - 0.5,
+            Stroke::new(1.0, border),
+        );
+        painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+        let label = self.label.clone();
+        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        ui.data_mut(|data| data.insert_temp(id, memory));
+        TimelineResponse {
+            response,
+            change,
+            selection_changed,
+        }
+    }
+}
+
+/// An item's box in its row: a bar from its first to its last day, 22 high and 7 from the row's
+/// top; a milestone a 14 pixel square centred on its day (`.ui-timeline__item`).
+fn item_rect(
+    item: &TimelineItem,
+    days: (Date, Date),
+    first: Date,
+    scale: TimelineScale,
+    left: f32,
+    top: f32,
+    row_height: f32,
+) -> Rect {
+    let end = match item.kind {
+        TimelineItemKind::Bar => Some(days.1),
+        TimelineItemKind::Milestone => None,
+    };
+    match place(first, days.0, end, scale) {
+        Placement::Bar { left: x, width } => Rect::from_min_size(
+            pos2(left + x, top + (row_height - 22.0) / 2.0),
+            vec2(width.max(2.0), 22.0),
+        ),
+        Placement::Milestone { center } => Rect::from_center_size(
+            pos2(left + center, top + row_height / 2.0),
+            Vec2::splat(14.0),
+        ),
+    }
+}
+
+/// The days after a drag of `delta` days on `edge`, never past the other end and, with an
+/// explicit range, never wholly out of it (RC-TIMELINE-2.1).
+fn dragged_days(
+    source: (Date, Date),
+    edge: Edge,
+    delta: i64,
+    range: Option<(Date, Date)>,
+) -> (Date, Date) {
+    let (start, end) = source;
+    let mut delta = delta;
+    if let Some((low, high)) = range {
+        match edge {
+            Edge::Body => {
+                delta = delta.clamp(low.days() - end.days(), high.days() - start.days());
+            }
+            Edge::Start => delta = delta.min(high.days() - start.days()),
+            Edge::End => delta = delta.max(low.days() - end.days()),
+        }
+    }
+    match edge {
+        Edge::Body => (start.add_days(delta), end.add_days(delta)),
+        Edge::Start => (start.add_days(delta).min(end), end),
+        Edge::End => (start, end.add_days(delta).max(start)),
+    }
+}
+
+/// The hidden description of an item: its days, progress, predecessors, conflict and keys
+/// (RC-TIMELINE-4.2).
+fn describe(
+    item: &TimelineItem,
+    days: (Date, Date),
+    items: &[TimelineItem],
+    dependencies: &[TimelineDependency],
+    conflict: bool,
+    movable: bool,
+    resizable: bool,
+) -> String {
+    let mut parts = Vec::new();
+    parts.push(match item.kind {
+        TimelineItemKind::Milestone => strings::timeline_milestone(&days.0.medium()),
+        TimelineItemKind::Bar => strings::timeline_dates(&days.0.medium(), &days.1.medium()),
+    });
+    if let Some(progress) = item.shown_progress() {
+        parts.push(strings::timeline_progress(&format!(
+            "{:.0}%",
+            progress * 100.0
+        )));
+    }
+    let before: Vec<&str> = dependencies
+        .iter()
+        .filter(|dependency| dependency.to == item.id)
+        .filter_map(|dependency| items.iter().find(|other| other.id == dependency.from))
+        .map(|other| other.label.as_str())
+        .collect();
+    if !before.is_empty() {
+        parts.push(strings::timeline_depends_on(&before.join(", ")));
+    }
+    if conflict {
+        parts.push(strings::TIMELINE_CONFLICT.to_owned());
+    }
+    if movable || resizable {
+        parts.push(
+            strings::timeline_keyboard_hint(item.kind == TimelineItemKind::Bar && resizable)
+                .to_owned(),
+        );
+    }
+    parts.join(". ")
+}
+
+/// `text` laid out on one line, cut with an ellipsis at `width`.
+fn truncated(
+    ui: &Ui,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat::simple(font, color),
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// Draws a bar or a milestone (`.ui-timeline__item`).
+#[allow(clippy::fn_params_excessive_bools)] // Its states.
+fn paint_item(
+    ui: &Ui,
+    theme: &Theme,
+    item: &TimelineItem,
+    rect: Rect,
+    selected: bool,
+    conflict: bool,
+    dragging: bool,
+) {
+    let tokens = theme.tokens;
+    let painter = ui.painter();
+    let fill = item.tone.fill(theme);
+    let canvas = theme.canvas();
+    let font = theme.font(tokens.font_size_sm, Weight::Regular);
+    match item.kind {
+        TimelineItemKind::Bar => {
+            let radius = rusty_theme::radius(tokens.radius_sm);
+            if dragging {
+                painter.add(rusty_theme::shadow(theme).as_shape(rect, radius));
+            }
+            painter.rect_filled(rect, radius, Theme::mix(canvas, fill, tokens.tint_subtle));
+            if let Some(progress) = item.shown_progress() {
+                let done =
+                    Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()));
+                painter.rect_filled(done, radius, Theme::mix(canvas, fill, tokens.tint_strong));
+            }
+            let (stroke, kind) = if selected {
+                (Stroke::new(2.0, theme.accent()), StrokeKind::Middle)
+            } else if conflict {
+                (Stroke::new(1.0, tokens.danger.color()), StrokeKind::Inside)
+            } else {
+                (
+                    Stroke::new(1.0, Theme::mix(canvas, fill, tokens.tint_border)),
+                    StrokeKind::Inside,
+                )
+            };
+            painter.rect_stroke(rect, radius, stroke, kind);
+            // `padding: 0 8px`, the label cut at the bar's end.
+            let galley = truncated(ui, &item.label, font, theme.text(), rect.width() - 16.0);
+            ui.painter_at(rect).galley(
+                pos2(rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0),
+                galley,
+                theme.text(),
+            );
+        }
+        TimelineItemKind::Milestone => {
+            let center = rect.center();
+            // `inset: 1px; transform: rotate(45deg)`: a diamond reaching 6√2 from the centre.
+            let reach = 6.0 * std::f32::consts::SQRT_2;
+            let points = vec![
+                pos2(center.x, center.y - reach),
+                pos2(center.x + reach, center.y),
+                pos2(center.x, center.y + reach),
+                pos2(center.x - reach, center.y),
+            ];
+            let stroke = if selected {
+                Stroke::new(2.0, theme.accent())
+            } else if conflict {
+                Stroke::new(1.0, tokens.danger.color())
+            } else {
+                Stroke::new(1.0, Theme::mix(canvas, fill, tokens.tint_solid))
+            };
+            painter.add(Shape::convex_polygon(
+                points,
+                Theme::mix(canvas, fill, tokens.tint_border),
+                stroke,
+            ));
+            // The label beside the diamond, 20 from its start.
+            let galley = crate::common::galley(ui, &item.label, font);
+            painter.galley(
+                Align2::LEFT_CENTER
+                    .anchor_size(pos2(rect.min.x + 20.0, center.y), galley.size())
+                    .min,
+                galley,
+                theme.text(),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(text: &str) -> Date {
+        Date::parse(text).expect("a date")
+    }
+
+    #[test]
+    fn collapsed_groups_hide_their_descendants() {
+        // RC-TIMELINE-1.4
+        let rows = vec![
+            TimelineRow::new("g", "Group").children(vec![
+                TimelineRow::new("a", "A"),
+                TimelineRow::new("h", "Inner").children(vec![TimelineRow::new("b", "B")]),
+            ]),
+            TimelineRow::new("c", "C"),
+        ];
+        let open: Vec<(String, usize)> = visible_rows(&rows, &BTreeSet::new())
+            .iter()
+            .map(|row| (row.row.id.clone(), row.depth))
+            .collect();
+        assert_eq!(
+            open,
+            vec![
+                ("g".to_owned(), 1),
+                ("a".to_owned(), 2),
+                ("h".to_owned(), 2),
+                ("b".to_owned(), 3),
+                ("c".to_owned(), 1)
+            ]
+        );
+        let collapsed = BTreeSet::from(["h".to_owned()]);
+        assert_eq!(visible_rows(&rows, &collapsed).len(), 4);
+    }
+
+    #[test]
+    fn drags_hold_the_other_end_and_the_range() {
+        // RC-TIMELINE-2.1
+        let source = (day("2026-03-05"), day("2026-03-08"));
+        assert_eq!(
+            dragged_days(source, Edge::Start, 10, None),
+            (day("2026-03-08"), day("2026-03-08"))
+        );
+        assert_eq!(
+            dragged_days(source, Edge::End, -10, None),
+            (day("2026-03-05"), day("2026-03-05"))
+        );
+        let range = Some((day("2026-03-01"), day("2026-03-31")));
+        assert_eq!(
+            dragged_days(source, Edge::Body, 60, range),
+            (day("2026-03-31"), day("2026-04-03"))
+        );
+    }
+}
