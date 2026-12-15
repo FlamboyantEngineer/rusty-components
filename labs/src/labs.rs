@@ -14,6 +14,7 @@ use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
+use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::section::{caption, row, section};
 
@@ -51,6 +52,8 @@ pub enum Lab {
     Input,
     /// Text fields.
     TextField,
+    /// Number fields.
+    NumberField,
     /// Spinners and progress bars.
     Progress,
     /// Keyboard shortcuts.
@@ -145,7 +148,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 61] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -161,6 +164,7 @@ impl Lab {
         Self::Select,
         Self::Input,
         Self::TextField,
+        Self::NumberField,
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
@@ -226,6 +230,7 @@ impl Lab {
             Self::Select => "select",
             Self::Input => "input",
             Self::TextField => "text-field",
+            Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
@@ -297,6 +302,7 @@ impl Lab {
             Self::Select => "Select",
             Self::Input => "Input",
             Self::TextField => "Text field",
+            Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
@@ -376,6 +382,9 @@ impl Lab {
             Self::Input => "A plain framed text input: states and sizes.",
             Self::TextField => {
                 "Labelled free text: commit on Enter or leaving, Escape to revert, rules, masked text, adornments and layouts."
+            }
+            Self::NumberField => {
+                "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons."
             }
             Self::Progress => {
                 "The library spinner and determinate and indeterminate progress bars."
@@ -511,6 +520,7 @@ impl Lab {
             Self::Select => select(ui, state),
             Self::Input => field_labs::input(ui, &mut state.fields),
             Self::TextField => field_labs::text_field(ui, &mut state.fields),
+            Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
@@ -562,6 +572,7 @@ impl Lab {
             .iter()
             .chain(state.layout.events())
             .chain(state.fields.events())
+            .chain(state.number_field.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
             .chain(state.chart.events())
@@ -589,6 +600,7 @@ pub struct State {
     events: Vec<String>,
     layout: LayoutState,
     fields: FieldState,
+    number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
     chart: ChartState,
@@ -618,6 +630,7 @@ impl Default for State {
             events: Vec::new(),
             layout: LayoutState::default(),
             fields: FieldState::default(),
+            number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
             chart: ChartState::default(),

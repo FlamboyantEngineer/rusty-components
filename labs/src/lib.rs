@@ -13,6 +13,7 @@ mod labs;
 mod layout_labs;
 mod list_labs;
 mod navigation_labs;
+mod number_field_lab;
 mod overlay_labs;
 mod section;
 
