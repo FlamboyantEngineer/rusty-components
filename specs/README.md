@@ -23,6 +23,8 @@ same pull request.
 | [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
 | [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |
 | [SECTION.md](SECTION.md) | Section header, section, headings, expand toggle |
+| [PEOPLE.md](PEOPLE.md) | Avatar, avatar group, user identity |
+| [STEPS.md](STEPS.md) | Steps, description list, relative time |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there

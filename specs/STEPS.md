@@ -1,0 +1,47 @@
+# Steps, description list, relative time
+
+## RC-STEPS-1 Statuses
+
+- **1.1** Steps are a `List` named by `name` (default "Steps") of `ListItem`s, in order,
+  horizontal (columns joined by connectors) or `vertical`; `compact` drops descriptions.
+- **1.2** Steps before `current` are complete, after it upcoming; a step's own `status` (error,
+  skipped) wins, and `complete` marks every step complete. An error on the current step reads as
+  both.
+- **1.3** Markers are 20 px: a check on the accent for complete, the number ringed in the accent
+  for current, a ringed number for upcoming, a danger ring and glyph for errors, a dashed ring for
+  skipped. Connectors after complete steps take the accent.
+- **1.4** The current step is marked `aria-current="step"`.
+
+## RC-STEPS-2 Going back
+
+- **2.1** With `pressable`, settled steps other than the current one are buttons; pressing one
+  returns its index in `StepsResponse::action`. Disabled steps and `enabled(false)` refuse.
+
+## RC-STEPS-3 Names
+
+- **3.2** A step is named by its label, its status words ("Completed", "Has errors", "Skipped"),
+  "Optional" when optional, and its description.
+
+## RC-DESCRIPTION-LIST-1 Rows
+
+- **1.1** A `List` named by `name` of `ListItem`s, each named by its label, value and secondary
+  line; an empty value keeps its row.
+- **1.2** Side by side (the default) labels share a max-content track beside the values; `stacked`
+  puts values under labels.
+- **1.3** `columns` 1 to 4 split the rows; below 704 px one column. `RowSpan` lets a row take
+  several columns or the full width.
+
+## RC-RELATIVE-TIME-1 Words
+
+- **1.1** Values are ISO dates, date-times with an offset or `Z`, read against `now` (Unix
+  seconds) in `utc_offset_minutes`.
+- **1.2** "Now" within a minute, minutes within an hour, rounded hours within a day, "Today",
+  "Yesterday" and "Tomorrow" for dates, days within `fallback_after_days` (default 7), and past
+  that the absolute date ("Oct 2, 2026, 4:45 PM").
+- **1.3** `describe_relative_time` returns the words, the absolute text, the relation and when
+  the words next change, so hosts can repaint then.
+- **1.4** An unreadable value shows `placeholder` ("Not set").
+
+## RC-RELATIVE-TIME-3 Naming
+
+- **3.1** The words are the label; the absolute date is the description and the hover tooltip.

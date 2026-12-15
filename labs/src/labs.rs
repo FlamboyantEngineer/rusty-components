@@ -11,6 +11,7 @@ use rusty_components::{
 use crate::chart_labs::{self, ChartState};
 use crate::display_labs::{self, DisplayState};
 use crate::layout_labs::{self, LayoutState};
+use crate::people_labs::{self, PeopleState};
 use crate::section::{caption, row, section};
 
 /// One lab.
@@ -93,6 +94,18 @@ pub enum Lab {
     EmptyState,
     /// Section headers and sections.
     SectionHeader,
+    /// Avatars.
+    Avatar,
+    /// Avatar groups.
+    AvatarGroup,
+    /// User identities.
+    UserIdentity,
+    /// Steps.
+    Steps,
+    /// Description lists.
+    DescriptionList,
+    /// Relative times.
+    RelativeTime,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -101,7 +114,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 46] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -140,6 +153,12 @@ impl Lab {
         Self::Banner,
         Self::EmptyState,
         Self::SectionHeader,
+        Self::Avatar,
+        Self::AvatarGroup,
+        Self::UserIdentity,
+        Self::Steps,
+        Self::DescriptionList,
+        Self::RelativeTime,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -185,6 +204,12 @@ impl Lab {
             Self::Banner => "banner",
             Self::EmptyState => "empty-state",
             Self::SectionHeader => "section-header",
+            Self::Avatar => "avatar",
+            Self::AvatarGroup => "avatar-group",
+            Self::UserIdentity => "user-identity",
+            Self::Steps => "steps",
+            Self::DescriptionList => "description-list",
+            Self::RelativeTime => "relative-time",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -236,6 +261,12 @@ impl Lab {
             Self::Banner => "Banner",
             Self::EmptyState => "Empty state",
             Self::SectionHeader => "Section header",
+            Self::Avatar => "Avatar",
+            Self::AvatarGroup => "Avatar group",
+            Self::UserIdentity => "User identity",
+            Self::Steps => "Steps",
+            Self::DescriptionList => "Description list",
+            Self::RelativeTime => "Relative time",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -330,6 +361,22 @@ impl Lab {
             Self::SectionHeader => {
                 "Titled sections with descriptions and actions, nested heading levels and collapsible sections."
             }
+            Self::Avatar => {
+                "Initials or a picture in a stable color, sizes, shapes, status dots and decorative use."
+            }
+            Self::AvatarGroup => "Overlapping avatars named together, with an overflow count.",
+            Self::UserIdentity => {
+                "An avatar beside a name and description, with a presence status."
+            }
+            Self::Steps => {
+                "Ordered steps with statuses, optional steps, horizontal or vertical, pressable to go back."
+            }
+            Self::DescriptionList => {
+                "Labelled values in one to four columns, stacked or side by side, with spans."
+            }
+            Self::RelativeTime => {
+                "Dates and times in words that keep up with the clock, with the exact date on hover."
+            }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -378,6 +425,12 @@ impl Lab {
             Self::Banner => display_labs::banner(ui, &mut state.display),
             Self::EmptyState => display_labs::empty_state(ui, &mut state.display),
             Self::SectionHeader => display_labs::section_header(ui, &mut state.display),
+            Self::Avatar => people_labs::avatar(ui),
+            Self::AvatarGroup => people_labs::avatar_group(ui),
+            Self::UserIdentity => people_labs::user_identity(ui),
+            Self::Steps => people_labs::steps(ui, &mut state.people),
+            Self::DescriptionList => people_labs::description_list(ui, &mut state.people),
+            Self::RelativeTime => people_labs::relative_time(ui),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
@@ -387,6 +440,7 @@ impl Lab {
             .chain(state.layout.events())
             .chain(state.chart.events())
             .chain(state.display.events())
+            .chain(state.people.events())
             .collect();
         if !events.is_empty() {
             section(
@@ -410,6 +464,7 @@ pub struct State {
     layout: LayoutState,
     chart: ChartState,
     display: DisplayState,
+    people: PeopleState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -435,6 +490,7 @@ impl Default for State {
             layout: LayoutState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
+            people: PeopleState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
