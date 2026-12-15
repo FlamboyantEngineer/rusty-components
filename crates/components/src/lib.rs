@@ -364,7 +364,7 @@ pub use diff::{
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
 pub use emoji_picker::{
-    EmojiPicker, EmojiPickerResponse, EmojiPopoverResponse,
+    EmojiArt, EmojiPicker, EmojiPickerResponse, EmojiPopoverResponse,
     catalog::{
         CustomEmoji, EmojiCategory, EmojiEntry, EmojiFilter, EmojiKeep, EmojiSelection,
         NativeEmoji, RECENT_EMOJI_LIMIT, SkinTone, add_recent_emoji, apply_skin_tone,
@@ -373,6 +373,7 @@ pub use emoji_picker::{
     },
     emoji_image_uri, install_emoji_images,
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
+    system_emoji_font,
 };
 pub use facet_list::{
     FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,

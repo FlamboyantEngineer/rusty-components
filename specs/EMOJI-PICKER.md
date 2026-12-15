@@ -6,9 +6,10 @@ inline or in a popover from a button. It bundles ui-components' English emoji da
 everything host-specific as data: recent keys in and out, custom emoji as image URIs with
 shortcodes, the skin tone, and which categories and emoji to offer.
 
-egui draws text with monochrome fonts only, so the picker draws emoji from the bundled color
-Twemoji images (the `color-emoji` feature, on by default), or with `monochrome(true)` in the
-font's glyphs (5.1).
+egui draws text with monochrome fonts only, so the picker draws emoji as images: by default from
+the system's color emoji font, as ui-components does in the browser (the `system-emoji`
+feature), falling back to the bundled color Twemoji images (the `color-emoji` feature), or with
+`art(EmojiArt::Font)` in the font's glyphs (5.1). Both features are on by default.
 
 Not ported: asynchronous loading and its messages (the data is bundled; a host passes another set
 through `emoji`), the bundled translations, caller-composed parts and `renderEmoji`.
@@ -96,17 +97,30 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
 
 ## RC-EMOJI-PICKER-5 Offered emoji
 
-- **5.1** With the `color-emoji` feature the picker draws each standard emoji, the tab icons,
-  the preview and the tone hands as the bundled Twemoji image of its glyph (matched as is, then
-  without variation selectors), one em of its text size square, decoded from PNG by a loader
-  the picker adds to egui's context once (`install_emoji_images` and `emoji_image_uri` let other
-  widgets draw them too); it offers the emoji that have an image, which is every bundled emoji
-  up to Emoji 17, sequences, flags and tones included. With `monochrome(true)`, or without the
-  feature, it draws the font's glyphs and offers only the emoji its font family draws as one
+- **5.1** `art` chooses how the picker draws each standard emoji, the tab icons, the preview
+  and the tone hands; `EmojiArt::available` resolves what the build and platform allow.
+  `EmojiArt::System`, the default with the `system-emoji` feature, draws the system's color
+  emoji font. Natively that is the first installed of Apple Color Emoji, Segoe UI Emoji, Noto
+  Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels (found with fontdb, read once), and
+  an emoji is drawn when the font shapes its text (without variation selectors) to one glyph
+  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash. On the web it is
+  the browser's emoji font stack, drawn on an offscreen canvas, and an emoji is drawn when
+  ui-components' probe passes: something is drawn, red and blue fills draw it alike, and it is
+  no wider than one emoji and a half. Each image is 1.25 em square with the glyph's em box
+  centred (an emoji glyph is often wider than its em), drawn at 64 pixels per em and kept once
+  drawn. An emoji the font does not draw falls back to its Twemoji image, and without a font, or
+  without the feature, `System` is `Twemoji`; `system_emoji_font` names the font found.
+  `EmojiArt::Twemoji`, with the `color-emoji` feature, draws the bundled Twemoji image of its
+  glyph (matched as is, then without variation selectors), one em of its text size square,
+  decoded from PNG by a loader the picker adds to egui's context once (`install_emoji_images`
+  and `emoji_image_uri` let other widgets draw them too). In color the picker offers the emoji
+  the system font or an image draws, which with Twemoji is every bundled emoji up to Emoji 17,
+  sequences, flags and tones included. With `EmojiArt::Font`, or without either feature, it
+  draws the font's glyphs and offers only the emoji its font family draws as one
   glyph: every code point but variation selectors has a glyph and the text is no wider than a
   quarter more than one emoji. Sequences joined by zero-width joiners, flags and keycaps that
   draw as several glyphs are then left out, and so is the skin tone choice when a toned hand
-  does not draw as one. The result is kept per mode and font family. egui's built-in fonts draw
+  does not draw as one. The result is kept per art and font family. egui's built-in fonts draw
   about half the bundled set, none of the tones and no flags; `font_family` draws and measures
   in a family the host set up. Custom emoji are never left out. The Twemoji graphics are
   Copyright Twitter, Inc and other contributors, licensed under CC-BY 4.0.
