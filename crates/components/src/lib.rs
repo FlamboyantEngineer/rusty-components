@@ -139,7 +139,7 @@ pub use conversation::{
 };
 pub use date_time_field::{
     DatePreset, DateRange, DateTimeField, DateTimeFieldResponse, DateTimeMode, Granularity,
-    HourCycle, PresetValue,
+    HourCycle, MultiDateField, MultiDateFieldResponse, PresetValue,
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};

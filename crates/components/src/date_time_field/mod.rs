@@ -2,6 +2,7 @@
 //! picked in a calendar, held as ISO 8601 texts (`specs/DATE-TIME-FIELD.md`).
 
 mod calendar;
+mod multi;
 mod segments;
 mod value;
 
@@ -11,6 +12,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+pub use multi::{MultiDateField, MultiDateFieldResponse};
 pub use value::{DateRange, DateTimeMode, Granularity, HourCycle};
 
 use self::{
@@ -324,6 +326,11 @@ struct Outcome {
 }
 
 /// The moment the clock reads, at the field's granularity.
+/// The day of a wall clock reading in seconds since 1970.
+fn clock_date(now: f64) -> Date {
+    Date::from_days((now.floor() as i64).div_euclid(86_400))
+}
+
 fn clock(now: f64, granularity: Granularity) -> Moment {
     let seconds = now.floor() as i64;
     let date = Date::from_days(seconds.div_euclid(86_400));
@@ -967,6 +974,7 @@ impl DateTimeField<'_> {
                 today,
                 allowed: &allowed,
                 picking,
+                set: &[],
                 presets: &preset_rows,
                 actions: &actions,
             }

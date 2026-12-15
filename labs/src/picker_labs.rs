@@ -3,8 +3,9 @@
 use egui::Ui;
 use rusty_components::{
     ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
-    DateTimeField, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger, PickerEntry,
-    PickerOption, PickerSection, SelectField, Size, Switch, TreeNode, ValidationMode, ValueDisplay,
+    DateTimeField, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger, MultiDateField,
+    PickerEntry, PickerOption, PickerSection, SelectField, Size, Switch, TreeNode, ValidationMode,
+    ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -48,6 +49,7 @@ pub struct PickerState {
     tree_many: [Vec<String>; 2],
     dates: [Option<String>; 14],
     ranges: [Option<DateRange>; 2],
+    date_sets: [Vec<String>; 8],
 }
 
 impl Default for PickerState {
@@ -85,6 +87,20 @@ impl Default for PickerState {
                 Vec::new(),
             ],
             tree_one: [Some("oslo".to_owned()), Some("nordics".to_owned())],
+            date_sets: {
+                let mut sets: [Vec<String>; 8] = Default::default();
+                sets[0] = vec![
+                    "2026-03-20".to_owned(),
+                    "2026-03-09".to_owned(),
+                    "2026-03-09".to_owned(),
+                ];
+                sets[1] = vec!["2026-03-10".to_owned(), "2026-03-11".to_owned()];
+                sets[2] = vec!["2026-04-06".to_owned(), "2026-04-13".to_owned()];
+                sets[4] = vec!["2026-03-12".to_owned(), "next week".to_owned()];
+                sets[5] = vec!["2026-03-03".to_owned(), "2026-03-04".to_owned()];
+                sets[6] = vec!["2026-03-16".to_owned(), "2026-03-17".to_owned()];
+                sets
+            },
             dates: {
                 let mut dates: [Option<String>; 14] = Default::default();
                 dates[1] = Some("09:30".to_owned());
@@ -656,6 +672,72 @@ pub fn date_time_field(ui: &mut Ui, state: &mut PickerState) {
                     .show(ui);
                 DateTimeField::date("Large", &mut state.dates[13])
                     .size(Size::Lg)
+                    .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The multi date field lab.
+pub fn multi_date_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Picking",
+        "Press days to add or remove them, or remove a date from its tag. The repeated March 9 shows once.",
+        |ui| {
+            row(ui, |ui| {
+                let response = MultiDateField::new("Team days", &mut state.date_sets[0])
+                    .now(now)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("team days: {:?}", state.date_sets[0]));
+                }
+                MultiDateField::new("Office days", &mut state.date_sets[1])
+                    .now(now)
+                    .min_value("2026-03-02")
+                    .max_value("2026-04-30")
+                    .max_values(3)
+                    .unavailable(weekend)
+                    .description("Weekdays from March 2 to April 30, at most three.")
+                    .show(ui);
+                MultiDateField::new("Review dates", &mut state.date_sets[2])
+                    .now(now)
+                    .hide_tags(true)
+                    .description("No tags: the calendar alone.")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, unreadable, an error, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                MultiDateField::new("Required", &mut state.date_sets[3])
+                    .required(true)
+                    .now(now)
+                    .show(ui);
+                MultiDateField::new("Unreadable", &mut state.date_sets[4])
+                    .now(now)
+                    .show(ui);
+                MultiDateField::new("With error", &mut state.date_sets[5])
+                    .error(Some("These days are already booked."))
+                    .now(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                MultiDateField::new("Read only", &mut state.date_sets[6])
+                    .read_only(true)
+                    .now(now)
+                    .show(ui);
+                MultiDateField::new("Disabled", &mut state.date_sets[7])
+                    .enabled(false)
                     .now(now)
                     .show(ui);
             });
