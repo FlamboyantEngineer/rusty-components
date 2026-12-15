@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// `.ui-tag-group__tag`: 22 px tall, 18 px at `sm` (an `xs` or `sm` field), 26 px at `lg`.
-pub(super) fn chip_height(size: Size) -> f32 {
+pub(crate) fn chip_height(size: Size) -> f32 {
     match size {
         Size::Xs | Size::Sm => 18.0,
         Size::Md => 22.0,
@@ -23,7 +23,7 @@ pub(super) fn chip_height(size: Size) -> f32 {
 }
 
 /// Draws the chips of `chosen` (id, label, icon); returns the id whose chip was removed.
-pub(super) fn chips(
+pub(crate) fn chips(
     ui: &mut Ui,
     id: Id,
     chosen: &[(String, String, Option<Glyph>)],

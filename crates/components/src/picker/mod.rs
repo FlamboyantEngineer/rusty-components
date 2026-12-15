@@ -1,6 +1,9 @@
 //! The picker vocabulary comboboxes and select fields share, and the list of options they draw in
 //! their popups (`specs/COMBOBOX.md`, RC-COMBOBOX-2.1).
 
+pub(crate) mod chips;
+pub(crate) mod list;
+
 use egui::{
     Align2, Color32, CornerRadius, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
@@ -302,6 +305,9 @@ pub(crate) fn option_row(
         }
         WidgetInfo::selected(Role::ListBoxOption, !option.disabled, look.selected, name)
     });
+    // A list option reports its choice as `aria-selected`, which egui leaves out.
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_selected(look.selected));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter().clone();
         if look.highlighted {
