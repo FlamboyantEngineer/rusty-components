@@ -12,6 +12,7 @@ use crate::chart_labs::{self, ChartState};
 use crate::display_labs::{self, DisplayState};
 use crate::layout_labs::{self, LayoutState};
 use crate::navigation_labs::{self, NavigationState};
+use crate::overlay_labs::{self, OverlayState};
 use crate::people_labs::{self, PeopleState};
 use crate::section::{caption, row, section};
 
@@ -123,6 +124,22 @@ pub enum Lab {
     DescriptionList,
     /// Relative times.
     RelativeTime,
+    /// Disclosures and accordions.
+    Disclosure,
+    /// Popovers.
+    Popover,
+    /// Hover cards.
+    HoverCard,
+    /// Dialogs, confirmations and the unsaved-changes guard.
+    Dialog,
+    /// Drawers.
+    Drawer,
+    /// Toasts.
+    Toast,
+    /// Loading cards, overlays and regions.
+    LoadingOverlay,
+    /// Tours.
+    Tour,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -131,7 +148,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 62] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -184,6 +201,14 @@ impl Lab {
         Self::Steps,
         Self::DescriptionList,
         Self::RelativeTime,
+        Self::Disclosure,
+        Self::Popover,
+        Self::HoverCard,
+        Self::Dialog,
+        Self::Drawer,
+        Self::Toast,
+        Self::LoadingOverlay,
+        Self::Tour,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -243,6 +268,14 @@ impl Lab {
             Self::Steps => "steps",
             Self::DescriptionList => "description-list",
             Self::RelativeTime => "relative-time",
+            Self::Disclosure => "disclosure",
+            Self::Popover => "popover",
+            Self::HoverCard => "hover-card",
+            Self::Dialog => "dialog",
+            Self::Drawer => "drawer",
+            Self::Toast => "toast",
+            Self::LoadingOverlay => "loading-overlay",
+            Self::Tour => "tour",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -308,6 +341,14 @@ impl Lab {
             Self::Steps => "Steps",
             Self::DescriptionList => "Description list",
             Self::RelativeTime => "Relative time",
+            Self::Disclosure => "Disclosure",
+            Self::Popover => "Popover",
+            Self::HoverCard => "Hover card",
+            Self::Dialog => "Dialog",
+            Self::Drawer => "Drawer",
+            Self::Toast => "Toast",
+            Self::LoadingOverlay => "Loading overlay",
+            Self::Tour => "Tour",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -438,6 +479,28 @@ impl Lab {
             Self::RelativeTime => {
                 "Dates and times in words that keep up with the clock, with the exact date on hover."
             }
+            Self::Disclosure => {
+                "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
+            }
+            Self::Popover => {
+                "Dialogs floating against their trigger: titles, close buttons, arrows, matched widths, non-modal."
+            }
+            Self::HoverCard => {
+                "Extra content shown while the pointer rests on a trigger or focus reaches it."
+            }
+            Self::Dialog => {
+                "Blocking dialogs at every size, sheets, non-modal dialogs, confirmations and the unsaved-changes question."
+            }
+            Self::Drawer => "Panels sliding in from a viewport edge over a page they block.",
+            Self::Toast => {
+                "Transient messages in a pile at the bottom end, with tones, actions, pending work and timers."
+            }
+            Self::LoadingOverlay => {
+                "Status cards and regions that block their content while work runs."
+            }
+            Self::Tour => {
+                "Steps against elements of the page, with a spotlight, Next, Back and Skip."
+            }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -500,6 +563,14 @@ impl Lab {
             Self::Steps => people_labs::steps(ui, &mut state.people),
             Self::DescriptionList => people_labs::description_list(ui, &mut state.people),
             Self::RelativeTime => people_labs::relative_time(ui),
+            Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
+            Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
+            Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
+            Self::Dialog => overlay_labs::dialog(ui, &mut state.overlay),
+            Self::Drawer => overlay_labs::drawer(ui, &mut state.overlay),
+            Self::Toast => overlay_labs::toast(ui, &mut state.overlay),
+            Self::LoadingOverlay => overlay_labs::loading_overlay(ui, &mut state.overlay),
+            Self::Tour => overlay_labs::tour(ui, &mut state.overlay),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
@@ -511,6 +582,7 @@ impl Lab {
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.people.events())
+            .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
             section(
@@ -536,6 +608,7 @@ pub struct State {
     chart: ChartState,
     display: DisplayState,
     people: PeopleState,
+    overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -563,6 +636,7 @@ impl Default for State {
             chart: ChartState::default(),
             display: DisplayState::default(),
             people: PeopleState::default(),
+            overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],

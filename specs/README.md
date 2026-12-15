@@ -18,6 +18,17 @@ same pull request.
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
 | [DOCK-PANEL.md](DOCK-PANEL.md) | Dock panel |
+| [OVERLAY.md](OVERLAY.md) | Shared overlay placement, Escape order and focus |
+| [DISCLOSURE.md](DISCLOSURE.md) | Disclosure, accordion |
+| [POPOVER.md](POPOVER.md) | Popover |
+| [HOVER-CARD.md](HOVER-CARD.md) | Hover card |
+| [DIALOG.md](DIALOG.md) | Dialog, confirmation |
+| [UNSAVED-CHANGES.md](UNSAVED-CHANGES.md) | Unsaved changes guard |
+| [DRAWER.md](DRAWER.md) | Drawer |
+| [TOAST.md](TOAST.md) | Toast queue, region and list |
+| [ANNOUNCER.md](ANNOUNCER.md) | Live-region announcer |
+| [LOADING-OVERLAY.md](LOADING-OVERLAY.md) | Loading card, overlay and region |
+| [TOUR.md](TOUR.md) | Tour |
 | [CHART.md](CHART.md) | Bar, line, donut, scatter, event and linked line charts, calendar heatmap, sparkline |
 | [BREADCRUMB.md](BREADCRUMB.md) | Breadcrumb |
 | [OVERFLOW-LIST.md](OVERFLOW-LIST.md) | Overflow list |
