@@ -1,0 +1,1096 @@
+//! PDF Viewer: reads a PDF drawn by hayro, page after page in a scrolling column, with zoom and
+//! its fit modes, page navigation, a password prompt and the keys of a document reader
+//! (RC-PDF-VIEWER-1 to 4).
+
+mod engine;
+mod geometry;
+mod zoom;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use egui::{
+    Align, Context, Event, Frame, Id, Key, Layout, Margin, MouseWheelUnit, Rect, Response,
+    ScrollArea, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    pos2, vec2,
+};
+use rusty_theme::{Size, Theme};
+
+use crate::common::{focus_visible, overlay_frame, paint_focus_inset};
+use crate::feedback::InlineError;
+use crate::number_field::{Decimal, NumberField};
+use crate::text_field::{TextField, TextFieldType};
+use crate::theme::radius;
+use crate::zoom_control::{ZoomControl, find_next_zoom_level};
+use crate::{Button, Glyph, LabelLayout, LoadingRegion, Variant};
+
+use engine::{Done, Engine, OpenError, RenderKey};
+pub use geometry::PdfPosition;
+use geometry::{Column, PADDING};
+pub use zoom::{
+    POINTS_PER_PDF_POINT, PdfZoom, pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent,
+    zoom_scale,
+};
+
+/// The most device pixels one page bitmap holds, 2²⁵ (RC-PDF-VIEWER-2.1).
+const MAX_PAGE_PIXELS: f32 = 33_554_432.0;
+/// One wheel notch, in points, as a browser reports a mouse wheel (`deltaY: 100`).
+const NOTCH: f32 = 100.0;
+/// How far an arrow key scrolls the pages.
+const ARROW_STEP: f32 = 40.0;
+
+/// Strings of the provider's `content` set (`src/core/locales/en.json`).
+mod text {
+    pub const DOCUMENT: &str = "Document";
+    pub const DOCUMENT_FAILED: &str = "The document could not be opened.";
+    pub const PASSWORD: &str = "Password";
+    pub const PASSWORD_REQUIRED: &str =
+        "This document is protected. Enter its password to open it.";
+    pub const PASSWORD_INCORRECT: &str = "The password is incorrect. Try again.";
+    pub const OPEN_DOCUMENT: &str = "Open";
+    pub const FIT_WIDTH: &str = "Fit page width";
+    pub const FIT_PAGE: &str = "Fit whole page";
+    pub const PAGE: &str = "Page";
+    pub const PREVIOUS_PAGE: &str = "Previous page";
+    pub const NEXT_PAGE: &str = "Next page";
+
+    pub fn of_total(total: usize) -> String {
+        format!("of {total}")
+    }
+
+    pub fn controls_for(name: &str) -> String {
+        format!("{name} controls")
+    }
+
+    pub fn page_failed(page_number: usize) -> String {
+        format!("Page {page_number} could not be drawn.")
+    }
+}
+
+/// Where the viewer's document stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PdfStatus {
+    /// No document yet, or it is opening (`data-loading`).
+    #[default]
+    Loading,
+    /// The document waits for its password (`data-locked`).
+    Locked,
+    /// The document could not be opened (`data-error`), with the engine's reason.
+    Failed(String),
+    /// The document is open.
+    Open,
+}
+
+/// What [`PdfViewer::show`] reports.
+#[derive(Debug)]
+pub struct PdfViewerResponse {
+    /// The whole viewer.
+    pub response: Response,
+    /// Where the document stands.
+    pub status: PdfStatus,
+    /// The document's pages, 0 until it opens.
+    pub page_count: usize,
+    /// The page the reader is on, zero-based.
+    pub current_page: usize,
+    /// The page the reader moved to this frame (`onPageChange`).
+    pub page_changed: Option<usize>,
+    /// The zoom requested or newly applied this frame, with the percent it applies
+    /// (`onZoomChange`, RC-PDF-VIEWER-3.1).
+    pub zoom_changed: Option<(PdfZoom, f64)>,
+    /// The zoom applied, in percent.
+    pub zoom_percent: f64,
+    /// The document failed to open this frame, with the reason (`onError`).
+    pub error: Option<String>,
+    /// A page failed to draw this frame (`onPageError`).
+    pub page_error: Option<(usize, String)>,
+    /// Where the top edge of the view moved to this frame (`onVisiblePositionChange`).
+    pub visible_position: Option<PdfPosition>,
+    /// Pages near the view are still being drawn.
+    pub drawing: bool,
+}
+
+/// Where a navigation request lands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Target {
+    Page(usize),
+    Position(PdfPosition),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Loading,
+    Locked {
+        incorrect: bool,
+        pending: bool,
+    },
+    Failed(String),
+    Open,
+}
+
+/// A page's bitmap, kept while a sharper one draws.
+struct PageTexture {
+    key: RenderKey,
+    texture: TextureHandle,
+}
+
+/// What a viewer keeps between frames.
+struct Inner {
+    engine: Engine,
+    source: Option<Arc<[u8]>>,
+    lifetime: u64,
+    phase: Phase,
+    sizes: Vec<Vec2>,
+    textures: HashMap<usize, PageTexture>,
+    requested: HashSet<RenderKey>,
+    failed: HashMap<usize, (RenderKey, String)>,
+    own_zoom: PdfZoom,
+    applied: Option<f64>,
+    reported_zoom: Option<(PdfZoom, f64)>,
+    current_page: usize,
+    written_page: Option<usize>,
+    target: Option<Target>,
+    column: Column,
+    offset: Vec2,
+    view: Vec2,
+    page_field: Option<Decimal>,
+    password: String,
+    wheel_travel: f32,
+    position: Option<PdfPosition>,
+    zoom_requested: bool,
+    nudge_x: f32,
+}
+
+impl Inner {
+    fn new(ctx: &Context) -> Self {
+        Self {
+            engine: Engine::new(ctx),
+            source: None,
+            lifetime: 0,
+            phase: Phase::Loading,
+            sizes: Vec::new(),
+            textures: HashMap::new(),
+            requested: HashSet::new(),
+            failed: HashMap::new(),
+            own_zoom: PdfZoom::default(),
+            applied: None,
+            reported_zoom: None,
+            current_page: 0,
+            written_page: None,
+            target: None,
+            column: Column::default(),
+            offset: Vec2::ZERO,
+            view: Vec2::ZERO,
+            page_field: None,
+            password: String::new(),
+            wheel_travel: 0.0,
+            position: None,
+            zoom_requested: false,
+            nudge_x: 0.0,
+        }
+    }
+
+    /// Ends the current document lifetime and starts the next with `source`
+    /// (RC-PDF-VIEWER-1.1).
+    fn load(&mut self, source: Option<&Arc<[u8]>>) {
+        self.lifetime += 1;
+        self.source = source.cloned();
+        self.phase = Phase::Loading;
+        self.sizes.clear();
+        self.textures.clear();
+        self.requested.clear();
+        self.failed.clear();
+        self.applied = None;
+        self.current_page = 0;
+        self.target = None;
+        self.column = Column::default();
+        self.offset = Vec2::ZERO;
+        self.password.clear();
+        self.position = None;
+        match source {
+            Some(bytes) => self.engine.open(self.lifetime, Arc::clone(bytes), None),
+            None => self.engine.close(self.lifetime),
+        }
+    }
+}
+
+type Shared = Arc<Mutex<Inner>>;
+
+/// A PDF reader: the document's pages drawn in a scrolling column under a toolbar of zoom, fit
+/// modes and page navigation (RC-PDF-VIEWER-1 to 4).
+///
+/// The document comes as its bytes; a new `Arc` is a new document, and `None` keeps the viewer
+/// loading, for a host still fetching them. Pages draw off the UI thread natively and a page a
+/// frame on the web, and only the pages near the view draw.
+///
+/// ```no_run
+/// # egui::__run_test_ui(|ui| {
+/// use std::sync::Arc;
+/// use rusty_components::PdfViewer;
+/// let bytes: Arc<[u8]> = Arc::from(std::fs::read("report.pdf").unwrap_or_default());
+/// let viewer = PdfViewer::new("report", Some(&bytes)).label("Report").show(ui);
+/// if let Some(page) = viewer.page_changed {
+///     // The reader moved to `page`.
+/// }
+/// # });
+/// ```
+#[must_use = "show it with `.show(ui)`"]
+pub struct PdfViewer<'a> {
+    id_salt: Id,
+    source: Option<&'a Arc<[u8]>>,
+    label: String,
+    zoom: Option<&'a mut PdfZoom>,
+    default_zoom: PdfZoom,
+    zoom_levels: Option<Vec<f64>>,
+    page: Option<&'a mut usize>,
+    default_page: usize,
+}
+
+impl<'a> PdfViewer<'a> {
+    /// A viewer of `source`, keyed by `id_salt`.
+    pub fn new(
+        id_salt: impl std::hash::Hash + std::fmt::Debug,
+        source: Option<&'a Arc<[u8]>>,
+    ) -> Self {
+        Self {
+            id_salt: Id::unique(("pdf-viewer", id_salt)),
+            source,
+            label: text::DOCUMENT.to_owned(),
+            zoom: None,
+            default_zoom: PdfZoom::default(),
+            zoom_levels: None,
+            page: None,
+            default_page: 0,
+        }
+    }
+
+    /// The document's name: the page scroller's name and the toolbar's ("{label} controls").
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// The zoom, held by the caller: requests write it and report in
+    /// [`PdfViewerResponse::zoom_changed`] (RC-PDF-VIEWER-3.1).
+    pub fn zoom(mut self, zoom: &'a mut PdfZoom) -> Self {
+        self.zoom = Some(zoom);
+        self
+    }
+
+    /// The zoom the viewer opens at when the caller does not hold it (fit page width by
+    /// default, RC-PDF-VIEWER-3.2).
+    pub fn default_zoom(mut self, zoom: PdfZoom) -> Self {
+        self.default_zoom = zoom;
+        self
+    }
+
+    /// The zoom ladder: at least two finite, positive, strictly increasing percentages, else the
+    /// default 25% grid from 25% to 1000% (RC-PDF-VIEWER-3.7).
+    pub fn zoom_levels(mut self, levels: impl Into<Vec<f64>>) -> Self {
+        self.zoom_levels = Some(levels.into());
+        self
+    }
+
+    /// The page the reader is on, zero-based, held by the caller: a new value goes there, and
+    /// the reader's moves write it (RC-PDF-VIEWER-4.3).
+    pub fn page(mut self, page: &'a mut usize) -> Self {
+        self.page = Some(page);
+        self
+    }
+
+    /// The page a document opens at without [`Self::page`] (RC-PDF-VIEWER-4.4).
+    pub fn default_page(mut self, page: usize) -> Self {
+        self.default_page = page;
+        self
+    }
+
+    /// Draws the viewer in the space it is given.
+    pub fn show(mut self, ui: &mut Ui) -> PdfViewerResponse {
+        let id = ui.make_persistent_id(self.id_salt);
+        let shared: Shared = ui.data_mut(|data| {
+            data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::new(ui.ctx()))))
+                .clone()
+        });
+        let mut inner = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut out = Report::default();
+        let same_source = match (&inner.source, self.source) {
+            (Some(held), Some(given)) => Arc::ptr_eq(held, given),
+            (None, None) => inner.lifetime > 0,
+            _ => false,
+        };
+        if !same_source {
+            inner.own_zoom = self.default_zoom;
+            inner.load(self.source);
+        }
+        self.receive(ui, id, &mut inner, &mut out);
+        // A caller's page other than the one last written goes there (RC-PDF-VIEWER-4.3).
+        if inner.phase == Phase::Open
+            && let Some(page) = self.page.as_deref().copied()
+            && inner.written_page.is_some_and(|written| written != page)
+        {
+            inner.target = Some(Target::Page(page.min(inner.sizes.len().saturating_sub(1))));
+        }
+        let levels = resolve_zoom_levels(self.zoom_levels.as_deref());
+        let theme = Theme::of(ui);
+        let rect = ui.available_rect_before_wrap();
+        let frame = Frame::new()
+            .fill(theme.canvas())
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(radius(theme.tokens.radius));
+        let response = ui
+            .scope_builder(
+                UiBuilder::new()
+                    .id_salt(id.with("root"))
+                    .max_rect(rect)
+                    .layout(Layout::top_down(Align::Min)),
+                |ui| {
+                    frame
+                        .show(ui, |ui| {
+                            ui.set_min_size(ui.available_size());
+                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            self.toolbar(ui, id, &mut inner, &levels, &mut out);
+                            self.stage(ui, id, &mut inner, &levels, &mut out);
+                        })
+                        .response
+                },
+            )
+            .inner;
+        self.keys(ui, id, &mut inner, &levels, rect, &mut out);
+        let response = response.interact(Sense::hover());
+        let ready = inner.phase == Phase::Open;
+        if ready {
+            let current = inner.current_page;
+            if let Some(page) = self.page.as_deref_mut() {
+                *page = current;
+            }
+            inner.written_page = Some(current);
+        }
+        let status = match &inner.phase {
+            Phase::Loading => PdfStatus::Loading,
+            Phase::Locked { .. } => PdfStatus::Locked,
+            Phase::Failed(reason) => PdfStatus::Failed(reason.clone()),
+            Phase::Open => PdfStatus::Open,
+        };
+        let zoom_percent = inner.applied.unwrap_or(100.0);
+        PdfViewerResponse {
+            response,
+            status,
+            page_count: inner.sizes.len(),
+            current_page: inner.current_page,
+            page_changed: out.page_changed,
+            zoom_changed: out.zoom_changed,
+            zoom_percent,
+            error: out.error,
+            page_error: out.page_error,
+            visible_position: out.visible_position,
+            drawing: ready && !inner.requested.is_empty(),
+        }
+    }
+
+    /// The zoom in effect: the caller's, or the viewer's own.
+    fn zoom_value(&self, inner: &Inner) -> PdfZoom {
+        self.zoom.as_deref().copied().unwrap_or(inner.own_zoom)
+    }
+
+    /// Requests a zoom: the caller's value or the viewer's own takes it, and it is reported
+    /// (RC-PDF-VIEWER-3.1).
+    fn request_zoom(&mut self, inner: &mut Inner, zoom: PdfZoom, out: &mut Report) {
+        if let Some(held) = self.zoom.as_deref_mut() {
+            *held = zoom;
+        } else {
+            inner.own_zoom = zoom;
+        }
+        let _ = out;
+        inner.zoom_requested = true;
+    }
+
+    /// Takes what the engine finished.
+    fn receive(&self, ui: &Ui, id: Id, inner: &mut Inner, out: &mut Report) {
+        for done in inner.engine.poll(ui.ctx()) {
+            match done {
+                Done::Opened { lifetime, result } if lifetime == inner.lifetime => match result {
+                    Ok(sizes) => {
+                        inner.sizes = sizes;
+                        inner.phase = Phase::Open;
+                        inner.password.clear();
+                        let page = self.page.as_deref().copied().unwrap_or(self.default_page);
+                        inner.target =
+                            Some(Target::Page(page.min(inner.sizes.len().saturating_sub(1))));
+                        inner.written_page = None;
+                    }
+                    Err(OpenError::Locked) => {
+                        let tried = matches!(inner.phase, Phase::Locked { pending: true, .. });
+                        inner.phase = Phase::Locked {
+                            incorrect: tried,
+                            pending: false,
+                        };
+                    }
+                    Err(OpenError::Invalid(reason)) => {
+                        inner.phase = Phase::Failed(reason.clone());
+                        out.error = Some(reason);
+                    }
+                },
+                Done::Rendered {
+                    lifetime,
+                    key,
+                    result,
+                } if lifetime == inner.lifetime => {
+                    if !inner.requested.remove(&key) {
+                        continue;
+                    }
+                    match result {
+                        Ok(image) => {
+                            let texture = ui.ctx().load_texture(
+                                format!("{id:?}-page-{}", key.page),
+                                image,
+                                TextureOptions::LINEAR,
+                            );
+                            inner.failed.remove(&key.page);
+                            inner
+                                .textures
+                                .insert(key.page, PageTexture { key, texture });
+                        }
+                        Err(reason) => {
+                            out.page_error = Some((key.page, reason.clone()));
+                            inner.failed.insert(key.page, (key, reason));
+                        }
+                    }
+                }
+                Done::Opened { .. } | Done::Rendered { .. } => {}
+            }
+        }
+    }
+
+    /// The toolbar: zoom, fit modes and page navigation in one scrolling row (RC-PDF-VIEWER-6.1).
+    fn toolbar(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        inner: &mut Inner,
+        levels: &[f64],
+        out: &mut Report,
+    ) {
+        let theme = Theme::of(ui);
+        let ready = inner.phase == Phase::Open;
+        let toolbar = Frame::new()
+            .inner_margin(Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ScrollArea::horizontal()
+                    .id_salt(id.with("toolbar-scroll"))
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        let layout = Layout::left_to_right(Align::Center);
+                        let height = ui.spacing().interact_size.y;
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width(), height),
+                            layout,
+                            |ui| {
+                                // `.ui-toolbar-row { gap: 8px }`
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                self.zoom_group(ui, inner, levels, ready, out);
+                                group_start(ui);
+                                Self::page_group(ui, inner, ready);
+                            },
+                        );
+                    });
+            });
+        toolbar.response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Toolbar, true, text::controls_for(&self.label))
+        });
+        let bottom = toolbar.response.rect.bottom();
+        let line = Rect::from_x_y_ranges(toolbar.response.rect.x_range(), bottom - 1.0..=bottom);
+        ui.painter().rect_filled(line, 0.0, theme.border());
+    }
+
+    fn zoom_group(
+        &mut self,
+        ui: &mut Ui,
+        inner: &mut Inner,
+        levels: &[f64],
+        ready: bool,
+        out: &mut Report,
+    ) {
+        let mut percent = inner.applied.unwrap_or(100.0).round();
+        let zoom = ZoomControl::new(&mut percent)
+            .levels(levels.to_vec())
+            .size(Size::Sm)
+            .enabled(ready)
+            .show(ui);
+        if let Some(requested) = zoom.requested {
+            // A step from a fit lands on the next level from the zoom it applies.
+            let applied = inner.applied.unwrap_or(100.0);
+            let level = if (requested - percent).abs() < f64::EPSILON {
+                requested
+            } else {
+                find_next_zoom_level(levels, applied, requested > applied.round())
+                    .unwrap_or(requested)
+            };
+            self.request_zoom(inner, PdfZoom::Percent(level), out);
+        }
+        let current = self.zoom_value(inner);
+        for (fit, glyph, label) in [
+            (PdfZoom::PageWidth, Glyph::PageFitWidth, text::FIT_WIDTH),
+            (PdfZoom::PageFit, Glyph::Document, text::FIT_PAGE),
+        ] {
+            let button = Button::icon(glyph, label)
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .selected(current == fit)
+                .enabled(ready);
+            if ui.add(button).clicked() {
+                self.request_zoom(inner, fit, out);
+            }
+        }
+    }
+
+    /// Previous page, the page field, the total and next page (RC-PDF-VIEWER-4.1, 4.2).
+    fn page_group(ui: &mut Ui, inner: &mut Inner, ready: bool) {
+        let theme = Theme::of(ui);
+        let count = inner.sizes.len();
+        let current = inner.current_page;
+        let previous = Button::icon(Glyph::ChevronUp, text::PREVIOUS_PAGE)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .enabled(ready && current > 0)
+            .focusable_when_disabled(ready);
+        if ui.add(previous).clicked() && current > 0 {
+            inner.target = Some(Target::Page(current - 1));
+        }
+        // `.ui-pdf-viewer__page-field { gap: 6px }`
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(
+            egui::RichText::new(text::PAGE)
+                .color(theme.muted())
+                .size(theme.tokens.font_size_sm),
+        );
+        let shown = Decimal::from(u32::try_from(current + 1).unwrap_or(u32::MAX));
+        let field_id = ui.make_persistent_id("pdf-page-field");
+        let editing = ui.memory(|memory| memory.has_focus(field_id));
+        if !editing || inner.page_field.is_none() {
+            inner.page_field = Some(shown);
+        }
+        // A field lays itself out from its top: give it a slot as tall as its control so the row
+        // centres it with the buttons.
+        let slot = vec2(48.0, Size::Sm.control_height(theme.tokens));
+        let page_field = &mut inner.page_field;
+        let (slot_rect, _) = ui.allocate_exact_size(slot, Sense::hover());
+        let mut slot_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(slot_rect)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        let field = NumberField::new(text::PAGE, page_field)
+            .id_salt(field_id)
+            .committed_value(Some(shown))
+            .min(1)
+            .max(u32::try_from(count.max(1)).unwrap_or(u32::MAX))
+            .grouping(false)
+            .label_layout(LabelLayout::ControlOnly)
+            .size(Size::Sm)
+            // `.ui-pdf-viewer__page-input { width: 48px }`
+            .width(48.0)
+            .enabled(ready)
+            .show(&mut slot_ui);
+        if field.committed
+            && let Some(page) = inner
+                .page_field
+                .and_then(|value| value.to_scaled(0))
+                .and_then(|number| usize::try_from(number).ok())
+        {
+            inner.target = Some(Target::Page(page.clamp(1, count.max(1)) - 1));
+        }
+        ui.label(
+            egui::RichText::new(text::of_total(count))
+                .color(theme.muted())
+                .size(theme.tokens.font_size_sm),
+        );
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let next = Button::icon(Glyph::ChevronDown, text::NEXT_PAGE)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .enabled(ready && current + 1 < count)
+            .focusable_when_disabled(ready);
+        if ui.add(next).clicked() && current + 1 < count {
+            inner.target = Some(Target::Page(current + 1));
+        }
+    }
+
+    /// The stage under the toolbar: the page scroller, covered while loading, with the error or
+    /// the password form over it (RC-PDF-VIEWER-1.3, 1.4, 1.6).
+    fn stage(&mut self, ui: &mut Ui, id: Id, inner: &mut Inner, levels: &[f64], out: &mut Report) {
+        let stage = ui.available_rect_before_wrap();
+        let loading = inner.phase == Phase::Loading;
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(id.with("stage"))
+                .max_rect(stage)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        let ((), _) = LoadingRegion::new(id.with("loading"))
+            .loading(loading)
+            .show(&mut child, |ui| {
+                ui.set_min_size(stage.size());
+                self.scroller(ui, id, inner, levels, out);
+            });
+        ui.allocate_rect(stage, Sense::hover());
+        let over = stage.shrink(16.0);
+        match inner.phase.clone() {
+            Phase::Failed(_) => {
+                let mut child = ui.new_child(
+                    UiBuilder::new()
+                        .id_salt(id.with("error"))
+                        // `.ui-pdf-viewer__stage > .ui-inline-error { inset: 16px 16px auto }`
+                        .max_rect(over)
+                        .layout(Layout::top_down(Align::Min)),
+                );
+                let theme = Theme::of(&child);
+                Frame::new()
+                    .fill(theme.raised())
+                    .inner_margin(Margin::same(8))
+                    .corner_radius(radius(theme.tokens.radius))
+                    .show(&mut child, |ui| {
+                        if InlineError::new(text::DOCUMENT_FAILED)
+                            .retry()
+                            .show(ui)
+                            .retry
+                        {
+                            let source = inner.source.clone();
+                            inner.load(source.as_ref());
+                        }
+                    });
+            }
+            Phase::Locked { incorrect, pending } => {
+                Self::password_form(ui, id, inner, over, incorrect, pending);
+            }
+            Phase::Loading | Phase::Open => {}
+        }
+    }
+
+    /// The password form over the stage (RC-PDF-VIEWER-1.6).
+    fn password_form(
+        ui: &mut Ui,
+        id: Id,
+        inner: &mut Inner,
+        over: Rect,
+        incorrect: bool,
+        pending: bool,
+    ) {
+        // `.ui-pdf-viewer__password { inset: 16px 16px auto; max-width: 320px; margin-inline: auto }`
+        let width = over.width().min(320.0);
+        let at = Rect::from_min_size(
+            pos2(over.center().x - width / 2.0, over.top()),
+            vec2(width, over.height()),
+        );
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(id.with("password"))
+                .max_rect(at)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        let theme = Theme::of(&child);
+        let mut submit = false;
+        overlay_frame(&theme)
+            // `padding: 16px; gap: 12px`
+            .inner_margin(Margin::same(16))
+            .show(&mut child, |ui| {
+                ui.spacing_mut().item_spacing.y = 12.0;
+                ui.set_width(width - 32.0);
+                let field = TextField::new(text::PASSWORD, &mut inner.password)
+                    .kind(TextFieldType::Password)
+                    .description(text::PASSWORD_REQUIRED)
+                    .error(incorrect.then_some(text::PASSWORD_INCORRECT))
+                    .id_salt(id.with("password-field"))
+                    .show(ui);
+                if field.changed && incorrect {
+                    inner.phase = Phase::Locked {
+                        incorrect: false,
+                        pending,
+                    };
+                }
+                submit |= field.committed.is_some()
+                    || (field.response.has_focus() || field.response.lost_focus())
+                        && ui.input(|input| input.key_pressed(Key::Enter));
+                submit |= ui
+                    .add(Button::new(text::OPEN_DOCUMENT).pending(pending))
+                    .clicked();
+            });
+        if submit
+            && !pending
+            && let Some(bytes) = inner.source.clone()
+        {
+            inner.phase = Phase::Locked {
+                incorrect: false,
+                pending: true,
+            };
+            let password = inner.password.clone();
+            inner.engine.open(inner.lifetime, bytes, Some(password));
+        }
+    }
+
+    /// The focusable page scroller and the pages in it (RC-PDF-VIEWER-2.1, 2.3, 3.3).
+    fn scroller(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        inner: &mut Inner,
+        levels: &[f64],
+        out: &mut Report,
+    ) {
+        let theme = Theme::of(ui);
+        let area = ui.available_rect_before_wrap();
+        ui.painter().rect_filled(area, 0.0, theme.surface());
+        let view = if inner.view == Vec2::ZERO {
+            area.size()
+        } else {
+            inner.view
+        };
+        let zoom = self.zoom_value(inner);
+        let available = (view - Vec2::splat(2.0 * PADDING)).max(Vec2::ZERO);
+        let percent = resolve_zoom_percent(
+            zoom,
+            levels,
+            zoom::largest_page(&inner.sizes),
+            Some(available),
+        );
+        let scale = zoom_scale(percent);
+        let column = Column::new(&inner.sizes, scale, view.x);
+        let ready = inner.phase == Phase::Open;
+        let mut offset = None;
+        if ready {
+            if let Some(previous) = inner.applied
+                && (previous - percent).abs() > 1e-9
+                && !inner.column.pages.is_empty()
+                && inner.target.is_none()
+            {
+                // A zoom keeps the reader's place: the page at the top, the depth into it and
+                // the view's horizontal centre (RC-PDF-VIEWER-3.3).
+                let position = inner.column.position_at(inner.offset.y);
+                let centre = (inner.offset.x + view.x / 2.0) / inner.column.size.x.max(1.0);
+                offset = Some(vec2(
+                    centre * column.size.x - view.x / 2.0,
+                    column.offset_of(position),
+                ));
+            }
+            let reported = (zoom, percent);
+            let differs = inner
+                .reported_zoom
+                .is_none_or(|(z, p)| z != zoom || (p - percent).abs() > 1e-9);
+            if std::mem::take(&mut inner.zoom_requested) || differs {
+                out.zoom_changed = Some(reported);
+                inner.reported_zoom = Some(reported);
+            }
+            inner.applied = Some(percent);
+            if let Some(target) = inner.target.take() {
+                let y = match target {
+                    Target::Page(page) => column.landing(page),
+                    Target::Position(position) => column.offset_of(position),
+                };
+                let x = offset.map_or(inner.offset.x, |o| o.x) + std::mem::take(&mut inner.nudge_x);
+                offset = Some(vec2(x, y));
+            }
+        }
+        let mut scroll = ScrollArea::both()
+            .id_salt(id.with("scroller"))
+            .auto_shrink([false, false]);
+        if let Some(offset) = offset {
+            scroll = scroll.scroll_offset(offset.max(Vec2::ZERO));
+        }
+        let pixels_per_point = ui.ctx().pixels_per_point();
+        let output = scroll.show_viewport(ui, |ui, viewport| {
+            ui.set_min_size(column.size);
+            let origin = ui.min_rect().min;
+            let near = column.near_pages(viewport);
+            for index in near.clone() {
+                let page = column.pages[index].translate(origin.to_vec2());
+                Self::draw_page(ui, inner, index, page, pixels_per_point, &theme);
+            }
+            let painter = ui.painter();
+            for index in near.clone() {
+                let page = column.pages[index].translate(origin.to_vec2());
+                painter.rect_stroke(
+                    page,
+                    0.0,
+                    Stroke::new(1.0, theme.border()),
+                    StrokeKind::Outside,
+                );
+            }
+            near
+        });
+        let near = output.inner;
+        // Pages away from the view give back their bitmaps and drawings in flight.
+        inner.textures.retain(|page, _| near.contains(page));
+        inner.requested.retain(|key| near.contains(&key.page));
+        let requested = inner.requested.clone();
+        inner.engine.retain(|key| requested.contains(key));
+        let viewport = Rect::from_min_size(
+            pos2(
+                output.state.clamped_offset().x,
+                output.state.clamped_offset().y,
+            ),
+            output.inner_rect.size(),
+        );
+        inner.view = output.inner_rect.size();
+        inner.offset = output.state.clamped_offset();
+        inner.column = column;
+        if ready {
+            let current = inner.column.current_page(viewport);
+            if current != inner.current_page {
+                inner.current_page = current;
+                out.page_changed = Some(current);
+            }
+            let position = inner.column.position_at(viewport.top());
+            if inner.position.is_none_or(|last| {
+                last.page != position.page || (last.top - position.top).abs() >= 0.01
+            }) {
+                inner.position = Some(position);
+                out.visible_position = Some(position);
+            }
+        }
+        let scroller = ui.interact(
+            output.inner_rect,
+            id.with("document"),
+            Sense::CLICK | Sense::FOCUSABLE,
+        );
+        if scroller.clicked() {
+            scroller.request_focus();
+        }
+        let label = self.label.clone();
+        scroller.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Document, true, &label));
+        ui.ctx().accesskit_node_builder(scroller.id, |node| {
+            if inner_busy(&inner.phase) {
+                node.set_busy();
+            }
+        });
+        if focus_visible(&scroller) {
+            paint_focus_inset(
+                ui.painter(),
+                output.inner_rect,
+                egui::CornerRadius::default(),
+                &theme,
+            );
+        }
+    }
+
+    /// One page: white paper, its bitmap once drawn, its error if drawing failed; asks for a
+    /// sharper bitmap when the zoom or the screen changed (RC-PDF-VIEWER-2.1, 2.6).
+    fn draw_page(
+        ui: &mut Ui,
+        inner: &mut Inner,
+        index: usize,
+        page: Rect,
+        pixels_per_point: f32,
+        theme: &Theme,
+    ) {
+        // `.ui-pdf-viewer__page { background: #ffffff }`: a page is white paper in both themes.
+        ui.painter().rect_filled(page, 0.0, egui::Color32::WHITE);
+        let mut pixels = page.size() * pixels_per_point;
+        let area = pixels.x * pixels.y;
+        if area > MAX_PAGE_PIXELS {
+            pixels *= (MAX_PAGE_PIXELS / area).sqrt();
+        }
+        let key = RenderKey {
+            page: index,
+            width: pixels.x.round().max(1.0) as u32,
+            height: pixels.y.round().max(1.0) as u32,
+        };
+        if let Some(shown) = inner.textures.get(&index) {
+            ui.painter().image(
+                shown.texture.id(),
+                page,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+            if shown.key == key {
+                return;
+            }
+        }
+        if let Some((failed_key, _)) = inner.failed.get(&index) {
+            let failed_key = *failed_key;
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .id_salt(("page-error", index))
+                    // `.ui-pdf-viewer__page-error { padding: 16px }`
+                    .max_rect(page.shrink(16.0))
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            let retry = InlineError::new(text::page_failed(index + 1))
+                .retry()
+                .show(&mut child)
+                .retry;
+            let _ = theme;
+            if !retry && failed_key == key {
+                return;
+            }
+            inner.failed.remove(&index);
+        }
+        if inner.requested.insert(key) {
+            inner
+                .requested
+                .retain(|other| other.page != index || *other == key);
+            inner.engine.render(inner.lifetime, key);
+        }
+    }
+
+    /// The reader's keys: zoom shortcuts anywhere in the viewer, the page keys and scrolling in
+    /// the focused scroller, and the wheel with Ctrl or Command over the pages
+    /// (RC-PDF-VIEWER-3.4, 3.5, 4.6).
+    fn keys(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        inner: &mut Inner,
+        levels: &[f64],
+        rect: Rect,
+        out: &mut Report,
+    ) {
+        if inner.phase != Phase::Open {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        let applied = inner.applied.unwrap_or(100.0);
+        let focus_inside = ctx
+            .memory(egui::Memory::focused)
+            .and_then(|focused| ctx.read_response(focused))
+            .is_some_and(|focused| rect.contains_rect(focused.rect));
+        if focus_inside {
+            let step = |up: bool| find_next_zoom_level(levels, applied, up);
+            let (zoom_in, zoom_out, reset) = ctx.input_mut(|input| {
+                let command = egui::Modifiers::COMMAND;
+                let plus = input.consume_key(command, Key::Plus)
+                    || input.consume_key(command, Key::Equals)
+                    || input.consume_key(command | egui::Modifiers::SHIFT, Key::Plus)
+                    || input.consume_key(command | egui::Modifiers::SHIFT, Key::Equals);
+                let minus = input.consume_key(command, Key::Minus);
+                let zero = input.consume_key(command, Key::Num0);
+                (plus, minus, zero)
+            });
+            if zoom_in && let Some(level) = step(true) {
+                self.request_zoom(inner, PdfZoom::Percent(level), out);
+            }
+            if zoom_out && let Some(level) = step(false) {
+                self.request_zoom(inner, PdfZoom::Percent(level), out);
+            }
+            if reset {
+                self.request_zoom(inner, self.default_zoom, out);
+            }
+        }
+        let document = id.with("document");
+        if ctx.memory(|memory| memory.has_focus(document)) {
+            let count = inner.sizes.len();
+            let fits_page = self.zoom_value(inner) == PdfZoom::PageFit;
+            let view = inner.view.y;
+            let mut scroll = Vec2::ZERO;
+            ctx.input_mut(|input| {
+                let none = egui::Modifiers::NONE;
+                if input.consume_key(none, Key::Home) {
+                    inner.target = Some(Target::Page(0));
+                } else if input.consume_key(none, Key::End) {
+                    inner.target = Some(Target::Page(count.saturating_sub(1)));
+                } else if input.consume_key(none, Key::PageDown) {
+                    if fits_page {
+                        inner.target = Some(Target::Page((inner.current_page + 1).min(count - 1)));
+                    } else {
+                        scroll.y += view;
+                    }
+                } else if input.consume_key(none, Key::PageUp) {
+                    if fits_page {
+                        inner.target = Some(Target::Page(inner.current_page.saturating_sub(1)));
+                    } else {
+                        scroll.y -= view;
+                    }
+                } else if input.consume_key(none, Key::Space) {
+                    scroll.y += view;
+                } else if input.consume_key(egui::Modifiers::SHIFT, Key::Space) {
+                    scroll.y -= view;
+                } else if input.consume_key(none, Key::ArrowDown) {
+                    scroll.y += ARROW_STEP;
+                } else if input.consume_key(none, Key::ArrowUp) {
+                    scroll.y -= ARROW_STEP;
+                } else if input.consume_key(none, Key::ArrowRight) {
+                    scroll.x += ARROW_STEP;
+                } else if input.consume_key(none, Key::ArrowLeft) {
+                    scroll.x -= ARROW_STEP;
+                }
+            });
+            if scroll != Vec2::ZERO {
+                let top = (inner.offset.y + scroll.y).max(0.0);
+                inner.target = Some(Target::Position(inner.column.position_at(top)));
+                inner.nudge_x += scroll.x;
+                ctx.request_repaint();
+            }
+            // Keys over a focused scroller never reach egui's own focus moves.
+            ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+        }
+        let hovered = ctx
+            .pointer_hover_pos()
+            .is_some_and(|pointer| rect.contains(pointer));
+        if hovered {
+            let mut steps = 0_i32;
+            ctx.input_mut(|input| {
+                input.events.retain(|event| match event {
+                    Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                        ..
+                    } if modifiers.command => {
+                        match unit {
+                            MouseWheelUnit::Point => {
+                                inner.wheel_travel += delta.y;
+                                while inner.wheel_travel.abs() >= NOTCH {
+                                    let up = inner.wheel_travel > 0.0;
+                                    steps += if up { 1 } else { -1 };
+                                    inner.wheel_travel -= NOTCH.copysign(inner.wheel_travel);
+                                }
+                            }
+                            MouseWheelUnit::Line | MouseWheelUnit::Page => {
+                                if delta.y != 0.0 {
+                                    steps += if delta.y > 0.0 { 1 } else { -1 };
+                                }
+                            }
+                        }
+                        false
+                    }
+                    _ => true,
+                });
+            });
+            let mut level = applied;
+            for _ in 0..steps.unsigned_abs() {
+                level = find_next_zoom_level(levels, level, steps > 0).unwrap_or(level);
+            }
+            if steps != 0 && (level - applied).abs() > 1e-9 {
+                self.request_zoom(inner, PdfZoom::Percent(level), out);
+            }
+        }
+        if inner.zoom_requested {
+            // The new zoom lays the pages out, and is reported, on the next pass.
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Whether the scroller is busy: the document is still opening (RC-PDF-VIEWER-1.3).
+fn inner_busy(phase: &Phase) -> bool {
+    *phase == Phase::Loading
+}
+
+/// What a pass gathers for the response.
+#[derive(Default)]
+struct Report {
+    page_changed: Option<usize>,
+    zoom_changed: Option<(PdfZoom, f64)>,
+    error: Option<String>,
+    page_error: Option<(usize, String)>,
+    visible_position: Option<PdfPosition>,
+}
+
+/// A group's start in the toolbar: a 1 px rule and 8 px before its controls
+/// (`.ui-pdf-viewer__group { padding-inline-start: 8px; border-inline-start: 1px }`).
+fn group_start(ui: &mut Ui) {
+    let theme = Theme::of(ui);
+    // A rule as tall as the controls: the row scrolls, so it has no height of its own to fill.
+    let height = ui.spacing().interact_size.y;
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, height), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme.border());
+}

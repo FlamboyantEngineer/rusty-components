@@ -5,15 +5,18 @@ use std::cell::RefCell;
 
 use super::CellValue;
 
-/// One cell's new value, reported by an editor's commit (`onCellsChange`, RC-TABLE-11.2). The
-/// table never changes its rows itself: the owner applies it.
+/// One cell's new value, reported by an editor's commit or an edit history's undo or redo
+/// (`onCellsChange`, `TableCellChange`, RC-TABLE-11.2, RC-TABLE-17.1). The table never changes its
+/// rows itself: the owner applies it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellChange {
     /// The row's key.
     pub row: String,
     /// The column's id.
     pub column: String,
-    /// The value the editor committed.
+    /// The value the cell held before.
+    pub before: CellValue,
+    /// The cell's new value.
     pub value: CellValue,
 }
 
