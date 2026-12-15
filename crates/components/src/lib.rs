@@ -50,6 +50,7 @@ mod content;
 mod conversation;
 mod date_time_field;
 mod description_list;
+mod diff;
 mod dock;
 mod drag_handle;
 mod facet_list;
@@ -123,6 +124,7 @@ mod symbol;
 mod tag_group;
 mod tags_input;
 mod text;
+mod text_diff;
 mod text_field;
 mod text_mask;
 mod text_match;
@@ -218,6 +220,10 @@ pub use date_time_field::{
     RelativeDateFieldResponse, RelativePreset,
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
+pub use diff::{
+    DiffKind, DiffWork, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences,
+    diff_words, diff_words_with, split_lines, split_words,
+};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
 pub use facet_list::{
@@ -394,6 +400,11 @@ pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
+pub use text_diff::{
+    InlineSegmentKind, InlineTextDiff, InlineTextDiffSegment, InlineTextDiffView, LineWidget,
+    TextDiff, TextDiffChange, TextDiffCounts, TextDiffLayout, TextDiffLine, TextDiffParts,
+    TextDiffResponse, inline_text_diff_excerpt, inline_word_diff, split_text_diff,
+};
 pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
 pub use text_mask::{MaskToken, default_mask_tokens};
 pub use text_match::{

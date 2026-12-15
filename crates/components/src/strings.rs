@@ -1031,3 +1031,62 @@ pub const PREVIEW_UNAVAILABLE: &str = "No preview is available for this file.";
 pub fn media_stage(name: &str) -> String {
     format!("{name}, viewer")
 }
+
+/// `textDiffSummary`: a text diff's counts of added and removed lines.
+pub fn text_diff_summary(added: usize, removed: usize) -> String {
+    let lines = |count: usize| {
+        if count == 1 {
+            "1 line".to_owned()
+        } else {
+            format!("{count} lines")
+        }
+    };
+    format!("{} added, {} removed", lines(added), lines(removed))
+}
+
+/// `textDiffLine`: how a line of a text diff changed, and its numbers on the sides drawn.
+pub fn text_diff_line(
+    change: &str,
+    old_number: Option<usize>,
+    new_number: Option<usize>,
+) -> String {
+    let mut text = match change {
+        "added" => "Added",
+        "removed" => "Removed",
+        _ => "Unchanged",
+    }
+    .to_owned();
+    if let Some(number) = old_number {
+        text.push_str(", old line ");
+        text.push_str(&number.to_string());
+    }
+    if let Some(number) = new_number {
+        text.push_str(", new line ");
+        text.push_str(&number.to_string());
+    }
+    text
+}
+
+/// `textDiffShowLines`: the button that shows folded unchanged lines.
+pub fn text_diff_show_lines(count: usize) -> String {
+    if count == 1 {
+        "Show 1 more line".to_owned()
+    } else {
+        format!("Show {count} more lines")
+    }
+}
+
+/// `textDiffPreviousChange`: names the button that moves to the previous change.
+pub const TEXT_DIFF_PREVIOUS_CHANGE: &str = "Previous change";
+
+/// `textDiffNextChange`: names the button that moves to the next change.
+pub const TEXT_DIFF_NEXT_CHANGE: &str = "Next change";
+
+/// `textDiffLines`: names a unified text diff's pane.
+pub const TEXT_DIFF_LINES: &str = "Lines";
+
+/// `valueBefore`: names the earlier of two values compared.
+pub const VALUE_BEFORE: &str = "Before";
+
+/// `valueAfter`: names the later of two values compared.
+pub const VALUE_AFTER: &str = "After";
