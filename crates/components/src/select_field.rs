@@ -12,7 +12,10 @@ use crate::{
     Validation, ValidationMode,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
-    picker::{Row, RowKey, chips, entry_rows, list, picker_options, step_key},
+    picker::{
+        Row, RowKey, chips, entry_rows, list, picker_options, step_key,
+        tree::{TreeIndex, TreeNode, ValueDisplay},
+    },
     strings,
     text_match::{MatchOptions, normalize_match_text},
 };
@@ -81,6 +84,8 @@ struct Memory {
     popup: Option<Rect>,
     committed: Option<Vec<String>>,
     shown: bool,
+    /// The expanded branches of an open tree.
+    expanded: Vec<String>,
 }
 
 /// The id that stands for no value in a single select's list (`emptyLabel`).
@@ -110,6 +115,10 @@ pub struct SelectField<'a> {
     committed: Option<Vec<String>>,
     error: Option<String>,
     validation_mode: ValidationMode,
+    tree: Option<Vec<TreeNode>>,
+    propagation: bool,
+    selectable_branches: bool,
+    value_display: ValueDisplay,
 }
 
 impl<'a> SelectField<'a> {
@@ -136,6 +145,10 @@ impl<'a> SelectField<'a> {
             committed: None,
             error: None,
             validation_mode: ValidationMode::Immediate,
+            tree: None,
+            propagation: true,
+            selectable_branches: false,
+            value_display: ValueDisplay::Label,
         }
     }
 
@@ -257,6 +270,32 @@ impl<'a> SelectField<'a> {
         self.validation_mode = mode;
         self
     }
+
+    /// Chooses among the nodes of a tree instead of the options (`mode="tree"`,
+    /// RC-SELECT-FIELD-9.1); the list always has a search box.
+    pub fn tree(mut self, nodes: impl IntoIterator<Item = TreeNode>) -> Self {
+        self.tree = Some(nodes.into_iter().collect());
+        self
+    }
+
+    /// In a multiple tree choice, whether choosing a node chooses its descendants and a branch
+    /// is chosen exactly when all its children are; on by default (RC-SELECT-FIELD-10.2).
+    pub fn selection_propagation(mut self, propagation: bool) -> Self {
+        self.propagation = propagation;
+        self
+    }
+
+    /// Lets a tree choice hold branches, not only leaves (RC-SELECT-FIELD-9.6).
+    pub fn selectable_branches(mut self, selectable: bool) -> Self {
+        self.selectable_branches = selectable;
+        self
+    }
+
+    /// How a tree choice reads its nodes: their label or their path (RC-SELECT-FIELD-9.4).
+    pub fn value_display(mut self, display: ValueDisplay) -> Self {
+        self.value_display = display;
+        self
+    }
 }
 
 /// `true` when the option's label or description holds `filter`, ignoring case and accents.
@@ -356,9 +395,45 @@ impl SelectField<'_> {
         if let (Some(label), false) = (&self.empty_label, multiple) {
             entries.insert(0, PickerOption::new(EMPTY_ID, label.clone()).into());
         }
-        let option_count = picker_options(&entries).count();
-        let filterable = self.filterable.unwrap_or(option_count > 10);
         let ids = self.value.ids();
+        // A tree lists its visible nodes as options; every node, read as the value display
+        // asks, names the chosen ones (RC-SELECT-FIELD-9.2, RC-SELECT-FIELD-9.4).
+        let tree_nodes = self.tree.take();
+        let index = tree_nodes.as_deref().map(TreeIndex::new);
+        let mut tree_looks = None;
+        let mut lookup = entries.clone();
+        if let Some(index) = &index {
+            if !memory.open {
+                memory.expanded = index.expanded_for(&ids);
+            }
+            let visible = index.visible(&memory.expanded, &memory.filter);
+            let chosen = index.chosen(&ids, multiple && self.propagation);
+            let (options, looks) = index.row_options(&visible, &chosen);
+            entries = options.into_iter().map(PickerEntry::from).collect();
+            tree_looks = Some(looks);
+            lookup = index
+                .nodes
+                .iter()
+                .map(|indexed| {
+                    let node = indexed.node;
+                    let mut option = PickerOption::new(
+                        node.id.clone(),
+                        index
+                            .display(&node.id, self.value_display)
+                            .unwrap_or_default(),
+                    );
+                    option.icon = node.icon;
+                    option.disabled = node.disabled;
+                    option.into()
+                })
+                .collect();
+        }
+        let option_count = picker_options(&lookup).count();
+        let filterable = index.is_some() || self.filterable.unwrap_or(option_count > 10);
+        let chip_ids = match &index {
+            Some(index) if multiple => index.chip_ids(&ids, self.propagation),
+            _ => ids.clone(),
+        };
         let committed = self
             .committed
             .clone()
@@ -380,10 +455,10 @@ impl SelectField<'_> {
         if !editable && memory.open {
             set_open(&mut memory, false, &mut open_changed);
         }
-        let find = |chosen: &str| picker_options(&entries).find(|option| option.id == chosen);
+        let find = |chosen: &str| picker_options(&lookup).find(|option| option.id == chosen);
         let height = self.size.control_height(tokens);
         let font = theme.control_font(self.size, Weight::Regular);
-        let has_icons = picker_options(&entries).any(|option| option.icon.is_some());
+        let has_icons = picker_options(&lookup).any(|option| option.icon.is_some());
         let placeholder = self
             .placeholder
             .clone()
@@ -400,12 +475,14 @@ impl SelectField<'_> {
                 None => (placeholder.clone(), None, true, false),
             },
             SelectValue::Multiple(_) if ids.is_empty() => (placeholder.clone(), None, true, false),
-            SelectValue::Multiple(_) => (strings::selected_count(ids.len()), None, false, false),
+            SelectValue::Multiple(_) => {
+                (strings::selected_count(chip_ids.len()), None, false, false)
+            }
         };
 
         // Width: the widest label, the padding, the 6 px gap, the chevron and the border
         // (RC-SELECT-FIELD-2.2).
-        let widest = picker_options(&entries)
+        let widest = picker_options(&lookup)
             .map(|option| option.label.as_str())
             .chain([placeholder.as_str()])
             .map(|label| galley(ui, label, font.clone()).size().x)
@@ -430,7 +507,14 @@ impl SelectField<'_> {
         let search_id = id.with("search");
         let trigger_focused = ui.memory(|m| m.has_focus(trigger_id));
         let search_focused = ui.memory(|m| m.has_focus(search_id));
-        let filtered = filter_entries(&entries, if filterable { &memory.filter } else { "" });
+        let filtered = filter_entries(
+            &entries,
+            if filterable && index.is_none() {
+                &memory.filter
+            } else {
+                ""
+            },
+        );
         let mut rows = entry_rows(&filtered);
         let mut activate = None;
         let mut focus_trigger = false;
@@ -470,6 +554,43 @@ impl SelectField<'_> {
             }
             if enter || space {
                 activate.clone_from(&memory.highlight);
+            }
+            // Right expands a branch or steps into it, Left collapses it or steps to its parent,
+            // while the search box is empty (RC-SELECT-FIELD-9.6).
+            if let Some(index) = &index
+                && memory.open
+                && memory.filter.is_empty()
+                && let Some(RowKey::Option(at_id)) = memory.highlight.clone()
+                && let Some(at) = index.find(&at_id)
+            {
+                let (right, left) = ui.input_mut(|input| {
+                    (
+                        input.consume_key(Modifiers::NONE, Key::ArrowRight),
+                        input.consume_key(Modifiers::NONE, Key::ArrowLeft),
+                    )
+                });
+                let children = &index.nodes[at].children;
+                let open = memory.expanded.contains(&at_id);
+                if right && !children.is_empty() {
+                    if open {
+                        memory.highlight =
+                            Some(RowKey::Option(index.nodes[children[0]].node.id.clone()));
+                    } else {
+                        memory.expanded.push(at_id.clone());
+                        ui.ctx().request_repaint();
+                    }
+                    memory.scroll = true;
+                }
+                if left {
+                    if open {
+                        memory.expanded.retain(|branch| *branch != at_id);
+                        ui.ctx().request_repaint();
+                    } else if let Some(parent) = index.nodes[at].parent {
+                        memory.highlight =
+                            Some(RowKey::Option(index.nodes[parent].node.id.clone()));
+                        memory.scroll = true;
+                    }
+                }
             }
         }
         // egui drops focus on Escape before the pass, so an open list closes on it wherever
@@ -529,7 +650,7 @@ impl SelectField<'_> {
         let trigger_rect;
         let frame_rect;
         let frame_shape = ui.painter().add(Shape::Noop);
-        let named: Vec<(String, String, Option<Glyph>)> = ids
+        let named: Vec<(String, String, Option<Glyph>)> = chip_ids
             .iter()
             .map(|chosen| match find(chosen) {
                 Some(option) => (chosen.clone(), option.label.clone(), option.icon),
@@ -625,6 +746,8 @@ impl SelectField<'_> {
             rows.push(Row::Message(strings::NO_RESULTS.to_owned()));
         }
         let mut pressed_inside = false;
+        let mut expand_pressed = None;
+        let mut check_pressed = None;
         if memory.open {
             let mut filter = std::mem::take(&mut memory.filter);
             let focus_search = std::mem::take(&mut memory.focus_search);
@@ -638,15 +761,42 @@ impl SelectField<'_> {
                 });
                 header
             });
-            let selected: Vec<String> = match &self.value {
-                SelectValue::Single(None) if self.empty_label.is_some() => {
+            let selected: Vec<String> = match (&self.value, &index) {
+                (SelectValue::Single(None), None) if self.empty_label.is_some() => {
                     vec![EMPTY_ID.to_owned()]
                 }
+                // A branch whose children are all chosen reads as chosen (RC-SELECT-FIELD-10.2).
+                (SelectValue::Multiple(_), Some(index)) => index
+                    .chosen(&ids, self.propagation)
+                    .into_iter()
+                    .map(|at| index.nodes[at].node.id.clone())
+                    .collect(),
                 _ => ids.clone(),
             };
+            // A tree's popover fits its deepest rows: indent, expand button, checkbox, icon,
+            // label, the rows' 8 px padding and the list's 4 px padding on both sides.
+            let mut anchor = frame_rect;
+            if let Some(index) = &index {
+                let fit = index
+                    .nodes
+                    .iter()
+                    .map(|indexed| {
+                        let node = indexed.node;
+                        indexed.depth as f32 * 20.0
+                            + 20.0
+                            + if multiple { 24.0 } else { 0.0 }
+                            + node.icon.map_or(0.0, |_| self.size.icon_size(tokens) + 8.0)
+                            + galley(ui, node.label.as_str(), font.clone()).size().x
+                            + 4.0
+                            + 8.0
+                            + 8.0
+                    })
+                    .fold(0.0, f32::max);
+                anchor.max.x = anchor.max.x.max(anchor.min.x + fit);
+            }
             let shown_list = list::List {
                 id: id.with("list"),
-                anchor: frame_rect,
+                anchor,
                 rows: &rows,
                 size: self.size,
                 selected: &selected,
@@ -656,6 +806,7 @@ impl SelectField<'_> {
                 header,
                 checkboxes: multiple,
                 blocked: &blocked,
+                tree: tree_looks.as_ref(),
             }
             .show(ui.ctx(), &mut memory.highlight, memory.scroll);
             memory.scroll = false;
@@ -668,8 +819,69 @@ impl SelectField<'_> {
             if shown_list.activated.is_some() {
                 activate = shown_list.activated;
             }
+            expand_pressed = shown_list.expand;
+            check_pressed = shown_list.check;
         } else {
             memory.popup = None;
+        }
+
+        // Picking in a tree: a branch row expands or collapses unless it is an expanded,
+        // choosable branch; a checkbox chooses (RC-SELECT-FIELD-9.3, RC-SELECT-FIELD-9.6,
+        // RC-SELECT-FIELD-10.2).
+        if let Some(index) = &index {
+            let mut choose = check_pressed;
+            let mut toggle = expand_pressed;
+            if let Some(RowKey::Option(picked)) = activate.take() {
+                let expanded =
+                    !memory.filter.trim().is_empty() || memory.expanded.contains(&picked);
+                if index.is_branch(&picked) && (!self.selectable_branches || !expanded) {
+                    toggle = Some(picked);
+                } else {
+                    choose = Some(picked);
+                }
+            }
+            if let Some(branch) = toggle
+                && memory.filter.trim().is_empty()
+            {
+                if memory.expanded.contains(&branch) {
+                    memory.expanded.retain(|open| *open != branch);
+                } else {
+                    memory.expanded.push(branch.clone());
+                }
+                memory.highlight = Some(RowKey::Option(branch));
+                ui.ctx().request_repaint();
+            }
+            if let Some(picked) = choose
+                && editable
+                && index.node(&picked).is_some_and(|node| !node.disabled)
+            {
+                let branch = index.is_branch(&picked);
+                match &mut self.value {
+                    SelectValue::Single(value) => {
+                        if !branch || self.selectable_branches {
+                            if value.as_deref() != Some(picked.as_str()) {
+                                **value = Some(picked);
+                                changed = true;
+                            }
+                            set_open(&mut memory, false, &mut open_changed);
+                            focus_trigger = true;
+                        }
+                    }
+                    SelectValue::Multiple(values) => {
+                        let new = index.toggle(
+                            values,
+                            &picked,
+                            self.propagation,
+                            self.selectable_branches,
+                        );
+                        if new != **values {
+                            **values = new;
+                            changed = true;
+                        }
+                        memory.highlight = Some(RowKey::Option(picked));
+                    }
+                }
+            }
         }
 
         // Picking (RC-SELECT-FIELD-3.3, RC-SELECT-FIELD-3.4).
@@ -741,7 +953,14 @@ impl SelectField<'_> {
         if let Some(chip) = removed
             && let SelectValue::Multiple(values) = &mut self.value
         {
-            values.retain(|value| *value != chip);
+            // With propagation a tree chip takes its descendants and ancestors along
+            // (RC-SELECT-FIELD-10.3).
+            match &index {
+                Some(index) if self.propagation && index.find(&chip).is_some() => {
+                    **values = index.toggle(values, &chip, true, self.selectable_branches);
+                }
+                _ => values.retain(|value| *value != chip),
+            }
             changed = true;
         }
 

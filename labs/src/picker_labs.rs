@@ -3,7 +3,8 @@
 use egui::Ui;
 use rusty_components::{
     ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Glyph, LabelLayout, MenuTrigger,
-    PickerEntry, PickerOption, PickerSection, SelectField, Size, Switch, ValidationMode,
+    PickerEntry, PickerOption, PickerSection, SelectField, Size, Switch, TreeNode, ValidationMode,
+    ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -43,6 +44,8 @@ pub struct PickerState {
     open_on_focus: bool,
     selects: [Option<String>; 8],
     select_many: [Vec<String>; 4],
+    tree_one: [Option<String>; 2],
+    tree_many: [Vec<String>; 2],
 }
 
 impl Default for PickerState {
@@ -78,6 +81,11 @@ impl Default for PickerState {
                 vec!["mint".to_owned(), "tomato".to_owned()],
                 vec!["cherry".to_owned()],
                 Vec::new(),
+            ],
+            tree_one: [Some("oslo".to_owned()), Some("nordics".to_owned())],
+            tree_many: [
+                vec!["bergen".to_owned(), "oslo".to_owned(), "lyon".to_owned()],
+                vec!["norway".to_owned()],
             ],
         }
     }
@@ -370,6 +378,35 @@ pub fn combobox_field(ui: &mut Ui, state: &mut PickerState) {
     );
 }
 
+fn places() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("europe", "Europe").children([
+            TreeNode::new("nordics", "Nordics").children([
+                TreeNode::new("norway", "Norway").children([
+                    TreeNode::new("oslo", "Oslo"),
+                    TreeNode::new("bergen", "Bergen"),
+                ]),
+                TreeNode::new("sweden", "Sweden").children([
+                    TreeNode::new("stockholm", "Stockholm"),
+                    TreeNode::new("malmo", "Malmö"),
+                ]),
+            ]),
+            TreeNode::new("france", "France").children([
+                TreeNode::new("paris", "Paris"),
+                TreeNode::new("lyon", "Lyon"),
+                TreeNode::new("nice", "Nice").disabled(true),
+            ]),
+        ]),
+        TreeNode::new("asia", "Asia").children([
+            TreeNode::new("japan", "Japan").children([
+                TreeNode::new("tokyo", "Tokyo"),
+                TreeNode::new("osaka", "Osaka"),
+            ]),
+            TreeNode::new("vietnam", "Vietnam").children([TreeNode::new("hanoi", "Hanoi")]),
+        ]),
+    ]
+}
+
 /// The select field lab.
 pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
     section(
@@ -466,4 +503,35 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
     if !state.events.is_empty() {
         caption(ui, &state.events.join("\n"));
     }
+}
+
+/// The tree select field lab.
+pub fn select_tree_field(ui: &mut Ui, state: &mut PickerState) {
+    section(
+        ui,
+        "Tree",
+        "Choosing among nested nodes: branches expand (arrow keys, the chevron or a press on the row), the search shows matches with their ancestors, and a multiple choice propagates through branches.",
+        |ui| {
+            row(ui, |ui| {
+                SelectField::single("City", &mut state.tree_one[0])
+                    .tree(places())
+                    .value_display(ValueDisplay::Path)
+                    .clearable(true)
+                    .show(ui);
+                SelectField::single("Region", &mut state.tree_one[1])
+                    .tree(places())
+                    .selectable_branches(true)
+                    .show(ui);
+                SelectField::multiple("Cities", &mut state.tree_many[0])
+                    .tree(places())
+                    .width(260.0)
+                    .show(ui);
+                SelectField::multiple("Places", &mut state.tree_many[1])
+                    .tree(places())
+                    .selection_propagation(false)
+                    .selectable_branches(true)
+                    .show(ui);
+            });
+        },
+    );
 }

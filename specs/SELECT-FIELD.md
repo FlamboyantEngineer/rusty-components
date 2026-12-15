@@ -10,8 +10,8 @@ state, `specs/FIELD.md`) and the picker list, rows and chips with the combobox
 Not ported: remote search through a source (`loadItems`, paging, search status, remembered
 options), custom option content, list virtualization (the list scrolls within 320 px), the
 previous-value line and restore button, bulk membership (indeterminate options), native
-presentation, the composed parts, form values and popup attributes. The tree select
-(`SelectTreeField`, ui-components sections 9 and 10) follows in its own change.
+presentation, the composed parts, form values and popup attributes; in the tree, lazy branches
+(`hasChildItems`, `onLoadChildren`) and virtualization.
 
 ## RC-SELECT-FIELD-1 Field
 
@@ -69,3 +69,36 @@ presentation, the composed parts, form values and popup attributes. The tree sel
   editable, optional select has a value; it empties the value and focuses the trigger.
 - **8.2** `max_values` caps a multiple select: once reached, the unchosen options are disabled
   until a value is removed.
+
+## RC-SELECT-FIELD-9 Tree: trigger and list
+
+- **9.1** `tree(nodes)` chooses among `TreeNode`s (id, label, icon, disabled, children) instead of
+  options; the field, trigger, clear button and validation stay as above.
+- **9.2** The list is a tree named by the label, led by the search box, and at least as wide as its
+  deepest row. Rows indent 20 px a level and lead with a 20 px expand button (a spacer on leaves);
+  each is a tree item reporting its level, whether it is chosen and, for branches, whether it is
+  expanded. Every opening starts with the search empty and the ancestors of the chosen nodes
+  expanded.
+- **9.3** In a single choice, pressing a leaf, or Enter on it, makes it the value, closes the list
+  and focuses the trigger.
+- **9.4** `value_display(ValueDisplay::Path)` reads a chosen node as its ancestors' labels and its
+  own joined by `/` (`Europe/Norway/Oslo`), in the trigger and the chips; the default reads its
+  label.
+- **9.5** A chosen id no node names reads as the id itself, in italics.
+- **9.6** Pressing a branch row, or Enter on it, or its expand button, expands or collapses it and
+  chooses nothing. Right expands the highlighted branch or steps to its first child; Left
+  collapses it or steps to its parent (while the search box is empty). With
+  `selectable_branches`, a press on an expanded branch chooses it.
+
+## RC-SELECT-FIELD-10 Tree: search and multiple choice
+
+- **10.1** Text in the search box shows the nodes whose label holds every word, with their
+  ancestors and descendants, all expanded.
+- **10.2** A multiple tree choice draws a checkbox on every row and keeps the list open. With
+  `selection_propagation` (the default), choosing a node chooses its descendants, a branch is
+  chosen exactly when all its children are and partly chosen branches show a dash; the value holds
+  leaves only unless `selectable_branches`. Without propagation each row is chosen on its own. A
+  branch's checkbox chooses; a press elsewhere on a branch row expands it. The trigger counts the
+  chips.
+- **10.3** With propagation the chips name each chosen node whose parent is not chosen; removing a
+  chip removes that node with its descendants and ancestors.

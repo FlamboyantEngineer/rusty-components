@@ -73,6 +73,8 @@ pub enum Lab {
     ComboboxField,
     /// Select fields.
     SelectField,
+    /// Tree select fields.
+    SelectTreeField,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -242,6 +244,7 @@ impl Lab {
         Self::Combobox,
         Self::ComboboxField,
         Self::SelectField,
+        Self::SelectTreeField,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -340,6 +343,7 @@ impl Lab {
             Self::Combobox => "combobox",
             Self::ComboboxField => "combobox-field",
             Self::SelectField => "select-field",
+            Self::SelectTreeField => "select-tree-field",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -444,6 +448,7 @@ impl Lab {
             Self::Combobox => "Combobox",
             Self::ComboboxField => "Combobox field",
             Self::SelectField => "Select field",
+            Self::SelectTreeField => "Tree select field",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -568,6 +573,9 @@ impl Lab {
             }
             Self::SelectField => {
                 "A field that picks one or several options from a list, with search, chips, a limit and the field states."
+            }
+            Self::SelectTreeField => {
+                "A select field that chooses among nested nodes, with search, paths and propagation through branches."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -782,6 +790,7 @@ impl Lab {
             Self::Combobox => picker_labs::combobox(ui, &mut state.pickers),
             Self::ComboboxField => picker_labs::combobox_field(ui, &mut state.pickers),
             Self::SelectField => picker_labs::select_field(ui, &mut state.pickers),
+            Self::SelectTreeField => picker_labs::select_tree_field(ui, &mut state.pickers),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
