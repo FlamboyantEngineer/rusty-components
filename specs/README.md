@@ -37,6 +37,7 @@ same pull request.
 | [TIMELINE.md](TIMELINE.md) | Timeline |
 | [CALENDAR-VIEW.md](CALENDAR-VIEW.md) | Calendar view |
 | [BOARD.md](BOARD.md) | Board |
+| [DASHBOARD-GRID.md](DASHBOARD-GRID.md) | Dashboard grid |
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |

@@ -49,6 +49,7 @@ mod common;
 mod condition_builder;
 mod content;
 mod conversation;
+mod dashboard_grid;
 mod date_time_field;
 mod description_list;
 mod dock;
@@ -216,6 +217,12 @@ pub use content::{
 };
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
+};
+pub use dashboard_grid::{
+    DashboardGrid, DashboardGridResponse, DashboardItem, DashboardSpaceAction, DashboardTile,
+    DashboardTileAction, DashboardTileMenuAction, DashboardTileMenuEntry, fit_columns,
+    normalize_dashboard_layout, place_dashboard_item, place_dashboard_tiles,
+    reflow_dashboard_layout,
 };
 pub use date_time_field::{
     DatePreset, DateRange, DateTimeField, DateTimeFieldResponse, DateTimeMode, DateUnit,

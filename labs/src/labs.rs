@@ -114,6 +114,8 @@ pub enum Lab {
     CalendarView,
     /// Cards in columns and lanes, moved by drag and keys.
     Board,
+    /// Tiles on a grid of columns and rows.
+    DashboardGrid,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -359,6 +361,7 @@ impl Lab {
         Self::Timeline,
         Self::CalendarView,
         Self::Board,
+        Self::DashboardGrid,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -503,6 +506,7 @@ impl Lab {
             Self::Timeline => "timeline",
             Self::CalendarView => "calendar-view",
             Self::Board => "board",
+            Self::DashboardGrid => "dashboard-grid",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -653,6 +657,7 @@ impl Lab {
             Self::Timeline => "Timeline",
             Self::CalendarView => "Calendar view",
             Self::Board => "Board",
+            Self::DashboardGrid => "Dashboard grid",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -851,6 +856,9 @@ impl Lab {
             }
             Self::Board => {
                 "Cards in columns and lanes, counted against limits and moved by drag and keys."
+            }
+            Self::DashboardGrid => {
+                "Tiles on a column grid, moved and resized by drag and keys, reflowed when narrow."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -1165,6 +1173,7 @@ impl Lab {
             Self::Timeline => data_view_labs::timeline(ui, &mut state.data_views),
             Self::CalendarView => data_view_labs::calendar_view(ui, &mut state.data_views),
             Self::Board => data_view_labs::board(ui, &mut state.data_views),
+            Self::DashboardGrid => data_view_labs::dashboard_grid(ui, &mut state.data_views),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),

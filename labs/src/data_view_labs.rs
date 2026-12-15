@@ -1,14 +1,16 @@
-//! The data view labs: timeline, calendar view and board. The labs own their items and apply each
+//! The data view labs: timeline, calendar view, board and dashboard grid. The labs own their items and apply each
 //! change, as an owner does.
 
 use std::collections::BTreeSet;
 
 use egui::Ui;
 use rusty_components::{
-    Badge, Board, BoardColumn, BoardLane, CalendarDragMode, CalendarEvent, CalendarMenuEntry,
-    CalendarTime, CalendarView, CalendarViewKind, CalendarViewState, Checkbox, Date, Glyph,
-    MenuEntry, SegmentedChoice, SelectionMode, Size, Timeline, TimelineDependency, TimelineItem,
-    TimelineRow, TimelineScale, Tone, apply_board_move, apply_column_move,
+    Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
+    CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
+    CalendarViewState, Card, Checkbox, DashboardGrid, DashboardItem, DashboardTile,
+    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MenuEntry,
+    SegmentedChoice, SelectionMode, Size, Timeline, TimelineDependency, TimelineItem, TimelineRow,
+    TimelineScale, Tone, Variant, apply_board_move, apply_column_move,
 };
 
 use crate::section::{caption, section};
@@ -23,6 +25,7 @@ pub struct DataViewState {
     timeline: TimelineLab,
     calendar: CalendarLab,
     board: BoardLab,
+    dashboard: DashboardLab,
 }
 
 /// The timeline lab's plan.
@@ -568,6 +571,226 @@ pub fn board(ui: &mut Ui, state: &mut DataViewState) {
                 ui,
                 &format!("Last: {}.", lab.log.last().map_or("none", String::as_str)),
             );
+        },
+    );
+}
+
+/// The dashboard grid lab's layouts.
+#[derive(Debug)]
+struct DashboardLab {
+    layout: Vec<DashboardItem>,
+    editing: bool,
+    notes: usize,
+    log: Vec<String>,
+    states: Vec<Vec<DashboardItem>>,
+}
+
+fn small_layout() -> Vec<DashboardItem> {
+    vec![
+        DashboardItem::new("a", 0, 0, 2, 1),
+        DashboardItem::new("b", 2, 0, 1, 1),
+        DashboardItem::new("c", 0, 1, 3, 1),
+    ]
+}
+
+impl Default for DashboardLab {
+    fn default() -> Self {
+        Self {
+            layout: vec![
+                DashboardItem::new("visitors", 0, 0, 3, 1),
+                DashboardItem::new("orders", 3, 0, 3, 1),
+                DashboardItem::new("results", 6, 0, 6, 3),
+                DashboardItem::new("crates", 0, 1, 6, 3),
+                DashboardItem::new("notes", 6, 3, 4, 1),
+            ],
+            editing: true,
+            notes: 0,
+            log: Vec::new(),
+            states: vec![small_layout(); 6],
+        }
+    }
+}
+
+/// A tile's title in the overview.
+fn tile_title(id: &str) -> String {
+    match id {
+        "visitors" => "Visitors".to_owned(),
+        "orders" => "Orders".to_owned(),
+        "results" => "Run results".to_owned(),
+        "crates" => "Crates by quarter".to_owned(),
+        "notes" => "Notes".to_owned(),
+        other => format!("Note {}", other.trim_start_matches("note-")),
+    }
+}
+
+/// The content of an overview tile.
+fn tile_content(ui: &mut Ui, item: &DashboardItem) {
+    let title = tile_title(&item.id);
+    match item.id.as_str() {
+        "visitors" | "orders" => {
+            let value = if item.id == "visitors" { "1284" } else { "312" };
+            let _ = Card::new(("tile", &item.id)).title(title).show(ui, |ui| {
+                ui.label(egui::RichText::new(value).strong().size(20.0));
+            });
+        }
+        "results" => {
+            egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                let _ = DonutChart::new("tile-results", title)
+                    .diameter(120.0)
+                    .segment(DonutSegment::new("passed", "Passed", 214.0).tone(Tone::Success))
+                    .segment(DonutSegment::new("failed", "Failed", 6.0).tone(Tone::Danger))
+                    .segment(DonutSegment::new("skipped", "Skipped", 2.0).tone(Tone::Neutral))
+                    .show(ui);
+            });
+        }
+        "crates" => {
+            egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                let _ = BarChart::new("tile-crates", title)
+                    .categories(["Q1", "Q2", "Q3", "Q4"])
+                    .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0, 48.0]))
+                    .series(BarSeries::new("pears", "Pears", [24.0, 31.0, 28.0, 35.0]))
+                    .height(200.0)
+                    .show(ui);
+            });
+        }
+        "notes" => {
+            let _ = Card::new(("tile", &item.id)).title(title).show(ui, |ui| {
+                ui.label("Release review on Thursday.");
+            });
+        }
+        _ => {
+            let _ = Card::new(("tile", &item.id)).title(title).show(ui, |ui| {
+                ui.label("Draft");
+            });
+        }
+    }
+}
+
+/// The layout as text: each tile's column, row, width and height.
+fn layout_text(layout: &[DashboardItem]) -> String {
+    layout
+        .iter()
+        .map(|item| format!("{} {},{} {}x{}", item.id, item.x, item.y, item.w, item.h))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The dashboard grid: edit mode, menus, minimum spans and reflow.
+pub fn dashboard_grid(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.dashboard;
+    section(
+        ui,
+        "Edit mode",
+        "Each tile shows a move grip at the middle of its top edge and a diagonal resize arrow at its end corner, laid over the tile. Drag them, or focus one and press the arrow keys; tiles in the way move down, and a resize stops at the last column. Crates by quarter and Run results keep at least 3 columns and the others 2; Crates by quarter keeps at least 2 rows. Right-click a tile, or press Shift+F10 in it, for Move, Resize, Remove and Full width; right-click the empty space to add a note there.",
+        |ui| {
+            let label = if lab.editing {
+                "Done editing"
+            } else {
+                "Edit layout"
+            };
+            if ui
+                .add(Button::new(label).variant(Variant::Outline))
+                .clicked()
+            {
+                lab.editing = !lab.editing;
+            }
+            ui.add_space(12.0);
+            let response = DashboardGrid::new("Overview", &mut lab.layout)
+                .editing(lab.editing)
+                .row_height(112.0)
+                .tile(|item| {
+                    let wide = item.id == "crates" || item.id == "results";
+                    DashboardTile::new(tile_title(&item.id))
+                        .min_columns(if wide { 3 } else { 2 })
+                        .min_rows(if item.id == "crates" { 2 } else { 1 })
+                })
+                .tile_menu(vec![
+                    DashboardTileMenuEntry::Builtin(DashboardTileAction::Move),
+                    DashboardTileMenuEntry::Builtin(DashboardTileAction::Resize),
+                    DashboardTileMenuEntry::Builtin(DashboardTileAction::Remove),
+                    DashboardTileMenuEntry::Entry(MenuEntry::Separator),
+                    DashboardTileMenuEntry::Entry(MenuEntry::Item(MenuEntry::item(
+                        "full-width",
+                        "Full width",
+                    ))),
+                ])
+                .tile_menu_icons(&[
+                    (DashboardTileAction::Move, Glyph::ArrowsPointingOut),
+                    (DashboardTileAction::Remove, Glyph::Trash),
+                ])
+                .space_menu(vec![MenuEntry::Item(MenuEntry::item(
+                    "add-note",
+                    "Add a note here",
+                ))])
+                .show(ui, tile_content);
+            if let Some(action) = response.tile_action {
+                lab.log
+                    .push(format!("{} {}", action.action, action.item.id));
+                if action.action == "full-width"
+                    && let Some(item) = lab.layout.iter_mut().find(|item| item.id == action.item.id)
+                {
+                    item.x = 0;
+                    item.w = 12;
+                }
+            }
+            if let Some(space) = response.space_action {
+                lab.notes += 1;
+                lab.layout.push(DashboardItem::new(
+                    format!("note-{}", lab.notes),
+                    space.x.min(10),
+                    space.y,
+                    2,
+                    1,
+                ));
+                lab.log
+                    .push(format!("added a note at {},{}", space.x, space.y));
+            }
+            ui.add_space(8.0);
+            caption(ui, &layout_text(&lab.layout));
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Reading and editing a small grid on three columns. At 320 points three 100 point columns and their two gaps no longer fit, so it reflows onto two columns, and narrower onto one, read only.",
+        |ui| {
+            let widths = [("wide", 360.0), ("tight", 320.0), ("narrow", 140.0)];
+            let mut layouts = lab.states.iter_mut();
+            for mode in ["reading", "editing"] {
+                ui.horizontal_top(|ui| {
+                    for (name, width) in widths {
+                        let Some(layout) = layouts.next() else {
+                            return;
+                        };
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, 220.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(width);
+                                caption(ui, &format!("{mode}, {name}"));
+                                let _ = DashboardGrid::new(format!("{mode} {name} grid"), layout)
+                                    .columns(3)
+                                    .min_column_width(100.0)
+                                    .row_height(48.0)
+                                    .editing(mode == "editing")
+                                    .tile(|item| {
+                                        DashboardTile::new(format!(
+                                            "Tile {}",
+                                            item.id.to_uppercase()
+                                        ))
+                                    })
+                                    .show(ui, |ui, item| {
+                                        egui::Frame::new().inner_margin(8).show(ui, |ui| {
+                                            ui.label(format!("Tile {}", item.id.to_uppercase()));
+                                        });
+                                    });
+                            },
+                        );
+                        ui.add_space(24.0);
+                    }
+                });
+                ui.add_space(16.0);
+            }
         },
     );
 }
