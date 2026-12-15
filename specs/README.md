@@ -29,6 +29,9 @@ same pull request.
 | [MASKED-TEXT-FIELD.md](MASKED-TEXT-FIELD.md) | Masked text field |
 | [COLOR-SWATCH.md](COLOR-SWATCH.md) | Color swatch, swatch picker, swatch button |
 | [GRID-SIZE-PICKER.md](GRID-SIZE-PICKER.md) | Grid size picker |
+| [INLINE-EDIT.md](INLINE-EDIT.md) | Inline edit |
+| [TAG-GROUP.md](TAG-GROUP.md) | Tag group |
+| [TAGS-INPUT.md](TAGS-INPUT.md) | Tags input |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

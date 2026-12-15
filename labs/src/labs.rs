@@ -13,6 +13,7 @@ use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
 use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
+use crate::editing_labs::{self, EditingState};
 use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
@@ -86,6 +87,12 @@ pub enum Lab {
     ColorSwatch,
     /// A table size picked from a grid.
     GridSizePicker,
+    /// A value read in place that turns into its editor.
+    InlineEdit,
+    /// Focusable, removable, selectable tags.
+    TagGroup,
+    /// A field for a list of free-text values.
+    TagsInput,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -242,6 +249,9 @@ impl Lab {
         Self::MaskedTextField,
         Self::ColorSwatch,
         Self::GridSizePicker,
+        Self::InlineEdit,
+        Self::TagGroup,
+        Self::TagsInput,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -337,6 +347,9 @@ impl Lab {
             Self::MaskedTextField => "masked-text-field",
             Self::ColorSwatch => "color-swatch",
             Self::GridSizePicker => "grid-size-picker",
+            Self::InlineEdit => "inline-edit",
+            Self::TagGroup => "tag-group",
+            Self::TagsInput => "tags-input",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -438,6 +451,9 @@ impl Lab {
             Self::MaskedTextField => "Masked text field",
             Self::ColorSwatch => "Color swatch",
             Self::GridSizePicker => "Grid size picker",
+            Self::InlineEdit => "Inline edit",
+            Self::TagGroup => "Tag group",
+            Self::TagsInput => "Tags input",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -572,6 +588,11 @@ impl Lab {
                 "Colors named for assistive technology, a swatch list to pick from and color buttons."
             }
             Self::GridSizePicker => "Rows and columns chosen from a growing grid of cells.",
+            Self::InlineEdit => "A value read in place that opens its editor, saves and cancels.",
+            Self::TagGroup => "Tags with one tab stop, removal by key or button, and selection.",
+            Self::TagsInput => {
+                "Free-text values typed, pasted or edited as tags, with duplicates refused."
+            }
             Self::NumberField => {
                 "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons."
             }
@@ -772,6 +793,9 @@ impl Lab {
             Self::GridSizePicker => {
                 simple_field_labs::grid_size_picker(ui, &mut state.simple_fields);
             }
+            Self::InlineEdit => editing_labs::inline_edit(ui, &mut state.editing),
+            Self::TagGroup => editing_labs::tag_group(ui, &mut state.editing),
+            Self::TagsInput => editing_labs::tags_input(ui, &mut state.editing),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
@@ -840,6 +864,7 @@ impl Lab {
             .chain(state.layout.events())
             .chain(state.fields.events())
             .chain(state.simple_fields.events())
+            .chain(state.editing.events())
             .chain(state.number_field.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
@@ -872,6 +897,7 @@ pub struct State {
     layout: LayoutState,
     fields: FieldState,
     simple_fields: SimpleFieldState,
+    editing: EditingState,
     pickers: PickerState,
     number_field: NumberFieldState,
     navigation: NavigationState,
@@ -908,6 +934,7 @@ impl Default for State {
             layout: LayoutState::default(),
             fields: FieldState::default(),
             simple_fields: SimpleFieldState::default(),
+            editing: EditingState::default(),
             pickers: PickerState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),

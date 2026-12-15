@@ -1,0 +1,952 @@
+//! Tags input: a field for a list of free-text values (`specs/TAGS-INPUT.md`, after
+//! ui-components' `TagsInput`, `tag-entry.ts` and `labs/reference/tags-input.css`).
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use egui::{
+    Event, Id, ImeEvent, Key, Modifiers, Rect, Response, RichText, Sense, Shape, TextEdit, Ui,
+    UiBuilder, accesskit, pos2, text_edit::TextEditState, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    FieldContext, FieldReport, Issue, MatchOptions, SelectionMode, Tone, Validation,
+    field::{FrameState, frame_shapes},
+    field_value::{FieldOptions, field_option_setters, restore_button, validation_shown},
+    input_group::{BareText, bare_edit},
+    normalize_match_text, strings,
+    tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
+};
+
+/// When two tags are equal, so the second is a duplicate (`duplicateMatch`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum DuplicateMatch {
+    /// They differ at most in case or accents. The default.
+    #[default]
+    Similar,
+    /// Their text is identical.
+    Exact,
+}
+
+/// A caller's check of a new tag: a message refuses it.
+type TagCheck<'a> = Box<dyn Fn(&str) -> Option<String> + 'a>;
+
+/// What a field accepts as a new tag (`TagRules`).
+pub(crate) struct TagRules<'a> {
+    pub delimiters: Vec<String>,
+    pub max_values: Option<usize>,
+    pub allows_duplicates: bool,
+    pub duplicate_match: DuplicateMatch,
+    pub validate: Option<TagCheck<'a>>,
+}
+
+impl TagRules<'_> {
+    fn same(&self, a: &str, b: &str) -> bool {
+        match self.duplicate_match {
+            DuplicateMatch::Exact => a == b,
+            DuplicateMatch::Similar => fold(a) == fold(b),
+        }
+    }
+
+    /// Why the field refuses `tag` beside `value`: full, a duplicate, or the caller's check
+    /// (RC-TAGS-INPUT-1.3).
+    pub fn check(&self, tag: &str, value: &[String]) -> Option<Issue> {
+        if let Some(max) = self.max_values
+            && value.len() >= max
+        {
+            return Some(
+                Issue::error(strings::too_many_values(max))
+                    .with_validity(crate::Validity::RangeOverflow),
+            );
+        }
+        if !self.allows_duplicates && value.iter().any(|held| self.same(held, tag)) {
+            return Some(Issue::error(strings::duplicate_value(tag)));
+        }
+        self.validate
+            .as_ref()
+            .and_then(|validate| validate(tag))
+            .map(Issue::error)
+    }
+
+    /// The first tag a given value repeats, while duplicates are refused.
+    fn check_given(&self, value: &[String]) -> Option<Issue> {
+        if self.allows_duplicates {
+            return None;
+        }
+        value
+            .iter()
+            .enumerate()
+            .find(|(at, tag)| value[..*at].iter().any(|earlier| self.same(earlier, tag)))
+            .map(|(_, tag)| Issue::error(strings::duplicate_value(tag)))
+    }
+
+    /// Splits text at each delimiter and line break.
+    pub fn split<'t>(&self, text: &'t str) -> Vec<&'t str> {
+        let mut parts = Vec::new();
+        let mut start = 0;
+        let mut at = 0;
+        while at < text.len() {
+            let rest = &text[at..];
+            let found = if rest.starts_with("\r\n") {
+                Some(2)
+            } else if rest.starts_with(['\r', '\n']) {
+                Some(1)
+            } else {
+                self.delimiters
+                    .iter()
+                    .filter(|delimiter| !delimiter.is_empty())
+                    .find(|delimiter| rest.starts_with(delimiter.as_str()))
+                    .map(String::len)
+            };
+            if let Some(length) = found {
+                parts.push(&text[start..at]);
+                at += length;
+                start = at;
+            } else {
+                at += rest.chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        parts.push(&text[start..]);
+        parts
+    }
+
+    /// Whether the text holds a delimiter or a line break.
+    pub fn splits(&self, text: &str) -> bool {
+        self.split(text).len() > 1
+    }
+
+    /// Turns entered text into tags, trimmed, skipping empty ones. With `keep_last` the text
+    /// after the last delimiter stays in the input; refused tags stay too, ahead of it, joined
+    /// by the first delimiter (RC-TAGS-INPUT-1.2).
+    pub fn resolve(&self, text: &str, keep_last: bool, value: &[String]) -> TagEntry {
+        let mut parts = self.split(text);
+        let last = if keep_last { parts.pop() } else { None };
+        let mut held: Vec<String> = value.to_vec();
+        let mut added = Vec::new();
+        let mut refused = Vec::new();
+        for part in parts {
+            let tag = part.trim();
+            if tag.is_empty() {
+                continue;
+            }
+            if self.check(tag, &held).is_some() {
+                refused.push(tag.to_owned());
+            } else {
+                added.push(tag.to_owned());
+                held.push(tag.to_owned());
+            }
+        }
+        let mut kept = refused.clone();
+        if let Some(last) = last.filter(|last| !last.is_empty()) {
+            kept.push(last.to_owned());
+        }
+        let joiner = self.delimiters.first().map_or(" ", String::as_str);
+        TagEntry {
+            added,
+            input: kept.join(joiner),
+            rejected: refused.into_iter().next(),
+        }
+    }
+
+    /// Replaces the tag at `index` with `text`, trimmed and checked against the other tags; an
+    /// empty edit removes the tag, an unchanged one keeps the value (RC-TAGS-INPUT-2.2).
+    pub fn replace(
+        &self,
+        value: &[String],
+        index: usize,
+        text: &str,
+    ) -> Result<Option<Vec<String>>, Issue> {
+        let tag = text.trim();
+        if value.get(index).is_some_and(|held| held == tag) {
+            return Ok(None);
+        }
+        let mut others = value.to_vec();
+        others.remove(index);
+        if tag.is_empty() {
+            return Ok(Some(others));
+        }
+        if let Some(issue) = self.check(tag, &others) {
+            return Err(issue);
+        }
+        let mut next = value.to_vec();
+        tag.clone_into(&mut next[index]);
+        Ok(Some(next))
+    }
+}
+
+/// Case and accents folded away, as a base-strength collator compares.
+fn fold(text: &str) -> String {
+    normalize_match_text(
+        text,
+        MatchOptions {
+            match_words: false,
+            ignore_accents: true,
+        },
+    )
+}
+
+/// The outcome of entering text: the tags it adds and what stays in the input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TagEntry {
+    pub added: Vec<String>,
+    pub input: String,
+    pub rejected: Option<String>,
+}
+
+/// A tag being edited: its place, its text, the draft, and why the field refused the draft.
+#[derive(Clone, Debug)]
+struct OpenEdit {
+    index: usize,
+    tag: String,
+    draft: String,
+    issue: Option<Issue>,
+    /// The editor takes focus next frame.
+    focus: bool,
+}
+
+/// What a tags input keeps between frames.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    committed: Option<Vec<String>>,
+    text: String,
+    /// The tag the field refused and the input text that still holds it.
+    attempt: Option<(String, String)>,
+    edit: Option<OpenEdit>,
+    focus_within: bool,
+    input_focused: bool,
+    editor_focused: bool,
+    composing: bool,
+    /// The tag to focus once an edit has ended by a key.
+    focus_tag: Option<usize>,
+}
+
+/// A field for a list of free-text values, as ui-components' `TagsInput` (RC-TAGS-INPUT-1):
+/// typed text becomes a tag on Enter, on a delimiter (a comma by default) or when pasted as a
+/// list, and shows as a tag before the input. A tag the field refuses (past
+/// [`TagsInput::max_values`], a duplicate, or refused by [`TagsInput::validate_tag`]) stays in the
+/// input and the field shows why. Each added, removed or edited tag commits.
+///
+/// ```no_run
+/// # egui::__run_test_ui(|ui| {
+/// # let mut labels = vec![String::from("draft")];
+/// use rusty_components::TagsInput;
+/// let field = TagsInput::new("Labels", &mut labels).placeholder("Add a label").show(ui);
+/// if let Some(saved) = field.committed {
+///     // Save `saved`.
+/// }
+/// # });
+/// ```
+#[must_use = "show it with `.show(ui)`"]
+pub struct TagsInput<'a> {
+    options: FieldOptions,
+    value: &'a mut Vec<String>,
+    committed: Option<&'a [String]>,
+    text: Option<&'a mut String>,
+    placeholder: Option<String>,
+    rules: TagRules<'a>,
+    add_on_blur: bool,
+    allows_editing: bool,
+}
+
+/// What [`TagsInput::show`] reports.
+pub struct TagsInputResponse {
+    /// The text input's response.
+    pub response: Response,
+    /// The tags changed this frame: added, removed, edited or restored.
+    pub changed: bool,
+    /// The tags a change committed this frame (`onCommit`); a restore commits nothing.
+    pub committed: Option<Vec<String>>,
+    /// The restore button put the committed tags back this frame.
+    pub restored: bool,
+    /// The tags differ from the committed tags.
+    pub dirty: bool,
+    /// The validation the field shows.
+    pub validation: Validation,
+}
+
+impl fmt::Debug for TagsInputResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TagsInputResponse")
+            .field("changed", &self.changed)
+            .field("committed", &self.committed)
+            .field("restored", &self.restored)
+            .field("dirty", &self.dirty)
+            .field("validation", &self.validation)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> TagsInput<'a> {
+    /// A field named `label` editing the tags in `value`. Unless [`Self::committed`] says
+    /// otherwise, the tags it first shows are committed, and each change commits.
+    pub fn new(label: impl Into<String>, value: &'a mut Vec<String>) -> Self {
+        Self {
+            options: FieldOptions::new(label.into()),
+            value,
+            committed: None,
+            text: None,
+            placeholder: None,
+            rules: TagRules {
+                delimiters: vec![",".to_owned()],
+                max_values: None,
+                allows_duplicates: false,
+                duplicate_match: DuplicateMatch::Similar,
+                validate: None,
+            },
+            add_on_blur: false,
+            allows_editing: false,
+        }
+    }
+
+    field_option_setters!();
+
+    /// The committed tags, which the caller controls: the field is dirty while the tags differ.
+    pub fn committed(mut self, committed: &'a [String]) -> Self {
+        self.committed = Some(committed);
+        self
+    }
+
+    /// The text typed in the input and not yet added, controlled (`inputValue`).
+    pub fn text(mut self, text: &'a mut String) -> Self {
+        self.text = Some(text);
+        self
+    }
+
+    /// A hint in the empty input.
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// The text that ends a tag besides Enter and a pasted line break; a comma by default.
+    pub fn delimiters(mut self, delimiters: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.rules.delimiters = delimiters.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The most tags the field takes; a tag past it is refused.
+    pub fn max_values(mut self, max_values: usize) -> Self {
+        self.rules.max_values = Some(max_values);
+        self
+    }
+
+    /// Accepts a tag equal to one the field already holds.
+    pub fn allows_duplicates(mut self, allows: bool) -> Self {
+        self.rules.allows_duplicates = allows;
+        self
+    }
+
+    /// When two tags are duplicates; similar (case and accents aside) by default.
+    pub fn duplicate_match(mut self, duplicate_match: DuplicateMatch) -> Self {
+        self.rules.duplicate_match = duplicate_match;
+        self
+    }
+
+    /// Checks a tag before it is added: a returned message refuses it.
+    pub fn validate_tag(mut self, validate: impl Fn(&str) -> Option<String> + 'a) -> Self {
+        self.rules.validate = Some(Box::new(validate));
+        self
+    }
+
+    /// Adds the typed text as tags when focus leaves the field.
+    pub fn add_on_blur(mut self, add_on_blur: bool) -> Self {
+        self.add_on_blur = add_on_blur;
+        self
+    }
+
+    /// Lets the reader edit a tag in place: Enter or F2 on a focused tag, or a double click
+    /// (RC-TAGS-INPUT-2).
+    pub fn allows_editing(mut self, allows: bool) -> Self {
+        self.allows_editing = allows;
+        self
+    }
+
+    /// Draws the field and reports what happened.
+    pub fn show(self, ui: &mut Ui) -> TagsInputResponse {
+        let (field, salt) = self.options.field();
+        let enabled = self.options.enabled && ui.is_enabled();
+        ui.add_enabled_ui(enabled, |ui| {
+            field
+                .show(ui, salt, |ui, context| self.control(ui, context, enabled))
+                .inner
+        })
+        .inner
+    }
+
+    #[allow(clippy::too_many_lines)] // One frame of the field, in the order the browser runs it.
+    fn control(
+        mut self,
+        ui: &mut Ui,
+        context: &FieldContext,
+        enabled: bool,
+    ) -> (TagsInputResponse, FieldReport) {
+        let theme = Theme::of(ui);
+        let memory_id = context.id.with("tags");
+        let input_id = context.control_id;
+        let tags_id = context.id.with("tag-list");
+        let mut memory: Memory =
+            ui.data(|data| data.get_temp(memory_id))
+                .unwrap_or_else(|| Memory {
+                    committed: Some(self.value.clone()),
+                    ..Memory::default()
+                });
+        let committed = self.committed.map_or_else(
+            || memory.committed.clone().unwrap_or_default(),
+            <[String]>::to_vec,
+        );
+        let locked = self.options.read_only || !enabled;
+        let mut text = self
+            .text
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| memory.text.clone());
+        // An edit whose tag left its place, or a field that stopped being editable, ends.
+        if memory.edit.as_ref().is_some_and(|edit| {
+            locked || !self.allows_editing || self.value.get(edit.index) != Some(&edit.tag)
+        }) {
+            memory.edit = None;
+        }
+        let mut changed = false;
+        let mut commit = false;
+        let mut reveal = false;
+        let mut focus_input = false;
+        let mut focus_tag: Option<usize> = memory.focus_tag.take();
+
+        // The input's keys and paste, read before the text edit sees them (RC-TAGS-INPUT-1.4).
+        let mut to_last_tag = false;
+        let mut enter_text: Option<String> = None;
+        if memory.input_focused && !locked {
+            let caret_at_start = TextEditState::load(ui.ctx(), input_id)
+                .and_then(|state| state.cursor.char_range())
+                .is_none_or(|range| range.primary.index.0 == 0 && range.secondary.index.0 == 0);
+            let events = ui.input(|input| input.events.clone());
+            let mut drop_paste = false;
+            for event in &events {
+                match event {
+                    Event::Ime(ImeEvent::Preedit { text, .. }) => {
+                        memory.composing = !text.is_empty();
+                    }
+                    Event::Ime(ImeEvent::Commit(_)) => memory.composing = false,
+                    Event::Key {
+                        key: Key::Enter,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if !memory.composing && modifiers.is_none() && !text.trim().is_empty() => {
+                        enter_text = Some(text.clone());
+                    }
+                    Event::Key {
+                        key: Key::Backspace,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.is_none() && text.is_empty() => to_last_tag = true,
+                    Event::Key {
+                        key: Key::ArrowLeft,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.is_none() && caret_at_start => to_last_tag = true,
+                    Event::Paste(pasted) if self.rules.splits(pasted) => {
+                        let (start, end) = selection_bytes(ui, input_id, &text);
+                        enter_text = Some(format!("{}{pasted}{}", &text[..start], &text[end..]));
+                        drop_paste = true;
+                    }
+                    _ => {}
+                }
+            }
+            if drop_paste {
+                ui.input_mut(|input| {
+                    input
+                        .events
+                        .retain(|event| !matches!(event, Event::Paste(_)));
+                });
+            }
+            if enter_text.is_some() {
+                ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+            }
+            if to_last_tag && !self.value.is_empty() {
+                ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowLeft));
+                focus_tag = Some(self.value.len() - 1);
+            }
+        }
+
+        // The tag editor's keys: Enter accepts, Escape restores the tag (RC-TAGS-INPUT-2.2).
+        let mut finish: Option<(bool, bool)> = None;
+        if memory.editor_focused && memory.edit.is_some() {
+            ui.input_mut(|input| {
+                if input.consume_key(Modifiers::NONE, Key::Enter) {
+                    finish = Some((true, true));
+                } else if input.consume_key(Modifiers::NONE, Key::Escape) {
+                    finish = Some((false, true));
+                }
+            });
+        }
+
+        // The frame: `padding: 2px 4px 2px 6px`, tags and input `height: control-height - 6px`,
+        // the input `min-width: 80px; padding: 0 2px`, wrapping onto more lines.
+        let size = self.options.size;
+        let control_height = size.control_height(theme.tokens);
+        let inner_height = control_height - 6.0;
+        let restore_space = if self.options.show_restore_button && !locked {
+            crate::field_value::smaller(size).control_height(theme.tokens) + 4.0
+        } else {
+            0.0
+        };
+        let width = (ui.available_width() - restore_space).max(120.0);
+        let top_left = ui.cursor().min;
+        let inner_left = top_left.x + 6.0;
+        let inner_width = width - 10.0;
+        let tag_font = match size {
+            Size::Xs | Size::Sm => theme.tokens.font_size_2xs,
+            Size::Md | Size::Lg => theme.tokens.font_size_sm,
+        };
+        let look = TagLook {
+            height: inner_height,
+            pad: 8.0,
+            font: theme.font(tag_font, Weight::Regular),
+        };
+        let frame_slot = ui.painter().add(Shape::Noop);
+        let remembered: f32 = ui
+            .data(|data| data.get_temp(memory_id.with("height")))
+            .unwrap_or(control_height);
+        let frame_hit = ui.interact(
+            Rect::from_min_size(top_left, vec2(width, remembered)),
+            context.id.with("frame"),
+            Sense::CLICK,
+        );
+        if frame_hit.clicked() && enabled {
+            focus_input = true;
+        }
+
+        let tags: Vec<Tag> = self
+            .value
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                let shown = if text.trim().is_empty() {
+                    "Empty".to_owned()
+                } else {
+                    text.clone()
+                };
+                Tag::new(index.to_string(), shown).disabled(!enabled)
+            })
+            .collect();
+        let mut draft = memory.edit.as_ref().map(|edit| edit.draft.clone());
+        let edit_focus = memory.edit.as_ref().is_some_and(|edit| edit.focus);
+        let edit_invalid = memory
+            .edit
+            .as_ref()
+            .is_some_and(|edit| edit.issue.is_some());
+        let edit_index = memory.edit.as_ref().map(|edit| edit.index);
+        let mut layout = TagsLayout {
+            id: tags_id,
+            tags: &tags,
+            look: &look,
+            tone: Tone::Neutral,
+            removable: !locked && memory.edit.is_none(),
+            selection_mode: SelectionMode::None,
+            enabled,
+            wrap_ends: false,
+            editing: match (edit_index, draft.as_mut()) {
+                (Some(index), Some(draft)) => Some(TagEditing {
+                    index,
+                    draft,
+                    invalid: edit_invalid,
+                    focus: edit_focus,
+                }),
+                _ => None,
+            },
+            editable: self.allows_editing && !locked,
+            focus_after_remove: Some(input_id),
+        };
+        let widths = layout.widths(ui, inner_width);
+        let places = flow(
+            pos2(inner_left, top_left.y + 3.0),
+            inner_width,
+            &widths,
+            inner_height,
+            GAP,
+        );
+        let mut none = BTreeSet::new();
+        let outcome = layout.show(ui, &places, &mut none);
+        if let Some(index) = focus_tag {
+            // Reached by a key: the tag shows its focus ring.
+            ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
+            ui.memory_mut(|m| {
+                m.request_focus(layout.tag_id(index.min(tags.len().saturating_sub(1))));
+            });
+        }
+
+        // The input after the tags, on their last line when 80 pixels fit, else on a new one.
+        let (mut x, mut y) = places
+            .last()
+            .map_or((inner_left, top_left.y + 3.0), |last| {
+                (last.max.x + GAP, last.min.y)
+            });
+        if inner_left + inner_width - x < 80.0 {
+            x = inner_left;
+            y += inner_height + GAP;
+        }
+        let input_rect = Rect::from_min_max(
+            pos2(x + 2.0, y),
+            pos2(inner_left + inner_width - 2.0, y + inner_height),
+        );
+        let font = theme.control_font(size, Weight::Regular);
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let text_color = if enabled { theme.text() } else { theme.muted() };
+        let hint = self.placeholder.as_ref().map(|placeholder| {
+            RichText::new(placeholder)
+                .font(font.clone())
+                .color(theme.muted())
+        });
+        let before = text.clone();
+        let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_center_size(
+            input_rect.center(),
+            vec2(input_rect.width(), line),
+        )));
+        let look_text = BareText {
+            id: input_id,
+            font: &font,
+            color: text_color,
+            width: input_rect.width(),
+            hint: hint.as_ref(),
+            enabled,
+        };
+        let input = if locked {
+            bare_edit(TextEdit::singleline(&mut before.as_str()), &look_text)
+                .return_key(None)
+                .show(&mut child)
+                .response
+                .response
+        } else {
+            bare_edit(TextEdit::singleline(&mut text), &look_text)
+                .return_key(None)
+                .show(&mut child)
+                .response
+                .response
+        };
+        let bottom = input_rect
+            .max
+            .y
+            .max(places.iter().map(|rect| rect.max.y).fold(0.0, f32::max))
+            + 3.0;
+        let frame_rect = Rect::from_min_max(
+            top_left,
+            pos2(top_left.x + width, bottom.max(top_left.y + control_height)),
+        );
+        ui.data_mut(|data| data.insert_temp(memory_id.with("height"), frame_rect.height()));
+
+        // Typing a delimiter adds what comes before it as tags.
+        if text != before && !memory.composing && self.rules.splits(&text) {
+            enter_text = Some(text.clone());
+        }
+        if let Some(entered) = enter_text.take() {
+            let keep_last = entered == text && self.rules.splits(&entered) && entered != before;
+            let entry = self.rules.resolve(&entered, keep_last, self.value);
+            if !entry.added.is_empty() {
+                self.value.extend(entry.added.iter().cloned());
+                changed = true;
+                commit = true;
+            }
+            text.clone_from(&entry.input);
+            memory.attempt = entry.rejected.map(|tag| (tag, entry.input.clone()));
+            if memory.attempt.is_some() {
+                reveal = true;
+            }
+        }
+
+        // The tags' outcome: removal, the arrow back to the input, opening an edit.
+        if !outcome.removed.is_empty() && !locked {
+            let removed: BTreeSet<usize> = outcome
+                .removed
+                .iter()
+                .filter_map(|key| key.parse().ok())
+                .collect();
+            let mut index = 0;
+            self.value.retain(|_| {
+                let keep = !removed.contains(&index);
+                index += 1;
+                keep
+            });
+            changed = true;
+            commit = true;
+        }
+        if outcome.leave_end {
+            focus_input = true;
+        }
+        if let Some(index) = outcome.open_edit
+            && self.allows_editing
+            && !locked
+            && let Some(tag) = self.value.get(index)
+        {
+            memory.edit = Some(OpenEdit {
+                index,
+                tag: tag.clone(),
+                draft: tag.clone(),
+                issue: None,
+                focus: true,
+            });
+        } else if let Some(edit) = memory.edit.as_mut() {
+            edit.focus = false;
+            if let Some(draft) = draft
+                && draft != edit.draft
+            {
+                edit.draft = draft;
+                edit.issue = None;
+            }
+        }
+        let editor_focused = outcome.editor.as_ref().is_some_and(Response::has_focus);
+        if finish.is_none() && memory.editor_focused && !editor_focused && memory.edit.is_some() {
+            // Leaving the editor accepts the draft, or restores the tag when it is refused.
+            finish = Some((true, false));
+        }
+        if let Some((accept, by_key)) = finish
+            && let Some(edit) = memory.edit.clone()
+        {
+            let result = if accept {
+                self.rules.replace(self.value, edit.index, &edit.draft)
+            } else {
+                Ok(None)
+            };
+            match result {
+                Ok(next) => {
+                    if let Some(next) = next {
+                        *self.value = next;
+                        changed = true;
+                        commit = true;
+                    }
+                    memory.edit = None;
+                    if by_key {
+                        memory.focus_tag = Some(edit.index);
+                        ui.ctx().request_repaint();
+                    }
+                }
+                Err(issue) if by_key => {
+                    reveal = true;
+                    if let Some(open) = memory.edit.as_mut() {
+                        open.issue = Some(issue);
+                    }
+                    ui.memory_mut(|m| m.request_focus(tags_id.with(("editor", edit.index))));
+                }
+                Err(_) => memory.edit = None,
+            }
+        }
+
+        // The restore button after the frame, while the tags differ from the committed ones.
+        let dirty_before = !locked && *self.value != committed;
+        let mut restored = false;
+        if self.options.show_restore_button && dirty_before && enabled {
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(Rect::from_min_size(
+                        pos2(top_left.x + width + 4.0, top_left.y),
+                        vec2(restore_space, control_height),
+                    ))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            if restore_button(&mut child, context.id, &self.options.label, size).clicked() {
+                self.value.clone_from(&committed);
+                memory.edit = None;
+                changed = true;
+                restored = true;
+                focus_input = true;
+            }
+        }
+        if focus_input {
+            ui.memory_mut(|m| m.request_focus(input_id));
+        }
+
+        let input_focused = input.has_focus();
+        let focus_within = input_focused || outcome.focused || editor_focused;
+        if memory.focus_within
+            && !focus_within
+            && self.add_on_blur
+            && !locked
+            && !text.trim().is_empty()
+        {
+            let entry = self.rules.resolve(&text, false, self.value);
+            if !entry.added.is_empty() {
+                self.value.extend(entry.added.iter().cloned());
+                changed = true;
+                commit = true;
+            }
+            text.clone_from(&entry.input);
+            memory.attempt = entry.rejected.map(|tag| (tag, entry.input.clone()));
+            reveal |= memory.attempt.is_some();
+        }
+
+        // Validation: a refused entry, else a refused edit, else a repeated given tag.
+        let rejection = memory
+            .attempt
+            .as_ref()
+            .filter(|(_, held)| *held == text)
+            .and_then(|(tag, _)| self.rules.check(tag, self.value));
+        let edit_issue = memory.edit.as_ref().and_then(|edit| edit.issue.clone());
+        let issue = rejection
+            .or(edit_issue)
+            .or_else(|| self.rules.check_given(self.value));
+        let shown = validation_shown(
+            ui,
+            context.id,
+            self.options.validation_mode,
+            changed,
+            focus_within,
+        ) || reveal;
+        if reveal {
+            ui.data_mut(|data| data.insert_temp(context.id.with("shown"), (true, focus_within)));
+        }
+        let validation = if shown {
+            Validation::decide(
+                self.options.required,
+                self.value.iter().all(|tag| tag.trim().is_empty()),
+                issue.into_iter().collect(),
+                false,
+            )
+        } else {
+            Validation::hidden()
+        };
+
+        let committed_value = if commit && !locked {
+            if self.committed.is_none() {
+                memory.committed = Some(self.value.clone());
+            }
+            Some(self.value.clone())
+        } else {
+            None
+        };
+        let committed_now = match (&committed_value, self.committed) {
+            (Some(value), None) => value.clone(),
+            _ => committed,
+        };
+        let dirty = !locked && *self.value != committed_now;
+        ui.painter().set(
+            frame_slot,
+            Shape::Vec(frame_shapes(
+                frame_rect,
+                rusty_theme::radius(theme.tokens.radius),
+                &theme,
+                FrameState {
+                    focused: focus_within && enabled,
+                    dirty,
+                    status: validation.status,
+                    read_only: self.options.read_only,
+                    disabled: !enabled,
+                },
+            )),
+        );
+        ui.allocate_rect(
+            Rect::from_min_max(
+                top_left,
+                pos2(top_left.x + width + restore_space, frame_rect.max.y),
+            ),
+            Sense::hover(),
+        );
+        let label = strings::selected_values(&self.options.label);
+        ui.ctx().accesskit_node_builder(tags_id, |node| {
+            node.set_role(accesskit::Role::Grid);
+            node.set_label(label);
+        });
+
+        memory.input_focused = input_focused;
+        memory.editor_focused = editor_focused;
+        memory.focus_within = focus_within;
+        if let Some(controlled) = self.text.as_deref_mut() {
+            controlled.clone_from(&text);
+        }
+        memory.text = text;
+        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+
+        let mut response = input;
+        if changed {
+            response.mark_changed();
+            ui.ctx().request_repaint();
+        }
+        let report = FieldReport {
+            validation: validation.clone(),
+            note: None,
+            control_id: Some(input_id),
+            read_only: self.options.read_only,
+        };
+        (
+            TagsInputResponse {
+                response,
+                changed,
+                committed: committed_value,
+                restored,
+                dirty,
+                validation,
+            },
+            report,
+        )
+    }
+}
+
+/// The input's selection as byte offsets, or the end of the text.
+fn selection_bytes(ui: &Ui, id: Id, text: &str) -> (usize, usize) {
+    let byte = |chars: usize| {
+        text.char_indices()
+            .nth(chars)
+            .map_or(text.len(), |(at, _)| at)
+    };
+    TextEditState::load(ui.ctx(), id)
+        .and_then(|state| state.cursor.char_range())
+        .map_or((text.len(), text.len()), |range| {
+            let (a, b) = (range.primary.index.0, range.secondary.index.0);
+            (byte(a.min(b)), byte(a.max(b)))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules() -> TagRules<'static> {
+        TagRules {
+            delimiters: vec![",".to_owned()],
+            max_values: None,
+            allows_duplicates: false,
+            duplicate_match: DuplicateMatch::Similar,
+            validate: None,
+        }
+    }
+
+    // RC-TAGS-INPUT-1.2: delimiters and line breaks split; the text after the last stays.
+    #[test]
+    fn resolve_splits_and_keeps_the_last_part() {
+        let entry = rules().resolve("red, green\nblue,te", true, &[]);
+        assert_eq!(entry.added, ["red", "green", "blue"]);
+        assert_eq!(entry.input, "te");
+        assert_eq!(entry.rejected, None);
+    }
+
+    // RC-TAGS-INPUT-1.3: duplicates by case and accents stay in the input, joined.
+    #[test]
+    fn resolve_keeps_refused_tags() {
+        let held = vec!["Café".to_owned()];
+        let entry = rules().resolve("cafe, tea", false, &held);
+        assert_eq!(entry.added, ["tea"]);
+        assert_eq!(entry.input, "cafe");
+        assert_eq!(entry.rejected.as_deref(), Some("cafe"));
+        let mut exact = rules();
+        exact.duplicate_match = DuplicateMatch::Exact;
+        assert_eq!(exact.resolve("cafe", false, &held).added, ["cafe"]);
+    }
+
+    // RC-TAGS-INPUT-2.2: an edit is checked against the other tags; empty removes the tag.
+    #[test]
+    fn replace_checks_against_the_others() {
+        let value = vec!["a".to_owned(), "b".to_owned()];
+        assert_eq!(rules().replace(&value, 0, " a "), Ok(None));
+        assert_eq!(
+            rules().replace(&value, 0, ""),
+            Ok(Some(vec!["b".to_owned()]))
+        );
+        assert!(rules().replace(&value, 0, "B").is_err());
+        assert_eq!(
+            rules().replace(&value, 0, "c"),
+            Ok(Some(vec!["c".to_owned(), "b".to_owned()]))
+        );
+    }
+}
