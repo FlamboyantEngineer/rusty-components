@@ -180,6 +180,8 @@ pub enum Lab {
     TreeCompare,
     /// A three-way merge of two texts.
     MergeView,
+    /// Two rich documents compared block by block.
+    RedlineCompare,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -402,6 +404,7 @@ impl Lab {
         Self::TextDiff,
         Self::TreeCompare,
         Self::MergeView,
+        Self::RedlineCompare,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -551,6 +554,7 @@ impl Lab {
             Self::TextDiff => "text-diff",
             Self::TreeCompare => "tree-compare",
             Self::MergeView => "merge-view",
+            Self::RedlineCompare => "redline-compare",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -706,6 +710,7 @@ impl Lab {
             Self::TextDiff => "Text diff",
             Self::TreeCompare => "Tree compare",
             Self::MergeView => "Merge view",
+            Self::RedlineCompare => "Redline compare",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -957,6 +962,9 @@ impl Lab {
             }
             Self::MergeView => {
                 "A three-way merge: both sides and their base, and a result with conflicts to resolve."
+            }
+            Self::RedlineCompare => {
+                "Two documents compared block by block: words, kinds, formatting and moves, with decisions."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1244,6 +1252,7 @@ impl Lab {
             Self::TextDiff => text_labs::text_diff(ui, &mut state.text),
             Self::TreeCompare => text_labs::tree_compare(ui, &mut state.text),
             Self::MergeView => text_labs::merge_view(ui, &mut state.text),
+            Self::RedlineCompare => text_labs::redline_compare(ui, &mut state.text),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
