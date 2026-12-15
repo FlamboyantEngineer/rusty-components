@@ -15,6 +15,7 @@ use super::{
     CellWrap, ColumnFilter, RowMark, SortDirection, Table, TableColumn, TableResponse, TableSlot,
     TableState,
     filter::{column_filter_matches, filter_fields, prune, set_options},
+    group::{GroupBy, GroupHead, Grouped, Grouping, group_rows},
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     reorder,
     rows::{next_sort, sort_order},
@@ -33,6 +34,7 @@ use crate::{
 
 mod editing;
 mod footer;
+mod group;
 
 /// The selection column: `width: 44px`.
 const SELECTION_WIDTH: f32 = 44.0;
@@ -162,6 +164,7 @@ struct Outcome {
     row_move: Option<super::TableMove>,
     cells_changed: Vec<super::CellChange>,
     load_more: bool,
+    groups_changed: bool,
     retry: bool,
 }
 
@@ -235,6 +238,7 @@ pub(super) fn show<T>(
         );
         run.presented = presented.keys;
         run.footer_rows = presented.top;
+        run.groups = presented.groups;
         run.out.sort_changed = dropped;
         let response = run.grid(ui, &mut cell);
         let mut out = std::mem::take(&mut run.out);
@@ -289,6 +293,7 @@ pub(super) fn show<T>(
         row_move: done.row_move,
         cells_changed: done.cells_changed,
         load_more: done.load_more,
+        groups_changed: done.groups_changed,
         retry: done.retry,
     }
 }
@@ -409,7 +414,59 @@ fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a,
     };
     let key: &dyn Fn(&T) -> String = &table.key;
     let has_detail = table.has_detail.as_deref();
-    let page = lay_out(&forest, &page_roots, key, has_detail, &state.expanded);
+    let groupings = resolve_groupings(table, state);
+    let mut groups = Vec::new();
+    let page = if groupings.is_empty() {
+        lay_out(&forest, &page_roots, key, has_detail, &state.expanded)
+    } else {
+        // Group keys avoid every row key, drawn or not (RC-TABLE-13.1).
+        let mut reserved: BTreeSet<String> = forest.rows.iter().map(|row| key(row)).collect();
+        let positioned: Vec<(usize, &'a T)> = page_roots
+            .iter()
+            .map(|at| (*at, forest.rows[*at]))
+            .collect();
+        let grouped = group_rows(&positioned, &groupings, &mut reserved, &mut groups);
+        let depth = groupings.len();
+        let mut nodes = Vec::new();
+        let mut stack: Vec<(&Grouped, Option<String>)> =
+            grouped.iter().rev().map(|item| (item, None)).collect();
+        while let Some((item, parent)) = stack.pop() {
+            match item {
+                Grouped::Group(at, children) => {
+                    let head = &groups[*at];
+                    let open = !state.collapsed_groups.contains(&head.key);
+                    nodes.push(Node {
+                        row: head.rows[0],
+                        key: head.key.clone(),
+                        level: head.level,
+                        kind: NodeKind::Group,
+                        expandable: true,
+                        expanded: open,
+                        parent,
+                        group: Some(*at),
+                    });
+                    if open {
+                        stack.extend(
+                            children
+                                .iter()
+                                .rev()
+                                .map(|child| (child, Some(head.key.clone()))),
+                        );
+                    }
+                }
+                Grouped::Row(at) => {
+                    for mut node in lay_out(&forest, &[*at], key, has_detail, &state.expanded) {
+                        node.level += depth;
+                        if node.parent.is_none() {
+                            node.parent.clone_from(&parent);
+                        }
+                        nodes.push(node);
+                    }
+                }
+            }
+        }
+        nodes
+    };
     let presented = forest
         .walk(&roots, |at| state.expanded.contains(&key(forest.rows[at])))
         .into_iter()
@@ -421,7 +478,41 @@ fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a,
         keys: presented,
         top,
         pages,
+        groups,
     }
+}
+
+/// The table's groupings: columns by id with their values and headers, computed groupings as
+/// given, each descending while the table sorts its column descending; unknown ids are skipped
+/// (RC-TABLE-13.1).
+fn resolve_groupings<'g, T>(table: &'g Table<'_, T>, state: &TableState) -> Vec<Grouping<'g, T>> {
+    let descending = |id: &str| {
+        state
+            .sort
+            .iter()
+            .any(|sorted| sorted.column == id && sorted.direction == SortDirection::Descending)
+    };
+    table
+        .group_by
+        .iter()
+        .filter_map(|entry| match entry {
+            GroupBy::Column(id) => {
+                let column = table.columns.iter().find(|column| &column.id == id)?;
+                Some(Grouping {
+                    id: id.clone(),
+                    label: column.header.clone(),
+                    value: &*column.value,
+                    descending: descending(id),
+                })
+            }
+            GroupBy::Computed { id, label, value } => Some(Grouping {
+                id: id.clone(),
+                label: label.clone(),
+                value: &**value,
+                descending: descending(id),
+            }),
+        })
+        .collect()
 }
 
 /// What [`present`] gives a pass.
@@ -430,6 +521,7 @@ struct Presented<'a, T> {
     keys: Vec<String>,
     top: Vec<&'a T>,
     pages: Option<usize>,
+    groups: Vec<GroupHead<'a, T>>,
 }
 
 struct Run<'r, 'a, T> {
@@ -477,6 +569,8 @@ struct Run<'r, 'a, T> {
     body_top: f32,
     /// The top-level rows the table presents on every page, for the summary row.
     footer_rows: Vec<&'a T>,
+    /// The page's groups, by their place in the group header rows' nodes (RC-TABLE-13).
+    groups: Vec<GroupHead<'a, T>>,
 }
 
 impl<'r, 'a, T> Run<'r, 'a, T> {
@@ -576,11 +670,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             order: Vec::new(),
             body_top: 0.0,
             footer_rows: Vec::new(),
+            groups: Vec::new(),
         };
         // A sort the table owns suspends reordering: it would sort a moved row straight back.
+        let grouped = run.page.iter().any(|node| node.kind == NodeKind::Group);
         run.reorders = run.table.reorder.is_some()
             && (run.table.owner_sorts || run.state.sort.is_empty())
-            && run.notice.is_none();
+            && run.notice.is_none()
+            && !grouped;
         if run.reorders {
             run.handle_lane = run
                 .lanes
@@ -596,7 +693,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             run.memory.row_drag = None;
             run.memory.key_drag = None;
         }
-        if run.table.child_rows.is_some() || run.table.has_detail.is_some() {
+        if run.table.child_rows.is_some() || run.table.has_detail.is_some() || grouped {
             let named = run.table.tree_column.as_ref().and_then(|id| {
                 run.lanes
                     .iter()
@@ -781,6 +878,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         for node in &self.page {
             tops.push(top);
             let mut height = self.row_height;
+            if node.kind == NodeKind::Group {
+                // `.ui-table__group-cell { height: 36px }`, 32 in a small table.
+                top += if self.table.size == Size::Sm {
+                    32.0
+                } else {
+                    36.0
+                };
+                continue;
+            }
             if node.kind == NodeKind::Detail {
                 height = self
                     .memory
@@ -1492,6 +1598,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn set_expanded(&mut self, key: &str, expanded: bool) {
+        if self.is_group(key) {
+            self.set_group_open(key, expanded);
+            return;
+        }
         let changed = if expanded {
             self.state.expanded.insert(key.to_owned())
         } else {
@@ -1600,6 +1710,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     ) {
         if self.page[at].kind == NodeKind::Detail {
             self.detail_row(ui, at, rect, cell);
+            return;
+        }
+        if self.page[at].kind == NodeKind::Group {
+            self.group_header_row(ui, at, rect);
             return;
         }
         let row: &'a T = self.page[at].row;
@@ -2903,7 +3017,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Press::Edit => {
                 if at.row > 0
                     && let Some(lane) = at.lane
-                    && let Some(key) = self.page.get(at.row - 1).map(|node| node.key.clone())
+                    && let Some(node) = self.page.get(at.row - 1)
+                    && node.kind == NodeKind::Data
+                    && let key = node.key.clone()
                     && self.can_edit(&key, at.lane)
                 {
                     self.open_editor(&key, lane);
@@ -2943,7 +3059,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let Some(node) = self.page.get(at.row - 1) else {
             return false;
         };
-        if node.kind != NodeKind::Data {
+        if node.kind == NodeKind::Detail {
             return false;
         }
         let key = node.key.clone();
@@ -3042,7 +3158,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 || self
                     .page
                     .get(row.wrapping_sub(1))
-                    .is_some_and(|node| node.kind == NodeKind::Detail)
+                    .is_some_and(|node| node.kind != NodeKind::Data)
             {
                 None
             } else {
