@@ -2272,3 +2272,15 @@ pub fn json_too_many_items(count: usize) -> String {
 pub fn json_problem_at(line: usize, column: usize, message: &str) -> String {
     format!("Line {line}, column {column}: {message}")
 }
+
+/// `expressionResult`: names an expression field's result for assistive technology.
+pub const EXPRESSION_RESULT: &str = "Result";
+
+/// `expressionPending`: an expression field's result while the host evaluates.
+pub const EXPRESSION_PENDING: &str = "Evaluating…";
+
+/// `expressionStale`: an expression field's result for older source.
+pub const EXPRESSION_STALE: &str = "Out of date";
+
+/// `expressionUnavailable`: an expression field without a result.
+pub const EXPRESSION_UNAVAILABLE: &str = "No result";

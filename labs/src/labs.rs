@@ -23,6 +23,7 @@ use crate::data_view_labs;
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
 use crate::emoji_labs::{self, EmojiState};
+use crate::expression_labs;
 use crate::field_labs::{self, FieldState};
 use crate::file_labs::{self, FileState};
 use crate::form_labs::{self, FormState};
@@ -186,6 +187,8 @@ pub enum Lab {
     CodeEditor,
     /// The completion list.
     CompletionList,
+    /// The expression field.
+    ExpressionField,
     /// LaTeX typeset as math, and the math field.
     MathPreview,
     /// Attachments, their lists and composed attachments.
@@ -460,6 +463,7 @@ impl Lab {
         Self::CodeBlock,
         Self::CodeEditor,
         Self::CompletionList,
+        Self::ExpressionField,
         Self::MathPreview,
         Self::Attachment,
         Self::ImageHotspots,
@@ -635,6 +639,7 @@ impl Lab {
             Self::CodeBlock => "code-block",
             Self::CodeEditor => "code-editor",
             Self::CompletionList => "completion-list",
+            Self::ExpressionField => "expression-field",
             Self::MathPreview => "math-preview",
             Self::Attachment => "attachment",
             Self::ImageHotspots => "image-hotspots",
@@ -816,6 +821,7 @@ impl Lab {
             Self::CodeBlock => "Code block",
             Self::CodeEditor => "Code editor",
             Self::CompletionList => "Completion list",
+            Self::ExpressionField => "Expression field",
             Self::MathPreview => "Math preview",
             Self::Attachment => "Attachment",
             Self::ImageHotspots => "Image hotspots",
@@ -1093,6 +1099,9 @@ impl Lab {
             }
             Self::CompletionList => {
                 "Completions under a caret: kinds, descriptions, groups, documentation, footers."
+            }
+            Self::ExpressionField => {
+                "Expression text kept as typed, with the host's unit, actions and evaluation."
             }
             Self::MathPreview => {
                 "LaTeX typeset as math through a MathML allow-list, and a field that previews it."
@@ -1455,6 +1464,9 @@ impl Lab {
             Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
             Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
             Self::CodeEditor => code_editor_labs::code_editor(ui, &mut state.code_editor),
+            Self::ExpressionField => {
+                expression_labs::expression_field(ui, &mut state.expression);
+            }
             Self::CompletionList => {
                 code_editor_labs::completion_list(ui, &mut state.code_editor);
             }
@@ -1636,6 +1648,7 @@ pub struct State {
     text: TextState,
     pdf: PdfState,
     code_editor: code_editor_labs::CodeEditorState,
+    expression: expression_labs::ExpressionState,
     rich_text: RichTextState,
     conversation: ConversationState,
     characters: CharacterState,
@@ -1688,6 +1701,7 @@ impl Default for State {
             text: TextState::default(),
             pdf: PdfState::default(),
             code_editor: code_editor_labs::CodeEditorState::default(),
+            expression: expression_labs::ExpressionState::default(),
             rich_text: RichTextState::default(),
             conversation: ConversationState::default(),
             characters: CharacterState::default(),
