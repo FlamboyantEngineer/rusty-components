@@ -50,6 +50,7 @@ same pull request.
 | [REACTION-BAR.md](REACTION-BAR.md) | Reaction bar |
 | [LIST-ROW.md](LIST-ROW.md) | List, list row, row content, list view |
 | [CARD.md](CARD.md) | Card, card grid |
+| [ATTRIBUTION.md](ATTRIBUTION.md) | Attribution |
 | [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |
 | [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
 | [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |

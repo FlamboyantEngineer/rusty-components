@@ -224,3 +224,24 @@ fn relative_time_reads_its_words() {
     harness.get_by_label("5 minutes ago");
     harness.get_by_label("Never");
 }
+
+// RC-RELATIVE-TIME-1.5, RC-RELATIVE-TIME-3.2: mid-sentence words keep their lower case, an
+// absolute date is never re-cased, and without a tooltip the words stay a plain label.
+#[test]
+fn relative_time_mid_sentence_form() {
+    // Noon, Dec 14, 2026 UTC.
+    let now = 1_797_249_600.0;
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            RelativeTime::new("2026-12-13", now)
+                .capitalize(false)
+                .show_tooltip(false),
+        );
+        ui.add(RelativeTime::new("2026-10-02", now).capitalize(false));
+        ui.add(RelativeTime::new("soon", now).placeholder("not set"));
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "yesterday");
+    harness.get_by_role_and_label(Role::Label, "Oct 2, 2026");
+    harness.get_by_role_and_label(Role::Label, "Not set");
+}

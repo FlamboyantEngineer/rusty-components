@@ -136,7 +136,7 @@ pub enum AvatarKind {
 }
 
 /// The side of an avatar of `size`: 20, 24, 32 or 40 pixels (RC-AVATAR-2.1).
-fn avatar_side(size: Size) -> f32 {
+pub(crate) fn avatar_side(size: Size) -> f32 {
     match size {
         Size::Xs => 20.0,
         Size::Sm => 24.0,
@@ -269,6 +269,11 @@ impl Avatar {
         self
     }
 
+    /// The person's name, as given.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The accessible name: the label, else the name, else "Unnamed"; with the status after a
     /// comma.
     pub fn accessible_name(&self) -> String {
@@ -308,7 +313,7 @@ impl Avatar {
     }
 
     /// Paints the avatar into the square `rect`.
-    fn paint(&self, ui: &Ui, rect: Rect) {
+    pub(crate) fn paint(&self, ui: &Ui, rect: Rect) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let side = rect.width();
