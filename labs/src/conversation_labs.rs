@@ -7,10 +7,10 @@ use rusty_components::{
     ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
     ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor, CommentComposer,
     CommentFormat, CommentSubmission, CommentThread, DeliveryPresentation, GroupOptions,
-    GroupableMessage, MentionCandidate, MentionSearch, MenuEntry, Reaction, ReactionBar,
-    ReplyOptions, ScrollMode, Switch, ThreadActivity, ThreadComment, TimePlacement,
-    TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages,
-    parse_mentions,
+    GroupableMessage, MentionCandidate, MentionSearch, MenuEntry, MessageScroller, Reaction,
+    ReactionBar, ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode,
+    ScrollerOpening, Switch, ThreadActivity, ThreadComment, TimePlacement, TranscriptEntry,
+    TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages, parse_mentions,
 };
 
 use crate::section::{caption, section};
@@ -28,6 +28,7 @@ pub struct ConversationState {
     threads: Option<ThreadSamples>,
     transcripts: Option<TranscriptSamples>,
     chat_event: Option<String>,
+    scrollers: Option<ScrollerSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -1178,4 +1179,194 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
     if let Some(event) = &state.chat_event {
         caption(ui, event);
     }
+}
+
+/// The message scroller samples' conversation and the reply being streamed.
+#[derive(Debug)]
+struct ScrollerSamples {
+    /// (id, sent by the reader, text, streaming).
+    rows: Vec<(String, bool, String, bool)>,
+    next: usize,
+    older: usize,
+    jumped: Option<String>,
+}
+
+impl ScrollerSamples {
+    fn new() -> Self {
+        let rows = (0..6)
+            .map(|n| {
+                (
+                    format!("m{n}"),
+                    n % 2 == 0,
+                    if n % 2 == 0 {
+                        format!("Question {n}: what should the next step be?")
+                    } else {
+                        format!(
+                            "Answer {n}: fold the dough, rest it twenty minutes, then shape it."
+                        )
+                    },
+                    false,
+                )
+            })
+            .collect();
+        Self {
+            rows,
+            next: 6,
+            older: 0,
+            jumped: None,
+        }
+    }
+
+    fn items(&self) -> Vec<ScrollerItem> {
+        self.rows
+            .iter()
+            .map(|(id, mine, _, streaming)| {
+                ScrollerItem::message(id.clone())
+                    .scroll_anchor(*mine)
+                    .streaming(*streaming)
+            })
+            .collect()
+    }
+}
+
+/// One scroller row: a chat bubble, the reader's on the end side.
+fn scroller_row(ui: &mut Ui, id: &str, mine: bool, text: &str, streaming: bool) {
+    let mut message = ChatMessage::new(id)
+        .origin(if mine {
+            ChatOrigin::Sent
+        } else {
+            ChatOrigin::Received
+        })
+        .streaming_caret(true)
+        .status(if streaming {
+            ChatStatus::Streaming
+        } else {
+            ChatStatus::Complete
+        });
+    if !mine {
+        message = message.author(ChatAuthor::new("Assistant"));
+    }
+    message.show_text(ui, text);
+}
+
+/// The message scroller lab.
+pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.scrollers.get_or_insert_with(ScrollerSamples::new);
+    section(
+        ui,
+        "Prompt, streamed reply and history",
+        "Anchor mode: Add prompt places the new prompt at the top of the view and the reply grows below it. Prepend history keeps the messages in view where they are. Scroll away and the jump buttons appear.",
+        |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Prepend history"))
+                    .clicked()
+                {
+                    samples.older += 1;
+                    let batch = samples.older;
+                    let older = (0..4).map(|n| {
+                        (
+                            format!("h{batch}-{n}"),
+                            n % 2 == 0,
+                            format!("Earlier message {n} of batch {batch}."),
+                            false,
+                        )
+                    });
+                    samples.rows.splice(0..0, older);
+                }
+                if ui
+                    .add(rusty_components::Button::new("Add prompt"))
+                    .clicked()
+                {
+                    let n = samples.next;
+                    samples.next += 2;
+                    samples.rows.push((
+                        format!("m{n}"),
+                        true,
+                        format!("Question {n}: how long should it bake?"),
+                        false,
+                    ));
+                    samples
+                        .rows
+                        .push((format!("m{}", n + 1), false, "Bake it".to_owned(), true));
+                }
+                if ui
+                    .add(rusty_components::Button::new("Grow reply"))
+                    .clicked()
+                    && let Some(last) = samples.rows.last_mut()
+                    && last.3
+                {
+                    last.2.push_str(
+                        " for about forty minutes, with steam for the first twenty, then let the crust darken.",
+                    );
+                }
+                if ui
+                    .add(rusty_components::Button::new("Complete reply"))
+                    .clicked()
+                    && let Some(last) = samples.rows.last_mut()
+                {
+                    last.3 = false;
+                }
+            });
+            ui.add_space(8.0);
+            let items = samples.items();
+            let rows = &samples.rows;
+            let out = MessageScroller::new("lab-scroller", &items)
+                .scroll_mode(ScrollerMode::Anchor)
+                .label("Conversation")
+                .height(360.0)
+                .jump_button(ScrollerEdge::Start, None)
+                .jump_button(ScrollerEdge::End, None)
+                .show(ui, |ui, index| {
+                    let (id, mine, text, streaming) = &rows[index];
+                    scroller_row(ui, id, *mine, text, *streaming);
+                });
+            if let Some(edge) = out.jumped {
+                samples.jumped = Some(format!("Jumped to the {edge:?}."));
+            }
+            caption(
+                ui,
+                samples.jumped.as_deref().unwrap_or(
+                    "Tab into the scroller: arrows, Page Up/Down, Home and End scroll it.",
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Opening position and scroll mode",
+        "Each scroller opens at its default position (end, start or the last anchor) with no scroll mode, follow or anchor.",
+        |ui| {
+            let items = samples.items();
+            let rows = &samples.rows;
+            for (opening, name) in [
+                (ScrollerOpening::End, "End"),
+                (ScrollerOpening::Start, "Start"),
+                (ScrollerOpening::LastAnchor, "Last anchor"),
+            ] {
+                ui.horizontal_top(|ui| {
+                    for (mode, mode_name) in [
+                        (ScrollerMode::None, "none"),
+                        (ScrollerMode::Follow, "follow"),
+                        (ScrollerMode::Anchor, "anchor"),
+                    ] {
+                        ui.vertical(|ui| {
+                            ui.set_width(220.0);
+                            caption(ui, &format!("{name}, {mode_name}"));
+                            MessageScroller::new(("lab-matrix", name, mode_name), &items)
+                                .scroll_mode(mode)
+                                .default_position(opening)
+                                .label(format!("{name}, {mode_name}"))
+                                .height(144.0)
+                                .show(ui, |ui, index| {
+                                    let (id, mine, text, streaming) = &rows[index];
+                                    scroller_row(ui, id, *mine, text, *streaming);
+                                });
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        },
+    );
 }

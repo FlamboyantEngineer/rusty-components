@@ -9,7 +9,7 @@ use egui_kittest::{
 
 use rusty_components::{
     ChatAuthor, ChatDelivery, ChatMessage, ChatOrigin, ChatQuoteData, ChatStatus, ChatTranscript,
-    TranscriptEntry, TranscriptMessage,
+    ScrollMode, TranscriptEntry, TranscriptMessage,
 };
 
 /// The clock the samples read their times against.
@@ -46,6 +46,7 @@ struct Host {
     load_requests: u32,
     reads: Vec<String>,
     escapes: u32,
+    anchor: bool,
 }
 
 fn host(count: usize) -> Host {
@@ -85,6 +86,11 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 let out = ChatTranscript::new("chat", &entries)
                     .height(host.height)
                     .has_older(host.has_older)
+                    .scroll_mode(if host.anchor {
+                        ScrollMode::Anchor
+                    } else {
+                        ScrollMode::Follow
+                    })
                     .show(ui, |ui, row| {
                         let i = &items[row.index];
                         let _ = ChatMessage::new(i.id.clone())
@@ -278,4 +284,32 @@ fn message_parts() {
         .click();
     harness.run_steps(2);
     assert_eq!(harness.state().quotes, vec!["1".to_owned()]);
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: in anchor mode the reader's new message is held at the top of the
+// view while the reply streams in below it, even when the content grows past last frame's end.
+#[test]
+fn holds_the_sent_message_while_the_reply_streams() {
+    let mut host = host(20);
+    host.anchor = true;
+    let mut harness = harness(host);
+    harness.run_steps(6);
+    harness
+        .state_mut()
+        .items
+        .push(item("mine", "Ana", "My question"));
+    let mut reply = item("reply", "Ben", "Short");
+    reply.status = ChatStatus::Streaming;
+    harness.state_mut().items.push(reply);
+    harness.run_steps(6);
+    // The transcript starts at the top of the window, 300 points tall.
+    let top =
+        |harness: &Harness<'_, Host>| harness.get_by_label_contains("My question").rect().min.y;
+    let held = top(&harness);
+    assert!(held < 60.0, "{held}");
+    if let Some(reply) = harness.state_mut().items.last_mut() {
+        reply.text = "A longer reply that keeps growing as it streams in.".to_owned();
+    }
+    harness.run_steps(6);
+    assert!((top(&harness) - held).abs() < 0.5);
 }
