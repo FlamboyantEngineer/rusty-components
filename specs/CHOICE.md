@@ -31,3 +31,6 @@
 - **1.1** A row of tabs (30, 36 or 42 px) over a bottom border; a click or the Left and Right
   keys select a tab, drawn in the text color at the strong weight over a 2 px accent bar. Each tab
   reserves its strong width so selection never moves the others. The caller draws the panel.
+- **1.2** Home and End select the first and last tab; the arrow keys wrap at the ends.
+- **1.3** Icons and descriptions: `.icons` puts a glyph (icon size small, 6 px before the label)
+  in a tab, and `.descriptions` describes a tab to assistive technology.

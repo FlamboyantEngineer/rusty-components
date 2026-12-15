@@ -601,6 +601,8 @@ pub struct Tabs<'a, T: PartialEq + Clone> {
     current: &'a mut T,
     items: Vec<(T, WidgetText)>,
     size: Size,
+    icons: Vec<Option<Glyph>>,
+    descriptions: Vec<Option<String>>,
 }
 
 impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
@@ -616,12 +618,26 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                 .map(|(value, label)| (value, label.into()))
                 .collect(),
             size: Size::Md,
+            icons: Vec::new(),
+            descriptions: Vec::new(),
         }
     }
 
     /// Small (30 px), medium (36 px) or large (42 px) tabs.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
+        self
+    }
+
+    /// A glyph before each tab's label, by position (`.ui-tabs__icon`, RC-TABS-1.3).
+    pub fn icons(mut self, icons: Vec<Option<Glyph>>) -> Self {
+        self.icons = icons;
+        self
+    }
+
+    /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
+    pub fn descriptions(mut self, descriptions: Vec<Option<String>>) -> Self {
+        self.descriptions = descriptions;
         self
     }
 }
@@ -658,7 +674,14 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
         let mut x = list.min.x;
         let mut pick = None;
         for (index, ((_, label_text), reserved)) in self.items.iter().zip(strong).enumerate() {
-            let tab_width = reserved.size().x + padding * 2.0;
+            let icon = self.icons.get(index).copied().flatten();
+            // .ui-tabs__icon { width: icon-size-sm; margin-inline-end: 6px }
+            let icon_room = if icon.is_some() {
+                tokens.icon_size_sm + 6.0
+            } else {
+                0.0
+            };
+            let tab_width = reserved.size().x + icon_room + padding * 2.0;
             let rect = Rect::from_min_size(pos2(x, list.min.y), vec2(tab_width, height));
             let id = group.id.with(index);
             let response = ui.interact(
@@ -674,6 +697,11 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
             response.widget_info(|| {
                 WidgetInfo::selected(Role::Tab, enabled, selected, label_text.text())
             });
+            if let Some(Some(description)) = self.descriptions.get(index) {
+                let description = description.clone();
+                ui.ctx()
+                    .accesskit_node_builder(id, |node| node.set_description(description));
+            }
             if response.clicked() {
                 pick = Some(index);
             }
@@ -689,15 +717,18 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
                 });
                 let step = ui.input(|input| {
                     if input.key_pressed(Key::ArrowRight) {
-                        Some(1)
+                        Some((index + 1) % count)
                     } else if input.key_pressed(Key::ArrowLeft) {
+                        Some((index + count - 1) % count)
+                    } else if input.key_pressed(Key::Home) {
+                        Some(0)
+                    } else if input.key_pressed(Key::End) {
                         Some(count - 1)
                     } else {
                         None
                     }
                 });
-                if let Some(step) = step {
-                    let next = (index + step) % count;
+                if let Some(next) = step {
                     pick = Some(next);
                     ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
                 }
@@ -730,10 +761,21 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
                     theme.font(font_size, Weight::Regular),
                 )
             };
-            let pos = Align2::CENTER_CENTER
-                .anchor_size(rect.center(), label.size())
+            let content = vec2(label.size().x + icon_room, label.size().y);
+            let start = Align2::CENTER_CENTER
+                .anchor_size(rect.center(), content)
                 .min;
-            painter.galley(pos, label, color);
+            if let Some(icon) = icon {
+                icon.paint(
+                    painter,
+                    Rect::from_center_size(
+                        pos2(start.x + tokens.icon_size_sm / 2.0, rect.center().y),
+                        Vec2::splat(tokens.icon_size_sm),
+                    ),
+                    color,
+                );
+            }
+            painter.galley(pos2(start.x + icon_room, start.y), label, color);
             if selected {
                 let bar = Rect::from_min_max(
                     pos2(rect.min.x, rect.max.y - 2.0),

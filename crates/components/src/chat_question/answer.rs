@@ -1,0 +1,533 @@
+//! The shown question: its title and text, its options, Other and free-text fields, and the
+//! preview of an option (RC-CHAT-QUESTION-1).
+
+use egui::{
+    EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2,
+    WidgetInfo, accesskit::Role, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use super::{Kept, OTHER, model::QuestionDraft, split_question};
+use crate::{
+    Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
+    common::{focus_visible, paint_focus_inset},
+    strings,
+};
+
+/// `--ref-chat-question-inset`: how far a row's fill reaches past the text.
+const INSET: f32 = 10.0;
+/// `--ref-chat-question-mark`: the room at a row's end for its check or box.
+const MARK: f32 = 40.0;
+
+/// Draws the shown question and keeps its draft; answers whether Enter was pressed in one of its
+/// fields.
+pub(super) fn question(
+    ui: &mut Ui,
+    card: Id,
+    item: &ChatQuestionItem,
+    mut draft: QuestionDraft,
+    kept: &mut Kept,
+    editable: bool,
+) -> bool {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let (title, body) = split_question(&item.question);
+    let mut enter = false;
+    ui.scope(|ui| {
+        // .ui-chat-question__item { gap: 8px } and the title's own 8px below it.
+        ui.spacing_mut().item_spacing.y = 8.0;
+        // .ui-chat-question__question { font-size: xl; strong; line-height: 1.3 }
+        let title_response = ui.add(
+            egui::Label::new(
+                egui::RichText::new(&title)
+                    .font(theme.font(tokens.font_size_xl, Weight::Strong))
+                    .color(theme.text()),
+            )
+            .wrap(),
+        );
+        title_response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &title));
+        if let Some(body) = &body {
+            Markdown::new("body", body).show(ui);
+        }
+        let focus_answer = std::mem::take(&mut kept.focus_answer);
+        match item.selection {
+            QuestionSelection::None => {
+                let asked = kept.asking.contains(&item.id);
+                let field = answer_field(
+                    ui,
+                    "text",
+                    &title,
+                    &mut draft.other_text,
+                    editable,
+                    asked,
+                    focus_answer,
+                );
+                enter |= field.enter;
+                if field.left || field.enter {
+                    ask_if_blank(kept, item, &draft);
+                }
+            }
+            QuestionSelection::Single | QuestionSelection::Multiple => {
+                enter |= choices(
+                    ui,
+                    card,
+                    item,
+                    &title,
+                    &mut draft,
+                    kept,
+                    editable,
+                    focus_answer,
+                );
+            }
+        }
+    });
+    if enter && !super::is_answered(item, &draft) {
+        kept.asking.insert(item.id.clone());
+    }
+    if super::is_answered(item, &draft) {
+        kept.asking.remove(&item.id);
+    }
+    kept.drafts.insert(item.id.clone(), draft);
+    enter
+}
+
+/// Marks a field's validation shown when the question has no answer.
+fn ask_if_blank(kept: &mut Kept, item: &ChatQuestionItem, draft: &QuestionDraft) {
+    if !super::is_answered(item, draft) {
+        kept.asking.insert(item.id.clone());
+    }
+}
+
+/// What an answer field did.
+struct FieldResponse {
+    enter: bool,
+    left: bool,
+}
+
+/// A required single-line field for the reader's words, named `name`, showing its message once
+/// `asked` (RC-CHAT-QUESTION-1.4, 2.5).
+fn answer_field(
+    ui: &mut Ui,
+    salt: &str,
+    name: &str,
+    text: &mut String,
+    editable: bool,
+    asked: bool,
+    focus: bool,
+) -> FieldResponse {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let invalid = asked && editable && text.trim().is_empty();
+    // .ui-chat-question__text { max-width: 360px }
+    let width = ui.available_width().min(360.0);
+    let response = ui.add(
+        Input::new(text)
+            .label(name)
+            .placeholder(strings::QUESTION_ANSWER_PLACEHOLDER)
+            .width(width)
+            .read_only(!editable)
+            .invalid(invalid)
+            .id_salt(salt),
+    );
+    if focus {
+        response.request_focus();
+    }
+    if invalid {
+        ui.label(
+            egui::RichText::new(strings::VALUE_REQUIRED)
+                .font(theme.font(tokens.font_size_sm, Weight::Regular))
+                .color(Tone::Danger.color(&theme)),
+        );
+    }
+    let enter = editable
+        && response.lost_focus()
+        && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
+    if enter {
+        response.request_focus();
+    }
+    FieldResponse {
+        enter,
+        left: response.lost_focus() && !enter,
+    }
+}
+
+/// The options of a question with Other and its field, and the preview beside them; answers
+/// whether Enter was pressed in the Other field.
+#[allow(clippy::too_many_arguments)]
+fn choices(
+    ui: &mut Ui,
+    card: Id,
+    item: &ChatQuestionItem,
+    title: &str,
+    draft: &mut QuestionDraft,
+    kept: &mut Kept,
+    editable: bool,
+    focus_answer: bool,
+) -> bool {
+    let width = ui.available_width();
+    // The preview shows for last frame's focused option, else the first chosen one with one.
+    let has_preview =
+        super::model::preview_option(item, draft, kept.focused_option.as_deref()).is_some();
+    // .ui-chat-question__options { flex: 1 1 220px } beside .ui-chat-question__preview
+    // { flex: 1 1 240px }, 16px apart, wrapping below on a narrow card.
+    let side = has_preview && width >= 220.0 + 240.0 + 16.0;
+    let options_width = if side { (width - 16.0) / 2.0 } else { width };
+    let mut enter = false;
+    let mut focused_option = None;
+    let preview = |ui: &mut Ui, kept: &Kept, draft: &QuestionDraft| {
+        if let Some(option) =
+            super::model::preview_option(item, draft, kept.focused_option.as_deref())
+        {
+            preview_panel(ui, option);
+        }
+    };
+    let mut body = |ui: &mut Ui, kept: &mut Kept, draft: &mut QuestionDraft| {
+        ui.set_width(options_width);
+        focused_option = rows(ui, card, item, title, draft, kept, editable, focus_answer);
+        if draft.other && item.allows_other {
+            let focus = std::mem::take(&mut kept.focus_other);
+            let asked = kept.asking.contains(&item.id);
+            let field = answer_field(
+                ui,
+                "other",
+                strings::QUESTION_OTHER_ANSWER,
+                &mut draft.other_text,
+                editable,
+                asked,
+                focus,
+            );
+            enter |= field.enter;
+            if field.left || field.enter {
+                ask_if_blank(kept, item, draft);
+            }
+        }
+    };
+    if side {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.vertical(|ui| body(ui, kept, draft));
+            ui.vertical(|ui| {
+                ui.set_width(options_width);
+                preview(ui, kept, draft);
+            });
+        });
+    } else {
+        body(ui, kept, draft);
+        preview(ui, kept, draft);
+    }
+    kept.focused_option = focused_option;
+    enter
+}
+
+/// The option rows (RC-CHAT-QUESTION-1.2, 1.3, 1.5): a single choice is a radio group with one
+/// Tab stop walked by the arrow keys; a multiple choice is a checkbox per row. Answers the option
+/// that has focus.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn rows(
+    ui: &mut Ui,
+    card: Id,
+    item: &ChatQuestionItem,
+    title: &str,
+    draft: &mut QuestionDraft,
+    kept: &mut Kept,
+    editable: bool,
+    focus_answer: bool,
+) -> Option<String> {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let single = item.selection == QuestionSelection::Single;
+    let mut values: Vec<(String, String, Option<&ChatQuestionOption>)> = item
+        .options
+        .iter()
+        .map(|option| (option.id.clone(), option.label.clone(), Some(option)))
+        .collect();
+    if item.allows_other {
+        values.push((OTHER.to_owned(), strings::QUESTION_OTHER.to_owned(), None));
+    }
+    let chosen = |draft: &QuestionDraft, value: &str| {
+        if value == OTHER {
+            draft.other
+        } else {
+            draft.option_ids.iter().any(|id| id == value)
+        }
+    };
+    let stop = values
+        .iter()
+        .position(|(value, _, _)| chosen(draft, value))
+        .unwrap_or(0);
+    let request = kept.focus_option.take();
+    let mut focused = None;
+    let mut picked: Option<(usize, bool)> = None;
+    let group_id = card.with(("options", &item.id));
+    let group = ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let count = values.len();
+        for (index, (value, label, option)) in values.iter().enumerate() {
+            let row_id = group_id.with(index);
+            let is_chosen = chosen(draft, value);
+            let tab_stop = !single || index == stop;
+            let last_rect: Option<Rect> = ui.data(|data| data.get_temp(row_id));
+            let background = ui.painter().add(Shape::Noop);
+            let divider = ui.painter().add(Shape::Noop);
+            // The row reaches INSET past the text either side; the label column leaves MARK at
+            // its end for the check or the box.
+            let left = ui.cursor().min.x;
+            let row_width = ui.available_width();
+            let sense = if tab_stop {
+                Sense::click()
+            } else {
+                Sense::CLICK
+            };
+            // Interact before the content, at last frame's size, so links in a description stay
+            // pressable above the row.
+            let guess = last_rect.unwrap_or_else(|| {
+                Rect::from_min_size(
+                    pos2(left - INSET, ui.cursor().min.y),
+                    vec2(row_width + 2.0 * INSET, 40.0),
+                )
+            });
+            let response = ui.interact(guess, row_id, sense);
+            let content = Frame::new()
+                .inner_margin(Margin {
+                    left: 0,
+                    right: (MARK - INSET) as i8,
+                    top: 10,
+                    bottom: 10,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(row_width - (MARK - INSET));
+                    ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            egui::RichText::new(label)
+                                .font(theme.font(tokens.font_size_md, Weight::Medium))
+                                .color(theme.text()),
+                        );
+                        if option.is_some_and(|option| option.recommended) {
+                            ui.add(
+                                Badge::new(strings::QUESTION_RECOMMENDED)
+                                    .tone(Tone::Info)
+                                    .size(Size::Sm),
+                            );
+                        }
+                    });
+                    if let Some(description) = option.and_then(|option| option.description.as_ref())
+                    {
+                        ui.scope(|ui| {
+                            ui.visuals_mut().override_text_color = Some(theme.muted());
+                            Markdown::new(("description", index), description.as_str()).show(ui);
+                        });
+                    }
+                });
+            let rect = Rect::from_min_max(
+                pos2(left - INSET, content.response.rect.min.y),
+                pos2(left + row_width + INSET, content.response.rect.max.y),
+            );
+            ui.data_mut(|data| data.insert_temp(row_id, rect));
+            if last_rect != Some(rect) {
+                ui.ctx().request_repaint();
+            }
+            let hovered = response.hovered() && editable;
+            let fill = if is_chosen {
+                Some(theme.raised())
+            } else if hovered {
+                Some(theme.hover())
+            } else {
+                None
+            };
+            let corner = rusty_theme::radius(tokens.radius_lg);
+            if let Some(fill) = fill {
+                let mut shapes = vec![Shape::rect_filled(rect, corner, fill)];
+                if is_chosen {
+                    shapes.push(Shape::rect_stroke(
+                        rect,
+                        corner,
+                        Stroke::new(1.0, theme.border()),
+                        egui::StrokeKind::Inside,
+                    ));
+                }
+                ui.painter().set(background, Shape::Vec(shapes));
+            } else if index > 0 {
+                let previous_marked: bool = ui
+                    .data(|data| data.get_temp(group_id.with(("marked", index - 1))))
+                    .unwrap_or(false);
+                if !previous_marked {
+                    ui.painter().set(
+                        divider,
+                        Shape::hline(
+                            (rect.min.x + INSET)..=(rect.max.x - INSET),
+                            rect.min.y + 0.5,
+                            Stroke::new(1.0, theme.border()),
+                        ),
+                    );
+                }
+            }
+            ui.data_mut(|data| data.insert_temp(group_id.with(("marked", index)), fill.is_some()));
+            let mark = Rect::from_center_size(
+                Pos2::new(rect.max.x - 12.0 - 8.0, rect.center().y),
+                Vec2::splat(16.0),
+            );
+            if single {
+                if is_chosen {
+                    Glyph::Check.paint(ui.painter(), mark, theme.text());
+                }
+            } else {
+                paint_box(ui, mark, is_chosen, &theme);
+            }
+            if focus_visible(&response) {
+                paint_focus_inset(ui.painter(), rect, corner, &theme);
+            }
+            let name = match option {
+                Some(option) if option.recommended => {
+                    format!("{label} {}", strings::QUESTION_RECOMMENDED)
+                }
+                _ => label.clone(),
+            };
+            let role = if single {
+                Role::RadioButton
+            } else {
+                Role::CheckBox
+            };
+            response.widget_info(|| WidgetInfo::selected(role, true, is_chosen, &name));
+            ui.ctx().accesskit_node_builder(row_id, |node| {
+                node.set_role(role);
+                node.set_toggled(if is_chosen {
+                    egui::accesskit::Toggled::True
+                } else {
+                    egui::accesskit::Toggled::False
+                });
+                if let Some(description) = option.and_then(|option| option.description.as_ref()) {
+                    node.set_description(description.clone());
+                }
+                if !editable {
+                    node.set_read_only();
+                }
+            });
+            if request.as_deref() == Some(value.as_str()) || (focus_answer && index == stop) {
+                response.request_focus();
+            }
+            if response.has_focus() {
+                focused = option.map(|option| option.id.clone());
+                if single {
+                    ui.memory_mut(|memory| {
+                        memory.set_focus_lock_filter(
+                            row_id,
+                            EventFilter {
+                                horizontal_arrows: true,
+                                vertical_arrows: true,
+                                ..EventFilter::default()
+                            },
+                        );
+                    });
+                    let moved = ui.input(|input| {
+                        if input.key_pressed(Key::ArrowDown) || input.key_pressed(Key::ArrowRight) {
+                            Some((index + 1) % count)
+                        } else if input.key_pressed(Key::ArrowUp)
+                            || input.key_pressed(Key::ArrowLeft)
+                        {
+                            Some((index + count - 1) % count)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(next) = moved {
+                        picked = Some((next, true));
+                    }
+                }
+            }
+            if response.clicked() && editable {
+                picked = Some((index, false));
+            }
+        }
+    });
+    let label = title.to_owned();
+    let group_role = if single {
+        Role::RadioGroup
+    } else {
+        Role::Group
+    };
+    group
+        .response
+        .widget_info(|| WidgetInfo::labeled(group_role, true, &label));
+    if let Some((index, by_arrow)) = picked {
+        let value = values[index].0.clone();
+        if single {
+            if editable {
+                if value == OTHER {
+                    draft.option_ids.clear();
+                    draft.other = true;
+                } else {
+                    draft.option_ids = vec![value.clone()];
+                    draft.other = false;
+                }
+            }
+            if by_arrow {
+                kept.focus_option = Some(value.clone());
+                ui.ctx().request_repaint();
+            }
+        } else if value == OTHER {
+            draft.other = !draft.other;
+        } else if let Some(at) = draft.option_ids.iter().position(|id| *id == value) {
+            draft.option_ids.remove(at);
+        } else {
+            draft.option_ids.push(value.clone());
+        }
+        // Choosing Other by a press or Space moves to its field; an arrow keeps focus on the radio.
+        if value == OTHER && draft.other && !by_arrow && editable {
+            kept.focus_other = true;
+            ui.ctx().request_repaint();
+        }
+    }
+    focused
+}
+
+/// A multiple choice's box at the row's end: bordered, filled with the accent and checked while
+/// ticked.
+fn paint_box(ui: &Ui, rect: Rect, ticked: bool, theme: &Theme) {
+    let tokens = theme.tokens;
+    let corner = rusty_theme::radius(tokens.radius_xs);
+    let painter = ui.painter();
+    if ticked {
+        painter.rect_filled(rect, corner, theme.accent());
+        Glyph::Check.paint(painter, rect.shrink(2.0), theme.on_fill());
+    } else {
+        painter.rect_filled(rect, corner, theme.surface());
+        painter.rect_stroke(
+            rect,
+            corner,
+            Stroke::new(1.0, theme.border_strong()),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// An option's preview: Markdown on the canvas in a bordered box, at most 240 px tall
+/// (`.ui-chat-question__preview { padding: 8px 10px; max-height: 240px }`).
+fn preview_panel(ui: &mut Ui, option: &ChatQuestionOption) -> Response {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let name = strings::question_preview(&option.label);
+    let shown = Frame::new()
+        .fill(theme.canvas())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(rusty_theme::radius(tokens.radius))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::ScrollArea::vertical()
+                .id_salt(("preview", &option.id))
+                .max_height(240.0 - 16.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    Markdown::new(
+                        ("preview", &option.id),
+                        option.preview.as_deref().unwrap_or(""),
+                    )
+                    .show(ui);
+                });
+        });
+    shown
+        .response
+        .widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+    shown.response
+}

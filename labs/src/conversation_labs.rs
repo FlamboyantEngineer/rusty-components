@@ -39,6 +39,7 @@ pub struct ConversationState {
     activity: Option<ActivitySamples>,
     tools: Option<ToolSamples>,
     parts: Option<PartsSamples>,
+    questions: Option<QuestionSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -2438,6 +2439,181 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
                     }
                 ),
             );
+        },
+    );
+}
+
+/// The question samples' cards and the host's handling of them.
+#[derive(Debug)]
+struct QuestionSamples {
+    cards: Vec<rusty_components::ChatQuestionData>,
+    /// A card's answers being "sent": its index, the answers and when they arrive.
+    sending: Option<(usize, Vec<rusty_components::ChatQuestionAnswer>, f64)>,
+    fail_next: bool,
+    failed: Option<usize>,
+    events: Vec<String>,
+}
+
+impl QuestionSamples {
+    fn new() -> Self {
+        use rusty_components::{
+            ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem, ChatQuestionOption,
+            ChatQuestionStatus, QuestionSelection,
+        };
+        let plan = ChatQuestionData {
+            id: "plan".to_owned(),
+            questions: vec![
+                ChatQuestionItem {
+                    header: Some("Flour".to_owned()),
+                    options: vec![
+                        ChatQuestionOption::new("rye", "Rye")
+                            .description("Dense crumb, *tangy* flavour.")
+                            .preview("**Rye loaf**\n\n- 500 g rye flour\n- 400 g water\n- Bake 50 min"),
+                        ChatQuestionOption::new("wheat", "Wheat")
+                            .description("Open crumb and a crisp crust.")
+                            .recommended(true)
+                            .preview("**Wheat loaf**\n\n- 500 g bread flour\n- 350 g water\n- Bake 40 min"),
+                        ChatQuestionOption::new("spelt", "Spelt"),
+                    ],
+                    allows_other: true,
+                    ..ChatQuestionItem::new(
+                        "flour",
+                        "Which flour should the loaf use?\n\nThe starter is fed with rye, so either works.",
+                        QuestionSelection::Single,
+                    )
+                },
+                ChatQuestionItem {
+                    header: Some("Extras".to_owned()),
+                    options: vec![
+                        ChatQuestionOption::new("seeds", "Seeds"),
+                        ChatQuestionOption::new("olives", "Olives"),
+                        ChatQuestionOption::new("herbs", "Herbs"),
+                    ],
+                    ..ChatQuestionItem::new("extras", "Add anything to the dough?", QuestionSelection::Multiple)
+                },
+                ChatQuestionItem::new("when", "When should it be ready?", QuestionSelection::None),
+            ],
+            status: ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        };
+        let answered = ChatQuestionData {
+            id: "answered".to_owned(),
+            status: ChatQuestionStatus::Answered,
+            answers: vec![
+                ChatQuestionAnswer {
+                    question_id: "flour".to_owned(),
+                    option_ids: vec!["wheat".to_owned()],
+                    other_text: None,
+                },
+                ChatQuestionAnswer {
+                    question_id: "extras".to_owned(),
+                    option_ids: vec!["seeds".to_owned(), "herbs".to_owned()],
+                    other_text: None,
+                },
+            ],
+            ..plan.clone()
+        };
+        let dismissed = ChatQuestionData {
+            id: "dismissed".to_owned(),
+            status: ChatQuestionStatus::Dismissed,
+            ..plan.clone()
+        };
+        Self {
+            cards: vec![plan, answered, dismissed],
+            sending: None,
+            fail_next: false,
+            failed: None,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// Cards of questions: choices with previews and Other, checkboxes, free text, tabs, and the
+/// answered and dismissed summaries.
+pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.questions.get_or_insert_with(QuestionSamples::new);
+    let now = ui.input(|input| input.time);
+    if let Some((index, answers, at)) = samples.sending.clone() {
+        if now >= at {
+            samples.sending = None;
+            if std::mem::take(&mut samples.fail_next) {
+                samples.failed = Some(index);
+            } else {
+                samples.cards[index].status = rusty_components::ChatQuestionStatus::Answered;
+                samples.cards[index].answers = answers;
+            }
+        } else {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+        }
+    }
+    section(
+        ui,
+        "Asking",
+        "One question at a time under tabs. Arrow keys walk the options of a single choice; a focused or chosen option shows its preview; Other takes your own words; Enter in a field goes on. Submit waits a moment as a host would.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(Switch::new(
+                    &mut samples.fail_next,
+                    "Refuse the next request",
+                ));
+                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                    let events = std::mem::take(&mut samples.events);
+                    *samples = QuestionSamples::new();
+                    samples.events = events;
+                }
+            });
+            ui.add_space(8.0);
+            let card = samples.cards[0].clone();
+            let request = if samples
+                .sending
+                .as_ref()
+                .is_some_and(|(index, _, _)| *index == 0)
+            {
+                rusty_components::QuestionRequest::Pending
+            } else if samples.failed == Some(0) {
+                rusty_components::QuestionRequest::Failed(None)
+            } else {
+                rusty_components::QuestionRequest::Idle
+            };
+            let response = rusty_components::ChatQuestion::new(&card)
+                .answerable(true)
+                .dismissible(true)
+                .request(request)
+                .show(ui);
+            if let Some(answers) = response.submitted {
+                samples
+                    .events
+                    .push(format!("submitted {} answers", answers.len()));
+                samples.failed = None;
+                samples.sending = Some((0, answers, now + 1.2));
+            }
+            if response.dismissed {
+                samples.events.push("dismissed".to_owned());
+                samples.cards[0].status = rusty_components::ChatQuestionStatus::Dismissed;
+            }
+            caption(
+                ui,
+                &format!(
+                    "Events: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Answered and dismissed",
+        "An answered card sums up each question's answer; a dismissed card keeps its first question and says so.",
+        |ui| {
+            for card in &samples.cards[1..] {
+                let _ = rusty_components::ChatQuestion::new(card).show(ui);
+                ui.add_space(12.0);
+            }
         },
     );
 }
