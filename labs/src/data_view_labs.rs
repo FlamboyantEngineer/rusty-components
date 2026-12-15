@@ -1,12 +1,13 @@
-//! The data view labs: timeline. The lab owns the items and applies each change, as an owner
-//! does.
+//! The data view labs: timeline and calendar view. The labs own their items and apply each
+//! change, as an owner does.
 
 use std::collections::BTreeSet;
 
 use egui::Ui;
 use rusty_components::{
-    Checkbox, Date, SegmentedChoice, SelectionMode, Size, Timeline, TimelineDependency,
-    TimelineItem, TimelineRow, TimelineScale, Tone,
+    CalendarDragMode, CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView,
+    CalendarViewKind, CalendarViewState, Checkbox, Date, MenuEntry, SegmentedChoice, SelectionMode,
+    Size, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone,
 };
 
 use crate::section::{caption, section};
@@ -19,6 +20,7 @@ fn day(text: &str) -> Date {
 #[derive(Debug, Default)]
 pub struct DataViewState {
     timeline: TimelineLab,
+    calendar: CalendarLab,
 }
 
 /// The timeline lab's plan.
@@ -178,4 +180,247 @@ pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
             );
         },
     );
+}
+
+fn at(text: &str, hour: u32, minute: u32) -> CalendarTime {
+    CalendarTime::new(day(text), hour, minute)
+}
+
+/// The calendar view lab's events and choices.
+#[derive(Debug)]
+struct CalendarLab {
+    events: Vec<CalendarEvent>,
+    state: CalendarViewState,
+    week: CalendarViewState,
+    agenda: CalendarViewState,
+    drag_mode: CalendarDragMode,
+    editable: bool,
+    log: Vec<String>,
+    added: usize,
+}
+
+impl Default for CalendarLab {
+    fn default() -> Self {
+        let events = vec![
+            CalendarEvent::all_day("trip", "Team offsite", day("2026-03-02"), day("2026-03-04"))
+                .tone(Tone::Info),
+            CalendarEvent::all_day("sprint", "Sprint 12", day("2026-03-09"), day("2026-03-20"))
+                .tone(Tone::Success),
+            CalendarEvent::all_day("holiday", "Holiday", day("2026-03-27"), day("2026-03-27"))
+                .tone(Tone::Warning)
+                .read_only(true),
+            CalendarEvent::timed(
+                "standup",
+                "Standup",
+                at("2026-03-11", 9, 0),
+                at("2026-03-11", 9, 30),
+            ),
+            CalendarEvent::timed(
+                "review",
+                "Design review",
+                at("2026-03-11", 10, 0),
+                at("2026-03-11", 11, 30),
+            )
+            .tone(Tone::Info),
+            CalendarEvent::timed(
+                "lunch",
+                "Lunch with Sam",
+                at("2026-03-11", 12, 0),
+                at("2026-03-11", 13, 0),
+            ),
+            CalendarEvent::timed(
+                "planning",
+                "Quarter planning",
+                at("2026-03-11", 10, 30),
+                at("2026-03-11", 12, 0),
+            )
+            .tone(Tone::Danger),
+            CalendarEvent::timed(
+                "retro",
+                "Retrospective",
+                at("2026-03-13", 15, 0),
+                at("2026-03-13", 16, 0),
+            ),
+            CalendarEvent::timed(
+                "launch",
+                "Launch night",
+                at("2026-03-18", 20, 0),
+                at("2026-03-19", 21, 0),
+            )
+            .tone(Tone::Warning),
+            CalendarEvent::at("dentist", "Dentist", at("2026-03-24", 8, 30)),
+        ];
+        Self {
+            events,
+            state: CalendarViewState::new(day("2026-03-11")),
+            week: CalendarViewState {
+                view: CalendarViewKind::Week,
+                date: day("2026-03-11"),
+            },
+            agenda: CalendarViewState {
+                view: CalendarViewKind::Agenda,
+                date: day("2026-03-11"),
+            },
+            drag_mode: CalendarDragMode::Move,
+            editable: true,
+            log: Vec::new(),
+            added: 0,
+        }
+    }
+}
+
+/// The calendar view: every view, crowded days, drags, key steps and event menus.
+pub fn calendar_view(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.calendar;
+    section(
+        ui,
+        "Calendar",
+        "Move between views and periods from the toolbar, or focus a day and use the arrow keys, Home, End and Page Up or Down. Drag an event to move it, drag its end to change it, or focus it and use the arrow keys. Right-click an event (or press Shift+F10) for its menu. The holiday is read-only; today is Mar 11.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    SegmentedChoice::new(
+                        &mut lab.drag_mode,
+                        [
+                            (CalendarDragMode::Move, "Drag moves"),
+                            (CalendarDragMode::Resize, "Drag resizes"),
+                        ],
+                    )
+                    .size(Size::Sm),
+                );
+                ui.add_space(16.0);
+                ui.add(Checkbox::new(&mut lab.editable, "Editable"));
+            });
+            ui.add_space(12.0);
+            let response = calendar(ui, lab, Which::Main);
+            apply(lab, response);
+            let view = match lab.state.view {
+                CalendarViewKind::Month => "month",
+                CalendarViewKind::Week => "week",
+                CalendarViewKind::Day => "day",
+                CalendarViewKind::Agenda => "agenda",
+            };
+            caption(
+                ui,
+                &format!(
+                    "View: {view}. Focused day: {}. Last: {}.",
+                    lab.state.date.medium(),
+                    lab.log.last().map_or("none", String::as_str)
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Agenda",
+        "The same events listed by day for the week on show: every event is in the Tab sequence.",
+        |ui| {
+            let response = calendar(ui, lab, Which::Agenda);
+            apply(lab, response);
+        },
+    );
+    section(
+        ui,
+        "Week",
+        "All-day bars above a time grid of 40 pixel hours; overlapping events share the width. Drag a timed event up or down to move it by 15 minutes, or its bottom edge to change its end.",
+        |ui| {
+            let response = calendar(ui, lab, Which::Week);
+            apply(lab, response);
+        },
+    );
+}
+
+/// Which of the lab's calendars to draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    Main,
+    Week,
+    Agenda,
+}
+
+/// One of the lab's calendars over the shared events.
+fn calendar(
+    ui: &mut Ui,
+    lab: &mut CalendarLab,
+    which: Which,
+) -> rusty_components::CalendarViewResponse {
+    let menu = vec![
+        CalendarMenuEntry::Edit,
+        CalendarMenuEntry::Entry(MenuEntry::Item(MenuEntry::item("duplicate", "Duplicate"))),
+        CalendarMenuEntry::Entry(MenuEntry::Separator),
+        CalendarMenuEntry::Entry(MenuEntry::Item(
+            MenuEntry::item("delete", "Delete").tone(Tone::Danger),
+        )),
+    ];
+    let (label, state) = match which {
+        Which::Main => ("Team calendar", &mut lab.state),
+        Which::Week => ("Team week", &mut lab.week),
+        Which::Agenda => ("Team agenda", &mut lab.agenda),
+    };
+    let mut view = CalendarView::new(label, &lab.events, state)
+        .today(day("2026-03-11"))
+        .editable(lab.editable)
+        .drag_mode(lab.drag_mode)
+        .menu(menu);
+    match which {
+        Which::Main => {
+            view = view.day_note(|day| {
+                (day.date.weekday() == 1 && !day.is_outside_month).then(|| "Week starts".to_owned())
+            });
+        }
+        Which::Week => {
+            view = view.views(&[CalendarViewKind::Week, CalendarViewKind::Day]);
+        }
+        Which::Agenda => {
+            view = view.views(&[CalendarViewKind::Agenda]);
+        }
+    }
+    view.show(ui)
+}
+
+/// Applies what a calendar reported to the lab's events, as an owner does.
+fn apply(lab: &mut CalendarLab, response: rusty_components::CalendarViewResponse) {
+    let title = |lab: &CalendarLab, id: &str| {
+        lab.events
+            .iter()
+            .find(|event| event.id == id)
+            .map_or_else(String::new, |event| event.title.clone())
+    };
+    if let Some(id) = response.action {
+        let pressed = title(lab, &id);
+        lab.log.push(format!("pressed {pressed}"));
+    }
+    if let Some(change) = response.change {
+        lab.log.push(format!("changed {}", change.next.title));
+        if let Some(event) = lab
+            .events
+            .iter_mut()
+            .find(|event| event.id == change.next.id)
+        {
+            *event = change.next;
+        }
+    }
+    if let Some(chosen) = response.menu_action {
+        let name = title(lab, &chosen.event);
+        match chosen.action.as_str() {
+            "duplicate" => {
+                if let Some(event) = lab
+                    .events
+                    .iter()
+                    .find(|event| event.id == chosen.event)
+                    .cloned()
+                {
+                    lab.added += 1;
+                    lab.events.push(CalendarEvent {
+                        id: format!("copy-{}", lab.added),
+                        title: format!("{} (copy)", event.title),
+                        ..event
+                    });
+                }
+            }
+            "delete" => lab.events.retain(|event| event.id != chosen.event),
+            _ => {}
+        }
+        lab.log.push(format!("{} {name}", chosen.action));
+    }
 }

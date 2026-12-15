@@ -110,6 +110,8 @@ pub enum Lab {
     AssetPicker,
     /// Rows of bars and milestones over time.
     Timeline,
+    /// Events on a month, week or day grid or in an agenda.
+    CalendarView,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -345,6 +347,7 @@ impl Lab {
         Self::SignaturePad,
         Self::AssetPicker,
         Self::Timeline,
+        Self::CalendarView,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -483,6 +486,7 @@ impl Lab {
             Self::SignaturePad => "signature-pad",
             Self::AssetPicker => "asset-picker",
             Self::Timeline => "timeline",
+            Self::CalendarView => "calendar-view",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -627,6 +631,7 @@ impl Lab {
             Self::SignaturePad => "Signature pad",
             Self::AssetPicker => "Asset picker",
             Self::Timeline => "Timeline",
+            Self::CalendarView => "Calendar view",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -815,6 +820,9 @@ impl Lab {
             Self::AssetPicker => "Browse and search pictures as thumbnails, then insert one.",
             Self::Timeline => {
                 "Rows of bars and milestones over time, with dependencies, moves and resizes."
+            }
+            Self::CalendarView => {
+                "Events on a month, week or day grid or in an agenda, moved by drag and keys."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -1115,6 +1123,7 @@ impl Lab {
             Self::SignaturePad => file_labs::signature_pad(ui, &mut state.files),
             Self::AssetPicker => asset_lab::asset_picker(ui, &mut state.assets),
             Self::Timeline => data_view_labs::timeline(ui, &mut state.data_views),
+            Self::CalendarView => data_view_labs::calendar_view(ui, &mut state.data_views),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),

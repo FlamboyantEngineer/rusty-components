@@ -28,6 +28,7 @@ mod barcode;
 mod boolean_field;
 mod breadcrumb;
 mod button;
+mod calendar_view;
 mod card;
 mod card_grid;
 mod carousel;
@@ -145,6 +146,11 @@ pub use barcode::{
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
+pub use calendar_view::{
+    AgendaRange, CalendarChangeKind, CalendarDay, CalendarDragMode, CalendarEvent,
+    CalendarEventChange, CalendarMenuAction, CalendarMenuEntry, CalendarTime, CalendarView,
+    CalendarViewKind, CalendarViewResponse, CalendarViewState, CalendarWhen,
+};
 pub use card::{
     Card, CardDensity, CardResponse, CardSelection, CardVariant, Presentation, PresentationStep,
     PresentationSteps,
