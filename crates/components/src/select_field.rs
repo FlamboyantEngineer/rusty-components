@@ -657,11 +657,16 @@ impl SelectField<'_> {
         let trigger_rect;
         let frame_rect;
         let frame_shape = ui.painter().add(Shape::Noop);
-        let named: Vec<(String, String, Option<Glyph>)> = chip_ids
+        let named: Vec<crate::picker::chips::Chip> = chip_ids
             .iter()
             .map(|chosen| match find(chosen) {
-                Some(option) => (chosen.clone(), option.label.clone(), option.icon),
-                None => (chosen.clone(), chosen.clone(), None),
+                Some(option) => (
+                    chosen.clone(),
+                    option.label.clone(),
+                    option.icon,
+                    option.avatar.clone(),
+                ),
+                None => (chosen.clone(), chosen.clone(), None, None),
             })
             .collect();
         if inside {

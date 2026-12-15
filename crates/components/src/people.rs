@@ -314,6 +314,11 @@ impl Avatar {
 
     /// Paints the avatar into the square `rect`.
     pub(crate) fn paint(&self, ui: &Ui, rect: Rect) {
+        self.paint_sized(ui, rect, None);
+    }
+
+    /// Paints the avatar into the square `rect`, its initials at `font_size` when given.
+    pub(crate) fn paint_sized(&self, ui: &Ui, rect: Rect, font_size: Option<f32>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let side = rect.width();
@@ -366,11 +371,11 @@ impl Avatar {
                 theme.text()
             }
         };
-        let font_size = match self.size {
+        let font_size = font_size.unwrap_or(match self.size {
             Size::Xs | Size::Sm => tokens.font_size_2xs,
             Size::Md => tokens.font_size_md,
             Size::Lg => tokens.font_size_lg,
-        };
+        });
         let text = self
             .initials
             .as_deref()

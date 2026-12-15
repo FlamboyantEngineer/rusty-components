@@ -11,6 +11,7 @@ const positions = {
     'time-zone-field': { click: [160, 258] },
     'color-field': { click: [86, 498] },
     'cascader-field': { click: [434, 275] },
+    'people-picker': { click: [305, 258] },
   },
   shadcn: {
     combobox: { click: [170, 672], type: 'a' },
@@ -22,6 +23,7 @@ const positions = {
     'time-zone-field': { click: [160, 272] },
     'color-field': { click: [90, 540] },
     'cascader-field': { click: [434, 290] },
+    'people-picker': { click: [305, 273] },
   },
 };
 
