@@ -144,6 +144,7 @@ pub struct DateTimeField<'a> {
     hour_cycle: HourCycle,
     description: Option<String>,
     layout: LabelLayout,
+    density: crate::Density,
     required: bool,
     size: Size,
     width: Option<f32>,
@@ -171,6 +172,7 @@ impl<'a> DateTimeField<'a> {
             hour_cycle: HourCycle::H12,
             description: None,
             layout: LabelLayout::default(),
+            density: crate::Density::default(),
             required: false,
             size: Size::Md,
             width: None,
@@ -228,6 +230,12 @@ impl<'a> DateTimeField<'a> {
     /// Sets the description under the control.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// How much room the field keeps for its message (`Compact` for dense rows).
+    pub fn density(mut self, density: crate::Density) -> Self {
+        self.density = density;
         self
     }
 
@@ -356,6 +364,7 @@ impl DateTimeField<'_> {
     pub fn show(self, ui: &mut Ui) -> DateTimeFieldResponse {
         let mut field = Field::new(self.label.clone())
             .label_layout(self.layout)
+            .density(self.density)
             .required(self.required)
             .size(self.size);
         if let Some(description) = &self.description {

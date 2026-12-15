@@ -367,7 +367,10 @@ fn chip(
                     &mut edited,
                     EditorLayout {
                         label_layout: crate::LabelLayout::LabelControl,
+                        operator_width: 260.0,
                         width: 260.0,
+                        density: crate::Density::Default,
+                        gap: 8.0,
                     },
                 )
             },
