@@ -38,25 +38,25 @@ pub enum TextFieldType {
 }
 
 /// What the text box inside an input or a text field is given.
-struct TextBox<'b> {
-    control_id: Id,
-    size: Size,
-    placeholder: Option<&'b str>,
-    masked: bool,
-    multiline: bool,
-    min_rows: usize,
-    max_rows: Option<usize>,
-    read_only: bool,
+pub(crate) struct TextBox<'b> {
+    pub control_id: Id,
+    pub size: Size,
+    pub placeholder: Option<&'b str>,
+    pub masked: bool,
+    pub multiline: bool,
+    pub min_rows: usize,
+    pub max_rows: Option<usize>,
+    pub read_only: bool,
     /// Draws the reference ring on any focus, as a field's input does, rather than only on
     /// keyboard focus, as a plain input does.
-    ring_on_focus: bool,
-    frame: FrameState,
+    pub ring_on_focus: bool,
+    pub frame: FrameState,
 }
 
 /// Draws the field frame around an egui text edit of `value`, with `end` drawn right to left at
 /// the end of the frame (the reveal and restore buttons, an end adornment) and `start` before the
 /// text.
-fn text_box(
+pub(crate) fn text_box(
     ui: &mut Ui,
     value: &mut String,
     width: f32,

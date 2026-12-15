@@ -1,0 +1,39 @@
+# Boolean field
+
+Reference: ui-components `specs/BOOLEAN-FIELD.md`, `labs/reference/boolean-field.css`.
+
+Not ported: forms (`name`), undo and redo chords, the field menu, the previous-value display of
+the dropdown and toggle button (UIC-BOOLEAN-FIELD-3.4).
+
+## RC-BOOLEAN-FIELD-1 Contract
+
+- **1.1** `BooleanField::new(label, &mut value)` is a [field](FIELD.md) for an `Option<bool>`,
+  `None` being unset. `required` asks a two-state control (a checkbox, switch or toggle button
+  without `allows_unset`) for consent: only `true` fills it. It asks the other variants for an
+  answer: they are invalid while unset, and `false` is a value.
+- **1.2** `variant` chooses the control: `Checkbox` (the default; mixed while unset), `Switch`
+  (the Switch's size scale; its thumb centered while unset), `Segmented` (a false and a true
+  segment), `Dropdown` (a select of the true and false values, the unset label as its
+  placeholder) or `ToggleButton` (pressed while true). Every variant takes the field's `size`.
+- **1.3** `true_label`, `false_label` and `unset_label` ("True", "False", "Unset") name the
+  values: the segments, the options, the toggle button's caption. A switch draws a caption only
+  while unset, showing the unset label, which also describes it.
+- **1.4** The checkbox and the switch are named by the field label; the toggle button by its
+  caption then the label; the segments form a radio group. Each reports required, invalid and
+  read-only.
+
+## RC-BOOLEAN-FIELD-2 Interaction
+
+- **2.1** A press (or Space) on the checkbox, switch or toggle button flips the value and
+  commits it (`PickResponse::committed`); an unset value becomes true. Picking a segment or an
+  option sets and commits its value.
+- **2.2** With `allows_unset`, presses cycle unset, true, false and unset again; the segments
+  and the dropdown list the unset value first. Without it, a press never unsets the value.
+- **2.3** Read-only and disabled fields refuse every press and pick; a read-only toggle button
+  stays focusable with a dashed edge. Given `committed`, the field is dirty while the value
+  differs and `show_restore_button` shows a button that puts it back (`restored`).
+
+## RC-BOOLEAN-FIELD-3 Toggle button
+
+- **3.3** The toggle button keeps the width of its widest name, so it never resizes as the value
+  changes.

@@ -33,7 +33,7 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   Tests drive widgets through `egui_kittest` by role and label, as a user would.
 - Every widget has a lab in `labs/src/labs.rs` (layouts in `labs/src/layout_labs.rs`, charts in
   `labs/src/chart_labs.rs`, overlays in `labs/src/overlay_labs.rs`, fields in
-  `labs/src/field_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget change updates its
+  `labs/src/field_labs.rs`, simple fields in `labs/src/simple_field_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget change updates its
   lab in the same pull request.
 - Keep the scope to basic widgets, layouts (stacks, rows, split views, dock panels), the chart
   family, overlays (popovers, dialogs, drawers, toasts, tours and the like) and the fields asked

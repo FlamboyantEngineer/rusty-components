@@ -16,6 +16,13 @@ same pull request.
 | [MENU.md](MENU.md) | Menu rows, dropdown menu, context menu, menubar, select |
 | [FIELD.md](FIELD.md) | Field layout, control frame, validation |
 | [TEXT-FIELD.md](TEXT-FIELD.md) | Input, text field |
+| [TEXTAREA.md](TEXTAREA.md) | Textarea |
+| [INPUT-GROUP.md](INPUT-GROUP.md) | Input group |
+| [INLINE-TEXT-FIELD.md](INLINE-TEXT-FIELD.md) | Inline text field |
+| [SEARCH-FIELD.md](SEARCH-FIELD.md) | Search field |
+| [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
+| [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
+| [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
