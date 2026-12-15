@@ -27,6 +27,7 @@ pub struct Textarea<'a> {
     invalid: bool,
     read_only: bool,
     enabled: bool,
+    mono: bool,
     id_salt: Option<IdSalt>,
 }
 
@@ -44,6 +45,7 @@ impl<'a> Textarea<'a> {
             invalid: false,
             read_only: false,
             enabled: true,
+            mono: false,
             id_salt: None,
         }
     }
@@ -91,6 +93,12 @@ impl<'a> Textarea<'a> {
         self
     }
 
+    /// Sets the text in the monospace face, as code.
+    pub fn monospace(mut self, mono: bool) -> Self {
+        self.mono = mono;
+        self
+    }
+
     /// Disables the textarea. `ui.add_enabled` does the same.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
@@ -127,6 +135,7 @@ impl Widget for Textarea<'_> {
             // `.ui-textarea[data-focus-visible]`: the ring follows keyboard focus only.
             ring_on_focus: false,
             highlight: None,
+            mono: self.mono,
             frame: FrameState {
                 status: if self.invalid {
                     ValidationStatus::Invalid
