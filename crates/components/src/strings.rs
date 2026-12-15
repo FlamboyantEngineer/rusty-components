@@ -166,6 +166,12 @@ pub fn color_picker(label: &str) -> String {
     format!("{label} picker")
 }
 
+/// `currentPerson`: marks the current user in a people picker.
+pub const CURRENT_PERSON: &str = "(you)";
+
+/// `recentPeople`: heads the recently chosen people in a people picker.
+pub const RECENT_PEOPLE: &str = "Recent";
+
 /// `cascaderPathSeparator`: between the options of a cascader's chosen path.
 pub const CASCADER_PATH_SEPARATOR: &str = "/";
 

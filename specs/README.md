@@ -29,6 +29,7 @@ same pull request.
 | [TIME-ZONE-FIELD.md](TIME-ZONE-FIELD.md) | Time zone field |
 | [COLOR-FIELD.md](COLOR-FIELD.md) | Color field |
 | [CASCADER-FIELD.md](CASCADER-FIELD.md) | Cascader field |
+| [PEOPLE-PICKER.md](PEOPLE-PICKER.md) | People picker |
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |
