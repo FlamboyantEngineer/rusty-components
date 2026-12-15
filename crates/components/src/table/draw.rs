@@ -1106,7 +1106,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
         // `.ui-table__detail-cell { padding: 12px 16px; background: var(--ref-surface) }`.
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::ZERO, theme.surface());
+        painter.rect_filled(rect, self.round(rect), theme.surface());
         painter.hline(
             rect.x_range(),
             rect.bottom() - 0.5,
@@ -1395,6 +1395,25 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// The corners of a fill at `rect` that meet the grid frame's rounded corners, rounded to
+    /// fit inside its border, so square fills never cover it (`.ui-table__grid { border-radius }`).
+    fn round(&self, rect: Rect) -> CornerRadius {
+        let tokens = self.theme.tokens;
+        // Inside a 1 point border.
+        let inner = rusty_theme::radius((tokens.radius - 1.0).max(0.0)).nw;
+        let view = self.view.translate(self.origin.to_vec2());
+        let near = |a: f32, b: f32| (a - b).abs() < 1.0;
+        let (left, right) = (near(rect.left(), view.left()), near(rect.right(), view.right()));
+        let (top, bottom) = (near(rect.top(), view.top()), near(rect.bottom(), view.bottom()));
+        let corner = |on: bool| if on { inner } else { 0 };
+        CornerRadius {
+            nw: corner(top && left),
+            ne: corner(top && right),
+            sw: corner(bottom && left),
+            se: corner(bottom && right),
+        }
+    }
+
     fn set_expanded(&mut self, key: &str, expanded: bool) {
         let changed = if expanded {
             self.state.expanded.insert(key.to_owned())
@@ -1564,15 +1583,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if let Some(tone) = mark.tint {
             painter.rect_filled(
                 rect,
-                CornerRadius::ZERO,
+                self.round(rect),
                 theme.tint(tone.color(&theme), tokens.tint_subtle),
             );
         }
         if hovered {
-            painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
+            painter.rect_filled(rect, self.round(rect), theme.hover());
         }
         if selected {
-            painter.rect_filled(rect, CornerRadius::ZERO, theme.selected());
+            painter.rect_filled(rect, self.round(rect), theme.selected());
         }
         painter.hline(
             rect.x_range(),
@@ -1595,19 +1614,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 // A pinned cell covers what scrolls under it with the row's own fills.
                 let full = Rect::from_min_max(cell_rect.min, pos2(cell_rect.max.x, rect.max.y));
                 let painter = ui.painter();
-                painter.rect_filled(full, CornerRadius::ZERO, theme.canvas());
+                painter.rect_filled(full, self.round(full), theme.canvas());
                 if let Some(tone) = mark.tint {
                     painter.rect_filled(
                         full,
-                        CornerRadius::ZERO,
+                        self.round(full),
                         theme.tint(tone.color(&theme), tokens.tint_subtle),
                     );
                 }
                 if hovered {
-                    painter.rect_filled(full, CornerRadius::ZERO, theme.hover());
+                    painter.rect_filled(full, self.round(full), theme.hover());
                 }
                 if selected {
-                    painter.rect_filled(full, CornerRadius::ZERO, theme.selected());
+                    painter.rect_filled(full, self.round(full), theme.selected());
                 }
                 painter.hline(
                     full.x_range(),
@@ -1644,7 +1663,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             {
                 ui.painter().rect_filled(
                     cell_rect,
-                    CornerRadius::ZERO,
+                    self.round(cell_rect),
                     theme.tint(last.color(&theme), tokens.tint),
                 );
             }
@@ -1693,7 +1712,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             // `.ui-table__row[data-dragging] { opacity: var(--ref-dragging-opacity) }`.
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::ZERO,
+                self.round(rect),
                 theme.canvas().gamma_multiply(1.0 - tokens.dragging_opacity),
             );
         }
@@ -1901,7 +1920,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn header_row(&mut self, ui: &mut Ui, rect: Rect) {
         let theme = self.theme;
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::ZERO, theme.surface());
+        painter.rect_filled(rect, self.round(rect), theme.surface());
         painter.hline(
             rect.x_range(),
             rect.bottom() - 0.5,
@@ -1923,7 +1942,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if self.pins[lane].is_some() {
                 let painter = ui.painter();
                 let full = cell_rect.with_max_y(cell_rect.max.y + 1.0);
-                painter.rect_filled(full, CornerRadius::ZERO, theme.surface());
+                painter.rect_filled(full, self.round(full), theme.surface());
                 painter.hline(
                     full.x_range(),
                     full.bottom() - 0.5,
@@ -1974,7 +1993,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let width: f32 = self.widths[first..first + count].iter().sum();
             let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()));
             let painter = ui.painter();
-            painter.rect_filled(cell, CornerRadius::ZERO, theme.surface());
+            painter.rect_filled(cell, self.round(cell), theme.surface());
             painter.hline(cell.x_range(), cell.bottom() - 0.5, line);
             // A border between a group and its neighbours.
             let previous = at.checked_sub(1).map(|before| runs[before].0);
@@ -2186,7 +2205,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             // `[data-dragging] { opacity: var(--ref-dragging-opacity) }`.
             painter.rect_filled(
                 rect,
-                CornerRadius::ZERO,
+                self.round(rect),
                 theme
                     .surface()
                     .gamma_multiply(1.0 - theme.tokens.dragging_opacity),
