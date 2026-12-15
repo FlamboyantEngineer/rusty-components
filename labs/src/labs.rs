@@ -16,6 +16,7 @@ use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
 use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
+use crate::data_view_labs;
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
 use crate::field_labs::{self, FieldState};
@@ -107,6 +108,8 @@ pub enum Lab {
     SignaturePad,
     /// Pictures browsed and searched as thumbnails, one inserted.
     AssetPicker,
+    /// Rows of bars and milestones over time.
+    Timeline,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -341,6 +344,7 @@ impl Lab {
         Self::FileField,
         Self::SignaturePad,
         Self::AssetPicker,
+        Self::Timeline,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -478,6 +482,7 @@ impl Lab {
             Self::FileField => "file-field",
             Self::SignaturePad => "signature-pad",
             Self::AssetPicker => "asset-picker",
+            Self::Timeline => "timeline",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -621,6 +626,7 @@ impl Lab {
             Self::FileField => "File field",
             Self::SignaturePad => "Signature pad",
             Self::AssetPicker => "Asset picker",
+            Self::Timeline => "Timeline",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -807,6 +813,9 @@ impl Lab {
                 "A signature drawn with the pointer, typed as a name, or given as an image."
             }
             Self::AssetPicker => "Browse and search pictures as thumbnails, then insert one.",
+            Self::Timeline => {
+                "Rows of bars and milestones over time, with dependencies, moves and resizes."
+            }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
             }
@@ -1105,6 +1114,7 @@ impl Lab {
             Self::FileField => file_labs::file_field(ui, &mut state.files),
             Self::SignaturePad => file_labs::signature_pad(ui, &mut state.files),
             Self::AssetPicker => asset_lab::asset_picker(ui, &mut state.assets),
+            Self::Timeline => data_view_labs::timeline(ui, &mut state.data_views),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
@@ -1256,6 +1266,7 @@ pub struct State {
     pickers: PickerState,
     files: FileState,
     assets: asset_lab::AssetState,
+    data_views: data_view_labs::DataViewState,
     number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
@@ -1301,6 +1312,7 @@ impl Default for State {
             pickers: PickerState::default(),
             files: FileState::default(),
             assets: asset_lab::AssetState::default(),
+            data_views: data_view_labs::DataViewState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
