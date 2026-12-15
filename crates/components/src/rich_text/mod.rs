@@ -7,6 +7,7 @@ mod command;
 mod controller;
 mod editor;
 mod engine;
+mod export;
 mod format_toolbar;
 mod insert_menu;
 mod view;
@@ -60,6 +61,19 @@ impl RichTextDocument {
     /// empty paragraphs, lists, quotes or code blocks (RC-RICH-TEXT-EDITOR-4.1).
     pub fn is_empty(&self) -> bool {
         engine::is_empty_document(&self.0)
+    }
+
+    /// The document as HTML, as each node and mark renders itself (RC-RICH-TEXT-EDITOR-10.1):
+    /// runs of shared marks in one element, text and attribute values escaped, links keeping a
+    /// safe `href` and their `title` only. ui-components' `serializeRichTextHtml`.
+    pub fn to_html(&self) -> String {
+        export::html(&self.0)
+    }
+
+    /// The document's text: one line per text block and a line break for each hard break
+    /// (RC-RICH-TEXT-EDITOR-10.2). ui-components' `serializeRichTextText`.
+    pub fn to_text(&self) -> String {
+        export::text(&self.0)
     }
 
     /// Whether `self` and `other` are the same value, without comparing their content.
