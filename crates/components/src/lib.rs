@@ -80,6 +80,7 @@ mod list_view;
 mod load_more;
 mod masked_text_field;
 mod math_preview;
+mod media_viewer;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
@@ -288,6 +289,7 @@ pub use math_preview::{
     MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
     render_latex_math, sanitize_math_markup,
 };
+pub use media_viewer::{MediaItem, MediaRenderer, MediaStatus, MediaViewer, MediaViewerResponse};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{
