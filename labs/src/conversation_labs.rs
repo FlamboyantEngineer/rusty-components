@@ -3,9 +3,14 @@
 
 use egui::Ui;
 use rusty_components::{
-    ActivityKind, CommentAuthor, CommentComposer, CommentFormat, CommentSubmission, CommentThread,
-    MentionCandidate, MentionSearch, MenuEntry, Reaction, ReactionBar, ReplyOptions, Switch,
-    ThreadActivity, ThreadComment, parse_mentions,
+    ActivityKind, ChatAuthor, ChatDateSeparator, ChatDelivery, ChatMessage, ChatOrigin, ChatQuote,
+    ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
+    ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor, CommentComposer,
+    CommentFormat, CommentSubmission, CommentThread, DeliveryPresentation, GroupOptions,
+    GroupableMessage, MentionCandidate, MentionSearch, MenuEntry, Reaction, ReactionBar,
+    ReplyOptions, ScrollMode, Switch, ThreadActivity, ThreadComment, TimePlacement,
+    TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages,
+    parse_mentions,
 };
 
 use crate::section::{caption, section};
@@ -21,6 +26,8 @@ pub struct ConversationState {
     mention_event: Option<String>,
     mention_asked: Option<(String, f64)>,
     threads: Option<ThreadSamples>,
+    transcripts: Option<TranscriptSamples>,
+    chat_event: Option<String>,
 }
 
 /// The comment thread samples' comments and states.
@@ -510,5 +517,665 @@ fn toggle_reaction(list: &mut Vec<Reaction>, emoji: &str, on: bool) {
         (Some(i), false) => list[i] = next,
         (None, false) => list.push(next),
         (None, true) => {}
+    }
+}
+
+/// One message of the chat samples.
+#[derive(Clone, Debug)]
+struct Sample {
+    id: String,
+    author: Option<&'static str>,
+    sent: bool,
+    at: String,
+    text: String,
+    streaming: bool,
+    delivery: Option<ChatDelivery>,
+    edited: bool,
+    quote: Option<(&'static str, &'static str, &'static str)>,
+    reactions: Vec<Reaction>,
+    system: bool,
+}
+
+impl Sample {
+    fn new(
+        id: impl Into<String>,
+        author: Option<&'static str>,
+        at: impl Into<String>,
+        text: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            author,
+            sent: author == Some(ME),
+            at: at.into(),
+            text: text.into(),
+            streaming: false,
+            delivery: None,
+            edited: false,
+            quote: None,
+            reactions: Vec::new(),
+            system: false,
+        }
+    }
+}
+
+/// The reader in the chat samples.
+const ME: &str = "Ana Lopez";
+
+/// The chat transcript samples' state.
+#[derive(Debug)]
+struct TranscriptSamples {
+    chat: Vec<Sample>,
+    anchor: bool,
+    reply: Option<(String, usize, f64)>,
+    sent: usize,
+    read: Option<String>,
+    escape: bool,
+    history: Vec<Sample>,
+    older_left: usize,
+    loading_since: Option<f64>,
+    highlight: Option<String>,
+    long: Vec<Sample>,
+    long_entries: Vec<TranscriptEntry>,
+    retried: bool,
+}
+
+/// `2025-12-15T<hh:mm>:00Z`, minutes before the lab's clock.
+fn minutes_ago(minutes: i64) -> String {
+    let at = (NOW as i64) - minutes * 60;
+    let day = at.div_euclid(86_400);
+    let seconds = at.rem_euclid(86_400);
+    let date = rusty_components::Date::from_days(day);
+    let (y, m, d) = date.ymd();
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:00Z",
+        seconds / 3600,
+        seconds % 3600 / 60
+    )
+}
+
+fn chat_samples() -> Vec<Sample> {
+    let mut first = Sample::new(
+        "c1",
+        Some("Ben Okafor"),
+        minutes_ago(26 * 60),
+        "Morning! Did the dough rise overnight?",
+    );
+    first.reactions = vec![Reaction::new("👍").people([ME])];
+    let mut quoted = Sample::new(
+        "c5",
+        Some("Ben Okafor"),
+        minutes_ago(42),
+        "Then shape it now and bake at noon.",
+    );
+    quoted.quote = Some(("Ana Lopez", "It doubled, maybe a bit more.", "c3"));
+    let mut mine = Sample::new(
+        "c6",
+        Some(ME),
+        minutes_ago(40),
+        "Will do. I'll send a photo when it is out.",
+    );
+    mine.delivery = Some(ChatDelivery::Read);
+    mine.edited = true;
+    let mut notice = Sample::new(
+        "c7",
+        None,
+        minutes_ago(35),
+        "Chloe Martin joined the conversation",
+    );
+    notice.system = true;
+    vec![
+        first,
+        Sample::new(
+            "c2",
+            Some("Ben Okafor"),
+            minutes_ago(26 * 60 - 1),
+            "It was cold in the kitchen.",
+        ),
+        Sample::new(
+            "c3",
+            Some(ME),
+            minutes_ago(45),
+            "It doubled, maybe a bit more.",
+        ),
+        Sample::new("c4", Some(ME), minutes_ago(44), "Smells great already."),
+        quoted,
+        mine,
+        notice,
+        Sample::new(
+            "c8",
+            Some("Chloe Martin"),
+            minutes_ago(30),
+            "Hello both! Saving me a slice?",
+        ),
+    ]
+}
+
+impl TranscriptSamples {
+    fn new() -> Self {
+        let history: Vec<Sample> = (0..30)
+            .map(|n| {
+                let who = if n % 3 == 0 {
+                    Some(ME)
+                } else {
+                    Some(["Ben Okafor", "Chloe Martin"][n % 2])
+                };
+                Sample::new(
+                    format!("h{n}"),
+                    who,
+                    minutes_ago(300 - i64::try_from(n).unwrap_or(0) * 7),
+                    format!("Message {n} about the weekend market."),
+                )
+            })
+            .collect();
+        let long: Vec<Sample> = (0..5000)
+            .map(|n| {
+                let who = if n % 4 == 0 { Some(ME) } else { Some(["Ben Okafor", "Chloe Martin", "Dev Patel"][n % 3]) };
+                let text = if n % 7 == 0 {
+                    format!("Note {n}: a longer message that wraps onto a second line so the rows have different heights.")
+                } else {
+                    format!("Note {n}")
+                };
+                Sample::new(format!("v{n}"), who, minutes_ago(6000 - i64::try_from(n).unwrap_or(0)), text)
+            })
+            .collect();
+        let long_entries = entries_of(&long, None);
+        Self {
+            chat: chat_samples(),
+            anchor: false,
+            reply: None,
+            sent: 0,
+            read: None,
+            escape: false,
+            history,
+            older_left: 2,
+            loading_since: None,
+            highlight: None,
+            long,
+            long_entries,
+            retried: false,
+        }
+    }
+}
+
+/// The grouped sequence of `samples`.
+fn sequence(samples: &[Sample], first_unread: Option<&str>) -> Vec<ChatSequenceItem> {
+    let messages: Vec<GroupableMessage> = samples
+        .iter()
+        .map(|s| {
+            let mut m = GroupableMessage::new(&s.id, s.author, &s.at);
+            m.system = s.system;
+            m.delivery = s.delivery;
+            m
+        })
+        .collect();
+    let mut options = GroupOptions::in_zone("UTC");
+    options.first_unread_id = first_unread.map(str::to_owned);
+    group_chat_messages(&messages, &options)
+}
+
+/// The transcript entries of `samples`.
+fn entries_of(samples: &[Sample], first_unread: Option<&str>) -> Vec<TranscriptEntry> {
+    sequence(samples, first_unread)
+        .iter()
+        .map(|item| match item {
+            ChatSequenceItem::Message { key, index, .. } => {
+                let s = &samples[*index];
+                let origin = if s.system {
+                    ChatOrigin::System
+                } else if s.sent {
+                    ChatOrigin::Sent
+                } else {
+                    ChatOrigin::Received
+                };
+                let mut message =
+                    TranscriptMessage::new(origin, s.text.clone()).status(if s.streaming {
+                        ChatStatus::Streaming
+                    } else {
+                        ChatStatus::Complete
+                    });
+                if let Some(author) = s.author {
+                    message = message.author(author);
+                }
+                TranscriptEntry::message(key.clone(), message)
+            }
+            other => TranscriptEntry::part(other.key()),
+        })
+        .collect()
+}
+
+/// Draws one row of a grouped sequence.
+fn draw_row(
+    ui: &mut Ui,
+    row: &TranscriptRow,
+    item: &ChatSequenceItem,
+    samples: &mut [Sample],
+    events: &mut Vec<String>,
+) {
+    match item {
+        ChatSequenceItem::Date { date, .. } => {
+            ui.add(ChatDateSeparator::new(date.clone(), NOW));
+        }
+        ChatSequenceItem::Unread { .. } => {
+            ui.add(ChatUnreadDivider);
+        }
+        ChatSequenceItem::Message {
+            index, position, ..
+        } => {
+            let mut copied = false;
+            let mut toggled = None;
+            let sample = &mut samples[*index];
+            let origin = if sample.system {
+                ChatOrigin::System
+            } else if sample.sent {
+                ChatOrigin::Sent
+            } else {
+                ChatOrigin::Received
+            };
+            let mut message = ChatMessage::new(sample.id.clone())
+                .row(row)
+                .origin(origin)
+                .group_position(*position)
+                .time(sample.at.clone())
+                .now(NOW)
+                .edited(sample.edited)
+                .streaming_caret(true)
+                .status(if sample.streaming {
+                    ChatStatus::Streaming
+                } else {
+                    ChatStatus::Complete
+                });
+            if let Some(author) = sample.author
+                && !sample.system
+            {
+                message = message.author(ChatAuthor::new(author));
+            }
+            if let Some(delivery) = sample.delivery {
+                message = message.delivery(delivery);
+            }
+            if let Some((who, excerpt, id)) = sample.quote {
+                message = message.quote(ChatQuoteData::new(who, excerpt).message_id(id));
+            }
+            let id = sample.id.clone();
+            if !sample.system {
+                message = message.actions(|ui| {
+                    copied = ui
+                        .add(
+                            rusty_components::Button::icon(
+                                rusty_components::Glyph::Clipboard,
+                                "Copy",
+                            )
+                            .variant(rusty_components::Variant::Ghost)
+                            .size(rusty_components::Size::Xs),
+                        )
+                        .clicked();
+                });
+            }
+            let reactions = &mut sample.reactions;
+            if !reactions.is_empty() {
+                let list: &[Reaction] = reactions;
+                message = message.reactions(|ui| {
+                    toggled = ReactionBar::new(list).toggles(true).show(ui).toggled;
+                });
+            }
+            if sample.delivery == Some(ChatDelivery::Read) {
+                message = message.readers(|ui| {
+                    ui.add(ChatReadReceipts::new([
+                        rusty_components::Avatar::new("Ben Okafor"),
+                        rusty_components::Avatar::new("Chloe Martin"),
+                    ]));
+                });
+            }
+            let text = sample.text.clone();
+            let out = message.show_text(ui, &text);
+            if let Some((emoji, on)) = toggled {
+                toggle_reaction(&mut sample.reactions, &emoji, on);
+            }
+            if copied {
+                events.push(format!("Copied {id}."));
+            }
+            if let Some(quoted) = out.quote_pressed {
+                events.push(format!("Quote pressed: {quoted}."));
+            }
+        }
+    }
+}
+
+/// The reply the lab streams after a sent message, word by word.
+const REPLY: &str = "Sounds good. Shape it gently, keep the seam underneath, and give it a last \
+    rest of about forty minutes while the oven heats. Score it just before it goes in, bake it \
+    with steam for the first twenty minutes, then open the oven and let the crust darken. Let \
+    it cool on a rack for an hour before slicing, or the crumb turns gummy.";
+
+/// The chat transcript lab.
+pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
+    let now = ui.input(|input| input.time);
+    let samples = state.transcripts.get_or_insert_with(TranscriptSamples::new);
+    let mut events = Vec::new();
+    section(
+        ui,
+        "Follow and anchor",
+        "Grouped messages with date separators, a quote, reactions and read receipts. Send a message: follow keeps the bottom as the reply streams in; anchor holds your message at the top. Scroll up to pause; the jump button returns.",
+        |ui| {
+            ui.add(Switch::new(&mut samples.anchor, "Anchor the sent message"));
+            ui.add_space(8.0);
+            // Stream the reply.
+            if let Some((id, words, started)) = samples.reply.clone() {
+                let total = REPLY.split(' ').count();
+                let due = (((now - started) / 0.08) as usize).min(total);
+                if due > words {
+                    if let Some(sample) = samples.chat.iter_mut().find(|s| s.id == id) {
+                        sample.text = REPLY.split(' ').take(due).collect::<Vec<_>>().join(" ");
+                        sample.streaming = due < total;
+                    }
+                    samples.reply = (due < total).then_some((id, due, started));
+                }
+                ui.ctx().request_repaint();
+            }
+            let items = sequence(&samples.chat, None);
+            let entries = entries_of(&samples.chat, None);
+            let mode = if samples.anchor {
+                ScrollMode::Anchor
+            } else {
+                ScrollMode::Follow
+            };
+            let chat = &mut samples.chat;
+            let out = ChatTranscript::new("lab-follow", &entries)
+                .scroll_mode(mode)
+                .height(380.0)
+                .show(ui, |ui, row| {
+                    draw_row(ui, row, &items[row.index], chat, &mut events);
+                });
+            if let Some(read) = out.read {
+                samples.read = Some(read);
+            }
+            if out.escaped {
+                samples.escape = true;
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Send a question"))
+                    .clicked()
+                    && samples.reply.is_none()
+                {
+                    samples.sent += 1;
+                    let mut mine = Sample::new(
+                        format!("s{}", samples.sent),
+                        Some(ME),
+                        minutes_ago(1),
+                        "How long should the final rest be?",
+                    );
+                    mine.delivery = Some(ChatDelivery::Sent);
+                    samples.chat.push(mine);
+                    let mut reply = Sample::new(
+                        format!("r{}", samples.sent),
+                        Some("Ben Okafor"),
+                        minutes_ago(0),
+                        "",
+                    );
+                    reply.streaming = true;
+                    samples.reply = Some((reply.id.clone(), 0, now + 0.4));
+                    samples.chat.push(reply);
+                }
+                if ui
+                    .add(rusty_components::Button::new("Receive a message"))
+                    .clicked()
+                {
+                    samples.sent += 1;
+                    samples.chat.push(Sample::new(
+                        format!("x{}", samples.sent),
+                        Some("Chloe Martin"),
+                        minutes_ago(0),
+                        "Photo please!",
+                    ));
+                }
+                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                    samples.chat = chat_samples();
+                    samples.reply = None;
+                }
+            });
+            caption(
+                ui,
+                &format!(
+                    "Read up to: {}. {}",
+                    samples.read.as_deref().unwrap_or("nothing yet"),
+                    if samples.escape {
+                        "Escape left the transcript."
+                    } else {
+                        "Tab into the feed and use the arrow keys, Enter and Escape."
+                    }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "History, unread and highlight",
+        "Scroll to the top: older messages load after a short delay and the messages in view stay put. The unread bar jumps to the first unread message; Highlight scrolls a message to the middle and focuses it.",
+        |ui| {
+            if let Some(since) = samples.loading_since {
+                if now - since > 1.0 {
+                    samples.loading_since = None;
+                    samples.older_left -= 1;
+                    let batch = samples.older_left;
+                    let older: Vec<Sample> = (0..10)
+                        .map(|n| {
+                            let who = Some(["Ben Okafor", "Chloe Martin", ME][n % 3]);
+                            Sample::new(
+                                format!("o{batch}-{n}"),
+                                who,
+                                minutes_ago(
+                                    800 - i64::try_from(batch).unwrap_or(0) * 100
+                                        + i64::try_from(n).unwrap_or(0) * 6,
+                                ),
+                                format!("Older message {n} from batch {batch}."),
+                            )
+                        })
+                        .collect();
+                    samples.history.splice(0..0, older);
+                } else {
+                    ui.ctx().request_repaint();
+                }
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Highlight message 12"))
+                    .clicked()
+                {
+                    samples.highlight = Some("h12".to_owned());
+                }
+                if ui
+                    .add(rusty_components::Button::new("Highlight message 3"))
+                    .clicked()
+                {
+                    samples.highlight = Some("h3".to_owned());
+                }
+            });
+            ui.add_space(8.0);
+            let items = sequence(&samples.history, Some("h18"));
+            let entries = entries_of(&samples.history, Some("h18"));
+            let history = &mut samples.history;
+            let out = ChatTranscript::new("lab-history", &entries)
+                .has_older(samples.older_left > 0)
+                .loading_older(samples.loading_since.is_some())
+                .first_unread(Some("h18"))
+                .highlighted(samples.highlight.as_deref())
+                .height(360.0)
+                .show(ui, |ui, row| {
+                    draw_row(ui, row, &items[row.index], history, &mut events);
+                });
+            if out.load_older && samples.loading_since.is_none() {
+                samples.loading_since = Some(now);
+                ui.ctx().request_repaint();
+            }
+        },
+    );
+    section(
+        ui,
+        "Message states",
+        "Streaming with a caret, an error with Retry, a stopped reply, delivery from sending to failed, deleted, edited, a plain reply, and the time in the footer or a tooltip.",
+        |ui| {
+            ui.set_max_width(560.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            let _ = ChatMessage::new("m1")
+                .author(ChatAuthor::new("Helper").status(rusty_components::PresenceStatus::Active))
+                .time(minutes_ago(2))
+                .now(NOW)
+                .status(ChatStatus::Streaming)
+                .streaming_caret(true)
+                .show_text(ui, "Checking the oven temperatures for you");
+            let failed = ChatMessage::new("m2")
+                .author(ChatAuthor::new("Helper"))
+                .time(minutes_ago(3))
+                .now(NOW)
+                .status(ChatStatus::Error)
+                .error(Some("The reply could not be finished."))
+                .retry(true)
+                .show_text(ui, "The first rise usually takes");
+            if failed.retry {
+                samples.retried = true;
+            }
+            let _ = ChatMessage::new("m3")
+                .author(ChatAuthor::new("Helper"))
+                .time(minutes_ago(4))
+                .now(NOW)
+                .status(ChatStatus::Cancelled)
+                .show_text(ui, "Here are five shaping methods: the first");
+            for (n, delivery) in [
+                ChatDelivery::Sending,
+                ChatDelivery::Sent,
+                ChatDelivery::Delivered,
+                ChatDelivery::Read,
+                ChatDelivery::Failed,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let out = ChatMessage::new(format!("d{n}"))
+                    .origin(ChatOrigin::Sent)
+                    .author(ChatAuthor::new(ME))
+                    .show_avatar(false)
+                    .show_author_name(false)
+                    .time(minutes_ago(5))
+                    .now(NOW)
+                    .delivery(delivery)
+                    .retry(true)
+                    .time_placement(TimePlacement::None)
+                    .show_text(ui, delivery.label());
+                if out.retry {
+                    samples.retried = true;
+                }
+            }
+            let _ = ChatMessage::new("m4")
+                .origin(ChatOrigin::Sent)
+                .delivery(ChatDelivery::Sending)
+                .delivery_presentation(DeliveryPresentation::Fade)
+                .show_text(ui, "Faded while sending");
+            let _ = ChatMessage::new("m5")
+                .author(ChatAuthor::new("Ben Okafor"))
+                .time(minutes_ago(9))
+                .now(NOW)
+                .deleted(true)
+                .show_text(ui, "gone");
+            let _ = ChatMessage::new("m6")
+                .author(ChatAuthor::new("Chloe Martin"))
+                .time(minutes_ago(11))
+                .now(NOW)
+                .edited(true)
+                .time_placement(TimePlacement::Footer)
+                .show_text(ui, "Edited, with the time in the footer: hover to see it.");
+            let _ = ChatMessage::new("m7")
+                .author(ChatAuthor::new("Helper"))
+                .variant(ChatVariant::Plain)
+                .time(minutes_ago(12))
+                .now(NOW)
+                .time_placement(TimePlacement::Tooltip)
+                .show_text(ui, "A plain reply is text on the page and takes the whole width, as an assistant's answer does. Its time shows in a tooltip.");
+            caption(
+                ui,
+                if samples.retried {
+                    "Retry pressed."
+                } else {
+                    "Press Retry on a failed message."
+                },
+            );
+        },
+    );
+    section(
+        ui,
+        "Conversation parts",
+        "Date separators, the unread divider, typing indicators for one, two, three or more people and nobody, read receipts and quotes.",
+        |ui| {
+            ui.set_max_width(560.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.add(ChatDateSeparator::new(minutes_ago(0), NOW));
+            ui.add(ChatDateSeparator::new(minutes_ago(24 * 60), NOW));
+            ui.add(ChatDateSeparator::new("2025-11-29", NOW));
+            ui.add(ChatUnreadDivider);
+            ui.add(ChatTypingIndicator::new(["Ben"]));
+            ui.add(ChatTypingIndicator::new(["Ben", "Chloe"]));
+            ui.add(ChatTypingIndicator::new(["Ben", "Chloe", "Dev", "Eve"]));
+            ui.add(ChatTypingIndicator::new(Vec::<String>::new()));
+            ui.add(ChatReadReceipts::new(
+                [
+                    "Ben Okafor",
+                    "Chloe Martin",
+                    "Dev Patel",
+                    "Eve Moreau",
+                    "Finn Ito",
+                ]
+                .map(rusty_components::Avatar::new),
+            ));
+            let _ = ChatQuote::new("Ben Okafor", "Then shape it now and bake at noon.").show(ui);
+            if ChatQuote::new("Chloe Martin", "Saving me a slice?")
+                .pressable(true)
+                .show(ui)
+                .clicked()
+            {
+                events.push("Quote pressed.".to_owned());
+            }
+        },
+    );
+    section(
+        ui,
+        "Virtualized and embedded",
+        "Five thousand messages with only those near the view drawn, and an empty, embedded transcript on a panel showing suggested questions.",
+        |ui| {
+            let items = sequence(&samples.long, None);
+            let long = &mut samples.long;
+            let entries = &samples.long_entries;
+            let _ = ChatTranscript::new("lab-virtual", entries)
+                .virtualized(true)
+                .height(320.0)
+                .show(ui, |ui, row| {
+                    draw_row(ui, row, &items[row.index], long, &mut events);
+                });
+            ui.add_space(12.0);
+            egui::Frame::new()
+                .fill(rusty_theme::Theme::of(ui).surface())
+                .corner_radius(8)
+                .inner_margin(8)
+                .show(ui, |ui| {
+                    let none: Vec<TranscriptEntry> = Vec::new();
+                    let _ = ChatTranscript::new("lab-empty", &none)
+                        .presentation(TranscriptPresentation::Embedded)
+                        .height(140.0)
+                        .empty_state(|ui| {
+                            caption(ui, "Ask anything. Try one of these:");
+                            let _ =
+                                ui.add(rusty_components::Button::new("How long does dough rise?"));
+                            let _ =
+                                ui.add(rusty_components::Button::new("What flour should I use?"));
+                        })
+                        .show(ui, |_, _| {});
+                });
+        },
+    );
+    if let Some(event) = events.pop() {
+        state.chat_event = Some(event);
+    }
+    if let Some(event) = &state.chat_event {
+        caption(ui, event);
     }
 }

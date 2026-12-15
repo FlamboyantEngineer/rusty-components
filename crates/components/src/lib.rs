@@ -37,6 +37,7 @@ mod carousel;
 mod cascader_field;
 mod character_grid;
 mod chart;
+mod chat_transcript;
 mod choice;
 mod choice_group;
 mod code_block;
@@ -204,6 +205,14 @@ pub use chart::{
     LineVariant, LinkedChannel, LinkedLayout, LinkedLineChart, LinkedResponse, Reference,
     ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
     ValueRef, ViewResponse, XValue, series_color,
+};
+pub use chat_transcript::{
+    ChatAuthor, ChatDateSeparator, ChatDelivery, ChatMessage, ChatMessageResponse, ChatOrigin,
+    ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
+    ChatTypingIndicator, ChatUnreadDivider, ChatVariant, ChatWidth, DeliveryPresentation,
+    EntryKind, GroupOptions, GroupPosition, GroupableMessage, ScrollMode, TimePlacement,
+    TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptResponse, TranscriptRow,
+    chat_day_label, group_chat_messages,
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};

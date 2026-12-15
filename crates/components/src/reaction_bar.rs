@@ -108,16 +108,6 @@ fn grouped(value: u64) -> String {
     out
 }
 
-/// Names joined as a sentence: `A`, `A and B`, `A, B, and C`.
-fn and_list(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
-}
-
 /// A chip's name: the emoji, the count and the first names (RC-REACTION-BAR-1.2), such as
 /// `👍 5, reacted by Ana Lima, Ben Ode and 3 others`.
 pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
@@ -134,7 +124,7 @@ pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
     }
     let others = count.saturating_sub(names.len() as u64);
     let by = match others {
-        0 => and_list(&names),
+        0 => crate::strings::item_list_and(&names),
         1 => format!("{} and 1 other", names.join(", ")),
         _ => format!("{} and {} others", names.join(", "), grouped(others)),
     };
@@ -157,7 +147,7 @@ pub fn reaction_summary(reactions: &[Reaction], max_names: usize) -> String {
     let mut text = format!("{} {noun}: {}", grouped(total), labels.join(", "));
     if !own.is_empty() {
         text.push_str(". You reacted with ");
-        text.push_str(&and_list(&own));
+        text.push_str(&crate::strings::item_list_and(&own));
     }
     text
 }

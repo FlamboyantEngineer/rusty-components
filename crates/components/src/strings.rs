@@ -1431,3 +1431,106 @@ pub fn show_more_replies(count: usize) -> String {
         format!("Show {count} more replies")
     }
 }
+
+/// `itemList` with the `and` type: "A, B, and C", as `Intl.ListFormat` joins a conjunction.
+#[must_use]
+pub fn item_list_and(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+/// `conversation`: names a chat transcript's feed.
+pub const CONVERSATION: &str = "Conversation";
+/// `jumpToLatest`: scrolls a conversation to its latest message.
+pub const JUMP_TO_LATEST: &str = "Jump to latest";
+/// `jumpToUnread`: jumps to the first unread message.
+pub const JUMP_TO_UNREAD: &str = "Jump";
+/// `loadingOlderMessages`: names the indicator, and is announced, while older messages load.
+pub const LOADING_OLDER_MESSAGES: &str = "Loading older messages";
+/// `chatMessageDeleted`: replaces the content of a deleted message.
+pub const CHAT_MESSAGE_DELETED: &str = "Message deleted";
+/// `chatStopped`: marks a reply the reader stopped before it finished.
+pub const CHAT_STOPPED: &str = "Stopped";
+/// `chatNewMessages`: marks where the messages the reader has not seen begin.
+pub const CHAT_NEW_MESSAGES: &str = "New messages";
+
+/// `chatMessageLabel`: names a message from its author and its absolute time.
+#[must_use]
+pub fn chat_message_label(author: Option<&str>, time: Option<&str>) -> String {
+    match (author, time) {
+        (Some(author), Some(time)) => format!("{author}, {time}"),
+        (Some(one), None) | (None, Some(one)) => one.to_owned(),
+        (None, None) => String::new(),
+    }
+}
+
+/// `chatQuoteLabel`: names a quote that jumps to the quoted message.
+#[must_use]
+pub fn chat_quote_label(author: &str, excerpt: &str) -> String {
+    format!("Quote from {author}: {excerpt}")
+}
+
+/// `chatTyping`: says who is typing (`Ana and 2 others are typing…`); empty for nobody.
+#[must_use]
+pub fn chat_typing(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => format!("{one} is typing\u{2026}"),
+        [first, second] => format!("{first} and {second} are typing\u{2026}"),
+        [first, rest @ ..] => format!("{first} and {} others are typing\u{2026}", rest.len()),
+    }
+}
+
+/// `chatSeenBy`: says who has seen a message (`Seen by Ana, Ben and 3 others`).
+#[must_use]
+pub fn chat_seen_by(names: &[&str]) -> String {
+    if names.len() > 3 {
+        format!(
+            "Seen by {}, {} and {} others",
+            names[0],
+            names[1],
+            names.len() - 2
+        )
+    } else {
+        format!("Seen by {}", item_list_and(names))
+    }
+}
+
+/// `newMessageAnnouncement`: announces a message from its author (none for a notice) and text.
+#[must_use]
+pub fn new_message_announcement(author: Option<&str>, text: &str) -> String {
+    match author {
+        Some(author) => format!("New message from {author}: {text}"),
+        None => format!("New message: {text}"),
+    }
+}
+
+/// `newMessageCount`: counts new messages, on the jump button and in announcements.
+#[must_use]
+pub fn new_message_count(count: usize) -> String {
+    if count == 1 {
+        "1 new message".to_owned()
+    } else {
+        format!("{count} new messages")
+    }
+}
+
+/// `unreadMessageCount`: counts the unread messages in the unread bar.
+#[must_use]
+pub fn unread_message_count(count: usize) -> String {
+    format!("{count} unread")
+}
+
+/// `olderMessagesLoaded`: announces how many older messages were added above.
+#[must_use]
+pub fn older_messages_loaded(count: usize) -> String {
+    if count == 1 {
+        "1 older message loaded".to_owned()
+    } else {
+        format!("{count} older messages loaded")
+    }
+}

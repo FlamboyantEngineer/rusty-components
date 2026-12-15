@@ -189,6 +189,8 @@ pub enum Lab {
     CommentComposer,
     /// A comment thread with replies, resolve, reactions and activity.
     CommentThread,
+    /// A chat transcript with messages, grouping and conversation parts.
+    ChatTranscript,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -415,6 +417,7 @@ impl Lab {
         Self::Markdown,
         Self::CommentComposer,
         Self::CommentThread,
+        Self::ChatTranscript,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -568,6 +571,7 @@ impl Lab {
             Self::Markdown => "markdown",
             Self::CommentComposer => "comment-composer",
             Self::CommentThread => "comment-thread",
+            Self::ChatTranscript => "chat-transcript",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -727,6 +731,7 @@ impl Lab {
             Self::Markdown => "Markdown",
             Self::CommentComposer => "Comment composer",
             Self::CommentThread => "Comment thread",
+            Self::ChatTranscript => "Chat transcript",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -990,6 +995,9 @@ impl Lab {
             }
             Self::CommentThread => {
                 "Comments on an anchor: replies, resolve, edit and delete, reactions, activity rows and a reply box."
+            }
+            Self::ChatTranscript => {
+                "A conversation that follows or anchors, loads history in place, jumps to the latest, the unread and a highlight, with message states and parts."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1284,6 +1292,9 @@ impl Lab {
             }
             Self::CommentThread => {
                 conversation_labs::comment_thread(ui, &mut state.conversation);
+            }
+            Self::ChatTranscript => {
+                conversation_labs::chat_transcript(ui, &mut state.conversation);
             }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
