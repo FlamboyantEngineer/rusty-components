@@ -46,6 +46,7 @@ pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
 mod image;
+mod inline_edit;
 mod inline_text_field;
 mod input_group;
 mod layout;
@@ -79,6 +80,8 @@ mod split;
 mod steps;
 pub mod strings;
 mod swatch_color;
+mod tag_group;
+mod tags_input;
 mod text;
 mod text_field;
 mod text_mask;
@@ -149,6 +152,7 @@ pub use grid_size_picker::{
 };
 pub use heading::Heading;
 pub use image::{Image, ImageResponse, ImageStatus};
+pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
 pub use layout::{
@@ -230,6 +234,8 @@ pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
+pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
+pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
 pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
 pub use text_mask::{MaskToken, default_mask_tokens};
