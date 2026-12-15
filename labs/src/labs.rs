@@ -16,6 +16,7 @@ use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
 use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
+use crate::conversation_labs::{self, ConversationState};
 use crate::data_view_labs;
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
@@ -184,6 +185,8 @@ pub enum Lab {
     RedlineCompare,
     /// Markdown drawn as prose.
     Markdown,
+    /// A comment box with submit, cancel and mentions.
+    CommentComposer,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -408,6 +411,7 @@ impl Lab {
         Self::MergeView,
         Self::RedlineCompare,
         Self::Markdown,
+        Self::CommentComposer,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -559,6 +563,7 @@ impl Lab {
             Self::MergeView => "merge-view",
             Self::RedlineCompare => "redline-compare",
             Self::Markdown => "markdown",
+            Self::CommentComposer => "comment-composer",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -716,6 +721,7 @@ impl Lab {
             Self::MergeView => "Merge view",
             Self::RedlineCompare => "Redline compare",
             Self::Markdown => "Markdown",
+            Self::CommentComposer => "Comment composer",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -973,6 +979,9 @@ impl Lab {
             }
             Self::Markdown => {
                 "Markdown as prose: headings, lists, tasks, quotes, code, tables, links and images."
+            }
+            Self::CommentComposer => {
+                "A comment box: post with Ctrl+Enter, cancel, pending and failed saves, compact states and @ mentions."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1262,6 +1271,9 @@ impl Lab {
             Self::MergeView => text_labs::merge_view(ui, &mut state.text),
             Self::RedlineCompare => text_labs::redline_compare(ui, &mut state.text),
             Self::Markdown => text_labs::markdown(ui, &mut state.text),
+            Self::CommentComposer => {
+                conversation_labs::comment_composer(ui, &mut state.conversation);
+            }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
@@ -1397,6 +1409,7 @@ pub struct State {
     arrange: ArrangeState,
     codes: CodeState,
     text: TextState,
+    conversation: ConversationState,
     characters: CharacterState,
     overlay: OverlayState,
     pending_until: f64,
@@ -1443,6 +1456,7 @@ impl Default for State {
             arrange: ArrangeState::default(),
             codes: CodeState::default(),
             text: TextState::default(),
+            conversation: ConversationState::default(),
             characters: CharacterState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,

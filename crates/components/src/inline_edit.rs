@@ -481,6 +481,7 @@ impl<'a> InlineEdit<'a> {
                 ring_on_focus: true,
                 highlight: None,
                 mono: false,
+                tokens: None,
                 frame: FrameState {
                     focused: false,
                     dirty: false,

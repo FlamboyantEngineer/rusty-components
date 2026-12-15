@@ -14,6 +14,7 @@ mod character_labs;
 mod chart_labs;
 mod code_labs;
 mod collection_labs;
+mod conversation_labs;
 mod data_view_labs;
 mod display_labs;
 mod editing_labs;

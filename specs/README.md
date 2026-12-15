@@ -73,6 +73,7 @@ same pull request.
 | [MERGE-VIEW.md](MERGE-VIEW.md) | The three-way merge view |
 | [REDLINE-COMPARE.md](REDLINE-COMPARE.md) | Rich documents compared block by block |
 | [MARKDOWN.md](MARKDOWN.md) | Markdown parsed and drawn as prose |
+| [COMMENT-COMPOSER.md](COMMENT-COMPOSER.md) | Comment box with submit, cancel and `@` mentions |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
