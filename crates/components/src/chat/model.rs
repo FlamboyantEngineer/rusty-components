@@ -85,6 +85,70 @@ pub enum ThinkingUntil {
     End,
 }
 
+/// What the chat waits for the host to do (`data-action` of the progress line, RC-CHAT-4.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChatProgressAction {
+    /// A message is sent.
+    Send,
+    /// A message sent while a reply runs is queued.
+    Queue,
+    /// A message steers the running reply.
+    Steer,
+    /// An edit is saved.
+    Save,
+    /// A queued message is removed.
+    Remove,
+}
+
+/// A message the reader sent while a reply ran, waiting for it to end (`ChatQueuedMessage`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatQueuedMessage {
+    /// Identifies the queued message.
+    pub id: String,
+    /// The text, pills as their text.
+    pub text: String,
+    /// The mentions and commands, by byte ranges of the text.
+    pub tokens: Vec<MessageToken>,
+    /// The message it replies to.
+    pub reply_to: Option<String>,
+}
+
+impl ChatQueuedMessage {
+    /// A queued message `id` of plain `text`.
+    pub fn new(id: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// What the reader did to the queue (`ChatQueueOperation`): the host applies it, or takes the
+/// whole proposed queue the response carries beside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatQueueOperation {
+    /// A queued message's text was edited.
+    Edit {
+        /// The message.
+        id: String,
+        /// Its new text.
+        text: String,
+        /// Its new tokens.
+        tokens: Vec<MessageToken>,
+    },
+    /// A queued message was removed.
+    Remove {
+        /// The message.
+        id: String,
+    },
+    /// The queue was reordered: every id, in the new order.
+    Reorder {
+        /// The ids.
+        ids: Vec<String>,
+    },
+}
+
 /// The reader's message as the chat sends it (`ChatOutgoingMessage`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatOutgoingMessage {

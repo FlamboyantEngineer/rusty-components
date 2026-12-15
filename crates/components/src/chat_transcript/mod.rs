@@ -376,14 +376,12 @@ impl<'a> ChatTranscript<'a> {
         if highlighted.map(str::to_owned) != memory.highlighted {
             memory.highlighted = highlighted.map(str::to_owned);
             if let Some(key) = highlighted {
-                let typing_elsewhere = ctx.text_edit_focused();
                 memory.following = false;
                 memory.anchor = None;
                 memory.focus_center = true;
                 memory.pending_focus = Some(key.to_owned());
-                if typing_elsewhere {
-                    memory.focus_center = true;
-                }
+                // A search box stepping through matches keeps focus.
+                memory.quiet_focus = ctx.text_edit_focused().then(|| key.to_owned());
             }
         }
 
@@ -731,9 +729,12 @@ impl<'a> ChatTranscript<'a> {
             && let Some(index) = index_of(&key)
             && measured[index].is_some()
         {
-            ctx.memory_mut(|m| m.request_focus(self.row_id(&key)));
+            if memory.quiet_focus.as_deref() != Some(key.as_str()) {
+                ctx.memory_mut(|m| m.request_focus(self.row_id(&key)));
+            }
             if (next - scrolled_to).abs() <= 0.5 {
                 memory.pending_focus = None;
+                memory.quiet_focus = None;
                 memory.focus_top = false;
                 memory.focus_center = false;
             }

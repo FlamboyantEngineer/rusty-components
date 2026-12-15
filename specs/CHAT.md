@@ -11,9 +11,10 @@ The host owns the conversation: `ChatResponse` reports what the reader did (sent
 reacted, deleted, rated, approved…) and the host applies it, answering sends with
 `.submission(…)`.
 
-Not ported yet (chat part 5b2): the search bar, the queue of follow-ups and steering, the
-sending options, the progress line, the composer's attachments list and the built-in model
-picker (a host places `ChatModelPicker` with `composer_end_controls`). Not ported: virtualization
+Not ported yet: the composer's attachments list and the built-in model picker (a host places
+`ChatModelPicker` with `composer_end_controls`). Not ported: dragging queued messages (Move up
+and Move down reorder them), marking the search terms inside messages (the current match is
+tinted), storing the sending options through a storage adapter (the host keeps them), virtualization
 switches, the composer handle and range API, host promises (sends settle through
 `Submission`), a controlled rating of `None` (an absent rating keeps the chat's own),
 `messageMenuIcons`, custom emoji, the transcript overlay, hook classes and caller attributes.
@@ -92,13 +93,35 @@ switches, the composer handle and range API, host promises (sends settle through
 - **4.3** `composer_start_controls` and `composer_end_controls` fill the row of controls.
 - **4.4** A send waits for the host: while `submission` is `Pending` the reply or edit stays; on
   `Idle` it ends; on `Failed` it stays for another try.
+- **4.5** An assistant chat with `queue` lists the queued follow-ups above the composer, under
+  "N queued messages": each row shows its text on one line, a Steer button (with
+  `queue_steers`; reports `steered`), a menu of Edit, Move up and Move down, and Remove. With
+  `queue_changes`, a send while the reply runs is a follow-up the host queues; Edit loads the
+  message into the composer under "Editing a queued message", and Up in the empty composer edits
+  the newest one. Each change reports `queue_change` with the next queue and the operation
+  (`Edit`, `Remove`, `Reorder`).
+- **4.6** While the host answers a send, a queue change or a steer (`submission` `Pending`), a
+  progress line ("Sending…", "Queuing…", "Steering…", "Saving…", "Removing…") shows above the
+  composer after 400 ms, as a status.
+- **4.7** The composer's "+" menu lists the `commands` as pills to insert
+  (`show_command_menu`, on by default in the Assistant preset) and, in an assistant chat, the
+  sending options (`show_send_options`): "Steer automatically", which turns a send while the
+  reply runs into a steer (`sent_now`), and "Send with Ctrl+Enter", which moves sending to the
+  modifier. `steers_while_pending` and `sends_with_modifier` control them; changes report
+  `steers_while_pending_changed` and `sends_with_modifier_changed`. With `sends_now`, the
+  composer offers sending now while a reply runs.
 
 ## RC-CHAT-5 Header
 
-- **5.1** With a title or header actions, the chat starts with a `ChatHeader`: the title, the
-  participants other than the reader, who is typing or else the status text of the reply that
-  streams, and the actions.
+- **5.1** With a title, header actions or `searchable`, the chat starts with a `ChatHeader`: the
+  title, the participants other than the reader, who is typing or else the status text of the
+  reply that streams, and the actions.
 - **5.2** `ChatHeader`: one participant as a small avatar, several as a group of three and a
   count (`show_identity`, true by default); a non-blank title as a heading one level below its
   section's, truncated; the status line under it, shown but kept from assistive technology; the
   actions at the end; a bottom border.
+- **5.3** With `searchable`, a search button leads the header actions and opens a find bar under
+  the header, focused: matching ignores case and accents and skips deleted messages; the newest
+  match is current first, Enter and Next step to newer ones (wrapping), Shift+Enter and Previous
+  to older ones, and the current match scrolls into view tinted without taking focus. Escape or
+  Close clears the search and returns focus to the button.

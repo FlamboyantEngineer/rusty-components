@@ -7,8 +7,9 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset, ChatResponse, ChatStatus,
-    ChatTextPart, PresenceStatus, Submission, ToolApproval, ToolCallData, ToolCallStatus,
+    Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset, ChatQueuedMessage, ChatResponse,
+    ChatStatus, ChatTextPart, PresenceStatus, Submission, ToolApproval, ToolCallData,
+    ToolCallStatus,
 };
 
 /// 2026-03-02 10:05 UTC.
@@ -22,6 +23,8 @@ struct Host {
     events: Vec<String>,
     title: Option<&'static str>,
     disclaimer: Option<&'static str>,
+    queue: Vec<ChatQueuedMessage>,
+    pending: bool,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -53,6 +56,8 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         events: Vec::new(),
         title: None,
         disclaimer: None,
+        queue: Vec::new(),
+        pending: false,
     }
 }
 
@@ -78,6 +83,19 @@ fn record(host: &mut Host, out: &ChatResponse) {
     if let Some(id) = &out.retried {
         host.events.push(format!("retried {id}"));
     }
+    if let Some(sent) = &out.sent_now {
+        host.events.push(format!("sent now {}", sent.text));
+    }
+    if let Some(id) = &out.steered {
+        host.events.push(format!("steered {id}"));
+    }
+    if let Some((queue, operation)) = &out.queue_change {
+        host.events.push(format!("queue {operation:?}"));
+        host.queue.clone_from(queue);
+    }
+    if let Some(on) = out.steers_while_pending_changed {
+        host.events.push(format!("steers {on}"));
+    }
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
@@ -100,7 +118,14 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .edits(true)
                     .deletes(true)
                     .retries(true)
-                    .approvals(true, true, false);
+                    .approvals(true, true, false)
+                    .searchable(true)
+                    .queue(&host.queue)
+                    .queue_changes(true)
+                    .queue_steers(true)
+                    .sends_now(true)
+                    .show_send_options(true)
+                    .pending(host.pending);
                 if let Some(title) = host.title {
                     chat = chat.title(title);
                 }
@@ -315,4 +340,187 @@ fn rc_chat_1_6_standard_preset_hides_assistant_parts() {
     let mut harness = self::harness(host(vec![reply], ChatPreset::Assistant));
     harness.run();
     assert!(harness.query_all_by_label_contains("Search notes").count() >= 1);
+}
+
+#[test]
+fn rc_chat_5_3_search_steps_through_matches() {
+    let mut messages = conversation();
+    messages.push(message(
+        "m3",
+        Some("ana"),
+        "2026-03-02T09:55:00Z",
+        "The MAP is in my bag.",
+    ));
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Search this conversation")
+        .click();
+    harness.run();
+    // Opening the search moves focus into its box.
+    assert!(
+        harness
+            .get_by_role_and_label(Role::SearchInput, "Search this conversation")
+            .is_focused()
+    );
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search this conversation")
+        .type_text("map");
+    harness.run();
+    // Two messages hold "map", whatever the case; the newest is current.
+    harness.get_by_label_contains("2 of 2");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    harness.get_by_label_contains("1 of 2");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::SearchInput, "Search this conversation")
+            .count(),
+        0
+    );
+}
+
+fn queued() -> Vec<ChatQueuedMessage> {
+    vec![
+        ChatQueuedMessage::new("q1", "First follow-up"),
+        ChatQueuedMessage::new("q2", "Second follow-up"),
+    ]
+}
+
+#[test]
+fn rc_chat_4_5_queue_steer_remove_and_reorder() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::List, "2 queued messages");
+    harness
+        .get_by_role_and_label(Role::Button, "Steer with queued message 2")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Actions for queued message 1")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_label("Move down").click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Remove queued message 1")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().events,
+        [
+            "steered q2",
+            "queue Reorder { ids: [\"q2\", \"q1\"] }",
+            "queue Remove { id: \"q2\" }",
+        ]
+    );
+    assert_eq!(harness.state().queue.len(), 1);
+}
+
+#[test]
+fn rc_chat_4_5_edit_a_queued_message() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    // Up edits the newest queued message first.
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    harness.get_by_label("Editing a queued message");
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text(" again");
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().events,
+        ["queue Edit { id: \"q2\", text: \"Second follow-up again\", tokens: [] }"]
+    );
+    assert_eq!(harness.state().queue[1].text, "Second follow-up again");
+}
+
+#[test]
+fn rc_chat_4_7_steering_sends_now_while_a_reply_runs() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Queue me");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["sent Queue me reply_to -"]);
+    // Turn steering on in the "+" menu: the next message goes now.
+    harness
+        .get_by_role_and_label(Role::Button, "Add and more")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("Steer automatically").click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Steer me");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().events,
+        [
+            "sent Queue me reply_to -",
+            "steers true",
+            "sent now Steer me"
+        ]
+    );
+}
+
+#[test]
+fn rc_chat_4_6_progress_line_after_the_delay() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Hello");
+    harness.key_press(egui::Key::Enter);
+    // The host takes the message and reports it pending on the next frame.
+    harness.state_mut().submission = Submission::Pending;
+    harness.step();
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Status, "Sending\u{2026}")
+            .count(),
+        0
+    );
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Status, "Sending\u{2026}");
+    harness.state_mut().submission = Submission::Idle;
+    harness.run_steps(2);
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Status, "Sending\u{2026}")
+            .count(),
+        0
+    );
 }

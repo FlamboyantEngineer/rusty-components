@@ -1570,6 +1570,63 @@ pub const CHAT_REPLYING_TO: &str = "Replying to";
 pub const CHAT_CANCEL_REPLY: &str = "Cancel reply";
 /// `chatEditingMessage`: the banner above the composer while the reader edits a message.
 pub const CHAT_EDITING_MESSAGE: &str = "Editing your message";
+/// `chatEditingQueued`: the banner above the composer while the reader edits a queued message.
+pub const CHAT_EDITING_QUEUED: &str = "Editing a queued message";
+/// `chatSendOptions`: heads the composer menu's sending options.
+pub const CHAT_SEND_OPTIONS: &str = "Sending";
+/// `chatCommands`: heads the composer menu's commands.
+pub const CHAT_COMMANDS: &str = "Commands";
+/// `chatSteerWhilePending`: the option that sends during a reply instead of queuing.
+pub const CHAT_STEER_WHILE_PENDING: &str = "Steer automatically";
+/// `chatSteerWhilePendingNote`: what steering automatically does.
+pub const CHAT_STEER_WHILE_PENDING_NOTE: &str = "Send during a reply instead of queuing";
+/// `chatSendWith`: leads the option that sends with a chord.
+pub const CHAT_SEND_WITH: &str = "Send with";
+/// `move up`: moves a queued message one place earlier.
+pub const CHAT_MOVE_UP: &str = "Move up";
+/// `move down`: moves a queued message one place later.
+pub const CHAT_MOVE_DOWN: &str = "Move down";
+
+/// `chatQueuedMessages`: counts the messages waiting for the running reply to end.
+pub fn chat_queued_messages(count: usize) -> String {
+    if count == 1 {
+        "1 queued message".to_owned()
+    } else {
+        format!("{count} queued messages")
+    }
+}
+
+/// `chatSteerQueued`: names the Steer button of the queued message at `position` (from 1).
+pub fn chat_steer_queued(position: usize) -> String {
+    format!("Steer with queued message {position}")
+}
+
+/// `chatEditQueued`: names the Edit item of the queued message at `position` (from 1).
+pub fn chat_edit_queued(position: usize) -> String {
+    format!("Edit queued message {position}")
+}
+
+/// `chatRemoveQueued`: names the Remove button of the queued message at `position` (from 1).
+pub fn chat_remove_queued(position: usize) -> String {
+    format!("Remove queued message {position}")
+}
+
+/// `chatQueueActions`: names the menu button of the queued message at `position` (from 1).
+pub fn chat_queue_actions(position: usize) -> String {
+    format!("Actions for queued message {position}")
+}
+
+/// `chatProgress`: what the chat waits for.
+pub fn chat_progress(action: crate::ChatProgressAction) -> &'static str {
+    use crate::ChatProgressAction;
+    match action {
+        ChatProgressAction::Send => "Sending\u{2026}",
+        ChatProgressAction::Queue => "Queuing\u{2026}",
+        ChatProgressAction::Steer => "Steering\u{2026}",
+        ChatProgressAction::Save => "Saving\u{2026}",
+        ChatProgressAction::Remove => "Removing\u{2026}",
+    }
+}
 /// `chatPlan`: names a plan without a title.
 pub const CHAT_PLAN: &str = "Plan";
 

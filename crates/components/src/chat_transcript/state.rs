@@ -141,6 +141,8 @@ pub(crate) struct Memory {
     pub(crate) focus_center: bool,
     pub(crate) last_focused: Option<egui::Id>,
     pub(crate) highlighted: Option<String>,
+    /// A highlighted message scrolled to without taking focus from the text box that had it.
+    pub(crate) quiet_focus: Option<String>,
     pub(crate) load_requested: bool,
     pub(crate) was_loading: bool,
     pub(crate) reported: Option<String>,
