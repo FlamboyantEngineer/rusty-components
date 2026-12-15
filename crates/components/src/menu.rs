@@ -31,6 +31,8 @@ pub struct MenuItem {
     size: Size,
     trailing: Option<String>,
     highlight: bool,
+    badge: Option<String>,
+    focusable_disabled: bool,
 }
 
 impl MenuItem {
@@ -49,7 +51,22 @@ impl MenuItem {
             size: Size::Md,
             trailing: None,
             highlight: false,
+            badge: None,
+            focusable_disabled: false,
         }
+    }
+
+    /// A small info badge after the label, such as "New" (RC-MENU-2.5).
+    pub fn badge(mut self, badge: impl Into<String>) -> Self {
+        self.badge = Some(badge.into());
+        self
+    }
+
+    /// Keeps a disabled row reachable by keyboard, so its description can be read
+    /// (`focusableWhenDisabled`, RC-MENU-2.6); it still refuses presses.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_disabled = focusable;
+        self
     }
 
     /// Draws the row highlighted whatever the pointer and focus, for a list whose focus stays
@@ -149,11 +166,23 @@ impl Widget for MenuItem {
                     theme.font(tokens.font_size_xs, Weight::Regular),
                 )
             });
-        let lead = if self.glyph.is_some() || self.checked.is_some() || self.inset {
+        // A checkable row with a glyph keeps both: the check, then the glyph (RC-MENU-2.4).
+        let both = self.glyph.is_some() && self.checked.is_some();
+        let lead = if both {
+            LEAD * 2.0
+        } else if self.glyph.is_some() || self.checked.is_some() || self.inset {
             LEAD
         } else {
             0.0
         };
+        // `<Badge size="sm" tone="info">` after the label and a space.
+        let badge = self.badge.as_ref().map(|text| {
+            crate::Badge::new(text.as_str())
+                .size(Size::Sm)
+                .tone(Tone::Info)
+        });
+        let badge_size = badge.as_ref().map(|badge| badge.desired_size(ui));
+        let badge_width = badge_size.map_or(0.0, |size| size.x + 6.0);
         let arrow = if self.submenu { 14.0 + 8.0 } else { 0.0 };
         let end_width = end_text.as_ref().map_or(0.0, |text| text.size().x + 24.0);
         let text_height = label.size().y
@@ -165,7 +194,7 @@ impl Widget for MenuItem {
             .control_height(tokens)
             .max(text_height + padding_y * 2.0);
         let content_width =
-            lead + label.size().x.max(
+            lead + (label.size().x + badge_width).max(
                 description
                     .as_ref()
                     .map_or(0.0, |description| description.size().x),
@@ -174,6 +203,8 @@ impl Widget for MenuItem {
         let width = content_width + padding_x * 2.0;
         let sense = if enabled {
             Sense::click()
+        } else if self.focusable_disabled {
+            Sense::FOCUSABLE | Sense::HOVER
         } else {
             Sense::hover()
         };
@@ -189,6 +220,11 @@ impl Widget for MenuItem {
             info.selected = self.checked;
             info
         });
+        if let Some(description) = &self.description {
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.set_description(description.clone());
+            });
+        }
         if !ui.is_rect_visible(rect) {
             return response;
         }
@@ -221,13 +257,28 @@ impl Widget for MenuItem {
         let slot = |x: f32, side: f32| {
             Rect::from_center_size(pos2(x + 8.0, label_center_y), Vec2::splat(side))
         };
-        if self.checked == Some(true) {
+        if both {
+            if self.checked == Some(true) {
+                Glyph::Check.paint(painter, slot(x, 16.0), fade(theme.accent_ink()));
+            }
+            if let Some(glyph) = self.glyph {
+                glyph.paint(painter, slot(x + LEAD, 16.0), fade(base));
+            }
+        } else if self.checked == Some(true) {
             Glyph::Check.paint(painter, slot(x, 16.0), fade(theme.accent_ink()));
         } else if let Some(glyph) = self.glyph {
             glyph.paint(painter, slot(x, 16.0), fade(base));
         }
         x += lead;
+        let label_width = label.size().x;
         painter.galley(pos2(x, top), label.clone(), fade(base));
+        if let (Some(badge), Some(size)) = (badge, badge_size) {
+            let rect = Rect::from_min_size(
+                pos2(x + label_width + 6.0, label_center_y - size.y / 2.0),
+                size,
+            );
+            badge.paint(ui, rect);
+        }
         if let Some(description) = description {
             let color = if highlighted { base } else { theme.muted() };
             painter.galley(

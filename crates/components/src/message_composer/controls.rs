@@ -535,6 +535,18 @@ impl ComposerControls<'_> {
         Some(response)
     }
 
+    /// A [`crate::ChatModelPicker`] among the controls (RC-CHAT-MODEL-PICKER-1.4): disabled
+    /// while the composer is, and its glyph alone while the row is compact.
+    pub fn model_picker(
+        &mut self,
+        ui: &mut Ui,
+        mut picker: crate::ChatModelPicker<'_>,
+    ) -> crate::ChatModelPickerResponse {
+        picker.compact = self.compact;
+        picker.composer_enabled = self.enabled;
+        picker.show(ui)
+    }
+
     /// A toggle (RC-MESSAGE-COMPOSER-8): pressed while on; its icon alone while the row is
     /// compact, when it has one.
     pub fn toggle(&mut self, ui: &mut Ui, toggle: ComposerToggle<'_>) -> Response {

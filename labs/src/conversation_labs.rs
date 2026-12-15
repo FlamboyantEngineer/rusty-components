@@ -40,6 +40,8 @@ pub struct ConversationState {
     tools: Option<ToolSamples>,
     parts: Option<PartsSamples>,
     questions: Option<QuestionSamples>,
+    actions: Option<ActionSamples>,
+    pickers: Option<PickerSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -2615,5 +2617,450 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
                 ui.add_space(12.0);
             }
         },
+    );
+}
+
+/// One message of the message actions lab.
+#[derive(Debug, Clone)]
+struct ActionMessage {
+    id: &'static str,
+    author: Option<&'static str>,
+    sent: bool,
+    text: String,
+    reactions: Vec<rusty_components::ChatReaction>,
+    edited: bool,
+}
+
+/// The message actions lab's messages and what happened.
+#[derive(Debug)]
+struct ActionSamples {
+    assistant: Vec<ActionMessage>,
+    people: Vec<ActionMessage>,
+    events: Vec<String>,
+    slow_delete: bool,
+    deleting: Option<(String, f64)>,
+    rating: Option<rusty_components::ChatFeedbackRating>,
+}
+
+impl ActionSamples {
+    fn new() -> Self {
+        use rusty_components::ChatReaction;
+        let message = |id, author, sent, text: &str| ActionMessage {
+            id,
+            author,
+            sent,
+            text: text.to_owned(),
+            reactions: Vec::new(),
+            edited: false,
+        };
+        let mut people = vec![
+            message(
+                "p1",
+                Some("Ben Okafor"),
+                false,
+                "The starter doubled overnight. Shall we bake tomorrow morning?",
+            ),
+            message(
+                "p2",
+                Some("You"),
+                true,
+                "Yes, let's shape at eight and bake by ten.",
+            ),
+        ];
+        people[0].reactions = vec![
+            ChatReaction::by("\u{1F44D}", ["chloe", "me"]),
+            ChatReaction::by("\u{1F389}", ["chloe"]),
+        ];
+        Self {
+            assistant: vec![
+                message("a1", Some("You"), true, "How long should the dough rest?"),
+                message(
+                    "a2",
+                    Some("Assistant"),
+                    false,
+                    "Give it about four hours at room temperature, or overnight in the fridge for a deeper flavor.",
+                ),
+            ],
+            people,
+            events: Vec::new(),
+            slow_delete: true,
+            deleting: None,
+            rating: None,
+        }
+    }
+}
+
+/// A participant's name in the lab.
+fn participant_name(id: &str) -> Option<String> {
+    match id {
+        "me" => Some("You".to_owned()),
+        "chloe" => Some("Chloe Martin".to_owned()),
+        "ben" => Some("Ben Okafor".to_owned()),
+        _ => None,
+    }
+}
+
+/// Draws one lab message with its actions bar, context menu and reactions.
+fn action_message(
+    ui: &mut Ui,
+    message: &mut ActionMessage,
+    assistant_chat: bool,
+    delete_request: Submission,
+    events: &mut Vec<String>,
+) -> rusty_components::ChatMessageActionsResponse {
+    use rusty_components::{ChatMessageActions, chat_reaction_entries, set_chat_reaction};
+    let own = message.sent;
+    let mut actions = ChatMessageActions::new(("lab-actions", message.id))
+        .copy_text(&message.text)
+        .reply(true)
+        .size(rusty_components::Size::Xs);
+    if assistant_chat {
+        if !own {
+            actions = actions.ratings(true).feedback_reasons([
+                "Accurate",
+                "Clear",
+                "Too long",
+                "Not what I asked",
+            ]);
+        }
+    } else {
+        actions = actions
+            .react(true)
+            .edit(own)
+            .delete(own)
+            .delete_request(delete_request);
+    }
+    let entries = chat_reaction_entries(&message.reactions, participant_name, "me");
+    let mut toggled = None;
+    let mut bar_out = None;
+    let held = actions.is_open(ui.ctx());
+    let origin = if own {
+        ChatOrigin::Sent
+    } else {
+        ChatOrigin::Received
+    };
+    let mut chat_message = ChatMessage::new(message.id)
+        .origin(origin)
+        .time("2025-12-15T11:40:00Z")
+        .now(NOW)
+        .edited(message.edited)
+        .actions_held(held)
+        .actions(|ui| bar_out = Some(actions.bar(ui)));
+    if assistant_chat && !own {
+        chat_message = chat_message.variant(ChatVariant::Plain);
+    }
+    if let Some(author) = message.author {
+        chat_message = chat_message.author(ChatAuthor::new(author));
+    }
+    if !entries.is_empty() {
+        let list: &[Reaction] = &entries;
+        chat_message = chat_message.reactions(|ui| {
+            toggled = ReactionBar::new(list).toggles(true).show(ui).toggled;
+        });
+    }
+    let text = message.text.clone();
+    let shown = chat_message.show_text(ui, &text);
+    let mut out = actions.menu(&shown.response);
+    if let Some(bar) = bar_out {
+        out.merge(bar);
+    }
+    let mut reacted = out.reacted.clone().map(|emoji| (emoji, true));
+    if toggled.is_some() {
+        reacted = toggled;
+    }
+    if let Some((emoji, on)) = reacted {
+        let change = rusty_components::ChatReactionChange {
+            emoji: emoji.clone(),
+            participant_id: "me".to_owned(),
+            reacted: on,
+        };
+        if let Some(next) = set_chat_reaction(&message.reactions, &change) {
+            message.reactions = next;
+        }
+        events.push(format!(
+            "{} {emoji} on {}",
+            if on { "reacted" } else { "took back" },
+            message.id
+        ));
+    }
+    if out.copied {
+        events.push(format!("copied {}", message.id));
+    }
+    if out.replied {
+        events.push(format!("reply to {}", message.id));
+    }
+    if out.edited {
+        events.push(format!("edit {}", message.id));
+    }
+    if let Some(feedback) = &out.feedback {
+        let rating = match feedback.rating {
+            Some(rusty_components::ChatFeedbackRating::Up) => "good",
+            Some(rusty_components::ChatFeedbackRating::Down) => "bad",
+            None => "cleared",
+        };
+        let mut text = format!("rated {} {rating}", message.id);
+        if !feedback.reasons.is_empty() {
+            text = format!("{text} ({})", feedback.reasons.join(", "));
+        }
+        if let Some(comment) = &feedback.comment {
+            text = format!("{text}: \"{comment}\"");
+        }
+        events.push(text);
+    }
+    out
+}
+
+/// The chat message actions lab.
+pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
+    use rusty_components::{ChatFeedbackRating, ChatMessageActions};
+    let samples = state.actions.get_or_insert_with(ActionSamples::new);
+    let now = ui.input(|input| input.time);
+    if let Some((id, at)) = samples.deleting.clone() {
+        if now >= at {
+            samples.deleting = None;
+            samples.people.retain(|m| m.id != id);
+            samples.events.push(format!("deleted {id}"));
+        } else {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+        }
+    }
+    section(
+        ui,
+        "Action bar",
+        "The commands a message offers, as small icon buttons. A rating with reasons opens its details; choosing the same rating again clears it.",
+        |ui| {
+            let out = ChatMessageActions::new("lab-bar")
+                .copy_text("Give it about four hours at room temperature.")
+                .ratings(true)
+                .feedback(samples.rating)
+                .feedback_reasons(["Accurate", "Clear", "Too long"])
+                .reply(true)
+                .react(true)
+                .edit(true)
+                .delete(true)
+                .show(ui);
+            if let Some(feedback) = out.feedback {
+                samples.rating = feedback.rating;
+                samples.events.push(format!(
+                    "bar rated {}",
+                    match feedback.rating {
+                        Some(ChatFeedbackRating::Up) => "good",
+                        Some(ChatFeedbackRating::Down) => "bad",
+                        None => "cleared",
+                    }
+                ));
+            }
+            for (fired, name) in [
+                (out.copied, "copy"),
+                (out.replied, "reply"),
+                (out.edited, "edit"),
+                (out.deleted, "delete"),
+            ] {
+                if fired {
+                    samples.events.push(format!("bar {name}"));
+                }
+            }
+            if let Some(emoji) = out.reacted {
+                samples.events.push(format!("bar reacted {emoji}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "An assistant chat",
+        "Hover or focus a message for its bar; right-click it, or press Shift+F10 on it, for the same commands in a menu. Replies offer Copy, the ratings and Reply.",
+        |ui| {
+            ui.set_max_width(620.0);
+            for message in &mut samples.assistant {
+                action_message(ui, message, true, Submission::Idle, &mut samples.events);
+                ui.add_space(16.0);
+            }
+        },
+    );
+    section(
+        ui,
+        "A chat between people",
+        "Reply and React on every message; Edit and Delete on yours. Reactions name who reacted; Delete asks first and waits for the host.",
+        |ui| {
+            ui.set_max_width(620.0);
+            ui.add(Switch::new(&mut samples.slow_delete, "Slow delete"));
+            ui.add_space(8.0);
+            let deleting = samples.deleting.as_ref().map(|(id, _)| id.clone());
+            let mut confirmed = None;
+            for message in &mut samples.people {
+                let request = if deleting.as_deref() == Some(message.id) {
+                    Submission::Pending
+                } else {
+                    Submission::Idle
+                };
+                let out = action_message(ui, message, false, request, &mut samples.events);
+                if out.deleted {
+                    confirmed = Some(message.id.to_owned());
+                }
+                ui.add_space(16.0);
+            }
+            if let Some(id) = confirmed {
+                if samples.slow_delete {
+                    samples.deleting = Some((id, now + 1.5));
+                } else {
+                    samples.people.retain(|m| m.id != id);
+                    samples.events.push(format!("deleted {id}"));
+                }
+            }
+            if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                let events = std::mem::take(&mut samples.events);
+                *samples = ActionSamples::new();
+                samples.events = events;
+            }
+        },
+    );
+    caption(
+        ui,
+        &format!(
+            "Events: {}",
+            if samples.events.is_empty() {
+                "none yet".to_owned()
+            } else {
+                samples.events.join("; ")
+            }
+        ),
+    );
+}
+
+/// The model picker lab's choices.
+#[derive(Debug, Default)]
+struct PickerSamples {
+    controlled: Option<String>,
+    controlled_effort: Option<String>,
+    events: Vec<String>,
+    disabled: bool,
+}
+
+fn lab_models() -> Vec<rusty_components::ChatModelOption> {
+    use rusty_components::{ChatModelOption, Glyph};
+    vec![
+        ChatModelOption::new("swift", "Swift")
+            .description("Quick answers to short questions")
+            .glyph(Glyph::Play)
+            .efforts(Vec::<String>::new()),
+        ChatModelOption::new("balanced", "Balanced")
+            .description("Everyday writing and analysis")
+            .glyph(Glyph::Sparkles)
+            .default_effort("medium"),
+        ChatModelOption::new("deep", "Deep")
+            .description("Long, careful problems")
+            .glyph(Glyph::BookOpen)
+            .badge("New")
+            .efforts(["medium", "high"])
+            .default_effort("high"),
+        ChatModelOption::new("classic", "Classic")
+            .glyph(Glyph::Clock)
+            .disabled(Some("Retired last month")),
+    ]
+}
+
+fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
+    use rusty_components::ChatEffortOption;
+    vec![
+        ChatEffortOption::new("low", "Low").description("Fastest replies"),
+        ChatEffortOption::new("medium", "Medium").description("A balance of speed and depth"),
+        ChatEffortOption::new("high", "High").description("Most thorough"),
+    ]
+}
+
+/// The chat model picker lab.
+pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
+    use rusty_components::ChatModelPicker;
+    let samples = state.pickers.get_or_insert_with(|| PickerSamples {
+        controlled: Some("deep".to_owned()),
+        controlled_effort: Some("high".to_owned()),
+        ..PickerSamples::default()
+    });
+    let models = lab_models();
+    let efforts = lab_efforts();
+    section(
+        ui,
+        "In a composer",
+        "The picker sits among the composer's controls. Its menu lists the models with their descriptions, a badge and an unavailable model's reason, then the efforts the chosen model takes. Choosing a model that does not take the effort moves it to the model's default.",
+        |ui| {
+            let mut changes = Vec::new();
+            let disabled = samples.disabled;
+            let _ = MessageComposer::new("lab-model-composer")
+                .placeholder("Ask anything")
+                .width(560.0)
+                .enabled(!disabled)
+                .end_controls(|ui, controls| {
+                    let out = controls.model_picker(
+                        ui,
+                        ChatModelPicker::new("lab-composer-picker", &models)
+                            .efforts(&efforts)
+                            .default_model("balanced"),
+                    );
+                    changes.extend(out.model_changed.map(|m| format!("model {m}")));
+                    changes.extend(out.effort_changed.map(|e| format!("effort {e}")));
+                })
+                .show(ui);
+            ui.add(Switch::new(&mut samples.disabled, "Disable the composer"));
+            samples.events.extend(changes);
+        },
+    );
+    section(
+        ui,
+        "Narrow composer",
+        "While the composer row is compact, the picker shows the model's icon alone.",
+        |ui| {
+            let _ = MessageComposer::new("lab-model-narrow")
+                .placeholder("Narrow")
+                .width(150.0)
+                .end_controls(|ui, controls| {
+                    let _ = controls.model_picker(
+                        ui,
+                        ChatModelPicker::new("lab-narrow-picker", &models)
+                            .efforts(&efforts)
+                            .default_model("deep"),
+                    );
+                })
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Controlled",
+        "The host holds the model and effort and passes them back; a model switch moves the effort once the host commits the model.",
+        |ui| {
+            let out = ChatModelPicker::new("lab-controlled", &models)
+                .efforts(&efforts)
+                .model(samples.controlled.as_deref())
+                .effort(samples.controlled_effort.as_deref())
+                .show(ui);
+            if let Some(model) = out.model_changed {
+                samples.events.push(format!("host model {model}"));
+                samples.controlled = Some(model);
+            }
+            if let Some(effort) = out.effort_changed {
+                samples.events.push(format!("host effort {effort}"));
+                samples.controlled_effort = Some(effort);
+            }
+            caption(
+                ui,
+                &format!(
+                    "Host holds: {} / {}",
+                    samples.controlled.as_deref().unwrap_or("none"),
+                    samples.controlled_effort.as_deref().unwrap_or("none")
+                ),
+            );
+        },
+    );
+    caption(
+        ui,
+        &format!(
+            "Events: {}",
+            if samples.events.is_empty() {
+                "none yet".to_owned()
+            } else {
+                samples.events.join(", ")
+            }
+        ),
     );
 }

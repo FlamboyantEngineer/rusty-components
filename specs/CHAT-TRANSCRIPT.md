@@ -68,7 +68,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   shows its time beside the bubble while hovered or holding focus.
 - **2.7** While hovered or holding focus (on it or a control inside it), `actions` float in a
   raised, bordered bar with the shadow just above the bubble's top corner: the end for a received
-  message, the start for a sent one, reaching 4 px into the bubble.
+  message, the start for a sent one, reaching 4 px into the bubble. `actions_held` keeps the bar
+  shown while one of its overlays is open (`data-open`).
 - **2.8** `delivery` on a sent message shows a 14 px glyph (clock, check, check in a circle, eye,
   error) and the words (Sending, Sent, Delivered, Read, Not sent) in the footer, in the danger
   color when failed, the bubble outlined. A failed message with `retry` and no error adds a Retry
