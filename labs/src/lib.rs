@@ -7,6 +7,7 @@
 
 mod app;
 mod chart_labs;
+mod collection_labs;
 mod display_labs;
 mod field_labs;
 mod labs;

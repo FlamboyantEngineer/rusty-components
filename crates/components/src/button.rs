@@ -103,6 +103,9 @@ pub struct Button {
     tooltip: Option<String>,
     position: GroupPosition,
     glyph_color: Option<Color32>,
+    current: bool,
+    min_width: f32,
+    name: Option<String>,
 }
 
 impl Button {
@@ -124,6 +127,9 @@ impl Button {
             tooltip: None,
             position: GroupPosition::Alone,
             glyph_color: None,
+            current: false,
+            min_width: 0.0,
+            name: None,
         }
     }
 
@@ -212,6 +218,25 @@ impl Button {
         self
     }
 
+    /// Draws the button as the current entry of a set, such as a pagination's page: the
+    /// selection fill under an accent border (labs/reference/pagination.css `[data-current]`).
+    pub(crate) fn current(mut self, current: bool) -> Self {
+        self.current = current;
+        self
+    }
+
+    /// The narrowest the button gets.
+    pub(crate) fn min_width(mut self, min_width: f32) -> Self {
+        self.min_width = min_width;
+        self
+    }
+
+    /// Names the button to assistive technology in place of its visible label.
+    pub(crate) fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
     pub(crate) fn is_icon_only(&self) -> bool {
         self.icon_only
     }
@@ -290,6 +315,11 @@ impl Button {
             ) {
                 border = theme.accent();
             }
+        }
+        if self.current {
+            fill = theme.selected();
+            border = theme.accent();
+            text = theme.text();
         }
         if !self.enabled || self.pending {
             fill = theme.disabled(fill);
@@ -376,7 +406,7 @@ impl Widget for Button {
                 label.as_ref().map_or(height, |galley| galley.size().y),
             )
         } else {
-            let width = content_width + padding * 2.0;
+            let width = (content_width + padding * 2.0).max(this.min_width);
             vec2(
                 if this.full_width {
                     ui.available_width().max(width)
@@ -397,7 +427,8 @@ impl Widget for Button {
         };
         let (rect, response) = ui.allocate_exact_size(desired, sense);
         response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Button, enabled, &label_text);
+            let name = this.name.as_deref().unwrap_or(&label_text);
+            let mut info = WidgetInfo::labeled(Role::Button, enabled, name);
             if this.selected {
                 info.selected = Some(true);
             }

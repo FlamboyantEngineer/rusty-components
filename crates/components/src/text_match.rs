@@ -1,0 +1,427 @@
+//! Text match: marks a query's terms inside a label, and the pure helpers that find them
+//! (RC-TEXT-MATCH-1, RC-TEXT-MATCH-2).
+//!
+//! Matching folds case, composition and the separators `/`, `_` and `-`, and optionally accents.
+//! Ranges are byte offsets into the original text on whole characters: a range never ends inside
+//! a letter's combining marks.
+
+use std::ops::Range;
+
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget, WidgetInfo};
+use rusty_theme::{Theme, Weight};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+/// At most this many distinct terms are searched (RC-TEXT-MATCH-1.5).
+pub const MAX_MATCH_TERMS: usize = 64;
+
+/// How text and terms are compared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MatchOptions {
+    /// A term matches only where a word starts, and a term shorter than three characters must
+    /// also end the word (RC-TEXT-MATCH-1.3).
+    pub match_words: bool,
+    /// Accented letters match their base letters, and the dotless `ı` matches `i`
+    /// (RC-TEXT-MATCH-1.4).
+    pub ignore_accents: bool,
+}
+
+/// One hit: `range` of the original text matched the term at index `term`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchRange {
+    /// Byte offsets into the original text, on character boundaries.
+    pub range: Range<usize>,
+    /// The index of the matching term; a merged range keeps the first one's.
+    pub term: usize,
+}
+
+/// Whether `c` continues the letter before it: a combining mark or a Hangul vowel or final jamo.
+fn continues_cluster(c: char) -> bool {
+    is_combining_mark(c) || ('\u{1160}'..='\u{11FF}').contains(&c)
+}
+
+fn fold_cluster(cluster: &str, options: MatchOptions, out: &mut String) {
+    let composed: String = cluster.nfc().collect();
+    if options.ignore_accents {
+        for c in composed.nfd().filter(|c| !is_combining_mark(*c)) {
+            let c = if c == 'ı' { 'i' } else { c };
+            push_folded_char(c, out);
+        }
+    } else {
+        for c in composed.chars() {
+            push_folded_char(c, out);
+        }
+    }
+}
+
+fn push_folded_char(c: char, out: &mut String) {
+    match c {
+        '/' | '_' | '-' => out.push(' '),
+        'ς' => out.push('σ'),
+        _ => out.extend(c.to_lowercase()),
+    }
+}
+
+/// The text's letters split into clusters (a letter and the marks that continue it), each with
+/// its byte range in the original.
+fn clusters(text: &str) -> Vec<Range<usize>> {
+    let mut clusters: Vec<Range<usize>> = Vec::new();
+    for (start, c) in text.char_indices() {
+        let end = start + c.len_utf8();
+        match clusters.last_mut() {
+            Some(last) if continues_cluster(c) => last.end = end,
+            _ => clusters.push(start..end),
+        }
+    }
+    clusters
+}
+
+/// Lower-cases `text`, composes its letters with their marks, folds a final sigma and turns
+/// `/`, `_` and `-` into spaces; with `ignore_accents` it also drops accents (RC-TEXT-MATCH-1.1).
+pub fn normalize_match_text(text: &str, options: MatchOptions) -> String {
+    let mut out = String::with_capacity(text.len());
+    for cluster in clusters(text) {
+        fold_cluster(&text[cluster], options, &mut out);
+    }
+    out
+}
+
+/// The query's distinct normalized terms, split on whitespace, in first-seen order, at most
+/// [`MAX_MATCH_TERMS`] (RC-TEXT-MATCH-1.1, RC-TEXT-MATCH-1.5).
+pub fn split_match_terms(query: &str, options: MatchOptions) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    for word in normalize_match_text(query, options).split_whitespace() {
+        if terms.len() == MAX_MATCH_TERMS {
+            break;
+        }
+        if !terms.iter().any(|term| term == word) {
+            terms.push(word.to_owned());
+        }
+    }
+    terms
+}
+
+/// The terms folded, each distinct one once under its first index, at most
+/// [`MAX_MATCH_TERMS`] of them; empty terms stay (they match nothing).
+fn folded_terms<S: AsRef<str>>(terms: &[S], options: MatchOptions) -> Vec<(usize, String)> {
+    let mut folded: Vec<(usize, String)> = Vec::new();
+    for (index, term) in terms.iter().enumerate() {
+        let term = normalize_match_text(term.as_ref(), options);
+        if folded.iter().any(|(_, seen)| *seen == term) {
+            continue;
+        }
+        if folded.len() == MAX_MATCH_TERMS {
+            break;
+        }
+        folded.push((index, term));
+    }
+    folded
+}
+
+/// The folded text with, for each folded byte, the cluster it came from.
+struct Folded {
+    text: String,
+    cluster_of: Vec<usize>,
+    starts: Vec<bool>,
+    ends: Vec<bool>,
+    clusters: Vec<Range<usize>>,
+}
+
+impl Folded {
+    fn new(original: &str, options: MatchOptions) -> Self {
+        let clusters = clusters(original);
+        let mut text = String::with_capacity(original.len());
+        let mut cluster_of = Vec::with_capacity(original.len());
+        let mut starts = Vec::with_capacity(original.len() + 1);
+        let mut ends = vec![true];
+        for (index, cluster) in clusters.iter().enumerate() {
+            let before = text.len();
+            fold_cluster(&original[cluster.clone()], options, &mut text);
+            for byte in before..text.len() {
+                cluster_of.push(index);
+                starts.push(byte == before);
+                ends.push(byte + 1 == text.len());
+            }
+        }
+        starts.push(true);
+        Self {
+            text,
+            cluster_of,
+            starts,
+            ends,
+            clusters,
+        }
+    }
+
+    /// The original range of folded bytes `start..end`, when they cover whole clusters.
+    fn original(&self, start: usize, end: usize) -> Option<Range<usize>> {
+        if end <= start || !self.starts[start] || !self.ends[end] {
+            return None;
+        }
+        let first = &self.clusters[self.cluster_of[start]];
+        let last = &self.clusters[self.cluster_of[end - 1]];
+        Some(first.start..last.end)
+    }
+}
+
+fn word_char(c: char) -> bool {
+    c.is_alphanumeric() || continues_cluster(c)
+}
+
+/// Whether a match of `range` in `text` starts a word, and, for a term shorter than three
+/// characters, also ends it (RC-TEXT-MATCH-1.3).
+pub fn is_word_match_at(text: &str, range: Range<usize>, term_chars: usize) -> bool {
+    let starts_word = text[..range.start]
+        .chars()
+        .next_back()
+        .is_none_or(|c| !word_char(c));
+    let ends_word = term_chars >= 3
+        || text[range.end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !word_char(c));
+    starts_word && ends_word
+}
+
+/// The next hit of the folded `term` in `folded` at or after folded byte `from`: its original
+/// range and where the search continues.
+fn next_hit(
+    folded: &Folded,
+    text: &str,
+    term: &str,
+    mut from: usize,
+    options: MatchOptions,
+) -> Option<(Range<usize>, usize)> {
+    let chars = term.chars().count();
+    while let Some(offset) = folded.text[from..].find(term) {
+        let start = from + offset;
+        let end = start + term.len();
+        let hit = folded
+            .original(start, end)
+            .filter(|range| !options.match_words || is_word_match_at(text, range.clone(), chars));
+        if let Some(range) = hit {
+            return Some((range, end));
+        }
+        from = start
+            + folded.text[start..]
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
+    }
+    None
+}
+
+/// Every hit of the terms in `text`, left to right per term, sorted, overlapping or touching
+/// hits merged under the first one's term (RC-TEXT-MATCH-1.2).
+pub fn find_term_ranges<S: AsRef<str>>(
+    text: &str,
+    terms: &[S],
+    options: MatchOptions,
+) -> Vec<MatchRange> {
+    let terms = folded_terms(terms, options);
+    if terms.iter().all(|(_, term)| term.is_empty()) {
+        return Vec::new();
+    }
+    let folded = Folded::new(text, options);
+    let mut hits: Vec<MatchRange> = Vec::new();
+    for (index, term) in terms.iter().filter(|(_, term)| !term.is_empty()) {
+        let mut from = 0;
+        while let Some((range, next)) = next_hit(&folded, text, term, from, options) {
+            hits.push(MatchRange {
+                range,
+                term: *index,
+            });
+            from = next;
+        }
+    }
+    hits.sort_by_key(|hit| (hit.range.start, hit.term));
+    let mut merged: Vec<MatchRange> = Vec::with_capacity(hits.len());
+    for hit in hits {
+        match merged.last_mut() {
+            Some(last) if hit.range.start <= last.range.end => {
+                last.range.end = last.range.end.max(hit.range.end);
+            }
+            _ => merged.push(hit),
+        }
+    }
+    merged
+}
+
+/// Whether every term occurs in `text`; no terms means no filter, so every text matches, and an
+/// empty term matches nothing (RC-TEXT-MATCH-1.2).
+pub fn text_matches_terms<S: AsRef<str>>(text: &str, terms: &[S], options: MatchOptions) -> bool {
+    let terms = folded_terms(terms, options);
+    if terms.iter().any(|(_, term)| term.is_empty()) {
+        return false;
+    }
+    let folded = Folded::new(text, options);
+    terms
+        .iter()
+        .all(|(_, term)| next_hit(&folded, text, term, 0, options).is_some())
+}
+
+/// A query that [`TextMatch`] labels mark: its terms and how they match. Publish it to a region
+/// with [`with_text_match`], or give it to one label with [`TextMatch::query`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TextMatchQuery {
+    terms: Vec<String>,
+    options: MatchOptions,
+}
+
+impl TextMatchQuery {
+    /// The query's terms, split on whitespace.
+    pub fn new(query: &str) -> Self {
+        Self::with_options(query, MatchOptions::default())
+    }
+
+    /// The query's terms, matched with `options`.
+    pub fn with_options(query: &str, options: MatchOptions) -> Self {
+        Self {
+            terms: split_match_terms(query, options),
+            options,
+        }
+    }
+
+    /// The distinct normalized terms.
+    pub fn terms(&self) -> &[String] {
+        &self.terms
+    }
+
+    /// How the terms match.
+    pub fn options(&self) -> MatchOptions {
+        self.options
+    }
+
+    /// Whether every term occurs in `text` (an empty query matches everything), for hosts that
+    /// filter rows by the same rule the marks use.
+    pub fn matches(&self, text: &str) -> bool {
+        text_matches_terms(text, &self.terms, self.options)
+    }
+
+    /// The hits in `text`.
+    pub fn ranges(&self, text: &str) -> Vec<MatchRange> {
+        find_term_ranges(text, &self.terms, self.options)
+    }
+}
+
+fn query_id() -> egui::Id {
+    egui::Id::unique("rusty-components-text-match-query")
+}
+
+/// Runs `content` with `query` published, so every [`TextMatch`] in it marks the query's terms;
+/// the enclosing query comes back afterwards (RC-TEXT-MATCH-2.3).
+pub fn with_text_match<R>(
+    ui: &mut Ui,
+    query: &TextMatchQuery,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let outer: Option<TextMatchQuery> = ui.ctx().data(|data| data.get_temp(query_id()));
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(query_id(), query.clone()));
+    let result = content(ui);
+    ui.ctx().data_mut(|data| match outer {
+        Some(outer) => {
+            data.insert_temp(query_id(), outer);
+        }
+        None => data.remove::<TextMatchQuery>(query_id()),
+    });
+    result
+}
+
+/// A label whose text marks each hit of the published query, the terms told apart by their
+/// background (RC-TEXT-MATCH-2).
+#[must_use = "add it with `ui.add(text_match)`"]
+pub struct TextMatch {
+    text: String,
+    query: Option<TextMatchQuery>,
+    font: Option<FontId>,
+    color: Option<Color32>,
+}
+
+impl TextMatch {
+    /// A label of `text`, marked by the query [`with_text_match`] published.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            query: None,
+            font: None,
+            color: None,
+        }
+    }
+
+    /// Marks this query instead of the published one.
+    pub fn query(mut self, query: &TextMatchQuery) -> Self {
+        self.query = Some(query.clone());
+        self
+    }
+
+    /// The font; the body font by default.
+    pub fn font(mut self, font: FontId) -> Self {
+        self.font = Some(font);
+        self
+    }
+
+    /// The text color; the text color by default.
+    pub fn color(mut self, color: Color32) -> Self {
+        self.color = Some(color);
+        self
+    }
+}
+
+/// A mark's background for term `term`: the selection, then success and warning washes
+/// (labs/reference/text-match.css).
+fn mark_color(theme: &Theme, term: usize) -> Color32 {
+    let tint = theme.tokens.tint;
+    match term {
+        1 => Theme::mix(Color32::TRANSPARENT, theme.tokens.success.color(), tint),
+        2 => Theme::mix(
+            Color32::TRANSPARENT,
+            theme.tokens.warning_fill.color(),
+            tint,
+        ),
+        _ => theme.selected(),
+    }
+}
+
+impl Widget for TextMatch {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let font = self
+            .font
+            .unwrap_or_else(|| theme.font(theme.tokens.font_size_md, Weight::Regular));
+        let color = self.color.unwrap_or_else(|| theme.text());
+        let query = self.query.or_else(|| {
+            ui.ctx()
+                .data(|data| data.get_temp::<TextMatchQuery>(query_id()))
+        });
+        let ranges = query
+            .map(|query| query.ranges(&self.text))
+            .unwrap_or_default();
+        let plain = TextFormat::simple(font, color);
+        let mut job = LayoutJob::default();
+        let mut at = 0;
+        for hit in &ranges {
+            job.append(&self.text[at..hit.range.start], 0.0, plain.clone());
+            job.append(
+                &self.text[hit.range.clone()],
+                0.0,
+                TextFormat {
+                    background: mark_color(&theme, hit.term),
+                    ..plain.clone()
+                },
+            );
+            at = hit.range.end;
+        }
+        job.append(&self.text[at..], 0.0, plain);
+        job.wrap.max_width = ui.available_width();
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+        // RC-TEXT-MATCH-2.4: the marks only split the text; the label reads as before.
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.text));
+        if ui.is_rect_visible(rect) {
+            ui.painter().galley(rect.min, galley, color);
+        }
+        response
+    }
+}

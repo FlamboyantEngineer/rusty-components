@@ -11,6 +11,8 @@ repository.workspace = true
 # Reaction chips draw emoji as text.
 egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
 rusty-theme.workspace = true
+# Text match folds case and accents on composed text.
+unicode-normalization = "0.1"
 serde = { version = "1", features = ["derive"], optional = true }
 
 [features]

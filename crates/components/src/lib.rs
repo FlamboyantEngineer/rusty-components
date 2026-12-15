@@ -8,7 +8,8 @@
 //! errors, banners, empty states and sections; and overlays: disclosures and accordions,
 //! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
 //! live-region announcer, loading overlays and tours; and avatars, avatar groups, user
-//! identities, steps, description lists and relative times.
+//! identities, steps, description lists and relative times; and prose tables, segmented bars,
+//! pagination, load more buttons, images and text matches.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -30,25 +31,31 @@ mod field;
 mod fit;
 pub mod glyph;
 pub mod heading;
+mod image;
 mod layout;
 mod list_row;
 mod list_view;
+mod load_more;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
 mod overflow_list;
 mod overlay;
+mod pagination;
 mod people;
 mod progress;
+mod prose_table;
 mod reaction_bar;
 mod relative_time;
 mod section;
+mod segmented_bar;
 mod skeleton;
 mod split;
 mod steps;
 pub mod strings;
 mod text;
 mod text_field;
+mod text_match;
 mod tooltip;
 mod trace;
 mod zoom_control;
@@ -86,6 +93,7 @@ pub use field::{
 pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
 pub use heading::Heading;
+pub use image::{Image, ImageResponse, ImageStatus};
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
 };
@@ -97,6 +105,7 @@ pub use list_view::{
     AUTO_VIRTUALIZE_ROWS, DragTrigger, DropPosition, ListMove, ListView, ListViewEntry,
     ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
+pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{
@@ -122,11 +131,13 @@ pub use overlay::{
     tour::{Tour, TourResponse, TourStep, TourTarget},
     unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
 };
+pub use pagination::{PageItem, Pagination, clamp_page, pagination_items};
 pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
     UserIdentity, color_index, initials,
 };
 pub use progress::{ProgressBar, Spinner};
+pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
@@ -134,6 +145,9 @@ pub use reaction_bar::{
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};
+pub use segmented_bar::{
+    BarSize, Segment, SegmentShape, SegmentedBar, format_count, format_share, segment_shares,
+};
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
@@ -141,6 +155,10 @@ pub use split::{
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
 pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
+pub use text_match::{
+    MAX_MATCH_TERMS, MatchOptions, MatchRange, TextMatch, TextMatchQuery, find_term_ranges,
+    is_word_match_at, normalize_match_text, split_match_terms, text_matches_terms, with_text_match,
+};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use zoom_control::{

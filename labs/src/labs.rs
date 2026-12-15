@@ -9,6 +9,7 @@ use rusty_components::{
 };
 
 use crate::chart_labs::{self, ChartState};
+use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
 use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
@@ -134,6 +135,18 @@ pub enum Lab {
     DescriptionList,
     /// Relative times.
     RelativeTime,
+    /// Prose tables.
+    ProseTable,
+    /// Segmented bars.
+    SegmentedBar,
+    /// Pagination.
+    Pagination,
+    /// Load more buttons.
+    LoadMore,
+    /// Images.
+    Image,
+    /// Text matches.
+    TextMatch,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -215,6 +228,12 @@ impl Lab {
         Self::Steps,
         Self::DescriptionList,
         Self::RelativeTime,
+        Self::ProseTable,
+        Self::SegmentedBar,
+        Self::Pagination,
+        Self::LoadMore,
+        Self::Image,
+        Self::TextMatch,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -286,6 +305,12 @@ impl Lab {
             Self::Steps => "steps",
             Self::DescriptionList => "description-list",
             Self::RelativeTime => "relative-time",
+            Self::ProseTable => "prose-table",
+            Self::SegmentedBar => "segmented-bar",
+            Self::Pagination => "pagination",
+            Self::LoadMore => "load-more",
+            Self::Image => "image",
+            Self::TextMatch => "text-match",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -363,6 +388,12 @@ impl Lab {
             Self::Steps => "Steps",
             Self::DescriptionList => "Description list",
             Self::RelativeTime => "Relative time",
+            Self::ProseTable => "Prose table",
+            Self::SegmentedBar => "Segmented bar",
+            Self::Pagination => "Pagination",
+            Self::LoadMore => "Load more",
+            Self::Image => "Image",
+            Self::TextMatch => "Text match",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -511,6 +542,24 @@ impl Lab {
             Self::RelativeTime => {
                 "Dates and times in words that keep up with the clock, with the exact date on hover."
             }
+            Self::ProseTable => {
+                "A table in running text: headings, a caption, aligned figures, row headers, totals and a sticky header."
+            }
+            Self::SegmentedBar => {
+                "One bar, donut or pie split into toned shares, with totals, legends, sizes and an entry sweep."
+            }
+            Self::Pagination => {
+                "Previous and next around page buttons, with gaps where long runs of pages are skipped."
+            }
+            Self::LoadMore => {
+                "Asks for the next page on press or as it scrolls into reach, with counts and a pending state."
+            }
+            Self::Image => {
+                "Pictures that own their request: placeholders while loading, a backup address, a fallback and Reload image."
+            }
+            Self::TextMatch => {
+                "A query's terms marked inside labels, folding case, separators and optionally accents."
+            }
             Self::Disclosure => {
                 "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
             }
@@ -599,6 +648,12 @@ impl Lab {
             Self::Steps => people_labs::steps(ui, &mut state.people),
             Self::DescriptionList => people_labs::description_list(ui, &mut state.people),
             Self::RelativeTime => people_labs::relative_time(ui),
+            Self::ProseTable => collection_labs::prose_table(ui),
+            Self::SegmentedBar => collection_labs::segmented_bar(ui, &mut state.collection),
+            Self::Pagination => collection_labs::pagination(ui, &mut state.collection),
+            Self::LoadMore => collection_labs::load_more(ui, &mut state.collection),
+            Self::Image => collection_labs::image(ui, &mut state.collection),
+            Self::TextMatch => collection_labs::text_match(ui, &mut state.collection),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
@@ -620,6 +675,7 @@ impl Lab {
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.people.events())
+            .chain(state.collection.events())
             .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
@@ -648,6 +704,7 @@ pub struct State {
     chart: ChartState,
     display: DisplayState,
     people: PeopleState,
+    collection: CollectionState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -678,6 +735,7 @@ impl Default for State {
             chart: ChartState::default(),
             display: DisplayState::default(),
             people: PeopleState::default(),
+            collection: CollectionState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
