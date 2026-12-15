@@ -12,6 +12,7 @@ use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
+use super::geometry::Turns;
 use super::navigation::{Navigation, read_navigation};
 use super::text::{PageText, read_page_text};
 
@@ -32,6 +33,8 @@ pub(crate) struct RenderKey {
     pub height: u32,
     /// A sidebar thumbnail rather than a page in the column.
     pub thumbnail: bool,
+    /// The reader's quarter turns, which the bitmap is drawn at.
+    pub turns: Turns,
 }
 
 /// Work for the engine, tagged with the document lifetime it belongs to.
@@ -173,6 +176,12 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
         .get(key.page)
         .ok_or_else(|| format!("the document has no page {}", key.page + 1))?;
     let (width, height) = page.render_dimensions();
+    // The page draws unturned at the turned bitmap's size, then turns.
+    let (target_width, target_height) = if key.turns.0 % 2 == 1 {
+        (key.height, key.width)
+    } else {
+        (key.width, key.height)
+    };
     let draw = || {
         let cache = RenderCache::new();
         hayro::render(
@@ -181,8 +190,8 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
             &InterpreterSettings::default(),
             &RenderSettings::default(),
             &PixmapSettings {
-                x_scale: key.width as f32 / width,
-                y_scale: key.height as f32 / height,
+                x_scale: target_width as f32 / width,
+                y_scale: target_height as f32 / height,
                 bg_color: WHITE,
             },
         )
@@ -193,10 +202,35 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
     #[cfg(target_arch = "wasm32")]
     let pixmap = draw();
     let size = [usize::from(pixmap.width()), usize::from(pixmap.height())];
-    Ok(ColorImage::from_rgba_premultiplied(
-        size,
-        pixmap.data_as_u8_slice(),
-    ))
+    let image = ColorImage::from_rgba_premultiplied(size, pixmap.data_as_u8_slice());
+    Ok(turn_image(&image, key.turns))
+}
+
+/// The bitmap turned clockwise by `turns` quarter turns (RC-PDF-VIEWER-9.2).
+fn turn_image(image: &ColorImage, turns: Turns) -> ColorImage {
+    let [width, height] = image.resolution();
+    if turns.0.is_multiple_of(4) {
+        return image.clone();
+    }
+    let size = if turns.0 % 2 == 1 {
+        [height, width]
+    } else {
+        [width, height]
+    };
+    let source = image.pixels();
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            // The source pixel each turned pixel shows.
+            let (from_x, from_y) = match turns.0 % 4 {
+                1 => (y, height - 1 - x),
+                2 => (width - 1 - x, height - 1 - y),
+                _ => (width - 1 - y, x),
+            };
+            pixels.push(source[from_y * width + from_x]);
+        }
+    }
+    ColorImage::new(size, pixels)
 }
 
 /// Reads a page's text; a page the engine panics on fails alone.

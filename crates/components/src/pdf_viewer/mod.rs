@@ -35,7 +35,7 @@ use engine::{Done, Engine, OpenError, RenderKey};
 use find::FindState;
 pub use find::{PdfSearch, PdfSearchResult, PdfSearchStatus};
 pub use geometry::PdfPosition;
-use geometry::{Column, PADDING};
+use geometry::{Column, PADDING, Turns};
 pub use links::{PdfDocument, PdfPageTextRead, PdfPageViewport, PdfRevealRect};
 use navigation::Navigation;
 pub use navigation::{PageAction, PdfDestination, PdfLinkTarget, PdfOutlineItem};
@@ -78,6 +78,10 @@ mod strings {
     pub const SIDEBAR: &str = "Sidebar";
     pub const PAGES: &str = "Pages";
     pub const OUTLINE: &str = "Outline";
+    pub const MORE_OPTIONS: &str = "More options";
+    pub const ROTATE_CLOCKWISE: &str = "Rotate clockwise";
+    pub const ROTATE_COUNTERCLOCKWISE: &str = "Rotate counterclockwise";
+    pub const DOWNLOAD: &str = "Download";
 
     pub fn of_total(total: usize) -> String {
         format!("of {total}")
@@ -138,6 +142,13 @@ pub struct PdfViewerResponse {
     pub drawing: bool,
     /// The sidebar shows (RC-PDF-VIEWER-10.1).
     pub sidebar_open: bool,
+    /// The reader's rotation of every page, clockwise degrees: 0, 90, 180 or 270
+    /// (RC-PDF-VIEWER-9.2).
+    pub rotation: u16,
+    /// The rotation the reader chose this frame.
+    pub rotation_changed: Option<u16>,
+    /// The document to save, once, when the reader chose Download (RC-PDF-VIEWER-9.4).
+    pub download: Option<PdfDownload>,
     /// The find: its query, options, status, count and current match (RC-PDF-VIEWER-5).
     pub search: PdfSearch,
     /// The query typed or cleared this frame (`onSearchQueryChange`, RC-PDF-VIEWER-5.4).
@@ -231,6 +242,9 @@ struct Inner {
     destination_seen: Option<String>,
     revealed: Option<PdfRevealRect>,
     sidebar: sidebar::SidebarState,
+    /// The reader's quarter turns, and those the column was laid out at.
+    turns: Turns,
+    laid_turns: Turns,
 }
 
 impl Inner {
@@ -271,6 +285,8 @@ impl Inner {
             destination_seen: None,
             revealed: None,
             sidebar: sidebar::SidebarState::default(),
+            turns: Turns::default(),
+            laid_turns: Turns::default(),
         }
     }
 
@@ -302,10 +318,59 @@ impl Inner {
         self.destination_seen = None;
         self.revealed = None;
         self.sidebar.reset();
+        self.turns = Turns::default();
+        self.laid_turns = Turns::default();
         match source {
             Some(bytes) => self.engine.open(self.lifetime, Arc::clone(bytes), None),
             None => self.engine.close(self.lifetime),
         }
+    }
+}
+
+impl Inner {
+    /// Each page's size as displayed, at the reader's turns.
+    fn shown_sizes(&self) -> Vec<Vec2> {
+        self.sizes
+            .iter()
+            .map(|size| self.turns.size(*size))
+            .collect()
+    }
+
+    /// A rectangle of a page's text or links, in the page's unturned points, on the page as
+    /// displayed.
+    fn turned(&self, page: usize, rect: Rect) -> Rect {
+        self.sizes
+            .get(page)
+            .map_or(rect, |size| self.turns.rect(rect, *size))
+    }
+
+    /// A destination, in the page's unturned points, on the page as displayed; a side it does
+    /// not give stays unset unless the turn brings the other one there.
+    fn turned_target(&self, target: Target) -> Target {
+        let Target::Destination(PdfDestination { page, left, top }) = target else {
+            return target;
+        };
+        if self.turns == Turns::default() || (left.is_none() && top.is_none()) {
+            return target;
+        }
+        let Some(size) = self.sizes.get(page) else {
+            return target;
+        };
+        let at = self
+            .turns
+            .point(pos2(left.unwrap_or(0.0), top.unwrap_or(0.0)), *size);
+        Target::Destination(PdfDestination {
+            page,
+            left: Some(at.x),
+            top: Some(at.y),
+        })
+    }
+
+    /// A point of a page as displayed, in the page's unturned points.
+    fn unturned(&self, page: usize, point: egui::Pos2) -> egui::Pos2 {
+        self.sizes
+            .get(page)
+            .map_or(point, |size| self.turns.unpoint(point, *size))
     }
 }
 
@@ -591,6 +656,9 @@ impl<'a> PdfViewer<'a> {
             visible_position: out.visible_position,
             drawing: ready && inner.requested.iter().any(|key| !key.thumbnail),
             sidebar_open: ready && inner.sidebar.open,
+            rotation: inner.turns.degrees(),
+            rotation_changed: out.rotation_changed,
+            download: out.download.take(),
             search,
             query_changed: out.query_changed,
             options_changed: out.options_changed,
@@ -755,6 +823,8 @@ impl<'a> PdfViewer<'a> {
                                     group_start(ui);
                                     Self::find_group(ui, inner, out);
                                 }
+                                group_start(ui);
+                                self.commands(ui, inner, ready, out);
                             },
                         );
                     });
@@ -1024,21 +1094,23 @@ impl<'a> PdfViewer<'a> {
         let percent = resolve_zoom_percent(
             zoom,
             levels,
-            zoom::largest_page(&inner.sizes),
+            zoom::largest_page(&inner.shown_sizes()),
             Some(available),
         );
         let scale = zoom_scale(percent);
-        let column = Column::new(&inner.sizes, scale, view.x);
+        let column = Column::new(&inner.shown_sizes(), scale, view.x);
         let ready = inner.phase == Phase::Open;
         let mut offset = None;
         if ready {
+            let turned = inner.laid_turns != inner.turns;
+            inner.laid_turns = inner.turns;
             if let Some(previous) = inner.applied
-                && (previous - percent).abs() > 1e-9
+                && ((previous - percent).abs() > 1e-9 || turned)
                 && !inner.column.pages.is_empty()
                 && inner.target.is_none()
             {
-                // A zoom keeps the reader's place: the page at the top, the depth into it and
-                // the view's horizontal centre (RC-PDF-VIEWER-3.3).
+                // A zoom or a turn keeps the reader's place: the page at the top, the depth into
+                // it and the view's horizontal centre (RC-PDF-VIEWER-3.3, 9.2).
                 let position = inner.column.position_at(inner.offset.y);
                 let centre = (inner.offset.x + view.x / 2.0) / inner.column.size.x.max(1.0);
                 offset = Some(vec2(
@@ -1065,11 +1137,11 @@ impl<'a> PdfViewer<'a> {
                     Target::Position(position) => Some(column.offset_of(position)),
                     Target::Destination(_) | Target::Reveal(_) => None,
                 };
-                offset = match y {
-                    Some(y) => Some(vec2(x, y)),
-                    None => {
-                        links::landing(&column, target, vec2(x, inner.offset.y), view).or(offset)
-                    }
+                offset = if let Some(y) = y {
+                    Some(vec2(x, y))
+                } else {
+                    let target = inner.turned_target(target);
+                    links::landing(&column, target, vec2(x, inner.offset.y), view).or(offset)
                 };
             }
         }
@@ -1198,6 +1270,7 @@ impl<'a> PdfViewer<'a> {
             width: pixels.x.round().max(1.0) as u32,
             height: pixels.y.round().max(1.0) as u32,
             thumbnail: false,
+            turns: inner.turns,
         };
         if let Some(shown) = inner.textures.get(&index) {
             ui.painter().image(
@@ -1388,6 +1461,64 @@ fn inner_busy(phase: &Phase) -> bool {
     *phase == Phase::Loading
 }
 
+/// The document's bytes for the host to save, under a file name (`download`, RC-PDF-VIEWER-9.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PdfDownload {
+    /// The document as the viewer opened it.
+    pub bytes: Arc<[u8]>,
+    /// The viewer's label with `.pdf`, such as `Report.pdf`.
+    pub file_name: String,
+}
+
+impl PdfViewer<'_> {
+    /// The commands menu: rotating the pages and saving the document (RC-PDF-VIEWER-9.1).
+    fn commands(&self, ui: &mut Ui, inner: &mut Inner, ready: bool, out: &mut Report) {
+        let trigger = Button::icon(Glyph::EllipsisVertical, strings::MORE_OPTIONS)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .enabled(ready);
+        let (_, chosen) = crate::DropdownMenu::from_button(trigger)
+            .size(Size::Sm)
+            .show(ui, |menu| {
+                let mut chosen = None;
+                if menu.item(strings::ROTATE_CLOCKWISE).clicked() {
+                    chosen = Some(Command::Rotate(true));
+                }
+                if menu.item(strings::ROTATE_COUNTERCLOCKWISE).clicked() {
+                    chosen = Some(Command::Rotate(false));
+                }
+                menu.separator();
+                if menu.item(strings::DOWNLOAD).clicked() {
+                    chosen = Some(Command::Download);
+                }
+                chosen
+            });
+        match chosen.flatten() {
+            Some(Command::Rotate(clockwise)) => {
+                inner.turns = inner.turns.turned(clockwise);
+                out.rotation_changed = Some(inner.turns.degrees());
+                ui.ctx().request_repaint();
+            }
+            Some(Command::Download) => {
+                if let Some(bytes) = &inner.source {
+                    out.download = Some(PdfDownload {
+                        bytes: Arc::clone(bytes),
+                        file_name: format!("{}.pdf", self.label),
+                    });
+                }
+            }
+            None => {}
+        }
+    }
+}
+
+/// A command from the commands menu.
+#[derive(Clone, Copy)]
+enum Command {
+    Rotate(bool),
+    Download,
+}
+
 /// What a pass gathers for the response.
 #[derive(Default)]
 struct Report {
@@ -1404,6 +1535,8 @@ struct Report {
     menu_action: Option<(String, PdfMenuTarget)>,
     link_followed: Option<PdfLinkTarget>,
     page_viewports: Vec<PdfPageViewport>,
+    rotation_changed: Option<u16>,
+    download: Option<PdfDownload>,
 }
 
 /// A group's start in the toolbar: a 1 px rule and 8 px before its controls

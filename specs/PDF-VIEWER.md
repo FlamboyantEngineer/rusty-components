@@ -6,8 +6,8 @@ The engine is hayro (pure Rust, MIT or Apache-2.0) instead of pdf.js: the librar
 behind the default `pdf` feature, so there is no engine to inject, no worker script and no loader
 options. The text layer is not a layer of transparent text but each page's glyphs read by
 hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects.
-Not ported yet: keyboard selection and Select all; the commands menu (rotation, printing,
-saving); Escape cancelling a sidebar drag; links to other files and JavaScript actions;
+Not ported yet: keyboard selection and Select all; printing (egui has no print dialog); Escape
+cancelling a sidebar drag; links to other files and JavaScript actions;
 pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and caller attributes.
 
 ## RC-PDF-VIEWER-1 Document
@@ -145,8 +145,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 ## RC-PDF-VIEWER-6 Toolbar
 
 - **6.1** The controls sit above the pages in a horizontally scrolling toolbar named
-  "{label} controls": the sidebar toggle, zoom, the fit modes, then page navigation and the find row, each after a
-  separator.
+  "{label} controls": the sidebar toggle, zoom, the fit modes, then page navigation, the find
+  row and the commands menu, each after a separator.
 
 ## RC-PDF-VIEWER-7 Overlays
 
@@ -173,6 +173,22 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   under the pointer (`PdfPageSpot`: page, point in page coordinates, scale); none, or off the
   pages, opens no menu. `menu_action` reports the chosen entry's key with what the menu was
   opened for.
+
+## RC-PDF-VIEWER-9 Document commands
+
+- **9.1** After the find, a "More options" icon button (the vertical ellipsis glyph) opens a
+  [dropdown menu](MENU.md): "Rotate clockwise", "Rotate counterclockwise", a separator, then
+  "Download". It is disabled until the document opens.
+- **9.2** Rotating turns every page a quarter turn clockwise or counterclockwise on top of the
+  page's own rotation, keeping the reader's place as a zoom does (RC-PDF-VIEWER-3.3). A quarter
+  turn swaps each page's width and height, so the fits fit the turned pages; the pages, the
+  thumbnails, the find's highlights, the selection and the links are drawn turned, and page
+  coordinates (`page_click`, `selection`, `page_viewports`, `reveal_rect`) are those of the page
+  as displayed; a destination's place turns with its page. `rotation` reports the turn in
+  clockwise degrees and `rotation_changed` the one chosen this frame. A new document opens
+  unturned.
+- **9.4** "Download" reports `download` once: the document's bytes as the viewer opened them and
+  the file name `{label}.pdf` (`Report.pdf`), for the host to save; egui writes no files.
 
 ## RC-PDF-VIEWER-10 Sidebar
 

@@ -382,6 +382,7 @@ impl PdfViewer<'_> {
                 theme.tokens.highlight.color()
             };
             for rect in text.line_boxes(found.start..found.end) {
+                let rect = inner.turned(index, rect);
                 let rect =
                     Rect::from_min_size(page.min + rect.min.to_vec2() * scale, rect.size() * scale);
                 // `.ui-pdf-viewer__match { margin: -1px; padding: 1px }`
@@ -411,6 +412,7 @@ impl PdfViewer<'_> {
         if !bounds.is_positive() {
             return None;
         }
+        let bounds = inner.turned(found.page, bounds);
         let rect = Rect::from_min_size(
             page.min + bounds.min.to_vec2() * column.scale,
             bounds.size() * column.scale,
