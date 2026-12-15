@@ -1,8 +1,8 @@
 // Before the data view labs' screenshots: opens a crowded day's `+n more` list in the calendar
 // view, holds a card mid-drag over another column of the board, and holds the dashboard grid's
 // Notes tile mid-move onto the first row, pushing the tiles there down, and opens a relation
-// matrix cell's menu, opens the editor of a table weight and commits a refused value and scrolls
-// the loading table to its end, at the positions the labs draw them in a 1100 px wide viewport
+// matrix cell's menu, scrolls the loading table to its end, then edits a table weight and exports
+// the edited table as CSV, at the positions the labs draw them in a 1100 px wide viewport
 // (the shadcn flavor's rows sit lower).
 const positions = {
   reference: {
@@ -10,14 +10,14 @@ const positions = {
     board: { drag: [[170, 600], [445, 428]] },
     'dashboard-grid': { drag: [[673, 674], [300, 300]] },
     'relation-matrix': { context: [441, 390] },
-    table: { edit: [950, 5230], text: '-5', wheel: [500, 6200] },
+    table: { wheel: [500, 6234], edit: [950, 5264], text: '150', then: [188, 5143] },
   },
   shadcn: {
     'calendar-view': { click: [478, 556] },
     board: { drag: [[180, 620], [445, 440]] },
     'dashboard-grid': { drag: [[673, 703], [300, 329]] },
     'relation-matrix': { context: [441, 413] },
-    table: { edit: [950, 5283], text: '-5', wheel: [500, 6280] },
+    table: { wheel: [500, 6336], edit: [950, 5339], text: '150', then: [193, 5216] },
   },
 };
 
@@ -30,15 +30,6 @@ export default async function interact(page, lab) {
     await page.mouse.click(...point);
     await page.waitForTimeout(300);
   }
-  if (step.edit) {
-    // A double click opens the cell's editor; Enter commits the typed text, which is refused.
-    await page.mouse.dblclick(...step.edit);
-    await page.waitForTimeout(300);
-    await page.keyboard.press('Control+A');
-    await page.keyboard.type(step.text);
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(300);
-  }
   if (step.wheel) {
     // Scrolls a table to its end, so it asks for more rows and shows its loader.
     await page.mouse.move(...step.wheel);
@@ -47,6 +38,19 @@ export default async function interact(page, lab) {
     // Again, to bring the loader the end grew by into view.
     await page.mouse.wheel(0, 200);
     await page.waitForTimeout(200);
+  }
+  if (step.edit) {
+    // A double click opens the cell's editor; Enter commits the typed text.
+    await page.mouse.dblclick(...step.edit);
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(step.text);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+  }
+  if (step.then) {
+    await page.mouse.click(...step.then);
+    await page.waitForTimeout(300);
   }
   if (step.context) {
     await page.mouse.move(...step.context);

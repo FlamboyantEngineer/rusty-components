@@ -12,12 +12,12 @@ selection and the widths the reader set. Every change lands in the state and is 
 Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
 and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
 moving, pinning and groups), column filters, row reordering, nested and detail rows, cell editing,
-the summary row, loading more and row groups. Not ported yet: the layout persisted by key (the owner
+the summary row, loading more, row groups, CSV and the edit history. Not ported yet: the layout persisted by key (the owner
 keeps `TableState`, serializable with the `persistence` feature), time zones for date filters (days
 are read as written), input method composition in the cell editor, the drag preview, the date
-grouping's time zone, groups' own value order (`compareValues`), reordering inside groups, cell
-ranges and the clipboard, the selection bar and bulk edit, CSV, the edit history, pinned rows and
-reveal handles. Also not ported: locale collation (text orders by folded Unicode code points,
+grouping's time zone, groups' own value order (`compareValues`), reordering inside groups,
+pinned rows and reveal handles. Cell ranges, the clipboard, the selection bar, bulk edit and the
+export menu are withdrawn in ui-components (the host owns them) and are not ported. Also not ported: locale collation (text orders by folded Unicode code points,
 naturally for digits), right-to-left mirroring, measured custom cells (a custom cell is a row tall),
 and the reuse of derivations across passes (the rows are searched and sorted each pass).
 
@@ -292,3 +292,40 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   group row, collapses and expands it; Left on an expanded nested group row moves to the group it
   is in once it is collapsed. The collapsed keys are `TableState::collapsed_groups`, reported in
   `groups_changed`, keeping the keys of groups not drawn now. Groups work in windowed tables.
+
+## RC-TABLE-16 CSV
+
+- **16.1** `format_csv(rows, options)` joins cells with `CsvOptions::delimiter` (`,` by default)
+  and rows with Windows line breaks, as RFC 4180 does, with no final line break and no byte order
+  mark; a quote or a line break as the delimiter is an `InvalidDelimiter` error. A cell holding the
+  delimiter, a quote or a line break is wrapped in quotes with its quotes doubled. Unless
+  `escape_formulas` is off, text a spreadsheet would read as a formula (starting with `=`, `+`, `-`,
+  `@`, a tab or a carriage return) is prefixed with an apostrophe, except plain decimal text such
+  as `-12.5`. `CSV_BYTE_ORDER_MARK` is the UTF-8 byte order mark a file may start with.
+- **16.2** `format_table_csv(rows, columns, options)` writes the rows in order under a header row of
+  the columns' headers. Each cell is the column's `export_text`, else its value as plain text:
+  numbers as JavaScript's `String` writes the usual ones (`180`, `-0.25`, `NaN`, `Infinity`), yes
+  or no as `true` or `false`, days in ISO 8601, nothing as empty text. Drawn content is never read;
+  the rows and columns are only read.
+
+## RC-TABLE-17 Edit history
+
+- **17.1** `edit_history(&mut EditHistory)` records each pass's committed `cells_changed` (each
+  `CellChange` carries the cell's value `before` and its new `value`) as one entry; unchanged commits
+  record nothing. `EditHistory::undo` and `redo` ask the table to step: it reports the latest
+  entry's `before` values, or the undone entry's new values, in `cells_changed` for the owner to
+  apply, and moves the entry to the other side; the table never changes its rows itself. A step
+  asked before the table shows applies in the same pass, else in the next. `can_undo` and
+  `can_redo` say whether an entry waits, for the owner's toolbar. Recording an entry forgets the
+  undone ones.
+- **17.2** On a focused row, cell or header, Control or Command with Z undoes, and with Shift+Z, or
+  Control or Command with Y, redoes. Keys inside the cell editor or the search box keep their own
+  history.
+- **17.3** An entry finds its cells by row key and column id among the table's rows, nested ones
+  included, whatever their order, page or filter, and applies only the cells whose row is still
+  there and enabled, whose column is still editable, and that still hold the value the entry left
+  (`value` to undo, `before` to redo), so a change made elsewhere since is never overwritten. The
+  applied part moves to the other side; an entry none of whose cells apply is dropped and the step
+  moves on to the next one. `EditHistory::with_limit` (100 by default) keeps the latest entries,
+  the oldest going first; `clear` forgets every entry, such as when the owner replaces its rows.
+  `can_undo` counts entries, not whether they still apply.
