@@ -390,3 +390,12 @@ pub const DATE_INCOMPLETE: &str = "Finish entering the date.";
 
 /// `dateUnreadable`: a value the field cannot read.
 pub const DATE_UNREADABLE: &str = "Enter a valid date.";
+
+/// `tooManyDates`: a multi date field holds more dates than it may.
+pub fn too_many_dates(max_values: usize) -> String {
+    if max_values == 1 {
+        "Choose up to 1 date.".to_owned()
+    } else {
+        format!("Choose up to {max_values} dates.")
+    }
+}
