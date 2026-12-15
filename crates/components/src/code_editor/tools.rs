@@ -1,0 +1,355 @@
+//! The editor's problem navigation, hover tip, diagnostics list and find row (RC-CODE-EDITOR-3,
+//! RC-CODE-EDITOR-7).
+
+use std::ops::Range;
+
+use egui::{
+    Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, RichText, Ui,
+    UiBuilder, accesskit, pos2,
+    text::{CCursor, CCursorRange},
+    text_edit::TextEditState,
+    vec2,
+};
+use rusty_theme::Theme;
+
+use super::{
+    CodeEditor, Memory, Tip, apply_edit, byte_to_char, char_to_byte,
+    diagnostics::{self, Mark},
+    edit::edit,
+    search, severity_color,
+};
+use crate::FindBar;
+
+/// How long the hover tip stays after the pointer leaves the range and the tip, in seconds.
+const TIP_LINGER: f64 = 0.3;
+
+/// Selects `range` (bytes of `text`) in the text area `text_id`.
+pub(crate) fn select(ui: &Ui, text_id: Id, text: &str, range: &Range<usize>) {
+    let mut state = TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
+    state.cursor.set_char_range(Some(CCursorRange::two(
+        CCursor::new(byte_to_char(text, range.start)),
+        CCursor::new(byte_to_char(text, range.end)),
+    )));
+    state.store(ui.ctx(), text_id);
+}
+
+/// The selection of the text area `text_id`, in bytes; a caret at the start before it has one.
+fn selection(ui: &Ui, text_id: Id, text: &str) -> Range<usize> {
+    TextEditState::load(ui.ctx(), text_id)
+        .and_then(|state| state.cursor.char_range())
+        .map_or(0..0, |range| {
+            let [start, end] = range.sorted_cursors();
+            char_to_byte(text, start.index.0)..char_to_byte(text, end.index.0)
+        })
+}
+
+impl CodeEditor<'_> {
+    /// The keys the focused editor takes before its text area: Escape over an open tip, F8 and
+    /// Shift+F8, and Ctrl+F. Answers a range to scroll into view.
+    pub(super) fn editor_keys(
+        &self,
+        ui: &Ui,
+        text_id: Id,
+        marks: &[Mark],
+        memory: &mut Memory,
+    ) -> Option<Range<usize>> {
+        // RC-CODE-EDITOR-3.6: the Escape that closes a tip goes no further.
+        if memory.tip.is_some()
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            memory.tip = None;
+        }
+        // RC-CODE-EDITOR-3.5: F8 and Shift+F8 select the next and previous marked range.
+        let forward = ui.input_mut(|input| {
+            if input.consume_key(Modifiers::NONE, Key::F8) {
+                Some(true)
+            } else if input.consume_key(Modifiers::SHIFT, Key::F8) {
+                Some(false)
+            } else {
+                None
+            }
+        });
+        let mut reveal = None;
+        if let Some(forward) = forward {
+            let current = selection(ui, text_id, self.value);
+            if let Some(index) = diagnostics::step(marks, &current, forward) {
+                let mark = &marks[index];
+                select(ui, text_id, self.value, &mark.range);
+                memory.tip = Some(Tip {
+                    offset: mark.range.start,
+                    pinned: true,
+                    hide_at: None,
+                });
+                memory
+                    .announcement
+                    .clone_from(&self.diagnostics[mark.index].message);
+                reveal = Some(mark.range.clone());
+            }
+        }
+        // RC-CODE-EDITOR-7.1: Ctrl+F opens the find row, seeded with a one-line selection.
+        if self.allows_search && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F))
+        {
+            let current = selection(ui, text_id, self.value);
+            let selected = &self.value[current];
+            if !selected.is_empty() && !selected.contains('\n') {
+                selected.clone_into(&mut memory.search.query);
+            }
+            memory.search.open = true;
+            memory.search.focus_query = true;
+            memory.search.current = None;
+        }
+        reveal
+    }
+
+    /// The find row (RC-CODE-EDITOR-7). Answers a range to scroll into view, and whether it
+    /// replaced text.
+    pub(super) fn search_bar(
+        &mut self,
+        ui: &mut Ui,
+        text_id: Id,
+        editable: bool,
+        memory: &mut Memory,
+    ) -> (Option<Range<usize>>, bool) {
+        let search = &mut memory.search;
+        let mut matches = search::find_matches(self.value, &search.query);
+        if search
+            .current
+            .is_none_or(|current| current >= matches.len())
+        {
+            let caret = selection(ui, text_id, self.value).start;
+            search.current = search::first_from(&matches, caret);
+        }
+        let focus_query = std::mem::take(&mut search.focus_query);
+        let none = matches.is_empty();
+        let mut bar = FindBar::new(&mut search.query)
+            .id_salt(text_id.with("find"))
+            .matches(Some(matches.len()), search.current)
+            .closable(true)
+            .focus_query(focus_query);
+        if editable {
+            bar = bar
+                .replacement(&mut search.replacement)
+                .replace_disabled(none)
+                .replace_all_disabled(none);
+        }
+        let response = bar.show(ui);
+        let mut reveal = None;
+        let mut replaced = false;
+        if response.query_changed {
+            matches = search::find_matches(self.value, &search.query);
+            let caret = selection(ui, text_id, self.value).start;
+            search.current = search::first_from(&matches, caret);
+            reveal = search.current.map(|index| matches[index].clone());
+        }
+        let count = matches.len();
+        if count > 0 && (response.next || response.previous) {
+            let current = search.current.unwrap_or(0);
+            let next = if response.next {
+                (current + 1) % count
+            } else {
+                (current + count - 1) % count
+            };
+            search.current = Some(next);
+            reveal = Some(matches[next].clone());
+        }
+        if editable
+            && let Some(with) = response.replace
+            && let Some(range) = search.current.and_then(|index| matches.get(index).cloned())
+        {
+            // RC-CODE-EDITOR-7.3: Replace takes the current match and moves to the next one.
+            let after = range.start + with.len();
+            apply_edit(ui, text_id, self.value, &edit(range, with, after..after));
+            replaced = true;
+            matches = search::find_matches(self.value, &search.query);
+            search.current = search::first_from(&matches, after);
+            reveal = search.current.map(|index| matches[index].clone());
+        }
+        if editable
+            && let Some(with) = response.replace_all
+            && let Some(all) = search::replace_all(self.value, &matches, &with)
+        {
+            apply_edit(ui, text_id, self.value, &all);
+            replaced = true;
+            matches = search::find_matches(self.value, &search.query);
+            search.current = search::first_from(&matches, 0);
+        }
+        if replaced && matches.is_empty() {
+            // No match left: the disabled Replace buttons give focus to the find box.
+            ui.memory_mut(|m| m.request_focus(response.query_id));
+        }
+        if response.close {
+            // RC-CODE-EDITOR-7.4: focus returns to the text area with the current match selected.
+            search.open = false;
+            if let Some(range) = search.current.and_then(|index| matches.get(index)) {
+                select(ui, text_id, self.value, range);
+            }
+            ui.memory_mut(|m| m.request_focus(text_id));
+        }
+        (reveal, replaced)
+    }
+
+    /// The hover tip (RC-CODE-EDITOR-3.6): the problems marked under the pointer, or at the range
+    /// F8 selected, then the caller's content.
+    pub(super) fn hover_tip(
+        &self,
+        ui: &Ui,
+        id: Id,
+        theme: &Theme,
+        (response, galley, galley_pos): (&egui::Response, &Galley, Pos2),
+        marks: &[Mark],
+        memory: &mut Memory,
+    ) {
+        let now = ui.input(|input| input.time);
+        if response.changed() || (response.lost_focus() && memory.tip.is_some_and(|t| t.pinned)) {
+            memory.tip = None;
+        }
+        let pointer = ui.input(|input| input.pointer.hover_pos());
+        let under = pointer
+            .filter(|_| response.hovered())
+            .and_then(|pos| self.offset_under(galley, galley_pos, pos));
+        let over_tip = pointer.is_some_and(|pos| memory.tip_rect.is_some_and(|r| r.contains(pos)));
+        match under.filter(|&offset| !self.tip_content(theme, marks, offset).is_empty()) {
+            Some(offset) => {
+                memory.tip = Some(Tip {
+                    offset,
+                    pinned: false,
+                    hide_at: None,
+                });
+            }
+            None => {
+                if let Some(tip) = &mut memory.tip
+                    && !tip.pinned
+                {
+                    if over_tip {
+                        tip.hide_at = None;
+                    } else {
+                        let hide_at = *tip.hide_at.get_or_insert(now + TIP_LINGER);
+                        if now >= hide_at {
+                            memory.tip = None;
+                        } else {
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                }
+            }
+        }
+        let Some(tip) = memory.tip else {
+            memory.tip_rect = None;
+            return;
+        };
+        let content = self.tip_content(theme, marks, tip.offset);
+        if content.is_empty() {
+            memory.tip = None;
+            memory.tip_rect = None;
+            return;
+        }
+        let at = byte_to_char(self.value, tip.offset);
+        let anchor = galley
+            .pos_from_cursor(CCursor::new(at))
+            .translate(galley_pos.to_vec2());
+        let tokens = theme.tokens;
+        // `.ui-code-editor__tooltip`: `max-width: 360px; padding: 6px 8px`, raised, bordered,
+        // shadowed, small type.
+        let shown = Area::new(id.with("tip"))
+            .order(Order::Tooltip)
+            .fixed_pos(pos2(anchor.left(), anchor.bottom() + 4.0))
+            .show(ui.ctx(), |ui| {
+                crate::picker::popup_frame(theme)
+                    .inner_margin(egui::Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        ui.set_max_width(360.0);
+                        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                            node.set_role(accesskit::Role::Tooltip);
+                        });
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            for (text, color) in content {
+                                ui.label(
+                                    RichText::new(text).size(tokens.font_size_sm).color(color),
+                                );
+                            }
+                        });
+                    });
+            });
+        memory.tip_rect = Some(shown.response.rect);
+    }
+
+    /// The tip's lines at byte `offset`: each problem marked there in its severity's tone, then
+    /// the caller's content in the text tone.
+    fn tip_content(&self, theme: &Theme, marks: &[Mark], offset: usize) -> Vec<(String, Color32)> {
+        let mut lines: Vec<(String, Color32)> = marks
+            .iter()
+            .filter(|mark| {
+                mark.range.start <= offset
+                    && (offset < mark.range.end
+                        || (mark.range.is_empty() && offset == mark.range.start))
+            })
+            .map(|mark| {
+                (
+                    self.diagnostics[mark.index].message.clone(),
+                    severity_color(theme, mark.severity),
+                )
+            })
+            .collect();
+        if let Some(hover) = self.hover
+            && let Some(text) = hover(offset)
+        {
+            lines.push((text, theme.text()));
+        }
+        lines
+    }
+
+    /// The byte offset of the character under `pos`, if the pointer is on one.
+    fn offset_under(&self, galley: &Galley, galley_pos: Pos2, pos: Pos2) -> Option<usize> {
+        let local = pos - galley_pos;
+        let cursor = galley.cursor_from_pos(local);
+        let caret = galley.pos_from_cursor(cursor);
+        // The character after the nearest boundary, or the one before it.
+        let index = if local.x >= caret.left() {
+            cursor.index.0
+        } else {
+            cursor.index.0.checked_sub(1)?
+        };
+        let rect = galley
+            .pos_from_cursor(CCursor::new(index))
+            .union(galley.pos_from_cursor(CCursor::new(index + 1)));
+        if !rect
+            .expand2(vec2(0.0, 0.5))
+            .contains(pos2(local.x, local.y))
+        {
+            return None;
+        }
+        let offset = char_to_byte(self.value, index);
+        (offset < self.value.len() && !self.value[offset..].starts_with('\n')).then_some(offset)
+    }
+
+    /// The diagnostics listed below the source (RC-CODE-EDITOR-3.1): `padding: 4px 8px`, small
+    /// type, each in its severity's tone. Answers the list's bottom.
+    pub(super) fn diagnostic_list(
+        &self,
+        ui: &mut Ui,
+        theme: &Theme,
+        top_left: Pos2,
+        width: f32,
+    ) -> f32 {
+        let rect = Rect::from_min_size(top_left, vec2(width, f32::INFINITY));
+        let mut list = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect.shrink2(vec2(8.0, 4.0)))
+                .layout(Layout::top_down(Align::Min)),
+        );
+        list.spacing_mut().item_spacing.y = 2.0;
+        list.ctx().accesskit_node_builder(list.unique_id(), |node| {
+            node.set_role(accesskit::Role::List);
+            node.set_live(accesskit::Live::Polite);
+        });
+        for diagnostic in self.diagnostics {
+            list.label(
+                RichText::new(diagnostic.text())
+                    .size(theme.tokens.font_size_sm)
+                    .color(severity_color(theme, diagnostic.severity)),
+            );
+        }
+        list.min_rect().bottom() + 4.0
+    }
+}
