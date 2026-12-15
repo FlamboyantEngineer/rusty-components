@@ -38,7 +38,9 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **1.5** Anchoring: in `ScrollMode::Anchor` a `Sent` arrival is scrolled to the top of the view
   (below the padding) and held there while the reply fills in below; a spacer after the feed
   keeps the scroll range. Scrolling away lets go; reaching the bottom follows; removing the
-  anchored message releases its space.
+  anchored message releases its space. An offset past the previous frame's end, which egui
+  clamps before the content grows, is not the reader's scroll, so the anchor holds as the reply
+  streams in.
 - **1.6** Virtualized: with `virtualized`, only rows within one view height above and below the
   view are drawn, plus the focused, anchored, pending-focus and highlighted rows (each with a
   part right before it), the newest two and streaming messages; each run of undrawn rows keeps

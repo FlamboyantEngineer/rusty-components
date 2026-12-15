@@ -191,6 +191,8 @@ pub enum Lab {
     CommentThread,
     /// A chat transcript with messages, grouping and conversation parts.
     ChatTranscript,
+    /// A message scroller with anchor and follow modes and jump buttons.
+    MessageScroller,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -418,6 +420,7 @@ impl Lab {
         Self::CommentComposer,
         Self::CommentThread,
         Self::ChatTranscript,
+        Self::MessageScroller,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -572,6 +575,7 @@ impl Lab {
             Self::CommentComposer => "comment-composer",
             Self::CommentThread => "comment-thread",
             Self::ChatTranscript => "chat-transcript",
+            Self::MessageScroller => "message-scroller",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -732,6 +736,7 @@ impl Lab {
             Self::CommentComposer => "Comment composer",
             Self::CommentThread => "Comment thread",
             Self::ChatTranscript => "Chat transcript",
+            Self::MessageScroller => "Message scroller",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -998,6 +1003,9 @@ impl Lab {
             }
             Self::ChatTranscript => {
                 "A conversation that follows or anchors, loads history in place, jumps to the latest, the unread and a highlight, with message states and parts."
+            }
+            Self::MessageScroller => {
+                "A scrolling message list that opens at an end or the last prompt, follows or anchors new prompts, keeps its place when history is prepended and offers jump buttons."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1295,6 +1303,9 @@ impl Lab {
             }
             Self::ChatTranscript => {
                 conversation_labs::chat_transcript(ui, &mut state.conversation);
+            }
+            Self::MessageScroller => {
+                conversation_labs::message_scroller(ui, &mut state.conversation);
             }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),

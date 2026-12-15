@@ -96,6 +96,7 @@ mod media_viewer;
 mod menu;
 mod menu_entries;
 mod merge_view;
+mod message_scroller;
 mod navigation_menu;
 mod navigation_rail;
 mod number_field;
@@ -362,6 +363,9 @@ pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use merge_view::{
     ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
     merge_view_result,
+};
+pub use message_scroller::{
+    MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, ScrollerResponse,
 };
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,

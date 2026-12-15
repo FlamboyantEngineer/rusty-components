@@ -1447,6 +1447,8 @@ pub fn item_list_and(items: &[&str]) -> String {
 pub const CONVERSATION: &str = "Conversation";
 /// `jumpToLatest`: scrolls a conversation to its latest message.
 pub const JUMP_TO_LATEST: &str = "Jump to latest";
+/// The jump button that scrolls a message scroller back to its start.
+pub const SCROLL_BACKWARD: &str = "Scroll backward";
 /// `jumpToUnread`: jumps to the first unread message.
 pub const JUMP_TO_UNREAD: &str = "Jump";
 /// `loadingOlderMessages`: names the indicator, and is announced, while older messages load.

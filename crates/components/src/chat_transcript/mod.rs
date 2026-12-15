@@ -554,6 +554,8 @@ impl<'a> ChatTranscript<'a> {
         let shown_frame = frame.show(ui, |ui| {
             ui.set_width(width - 2.0);
             ui.set_height(viewport);
+            // The transcript places itself: no spring back from an offset past last frame's end.
+            ui.spacing_mut().scroll.kinetic.rubber_band = false;
             let mut scroll = egui::ScrollArea::vertical()
                 .id_salt(scroll_id)
                 .auto_shrink([false, false])
@@ -665,13 +667,15 @@ impl<'a> ChatTranscript<'a> {
                 memory.heights.insert(self.entries[index].key.clone(), *h);
             }
         }
+        let previous_limit = (memory.content - memory.viewport).max(0.0);
         memory.viewport = viewport;
         memory.content = content;
         let limit = max_offset(content);
 
         // The reader's own scrolling (RC-CHAT-TRANSCRIPT-1.2).
         let moved = (scrolled_to - offset_used).abs();
-        let clamped = scrolled_to >= limit - 0.5 && offset_used > limit;
+        // An offset past last frame's end is clamped to it before the content grows.
+        let clamped = offset_used > scrolled_to && scrolled_to >= previous_limit.min(limit) - 0.5;
         let at_bottom = scrolled_to >= limit - 2.0;
         if moved >= 1.0 && !clamped {
             memory.following = at_bottom;
