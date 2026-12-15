@@ -97,7 +97,7 @@ pub struct TimeZoneField<'a> {
     read_only: bool,
     clearable: bool,
     error: Option<String>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> TimeZoneField<'a> {
@@ -120,7 +120,7 @@ impl<'a> TimeZoneField<'a> {
             read_only: false,
             clearable: false,
             error: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
         }
     }
 
@@ -205,7 +205,7 @@ impl<'a> TimeZoneField<'a> {
 
     /// Sets when validation shows.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 
@@ -257,8 +257,10 @@ impl<'a> TimeZoneField<'a> {
             .enabled(self.enabled)
             .read_only(self.read_only)
             .clearable(self.clearable)
-            .error(error.as_deref())
-            .validation_mode(self.validation_mode);
+            .error(error.as_deref());
+        if let Some(mode) = self.validation_mode {
+            field = field.validation_mode(mode);
+        }
         if let Some(placeholder) = self.placeholder {
             field = field.placeholder(placeholder);
         }
