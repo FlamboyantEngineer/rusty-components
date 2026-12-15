@@ -149,6 +149,35 @@ pub const MASK_TOO_LONG: &str = "Too long for this format. Nothing was pasted.";
 /// `noColor`: names an empty color swatch.
 pub const NO_COLOR: &str = "No color";
 
+/// `colorUnreadable`: a color text that is no color.
+pub const COLOR_UNREADABLE: &str = "Enter a color, such as #3366ff.";
+
+/// `hexColor`: names a color picker's hex input.
+pub const HEX_COLOR: &str = "Hex color";
+
+/// `colorFormat`: names a color picker's format choice.
+pub const COLOR_FORMAT: &str = "Color format";
+
+/// Names a color picker's saturation and brightness area.
+pub const SATURATION_BRIGHTNESS: &str = "Saturation and brightness";
+
+/// `colorPicker`: names a typing color field's picker button, such as `Accent picker`.
+pub fn color_picker(label: &str) -> String {
+    format!("{label} picker")
+}
+
+/// `cascaderPathSeparator`: between the options of a cascader's chosen path.
+pub const CASCADER_PATH_SEPARATOR: &str = "/";
+
+/// `cascaderOpensLevel`: describes a cascader option that opens a further level.
+pub const CASCADER_OPENS_LEVEL: &str = "Opens more options";
+
+/// `cascaderLoadFailed`: a cascader level whose options could not load.
+pub const CASCADER_LOAD_FAILED: &str = "Could not load these options";
+
+/// `retry`: tries a failed load again.
+pub const RETRY: &str = "Retry";
+
 /// `colorSwatches`: names a color swatch picker.
 pub const COLOR_SWATCHES: &str = "Color swatches";
 
@@ -448,6 +477,9 @@ pub fn too_many_dates(max_values: usize) -> String {
         format!("Choose up to {max_values} dates.")
     }
 }
+
+/// `timeZoneUnknown`: a time zone field's value is no zone the database knows.
+pub const TIME_ZONE_UNKNOWN: &str = "Not a known time zone";
 
 /// `qrCodeOf`: names a QR code from the text it holds.
 pub fn qr_code_of(value: &str) -> String {

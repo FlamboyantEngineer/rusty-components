@@ -2,11 +2,11 @@
 
 use egui::Ui;
 use rusty_components::{
-    ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
-    DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger,
-    MultiDateField, PeriodField, PickerEntry, PickerOption, PickerSection, PresetValue,
-    RelativeDateField, RelativePreset, SelectField, Size, Switch, TreeNode, ValidationMode,
-    ValueDisplay,
+    CascaderField, CascaderOption, ChipPlacement, ColorField, ColorFormat, Combobox, ComboboxField,
+    ComboboxVariant, Date, DatePreset, DateRange, DateTimeField, DateUnit, Glyph, Granularity,
+    HourCycle, LabelLayout, MenuTrigger, MultiDateField, PeriodField, PickerEntry, PickerOption,
+    PickerSection, PresetValue, RelativeDateField, RelativePreset, SelectField, Size, Switch,
+    TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -54,6 +54,14 @@ pub struct PickerState {
     relative: [Option<String>; 10],
     relative_ranges: [Option<DateRange>; 2],
     periods: [Option<String>; 9],
+    zones: [Option<String>; 7],
+    colors: [Option<String>; 12],
+    color_format: ColorFormat,
+    paths: [Option<Vec<String>>; 6],
+    places: Vec<CascaderOption>,
+    /// Loads the lab answers after a delay: the branch path and when it was asked.
+    loads: Vec<(Vec<String>, f64)>,
+    failed_once: bool,
 }
 
 impl Default for PickerState {
@@ -101,6 +109,45 @@ impl Default for PickerState {
                 values[8] = Some("2026-03-04".to_owned());
                 values[9] = Some("2026-03-12".to_owned());
                 values
+            },
+            colors: [
+                Some("#3366ff".to_owned()),
+                Some("#e11d48".to_owned()),
+                Some("#33669980".to_owned()),
+                None,
+                Some("rgb(16, 185, 129)".to_owned()),
+                Some("#f59e0b".to_owned()),
+                None,
+                Some("not a color".to_owned()),
+                Some("#7c3aed".to_owned()),
+                Some("#64748b".to_owned()),
+                Some("#0ea5e9".to_owned()),
+                None,
+            ],
+            color_format: ColorFormat::Hex,
+            paths: [
+                None,
+                Some(vec![
+                    "south".to_owned(),
+                    "coast".to_owned(),
+                    "harbour".to_owned(),
+                ]),
+                None,
+                Some(vec!["north".to_owned(), "gone".to_owned()]),
+                Some(vec!["east".to_owned(), "plain".to_owned()]),
+                None,
+            ],
+            places: cascader_places(),
+            loads: Vec::new(),
+            failed_once: false,
+            zones: {
+                let mut zones: [Option<String>; 7] = Default::default();
+                zones[0] = Some("Europe/Paris".to_owned());
+                zones[2] = Some("US/Eastern".to_owned());
+                zones[3] = Some("Mars/Olympus_Mons".to_owned());
+                zones[5] = Some("Asia/Kathmandu".to_owned());
+                zones[6] = Some("Pacific/Auckland".to_owned());
+                zones
             },
             periods: {
                 let mut periods: [Option<String>; 9] = Default::default();
@@ -956,6 +1003,319 @@ pub fn period_field(ui: &mut Ui, state: &mut PickerState) {
                     .show(ui);
                 let mut disabled = Some("2026-05".to_owned());
                 PeriodField::month("Disabled", &mut disabled)
+                    .enabled(false)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The time zone field lab.
+pub fn time_zone_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Zones",
+        "Every geographic zone with its offset on March 5, 2026, west to east; type to filter by name or offset. The second lists a few zones of its own.",
+        |ui| {
+            row(ui, |ui| {
+                let response = TimeZoneField::new("Time zone", &mut state.zones[0])
+                    .reference_time(now)
+                    .clearable(true)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("time zone: {:?}", state.zones[0]));
+                }
+                TimeZoneField::new("Office", &mut state.zones[1])
+                    .reference_time(now)
+                    .zones([
+                        "America/Los_Angeles",
+                        "America/New_York",
+                        "Europe/London",
+                        "Europe/Berlin",
+                        "Asia/Tokyo",
+                    ])
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "An alias kept as given, an unknown zone, required, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                TimeZoneField::new("Alias", &mut state.zones[2])
+                    .reference_time(now)
+                    .show(ui);
+                TimeZoneField::new("Unknown", &mut state.zones[3])
+                    .reference_time(now)
+                    .show(ui);
+                TimeZoneField::new("Required", &mut state.zones[4])
+                    .required(true)
+                    .reference_time(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                TimeZoneField::new("Read only", &mut state.zones[5])
+                    .read_only(true)
+                    .reference_time(now)
+                    .show(ui);
+                TimeZoneField::new("Disabled", &mut state.zones[6])
+                    .enabled(false)
+                    .reference_time(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+const PRESETS: [&str; 8] = [
+    "#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899",
+];
+
+pub fn color_field(ui: &mut Ui, state: &mut PickerState) {
+    section(
+        ui,
+        "Picking a color",
+        "The trigger shows the swatch and the color text; the picker has the saturation and brightness area, the hue slider, the hex input, preset swatches and Clear. Delete clears an optional color.",
+        |ui| {
+            row(ui, |ui| {
+                let response = ColorField::new("Accent", &mut state.colors[0])
+                    .swatches(PRESETS)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("accent: {:?}", state.colors[0]));
+                }
+                if response.committed {
+                    state.log(format!("accent committed: {:?}", state.colors[0]));
+                }
+                ColorField::new("Highlight", &mut state.colors[1])
+                    .description("Without presets.")
+                    .show(ui);
+                ColorField::new("Border", &mut state.colors[3])
+                    .placeholder("Pick a color")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Formats and opacity",
+        "A format choice switches the text and the inputs between hex, RGB, HSL and HSB. A translucent color offers the alpha slider; transparency is always offered on the last one, stored as RGB.",
+        |ui| {
+            row(ui, |ui| {
+                let response = ColorField::new("Fill", &mut state.colors[4])
+                    .formats([
+                        ColorFormat::Hex,
+                        ColorFormat::Rgb,
+                        ColorFormat::Hsl,
+                        ColorFormat::Hsb,
+                    ])
+                    .format(state.color_format)
+                    .swatches(PRESETS)
+                    .show(ui);
+                if let Some(format) = response.format_changed {
+                    state.color_format = format;
+                    state.log(format!("format: {}", format.name()));
+                }
+                ColorField::new("Overlay", &mut state.colors[2]).show(ui);
+                ColorField::new("Shadow", &mut state.colors[8])
+                    .allows_transparency(true)
+                    .value_format(ColorFormat::Rgb)
+                    .default_format(ColorFormat::Rgb)
+                    .formats([ColorFormat::Rgb, ColorFormat::Hex])
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Typing a color",
+        "With typing, a swatch button opens the picker beside an input that reads any CSS color: hex, rgb(), hsl(), hsb() or a name such as rebeccapurple.",
+        |ui| {
+            row(ui, |ui| {
+                ColorField::new("Brand", &mut state.colors[5])
+                    .allows_typing(true)
+                    .swatches(PRESETS)
+                    .show(ui);
+                ColorField::new("Background", &mut state.colors[6])
+                    .allows_typing(true)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required (no Clear), an unreadable value, read only and disabled, and a large one.",
+        |ui| {
+            row(ui, |ui| {
+                ColorField::new("Required", &mut state.colors[11])
+                    .required(true)
+                    .show(ui);
+                ColorField::new("Unreadable", &mut state.colors[7]).show(ui);
+                ColorField::new("Read only", &mut state.colors[9])
+                    .read_only(true)
+                    .show(ui);
+                ColorField::new("Disabled", &mut state.colors[10])
+                    .enabled(false)
+                    .show(ui);
+                ColorField::new("Large", &mut state.colors[0])
+                    .id_salt("large")
+                    .size(Size::Lg)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// A sample hierarchy of regions, areas and towns; the far islands load their children.
+fn cascader_places() -> Vec<CascaderOption> {
+    vec![
+        CascaderOption::new("north", "North")
+            .icon(Glyph::GlobeAlt)
+            .children([
+                CascaderOption::new("lakes", "Lakes").children([
+                    CascaderOption::new("mere", "Mere"),
+                    CascaderOption::new("tarn", "Tarn End"),
+                    CascaderOption::new("fell", "Fellside").disabled(true),
+                ]),
+                CascaderOption::new("moor", "Moor").children([
+                    CascaderOption::new("heath", "Heath Cross"),
+                    CascaderOption::new("ridge", "Ridgeway"),
+                ]),
+            ]),
+        CascaderOption::new("south", "South")
+            .icon(Glyph::GlobeAlt)
+            .children([
+                CascaderOption::new("coast", "Coast")
+                    .description("Towns by the sea")
+                    .children([
+                        CascaderOption::new("harbour", "Pine Harbour"),
+                        CascaderOption::new("bay", "Shell Bay"),
+                    ]),
+                CascaderOption::new("downs", "Downs").children([
+                    CascaderOption::new("harbour", "Pine Harbour").description("The inland one"),
+                    CascaderOption::new("vale", "Vale"),
+                ]),
+            ]),
+        CascaderOption::new("east", "East")
+            .icon(Glyph::GlobeAlt)
+            .children([
+                CascaderOption::new("plain", "Plainfield"),
+                CascaderOption::new("fen", "Fen Ditton"),
+            ]),
+        CascaderOption::new("islands", "Far islands")
+            .icon(Glyph::GlobeAlt)
+            .description("Loads its areas")
+            .has_children(true),
+        CascaderOption::new("west", "West").disabled(true),
+    ]
+}
+
+/// The children the lab's loader answers for the far islands: the first load fails.
+fn island_children() -> Vec<CascaderOption> {
+    vec![
+        CascaderOption::new("outer", "Outer isles").children([
+            CascaderOption::new("gull", "Gull Rock"),
+            CascaderOption::new("skerry", "Long Skerry"),
+        ]),
+        CascaderOption::new("inner", "Inner isles")
+            .children([CascaderOption::new("ferry", "Ferry Point")]),
+    ]
+}
+
+pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
+    // The lab's loader answers after 0.8 s; its first answer is a failure, so Retry shows.
+    let now = ui.input(|input| input.time);
+    let mut answered = Vec::new();
+    state.loads.retain(|(path, at)| {
+        let ready = now - at > 0.8;
+        if ready {
+            answered.push(path.clone());
+        }
+        !ready
+    });
+    for path in answered {
+        if let Some(islands) = state
+            .places
+            .iter_mut()
+            .find(|option| path == [option.id.clone()])
+        {
+            if state.failed_once {
+                islands.children = Some(island_children());
+                islands.load_failed = false;
+            } else {
+                islands.load_failed = true;
+                state.failed_once = true;
+            }
+        }
+    }
+    if !state.loads.is_empty() {
+        ui.ctx().request_repaint();
+    }
+    let places = state.places.clone();
+    section(
+        ui,
+        "Choosing a place",
+        "Each level opens beside the last; a leaf is chosen. Right opens a branch, Left goes back, typing moves to a match. The far islands load their areas (the first try fails: press Retry).",
+        |ui| {
+            row(ui, |ui| {
+                let response = CascaderField::new("Place", &mut state.paths[0])
+                    .options(&places)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("place: {:?}", state.paths[0]));
+                }
+                for path in response.load_requested {
+                    state.log(format!("load {path:?}"));
+                    if let Some(islands) = state
+                        .places
+                        .iter_mut()
+                        .find(|option| path == [option.id.clone()])
+                    {
+                        islands.load_failed = false;
+                    }
+                    state.loads.push((path, now));
+                }
+                CascaderField::new("Shipping town", &mut state.paths[1])
+                    .options(&places)
+                    .description("Two towns share a name; the path tells them apart.")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, an unknown id shown as itself, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                CascaderField::new("Required", &mut state.paths[2])
+                    .options(&places)
+                    .required(true)
+                    .show(ui);
+                CascaderField::new("Unknown", &mut state.paths[3])
+                    .options(&places)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                CascaderField::new("Read only", &mut state.paths[4])
+                    .options(&places)
+                    .read_only(true)
+                    .show(ui);
+                CascaderField::new("Disabled", &mut state.paths[5])
+                    .options(&places)
                     .enabled(false)
                     .show(ui);
             });

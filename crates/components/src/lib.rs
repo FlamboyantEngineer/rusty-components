@@ -30,10 +30,12 @@ mod button;
 mod card;
 mod card_grid;
 mod carousel;
+mod cascader_field;
 mod character_grid;
 mod chart;
 mod choice;
 mod choice_group;
+mod color_field;
 mod color_swatch;
 mod combobox;
 mod common;
@@ -107,6 +109,7 @@ mod text_field;
 mod text_mask;
 mod text_match;
 mod textarea;
+mod time_zone_field;
 mod tooltip;
 mod trace;
 mod transfer_list;
@@ -132,6 +135,7 @@ pub use card_grid::{CardGrid, CardGridItem, CardGridResponse, CardGridSlot};
 pub use carousel::{
     CAROUSEL_INTERVAL, Carousel, CarouselPagination, CarouselResponse, MountSlides, carousel_step,
 };
+pub use cascader_field::{CascaderField, CascaderFieldResponse, CascaderOption};
 pub use character_grid::{
     CHARACTER_SEARCH_LIMIT, CharacterCategory, CharacterGrid, CharacterGridResponse, GridCharacter,
     RECENT_CHARACTER_LIMIT, filter_character_categories, format_character_code, format_code_points,
@@ -146,6 +150,7 @@ pub use chart::{
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
+pub use color_field::{ColorField, ColorFieldResponse, ColorFormat};
 pub use color_swatch::{
     ColorSwatch, ColorSwatchButton, ColorSwatchPicker, SwatchItem, SwatchLayout,
     SwatchPickResponse, SwatchSize, is_swatch_color, swatch_name,
@@ -321,6 +326,7 @@ pub use text_match::{
     is_word_match_at, normalize_match_text, split_match_terms, text_matches_terms, with_text_match,
 };
 pub use textarea::Textarea;
+pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use transfer_list::{
