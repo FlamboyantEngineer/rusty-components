@@ -5,7 +5,9 @@
 //! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles,
 //! traces, reaction bars, lists of rows and list views; and display pieces: markers, skeletons,
 //! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
-//! errors, banners, empty states and sections.
+//! errors, banners, empty states and sections; and overlays: disclosures and accordions,
+//! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
+//! live-region announcer, loading overlays and tours.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -32,6 +34,7 @@ mod menu;
 mod menu_entries;
 mod navigation_menu;
 mod overflow_list;
+mod overlay;
 mod progress;
 mod reaction_bar;
 mod section;
@@ -86,6 +89,25 @@ pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
 };
 pub use overflow_list::{CollapseFrom, OverflowList, OverflowResponse};
+pub use overlay::{
+    Close, CloseReason, Edge, InitialFocus, Placement, PlacementAlign, Side,
+    announcer::{Announcer, Politeness},
+    dialog::{
+        BodyLayout, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction, DialogActionKind,
+        DialogControl, DialogFocus, DialogResponse, DialogSize,
+    },
+    disclosure::{Accordion, AccordionUi, Disclosure, DisclosureResponse, IndicatorPosition},
+    drawer::{Drawer, DrawerResponse, DrawerSize},
+    hover_card::{HOVER_CARD_CLOSE_DELAY, HOVER_CARD_DELAY, HoverCard, HoverCardResponse},
+    loading::{LoadingCard, LoadingPresentation, LoadingRegion, loading_overlay},
+    popover::{POPOVER_ARROW_OFFSET, POPOVER_OFFSET, Popover, PopoverResponse},
+    toast::{
+        ToastContent, ToastKey, ToastList, ToastOptions, ToastQueue, ToastRegion,
+        ToastRegionResponse,
+    },
+    tour::{Tour, TourResponse, TourStep, TourTarget},
+    unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
+};
 pub use progress::{ProgressBar, Spinner};
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,

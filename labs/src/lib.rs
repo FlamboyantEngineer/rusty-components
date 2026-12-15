@@ -12,6 +12,7 @@ mod labs;
 mod layout_labs;
 mod list_labs;
 mod navigation_labs;
+mod overlay_labs;
 mod section;
 
 pub use app::{LabApp, Options};

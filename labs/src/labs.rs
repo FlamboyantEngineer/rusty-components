@@ -13,6 +13,7 @@ use crate::display_labs::{self, DisplayState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
+use crate::overlay_labs::{self, OverlayState};
 use crate::section::{caption, row, section};
 
 /// One lab.
@@ -115,6 +116,22 @@ pub enum Lab {
     EmptyState,
     /// Section headers and sections.
     SectionHeader,
+    /// Disclosures and accordions.
+    Disclosure,
+    /// Popovers.
+    Popover,
+    /// Hover cards.
+    HoverCard,
+    /// Dialogs, confirmations and the unsaved-changes guard.
+    Dialog,
+    /// Drawers.
+    Drawer,
+    /// Toasts.
+    Toast,
+    /// Loading cards, overlays and regions.
+    LoadingOverlay,
+    /// Tours.
+    Tour,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -123,7 +140,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 50] = [
+    pub const ALL: [Self; 58] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -172,6 +189,14 @@ impl Lab {
         Self::Banner,
         Self::EmptyState,
         Self::SectionHeader,
+        Self::Disclosure,
+        Self::Popover,
+        Self::HoverCard,
+        Self::Dialog,
+        Self::Drawer,
+        Self::Toast,
+        Self::LoadingOverlay,
+        Self::Tour,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -227,6 +252,14 @@ impl Lab {
             Self::Banner => "banner",
             Self::EmptyState => "empty-state",
             Self::SectionHeader => "section-header",
+            Self::Disclosure => "disclosure",
+            Self::Popover => "popover",
+            Self::HoverCard => "hover-card",
+            Self::Dialog => "dialog",
+            Self::Drawer => "drawer",
+            Self::Toast => "toast",
+            Self::LoadingOverlay => "loading-overlay",
+            Self::Tour => "tour",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -288,6 +321,14 @@ impl Lab {
             Self::Banner => "Banner",
             Self::EmptyState => "Empty state",
             Self::SectionHeader => "Section header",
+            Self::Disclosure => "Disclosure",
+            Self::Popover => "Popover",
+            Self::HoverCard => "Hover card",
+            Self::Dialog => "Dialog",
+            Self::Drawer => "Drawer",
+            Self::Toast => "Toast",
+            Self::LoadingOverlay => "Loading overlay",
+            Self::Tour => "Tour",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -408,6 +449,28 @@ impl Lab {
             Self::SectionHeader => {
                 "Titled sections with descriptions and actions, nested heading levels and collapsible sections."
             }
+            Self::Disclosure => {
+                "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
+            }
+            Self::Popover => {
+                "Dialogs floating against their trigger: titles, close buttons, arrows, matched widths, non-modal."
+            }
+            Self::HoverCard => {
+                "Extra content shown while the pointer rests on a trigger or focus reaches it."
+            }
+            Self::Dialog => {
+                "Blocking dialogs at every size, sheets, non-modal dialogs, confirmations and the unsaved-changes question."
+            }
+            Self::Drawer => "Panels sliding in from a viewport edge over a page they block.",
+            Self::Toast => {
+                "Transient messages in a pile at the bottom end, with tones, actions, pending work and timers."
+            }
+            Self::LoadingOverlay => {
+                "Status cards and regions that block their content while work runs."
+            }
+            Self::Tour => {
+                "Steps against elements of the page, with a spotlight, Next, Back and Skip."
+            }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
@@ -466,6 +529,14 @@ impl Lab {
             Self::Banner => display_labs::banner(ui, &mut state.display),
             Self::EmptyState => display_labs::empty_state(ui, &mut state.display),
             Self::SectionHeader => display_labs::section_header(ui, &mut state.display),
+            Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
+            Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
+            Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
+            Self::Dialog => overlay_labs::dialog(ui, &mut state.overlay),
+            Self::Drawer => overlay_labs::drawer(ui, &mut state.overlay),
+            Self::Toast => overlay_labs::toast(ui, &mut state.overlay),
+            Self::LoadingOverlay => overlay_labs::loading_overlay(ui, &mut state.overlay),
+            Self::Tour => overlay_labs::tour(ui, &mut state.overlay),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
@@ -477,6 +548,7 @@ impl Lab {
             .chain(state.list.events())
             .chain(state.chart.events())
             .chain(state.display.events())
+            .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
             section(
@@ -502,6 +574,7 @@ pub struct State {
     list: ListState,
     chart: ChartState,
     display: DisplayState,
+    overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -529,6 +602,7 @@ impl Default for State {
             list: ListState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
+            overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],

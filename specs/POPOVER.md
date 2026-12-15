@@ -1,0 +1,28 @@
+# Popover
+
+## RC-POPOVER-1 Panel
+
+- **1.1** A popover is a dialog floating against its trigger: an optional header with the title
+  and a close button, then the content. It is at most 320 px wide; the header pads 10 px 12 px 0,
+  the body 8 px 12 px 12 px (12 px all round without a header).
+- **1.2** It toggles with its trigger (state kept by the popover) or shows while the caller's
+  `open` is true against any anchor rectangle (`show_open`).
+- **1.3** It sits on the bottom of its trigger by default, 8 px away (7 px with an arrow), placed
+  and flipped as RC-OVERLAY-1.1 says.
+- **1.4** `show_arrow` draws an arrow pointing at the trigger (RC-OVERLAY-1.2).
+- **1.5** The response reports whether it opened or closed this pass, and why it closed.
+- **1.6** `match_trigger_width` makes the panel as wide as its trigger.
+
+## RC-POPOVER-2 Dismissal
+
+- **2.1** Escape (unless disabled), a press outside, the close button and the content's `Close`
+  close it; focus returns to the trigger (RC-OVERLAY-3.3).
+- **2.2** A modal popover (the default) traps focus and blocks presses beneath it; the press that
+  closes it outside goes no further.
+- **2.3** A non-modal popover leaves the page usable: no trap, presses outside go through, and it
+  closes when focus leaves both it and its trigger.
+
+## RC-POPOVER-3 Naming
+
+- **3.1** The title is the dialog's name; without one, `label` names it.
+- **3.2** The close button is an icon button named "Close".

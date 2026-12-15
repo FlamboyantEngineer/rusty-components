@@ -1,0 +1,19 @@
+# Hover card
+
+## RC-HOVER-CARD-1 Showing
+
+- **1.1** A hover card shows extra content about its trigger 600 ms after the pointer rests on
+  it or keyboard focus reaches it, and hides 200 ms after the pointer leaves both the trigger and
+  the card. The pointer may move into the card.
+- **1.2** Moving from one trigger to another within the warm-up window (the longer of 500 ms and
+  the close delay) shows the new card at once. One card is open at a time.
+- **1.3** Escape closes it; focus inside it returns to the trigger.
+- **1.4** A disabled hover card never opens.
+
+## RC-HOVER-CARD-2 Panel
+
+- **2.1** The card is at most 300 px wide with 12 px padding, a raised bordered panel.
+- **2.2** It sits on the bottom of its trigger by default, 8 px away, placed as RC-OVERLAY-1.1
+  says, with an optional arrow.
+
+Differences from ui-components: Tab cannot move from the trigger into the card's content.
