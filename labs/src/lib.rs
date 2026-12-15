@@ -8,8 +8,10 @@
 mod app;
 mod chart_labs;
 mod display_labs;
+mod field_labs;
 mod labs;
 mod layout_labs;
+mod list_labs;
 mod navigation_labs;
 mod overlay_labs;
 mod people_labs;

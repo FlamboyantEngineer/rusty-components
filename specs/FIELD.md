@@ -1,0 +1,53 @@
+# Field
+
+Reference: ui-components `specs/FIELD.md`, `labs/reference/field.css`, `labs/shadcn/field.css`.
+`Field` lays out a label, a control, a description and a message line; [Text Field](TEXT-FIELD.md)
+builds on it, and a host can hold its own control in it.
+
+Not ported: help buttons, decorations, the field menu (Clear, Reset, Set to default), undo
+history beyond the text box's own, previous values, forms and their submit validation, external
+form errors, asynchronous validators (a caller shows a running check with `pending`), the
+`responsive` label layout and the message tooltip.
+
+## RC-FIELD-1 Layout
+
+- **1.1** The label names the control: the field sets the label, description and message on the
+  control's accessibility node (`FieldReport::control_id`), so the control is reached by its
+  label.
+- **1.2** Label layouts: `LabelControl` (the default) puts the label above the control, 4 px
+  apart (shadcn 8); `LabelColonControl` puts it and a colon before the control, taking at most
+  half the field, with the description and message under the control; `ControlLabel` puts it
+  after the control; `ControlOnly` draws none, and the label still names the control.
+- **1.3** A required field draws an asterisk after the label in the danger color and marks the
+  control required.
+- **1.4** The description shows under the control in muted small type (xs for xs and sm fields;
+  shadcn md for md and lg) and describes the control. A control's note, such as a character
+  count, follows it.
+- **1.5** Density: `Default` keeps one line under the control for the message, so a message
+  coming never moves the field or its neighbours; `Compact` takes the line only while a message
+  shows.
+- **1.6** A field is 280 px wide by default, never wider than its space; `width` sets it.
+
+## RC-FIELD-2 Control frame
+
+- **2.1** `paint_control_frame` and `control_frame_shapes` draw a text control's frame: the
+  field fill and border at the base radius; the border in the dirty color while dirty, danger
+  while invalid, warning while warning, and the focus color while focused; a 1 px focus outline
+  outside the border while focused (shadcn: the focus halo, and a 3 px danger ring while
+  invalid); a dashed border and the inactive fill while read-only; the inactive fill, dimmed to
+  the disabled opacity, while disabled.
+
+## RC-FIELD-3 Validation
+
+- **3.1** `Validation::decide` decides a field's status in ui-components' order: a required field
+  left empty is invalid with `valueRequired`; then the first error; then pending with
+  `validating`; then the first warning; otherwise valid. Issues list errors before warnings.
+- **3.2** An `Issue` has a severity (error or warning), a message and the validity state it
+  matches (`ValueMissing`, `TooShort`, `TooLong`, `PatternMismatch`, `TypeMismatch`, `BadInput`,
+  `RangeUnderflow`, `RangeOverflow`, `StepMismatch`, `CustomError`).
+- **3.3** `ValidationMode`: `Immediate` shows validation from the start (the default),
+  `Change` once the value changes through the field or focus leaves it, `Blur` once focus leaves
+  it. Until then the field is valid with no message.
+- **3.4** The message shows under the control in the danger color while invalid, the warning
+  color while warning, muted italic while pending; it describes the control, which is marked
+  invalid while the field is.

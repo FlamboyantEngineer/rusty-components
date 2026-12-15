@@ -10,7 +10,9 @@ use rusty_components::{
 
 use crate::chart_labs::{self, ChartState};
 use crate::display_labs::{self, DisplayState};
+use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
+use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::people_labs::{self, PeopleState};
@@ -46,6 +48,10 @@ pub enum Lab {
     Menubar,
     /// Select dropdowns.
     Select,
+    /// Plain text inputs.
+    Input,
+    /// Text fields.
+    TextField,
     /// Spinners and progress bars.
     Progress,
     /// Keyboard shortcuts.
@@ -86,6 +92,10 @@ pub enum Lab {
     Trace,
     /// Reaction chips.
     ReactionBar,
+    /// Lists of rows.
+    ListRow,
+    /// Grid lists of rows.
+    ListView,
     /// Markers.
     Marker,
     /// Skeletons.
@@ -148,7 +158,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 62] = [
+    pub const ALL: &'static [Self] = &[
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -162,6 +172,8 @@ impl Lab {
         Self::ContextMenu,
         Self::Menubar,
         Self::Select,
+        Self::Input,
+        Self::TextField,
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
@@ -182,6 +194,8 @@ impl Lab {
         Self::DragHandle,
         Self::Trace,
         Self::ReactionBar,
+        Self::ListRow,
+        Self::ListView,
         Self::Marker,
         Self::Skeleton,
         Self::Label,
@@ -229,6 +243,8 @@ impl Lab {
             Self::ContextMenu => "context-menu",
             Self::Menubar => "menubar",
             Self::Select => "select",
+            Self::Input => "input",
+            Self::TextField => "text-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
@@ -249,6 +265,8 @@ impl Lab {
             Self::DragHandle => "drag-handle",
             Self::Trace => "trace",
             Self::ReactionBar => "reaction-bar",
+            Self::ListRow => "list-row",
+            Self::ListView => "list-view",
             Self::Marker => "marker",
             Self::Skeleton => "skeleton",
             Self::Label => "label",
@@ -283,7 +301,7 @@ impl Lab {
 
     /// The lab named `id`.
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|lab| lab.id() == id)
+        Self::ALL.iter().copied().find(|lab| lab.id() == id)
     }
 
     /// The lab's title.
@@ -302,6 +320,8 @@ impl Lab {
             Self::ContextMenu => "Context menu",
             Self::Menubar => "Menubar",
             Self::Select => "Select",
+            Self::Input => "Input",
+            Self::TextField => "Text field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
@@ -322,6 +342,8 @@ impl Lab {
             Self::DragHandle => "Drag handle",
             Self::Trace => "Trace",
             Self::ReactionBar => "Reaction bar",
+            Self::ListRow => "List row",
+            Self::ListView => "List view",
             Self::Marker => "Marker",
             Self::Skeleton => "Skeleton",
             Self::Label => "Label",
@@ -382,6 +404,10 @@ impl Lab {
                 "A row of menus; hovering another title while one is open switches to it."
             }
             Self::Select => "A dropdown that picks one option, with a check on the current one.",
+            Self::Input => "A plain framed text input: states and sizes.",
+            Self::TextField => {
+                "Labelled free text: commit on Enter or leaving, Escape to revert, rules, masked text, adornments and layouts."
+            }
             Self::Progress => {
                 "The library spinner and determinate and indeterminate progress bars."
             }
@@ -425,6 +451,12 @@ impl Lab {
             Self::Trace => "What an agent did, a line per step, with collapsible details.",
             Self::ReactionBar => {
                 "Reaction chips that toggle the reader's reaction, read-only chips and a summary chip."
+            }
+            Self::ListRow => {
+                "Lists of link, action and read-only rows with one tab stop, trailing controls and variants."
+            }
+            Self::ListView => {
+                "Rows to select, act on, reorder and search by typing, in sections or thousands long."
             }
             Self::Marker => {
                 "Muted lines that set apart a point in a list: plain, between rules or over a rule."
@@ -524,6 +556,8 @@ impl Lab {
             Self::ContextMenu => context(ui, state),
             Self::Menubar => menubar(ui, state),
             Self::Select => select(ui, state),
+            Self::Input => field_labs::input(ui, &mut state.fields),
+            Self::TextField => field_labs::text_field(ui, &mut state.fields),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
@@ -544,6 +578,8 @@ impl Lab {
             Self::DragHandle => navigation_labs::drag_handle(ui, &mut state.navigation),
             Self::Trace => navigation_labs::trace(ui, &mut state.navigation),
             Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
+            Self::ListRow => list_labs::list_row(ui, &mut state.list),
+            Self::ListView => list_labs::list_view(ui, &mut state.list),
             Self::Marker => display_labs::marker(ui),
             Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
             Self::Label => display_labs::label(ui),
@@ -578,7 +614,9 @@ impl Lab {
             .events
             .iter()
             .chain(state.layout.events())
+            .chain(state.fields.events())
             .chain(state.navigation.events())
+            .chain(state.list.events())
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.people.events())
@@ -604,7 +642,9 @@ impl Lab {
 pub struct State {
     events: Vec<String>,
     layout: LayoutState,
+    fields: FieldState,
     navigation: NavigationState,
+    list: ListState,
     chart: ChartState,
     display: DisplayState,
     people: PeopleState,
@@ -632,7 +672,9 @@ impl Default for State {
         Self {
             events: Vec::new(),
             layout: LayoutState::default(),
+            fields: FieldState::default(),
             navigation: NavigationState::default(),
+            list: ListState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
             people: PeopleState::default(),

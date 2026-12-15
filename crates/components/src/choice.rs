@@ -115,47 +115,80 @@ impl Widget for Checkbox<'_> {
             WidgetInfo::selected(Role::CheckBox, enabled, checked, self.label.text())
         });
         if ui.is_rect_visible(mark) {
-            let on = checked || self.indeterminate;
-            let border = if self.invalid {
-                tokens.danger.color()
-            } else if on {
-                theme.accent()
-            } else if response.hovered() {
-                theme.accent_ink()
-            } else {
-                theme.border_strong()
-            };
-            let fill = if on { theme.accent() } else { theme.canvas() };
-            let (fill, border, glyph) = if enabled {
-                (fill, border, theme.on_fill())
-            } else {
-                (
-                    theme.disabled(fill),
-                    theme.disabled(border),
-                    theme.disabled(theme.on_fill()),
-                )
-            };
-            let corner = rusty_theme::radius(tokens.radius_sm);
-            let painter = ui.painter();
-            painter.rect(
+            let corner = paint_checkbox_mark(
+                ui,
                 mark,
-                corner,
-                fill,
-                Stroke::new(1.0, border),
-                StrokeKind::Inside,
+                CheckMark {
+                    checked,
+                    indeterminate: self.indeterminate,
+                    invalid: self.invalid,
+                    hovered: response.hovered(),
+                    enabled,
+                },
+                &theme,
             );
-            let inner = mark.shrink(2.0);
-            if self.indeterminate {
-                Glyph::Minus.paint_with_width(painter, inner, glyph, 2.5);
-            } else if checked {
-                Glyph::Check.paint_with_width(painter, inner, glyph, 2.5);
-            }
             if focus_visible(&response) {
                 paint_focus_outline(ui, mark, corner, &theme);
             }
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
     }
+}
+
+/// What a checkbox mark shows.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct CheckMark {
+    pub checked: bool,
+    pub indeterminate: bool,
+    pub invalid: bool,
+    pub hovered: bool,
+    pub enabled: bool,
+}
+
+/// Paints a checkbox's box and mark into `mark`, as [`Checkbox`] draws it, and returns its corner.
+pub(crate) fn paint_checkbox_mark(
+    ui: &Ui,
+    mark: Rect,
+    state: CheckMark,
+    theme: &Theme,
+) -> CornerRadius {
+    let tokens = theme.tokens;
+    let on = state.checked || state.indeterminate;
+    let border = if state.invalid {
+        tokens.danger.color()
+    } else if on {
+        theme.accent()
+    } else if state.hovered {
+        theme.accent_ink()
+    } else {
+        theme.border_strong()
+    };
+    let fill = if on { theme.accent() } else { theme.canvas() };
+    let (fill, border, glyph) = if state.enabled {
+        (fill, border, theme.on_fill())
+    } else {
+        (
+            theme.disabled(fill),
+            theme.disabled(border),
+            theme.disabled(theme.on_fill()),
+        )
+    };
+    let corner = rusty_theme::radius(tokens.radius_sm);
+    let painter = ui.painter();
+    painter.rect(
+        mark,
+        corner,
+        fill,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    let inner = mark.shrink(2.0);
+    if state.indeterminate {
+        Glyph::Minus.paint_with_width(painter, inner, glyph, 2.5);
+    } else if state.checked {
+        Glyph::Check.paint_with_width(painter, inner, glyph, 2.5);
+    }
+    corner
 }
 
 /// A radio button: picks `value` into `current` (RC-CHOICE-1). Lay several out in a row or a

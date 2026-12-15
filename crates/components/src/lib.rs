@@ -1,14 +1,14 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
-//! radios, segmented choices, tabs, tooltips, menus and dropdowns; and the layouts that hold
+//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
 //! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
-//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces
-//! and reaction bars; and display pieces: markers, skeletons, labels, meta lines, bubbles,
-//! messages, expand toggles, copy buttons, save statuses, inline errors, banners, empty states and
-//! sections; and overlays: disclosures and accordions, popovers, hover cards, dialogs and
-//! confirmations, an unsaved changes guard, drawers, toasts, a live-region announcer, loading
-//! overlays and tours; and avatars, avatar groups, user identities, steps, description lists
-//! and relative times.
+//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles,
+//! traces, reaction bars, lists of rows and list views; and display pieces: markers, skeletons,
+//! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
+//! errors, banners, empty states and sections; and overlays: disclosures and accordions,
+//! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
+//! live-region announcer, loading overlays and tours; and avatars, avatar groups, user
+//! identities, steps, description lists and relative times.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -26,10 +26,13 @@ mod description_list;
 mod dock;
 mod drag_handle;
 mod feedback;
+mod field;
 mod fit;
 pub mod glyph;
 pub mod heading;
 mod layout;
+mod list_row;
+mod list_view;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
@@ -43,7 +46,9 @@ mod section;
 mod skeleton;
 mod split;
 mod steps;
+pub mod strings;
 mod text;
+mod text_field;
 mod tooltip;
 mod trace;
 mod zoom_control;
@@ -73,11 +78,24 @@ pub use feedback::{
     Banner, CopyButton, CopyResponse, EmptyState, EmptyVariant, FeedbackAction, FeedbackResponse,
     InlineError, SavePhase, SaveStatus,
 };
+pub use field::{
+    Density, Field, FieldContext, FieldReport, FieldResponse, FrameState, Issue, LabelLayout,
+    Severity, Validation, ValidationMode, ValidationStatus, Validity, control_frame_shapes,
+    paint_control_frame,
+};
 pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
 pub use heading::Heading;
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
+};
+pub use list_row::{
+    Leading, LeadingVariant, List, ListLoading, ListResponse, ListRow, ListRowContent, ListUi,
+    RowVariant,
+};
+pub use list_view::{
+    AUTO_VIRTUALIZE_ROWS, DragTrigger, DropPosition, ListMove, ListView, ListViewEntry,
+    ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
@@ -122,6 +140,7 @@ pub use split::{
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
+pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use zoom_control::{
