@@ -11,6 +11,7 @@ use rusty_components::{
 use crate::arrange_labs::{self, ArrangeState};
 use crate::attribution_lab::{self, AttributionState};
 use crate::card_labs::{self, CardState};
+use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
 use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
@@ -235,6 +236,8 @@ pub enum Lab {
     RelationColumns,
     /// Step list editors.
     StepListEditor,
+    /// Character grids.
+    CharacterGrid,
     /// QR codes.
     QrCode,
     /// Linear barcodes.
@@ -365,6 +368,7 @@ impl Lab {
         Self::FacetList,
         Self::RelationColumns,
         Self::StepListEditor,
+        Self::CharacterGrid,
         Self::QrCode,
         Self::Barcode,
         Self::Disclosure,
@@ -483,6 +487,7 @@ impl Lab {
             Self::FacetList => "facet-list",
             Self::RelationColumns => "relation-columns",
             Self::StepListEditor => "step-list-editor",
+            Self::CharacterGrid => "character-grid",
             Self::QrCode => "qr-code",
             Self::Barcode => "barcode",
             Self::Disclosure => "disclosure",
@@ -607,6 +612,7 @@ impl Lab {
             Self::FacetList => "Facet list",
             Self::RelationColumns => "Relation columns",
             Self::StepListEditor => "Step list editor",
+            Self::CharacterGrid => "Character grid",
             Self::QrCode => "QR code",
             Self::Barcode => "Barcode",
             Self::Disclosure => "Disclosure",
@@ -861,6 +867,9 @@ impl Lab {
             Self::Carousel => {
                 "Slides a page at a time with previous and next, dots or thumbnails, arrow keys, swiping and rotation."
             }
+            Self::CharacterGrid => {
+                "Choose a character from headed sections: search, recently used first, arrow keys and a preview."
+            }
             Self::QrCode => {
                 "Text as a QR code: byte mode, versions 1 to 40, four error correction levels, quiet zones and names."
             }
@@ -1021,6 +1030,7 @@ impl Lab {
             Self::FacetList => arrange_labs::facet_list(ui, &mut state.arrange),
             Self::RelationColumns => arrange_labs::relation_columns(ui, &mut state.arrange),
             Self::StepListEditor => arrange_labs::step_list_editor(ui, &mut state.arrange),
+            Self::CharacterGrid => character_labs::character_grid(ui, &mut state.characters),
             Self::QrCode => code_labs::qr_code(ui, &mut state.codes),
             Self::Barcode => code_labs::barcode(ui, &mut state.codes),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
@@ -1091,6 +1101,7 @@ pub struct State {
     scroll: ScrollState,
     arrange: ArrangeState,
     codes: CodeState,
+    characters: CharacterState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -1132,6 +1143,7 @@ impl Default for State {
             scroll: ScrollState::default(),
             arrange: ArrangeState::default(),
             codes: CodeState::default(),
+            characters: CharacterState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],

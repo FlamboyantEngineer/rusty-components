@@ -151,9 +151,9 @@ pub fn barcode(ui: &mut Ui, state: &mut CodeState) {
         "Formats",
         "Each format with and without its human-readable value.",
         |ui| {
-            for show in [true, false] {
+            for (format, name, value) in FORMATS {
                 row(ui, |ui| {
-                    for (format, name, value) in FORMATS {
+                    for show in [true, false] {
                         labelled(ui, name, |ui| {
                             ui.add(Barcode::new(value).format(format).show_value(show));
                         });

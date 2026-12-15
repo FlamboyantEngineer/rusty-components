@@ -9,6 +9,7 @@ mod app;
 mod arrange_labs;
 mod attribution_lab;
 mod card_labs;
+mod character_labs;
 mod chart_labs;
 mod code_labs;
 mod collection_labs;

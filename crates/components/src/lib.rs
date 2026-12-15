@@ -13,7 +13,8 @@
 //! avatars, avatar groups, user identities, steps, description lists and relative times; and prose
 //! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
 //! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
-//! columns and step list editors; QR codes and barcodes.
+//! columns and step list editors;
+//! character grids, QR codes and barcodes.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -29,6 +30,7 @@ mod button;
 mod card;
 mod card_grid;
 mod carousel;
+mod character_grid;
 mod chart;
 mod choice;
 mod choice_group;
@@ -126,6 +128,11 @@ pub use card::{
 pub use card_grid::{CardGrid, CardGridItem, CardGridResponse, CardGridSlot};
 pub use carousel::{
     CAROUSEL_INTERVAL, Carousel, CarouselPagination, CarouselResponse, MountSlides, carousel_step,
+};
+pub use character_grid::{
+    CHARACTER_SEARCH_LIMIT, CharacterCategory, CharacterGrid, CharacterGridResponse, GridCharacter,
+    RECENT_CHARACTER_LIMIT, filter_character_categories, format_character_code, format_code_points,
+    record_recent_character,
 };
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,

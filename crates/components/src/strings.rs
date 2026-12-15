@@ -415,3 +415,12 @@ pub fn barcode_of(format: &str, value: &str) -> String {
 pub fn barcode_invalid(format: &str) -> String {
     format!("This value cannot be encoded in {format}.")
 }
+
+/// `characterGrid`: the default name of a character grid.
+pub const CHARACTER_GRID: &str = "Special characters";
+
+/// `searchCharacters`: the name of a character grid's search field.
+pub const SEARCH_CHARACTERS: &str = "Search characters";
+
+/// `recentCharacters`: the heading of the recently chosen characters.
+pub const RECENT_CHARACTERS: &str = "Recently used";

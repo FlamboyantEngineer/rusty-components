@@ -23,7 +23,8 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   people and facts: avatar, avatar group, user identity, steps, description list and relative time;
   and prose table, segmented bar, pagination, load more, image and text match; and scroll region,
   outline, navigation rail, carousel and tree; transfer list, facet list, relation columns and step
-  list editor; QR code and barcode.
+  list editor; character grid, QR code
+  and barcode.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
