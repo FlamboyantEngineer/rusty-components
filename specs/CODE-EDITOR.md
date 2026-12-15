@@ -8,10 +8,8 @@ The editor is an egui `TextEdit` whose layout is coloured by the code editor pre
 it. Enter, Tab, Shift+Tab, Backspace and closing brackets take their edits from the crate
 alumina-code (MIT or Apache-2.0); bracket and quote pairs follow ui-components' own rules.
 
-Not ported yet: diagnostics, the hover tip and problem navigation (section 3), completions and
-snippets (section 4), find and replace (section 7), the field variant with JSON checks,
-formatting and schemas (sections 8 to 14), custom scrollbars with diagnostic marks (12.3). Not
-ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
+Not ported yet: completions and snippets (section 4), the field variant with JSON checks,
+formatting and schemas (sections 8 to 14). Not ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
 code out left to right already), hook classes and caller attributes, and redrawing only the
 changed lines (egui lays the whole source out; its galley cache lays out again only the
 paragraphs that changed).
@@ -53,7 +51,6 @@ paragraphs that changed).
   the rest are plain runs, which lay out exactly as tall. The window follows scrolling. A frame
   without an edit lays nothing out again. A typed key at 5,000 lines of a preset language takes
   about 13 ms on the test machine (release build).
-- **3.2** `invalid(true)` draws the danger border and marks the text area invalid.
 
 ## RC-CODE-EDITOR-2 Line numbers
 
@@ -62,6 +59,31 @@ paragraphs that changed).
   muted and right-aligned `pad` from the rule, level with the line.
 - **2.2** A wrapped line keeps one number, level with its first row.
 - **2.3** `first_line_number` (1 by default) numbers the first line, for an excerpt.
+
+## RC-CODE-EDITOR-3 Diagnostics
+
+- **3.1** `diagnostics(&[CodeDiagnostic])` lists the problems below the source, `padding: 4px 8px`
+  in small type, each in its severity's tone (danger for errors, warning for warnings), reading
+  `line:column message`, `line message` or the message alone, in a polite live list.
+  `list_diagnostics(false)` drops the list; the marks, the gutter, the hover tip and F8 remain.
+- **3.2** `invalid(true)`, or an error diagnostic, draws the danger border and marks the text area
+  invalid. Warnings alone leave it valid.
+- **3.3** A line number whose line a diagnostic points at takes the tone of the worst severity
+  reported there.
+- **3.4** Each diagnostic's range gets a wavy underline in its severity's tone: from its `column`
+  to its `end` (counted from 1, the end excluded, the end line defaulting to the line), else the
+  word at its column (at least one character, the one before the line end when the column is
+  past it); a diagnostic with a line and no column marks the line's text without its
+  indentation.
+- **3.5** F8 in the text area selects the next marked range after the caret and Shift+F8 the
+  previous one, wrapping at either end, scrolls it into view, shows its hover tip and reads its
+  message out in a polite status, present while the editor has diagnostics. Without a marked
+  range the keys do nothing.
+- **3.6** When the pointer rests on a marked range, or on an offset for which `hover` answers
+  text, a tooltip under that character lists each problem marked there in its severity's tone,
+  then the caller's text (`max-width: 360px; padding: 6px 8px`, the popup surface). The tip
+  stays while the pointer moves into it, hides 0.3 s after the pointer leaves both, and closes on
+  Escape (which goes no further), on an edit and when the text area loses focus.
 
 ## RC-CODE-EDITOR-6 Editing
 
@@ -88,3 +110,29 @@ paragraphs that changed).
   outline; a bracket without a partner on the danger tint with a danger outline. Brackets match
   by type in order; a mismatched one in between leaves it unmatched; brackets in strings, keys
   and comments do not count.
+
+## RC-CODE-EDITOR-7 Find and replace
+
+- **7.1** With `allows_search(true)`, Ctrl+F (Cmd+F) in the text area opens a find bar between the
+  toolbar and the source, on the surface fill, and moves focus to its find box, seeded with the
+  text area's selection when that is one line. The bar reads the current match of the total, its
+  Previous and Next buttons are disabled without matches, and it ends with a Close button.
+- **7.2** Each place the literal query occurs, matched case-insensitively by Unicode lowercase
+  and without overlaps, is drawn on the highlight fill, the current one on the current
+  highlight with a warning outline. Ranges always refer to the source, also after characters
+  whose lowercase form changes length. Changing the query makes the first match at or after the
+  caret current; the buttons, Enter and Shift+Enter move to the next and previous match,
+  wrapping, and the text area scrolls the current match into view.
+- **7.3** An editable editor's bar also holds the replacement box, Replace (replaces the current
+  match and moves to the next one) and Replace all (every match in one edit, one undo step).
+  When no match is left, focus moves to the find box. A read-only or disabled editor shows none
+  of them.
+- **7.4** Escape in the bar, or its Close button, closes it and returns focus to the text area
+  with the current match selected.
+
+## RC-CODE-EDITOR-12 Scrollbar marks
+
+- **12.3** A multiline editor with diagnostics draws a mark for each marked range along the right
+  edge of the source (`min-height: 2px`), the danger tone for errors and the warning fill for
+  warnings, at the range's place in the whole laid-out source, wrapped rows and excerpts
+  included. F8 still reaches each one.

@@ -292,7 +292,9 @@ pub use chat_transcript::{
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
-pub use code_editor::{CodeEditor, CodeEditorResponse, CodeResize, CodeTokenizer, CodeWrap};
+pub use code_editor::{
+    CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeHover, CodeResize, CodeTokenizer, CodeWrap,
+};
 pub use code_syntax::{
     CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
 };

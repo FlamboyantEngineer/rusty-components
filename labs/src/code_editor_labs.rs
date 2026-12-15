@@ -1,7 +1,7 @@
 //! Code editor labs: the editor surface, its keys, sizes and states.
 
 use egui::Ui;
-use rusty_components::{CodeEditor, CodeResize, CodeWrap};
+use rusty_components::{CodeDiagnostic, CodeEditor, CodeResize, CodeWrap};
 use rusty_theme::Size;
 
 use crate::section::{caption, section};
@@ -30,10 +30,54 @@ const LONG_LINE: &str = "SELECT bed, SUM(hours) AS total FROM entries WHERE seas
 
 const EXCERPT: &str = "def water(bed, minutes):\n    if bed.dry:\n        bed.open_valve(minutes)\n    return bed.moisture\n";
 
+const CHECKED: &str = r"// Schedules the next watering.
+export function nextWatering(bed, today) {
+  const interval = bed.dry ? 1 : 3;
+  const last = bed.lastWatered ?? today;
+  return addDays(last, intervall);
+}
+
+function unused(bed) {
+  return bed;
+}
+";
+
+/// The problems a checker reports for [`CHECKED`].
+fn problems() -> Vec<CodeDiagnostic> {
+    vec![
+        CodeDiagnostic::error(5, "Unknown name intervall; did you mean interval?").column(24),
+        CodeDiagnostic::warning(8, "unused is declared but never called.").column(10),
+        CodeDiagnostic::error(5, "addDays is not imported.").column(10),
+    ]
+}
+
+/// Documentation the hover tip shows for a few names of [`CHECKED`].
+fn documentation(source: &str, offset: usize) -> Option<String> {
+    let start = source[..offset]
+        .rfind(|c: char| !c.is_alphanumeric())
+        .map_or(0, |at| at + 1);
+    let end = source[offset..]
+        .find(|c: char| !c.is_alphanumeric())
+        .map_or(source.len(), |at| offset + at);
+    match &source[start..end] {
+        "interval" => Some("const interval: number. Days between waterings.".to_owned()),
+        "lastWatered" => Some("Bed.lastWatered: Date | undefined".to_owned()),
+        _ => None,
+    }
+}
+
+const FIND: &str = r"# Spring planting
+north: kale, chard, kale starts
+south: beans, squash
+herbs: basil, chives, Kale sprouts
+";
+
 /// What the code editor samples keep between frames.
 #[derive(Debug)]
 pub struct CodeEditorState {
     script: String,
+    checked: String,
+    find: String,
     settings: String,
     query: String,
     excerpt: String,
@@ -51,6 +95,8 @@ impl Default for CodeEditorState {
     fn default() -> Self {
         Self {
             script: SCRIPT.to_owned(),
+            checked: CHECKED.to_owned(),
+            find: FIND.to_owned(),
             settings: SETTINGS.to_owned(),
             query: "season = \"spring\" and hours > 2".to_owned(),
             excerpt: EXCERPT.to_owned(),
@@ -104,6 +150,42 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
                         .unwrap_or("Ctrl+Enter submits the source.")
                 ),
             );
+        },
+    );
+    section(
+        ui,
+        "Problems and hover tips",
+        "Each problem underlines its range, colors its line number and marks the scroll track; \
+         F8 and Shift+F8 step through them. Resting the pointer on a problem, or on interval, \
+         shows a tip.",
+        |ui| {
+            let diagnostics = problems();
+            let source = state.checked.clone();
+            let hover = move |offset: usize| documentation(&source, offset);
+            let _ = CodeEditor::new(&mut state.checked)
+                .label("Checked script")
+                .language("javascript")
+                .line_numbers(true)
+                .auto_close_brackets(true)
+                .diagnostics(&diagnostics)
+                .hover(&hover)
+                .width(460.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Find and replace",
+        "Ctrl+F opens the find row, seeded with a one-line selection; Enter and Shift+Enter step \
+         through the matches, and Escape returns to the source with the match selected.",
+        |ui| {
+            let _ = CodeEditor::new(&mut state.find)
+                .label("Planting notes")
+                .language("yaml")
+                .line_numbers(true)
+                .allows_search(true)
+                .width(460.0)
+                .show(ui);
         },
     );
     section(
