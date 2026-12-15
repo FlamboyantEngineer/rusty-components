@@ -8,9 +8,10 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    AppliedCode, ChatPart, ChatParts, ChatPartsExpansion, ChatReasoningPart, ChatRequestTarget,
-    ChatSource, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolKind,
-    MessageToken, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval, ToolCallData,
+    AppliedCode, ChatPart, ChatParts, ChatPartsExpansion, ChatQuestionData, ChatQuestionItem,
+    ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart, ChatRequestTarget, ChatSource,
+    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolKind, MessageToken,
+    QuestionSelection, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval, ToolCallData,
     ToolCallStatus, ToolGrouping,
 };
 
@@ -21,6 +22,7 @@ struct Host {
     changes: usize,
     approved: Vec<ChatRequestTarget>,
     applied: Vec<AppliedCode>,
+    answered: Vec<ChatRequestTarget>,
 }
 
 fn host(parts: Vec<ChatPart>) -> Host {
@@ -31,6 +33,7 @@ fn host(parts: Vec<ChatPart>) -> Host {
         changes: 0,
         approved: Vec::new(),
         applied: Vec::new(),
+        answered: Vec::new(),
     }
 }
 
@@ -46,6 +49,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .approvable(true)
                     .deniable(true)
                     .apply_code(None)
+                    .answers_questions(true)
                     .expansion(&mut host.expansion)
                     .show(ui);
                 if response.expansion_changed {
@@ -53,6 +57,8 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 }
                 host.approved.extend(response.approved);
                 host.applied.extend(response.applied_code);
+                host.answered
+                    .extend(response.answered.map(|(target, _)| target));
             },
             host,
         )
@@ -305,4 +311,34 @@ fn applies_fenced_code() {
     assert_eq!(applied.len(), 1);
     assert_eq!(applied[0].code, "echo ready");
     assert_eq!(applied[0].part.language.as_deref(), Some("sh"));
+}
+
+// RC-CHAT-PARTS-3.5: a question part draws as a card whose answers report the message and part.
+#[test]
+fn answers_a_question_part() {
+    let mut harness = harness(host(vec![ChatPart::Question(ChatQuestionData {
+        id: "ask".to_owned(),
+        questions: vec![ChatQuestionItem {
+            options: vec![ChatQuestionOption::new("yes", "Yes")],
+            ..ChatQuestionItem::new("go", "Go ahead?", QuestionSelection::Single)
+        }],
+        status: ChatQuestionStatus::Pending,
+        answers: Vec::new(),
+    })]));
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Yes")
+        .click();
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::Button, "Submit")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().answered,
+        vec![ChatRequestTarget {
+            message_id: "m1".to_owned(),
+            part_id: "ask".to_owned(),
+        }]
+    );
 }

@@ -11,7 +11,7 @@ and tool calls fold into a `ChatSteps` group. The widget holds no conversation s
 the parts and records the reader's approvals, retries and applied code, which the response
 reports by message and part id.
 
-Not ported: question parts (they come with the chat question), Markdown's streaming mode (a
+Not ported: Markdown's streaming mode (a
 streaming text part is busy and draws its text as it stands), record reference chips
 (`getReference`: a reference token draws as a pill of its label), the animated running kind
 glyph on a group, DOM ids, hook classes and caller attributes.
@@ -54,6 +54,11 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   succeed.
 - **3.4** Reasoning: a reasoning part renders as `ChatReasoning`, opening on its own while it
   streams unless `.expands_activity(false)`.
+- **3.5** Questions: a question part renders as a `ChatQuestion` card; with
+  `.answers_questions(true)` Submit reports the message and part ids with the answers
+  (`answered`), with `.dismisses_questions(true)` Dismiss reports them (`dismissed_question`),
+  `.question_request(part_id, request)` passes on how the host handles them, and
+  `.question_answered_mark` marks answered tabs.
 
 ## RC-CHAT-PARTS-4 Other parts
 

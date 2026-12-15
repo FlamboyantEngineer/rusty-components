@@ -1,0 +1,473 @@
+//! A card of questions an agent asks the reader: one at a time under tabs, answered by choosing
+//! options, Other or their own words, then summed up once answered (`specs/CHAT-QUESTION.md`,
+//! after ui-components' `ChatQuestion`).
+
+mod answer;
+mod model;
+mod summary;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::{
+    Align, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, WidgetInfo,
+    accesskit::Role, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+pub use model::{
+    ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem, ChatQuestionOption, ChatQuestionStatus,
+    QuestionSelection,
+};
+
+use crate::{
+    Announcer, Button, Glyph, InlineError, MarkdownBlock, MarkdownDocument, Politeness, Tabs,
+    Variant, markdown_plain_text, parse_markdown, strings,
+};
+use model::{QuestionDraft, is_answered, normalize_draft, to_answer};
+
+/// Where the host's handling of the last Submit or Dismiss stands (`onSubmit`'s promise).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum QuestionRequest {
+    /// Nothing is in flight: the default.
+    #[default]
+    Idle,
+    /// The host is still handling it: the card is submitting.
+    Pending,
+    /// The host refused it, with why when it says.
+    Failed(Option<String>),
+}
+
+/// What marks an answered question's tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AnsweredMark {
+    /// A check before the label: the default.
+    #[default]
+    Icon,
+    /// The success color alone.
+    Style,
+}
+
+/// What a card reported this frame. The answers are the host's to record: the card stays pending
+/// until its data says otherwise.
+#[derive(Debug)]
+pub struct ChatQuestionResponse {
+    /// The card.
+    pub response: Response,
+    /// Submit was pressed (or Enter on the last question): one answer per question, in order.
+    pub submitted: Option<Vec<ChatQuestionAnswer>>,
+    /// Dismiss was pressed.
+    pub dismissed: bool,
+}
+
+/// What a card keeps between frames, by its id.
+#[derive(Clone, Default)]
+struct Kept {
+    drafts: BTreeMap<String, QuestionDraft>,
+    /// The shown question's id.
+    step: Option<String>,
+    /// Answer fields that show their validation, by question id.
+    asking: BTreeSet<String>,
+    /// Move focus into the shown question's answer this frame.
+    focus_answer: bool,
+    /// Move focus to an option (or `OTHER`) or the Other field this frame.
+    focus_option: Option<String>,
+    focus_other: bool,
+    /// The option focused last frame, for the preview.
+    focused_option: Option<String>,
+    announced: bool,
+    was_pending: bool,
+    /// Focus was inside the card at the end of last frame.
+    focus_inside: bool,
+    rect: Option<Rect>,
+    /// The last request was a dismissal.
+    dismissing: bool,
+}
+
+/// The value standing for Other among a question's options.
+pub(crate) const OTHER: &str = "\u{0}other";
+
+/// The title of a question: the words of its opening paragraph or heading, and the blocks after
+/// it, which say more (RC-CHAT-QUESTION-1.6).
+pub(crate) fn split_question(question: &str) -> (String, Option<MarkdownDocument>) {
+    let document = parse_markdown(question);
+    let mut blocks = document.children.iter();
+    match blocks.next() {
+        Some(MarkdownBlock::Paragraph(children) | MarkdownBlock::Heading { children, .. }) => {
+            let rest: Vec<MarkdownBlock> = blocks.cloned().collect();
+            let title = markdown_plain_text(children).replace('\n', " ");
+            let body = (!rest.is_empty()).then_some(MarkdownDocument { children: rest });
+            (title, body)
+        }
+        _ => (question.trim().to_owned(), None),
+    }
+}
+
+/// A card of questions (RC-CHAT-QUESTION-1): one question at a time under tabs, answered by
+/// choosing options, Other or the reader's own words, with Back, Next, Submit and Dismiss; an
+/// answered card sums the answers up and a dismissed one says so. The host records the answers
+/// and the status, and reports how it handles them through [`ChatQuestion::request`].
+#[must_use = "show it with `.show(ui)`"]
+pub struct ChatQuestion<'a> {
+    data: &'a ChatQuestionData,
+    answerable: bool,
+    dismissible: bool,
+    mark: AnsweredMark,
+    request: QuestionRequest,
+}
+
+impl<'a> ChatQuestion<'a> {
+    /// The card of `data`.
+    pub fn new(data: &'a ChatQuestionData) -> Self {
+        Self {
+            data,
+            answerable: false,
+            dismissible: false,
+            mark: AnsweredMark::Icon,
+            request: QuestionRequest::Idle,
+        }
+    }
+
+    /// Offers Submit (`onSubmit`); without it the card is read-only.
+    pub fn answerable(mut self, answerable: bool) -> Self {
+        self.answerable = answerable;
+        self
+    }
+
+    /// Offers Dismiss (`onDismiss`).
+    pub fn dismissible(mut self, dismissible: bool) -> Self {
+        self.dismissible = dismissible;
+        self
+    }
+
+    /// What marks an answered question's tab.
+    pub fn answered_mark(mut self, mark: AnsweredMark) -> Self {
+        self.mark = mark;
+        self
+    }
+
+    /// Where the host's handling of the last Submit or Dismiss stands.
+    pub fn request(mut self, request: QuestionRequest) -> Self {
+        self.request = request;
+        self
+    }
+
+    /// Draws the card.
+    pub fn show(self, ui: &mut Ui) -> ChatQuestionResponse {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let id = ui.make_persistent_id(("rusty-chat-question", &self.data.id));
+        let mut kept: Kept = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let pending = self.data.status == ChatQuestionStatus::Pending;
+        let mut out = ChatQuestionResponse {
+            response: ui.response(),
+            submitted: None,
+            dismissed: false,
+        };
+        let first = self
+            .data
+            .questions
+            .first()
+            .map(|item| split_question(&item.question).0)
+            .unwrap_or_default();
+        let name = strings::question_asked(&first, self.data.questions.len());
+        // Focus that the card held, or lost with a pressed button, lands on the card once it
+        // settles (RC-CHAT-QUESTION-2.6).
+        let focused = ui.ctx().memory(egui::Memory::focused);
+        let settle = !pending && kept.was_pending && (focused.is_none() || kept.focus_inside);
+        let root_focused = focused == Some(id);
+        // .ui-chat-question { gap: 12px; max-width: 640px; padding: 16px 18px; radius xl }
+        let width = ui.available_width().min(640.0);
+        let frame = Frame::new()
+            .fill(theme.surface())
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(rusty_theme::radius(tokens.radius_xl))
+            .inner_margin(Margin::symmetric(18, 16));
+        let shown = ui
+            .allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                frame.show(ui, |ui| {
+                    ui.set_width(width - 36.0);
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    match self.data.status {
+                        ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),
+                        ChatQuestionStatus::Answered => summary::answered(ui, self.data),
+                        ChatQuestionStatus::Dismissed => summary::dismissed(ui, self.data),
+                    }
+                })
+            })
+            .inner;
+        let rect = shown.response.rect;
+        let root = ui.interact(
+            rect,
+            id,
+            if settle || root_focused {
+                Sense::FOCUSABLE
+            } else {
+                Sense::hover()
+            },
+        );
+        root.widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+        if settle {
+            root.request_focus();
+        }
+        if pending && !kept.announced {
+            kept.announced = true;
+            Announcer::new(id.with("announce")).announce(
+                ui.ctx(),
+                name.clone(),
+                Politeness::Polite,
+            );
+        }
+        Announcer::new(id.with("announce")).show(ui);
+        kept.was_pending = pending;
+        kept.focus_inside = ui
+            .ctx()
+            .memory(egui::Memory::focused)
+            .and_then(|focused| ui.ctx().read_response(focused))
+            .is_some_and(|response| rect.contains_rect(response.rect));
+        kept.rect = Some(rect);
+        ui.data_mut(|data| data.insert_temp(id, kept));
+        out.response = root;
+        out
+    }
+
+    /// A pending card: tabs, the shown question, why the last request failed, and the actions.
+    fn pending(&self, ui: &mut Ui, id: Id, kept: &mut Kept, out: &mut ChatQuestionResponse) {
+        let questions = &self.data.questions;
+        let submitting = self.request == QuestionRequest::Pending;
+        let editable = self.answerable && !submitting;
+        if questions.is_empty() {
+            self.actions(ui, kept, out, None, editable);
+            return;
+        }
+        // The shown question: the kept one while it stands, else the first.
+        let index = kept
+            .step
+            .as_ref()
+            .and_then(|step| questions.iter().position(|item| item.id == *step))
+            .unwrap_or(0);
+        let mut step = index;
+        self.tabs(ui, kept, &mut step);
+        let item = &questions[step];
+        kept.step = Some(item.id.clone());
+        let draft = kept.drafts.get(&item.id).cloned().unwrap_or_default();
+        let draft = normalize_draft(item, &draft);
+        let enter = ui.push_id(("question", &item.id), |ui| {
+            answer::question(ui, id, item, draft, kept, editable)
+        });
+        if let QuestionRequest::Failed(message) = &self.request {
+            let message = message.clone().unwrap_or_else(|| {
+                if kept.dismissing {
+                    strings::ACTION_FAILED.to_owned()
+                } else {
+                    strings::QUESTION_SUBMIT_FAILED.to_owned()
+                }
+            });
+            InlineError::new(message).show(ui);
+        }
+        self.actions(ui, kept, out, Some((step, enter.inner)), editable);
+    }
+
+    /// The tab list and the counter on one row (RC-CHAT-QUESTION-3.1, 3.2).
+    fn tabs(&self, ui: &mut Ui, kept: &Kept, step: &mut usize) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let questions = &self.data.questions;
+        let count = questions.len();
+        let counter = strings::question_counter(*step + 1, count);
+        let counter_galley = crate::common::galley(
+            ui,
+            counter.as_str(),
+            theme.font(tokens.font_size_sm, Weight::Regular),
+        );
+        let answered: Vec<bool> = questions
+            .iter()
+            .map(|item| {
+                kept.drafts
+                    .get(&item.id)
+                    .is_some_and(|draft| is_answered(item, draft))
+            })
+            .collect();
+        let labels: Vec<(usize, String)> = questions
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                (
+                    index,
+                    item.header
+                        .clone()
+                        .filter(|header| !header.trim().is_empty())
+                        .unwrap_or_else(|| strings::question_step(index + 1)),
+                )
+            })
+            .collect();
+        let icons = answered
+            .iter()
+            .map(|done| (*done && self.mark == AnsweredMark::Icon).then_some(Glyph::Check))
+            .collect();
+        let descriptions = answered
+            .iter()
+            .map(|done| done.then(|| strings::QUESTION_ANSWERED_TAB.to_owned()))
+            .collect();
+        let width = ui.available_width();
+        // .ui-chat-question__tabs { grid-template-columns: 1fr auto; gap: 8px }
+        let tabs_width = (width - counter_galley.size().x - 8.0).max(0.0);
+        ui.allocate_ui_with_layout(vec2(width, 30.0), Layout::left_to_right(Align::Max), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let tabs = ui
+                .allocate_ui_with_layout(
+                    vec2(tabs_width, 30.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(tabs_width);
+                        ui.add(
+                            Tabs::new(step, labels)
+                                .size(Size::Sm)
+                                .icons(icons)
+                                .descriptions(descriptions),
+                        )
+                    },
+                )
+                .inner;
+            ui.ctx().accesskit_node_builder(tabs.id, |node| {
+                node.set_label(strings::QUESTION_STEPS);
+            });
+            // .ui-chat-question__progress { padding-bottom: 6px; muted; small }
+            let (rect, counter_response) =
+                ui.allocate_exact_size(vec2(counter_galley.size().x, 30.0), Sense::hover());
+            ui.painter().galley(
+                egui::pos2(rect.min.x, rect.max.y - 6.0 - counter_galley.size().y),
+                counter_galley,
+                theme.muted(),
+            );
+            let progress = strings::question_progress(*step + 1, count);
+            counter_response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &progress));
+        });
+    }
+
+    /// Back, Next or Submit, and Dismiss (RC-CHAT-QUESTION-2.2, 2.3, 3.5).
+    fn actions(
+        &self,
+        ui: &mut Ui,
+        kept: &mut Kept,
+        out: &mut ChatQuestionResponse,
+        shown: Option<(usize, bool)>,
+        editable: bool,
+    ) {
+        let questions = &self.data.questions;
+        let submitting = self.request == QuestionRequest::Pending;
+        let count = questions.len();
+        let all_answered = questions.iter().all(|item| {
+            kept.drafts
+                .get(&item.id)
+                .is_some_and(|draft| is_answered(item, draft))
+        });
+        let (step, enter) = shown.unwrap_or((0, false));
+        let last = step + 1 >= count;
+        let shown_answered = shown.is_some_and(|_| {
+            kept.drafts
+                .get(&questions[step].id)
+                .is_some_and(|draft| is_answered(&questions[step], draft))
+        });
+        let stepped = count > 1;
+        let has_actions = stepped || self.answerable || self.dismissible;
+        if !has_actions {
+            return;
+        }
+        let mut go: Option<usize> = None;
+        let mut submit = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if stepped && step > 0 {
+                let back = ui.add_enabled(!submitting, Button::new(strings::BACK));
+                if back.clicked() {
+                    go = Some(step - 1);
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Right to left: drawn last first, so Dismiss ends the row.
+                let mut dismiss = None;
+                if self.dismissible {
+                    dismiss = Some(
+                        ui.add(
+                            Button::new(strings::DISMISS)
+                                .variant(Variant::Ghost)
+                                .enabled(!submitting),
+                        ),
+                    );
+                }
+                if !last && stepped {
+                    let next = ui.add(
+                        Button::new(strings::NEXT)
+                            .variant(Variant::Primary)
+                            .enabled(!self.answerable || shown_answered)
+                            .focusable_when_disabled(true)
+                            .tooltip(if self.answerable && !shown_answered {
+                                strings::QUESTION_ANSWER_TO_CONTINUE
+                            } else {
+                                strings::NEXT
+                            }),
+                    );
+                    if next.clicked() && (!self.answerable || shown_answered) {
+                        go = Some(step + 1);
+                    }
+                } else if self.answerable && count > 0 {
+                    let button = ui.add(
+                        Button::new(strings::QUESTION_SUBMIT)
+                            .variant(Variant::Primary)
+                            .enabled(all_answered)
+                            .pending(submitting)
+                            .focusable_when_disabled(true)
+                            .tooltip(if all_answered {
+                                strings::QUESTION_SUBMIT
+                            } else {
+                                strings::QUESTION_ANSWER_ALL_TO_SUBMIT
+                            }),
+                    );
+                    if button.clicked() && all_answered && !submitting {
+                        submit = true;
+                    }
+                }
+                if dismiss.is_some_and(|dismiss| dismiss.clicked()) && !submitting {
+                    out.dismissed = true;
+                }
+            });
+        });
+        // Enter in an answer field goes on as the primary button would (RC-CHAT-QUESTION-2.4).
+        if enter && editable && shown_answered {
+            if let Some(open) = questions.iter().position(|item| {
+                !kept
+                    .drafts
+                    .get(&item.id)
+                    .is_some_and(|draft| is_answered(item, draft))
+            }) {
+                go = Some(if last { open } else { step + 1 });
+            } else if last {
+                submit = true;
+            } else {
+                go = Some(step + 1);
+            }
+        }
+        if let Some(next) = go {
+            kept.step = Some(questions[next].id.clone());
+            kept.focus_answer = true;
+            ui.ctx().request_repaint();
+        }
+        if out.dismissed {
+            kept.dismissing = true;
+        }
+        if submit {
+            kept.dismissing = false;
+            out.submitted = Some(
+                questions
+                    .iter()
+                    .map(|item| {
+                        to_answer(
+                            item,
+                            &kept.drafts.get(&item.id).cloned().unwrap_or_default(),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+    }
+}

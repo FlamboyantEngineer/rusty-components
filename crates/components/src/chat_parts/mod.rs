@@ -21,9 +21,9 @@ pub use part::{
 };
 
 use crate::{
-    AttachmentList, ChatPlan, ChatReasoning, ChatSource, ChatSources, ChatSteps, ChatToolCall,
-    CodeBlock, Denial, Glyph, Markdown, MarkdownBlock, TextDiff, ToolCallData, ToolCallStatus,
-    ToolCallVariant,
+    AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
+    ChatSource, ChatSources, ChatSteps, ChatToolCall, CodeBlock, Denial, Glyph, Markdown,
+    MarkdownBlock, QuestionRequest, TextDiff, ToolCallData, ToolCallStatus, ToolCallVariant,
     chat_text_tokens::{
         TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens, token_format,
         token_label,
@@ -107,6 +107,10 @@ pub struct ChatPartsResponse {
     pub applied_code: Option<AppliedCode>,
     /// The reader's choices changed this frame (`onExpandedPartsChange`).
     pub expansion_changed: bool,
+    /// A question part the reader answered, with the answers (`onAnswerQuestion`).
+    pub answered: Option<(ChatRequestTarget, Vec<ChatQuestionAnswer>)>,
+    /// A question part the reader dismissed (`onDismissQuestion`).
+    pub dismissed_question: Option<ChatRequestTarget>,
 }
 
 /// The parts of one message, in order, each drawn by the widget for its kind (RC-CHAT-PARTS-1).
@@ -130,6 +134,16 @@ pub struct ChatParts<'a> {
     renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
     render_part: Option<RenderPartFn<'a>>,
     expansion: Option<&'a mut ChatPartsExpansion>,
+    questions: Questions,
+}
+
+/// How question parts take answers.
+#[derive(Clone, Default)]
+struct Questions {
+    answerable: bool,
+    dismissible: bool,
+    mark: AnsweredMark,
+    requests: Vec<(String, QuestionRequest)>,
 }
 
 impl<'a> ChatParts<'a> {
@@ -150,7 +164,37 @@ impl<'a> ChatParts<'a> {
             renderers: Vec::new(),
             render_part: None,
             expansion: None,
+            questions: Questions::default(),
         }
+    }
+
+    /// Question parts take answers, reported in `answered` (`onAnswerQuestion`); without it they
+    /// are read-only.
+    pub fn answers_questions(mut self, answerable: bool) -> Self {
+        self.questions.answerable = answerable;
+        self
+    }
+
+    /// Question parts offer Dismiss, reported in `dismissed_question` (`onDismissQuestion`).
+    pub fn dismisses_questions(mut self, dismissible: bool) -> Self {
+        self.questions.dismissible = dismissible;
+        self
+    }
+
+    /// What marks an answered question's tab (`questionAnsweredMark`).
+    pub fn question_answered_mark(mut self, mark: AnsweredMark) -> Self {
+        self.questions.mark = mark;
+        self
+    }
+
+    /// Where the host's handling of question part `part_id`'s last answer or dismissal stands.
+    pub fn question_request(
+        mut self,
+        part_id: impl Into<String>,
+        request: QuestionRequest,
+    ) -> Self {
+        self.questions.requests.push((part_id.into(), request));
+        self
     }
 
     /// The message still streams: a group of steps at its end runs.
@@ -265,6 +309,7 @@ impl<'a> ChatParts<'a> {
             glyphs: self.glyphs,
             renderers: self.renderers,
             render_part: self.render_part,
+            questions: self.questions,
             citations,
             store,
             out: Outcome::default(),
@@ -330,6 +375,8 @@ impl<'a> ChatParts<'a> {
             retried_attachment: out.retried_attachment,
             applied_code: out.applied_code,
             expansion_changed: out.expansion_changed,
+            answered: out.answered,
+            dismissed_question: out.dismissed_question,
         }
     }
 }
@@ -343,6 +390,8 @@ struct Outcome {
     retried_attachment: Option<String>,
     applied_code: Option<AppliedCode>,
     expansion_changed: bool,
+    answered: Option<(ChatRequestTarget, Vec<ChatQuestionAnswer>)>,
+    dismissed_question: Option<ChatRequestTarget>,
 }
 
 /// What every part draws with: the message's options, the choices and what was reported.
@@ -358,6 +407,7 @@ struct Drawer<'d, 'a> {
     glyphs: Vec<(String, Glyph)>,
     renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
     render_part: Option<RenderPartFn<'a>>,
+    questions: Questions,
     citations: Vec<ChatSource>,
     store: &'d mut ChatPartsExpansion,
     out: Outcome,
@@ -385,6 +435,28 @@ impl Drawer<'_, '_> {
             ChatPart::Text(text) => self.text(ui, text),
             ChatPart::Reasoning(reasoning) => self.reasoning(ui, reasoning),
             ChatPart::ToolCall(call) => self.tool_call(ui, call),
+            ChatPart::Question(question) => {
+                let request = self
+                    .questions
+                    .requests
+                    .iter()
+                    .find(|(id, _)| *id == question.id)
+                    .map(|(_, request)| request.clone())
+                    .unwrap_or_default();
+                let response = ChatQuestion::new(question)
+                    .answerable(self.questions.answerable)
+                    .dismissible(self.questions.dismissible)
+                    .answered_mark(self.questions.mark)
+                    .request(request)
+                    .show(ui);
+                let target = self.target(&question.id);
+                if let Some(answers) = response.submitted {
+                    self.out.answered = Some((target.clone(), answers));
+                }
+                if response.dismissed {
+                    self.out.dismissed_question = Some(target);
+                }
+            }
             ChatPart::Plan(plan) => {
                 ChatPlan::new(&plan.id, &plan.steps)
                     .title(plan.title.as_deref())

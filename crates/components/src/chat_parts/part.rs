@@ -4,8 +4,8 @@
 use std::{any::Any, fmt, sync::Arc};
 
 use crate::{
-    AttachmentData, ChatPlanStep, ChatSource, CodeBlockVariant, MessageToken, ReasoningFormat,
-    ReasoningStatus, ToolCallData,
+    AttachmentData, ChatPlanStep, ChatQuestionData, ChatSource, CodeBlockVariant, MessageToken,
+    ReasoningFormat, ReasoningStatus, ToolCallData,
 };
 
 /// How a text part draws: as Markdown, or as plain text with its line breaks.
@@ -168,6 +168,8 @@ pub enum ChatPart {
     Reasoning(ChatReasoningPart),
     /// A tool call.
     ToolCall(ChatToolCallPart),
+    /// Questions for the reader.
+    Question(ChatQuestionData),
     /// A plan.
     Plan(ChatPlanPart),
     /// Sources.
@@ -198,6 +200,7 @@ impl ChatPart {
             Self::Text(_) => "text",
             Self::Reasoning(_) => "reasoning",
             Self::ToolCall(_) => "tool-call",
+            Self::Question(_) => "question",
             Self::Plan(_) => "plan",
             Self::Sources(_) => "sources",
             Self::Files(_) => "files",
@@ -214,6 +217,7 @@ impl ChatPart {
             Self::Text(part) => part.id.as_deref(),
             Self::Reasoning(part) => Some(&part.id),
             Self::ToolCall(part) => Some(&part.call.id),
+            Self::Question(part) => Some(&part.id),
             Self::Plan(part) => Some(&part.id),
             Self::Sources(part) => part.id.as_deref(),
             Self::Files(part) => part.id.as_deref(),

@@ -39,6 +39,7 @@ mod character_grid;
 mod chart;
 mod chat_activity;
 mod chat_parts;
+mod chat_question;
 mod chat_sources;
 mod chat_text_tokens;
 mod chat_tool_call;
@@ -223,6 +224,11 @@ pub use chat_parts::{
     ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
     ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, RenderPartFn, TextStatus,
     ToolDecision, ToolGrouping, ToolRenderFn, ToolReplaces,
+};
+pub use chat_question::{
+    AnsweredMark, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
+    ChatQuestionOption, ChatQuestionResponse, ChatQuestionStatus, QuestionRequest,
+    QuestionSelection,
 };
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
 pub use chat_tool_call::{

@@ -81,6 +81,7 @@ same pull request.
 | [CHAT-ACTIVITY.md](CHAT-ACTIVITY.md) | Assistant reasoning, groups of steps, plans and the status line |
 | [CHAT-TOOL-CALL.md](CHAT-TOOL-CALL.md) | Tool call cards and rows: status, JSON body, approvals |
 | [CHAT-SOURCES.md](CHAT-SOURCES.md) | Cited sources, citation markers and their previews |
+| [CHAT-QUESTION.md](CHAT-QUESTION.md) | Cards of questions: options, Other, free text, tabs, summaries |
 | [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |

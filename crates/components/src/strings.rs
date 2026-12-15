@@ -1728,3 +1728,61 @@ pub fn chat_sources_label(count: usize) -> String {
 pub fn chat_citation_label(index: usize, title: &str) -> String {
     format!("Source {index}: {title}")
 }
+
+/// `questionOther`: names the option for the reader's own answer.
+pub const QUESTION_OTHER: &str = "Other";
+
+/// `questionOtherAnswer`: names the field for the Other answer.
+pub const QUESTION_OTHER_ANSWER: &str = "Other answer";
+
+/// `questionAnswerPlaceholder`: the hint of a question's answer field.
+pub const QUESTION_ANSWER_PLACEHOLDER: &str = "Type your answer";
+
+/// `questionRecommended`: the badge of an option the agent recommends.
+pub const QUESTION_RECOMMENDED: &str = "Recommended";
+
+/// `questionAnsweredTab`: describes the tab of an answered question.
+pub const QUESTION_ANSWERED_TAB: &str = "Answered";
+
+/// `questionAnswerAllToSubmit`: why Submit is unavailable.
+pub const QUESTION_ANSWER_ALL_TO_SUBMIT: &str = "Answer every question to submit.";
+
+/// `questionSubmitFailed`: the answers could not be sent.
+pub const QUESTION_SUBMIT_FAILED: &str = "The answers could not be sent. Try again.";
+
+/// `questionNoAnswer`: a summed-up question the reader left without an answer.
+pub const QUESTION_NO_ANSWER: &str = "No answer";
+
+/// `questionDismissed`: the status of a dismissed card of questions.
+pub const QUESTION_DISMISSED: &str = "Dismissed";
+
+/// `dismiss`: names a button that dismisses something.
+pub const DISMISS: &str = "Dismiss";
+
+/// `questionStep`: labels a question's tab when it has no header ("Question 2").
+#[must_use]
+pub fn question_step(position: usize) -> String {
+    format!("Question {position}")
+}
+
+/// `questionCounter`: the visible position among the questions ("2/3").
+#[must_use]
+pub fn question_counter(position: usize, count: usize) -> String {
+    format!("{position}/{count}")
+}
+
+/// `questionPreview`: names an option's preview.
+#[must_use]
+pub fn question_preview(label: &str) -> String {
+    format!("Preview of {label}")
+}
+
+/// `questionAsked`: names a card of questions by its first question and how many it holds.
+#[must_use]
+pub fn question_asked(question: &str, count: usize) -> String {
+    if count == 1 {
+        format!("Question: {question}")
+    } else {
+        format!("{count} questions: {question}")
+    }
+}
