@@ -35,7 +35,8 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   `labs/src/chart_labs.rs`, overlays in `labs/src/overlay_labs.rs`, fields in
   `labs/src/field_labs.rs`, simple fields in `labs/src/simple_field_labs.rs`, inline edit and
   tags in `labs/src/editing_labs.rs`, pickers in `labs/src/picker_labs.rs` (file upload, file
-  field and signature pad in `labs/src/file_labs.rs`), forms and commands in
+  field and signature pad in `labs/src/file_labs.rs`, the asset picker in
+  `labs/src/asset_lab.rs`), forms and commands in
   `labs/src/form_labs.rs`, scrolling collections and trees in `labs/src/scroll_labs.rs`,
   transfer lists, facet lists, relation columns and step list editors in
   `labs/src/arrange_labs.rs`, QR codes and barcodes in `labs/src/code_labs.rs`, character

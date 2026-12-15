@@ -1,0 +1,316 @@
+//! Behaviour of the asset picker, driven through its accessibility tree by role and label. The
+//! harness state stands in for the owner's loader: it answers each search and page at once from
+//! a fixed catalog.
+
+use egui::Role;
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{AssetPicker, AssetPickerItem, AssetSearchState};
+
+const PAGE: usize = 4;
+
+#[derive(Default)]
+struct Owner {
+    catalog: Vec<AssetPickerItem>,
+    results: Vec<AssetPickerItem>,
+    state: AssetSearchState,
+    cursor: Option<usize>,
+    query: String,
+    searches: Vec<String>,
+    pages: usize,
+    fail_next_page: bool,
+    more_failed: bool,
+    folder: String,
+    delay: f64,
+    inserted: Vec<AssetPickerItem>,
+    cancelled: usize,
+    /// Answer searches on the next pass instead of at once.
+    slow: bool,
+    waiting: Option<String>,
+}
+
+impl Owner {
+    fn search(&mut self, query: &str) {
+        query.clone_into(&mut self.query);
+        let found: Vec<_> = self.matching();
+        self.results = found.into_iter().take(PAGE).collect();
+        self.cursor = Some(PAGE);
+        self.state = AssetSearchState::Ready;
+        self.more_failed = false;
+    }
+
+    fn matching(&self) -> Vec<AssetPickerItem> {
+        self.catalog
+            .iter()
+            .filter(|item| {
+                item.name
+                    .to_lowercase()
+                    .contains(&self.query.to_lowercase())
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn next_page(&mut self) {
+        self.pages += 1;
+        if std::mem::take(&mut self.fail_next_page) {
+            self.more_failed = true;
+            return;
+        }
+        let from = self.cursor.unwrap_or(0);
+        let found = self.matching();
+        self.results
+            .extend(found.iter().skip(from).take(PAGE).cloned());
+        self.cursor = Some(from + PAGE);
+        self.more_failed = false;
+    }
+
+    fn has_more(&self) -> bool {
+        self.cursor
+            .is_some_and(|cursor| cursor < self.matching().len())
+    }
+}
+
+fn catalog() -> Vec<AssetPickerItem> {
+    let names = [
+        "Harbor at dawn",
+        "Harbor at dusk",
+        "Forest trail",
+        "Mountain lake",
+        "City skyline",
+        "Desert road",
+        "Harbor crane",
+    ];
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            AssetPickerItem::new(format!("a{index}"), *name, format!("lab://asset/{index}"))
+        })
+        .collect()
+}
+
+fn picker(owner: Owner) -> Harness<'static, Owner> {
+    Harness::new_ui_state(
+        |ui, owner: &mut Owner| {
+            if let Some(query) = owner.waiting.take() {
+                owner.search(&query);
+            }
+            let has_more = owner.has_more();
+            let response = AssetPicker::new("Insert an image")
+                .results(&owner.results)
+                .state(owner.state)
+                .has_more(has_more)
+                .more_failed(owner.more_failed)
+                .search_key(owner.folder.clone())
+                .search_delay(owner.delay)
+                .cancellable(true)
+                .show(ui);
+            if let Some(query) = response.search {
+                owner.searches.push(query.clone());
+                if owner.slow {
+                    owner.state = AssetSearchState::Loading;
+                    owner.waiting = Some(query);
+                } else {
+                    owner.search(&query);
+                }
+            }
+            if response.load_more {
+                owner.next_page();
+            }
+            if let Some(item) = response.inserted {
+                owner.inserted.push(item);
+            }
+            owner.cancelled += usize::from(response.cancelled);
+        },
+        owner,
+    )
+}
+
+fn owner() -> Owner {
+    Owner {
+        catalog: catalog(),
+        ..Owner::default()
+    }
+}
+
+fn insert_enabled(harness: &Harness<'_, Owner>) -> bool {
+    !harness
+        .get_by_role_and_label(Role::Button, "Insert")
+        .accesskit_node()
+        .is_disabled()
+}
+
+#[test]
+fn the_picker_browses_at_once_and_names_its_parts() {
+    // RC-ASSET-PICKER-1.1
+    let mut harness = picker(Owner {
+        delay: 5.0,
+        ..owner()
+    });
+    harness.run();
+    assert_eq!(harness.state().searches, vec![String::new()]);
+    harness.get_by_role_and_label(Role::Group, "Insert an image");
+    harness.get_by_label("Search images");
+    harness.get_by_role_and_label(Role::Row, "Harbor at dawn");
+    harness.get_by_role_and_label(Role::Row, "Mountain lake");
+    assert!(!insert_enabled(&harness));
+}
+
+#[test]
+fn typing_searches_once_typing_pauses() {
+    // RC-ASSET-PICKER-1.1
+    let mut harness = picker(Owner {
+        delay: 1.0,
+        ..owner()
+    });
+    harness.run();
+    harness.get_by_label("Search images").focus();
+    harness.run();
+    harness.get_by_label("Search images").type_text("harbor");
+    harness.step();
+    assert_eq!(
+        harness.state().searches.len(),
+        1,
+        "no search before the pause"
+    );
+    harness.run_steps(6);
+    assert_eq!(
+        harness.state().searches,
+        vec![String::new(), "harbor".to_owned()]
+    );
+    harness.get_by_role_and_label(Role::Row, "Harbor crane");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Forest trail")
+            .is_none()
+    );
+}
+
+#[test]
+fn choosing_a_result_enables_insert_which_returns_it() {
+    // RC-ASSET-PICKER-1.2
+    let mut harness = picker(owner());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "Forest trail")
+        .click();
+    harness.run();
+    assert!(insert_enabled(&harness));
+    // Pressing the chosen result again keeps it.
+    harness
+        .get_by_role_and_label(Role::Row, "Forest trail")
+        .click();
+    harness.run();
+    assert!(insert_enabled(&harness));
+    harness
+        .get_by_role_and_label(Role::Row, "Mountain lake")
+        .click();
+    harness.run();
+    // The owner's details are the latest ones.
+    harness.state_mut().results[3].alt = Some("A lake below peaks".to_owned());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Insert")
+        .click();
+    harness.run();
+    let inserted = &harness.state().inserted;
+    assert_eq!(inserted.len(), 1);
+    assert_eq!(inserted[0].name, "Mountain lake");
+    assert_eq!(inserted[0].alt.as_deref(), Some("A lake below peaks"));
+}
+
+#[test]
+fn a_search_that_drops_the_choice_disables_insert_and_pages_keep_it() {
+    // RC-ASSET-PICKER-1.2
+    let mut harness = picker(Owner {
+        delay: 0.0,
+        ..owner()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "Harbor at dawn")
+        .click();
+    harness.run();
+    // The next page only adds results.
+    harness.state_mut().next_page();
+    harness.run();
+    assert!(insert_enabled(&harness));
+
+    harness.get_by_label("Search images").focus();
+    harness.run();
+    harness.get_by_label("Search images").type_text("forest");
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Harbor at dawn")
+            .is_none()
+    );
+    assert!(!insert_enabled(&harness));
+}
+
+#[test]
+fn the_end_of_the_results_asks_for_the_next_page_and_a_failure_offers_retry() {
+    // RC-ASSET-PICKER-1.1
+    let mut harness = picker(Owner {
+        fail_next_page: true,
+        ..owner()
+    });
+    harness.run();
+    assert_eq!(harness.state().pages, 1, "the visible end asked once");
+    harness.get_by_role_and_label(Role::Status, "Search is unavailable.");
+    harness.get_by_role_and_label(Role::Row, "Harbor at dawn");
+
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.run();
+    assert_eq!(harness.state().pages, 2);
+    harness.get_by_role_and_label(Role::Row, "Harbor crane");
+    assert!(harness.query_by_role(Role::Status).is_none());
+}
+
+#[test]
+fn the_grid_says_when_it_is_loading_empty_or_failed() {
+    // RC-ASSET-PICKER-1.1
+    let mut harness = picker(owner());
+    harness.run();
+    harness.state_mut().results.clear();
+    harness.run();
+    harness.get_by_role_and_label(Role::Status, "No images found");
+    harness.state_mut().state = AssetSearchState::Failed;
+    harness.run();
+    harness.get_by_role_and_label(Role::Status, "Search is unavailable.");
+    harness.state_mut().state = AssetSearchState::Loading;
+    // The spinner keeps repainting.
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Status, "Loading");
+}
+
+#[test]
+fn a_new_search_key_clears_the_choice_and_searches_again() {
+    // RC-ASSET-PICKER-1.3, 1.4
+    let mut harness = picker(Owner {
+        slow: true,
+        ..owner()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "City skyline")
+        .click();
+    harness.run();
+    assert!(insert_enabled(&harness));
+    let searches = harness.state().searches.len();
+    harness.state_mut().folder = "Archive".to_owned();
+    harness.run();
+    assert_eq!(harness.state().searches.len(), searches + 1);
+    // The same asset in the new source still waits for a choice.
+    harness.get_by_role_and_label(Role::Row, "City skyline");
+    assert!(!insert_enabled(&harness));
+
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().cancelled, 1);
+}

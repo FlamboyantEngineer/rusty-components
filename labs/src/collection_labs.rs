@@ -352,22 +352,39 @@ pub fn load_more(ui: &mut Ui, state: &mut CollectionState) {
     );
 }
 
-/// The lab's image loader: `lab://landscape` at once, `lab://slow` after a second and a half,
-/// `lab://loading` never, anything else fails.
+/// The lab's image loader: `lab://landscape` and `lab://scene/<n>` at once, `lab://slow` after a
+/// second and a half, `lab://loading` never, anything else fails.
 #[derive(Default)]
 struct LabImages {
     first_seen: Mutex<HashMap<String, f64>>,
 }
 
 fn landscape() -> ColorImage {
+    scene(0)
+}
+
+/// A landscape varied by `seed`: the hills' rhythm, the sun's place and the sky's tint.
+fn scene(seed: u32) -> ColorImage {
     let (width, height) = (320_usize, 180_usize);
+    #[allow(clippy::cast_precision_loss)] // A small seed.
+    let shift = seed as f32;
+    let tint = [
+        (0.0, 0.0, 0.0),
+        (60.0, -30.0, -80.0),
+        (-40.0, 10.0, 20.0),
+        (80.0, 20.0, -120.0),
+        (-60.0, -60.0, -40.0),
+        (30.0, 40.0, -60.0),
+    ][seed as usize % 6];
     let mut pixels = Vec::with_capacity(width * height);
     for y in 0..height {
         for x in 0..width {
             let fy = y as f32 / height as f32;
             let fx = x as f32 / width as f32;
-            let hill = 0.62 + 0.08 * (fx * 7.0).sin() + 0.04 * (fx * 17.0).cos();
-            let sun = ((fx - 0.72).powi(2) + ((fy - 0.32) * 0.56).powi(2)).sqrt() < 0.06;
+            let hill =
+                0.62 + 0.08 * (fx * (7.0 + shift) + shift).sin() + 0.04 * (fx * 17.0 - shift).cos();
+            let sun_x = 0.72 - 0.11 * (shift % 5.0);
+            let sun = ((fx - sun_x).powi(2) + ((fy - 0.32) * 0.56).powi(2)).sqrt() < 0.06;
             let color = if sun {
                 Color32::from_rgb(250, 214, 120)
             } else if fy > hill {
@@ -379,10 +396,11 @@ fn landscape() -> ColorImage {
                 )
             } else {
                 let t = fy / hill;
+                let channel = |base: f32, tint: f32| (base + tint).clamp(0.0, 255.0) as u8;
                 Color32::from_rgb(
-                    (90.0 + 140.0 * t) as u8,
-                    (140.0 + 70.0 * t) as u8,
-                    (210.0 - 20.0 * t) as u8,
+                    channel(90.0 + 140.0 * t, tint.0),
+                    channel(140.0 + 70.0 * t, tint.1),
+                    channel(210.0 - 20.0 * t, tint.2),
                 )
             };
             pixels.push(color);
@@ -406,6 +424,14 @@ impl ImageLoader for LabImages {
             .lock()
             .map_err(|_| LoadError::Loading("lock".to_owned()))?;
         let first = *seen.entry(uri.to_owned()).or_insert(now);
+        if let Some(seed) = name
+            .strip_prefix("scene/")
+            .and_then(|seed| seed.parse().ok())
+        {
+            return Ok(ImagePoll::Ready {
+                image: Arc::new(scene(seed)),
+            });
+        }
         match name {
             "landscape" => Ok(ImagePoll::Ready {
                 image: Arc::new(landscape()),
