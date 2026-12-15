@@ -9,9 +9,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnPin, ColumnWidth,
-    Decimal, DragTrigger, DropPosition, NumberBounds, SelectionMode, SortDescriptor, Table,
-    TableColumn, TableMove, TableSlot, TableState, apply_table_move,
+    CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnPin,
+    ColumnWidth, Decimal, DragTrigger, DropPosition, NumberBounds, SelectionMode, SortDescriptor,
+    Table, TableColumn, TableMove, TableSlot, TableState, apply_table_move,
 };
 
 #[derive(Clone)]
@@ -1203,5 +1203,298 @@ fn dragging_a_row_drops_it_where_the_line_shows() {
     assert_eq!(
         bench_order(&harness),
         ["banana", "apple", "cherry", "date", "éclair"]
+    );
+}
+
+#[derive(Default)]
+struct Ledger {
+    rows: Vec<Fruit>,
+    state: TableState,
+    disabled: Vec<String>,
+    changes: Vec<CellChange>,
+}
+
+fn editing_table(rows: Vec<Fruit>) -> Harness<'static, Ledger> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        // Short steps keep two clicks within egui's double click delay.
+        .with_step_dt(0.1)
+        .build_ui_state(
+            |ui, ledger: &mut Ledger| {
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .editable(true),
+                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                        .editable(true)
+                        .custom_editor(true),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .align(ColumnAlign::End)
+                        .editable(true)
+                        .validate(|value, _| match value {
+                            CellValue::Number(number) if *number < 0.0 => {
+                                Some("Weight can't be negative.".to_owned())
+                            }
+                            CellValue::Text(_) => Some("Enter a number.".to_owned()),
+                            _ => None,
+                        }),
+                ];
+                let response = Table::new("Fruit", &ledger.rows, &columns, |row| row.id.clone())
+                    .disabled_keys(&ledger.disabled)
+                    .show_with(ui, &mut ledger.state, |ui, _, slot| {
+                        if let TableSlot::Editor(editor) = slot {
+                            for color in ["Red", "Green"] {
+                                if ui.button(color).clicked() {
+                                    let _ = editor.commit(color.into());
+                                }
+                            }
+                            if ui.button("Keep").clicked() {
+                                editor.cancel();
+                            }
+                        }
+                    });
+                for change in response.cells_changed {
+                    let Some(row) = ledger.rows.iter_mut().find(|row| row.id == change.row) else {
+                        continue;
+                    };
+                    match (change.column.as_str(), &change.value) {
+                        ("name", CellValue::Text(text)) => row.name.clone_from(text),
+                        ("color", CellValue::Text(text)) if text == "Green" => row.color = "Green",
+                        ("color", CellValue::Text(_)) => row.color = "Red",
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        ("weight", CellValue::Number(number)) => row.weight = Some(*number as u32),
+                        _ => {}
+                    }
+                    ledger.changes.push(change);
+                }
+            },
+            Ledger {
+                rows,
+                ..Ledger::default()
+            },
+        )
+}
+
+/// Focuses a row by a press on its first cell, then steps right to the cell in column `at`.
+fn focus_cell(harness: &mut Harness<'_, Ledger>, row: &str, at: usize) {
+    harness.get_by_role_and_label(Role::RowHeader, row).click();
+    harness.run();
+    harness.run();
+    for _ in 0..at {
+        press(harness, Key::ArrowRight);
+    }
+}
+
+fn press(harness: &mut Harness<'_, Ledger>, key: Key) {
+    harness.key_press(key);
+    harness.run();
+    harness.run();
+}
+
+fn type_into_editor(harness: &mut Harness<'_, Ledger>, label: &str, text: &str) {
+    let editor = harness.get_by_role_and_label(Role::TextInput, label);
+    editor.focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, label)
+        .type_text(text);
+    harness.run();
+}
+
+#[test]
+fn f2_opens_the_default_editor_and_enter_commits() {
+    // RC-TABLE-11.1, RC-TABLE-11.2
+    let mut harness = editing_table(fruit());
+    harness.run();
+    focus_cell(&mut harness, "Banana", 1);
+    press(&mut harness, Key::F2);
+    let editor = harness.get_by_role_and_label(Role::TextInput, "Name");
+    assert!(editor.is_focused(), "the editor takes focus");
+    assert_eq!(editor.value().as_deref(), Some("Banana"));
+    type_into_editor(&mut harness, "Name", "Plantain");
+    press(&mut harness, Key::Enter);
+    assert_eq!(
+        harness.state().changes,
+        [CellChange {
+            row: "banana".to_owned(),
+            column: "name".to_owned(),
+            value: CellValue::Text("Plantain".to_owned()),
+        }]
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Name")
+            .is_none()
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::RowHeader, "Plantain")
+            .is_focused(),
+        "focus returns to the cell"
+    );
+}
+
+#[test]
+fn escape_cancels_and_an_unchanged_commit_reports_nothing() {
+    // RC-TABLE-11.2
+    let mut harness = editing_table(fruit());
+    harness.run();
+    focus_cell(&mut harness, "Apple", 1);
+    press(&mut harness, Key::Enter);
+    type_into_editor(&mut harness, "Name", "Quince");
+    press(&mut harness, Key::Escape);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Name")
+            .is_none()
+    );
+    assert_eq!(harness.state().changes, []);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::RowHeader, "Apple")
+            .is_focused()
+    );
+    // Opening and committing the same text writes nothing.
+    press(&mut harness, Key::F2);
+    press(&mut harness, Key::Enter);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Name")
+            .is_none()
+    );
+    assert_eq!(harness.state().changes, []);
+}
+
+#[test]
+fn numbers_read_back_and_a_refused_value_stays_open() {
+    // RC-TABLE-11.2, RC-TABLE-11.3
+    let mut harness = editing_table(fruit());
+    harness.run();
+    focus_cell(&mut harness, "Banana", 3);
+    press(&mut harness, Key::F2);
+    type_into_editor(&mut harness, "Weight", "-5");
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().changes, []);
+    let editor = harness.get_by_role_and_label(Role::TextInput, "Weight");
+    assert_eq!(editor.value().as_deref(), Some("-5"), "the draft stays");
+    type_into_editor(&mut harness, "Weight", "150");
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().changes.len(), 1);
+    assert_eq!(harness.state().changes[0].value, CellValue::Number(150.0));
+    harness.get_by_role_and_label(Role::Cell, "150");
+}
+
+#[test]
+fn a_double_click_opens_and_leaving_commits() {
+    // RC-TABLE-11.1, RC-TABLE-11.2
+    let mut harness = editing_table(fruit());
+    harness.run();
+    let center = harness
+        .get_by_role_and_label(Role::RowHeader, "Cherry")
+        .rect()
+        .center();
+    harness.hover_at(center);
+    harness.run();
+    // Two clicks a step apart.
+    for _ in 0..2 {
+        for pressed in [true, false] {
+            harness.event(Event::PointerButton {
+                pos: center,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        harness.step();
+    }
+    harness.run();
+    type_into_editor(&mut harness, "Name", "Sour cherry");
+    // A press on another row takes focus away.
+    harness.get_by_role_and_label(Role::Cell, "Yellow").click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().changes.len(), 1);
+    assert_eq!(
+        harness.state().changes[0].value,
+        CellValue::Text("Sour cherry".to_owned())
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Name")
+            .is_none()
+    );
+}
+
+#[test]
+fn disabled_rows_never_edit_and_a_disabled_edit_closes() {
+    // RC-TABLE-11.4, RC-TABLE-11.5
+    let mut harness = editing_table(fruit());
+    harness.state_mut().disabled = vec!["date".to_owned()];
+    harness.run();
+    focus_cell(&mut harness, "Date", 1);
+    press(&mut harness, Key::F2);
+    press(&mut harness, Key::Enter);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Name")
+            .is_none()
+    );
+    // An open editor whose row becomes disabled closes without an edit.
+    focus_cell(&mut harness, "Apple", 1);
+    press(&mut harness, Key::F2);
+    type_into_editor(&mut harness, "Name", "Crab apple");
+    harness.state_mut().disabled.push("apple".to_owned());
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Name")
+            .is_none()
+    );
+    assert_eq!(harness.state().changes, []);
+    harness.state_mut().disabled.pop();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Name")
+            .is_none(),
+        "the row coming back does not reopen it"
+    );
+}
+
+#[test]
+fn a_custom_editor_commits_and_cancels_through_its_handle() {
+    // RC-TABLE-11.3
+    let mut harness = editing_table(fruit());
+    harness.run();
+    focus_cell(&mut harness, "Banana", 2);
+    press(&mut harness, Key::F2);
+    harness.get_by_role_and_label(Role::Button, "Green").click();
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness.state().changes,
+        [CellChange {
+            row: "banana".to_owned(),
+            column: "color".to_owned(),
+            value: CellValue::Text("Green".to_owned()),
+        }]
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Green")
+            .is_none()
+    );
+    focus_cell(&mut harness, "Banana", 2);
+    press(&mut harness, Key::Enter);
+    harness.get_by_role_and_label(Role::Button, "Keep").click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().changes.len(), 1);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Keep")
+            .is_none()
     );
 }

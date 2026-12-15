@@ -2,6 +2,7 @@
 //! rows with resizable columns, notices, pages and windowed rows (`specs/TABLE.md`).
 
 mod draw;
+mod edit;
 mod filter;
 mod layout;
 mod reorder;
@@ -14,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
+pub use edit::{CellChange, CellEditor, read_cell_text};
 pub use filter::{ColumnFilter, ColumnFilterValue, column_filter_matches, filter_set_text};
 pub use layout::{
     ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, arrange_columns, move_column,
@@ -59,7 +61,14 @@ pub struct TableColumn<'a, T> {
     reorderable: bool,
     pin: Option<ColumnPin>,
     filter: Option<ColumnFilter>,
+    editable: bool,
+    custom_editor: bool,
+    parse: Option<ParseText<'a, T>>,
+    validate: Option<Validate<'a, T>>,
 }
+
+type ParseText<'a, T> = Box<dyn Fn(&str, &T) -> CellValue + 'a>;
+type Validate<'a, T> = Box<dyn Fn(&CellValue, &T) -> Option<String> + 'a>;
 
 impl<'a, T> TableColumn<'a, T> {
     /// A column `id` headed `header`, whose cells read `value` from their row.
@@ -85,6 +94,10 @@ impl<'a, T> TableColumn<'a, T> {
             reorderable: false,
             pin: None,
             filter: None,
+            editable: false,
+            custom_editor: false,
+            parse: None,
+            validate: None,
         }
     }
 
@@ -171,6 +184,35 @@ impl<'a, T> TableColumn<'a, T> {
         self
     }
 
+    /// Lets the reader edit the column's cells: F2, Enter or a double click opens an editor
+    /// (`allowsEditing`, RC-TABLE-11.1). A commit is reported in
+    /// [`TableResponse::cells_changed`].
+    pub fn editable(mut self, editable: bool) -> Self {
+        self.editable = editable;
+        self
+    }
+
+    /// Draws the cell's editor in [`Table::show_with`] as [`TableSlot::Editor`], instead of the
+    /// default text input (`renderEditor`, RC-TABLE-11.3).
+    pub fn custom_editor(mut self, custom: bool) -> Self {
+        self.custom_editor = custom;
+        self
+    }
+
+    /// Reads the default editor's text as the cell's value, instead of [`read_cell_text`]
+    /// (`parseValue`, RC-TABLE-11.2).
+    pub fn parse(mut self, parse: impl Fn(&str, &T) -> CellValue + 'a) -> Self {
+        self.parse = Some(Box::new(parse));
+        self
+    }
+
+    /// Checks a cell's new value: a message refuses it and editing stays open showing it
+    /// (`validateValue`, RC-TABLE-11.2, RC-TABLE-11.3).
+    pub fn validate(mut self, validate: impl Fn(&CellValue, &T) -> Option<String> + 'a) -> Self {
+        self.validate = Some(Box::new(validate));
+        self
+    }
+
     /// The column's id.
     pub fn id(&self) -> &str {
         &self.id
@@ -224,6 +266,9 @@ pub enum TableSlot<'c> {
     Actions,
     /// The row's detail row, under it while it is expanded (`renderRowDetail`, RC-TABLE-9.2).
     Detail,
+    /// The editor of a [`TableColumn::custom_editor`] column's cell being edited
+    /// (`renderEditor`, RC-TABLE-11.3).
+    Editor(&'c CellEditor<'c>),
 }
 
 /// What [`Table::show`] reports. The state already holds every change.
@@ -253,6 +298,9 @@ pub struct TableResponse {
     pub row_move: Option<TableMove>,
     /// A row expanded or collapsed in [`TableState::expanded`] (`onExpandedChange`).
     pub expanded_changed: bool,
+    /// The cells an editor committed new values to (`onCellsChange`, RC-TABLE-11.2); the owner
+    /// applies them.
+    pub cells_changed: Vec<CellChange>,
     /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
     pub retry: bool,
 }
