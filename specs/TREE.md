@@ -18,6 +18,10 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   pressed fill.
 - **1.3** The expand button draws a chevron to the end (down when expanded) or, with
   `ExpandGlyph::PlusMinus`, plus and minus, in the muted color.
+- **1.4** `.label_painter(&mut paint)` hands each row's rect, level, indent and expansion to the
+  caller (`renderLabel`), who draws the label under the expand button in place of the icon,
+  label, new mark and meta; `.indent(f32)` replaces the `indent` token. The response's `focused`
+  names the row that has focus.
 
 ## RC-TREE-2 Expansion
 

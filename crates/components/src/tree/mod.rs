@@ -204,6 +204,8 @@ pub struct TreeResponse {
     pub menu_action: Option<(String, String)>,
     /// The answer to [`Tree::reveal`]: `Ok` once the row is in view (RC-TREE-9).
     pub reveal: Option<Result<(), RevealMiss>>,
+    /// The row that has focus, if one does.
+    pub focused: Option<String>,
 }
 
 /// A row's menu: its entries as (key, label).
@@ -247,6 +249,22 @@ enum Line {
     Loader { visit: usize },
 }
 
+/// Where a row's label goes, for [`Tree::label_painter`].
+#[derive(Clone, Copy, Debug)]
+pub struct TreeRowLabel {
+    /// The whole row.
+    pub rect: Rect,
+    /// The row's depth, from 1.
+    pub level: usize,
+    /// The indent of one level.
+    pub indent: f32,
+    /// Whether the row shows its children.
+    pub expanded: bool,
+}
+
+/// Draws a row's label in place of the tree's own (RC-TREE-1.4).
+pub type TreeLabelPainter<'p> = &'p mut dyn FnMut(&mut Ui, &TreeNode, TreeRowLabel);
+
 /// A hierarchy of rows on egui (RC-TREE).
 #[must_use = "show it with `tree.show(ui, ..)`"]
 pub struct Tree<'a> {
@@ -273,6 +291,8 @@ pub struct Tree<'a> {
     max_height: Option<f32>,
     reveal: Option<(String, bool)>,
     menu: Option<MenuFn<'a>>,
+    indent: Option<f32>,
+    label_painter: std::cell::RefCell<Option<TreeLabelPainter<'a>>>,
 }
 
 impl<'a> Tree<'a> {
@@ -302,6 +322,8 @@ impl<'a> Tree<'a> {
             max_height: None,
             reveal: None,
             menu: None,
+            indent: None,
+            label_painter: std::cell::RefCell::new(None),
         }
     }
 
@@ -427,6 +449,23 @@ impl<'a> Tree<'a> {
         self
     }
 
+    /// The indent of one level; the `indent` token by default.
+    pub fn indent(mut self, indent: f32) -> Self {
+        self.indent = Some(indent);
+        self
+    }
+
+    /// Draws each row's label (`renderLabel`): the painter gets the whole row and draws under
+    /// the expand button, in place of the icon, label, new mark and meta (RC-TREE-1.4).
+    pub fn label_painter(self, painter: TreeLabelPainter<'a>) -> Self {
+        *self.label_painter.borrow_mut() = Some(painter);
+        self
+    }
+
+    fn indent_of(&self, theme: &Theme) -> f32 {
+        self.indent.unwrap_or(theme.tokens.indent)
+    }
+
     fn row_height(&self) -> f32 {
         match self.size {
             Size::Xs | Size::Sm => 28.0,
@@ -478,6 +517,7 @@ impl<'a> Tree<'a> {
             renamed: None,
             menu_action: None,
             reveal: None,
+            focused: None,
         };
         let lines = self.lines(&visits, shown.as_ref(), state, &memory);
         let rows: Vec<usize> = lines
@@ -610,6 +650,7 @@ impl<'a> Tree<'a> {
         {
             memory.pending_focus = None;
         }
+        response.focused = focused_row.map(|focused| visits[focused].node.id.clone());
         if let Some(focused) = focused_row
             && memory.pending_focus.is_none()
         {
@@ -727,7 +768,7 @@ impl<'a> Tree<'a> {
     }
 
     fn loader(&self, ui: &mut Ui, pass: &mut Pass<'_, '_>, visit: &Visit<'_>, rect: Rect) {
-        let indent = (visit.level as f32 - 1.0) * Theme::of(ui).tokens.indent + 24.0; // .ui-tree__loader
+        let indent = (visit.level as f32 - 1.0) * self.indent_of(&Theme::of(ui)) + 24.0; // .ui-tree__loader
         let inner = Rect::from_min_max(pos2(rect.min.x + indent, rect.min.y), rect.max);
         let mut child = ui.new_child(
             UiBuilder::new()
@@ -856,7 +897,19 @@ impl<'a> Tree<'a> {
             painter.rect_filled(rect, corner, theme.hover());
         }
         // Anatomy, start to end (RC-TREE-1.2).
-        let mut x = rect.min.x + (level as f32 - 1.0) * tokens.indent; // padding-inline-start
+        let mut x = rect.min.x + (level as f32 - 1.0) * self.indent_of(theme); // padding-inline-start
+        let custom = self.label_painter.borrow_mut().as_mut().map(|paint| {
+            paint(
+                ui,
+                node,
+                TreeRowLabel {
+                    rect,
+                    level,
+                    indent: self.indent_of(theme),
+                    expanded,
+                },
+            );
+        });
         let center = rect.center().y;
         let text_color = if node.disabled && !self.picker {
             theme.disabled(theme.text())
@@ -959,7 +1012,9 @@ impl<'a> Tree<'a> {
             }
             x += 2.0;
         }
-        if let Some(icon) = node.icon {
+        if let Some(icon) = node.icon
+            && custom.is_none()
+        {
             let side = tokens.icon_size_sm;
             icon.paint(
                 &painter,
@@ -994,68 +1049,70 @@ impl<'a> Tree<'a> {
             ui.data_mut(|data| data.insert_temp(trail_key, measured));
             ui.ctx().request_repaint();
         }
-        let mut text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
-        // Meta after the label, muted and small.
-        let meta = node.meta.as_ref().map(|meta| {
-            galley(
-                ui,
-                meta.as_str(),
-                theme.font(tokens.font_size_sm, Weight::Regular),
-            )
-        });
-        if let Some(meta) = &meta {
-            text_right -= meta.size().x + 4.0;
-        }
-        let new_width = if node.new { 6.0 + 4.0 } else { 0.0 };
-        // Label, or the rename field (RC-TREE-7).
-        let renaming = pass
-            .memory
-            .rename
-            .as_ref()
-            .is_some_and(|rename| rename.id == node.id);
-        let label_rect = Rect::from_min_max(
-            pos2(x, rect.min.y),
-            pos2((text_right - new_width).max(x), rect.max.y),
-        );
-        let mut label_end = if renaming {
-            Self::rename_field(ui, pass, node, label_rect, row_id);
-            label_rect.max.x
-        } else {
-            let weight = if current && self.current_mark == CurrentMark::Bold {
-                Weight::Strong
-            } else {
-                Weight::Regular
-            };
-            let text = WidgetText::from(node.label.as_str()).into_galley(
-                ui,
-                Some(TextWrapMode::Truncate),
-                label_rect.width(),
-                FontSelection::FontId(theme.font(tokens.font_size_md, weight)),
-            );
-            let top = center - text.size().y / 2.0;
-            let width = text.size().x;
-            painter.galley(pos2(x, top), text, text_color);
-            if current && self.current_mark == CurrentMark::Underline {
-                let y = top + theme.tokens.font_size_md + 3.0; // text-underline-offset: 3px
-                painter.hline(x..=x + width, y, Stroke::new(1.0, text_color));
+        if custom.is_none() {
+            let mut text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
+            // Meta after the label, muted and small.
+            let meta = node.meta.as_ref().map(|meta| {
+                galley(
+                    ui,
+                    meta.as_str(),
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                )
+            });
+            if let Some(meta) = &meta {
+                text_right -= meta.size().x + 4.0;
             }
-            x + width
-        };
-        if node.new {
-            paint_mark(
-                &painter,
-                pos2(label_end + 4.0 + 3.0, center),
-                false,
-                tokens.success.color(),
+            let new_width = if node.new { 6.0 + 4.0 } else { 0.0 };
+            // Label, or the rename field (RC-TREE-7).
+            let renaming = pass
+                .memory
+                .rename
+                .as_ref()
+                .is_some_and(|rename| rename.id == node.id);
+            let label_rect = Rect::from_min_max(
+                pos2(x, rect.min.y),
+                pos2((text_right - new_width).max(x), rect.max.y),
             );
-            label_end += new_width;
-        }
-        if let Some(meta) = meta {
-            painter.galley(
-                pos2(label_end + 4.0, center - meta.size().y / 2.0),
-                meta,
-                theme.muted(),
-            );
+            let mut label_end = if renaming {
+                Self::rename_field(ui, pass, node, label_rect, row_id);
+                label_rect.max.x
+            } else {
+                let weight = if current && self.current_mark == CurrentMark::Bold {
+                    Weight::Strong
+                } else {
+                    Weight::Regular
+                };
+                let text = WidgetText::from(node.label.as_str()).into_galley(
+                    ui,
+                    Some(TextWrapMode::Truncate),
+                    label_rect.width(),
+                    FontSelection::FontId(theme.font(tokens.font_size_md, weight)),
+                );
+                let top = center - text.size().y / 2.0;
+                let width = text.size().x;
+                painter.galley(pos2(x, top), text, text_color);
+                if current && self.current_mark == CurrentMark::Underline {
+                    let y = top + theme.tokens.font_size_md + 3.0; // text-underline-offset: 3px
+                    painter.hline(x..=x + width, y, Stroke::new(1.0, text_color));
+                }
+                x + width
+            };
+            if node.new {
+                paint_mark(
+                    &painter,
+                    pos2(label_end + 4.0 + 3.0, center),
+                    false,
+                    tokens.success.color(),
+                );
+                label_end += new_width;
+            }
+            if let Some(meta) = meta {
+                painter.galley(
+                    pos2(label_end + 4.0, center - meta.size().y / 2.0),
+                    meta,
+                    theme.muted(),
+                );
+            }
         }
         if focus_visible(&row) {
             paint_focus_inset(&painter, rect, corner, theme);
