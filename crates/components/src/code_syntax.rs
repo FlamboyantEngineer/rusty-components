@@ -540,46 +540,8 @@ pub fn tokenize_code(language: &str, code: &str) -> Option<Vec<CodeToken>> {
 
 /// The JSON token at `at`: its end and its type, `None` for white space.
 fn json_step(source: &str, at: usize) -> (usize, Option<&'static str>) {
-    let bytes = source.as_bytes();
-    let rest = &source[at..];
-    let c = rest.chars().next().unwrap_or(' ');
-    if c.is_whitespace() {
-        let len = rest
-            .find(|c: char| !c.is_whitespace())
-            .unwrap_or(rest.len());
-        (at + len, None)
-    } else if c == '"' {
-        let mut end = at + 1;
-        while end < bytes.len() && bytes[end] != b'"' && bytes[end] != b'\n' {
-            end += if bytes[end] == b'\\' { 2 } else { 1 };
-        }
-        let end = (end + usize::from(end < bytes.len() && bytes[end] == b'"')).min(bytes.len());
-        // An escape before a multi-byte character ends on its first byte: step to its end.
-        let end = (end..=bytes.len())
-            .find(|&end| source.is_char_boundary(end))
-            .unwrap_or(bytes.len());
-        let key = source[end..].trim_start().starts_with(':');
-        (end, Some(if key { "key" } else { "string" }))
-    } else if c == '-' || c.is_ascii_digit() {
-        let len = rest
-            .char_indices()
-            .skip(1)
-            .find(|(_, c)| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')))
-            .map_or(rest.len(), |(at, _)| at);
-        (at + len, Some("number"))
-    } else if let Some(word) = ["true", "false", "null"]
-        .into_iter()
-        .find(|word| rest.starts_with(word))
-    {
-        (at + word.len(), Some("literal"))
-    } else {
-        let kind = if "{}[]:,".contains(c) {
-            "punctuation"
-        } else {
-            "invalid"
-        };
-        (at + c.len_utf8(), Some(kind))
-    }
+    let (end, kind) = crate::json::read_token(source, at);
+    (end, kind.token_type())
 }
 
 #[cfg(test)]
