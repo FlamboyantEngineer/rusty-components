@@ -439,6 +439,7 @@ pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsRespo
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
+pub use json::schema::{JsonSchema, JsonSchemaType};
 pub use layered_layout::{
     DEFAULT_LAYER_GAP, DEFAULT_NODE_GAP, LayeredEdge, LayeredNode, LayeredPosition,
     layout_layered_graph,
