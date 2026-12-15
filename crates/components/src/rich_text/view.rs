@@ -10,8 +10,10 @@ use egui::{
 };
 use rusty_theme::Theme;
 
-use super::engine::{self, Changed, EditorLook, Engine, Keys, PaintOptions, RichTextError};
-use super::{RichTextCommand, RichTextDocument};
+use super::engine::{
+    self, BlockId, Changed, EditorLook, Engine, Keys, PaintOptions, RichTextError,
+};
+use super::{BlockDirection, RichTextCommand, RichTextDocument};
 use crate::choice::{CheckMark, paint_checkbox_mark, paint_focus_outline};
 use crate::common::focus_visible;
 
@@ -38,12 +40,36 @@ pub(super) struct Surface {
     scroll: f32,
     /// Where a drag started, in document coordinates.
     anchor: Option<Pos2>,
-    /// Commands the chrome ran, applied before the document draws.
-    pending: Vec<RichTextCommand>,
+    /// What the chrome ran, applied before the document draws.
+    pending: Vec<Pending>,
     /// The selected text's box on screen, as last drawn.
     selection: Option<Rect>,
     /// Alt+F10 asked to move focus into the selection toolbar.
     toolbar_focus: bool,
+    /// Where the document's top-left corner and the surface were on screen, as last drawn.
+    origin: Pos2,
+    rect: Option<Rect>,
+    /// An open slash menu takes the arrow keys, Enter and Tab: asked by the menu each frame.
+    menu_keys: bool,
+    /// The gutter before the document a block handle asked for, each frame (`data-gutter`).
+    gutter: Option<f32>,
+}
+
+/// What the chrome asked the document to do.
+pub(super) enum Pending {
+    /// Runs a command at the selection.
+    Command(RichTextCommand),
+    /// Runs a command in place of the slash query.
+    Slash(RichTextCommand),
+    /// Selects a top-level block for its block menu.
+    Select(BlockId),
+    /// Drops a dragged top-level block into a gap, unless the document changed since the drag
+    /// started.
+    Drop {
+        block: BlockId,
+        gap: usize,
+        version: u64,
+    },
 }
 
 impl Surface {
@@ -52,9 +78,24 @@ impl Surface {
         self.engine.as_ref()
     }
 
-    /// Queues `command` for the next time the document draws.
-    pub(super) fn queue(&mut self, command: RichTextCommand) {
-        self.pending.push(command);
+    /// Queues `pending` for the next time the document draws.
+    pub(super) fn queue(&mut self, pending: Pending) {
+        self.pending.push(pending);
+    }
+
+    /// The document's top-left corner and the surface's box on screen, as last drawn.
+    pub(super) fn placement(&self) -> Option<(Pos2, Rect)> {
+        self.rect.map(|rect| (self.origin, rect))
+    }
+
+    /// An open slash menu takes the list keys from the document on the next frame.
+    pub(super) fn take_menu_keys(&mut self) {
+        self.menu_keys = true;
+    }
+
+    /// Keeps a gutter of `width` before the document, from the next frame on.
+    pub(super) fn keep_gutter(&mut self, width: f32) {
+        self.gutter = Some(width);
     }
 
     /// The selected text's box on screen, as last drawn.
@@ -101,6 +142,17 @@ pub(super) struct SurfaceOutput {
     pub selection: Option<Rect>,
     /// Alt+F10 was pressed in the document.
     pub toolbar_focus: bool,
+    /// The document's top-left corner on screen.
+    pub origin: Pos2,
+}
+
+/// What the chrome asked of this frame's input and layout.
+#[derive(Clone, Copy)]
+struct Input {
+    /// An open slash menu takes the arrow keys, Enter and Tab.
+    menu_keys: bool,
+    /// The space before the document.
+    gutter: f32,
 }
 
 fn now(ui: &Ui) -> Duration {
@@ -117,11 +169,12 @@ pub(super) fn show(
     let theme = Theme::of(ui);
     let look = EditorLook::new(&theme, ui.visuals().selection.bg_fill, options.disabled);
     let width = ui.available_width();
-    let content_width = (width - 2.0 * PAD_X).max(1.0);
     let platform = engine::platform(ui.ctx());
     let time = now(ui);
     let mut surface = shared.lock().unwrap_or_else(PoisonError::into_inner);
     let surface = &mut *surface;
+    let gutter = surface.gutter.take().unwrap_or(PAD_X);
+    let content_width = (width - gutter - PAD_X).max(1.0);
     {
         // Open the document, or take a value changed from outside (RC-RICH-TEXT-EDITOR-4.2).
         if surface.engine.is_none() {
@@ -143,6 +196,7 @@ pub(super) fn show(
             let error = surface.error.clone();
             let response = ui.label(error.map_or_else(String::new, |error| error.to_string()));
             return SurfaceOutput {
+                origin: response.rect.min,
                 response,
                 changed: false,
                 selection: None,
@@ -155,21 +209,39 @@ pub(super) fn show(
         let pending = std::mem::take(&mut surface.pending);
         let mut ran = Changed::default();
         if !options.read_only && !options.disabled {
-            for command in &pending {
-                ran = ran.or(ui.fonts_mut(|fonts| engine.run(fonts, time, command)));
+            for pending in &pending {
+                ran = ran.or(ui.fonts_mut(|fonts| match pending {
+                    Pending::Command(command) => engine.run(fonts, time, command),
+                    Pending::Slash(command) => engine.run_slash(fonts, time, command),
+                    Pending::Select(block) => engine.select_block(fonts, time, *block),
+                    Pending::Drop {
+                        block,
+                        gap,
+                        version,
+                    } if engine.version() == *version => {
+                        engine.drop_block(fonts, time, *block, *gap)
+                    }
+                    Pending::Drop { .. } => Changed::default(),
+                }));
             }
         }
+        let input = Input {
+            menu_keys: std::mem::take(&mut surface.menu_keys),
+            gutter,
+        };
         let mut output = show_engine(
             ui,
             engine,
             &mut surface.scroll,
             &mut surface.anchor,
             options,
-            width,
+            (width, input),
             ran,
         );
         output.changed |= ran.doc;
         surface.selection = output.selection;
+        surface.origin = output.origin;
+        surface.rect = Some(output.response.rect);
         surface.toolbar_focus |= output.toolbar_focus;
         if output.changed {
             let json = engine.to_json();
@@ -194,7 +266,7 @@ fn show_engine(
     scroll: &mut f32,
     anchor: &mut Option<Pos2>,
     options: &SurfaceOptions<'_>,
-    width: f32,
+    (width, input): (f32, Input),
     ran: Changed,
 ) -> SurfaceOutput {
     let id = options.id;
@@ -221,7 +293,7 @@ fn show_engine(
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let response = ui.interact(rect, id, sense);
     let mut changed = ran;
-    let origin = |scroll: f32| pos2(rect.left() + PAD_X, rect.top() + PAD_Y - scroll);
+    let origin = |scroll: f32| pos2(rect.left() + input.gutter, rect.top() + PAD_Y - scroll);
 
     // Wheel scrolling inside a bounded surface.
     if max_scroll > 0.0 && response.hovered() {
@@ -294,7 +366,7 @@ fn show_engine(
                 id,
                 EventFilter {
                     // Tab nests a list item; elsewhere it moves focus (RC-RICH-TEXT-EDITOR-3.3).
-                    tab: editable && engine.in_list(),
+                    tab: editable && (engine.in_list() || input.menu_keys),
                     horizontal_arrows: true,
                     vertical_arrows: true,
                     // Escape keeps focus in the document, as in a browser's editable content.
@@ -302,7 +374,7 @@ fn show_engine(
                 },
             );
         });
-        changed = changed.or(handle_input(ui, engine, editable, time));
+        changed = changed.or(handle_input(ui, engine, editable, input.menu_keys, time));
     }
     // Alt+F10 moves focus into the selection toolbar (RC-RICH-TEXT-EDITOR-7.2).
     let toolbar_focus =
@@ -378,6 +450,7 @@ fn show_engine(
         changed: changed.doc,
         selection,
         toolbar_focus,
+        origin: doc_origin,
     }
 }
 
@@ -442,7 +515,13 @@ fn task_boxes(
 }
 
 /// Keys, typed text, the input method and the clipboard, while the content has focus.
-fn handle_input(ui: &Ui, engine: &mut Engine, editable: bool, time: Duration) -> Changed {
+fn handle_input(
+    ui: &Ui,
+    engine: &mut Engine,
+    editable: bool,
+    menu_keys: bool,
+    time: Duration,
+) -> Changed {
     let events = ui.input(|input| input.events.clone());
     let mut changed = Changed::default();
     let mut copied = None;
@@ -456,6 +535,29 @@ fn handle_input(ui: &Ui, engine: &mut Engine, editable: bool, time: Duration) ->
             } => {
                 if engine.composing() || *key == egui::Key::Escape {
                     return Changed::default();
+                }
+                // An open slash menu takes these (RC-RICH-TEXT-EDITOR-8.2).
+                let list_key = matches!(
+                    key,
+                    egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::Enter | egui::Key::Tab
+                );
+                if menu_keys && list_key && modifiers.is_none() {
+                    return Changed::default();
+                }
+                // Alt+Shift+Up and Down move the block (RC-RICH-TEXT-EDITOR-5.5).
+                if editable
+                    && modifiers.alt
+                    && modifiers.shift
+                    && !modifiers.ctrl
+                    && !modifiers.command
+                    && matches!(key, egui::Key::ArrowUp | egui::Key::ArrowDown)
+                {
+                    let direction = if *key == egui::Key::ArrowUp {
+                        BlockDirection::Up
+                    } else {
+                        BlockDirection::Down
+                    };
+                    return engine.run(fonts, time, &RichTextCommand::move_block(direction));
                 }
                 // Typed characters arrive as text; their keys run only with a modifier.
                 if *key == egui::Key::Space && !modifiers.ctrl && !modifiers.command {

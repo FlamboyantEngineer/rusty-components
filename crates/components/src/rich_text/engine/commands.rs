@@ -5,9 +5,12 @@ use std::ops::Range;
 
 use canvist::core::commands::{self, ListType};
 use canvist::core::{CommandResult, EditorState, Update, query};
-use canvist::model::{Attrs, BlockId, Mark, MarkTypeId, Point, Selection, Value as AttrValue};
+use canvist::model::{
+    Attrs, BlockId, ContentKind, Mark, MarkTypeId, Point, Selection, Value as AttrValue,
+};
 use serde_json::{Map, Value};
 
+use super::blocks;
 use crate::rich_text::RichTextCommand;
 
 /// The lists canvist's `StarterKit` has, with their items, so a list of one kind turns into
@@ -49,7 +52,7 @@ fn attr_value(value: &Value) -> AttrValue {
 }
 
 /// A JSON object as canvist attributes.
-fn attrs(map: &Map<String, Value>) -> Attrs {
+pub(super) fn attrs(map: &Map<String, Value>) -> Attrs {
     map.iter().fold(Attrs::new(), |attrs, (key, value)| {
         attrs.with(key, attr_value(value))
     })
@@ -88,6 +91,16 @@ pub(super) fn apply(state: &mut EditorState, command: &RichTextCommand) -> Comma
         RichTextCommand::ToggleWrap { node } => toggle_wrap(state, node),
         RichTextCommand::InsertText { text } => commands::insert_text(state, text),
         RichTextCommand::SetLink { href } => set_link(state, href.as_deref()),
+        RichTextCommand::Insert { node, attrs: given } => match state.schema().block_type(node) {
+            Some(kind) if state.schema().block(kind).content == ContentKind::Inline => {
+                commands::set_block_type(state, kind, &attrs(given))
+            }
+            Some(kind) => blocks::insert_block(state, kind, &attrs(given)),
+            None => Ok(None),
+        },
+        RichTextCommand::MoveBlock { direction } => blocks::move_block(state, *direction),
+        RichTextCommand::DuplicateBlock => blocks::duplicate_block(state),
+        RichTextCommand::DeleteBlock => blocks::delete_block(state),
         RichTextCommand::Undo | RichTextCommand::Redo => Ok(None),
     }
 }
@@ -155,9 +168,9 @@ pub(super) fn supports(state: &EditorState, command: &RichTextCommand) -> bool {
     match command {
         RichTextCommand::ToggleMark { mark } => schema.mark_type(mark).is_some(),
         RichTextCommand::SetLink { .. } => schema.mark_type("link").is_some(),
-        RichTextCommand::SetBlock { node, .. } | RichTextCommand::ToggleWrap { node } => {
-            schema.block_type(node).is_some()
-        }
+        RichTextCommand::SetBlock { node, .. }
+        | RichTextCommand::ToggleWrap { node }
+        | RichTextCommand::Insert { node, .. } => schema.block_type(node).is_some(),
         _ => true,
     }
 }

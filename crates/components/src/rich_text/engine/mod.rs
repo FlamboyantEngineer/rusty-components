@@ -4,10 +4,12 @@
 //! its layout (`canvist::layout`) breaks lines, answers hit tests and caret motion and lists what
 //! to paint, which [`measure`] measures and [`paint`] draws with egui (RC-RICH-TEXT-EDITOR-1.2).
 
+mod blocks;
 mod commands;
 mod json;
 mod measure;
 mod paint;
+mod slash;
 mod style;
 
 use std::cell::RefCell;
@@ -20,13 +22,16 @@ use canvist::core::{
 };
 use canvist::extensions::{Heading, HeadingLevel, Link, StarterKit};
 use canvist::layout::{Caret, DisplayOptions, DocumentLayout, LayoutOptions};
-use canvist::model::{Attrs, BlockId, Document, Point, Selection};
+use canvist::model::{Attrs, Document, Point, Selection};
 use egui::epaint::text::FontsView;
 use egui::{Pos2, Rect, pos2};
 use serde_json::Value;
 
+/// Names a block of the open document.
+pub(crate) use canvist::model::BlockId;
 pub(crate) use json::is_empty_document;
 pub(crate) use paint::{PaintOptions, Slot};
+pub(crate) use slash::SlashQuery;
 pub(crate) use style::EditorLook;
 
 use self::measure::EguiMeasurer;
@@ -147,6 +152,10 @@ pub(crate) struct Keys {
     pub meta: bool,
 }
 
+/// The revision the answers hold for, and whether each command asked about (alone, or in place
+/// of the slash query) could run.
+type CanCache = (u64, Vec<(bool, RichTextCommand, bool)>);
+
 /// One open document: canvist's editor (document, selection, history) and its layout.
 pub(crate) struct Engine {
     editor: Editor,
@@ -160,8 +169,9 @@ pub(crate) struct Engine {
     /// Counts the edits (selection and stored marks included), so answers about the selection
     /// are worked out once per state.
     revision: u64,
-    /// Whether each command asked about could run, for `revision`.
-    can_cache: RefCell<(u64, Vec<(RichTextCommand, bool)>)>,
+    /// Whether each command asked about could run (alone, or in place of the slash query), for
+    /// `revision`.
+    can_cache: RefCell<CanCache>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -450,17 +460,137 @@ impl Engine {
             RichTextCommand::Redo => return self.editor.can_redo(),
             _ => {}
         }
+        self.cached(false, command, |state| {
+            commands::apply(state, command).is_ok_and(|update| update.is_some())
+        })
+    }
+
+    /// Whether `command` could run in place of the slash query (RC-RICH-TEXT-EDITOR-8.1).
+    pub(crate) fn can_slash(&self, command: &RichTextCommand) -> bool {
+        self.cached(true, command, |state| slash::can_run(state, command))
+    }
+
+    /// Asks `check` about a copy of the state once per revision.
+    fn cached(
+        &self,
+        slash: bool,
+        command: &RichTextCommand,
+        check: impl FnOnce(&mut canvist::core::EditorState) -> bool,
+    ) -> bool {
         let mut cache = self.can_cache.borrow_mut();
         if cache.0 != self.revision {
             *cache = (self.revision, Vec::new());
         }
-        if let Some((_, can)) = cache.1.iter().find(|(asked, _)| asked == command) {
+        if let Some((_, _, can)) = cache
+            .1
+            .iter()
+            .find(|(kind, asked, _)| *kind == slash && asked == command)
+        {
             return *can;
         }
         let mut state = self.editor.state().clone();
-        let can = commands::apply(&mut state, command).is_ok_and(|update| update.is_some());
-        cache.1.push((command.clone(), can));
+        let can = check(&mut state);
+        cache.1.push((slash, command.clone(), can));
         can
+    }
+
+    /// The document's version, which every edit changes.
+    pub(crate) fn version(&self) -> u64 {
+        self.editor.state().doc().version()
+    }
+
+    /// The slash query at the caret, if any.
+    pub(crate) fn slash(&self) -> Option<SlashQuery> {
+        slash::find(self.editor.state())
+    }
+
+    /// Removes the slash query and runs `command` in its place, as one edit.
+    pub(crate) fn run_slash(
+        &mut self,
+        fonts: &mut FontsView<'_>,
+        now: Duration,
+        command: &RichTextCommand,
+    ) -> Changed {
+        let command = command.clone();
+        let bound: Command = canvist::core::command(move |state| slash::run(state, &command));
+        self.edit(fonts, now, |editor, env| editor.run(&bound, env))
+    }
+
+    /// The caret's rectangle at `point`, in document coordinates.
+    pub(crate) fn point_rect(&self, point: Point) -> Option<Rect> {
+        self.layout.caret_rect(Caret::new(point)).map(paint::rect)
+    }
+
+    /// The top-level blocks with rows between `top` and `bottom` (document coordinates), with
+    /// their boxes, in document order.
+    pub(crate) fn top_blocks_between(&self, top: f32, bottom: f32) -> Vec<(BlockId, Rect)> {
+        let doc = self.editor.state().doc();
+        let mut found: Vec<(BlockId, Rect)> = Vec::new();
+        for block in self.layout.blocks_between(top, bottom) {
+            let top_level = canvist::core::position::ancestors_or_self(doc, block)
+                .last()
+                .unwrap_or(block);
+            if found.last().is_some_and(|(last, _)| *last == top_level) {
+                continue;
+            }
+            if let Some(rect) = self.layout.block_rect(top_level) {
+                found.push((top_level, paint::rect(rect)));
+            }
+        }
+        found
+    }
+
+    /// The box of block `id`, in document coordinates.
+    pub(crate) fn block_rect(&self, id: BlockId) -> Option<Rect> {
+        self.layout.block_rect(id).map(paint::rect)
+    }
+
+    /// The first top-level block the selection touches.
+    pub(crate) fn selected_top_block(&self) -> Option<BlockId> {
+        let state = self.editor.state();
+        let range = blocks::top_blocks(state)?;
+        state.doc().children(None).get(range.start).copied()
+    }
+
+    /// The index of top-level block `id`, and how many top-level blocks there are.
+    pub(crate) fn top_index(&self, id: BlockId) -> Option<(usize, usize)> {
+        let doc = self.editor.state().doc();
+        let index = doc.children(None).iter().position(|&child| child == id)?;
+        Some((index, doc.children(None).len()))
+    }
+
+    /// Selects top-level block `id` (the block menu acts on it), unless the selection already
+    /// touches it among several blocks.
+    pub(crate) fn select_block(
+        &mut self,
+        fonts: &mut FontsView<'_>,
+        now: Duration,
+        id: BlockId,
+    ) -> Changed {
+        let state = self.editor.state();
+        let doc = state.doc();
+        if let Some(range) = blocks::top_blocks(state)
+            && let Some(index) = doc.children(None).iter().position(|&child| child == id)
+            && range.contains(&index)
+        {
+            return Changed::default();
+        }
+        let selection = blocks::start_in(doc, id);
+        self.edit(fonts, now, |editor, env| editor.select(selection, env))
+    }
+
+    /// Moves top-level block `id` into the gap before the block at `gap` (or after the last), as
+    /// one edit, and selects it (RC-RICH-TEXT-EDITOR-9.2). `false` when that leaves it in place.
+    pub(crate) fn drop_block(
+        &mut self,
+        fonts: &mut FontsView<'_>,
+        now: Duration,
+        id: BlockId,
+        gap: usize,
+    ) -> Changed {
+        let bound: Command =
+            canvist::core::command(move |state| blocks::drop_block(state, id, gap));
+        self.edit(fonts, now, |editor, env| editor.run(&bound, env))
     }
 
     /// Whether `command`'s effect holds at the selection.
@@ -810,6 +940,11 @@ pub(crate) fn key_name(key: egui::Key) -> Option<&'static str> {
         Key::Z => "z",
         _ => return None,
     })
+}
+
+/// The point at byte `offset` of text block `block`.
+pub(crate) fn point(block: BlockId, offset: u32) -> Point {
+    Point::new(block, offset)
 }
 
 /// The document point under screen point `at`, for a widget whose document starts at `origin`.
