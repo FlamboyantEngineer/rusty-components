@@ -45,6 +45,8 @@ mod color_field;
 mod color_swatch;
 mod combobox;
 mod command_palette;
+mod comment_composer;
+mod comment_mentions;
 mod common;
 mod compare_blocks;
 mod compare_trees;
@@ -142,6 +144,7 @@ mod textarea;
 mod three_way_merge;
 mod time_zone_field;
 mod timeline;
+mod token_text;
 mod tooltip;
 mod trace;
 mod transfer_list;
@@ -218,6 +221,13 @@ pub use combobox::{
 };
 pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
+};
+pub use comment_composer::{
+    CommentComposer, CommentComposerResponse, CommentSubmission, MentionSearch, MentionSource,
+};
+pub use comment_mentions::{
+    CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
+    parse_mentions, serialize_mention,
 };
 pub use common::{Tone, focus_visible};
 pub use compare_blocks::{

@@ -1378,3 +1378,24 @@ pub fn redline_row(change: &str, block_type: &str) -> String {
 pub fn redline_type_change(old_type: &str, new_type: &str) -> String {
     format!("{old_type} became {new_type}")
 }
+
+/// `addComment`: names a comment composer's text box.
+pub const ADD_COMMENT: &str = "Add a comment";
+/// `comment`: a comment composer's submit button.
+pub const COMMENT: &str = "Comment";
+/// `suggestions`: names a composer's list of suggestions.
+pub const SUGGESTIONS: &str = "Suggestions";
+
+/// `mentionGroupCount`: how many members a group a mention names holds.
+pub fn mention_group_count(count: u64) -> String {
+    if count == 1 {
+        "1 member".to_owned()
+    } else {
+        format!("{count} members")
+    }
+}
+
+/// `removedFromMessage`: announces a pill removed from a composer.
+pub fn removed_from_message(label: &str) -> String {
+    format!("{label} removed")
+}
