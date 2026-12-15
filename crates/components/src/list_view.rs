@@ -1,0 +1,1358 @@
+//! List view: rows to select, act on, reorder, search by typing and scroll through at length
+//! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
+
+use std::collections::BTreeSet;
+
+use egui::{
+    CursorIcon, Event, Id, IdSalt, Key, Rect, Response, Role, ScrollArea, Sense, Stroke, TextureId,
+    Ui, Vec2, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
+    choice::{CheckMark, paint_checkbox_mark},
+    common::{focus_visible, paint_focus_inset},
+    fit::{Step, hold_arrows, one_line, step_pressed},
+    list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
+};
+
+/// Rows a list view draws when it virtualizes by itself: more than this many (RC-LIST-ROW-3.6).
+pub const AUTO_VIRTUALIZE_ROWS: usize = 100;
+
+/// Typed characters join one search while they come within this many seconds (React Aria's
+/// typeahead).
+const TYPEAHEAD_SECONDS: f64 = 1.0;
+
+/// How many rows the reader may select (`selectionMode`, RC-LIST-ROW-3.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SelectionMode {
+    /// No selection. The default.
+    #[default]
+    None,
+    /// One row at most.
+    Single,
+    /// Any number of rows.
+    Multiple,
+}
+
+/// How presses select (`selectionBehavior`, RC-LIST-ROW-3.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SelectionBehavior {
+    /// Each row draws a checkbox, and a press toggles the row. The default.
+    #[default]
+    Toggle,
+    /// A press replaces the selection; Ctrl adds a row and Shift a range.
+    Replace,
+}
+
+/// What starts a row's pointer drag while the list reorders (`reorder.dragTrigger`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum DragTrigger {
+    /// Anywhere on the row. The default.
+    #[default]
+    Row,
+    /// Only its drag handle.
+    Handle,
+}
+
+/// Where moved rows land beside the target row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DropPosition {
+    /// Before the target.
+    Before,
+    /// After the target.
+    After,
+}
+
+/// A drop of dragged rows (`reorder.onMove`, RC-LIST-ROW-3.5). The list never reorders its rows
+/// itself: the owner applies the move and passes the new order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListMove {
+    /// The keys of the rows moved, in list order.
+    pub keys: Vec<String>,
+    /// The row they land beside.
+    pub target: String,
+    /// Before or after it.
+    pub position: DropPosition,
+}
+
+/// One row of a [`ListView`] (`ListViewItem`).
+#[must_use]
+#[derive(Clone, Debug)]
+pub struct ListViewItem {
+    key: String,
+    content: ListRowContent,
+    text_value: Option<String>,
+    url: Option<String>,
+}
+
+impl ListViewItem {
+    /// A row keyed by `key` (unique in its list), titled `title`.
+    pub fn new(key: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            content: ListRowContent::new(title),
+            text_value: None,
+            url: None,
+        }
+    }
+
+    /// The muted line under the title.
+    pub fn meta(mut self, meta: impl Into<String>) -> Self {
+        self.content = self.content.meta(meta);
+        self
+    }
+
+    /// A glyph beside the title and meta.
+    pub fn glyph(mut self, glyph: Glyph) -> Self {
+        self.content = self.content.glyph(glyph);
+        self
+    }
+
+    /// Decorative media before the text.
+    pub fn leading(mut self, leading: Leading) -> Self {
+        self.content = self.content.leading(leading);
+        self
+    }
+
+    /// How the leading media is framed.
+    pub fn leading_variant(mut self, variant: LeadingVariant) -> Self {
+        self.content = self.content.leading_variant(variant);
+        self
+    }
+
+    /// An image thumbnail before the text.
+    pub fn image(self, texture: TextureId) -> Self {
+        self.leading(Leading::Image(texture))
+            .leading_variant(LeadingVariant::Image)
+    }
+
+    /// `Danger` draws the meta line in the danger color.
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.content = self.content.tone(tone);
+        self
+    }
+
+    /// The text typeahead matches; the title by default (RC-LIST-ROW-3.2).
+    pub fn text_value(mut self, text: impl Into<String>) -> Self {
+        self.text_value = Some(text.into());
+        self
+    }
+
+    /// Follows `url` on Enter or a press, as the row's action.
+    pub fn url(mut self, url: impl Into<String>) -> Self {
+        self.url = Some(url.into());
+        self
+    }
+
+    /// The row's key.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    fn text(&self) -> &str {
+        self.text_value
+            .as_deref()
+            .unwrap_or_else(|| self.content.title())
+    }
+}
+
+/// A titled group of rows (`ListViewSection`, RC-LIST-ROW-3.4).
+#[derive(Clone, Debug)]
+pub struct ListViewSection {
+    key: String,
+    title: String,
+    items: Vec<ListViewItem>,
+}
+
+impl ListViewSection {
+    /// A section keyed by `key`, headed `title`, holding `items`.
+    pub fn new(key: impl Into<String>, title: impl Into<String>, items: Vec<ListViewItem>) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            items,
+        }
+    }
+}
+
+/// A row or a section of a [`ListView`].
+#[derive(Clone, Debug)]
+pub enum ListViewEntry {
+    /// A row.
+    Item(ListViewItem),
+    /// A section of rows under a header.
+    Section(ListViewSection),
+}
+
+impl From<ListViewItem> for ListViewEntry {
+    fn from(item: ListViewItem) -> Self {
+        Self::Item(item)
+    }
+}
+
+impl From<ListViewSection> for ListViewEntry {
+    fn from(section: ListViewSection) -> Self {
+        Self::Section(section)
+    }
+}
+
+/// What a list view reported this frame.
+#[derive(Debug)]
+pub struct ListViewResponse {
+    /// The scrolling list.
+    pub response: Response,
+    /// The selection changed (`onSelectionChange`).
+    pub selection_changed: bool,
+    /// The key of the row acted on, by Enter or a press (`onAction`).
+    pub action: Option<String>,
+    /// Rows dropped somewhere else (`reorder.onMove`).
+    pub moved: Option<ListMove>,
+    /// The end of the rows scrolled into view while nothing loads (`onLoadMore`).
+    pub load_more: bool,
+}
+
+/// A keyboard drag in progress: the rows moved and the drop spot, `0..=rows` (before row `n`,
+/// or after the last row).
+#[derive(Clone, Debug, Default)]
+struct KeyDrag {
+    keys: Vec<String>,
+    spot: usize,
+}
+
+/// What the view remembers between frames.
+#[derive(Clone, Debug, Default)]
+struct ViewMemory {
+    stop: Option<String>,
+    focused: Option<String>,
+    pending_focus: Option<String>,
+    anchor: Option<String>,
+    typed: String,
+    typed_at: f64,
+    handle_focus: Option<String>,
+    key_drag: Option<KeyDrag>,
+    pointer_drag: Option<Vec<String>>,
+}
+
+/// One drawn line of the list: a section header or a row.
+enum Line<'a> {
+    Header(&'a ListViewSection),
+    Item(&'a ListViewItem),
+}
+
+/// A list of rows on a grid: selection, actions, sections, typeahead, reordering and long or
+/// incrementally loaded lists (`ListView`, RC-LIST-ROW-3).
+#[must_use = "show it with `view.show(ui, ..)`"]
+#[allow(clippy::struct_excessive_bools)] // Each flag is one ui-components prop.
+pub struct ListView {
+    id_salt: IdSalt,
+    label: String,
+    selection_mode: SelectionMode,
+    selection_behavior: SelectionBehavior,
+    disallow_empty: bool,
+    disabled_keys: Vec<String>,
+    divided: bool,
+    sticky_headers: bool,
+    reorder: Option<DragTrigger>,
+    virtualized: Option<bool>,
+    row_height: f32,
+    loading: Option<ListLoading>,
+    empty: String,
+    actions: bool,
+    loads_more: bool,
+    max_height: Option<f32>,
+}
+
+/// One frame's work, shared by the rows as they draw.
+struct Pass<'s> {
+    id: Id,
+    memory: ViewMemory,
+    selection: &'s mut BTreeSet<String>,
+    selection_changed: bool,
+    action: Option<String>,
+    moved: Option<ListMove>,
+    step: Option<(usize, Step)>,
+    typed: Option<(usize, String)>,
+    focused: Option<String>,
+    order: Vec<String>,
+    row_rects: Vec<(String, Rect)>,
+    drop_line: Option<(f32, f32, f32)>,
+}
+
+impl ListView {
+    /// A list view keyed by `id_salt`, unique among its siblings.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self {
+            id_salt: IdSalt::new(id_salt),
+            label: String::new(),
+            selection_mode: SelectionMode::None,
+            selection_behavior: SelectionBehavior::Toggle,
+            disallow_empty: false,
+            disabled_keys: Vec::new(),
+            divided: false,
+            sticky_headers: false,
+            reorder: None,
+            virtualized: None,
+            // rowHeight: 48 by default
+            row_height: 48.0,
+            loading: None,
+            empty: String::new(),
+            actions: false,
+            loads_more: false,
+            max_height: None,
+        }
+    }
+
+    /// The list's accessible name.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// How many rows the reader may select (RC-LIST-ROW-3.3).
+    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
+        self.selection_mode = mode;
+        self
+    }
+
+    /// Whether presses toggle rows (with checkboxes) or replace the selection.
+    pub fn selection_behavior(mut self, behavior: SelectionBehavior) -> Self {
+        self.selection_behavior = behavior;
+        self
+    }
+
+    /// Keeps at least one row selected (`disallowEmptySelection`).
+    pub fn disallow_empty_selection(mut self, disallow: bool) -> Self {
+        self.disallow_empty = disallow;
+        self
+    }
+
+    /// Rows that cannot be focused, selected, acted on or moved (`disabledKeys`).
+    pub fn disabled_keys(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.disabled_keys = keys.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Draws dividers between rows.
+    pub fn divided(mut self, divided: bool) -> Self {
+        self.divided = divided;
+        self
+    }
+
+    /// Keeps the header of the section in view at the top while its rows scroll
+    /// (RC-LIST-ROW-3.4).
+    pub fn sticky_headers(mut self, sticky: bool) -> Self {
+        self.sticky_headers = sticky;
+        self
+    }
+
+    /// Lets the reader reorder rows by drag and drop, started by `trigger`; `None` turns it off
+    /// (RC-LIST-ROW-3.5). Read drops from [`ListViewResponse::moved`].
+    pub fn reorder(mut self, trigger: Option<DragTrigger>) -> Self {
+        self.reorder = trigger;
+        self
+    }
+
+    /// `Some(true)` draws only the rows in view, `Some(false)` every row; unset, the list
+    /// virtualizes by itself past [`AUTO_VIRTUALIZE_ROWS`] rows without sticky headers
+    /// (RC-LIST-ROW-3.6).
+    pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
+        self.virtualized = virtualized;
+        self
+    }
+
+    /// The height of each row while virtualized; 48 by default, and not above 0 means 48.
+    pub fn row_height(mut self, height: f32) -> Self {
+        self.row_height = if height > 0.0 { height } else { 48.0 };
+        self
+    }
+
+    /// Shows the loading row while rows load (RC-LIST-ROW-3.6).
+    pub fn loading(mut self, loading: Option<ListLoading>) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    /// What the empty list shows while nothing loads.
+    pub fn empty_state(mut self, text: impl Into<String>) -> Self {
+        self.empty = text.into();
+        self
+    }
+
+    /// Reports Enter and presses as actions (`onAction`); with toggled selection, presses then
+    /// act and the checkbox selects.
+    pub fn actions(mut self, actions: bool) -> Self {
+        self.actions = actions;
+        self
+    }
+
+    /// Reports [`ListViewResponse::load_more`] when the end of the rows comes into view
+    /// (`onLoadMore`).
+    pub fn loads_more(mut self, loads_more: bool) -> Self {
+        self.loads_more = loads_more;
+        self
+    }
+
+    /// Caps the list's height; it scrolls beyond it.
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.max_height = Some(height);
+        self
+    }
+
+    /// Whether the list draws only the rows in view, given how many rows it has.
+    pub fn virtualizes(&self, rows: usize) -> bool {
+        self.virtualized
+            .unwrap_or(rows > AUTO_VIRTUALIZE_ROWS && !self.sticky_headers)
+    }
+
+    /// Shows the list of `entries`, selecting into `selection`; `trailing` draws a row's trailing
+    /// controls after its text.
+    pub fn show(
+        self,
+        ui: &mut Ui,
+        entries: &[ListViewEntry],
+        selection: &mut BTreeSet<String>,
+        mut trailing: impl FnMut(&mut Ui, &ListViewItem),
+    ) -> ListViewResponse {
+        let id = ui.make_persistent_id(self.id_salt);
+        let lines = flatten(entries);
+        let items: Vec<&ListViewItem> = lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Item(item) => Some(*item),
+                Line::Header(_) => None,
+            })
+            .collect();
+        let mut memory: ViewMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        if memory.stop.is_none() {
+            memory.stop = items
+                .iter()
+                .find(|item| !self.is_disabled(&item.key))
+                .map(|item| item.key.clone());
+        }
+        let virtualized = self.virtualizes(items.len());
+        let mut pass = Pass {
+            id,
+            memory,
+            selection,
+            selection_changed: false,
+            action: None,
+            moved: None,
+            step: None,
+            typed: None,
+            focused: None,
+            order: items.iter().map(|item| item.key.clone()).collect(),
+            row_rects: Vec::new(),
+            drop_line: None,
+        };
+        let mut area = ScrollArea::vertical()
+            .id_salt(id.with("scroll"))
+            .auto_shrink([false, true]);
+        if let Some(height) = self.max_height {
+            area = area.max_height(height);
+        }
+        // A focus move to a row outside a virtualized window scrolls it in first.
+        if virtualized
+            && let Some(pending) = &pass.memory.pending_focus
+            && let Some(index) = lines
+                .iter()
+                .position(|line| matches!(line, Line::Item(item) if &item.key == pending))
+        {
+            let offset_key = id.with("offset");
+            let (top, height): (f32, f32) = ui
+                .data(|data| data.get_temp(offset_key))
+                .unwrap_or((0.0, 0.0));
+            #[allow(clippy::cast_precision_loss)] // Row counts stay far below 2^24.
+            let row_top = index as f32 * self.row_height;
+            if row_top < top || row_top + self.row_height > top + height {
+                area = area.vertical_scroll_offset((row_top - height / 2.0).max(0.0));
+            }
+        }
+        let theme = Theme::of(ui);
+        let mut load_more = false;
+        let spacing = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let output = if lines.is_empty() {
+            area.show(ui, |ui| {
+                self.empty_or_loading(ui, &theme);
+            })
+        } else if virtualized {
+            area.show_rows(
+                ui,
+                self.row_height,
+                lines.len() + usize::from(self.loading.is_some()),
+                |ui, range| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for index in range {
+                        if let Some(line) = lines.get(index) {
+                            self.draw_line(
+                                ui,
+                                &mut pass,
+                                &lines,
+                                index,
+                                line,
+                                Some(self.row_height),
+                                &mut trailing,
+                                &theme,
+                            );
+                        } else {
+                            Self::loader(ui);
+                        }
+                        if index + 1 >= lines.len() {
+                            load_more = true;
+                        }
+                    }
+                },
+            )
+        } else {
+            area.show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut headers = Vec::new();
+                for (index, line) in lines.iter().enumerate() {
+                    let rect = self.draw_line(
+                        ui,
+                        &mut pass,
+                        &lines,
+                        index,
+                        line,
+                        None,
+                        &mut trailing,
+                        &theme,
+                    );
+                    if let Line::Header(section) = line {
+                        headers.push((section, rect));
+                    }
+                }
+                if self.loading.is_some() {
+                    Self::loader(ui);
+                }
+                if ui.is_rect_visible(Rect::from_min_size(
+                    ui.cursor().min - vec2(0.0, 1.0),
+                    vec2(1.0, 1.0),
+                )) {
+                    load_more = true;
+                }
+                if self.sticky_headers {
+                    paint_sticky_header(ui, &headers, &theme);
+                }
+            })
+        };
+        ui.spacing_mut().item_spacing.y = spacing;
+        let viewport = output.inner_rect;
+        ui.data_mut(|data| {
+            data.insert_temp(
+                id.with("offset"),
+                (output.state.clamped_offset().y, viewport.height()),
+            )
+        });
+        let response = ui.interact(viewport, id.with("list"), Sense::hover());
+        let load_more = load_more && self.loads_more && self.loading.is_none();
+        self.finish(ui, &mut pass, &items);
+        if let Some((y, left, right)) = pass.drop_line {
+            // .ui-list-view__drop-indicator::before { inset-inline: 8px; height: 2px }
+            let line = Rect::from_min_max(pos2(left + 8.0, y - 1.0), pos2(right - 8.0, y + 1.0))
+                .intersect(viewport.expand(1.0));
+            ui.painter().rect_filled(
+                line,
+                rusty_theme::radius(theme.tokens.radius_full),
+                theme.accent(),
+            );
+        }
+        let label = self.label.clone();
+        let multiple = self.selection_mode == SelectionMode::Multiple;
+        let busy = self.loading.is_some();
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(Role::Grid);
+            if !label.is_empty() {
+                node.set_label(label);
+            }
+            if multiple {
+                node.set_multiselectable();
+            }
+            if busy {
+                node.set_busy();
+            }
+        });
+        let Pass {
+            memory,
+            selection_changed,
+            action,
+            moved,
+            ..
+        } = pass;
+        ui.data_mut(|data| data.insert_temp(id, memory));
+        ListViewResponse {
+            response,
+            selection_changed,
+            action,
+            moved,
+            load_more,
+        }
+    }
+
+    fn is_disabled(&self, key: &str) -> bool {
+        self.disabled_keys.iter().any(|disabled| disabled == key)
+    }
+
+    fn checkboxes(&self) -> bool {
+        self.selection_mode != SelectionMode::None
+            && self.selection_behavior == SelectionBehavior::Toggle
+    }
+
+    /// The empty state, or the loading row alone while rows load and none are drawn yet.
+    fn empty_or_loading(&self, ui: &mut Ui, theme: &Theme) {
+        if self.loading.is_some() {
+            Self::loader(ui);
+        } else if !self.empty.is_empty() {
+            // .ui-list-view[data-empty] { padding: 12px 8px; color: muted; font-style: italic }
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(8, 12))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(&self.empty)
+                            .italics()
+                            .color(theme.muted())
+                            .font(theme.font(theme.tokens.font_size_md, Weight::Regular)),
+                    );
+                });
+        }
+    }
+
+    /// The loading row: a small loading empty state (RC-LIST-ROW-3.6).
+    fn loader(ui: &mut Ui) {
+        // .ui-list-view__loader { padding: 8px 12px }
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                EmptyState::new("Loading")
+                    .variant(EmptyVariant::Loading)
+                    .size(Size::Sm)
+                    .show(ui, |_| ());
+            });
+    }
+
+    #[allow(clippy::too_many_arguments)] // One line of the list, with the frame's shared state.
+    fn draw_line(
+        &self,
+        ui: &mut Ui,
+        pass: &mut Pass<'_>,
+        lines: &[Line<'_>],
+        index: usize,
+        line: &Line<'_>,
+        fixed: Option<f32>,
+        trailing: &mut impl FnMut(&mut Ui, &ListViewItem),
+        theme: &Theme,
+    ) -> Rect {
+        match line {
+            Line::Header(section) => header(ui, section, fixed, theme),
+            Line::Item(item) => {
+                let previous_item = index > 0 && matches!(lines[index - 1], Line::Item(_));
+                self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // A row's parts in order.
+    fn draw_item(
+        &self,
+        ui: &mut Ui,
+        pass: &mut Pass<'_>,
+        index: usize,
+        item: &ListViewItem,
+        divided: bool,
+        fixed: Option<f32>,
+        trailing: &mut impl FnMut(&mut Ui, &ListViewItem),
+        theme: &Theme,
+    ) -> Rect {
+        let tokens = theme.tokens;
+        let row_id = pass.id.with(("row", &item.key));
+        let disabled = self.is_disabled(&item.key);
+        let selected = pass.selection.contains(&item.key);
+        let is_stop = !disabled && pass.memory.stop.as_deref() == Some(item.key.as_str());
+        let dragging = pass
+            .memory
+            .pointer_drag
+            .as_ref()
+            .or(pass.memory.key_drag.as_ref().map(|drag| &drag.keys))
+            .is_some_and(|keys| keys.contains(&item.key));
+        if self.divided && divided {
+            let y = ui.cursor().min.y;
+            ui.painter().hline(
+                ui.available_rect_before_wrap().x_range(),
+                y + 0.5,
+                Stroke::new(1.0, theme.border()),
+            );
+            ui.add_space(1.0);
+        }
+        let width = ui.available_width();
+        let left = ui.cursor().min.x;
+        let top = ui.cursor().min.y;
+        // .ui-list-view-item { gap: 8px; min-height: 40px; padding: 4px 8px }
+        let mut x = left + 8.0;
+        let handle_x = self.reorder.map(|_| {
+            let at = x;
+            x += 20.0 + 8.0;
+            at
+        });
+        let check_x = self.checkboxes().then(|| {
+            let at = x;
+            x += Size::Sm.mark_size(tokens) + 8.0;
+            at
+        });
+        let trail_key = row_id.with("trail");
+        let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let text_right = left + width
+            - 8.0
+            - if trail_width > 0.0 {
+                trail_width + 8.0
+            } else {
+                0.0
+            };
+        let color = if disabled {
+            theme.muted()
+        } else {
+            theme.text()
+        };
+        let layout = item.content.layout(ui, (text_right - x).max(0.0), color);
+        let height = fixed.unwrap_or((layout.size.y + 8.0).max(40.0));
+        let rect = Rect::from_min_size(pos2(left, top), vec2(width, height));
+        let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
+        let sense = match (disabled, is_stop, drag_by_row) {
+            (true, _, _) => Sense::hover(),
+            (false, true, true) => Sense::click_and_drag(),
+            (false, true, false) => Sense::click(),
+            (false, false, true) => Sense::CLICK | Sense::DRAG,
+            (false, false, false) => Sense::CLICK,
+        };
+        let response = ui.interact(rect, row_id, sense);
+        let name = item.content.name();
+        let selectable = self.selection_mode != SelectionMode::None;
+        response.widget_info(|| {
+            if selectable {
+                WidgetInfo::selected(Role::Row, !disabled, selected, &name)
+            } else {
+                WidgetInfo::labeled(Role::Row, !disabled, &name)
+            }
+        });
+        pass.row_rects.push((item.key.clone(), rect));
+        let asked = ui.input(|input| {
+            input.has_accesskit_action_request(row_id, egui::accesskit::Action::Focus)
+        });
+        if asked && !disabled && !is_stop {
+            pass.memory.stop = Some(item.key.clone());
+            pass.memory.pending_focus = Some(item.key.clone());
+            ui.ctx().request_repaint();
+        }
+        if pass.memory.pending_focus.as_deref() == Some(item.key.as_str()) && !disabled {
+            ui.memory_mut(|memory| memory.request_focus(row_id));
+            response.scroll_to_me(None);
+            pass.memory.pending_focus = None;
+        }
+        // Leading controls: the drag handle, then the selection checkbox (RC-LIST-ROW-4.1).
+        let mut handle_response = None;
+        if let Some(hx) = handle_x {
+            let handle_rect =
+                Rect::from_center_size(pos2(hx + 10.0, rect.center().y), Vec2::splat(20.0));
+            let focus_handle = pass.memory.handle_focus.as_deref() == Some(item.key.as_str());
+            let handle = ui.put(
+                handle_rect,
+                DragHandle::new(format!("Drag {}", item.content.title()))
+                    .enabled(!disabled)
+                    .tab_stop(focus_handle),
+            );
+            handle_response = Some(handle);
+        }
+        if let Some(cx) = check_x {
+            let side = Size::Sm.mark_size(tokens);
+            let mark =
+                Rect::from_center_size(pos2(cx + side / 2.0, rect.center().y), Vec2::splat(side));
+            let check = ui.interact(
+                mark.expand(2.0),
+                row_id.with("check"),
+                if disabled {
+                    Sense::hover()
+                } else {
+                    Sense::CLICK
+                },
+            );
+            check.widget_info(|| {
+                WidgetInfo::selected(
+                    Role::CheckBox,
+                    !disabled,
+                    selected,
+                    format!("Select {}", item.content.title()),
+                )
+            });
+            if check.clicked() {
+                self.toggle(pass, &item.key);
+            }
+            paint_checkbox_mark(
+                ui,
+                mark,
+                CheckMark {
+                    checked: selected,
+                    hovered: check.hovered(),
+                    enabled: !disabled,
+                    ..CheckMark::default()
+                },
+                theme,
+            );
+        }
+        // Trailing controls.
+        let trail_rect = Rect::from_min_max(
+            pos2(text_right + 8.0, top),
+            pos2(left + width - 8.0, top + height),
+        );
+        let mut trail_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(trail_key)
+                .max_rect(trail_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        // .ui-list-view-item__trailing { gap: 4px }
+        trail_ui.spacing_mut().item_spacing.x = 4.0;
+        trailing(&mut trail_ui, item);
+        let used = trail_ui.min_rect();
+        let measured = if used.width() > 0.5 {
+            used.width()
+        } else {
+            0.0
+        };
+        if (measured - trail_width).abs() > 0.5 {
+            ui.data_mut(|data| data.insert_temp(trail_key, measured));
+            ui.ctx().request_repaint();
+        }
+        ui.allocate_rect(rect, Sense::hover());
+        // Paint.
+        if ui.is_rect_visible(rect) {
+            let mut painter = ui.painter().clone();
+            if dragging {
+                painter.multiply_opacity(tokens.dragging_opacity);
+            }
+            let corner = rusty_theme::radius(tokens.radius);
+            let fill = if selected {
+                Some(theme.selected())
+            } else if !disabled && (response.hovered() || response.is_pointer_button_down_on()) {
+                Some(theme.hover())
+            } else {
+                None
+            };
+            if let Some(fill) = fill {
+                painter.rect_filled(rect, corner, fill);
+            }
+            ListRowContent::paint(&layout, &painter, x, rect.center().y, color, theme);
+            if focus_visible(&response) {
+                paint_focus_inset(&painter, rect, corner, theme);
+            }
+        }
+        if disabled {
+            return rect;
+        }
+        if self.reorder.is_some() {
+            response.clone().on_hover_cursor(if drag_by_row {
+                CursorIcon::Grab
+            } else {
+                CursorIcon::Default
+            });
+        }
+        // Presses by pointer (or assistive technology); Enter and Space are keys below, though
+        // egui reports them as clicks on a focused widget.
+        let keyed = response.has_focus()
+            && ui.input(|input| input.key_pressed(Key::Enter) || input.key_pressed(Key::Space));
+        if keyed {
+        } else if response.double_clicked()
+            && self.actions
+            && self.selection_behavior == SelectionBehavior::Replace
+        {
+            self.act(ui, pass, item);
+        } else if response.clicked() {
+            self.press(ui, pass, item);
+        }
+        // Keys on the focused row.
+        if response.has_focus() {
+            pass.focused = Some(item.key.clone());
+            hold_arrows(ui, &response);
+            if let Some(step) = step_pressed(ui, true, false) {
+                pass.step = Some((index, step));
+            }
+            let (enter, space, right) = ui.input(|input| {
+                (
+                    input.key_pressed(Key::Enter),
+                    input.key_pressed(Key::Space),
+                    input.key_pressed(Key::ArrowRight),
+                )
+            });
+            if enter {
+                self.act(ui, pass, item);
+            }
+            if space && selectable {
+                self.toggle(pass, &item.key);
+            }
+            if right && self.reorder.is_some() {
+                pass.memory.handle_focus = Some(item.key.clone());
+                ui.memory_mut(|memory| {
+                    memory
+                        .request_focus(handle_response.as_ref().map_or(row_id, |handle| handle.id));
+                });
+            }
+            let typed: String = ui.input(|input| {
+                if input.modifiers.command || input.modifiers.alt {
+                    return String::new();
+                }
+                input
+                    .events
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::Text(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect()
+            });
+            if !typed.is_empty() && typed.trim() != "" {
+                pass.typed = Some((index, typed));
+            }
+        }
+        if let Some(handle) = &handle_response {
+            self.handle_keys(ui, pass, handle, item, row_id);
+            if self.reorder == Some(DragTrigger::Handle) && handle.drag_started() {
+                pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
+            }
+            if handle.drag_stopped() {
+                self.drop_pointer(ui, pass);
+            }
+        }
+        if drag_by_row && response.drag_started() {
+            pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
+        }
+        if drag_by_row && response.drag_stopped() {
+            self.drop_pointer(ui, pass);
+        }
+        rect
+    }
+
+    /// Keys on a focused drag handle: Arrow Left back to the row, Enter to start, move and drop
+    /// a keyboard drag, Escape to cancel it.
+    fn handle_keys(
+        &self,
+        ui: &Ui,
+        pass: &mut Pass<'_>,
+        handle: &Response,
+        item: &ListViewItem,
+        row_id: Id,
+    ) {
+        if !handle.has_focus() {
+            if pass.memory.handle_focus.as_deref() == Some(item.key.as_str())
+                && ui
+                    .ctx()
+                    .memory(|memory| memory.focused() != Some(handle.id))
+                && pass.memory.key_drag.is_none()
+            {
+                pass.memory.handle_focus = None;
+            }
+            return;
+        }
+        pass.focused = Some(item.key.clone());
+        hold_arrows(ui, handle);
+        let (left, escape, up, down) = ui.input(|input| {
+            (
+                input.key_pressed(Key::ArrowLeft),
+                input.key_pressed(Key::Escape),
+                input.key_pressed(Key::ArrowUp),
+                input.key_pressed(Key::ArrowDown),
+            )
+        });
+        if pass.memory.key_drag.is_some() {
+            if escape {
+                pass.memory.key_drag = None;
+                ui.memory_mut(|memory| memory.request_focus(handle.id));
+            } else if DragHandle::keyboard_drag_requested(handle) {
+                if let Some(drag) = pass.memory.key_drag.take() {
+                    pass.moved = self.finish_drop(pass, &drag.keys, drag.spot);
+                }
+            } else if up || down {
+                let keys = pass
+                    .memory
+                    .key_drag
+                    .as_ref()
+                    .map(|drag| drag.keys.clone())
+                    .unwrap_or_default();
+                let from = pass.memory.key_drag.as_ref().map_or(0, |drag| drag.spot);
+                let spot = Self::next_spot(pass.memory_items(), &keys, from, down);
+                if let Some(drag) = &mut pass.memory.key_drag {
+                    drag.spot = spot;
+                }
+            }
+            return;
+        }
+        if left {
+            pass.memory.handle_focus = None;
+            ui.memory_mut(|memory| memory.request_focus(row_id));
+        } else if DragHandle::keyboard_drag_requested(handle) {
+            let keys = self.drag_keys(pass, &item.key);
+            let order = pass.memory_items();
+            let start = order.iter().position(|key| key == &item.key).unwrap_or(0);
+            let spot = Self::next_spot(order, &keys, start, true);
+            pass.memory.key_drag = Some(KeyDrag { keys, spot });
+        }
+    }
+
+    /// The rows a drag of `key` moves: the selection when the row is in it, else the row.
+    fn drag_keys(&self, pass: &Pass<'_>, key: &str) -> Vec<String> {
+        if pass.selection.contains(key) {
+            pass.selection
+                .iter()
+                .filter(|selected| !self.is_disabled(selected))
+                .cloned()
+                .collect()
+        } else {
+            vec![key.to_owned()]
+        }
+    }
+
+    /// The next drop spot from `from` that is not on or beside a dragged row.
+    fn next_spot(order: &[String], keys: &[String], from: usize, forward: bool) -> usize {
+        let allowed = |spot: usize| spot_allowed(order, keys, spot);
+        let candidates: Vec<usize> = if forward {
+            (from + 1..=order.len()).collect()
+        } else {
+            (0..from).rev().collect()
+        };
+        candidates
+            .into_iter()
+            .find(|&spot| allowed(spot))
+            .unwrap_or(from)
+    }
+
+    /// Ends a pointer drag over the spot under the pointer.
+    fn drop_pointer(&self, ui: &Ui, pass: &mut Pass<'_>) {
+        let Some(keys) = pass.memory.pointer_drag.take() else {
+            return;
+        };
+        let pointer = ui.ctx().pointer_latest_pos();
+        if let Some(spot) = pointer.and_then(|pointer| pointer_spot(pass, pointer.y)) {
+            pass.moved = self.finish_drop(pass, &keys, spot);
+        }
+    }
+
+    /// The move a drop of `keys` at `spot` reports: refused on or beside a dragged row, and
+    /// without the rows disabled by now.
+    fn finish_drop(&self, pass: &Pass<'_>, keys: &[String], spot: usize) -> Option<ListMove> {
+        let order = pass.memory_items();
+        if !spot_allowed(order, keys, spot) {
+            return None;
+        }
+        let moved: Vec<String> = order
+            .iter()
+            .filter(|key| keys.contains(key) && !self.is_disabled(key))
+            .cloned()
+            .collect();
+        if moved.is_empty() {
+            return None;
+        }
+        let (target, position) = if spot < order.len() {
+            (order[spot].clone(), DropPosition::Before)
+        } else {
+            (order.last()?.clone(), DropPosition::After)
+        };
+        Some(ListMove {
+            keys: moved,
+            target,
+            position,
+        })
+    }
+
+    /// A press on a row: an action, or a selection change.
+    fn press(&self, ui: &Ui, pass: &mut Pass<'_>, item: &ListViewItem) {
+        let selectable = self.selection_mode != SelectionMode::None;
+        match self.selection_behavior {
+            SelectionBehavior::Toggle if selectable && !self.actions && item.url.is_none() => {
+                self.toggle(pass, &item.key);
+            }
+            SelectionBehavior::Replace if selectable => {
+                let modifiers = ui.input(|input| input.modifiers);
+                if modifiers.command {
+                    self.toggle(pass, &item.key);
+                } else if modifiers.shift && self.selection_mode == SelectionMode::Multiple {
+                    self.select_range(pass, &item.key);
+                } else {
+                    self.replace(pass, &item.key);
+                }
+            }
+            _ => self.act(ui, pass, item),
+        }
+        pass.memory.stop = Some(item.key.clone());
+        pass.memory.pending_focus = Some(item.key.clone());
+    }
+
+    /// Runs a row's action: follows its URL or reports it.
+    fn act(&self, ui: &Ui, pass: &mut Pass<'_>, item: &ListViewItem) {
+        if let Some(url) = &item.url {
+            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+            pass.action = Some(item.key.clone());
+        } else if self.actions {
+            pass.action = Some(item.key.clone());
+        }
+    }
+
+    fn toggle(&self, pass: &mut Pass<'_>, key: &str) {
+        if self.selection_mode == SelectionMode::None || self.is_disabled(key) {
+            return;
+        }
+        if pass.selection.contains(key) {
+            if self.disallow_empty && pass.selection.len() == 1 {
+                return;
+            }
+            pass.selection.remove(key);
+        } else {
+            if self.selection_mode == SelectionMode::Single {
+                pass.selection.clear();
+            }
+            pass.selection.insert(key.to_owned());
+        }
+        pass.memory.anchor = Some(key.to_owned());
+        pass.selection_changed = true;
+    }
+
+    fn replace(&self, pass: &mut Pass<'_>, key: &str) {
+        if self.selection_mode == SelectionMode::None || self.is_disabled(key) {
+            return;
+        }
+        let already = pass.selection.len() == 1 && pass.selection.contains(key);
+        if !already {
+            pass.selection.clear();
+            pass.selection.insert(key.to_owned());
+            pass.selection_changed = true;
+        }
+        pass.memory.anchor = Some(key.to_owned());
+    }
+
+    fn select_range(&self, pass: &mut Pass<'_>, key: &str) {
+        let order = pass.memory_items().to_vec();
+        let anchor = pass.memory.anchor.clone().unwrap_or_else(|| key.to_owned());
+        let (Some(from), Some(to)) = (
+            order.iter().position(|k| k == &anchor),
+            order.iter().position(|k| k == key),
+        ) else {
+            return self.replace(pass, key);
+        };
+        let (low, high) = (from.min(to), from.max(to));
+        pass.selection.clear();
+        for key in &order[low..=high] {
+            if !self.is_disabled(key) {
+                pass.selection.insert(key.clone());
+            }
+        }
+        pass.selection_changed = true;
+    }
+
+    /// After every row drew: arrow moves, typeahead, the pointer drag's landing spot and the
+    /// tab stop.
+    fn finish(&self, ui: &Ui, pass: &mut Pass<'_>, items: &[&ListViewItem]) {
+        let keys: Vec<String> = items.iter().map(|item| item.key.clone()).collect();
+        let usable = |index: usize| !self.is_disabled(&keys[index]);
+        let mut target: Option<usize> = None;
+        if let Some(focused) = &pass.focused {
+            let from = keys.iter().position(|key| key == focused);
+            if let (Some(from), Some((_, step))) = (from, pass.step) {
+                target = crate::fit::step_target(step, from, keys.len(), usable);
+            }
+            if let (Some(from), Some((_, typed))) = (from, pass.typed.clone()) {
+                let now = ui.input(|input| input.time);
+                if now - pass.memory.typed_at > TYPEAHEAD_SECONDS {
+                    pass.memory.typed.clear();
+                }
+                pass.memory.typed.push_str(&typed.to_lowercase());
+                pass.memory.typed_at = now;
+                let search = pass.memory.typed.clone();
+                let start = if search.chars().count() > 1 {
+                    from
+                } else {
+                    from + 1
+                };
+                target = (0..keys.len())
+                    .map(|offset| (start + offset) % keys.len())
+                    .find(|&index| {
+                        usable(index) && items[index].text().to_lowercase().starts_with(&search)
+                    })
+                    .or(target);
+            }
+        }
+        if let Some(target) = target {
+            let key = keys[target].clone();
+            if self.selection_behavior == SelectionBehavior::Replace
+                && self.selection_mode != SelectionMode::None
+                && !ui.input(|input| input.modifiers.command)
+            {
+                if ui.input(|input| input.modifiers.shift)
+                    && self.selection_mode == SelectionMode::Multiple
+                {
+                    self.select_range(pass, &key);
+                } else {
+                    self.replace(pass, &key);
+                }
+            }
+            pass.memory.stop = Some(key.clone());
+            pass.memory.pending_focus = Some(key);
+            ui.ctx().request_repaint();
+        } else if let Some(focused) = &pass.focused {
+            pass.memory.stop = Some(focused.clone());
+        }
+        // The stop moves off a disabled or removed row (RC-LIST-ROW-1.2 for lists).
+        let stop_usable = pass.memory.stop.as_ref().is_some_and(|stop| {
+            keys.iter()
+                .enumerate()
+                .any(|(index, key)| key == stop && usable(index))
+        });
+        if !stop_usable {
+            pass.memory.stop = (0..keys.len())
+                .find(|&index| usable(index))
+                .map(|index| keys[index].clone());
+        }
+        pass.memory.focused.clone_from(&pass.focused);
+        // Where a pointer drag would land, or the keyboard drag's spot.
+        let spot = if pass.memory.pointer_drag.is_some() {
+            ui.ctx()
+                .pointer_latest_pos()
+                .and_then(|pointer| pointer_spot(pass, pointer.y))
+        } else {
+            pass.memory.key_drag.as_ref().map(|drag| drag.spot)
+        };
+        let dragged = pass
+            .memory
+            .pointer_drag
+            .clone()
+            .or_else(|| pass.memory.key_drag.as_ref().map(|drag| drag.keys.clone()));
+        if let (Some(spot), Some(dragged)) = (spot, dragged)
+            && spot_allowed(&keys, &dragged, spot)
+        {
+            pass.drop_line = spot_line(pass, &keys, items, spot);
+        }
+    }
+}
+
+impl Pass<'_> {
+    /// The keys of this frame's rows, in order.
+    fn memory_items(&self) -> &[String] {
+        self.order.as_slice()
+    }
+}
+
+/// The rows and section headers of `entries`, in drawing order.
+fn flatten(entries: &[ListViewEntry]) -> Vec<Line<'_>> {
+    let mut lines = Vec::new();
+    for entry in entries {
+        match entry {
+            ListViewEntry::Item(item) => lines.push(Line::Item(item)),
+            ListViewEntry::Section(section) => {
+                lines.push(Line::Header(section));
+                lines.extend(section.items.iter().map(Line::Item));
+            }
+        }
+    }
+    lines
+}
+
+/// Whether dropping `keys` at `spot` is allowed: not on or beside a dragged row.
+fn spot_allowed(order: &[String], keys: &[String], spot: usize) -> bool {
+    let on = order.get(spot).is_some_and(|key| keys.contains(key));
+    let after = spot > 0 && order.get(spot - 1).is_some_and(|key| keys.contains(key));
+    !on && !after
+}
+
+/// The drop spot under the pointer at `y`: before the first drawn row whose middle is below it.
+fn pointer_spot(pass: &Pass<'_>, y: f32) -> Option<usize> {
+    let mut last = None;
+    for (key, rect) in &pass.row_rects {
+        let index = pass.order.iter().position(|k| k == key)?;
+        if y < rect.center().y {
+            return Some(index);
+        }
+        last = Some(index + 1);
+    }
+    last
+}
+
+/// The drop line of `spot`: its height and horizontal extent, from the drawn rows.
+fn spot_line(
+    pass: &Pass<'_>,
+    keys: &[String],
+    _items: &[&ListViewItem],
+    spot: usize,
+) -> Option<(f32, f32, f32)> {
+    let rect_of = |key: &String| {
+        pass.row_rects
+            .iter()
+            .find(|(drawn, _)| drawn == key)
+            .map(|(_, rect)| *rect)
+    };
+    if let Some(key) = keys.get(spot) {
+        let rect = rect_of(key)?;
+        Some((rect.top(), rect.left(), rect.right()))
+    } else {
+        // .ui-list-view__drop-indicator:last-child::before { top: -2px }
+        let rect = rect_of(keys.last()?)?;
+        Some((rect.bottom() - 1.0, rect.left(), rect.right()))
+    }
+}
+
+/// A section's header row (RC-LIST-ROW-3.4).
+fn header(ui: &mut Ui, section: &ListViewSection, fixed: Option<f32>, theme: &Theme) -> Rect {
+    let tokens = theme.tokens;
+    let width = ui.available_width();
+    // .ui-list-view-section__header { padding: 6px 8px 2px; uppercase; strong; sm; muted }
+    let (galley, _) = one_line(
+        ui,
+        &section.title.to_uppercase(),
+        theme.font(tokens.font_size_sm, Weight::Strong),
+        theme.muted(),
+        width - 16.0,
+    );
+    let height = fixed.unwrap_or(galley.size().y + 8.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, &section.title));
+    let _ = &section.key;
+    if ui.is_rect_visible(rect) {
+        paint_header(ui.painter(), rect, &galley, fixed.is_some(), theme);
+    }
+    rect
+}
+
+fn paint_header(
+    painter: &egui::Painter,
+    rect: Rect,
+    galley: &std::sync::Arc<egui::Galley>,
+    centred: bool,
+    theme: &Theme,
+) {
+    painter.rect_filled(rect, 0.0, theme.canvas());
+    let y = if centred {
+        rect.center().y - galley.size().y / 2.0
+    } else {
+        rect.top() + 6.0
+    };
+    painter.galley(pos2(rect.left() + 8.0, y), galley.clone(), theme.muted());
+}
+
+/// Keeps the header of the section scrolled past in view at the top (`data-sticky-headers`).
+fn paint_sticky_header(ui: &Ui, headers: &[(&&ListViewSection, Rect)], theme: &Theme) {
+    let top = ui.clip_rect().top();
+    let Some(current) = headers.iter().rposition(|(_, rect)| rect.top() < top) else {
+        return;
+    };
+    let (section, rect) = headers[current];
+    let mut y = top;
+    if let Some((_, next)) = headers.get(current + 1) {
+        y = y.min(next.top() - rect.height());
+    }
+    let tokens = theme.tokens;
+    let (galley, _) = one_line(
+        ui,
+        &section.title.to_uppercase(),
+        theme.font(tokens.font_size_sm, Weight::Strong),
+        theme.muted(),
+        rect.width() - 16.0,
+    );
+    let sticky = Rect::from_min_size(pos2(rect.left(), y), rect.size());
+    paint_header(ui.painter(), sticky, &galley, false, theme);
+}

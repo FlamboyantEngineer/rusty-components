@@ -2,12 +2,12 @@
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
 //! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
-//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces
-//! and reaction bars; and display pieces: markers, skeletons, labels, meta lines, bubbles,
-//! messages, expand toggles, copy buttons, save statuses, inline errors, banners, empty states and
-//! sections; and overlays: disclosures and accordions, popovers, hover cards, dialogs and
-//! confirmations, an unsaved changes guard, drawers, toasts, a live-region announcer, loading
-//! overlays and tours.
+//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles,
+//! traces, reaction bars, lists of rows and list views; and display pieces: markers, skeletons,
+//! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
+//! errors, banners, empty states and sections; and overlays: disclosures and accordions,
+//! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
+//! live-region announcer, loading overlays and tours.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -28,6 +28,8 @@ mod fit;
 pub mod glyph;
 pub mod heading;
 mod layout;
+mod list_row;
+mod list_view;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
@@ -72,6 +74,14 @@ pub use glyph::Glyph;
 pub use heading::Heading;
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
+};
+pub use list_row::{
+    Leading, LeadingVariant, List, ListLoading, ListResponse, ListRow, ListRowContent, ListUi,
+    RowVariant,
+};
+pub use list_view::{
+    AUTO_VIRTUALIZE_ROWS, DragTrigger, DropPosition, ListMove, ListView, ListViewEntry,
+    ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};

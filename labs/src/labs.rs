@@ -11,6 +11,7 @@ use rusty_components::{
 use crate::chart_labs::{self, ChartState};
 use crate::display_labs::{self, DisplayState};
 use crate::layout_labs::{self, LayoutState};
+use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::section::{caption, row, section};
@@ -85,6 +86,10 @@ pub enum Lab {
     Trace,
     /// Reaction chips.
     ReactionBar,
+    /// Lists of rows.
+    ListRow,
+    /// Grid lists of rows.
+    ListView,
     /// Markers.
     Marker,
     /// Skeletons.
@@ -135,7 +140,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 58] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -169,6 +174,8 @@ impl Lab {
         Self::DragHandle,
         Self::Trace,
         Self::ReactionBar,
+        Self::ListRow,
+        Self::ListView,
         Self::Marker,
         Self::Skeleton,
         Self::Label,
@@ -230,6 +237,8 @@ impl Lab {
             Self::DragHandle => "drag-handle",
             Self::Trace => "trace",
             Self::ReactionBar => "reaction-bar",
+            Self::ListRow => "list-row",
+            Self::ListView => "list-view",
             Self::Marker => "marker",
             Self::Skeleton => "skeleton",
             Self::Label => "label",
@@ -297,6 +306,8 @@ impl Lab {
             Self::DragHandle => "Drag handle",
             Self::Trace => "Trace",
             Self::ReactionBar => "Reaction bar",
+            Self::ListRow => "List row",
+            Self::ListView => "List view",
             Self::Marker => "Marker",
             Self::Skeleton => "Skeleton",
             Self::Label => "Label",
@@ -394,6 +405,12 @@ impl Lab {
             Self::Trace => "What an agent did, a line per step, with collapsible details.",
             Self::ReactionBar => {
                 "Reaction chips that toggle the reader's reaction, read-only chips and a summary chip."
+            }
+            Self::ListRow => {
+                "Lists of link, action and read-only rows with one tab stop, trailing controls and variants."
+            }
+            Self::ListView => {
+                "Rows to select, act on, reorder and search by typing, in sections or thousands long."
             }
             Self::Marker => {
                 "Muted lines that set apart a point in a list: plain, between rules or over a rule."
@@ -497,6 +514,8 @@ impl Lab {
             Self::DragHandle => navigation_labs::drag_handle(ui, &mut state.navigation),
             Self::Trace => navigation_labs::trace(ui, &mut state.navigation),
             Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
+            Self::ListRow => list_labs::list_row(ui, &mut state.list),
+            Self::ListView => list_labs::list_view(ui, &mut state.list),
             Self::Marker => display_labs::marker(ui),
             Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
             Self::Label => display_labs::label(ui),
@@ -526,6 +545,7 @@ impl Lab {
             .iter()
             .chain(state.layout.events())
             .chain(state.navigation.events())
+            .chain(state.list.events())
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.overlay.events())
@@ -551,6 +571,7 @@ pub struct State {
     events: Vec<String>,
     layout: LayoutState,
     navigation: NavigationState,
+    list: ListState,
     chart: ChartState,
     display: DisplayState,
     overlay: OverlayState,
@@ -578,6 +599,7 @@ impl Default for State {
             events: Vec::new(),
             layout: LayoutState::default(),
             navigation: NavigationState::default(),
+            list: ListState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
             overlay: OverlayState::default(),
