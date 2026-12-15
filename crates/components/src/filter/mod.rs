@@ -222,6 +222,7 @@ impl FilterField {
 
 /// A range of numbers; either end may be open (`NumberBounds`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub struct NumberBounds {
     /// The lowest value kept.
     pub min: Option<Decimal>,

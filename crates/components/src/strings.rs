@@ -642,6 +642,9 @@ pub const RANGE_FROM: &str = "From";
 /// `rangeTo`: names a range's second field.
 pub const RANGE_TO: &str = "To";
 
+/// `contains`: names a text column filter's field.
+pub const CONTAINS: &str = "Contains";
+
 /// `filterRange`: a range of numbers in a condition, "2 and 5".
 #[must_use]
 pub fn filter_range(start: &str, end: &str) -> String {
@@ -1061,6 +1064,16 @@ pub fn change_event_end(title: &str) -> String {
 /// `collapsePanel`: names a toggle that collapses `panel`.
 pub fn collapse_panel(panel: &str) -> String {
     format!("Collapse {panel}")
+}
+
+/// React Aria's expand button of a table row named `row`.
+pub fn expand_row(row: &str) -> String {
+    format!("Expand {row}")
+}
+
+/// React Aria's collapse button of a table row named `row`.
+pub fn collapse_row(row: &str) -> String {
+    format!("Collapse {row}")
 }
 
 /// `expandPanel`: names a toggle that expands `panel`.
@@ -2166,3 +2179,12 @@ pub const STATE_MACHINE_ADD_TRANSITION: &str = "new transition";
 
 /// `stateMachineEmpty`: names the note a sequence shows while it has no states.
 pub const STATE_MACHINE_EMPTY: &str = "No states";
+
+/// `itemCount`: how many items a count stands for.
+pub fn item_count(count: u32) -> String {
+    if count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{count} items")
+    }
+}

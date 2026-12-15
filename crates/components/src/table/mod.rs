@@ -2,26 +2,31 @@
 //! rows with resizable columns, notices, pages and windowed rows (`specs/TABLE.md`).
 
 mod draw;
+mod filter;
 mod layout;
+mod reorder;
 mod rows;
 mod sizing;
+mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
+pub use filter::{ColumnFilter, ColumnFilterValue, column_filter_matches, filter_set_text};
 pub use layout::{
     ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, arrange_columns, move_column,
     ordered_columns, step_column,
 };
+pub use reorder::{TableMove, apply_table_move};
 pub use rows::{
     CellValue, SortDescriptor, SortDirection, compare_cell_values, filter_order, next_sort,
     sort_order,
 };
 pub use sizing::ColumnWidth;
 
-use crate::{ColumnAlign, SelectionBehavior, SelectionMode, Tone};
+use crate::{ColumnAlign, DragTrigger, SelectionBehavior, SelectionMode, Tone};
 
 /// How a column's cells wrap their text (`cellWrap`, RC-TABLE-1.6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -53,6 +58,7 @@ pub struct TableColumn<'a, T> {
     hideable: bool,
     reorderable: bool,
     pin: Option<ColumnPin>,
+    filter: Option<ColumnFilter>,
 }
 
 impl<'a, T> TableColumn<'a, T> {
@@ -78,6 +84,7 @@ impl<'a, T> TableColumn<'a, T> {
             hideable: false,
             reorderable: false,
             pin: None,
+            filter: None,
         }
     }
 
@@ -157,6 +164,13 @@ impl<'a, T> TableColumn<'a, T> {
         self
     }
 
+    /// Draws a filter button in the header that opens the field of this filter's type
+    /// (`filter`, RC-TABLE-2.8).
+    pub fn filter(mut self, filter: ColumnFilter) -> Self {
+        self.filter = Some(filter);
+        self
+    }
+
     /// The column's id.
     pub fn id(&self) -> &str {
         &self.id
@@ -195,6 +209,10 @@ pub struct TableState {
     pub widths: BTreeMap<String, f32>,
     /// The column order and hidden columns the reader set (RC-TABLE-8.2).
     pub layout: ColumnLayout,
+    /// The column filters' values by column id; only filtering values are kept (RC-TABLE-2.7).
+    pub filters: BTreeMap<String, ColumnFilterValue>,
+    /// The expanded rows' keys (`expandedKeys`, RC-TABLE-9.1).
+    pub expanded: BTreeSet<String>,
 }
 
 /// What a custom cell draws, in [`Table::show_with`].
@@ -204,6 +222,8 @@ pub enum TableSlot<'c> {
     Cell(&'c str),
     /// The row's trailing actions cell (`renderRowActions`, RC-TABLE-3.3).
     Actions,
+    /// The row's detail row, under it while it is expanded (`renderRowDetail`, RC-TABLE-9.2).
+    Detail,
 }
 
 /// What [`Table::show`] reports. The state already holds every change.
@@ -227,12 +247,19 @@ pub struct TableResponse {
     pub widths_changed: bool,
     /// A column moved, hid or showed in [`TableState::layout`] (`onColumnLayoutChange`).
     pub layout_changed: bool,
+    /// A column filter changed in [`TableState::filters`] (`onFilterChange`, RC-TABLE-2.8).
+    pub filter_changed: bool,
+    /// Rows dropped somewhere else (`reorder.onMove`, RC-TABLE-5.1); the owner applies it.
+    pub row_move: Option<TableMove>,
+    /// A row expanded or collapsed in [`TableState::expanded`] (`onExpandedChange`).
+    pub expanded_changed: bool,
     /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
     pub retry: bool,
 }
 
 type Trailing<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
 type MarkOf<'a, T> = Box<dyn Fn(&T) -> RowMark + 'a>;
+type RowTest<'a, T> = Box<dyn Fn(&T) -> bool + 'a>;
 
 /// A table of `rows` in `columns`, keyed by `key` (`Table`).
 #[must_use = "show it with `table.show(ui, &mut state)`"]
@@ -267,6 +294,11 @@ pub struct Table<'a, T> {
     trailing: Option<Trailing<'a>>,
     row_mark: Option<MarkOf<'a, T>>,
     groups: &'a [ColumnGroup],
+    child_rows: Option<tree::ChildRows<'a, T>>,
+    has_detail: Option<RowTest<'a, T>>,
+    tree_column: Option<String>,
+    reorder: Option<DragTrigger>,
+    can_move: Option<RowTest<'a, T>>,
 }
 
 impl<'a, T> Table<'a, T> {
@@ -308,6 +340,11 @@ impl<'a, T> Table<'a, T> {
             trailing: None,
             row_mark: None,
             groups: &[],
+            child_rows: None,
+            has_detail: None,
+            tree_column: None,
+            reorder: None,
+            can_move: None,
         }
     }
 
@@ -378,8 +415,8 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// The owner filters `rows` itself; the search box only edits the query
-    /// (`filter` given, RC-TABLE-2.7).
+    /// The owner filters `rows` itself; the search box and the column filters only edit
+    /// [`TableState`] (`filter` given, RC-TABLE-2.7).
     pub fn filtered_by_owner(mut self, owner: bool) -> Self {
         self.owner_filters = owner;
         self
@@ -460,6 +497,42 @@ impl<'a, T> Table<'a, T> {
     /// columns of a group (`columnGroups`, RC-TABLE-8.7).
     pub fn column_groups(mut self, groups: &'a [ColumnGroup]) -> Self {
         self.groups = groups;
+        self
+    }
+
+    /// Nests the rows `children` returns under each row, drawn under it while it is expanded
+    /// (`getChildRows`, RC-TABLE-9.1).
+    pub fn child_rows(mut self, children: impl Fn(&'a T) -> &'a [T] + 'a) -> Self {
+        self.child_rows = Some(Box::new(children));
+        self
+    }
+
+    /// Makes the rows `has` accepts expandable, drawing a full-width detail row under each while
+    /// it is expanded, filled by [`TableSlot::Detail`] in [`Table::show_with`]
+    /// (`renderRowDetail`, RC-TABLE-9.2).
+    pub fn row_details(mut self, has: impl Fn(&T) -> bool + 'a) -> Self {
+        self.has_detail = Some(Box::new(has));
+        self
+    }
+
+    /// The column that holds the expand buttons and the nesting indent; the first drawn data
+    /// column by default (`treeColumn`, RC-TABLE-9.1).
+    pub fn tree_column(mut self, column: impl Into<String>) -> Self {
+        self.tree_column = Some(column.into());
+        self
+    }
+
+    /// Lets the reader reorder the top-level rows of the page by drag and drop or Alt and the up
+    /// and down arrows, a pointer drag started by `trigger`; reported in
+    /// [`TableResponse::row_move`]. `None`, the default, turns it off (`reorder`, RC-TABLE-5.1).
+    pub fn reorder(mut self, trigger: Option<DragTrigger>) -> Self {
+        self.reorder = trigger;
+        self
+    }
+
+    /// Which rows may move; the others keep their place (`reorder.canMove`, RC-TABLE-5.2).
+    pub fn can_move(mut self, can: impl Fn(&T) -> bool + 'a) -> Self {
+        self.can_move = Some(Box::new(can));
         self
     }
 

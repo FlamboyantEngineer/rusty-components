@@ -22,6 +22,7 @@ const MAX_DIGITS: usize = 36;
 /// assert_eq!(Decimal::from(1500), Decimal::from_scaled(1_500_000, 3));
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub struct Decimal {
     units: i128,
     scale: u32,
