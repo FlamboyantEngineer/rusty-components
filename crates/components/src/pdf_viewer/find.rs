@@ -1,0 +1,424 @@
+//! The viewer's find: the find row in the toolbar, the search over every page's text, the
+//! highlighted matches and stepping through them (RC-PDF-VIEWER-5).
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, Vec2, vec2};
+use rusty_theme::{Size, Theme};
+
+use super::search::{PdfMatch, PdfSearchOptions, find_matches, match_from};
+use super::text::PageText;
+use super::{Inner, PdfViewer, Phase, Report, strings as text};
+use crate::{FindBar, FindOption};
+
+/// Pages whose text is read at once while the find needs it, so pages still draw meanwhile.
+const TEXTS_IN_FLIGHT: usize = 4;
+/// `.ui-pdf-viewer__group .ui-find-bar__query { flex-basis: 180px }`, with the count, the match
+/// buttons and the options button after it.
+const FIND_ROW_WIDTH: f32 = 340.0;
+
+/// Where the find stands (`status`, RC-PDF-VIEWER-5.10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PdfSearchStatus {
+    /// The query is blank.
+    #[default]
+    Idle,
+    /// The document or some page's text is still coming.
+    Loading,
+    /// Every page's text was searched.
+    Ready,
+    /// No page has text to search.
+    Unavailable,
+    /// The document or a page's text could not be read; the matches found so far remain.
+    Error,
+}
+
+/// One match of the find, in order (`results`, RC-PDF-VIEWER-5.9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PdfSearchResult {
+    /// The page, zero-based.
+    pub page: usize,
+    /// The text matched.
+    pub text: String,
+    /// The first character, as an offset into the page's text.
+    pub start: usize,
+    /// The character after the last.
+    pub end: usize,
+}
+
+/// The find as a caller's own controls read it (RC-PDF-VIEWER-5.6, 5.9, 5.10).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PdfSearch {
+    /// The query in effect.
+    pub query: String,
+    /// The options in effect.
+    pub options: PdfSearchOptions,
+    /// Where the find stands.
+    pub status: PdfSearchStatus,
+    /// The find has not caught up with the query yet (`isPending`).
+    pub pending: bool,
+    /// How many matches there are.
+    pub total: usize,
+    /// The current match, zero-based.
+    pub current: Option<usize>,
+    /// Every match in order, only while the viewer draws no find controls of its own.
+    pub results: Vec<PdfSearchResult>,
+}
+
+/// What the find keeps between frames.
+#[derive(Debug, Default)]
+pub(super) struct FindState {
+    pub query: String,
+    pub options: PdfSearchOptions,
+    pub matches: Vec<PdfMatch>,
+    /// The query and matching options the matches were found for, and how many page texts.
+    searched: Option<(String, (bool, bool, bool), usize)>,
+    pub current: Option<usize>,
+    /// The current match still waits for a complete search to be chosen.
+    choosing: bool,
+    /// The current match is to be brought into view.
+    pub reveal: bool,
+    /// The match index last written to the caller.
+    written_index: Option<usize>,
+    /// The find box takes focus on the next frame (Ctrl+F).
+    pub focus: bool,
+    pub pending: bool,
+}
+
+impl FindState {
+    /// Forgets the matches of a closed document.
+    pub(super) fn reset(&mut self) {
+        self.matches.clear();
+        self.searched = None;
+        self.current = None;
+        self.choosing = false;
+        self.reveal = false;
+        self.pending = false;
+    }
+
+    /// The matches on `page`, as a range into `matches`, which are in page order.
+    pub(super) fn on_page(&self, page: usize) -> std::ops::Range<usize> {
+        let start = self.matches.partition_point(|found| found.page < page);
+        let end = self.matches.partition_point(|found| found.page <= page);
+        start..end
+    }
+}
+
+/// The ids of the find options, in the menu's order.
+const OPTION_IDS: [&str; 4] = ["highlightAll", "matchCase", "ignoreAccents", "wholeWords"];
+
+fn option_set(options: PdfSearchOptions) -> BTreeSet<String> {
+    let on = [
+        options.highlight_all,
+        options.match_case,
+        options.ignore_accents,
+        options.whole_words,
+    ];
+    OPTION_IDS
+        .iter()
+        .zip(on)
+        .filter(|(_, on)| *on)
+        .map(|(id, _)| (*id).to_owned())
+        .collect()
+}
+
+fn options_from(set: &BTreeSet<String>) -> PdfSearchOptions {
+    PdfSearchOptions {
+        highlight_all: set.contains(OPTION_IDS[0]),
+        match_case: set.contains(OPTION_IDS[1]),
+        ignore_accents: set.contains(OPTION_IDS[2]),
+        whole_words: set.contains(OPTION_IDS[3]),
+    }
+}
+
+impl PdfViewer<'_> {
+    /// Takes the caller's query and options in place of the viewer's own (RC-PDF-VIEWER-5.4,
+    /// 5.7).
+    pub(super) fn take_search(&self, inner: &mut Inner) {
+        if let Some(query) = self.search_query.as_deref() {
+            query.clone_into(&mut inner.find.query);
+        }
+        if let Some(options) = self.search_options.as_deref() {
+            inner.find.options = *options;
+        }
+    }
+
+    /// Writes the query, options and match back to the caller.
+    pub(super) fn give_search(&mut self, inner: &mut Inner) {
+        if let Some(query) = self.search_query.as_deref_mut() {
+            inner.find.query.clone_into(query);
+        }
+        if let Some(options) = self.search_options.as_deref_mut() {
+            *options = inner.find.options;
+        }
+        if let (Some(index), Some(current)) = (self.match_index.as_deref_mut(), inner.find.current)
+        {
+            *index = current;
+            inner.find.written_index = Some(current);
+        }
+    }
+
+    /// The find row: the find box, the count, Previous and Next match and the options menu
+    /// (RC-PDF-VIEWER-5.1 to 5.3, 5.7).
+    pub(super) fn find_group(ui: &mut Ui, inner: &mut Inner, out: &mut Report) {
+        let theme = Theme::of(ui);
+        let height = Size::Sm.control_height(theme.tokens);
+        let (slot, _) = ui.allocate_exact_size(vec2(FIND_ROW_WIDTH, height), Sense::hover());
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(slot)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        let options: Vec<FindOption> = OPTION_IDS
+            .iter()
+            .zip([
+                text::HIGHLIGHT_ALL,
+                text::MATCH_CASE,
+                text::IGNORE_ACCENTS,
+                text::WHOLE_WORDS,
+            ])
+            .map(|(id, label)| FindOption::new(*id, label))
+            .collect();
+        let mut selected = option_set(inner.find.options);
+        let find = &mut inner.find;
+        let blank = find.query.trim().is_empty();
+        let count = (!blank).then_some(find.matches.len());
+        let bar = FindBar::new(&mut find.query)
+            .label(text::FIND_IN_DOCUMENT)
+            .placeholder(text::FIND_IN_DOCUMENT)
+            .matches(count, find.current)
+            .pending(find.pending && !blank)
+            .options(&options, &mut selected)
+            .focus_query(std::mem::take(&mut find.focus))
+            .id_salt("pdf-find")
+            .landmark(false)
+            .show(&mut child);
+        if bar.query_changed {
+            out.query_changed = Some(find.query.clone());
+        }
+        if bar.options_changed {
+            find.options = options_from(&selected);
+            out.options_changed = Some(find.options);
+        }
+        if bar.next {
+            Self::step_match(find, true, out);
+        }
+        if bar.previous {
+            Self::step_match(find, false, out);
+        }
+    }
+
+    /// Moves the current match forwards or backwards, wrapping at either end
+    /// (RC-PDF-VIEWER-5.3).
+    pub(super) fn step_match(find: &mut FindState, forwards: bool, out: &mut Report) {
+        let total = find.matches.len();
+        if total == 0 {
+            return;
+        }
+        let current = find.current.unwrap_or(0);
+        let next = match (find.current, forwards) {
+            (None, _) => 0,
+            (Some(_), true) => (current + 1) % total,
+            (Some(_), false) => (current + total - 1) % total,
+        };
+        find.current = Some(next);
+        find.choosing = false;
+        find.reveal = true;
+        out.match_changed = Some(next);
+    }
+
+    /// Asks for the page texts the find and the text layer need, and finds the query in them
+    /// (RC-PDF-VIEWER-2.2, 5.1, 5.2, 5.5, 5.10).
+    pub(super) fn update_search(&self, inner: &mut Inner, near: &[usize], out: &mut Report) {
+        let open = inner.phase == Phase::Open;
+        let blank = inner.find.query.trim().is_empty();
+        if open {
+            let wanted: Vec<usize> = if blank {
+                near.to_vec()
+            } else {
+                near.iter().copied().chain(0..inner.sizes.len()).collect()
+            };
+            for page in wanted {
+                if inner.text_requested.len() >= TEXTS_IN_FLIGHT {
+                    break;
+                }
+                if !inner.texts.contains_key(&page)
+                    && !inner.text_failed.contains(&page)
+                    && inner.text_requested.insert(page)
+                {
+                    inner.engine.read_text(inner.lifetime, page);
+                }
+            }
+        }
+        let pending = !open
+            || (!blank
+                && (0..inner.sizes.len()).any(|page| {
+                    !inner.texts.contains_key(&page) && !inner.text_failed.contains(&page)
+                }));
+        let find = &mut inner.find;
+        find.pending = pending && !blank;
+        let key = (
+            find.query.clone(),
+            find.options.matching(),
+            inner.texts.len(),
+        );
+        if find.searched.as_ref() != Some(&key) {
+            let new_query = find
+                .searched
+                .as_ref()
+                .is_none_or(|(query, matching, _)| *query != key.0 || *matching != key.1);
+            if new_query {
+                // A new query asks again for the texts that failed (RC-PDF-VIEWER-5.10).
+                inner.text_failed.clear();
+            }
+            let previous = find.current.and_then(|at| find.matches.get(at).copied());
+            let mut pages: Vec<(usize, &Arc<PageText>)> = inner
+                .texts
+                .iter()
+                .map(|(page, text)| (*page, text))
+                .collect();
+            pages.sort_unstable_by_key(|(page, _)| *page);
+            find.matches = find_matches(
+                pages.iter().map(|(page, text)| (*page, text.as_ref())),
+                &find.query,
+                find.options,
+            );
+            if new_query {
+                find.current = None;
+                find.choosing = !find.matches.is_empty() || find.pending;
+                find.written_index = None;
+            } else {
+                find.current =
+                    previous.and_then(|found| find.matches.iter().position(|m| *m == found));
+            }
+            find.searched = Some(key);
+        }
+        // A new set of matches starts at the first match on or after the current page, once
+        // every page was searched (RC-PDF-VIEWER-5.3).
+        if find.choosing && !find.pending {
+            find.choosing = false;
+            if !find.matches.is_empty() {
+                let first = match_from(&find.matches, inner.current_page);
+                find.current = Some(first);
+                find.reveal = true;
+                out.match_changed = Some(first);
+            }
+        }
+        // The caller's match moves the current one when it changes (RC-PDF-VIEWER-5.5).
+        if let Some(index) = self.match_index.as_deref().copied()
+            && !find.matches.is_empty()
+            && !find.choosing
+            && find.written_index.is_some_and(|written| written != index)
+        {
+            find.current = Some(index % find.matches.len());
+            find.reveal = true;
+        }
+        if find.matches.is_empty() {
+            find.current = None;
+        }
+    }
+
+    /// The find as the response reports it.
+    pub(super) fn search_report(&self, inner: &Inner) -> PdfSearch {
+        let find = &inner.find;
+        let blank = find.query.trim().is_empty();
+        let status = if blank {
+            PdfSearchStatus::Idle
+        } else if matches!(inner.phase, Phase::Failed(_)) || !inner.text_failed.is_empty() {
+            PdfSearchStatus::Error
+        } else if find.pending {
+            PdfSearchStatus::Loading
+        } else if inner.texts.values().all(|text| text.is_blank()) {
+            PdfSearchStatus::Unavailable
+        } else {
+            PdfSearchStatus::Ready
+        };
+        let results = if self.find_controls {
+            Vec::new()
+        } else {
+            find.matches
+                .iter()
+                .map(|found| PdfSearchResult {
+                    page: found.page,
+                    text: inner
+                        .texts
+                        .get(&found.page)
+                        .map(|text| text.slice(found.start..found.end))
+                        .unwrap_or_default(),
+                    start: found.start,
+                    end: found.end,
+                })
+                .collect()
+        };
+        PdfSearch {
+            query: find.query.clone(),
+            options: find.options,
+            status,
+            pending: find.pending,
+            total: find.matches.len(),
+            current: find.current,
+            results,
+        }
+    }
+
+    /// Paints a page's matches over its bitmap, the current one stronger; without
+    /// `highlight_all`, only the current one (RC-PDF-VIEWER-5.1).
+    pub(super) fn paint_matches(ui: &Ui, inner: &Inner, index: usize, page: Rect, scale: f32) {
+        let Some(text) = inner.texts.get(&index) else {
+            return;
+        };
+        let find = &inner.find;
+        let theme = Theme::of(ui);
+        for at in find.on_page(index) {
+            let current = find.current == Some(at);
+            if !current && !find.options.highlight_all {
+                continue;
+            }
+            let found = find.matches[at];
+            let color = if current {
+                theme.tokens.highlight_current.color()
+            } else {
+                theme.tokens.highlight.color()
+            };
+            for rect in text.line_boxes(found.start..found.end) {
+                let rect =
+                    Rect::from_min_size(page.min + rect.min.to_vec2() * scale, rect.size() * scale);
+                // `.ui-pdf-viewer__match { margin: -1px; padding: 1px }`
+                ui.painter()
+                    .rect_filled(rect.expand(1.0), theme.tokens.radius_sm, color);
+            }
+        }
+    }
+
+    /// The scroll offset that centres the current match, when it is not fully in view
+    /// (RC-PDF-VIEWER-5.3).
+    pub(super) fn reveal_offset(
+        inner: &mut Inner,
+        column: &super::geometry::Column,
+        view: Vec2,
+    ) -> Option<Vec2> {
+        if !std::mem::take(&mut inner.find.reveal) {
+            return None;
+        }
+        let found = inner.find.matches.get(inner.find.current?)?;
+        let text = inner.texts.get(&found.page)?;
+        let page = column.pages.get(found.page)?;
+        let bounds = text
+            .line_boxes(found.start..found.end)
+            .into_iter()
+            .fold(Rect::NOTHING, Rect::union);
+        if !bounds.is_positive() {
+            return None;
+        }
+        let rect = Rect::from_min_size(
+            page.min + bounds.min.to_vec2() * column.scale,
+            bounds.size() * column.scale,
+        );
+        let viewport = Rect::from_min_size(inner.offset.to_pos2(), view);
+        if viewport.contains_rect(rect) {
+            return None;
+        }
+        Some((rect.center() - view / 2.0).to_vec2().max(Vec2::ZERO))
+    }
+}

@@ -12,6 +12,8 @@ use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
+use super::text::{PageText, read_page_text};
+
 /// Why a document did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum OpenError {
@@ -40,6 +42,10 @@ enum Job {
         lifetime: u64,
         key: RenderKey,
     },
+    Text {
+        lifetime: u64,
+        page: usize,
+    },
 }
 
 /// What the engine finished.
@@ -54,6 +60,12 @@ pub(crate) enum Done {
         lifetime: u64,
         key: RenderKey,
         result: Result<ColorImage, String>,
+    },
+    /// A page's text was read, or could not be.
+    Text {
+        lifetime: u64,
+        page: usize,
+        result: Result<Arc<PageText>, String>,
     },
 }
 
@@ -117,6 +129,22 @@ impl Worker {
                     result,
                 })
             }
+            Job::Text { lifetime, page } => {
+                let current = wanted
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .lifetime;
+                let (open_lifetime, pdf) = self.document.as_ref()?;
+                if current != lifetime || *open_lifetime != lifetime {
+                    return None;
+                }
+                let result = read_text(pdf, page).map(Arc::new);
+                Some(Done::Text {
+                    lifetime,
+                    page,
+                    result,
+                })
+            }
         }
     }
 }
@@ -164,6 +192,21 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
         size,
         pixmap.data_as_u8_slice(),
     ))
+}
+
+/// Reads a page's text; a page the engine panics on fails alone.
+fn read_text(pdf: &Pdf, index: usize) -> Result<PageText, String> {
+    let page = pdf
+        .pages()
+        .get(index)
+        .ok_or_else(|| format!("the document has no page {}", index + 1))?;
+    let read = || read_page_text(page);
+    #[cfg(not(target_arch = "wasm32"))]
+    let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+        .map_err(|_| format!("the text of page {} could not be read", index + 1))?;
+    #[cfg(target_arch = "wasm32")]
+    let text = read();
+    Ok(text)
 }
 
 /// Opens documents and draws pages away from the frame that asked, and hands the results back.
@@ -264,6 +307,11 @@ impl Engine {
             .keys
             .insert(key);
         self.submit(Job::Render { lifetime, key });
+    }
+
+    /// Asks for a page's text.
+    pub(crate) fn read_text(&mut self, lifetime: u64, page: usize) {
+        self.submit(Job::Text { lifetime, page });
     }
 
     /// Keeps only these drawings wanted: the others are skipped if not yet started.
