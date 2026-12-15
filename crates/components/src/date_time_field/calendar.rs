@@ -75,6 +75,8 @@ pub(crate) struct Calendar<'a> {
     pub allowed: &'a dyn Fn(Date) -> bool,
     /// While a range is being chosen: its first day and the span the other end can reach.
     pub picking: Option<(Date, Date, Date)>,
+    /// Days chosen one by one (a multi date field's set).
+    pub set: &'a [Date],
     pub presets: &'a [(String, bool)],
     pub actions: &'a [(String, bool)],
 }
@@ -108,53 +110,12 @@ impl Calendar<'_> {
             min_width: 0.0,
             frame: popup_frame(&theme),
         };
-        let mut shown = Shown {
-            rect: Rect::NOTHING,
-            picked: None,
-            hovered: None,
-            preset: None,
-            action: None,
-            view: self.view,
-            focus: self.focus,
-            focus_next: false,
-            pressed_inside: false,
-            has_focus: false,
-        };
+        let mut shown = self.shown();
         let ((), rect, _, _) = float.show(ctx, self.id.with("popover"), Order::Foreground, |ui| {
             // `.ui-date-time-field__dialog { gap: 8px; padding: 8px }`.
             egui::Frame::new()
                 .inner_margin(egui::Margin::same(8))
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                        if !self.presets.is_empty() {
-                            self.presets_column(ui, &theme, &mut shown);
-                        }
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                            Self::header(ui, &theme, &mut shown);
-                            self.grid(ui, &theme, &mut shown);
-                            if !self.actions.is_empty() {
-                                ui.add_space(4.0);
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                    for (at, (label, enabled)) in self.actions.iter().enumerate() {
-                                        let response = ui.add(
-                                            Button::new(label.as_str())
-                                                .variant(Variant::Ghost)
-                                                .size(Size::Sm)
-                                                .enabled(*enabled),
-                                        );
-                                        shown.has_focus |= response.has_focus();
-                                        if response.clicked() {
-                                            shown.action = Some(at);
-                                        }
-                                    }
-                                });
-                            }
-                        });
-                    });
-                });
+                .show(ui, |ui| self.body(ui, &theme, &mut shown));
             let label = self.label.to_owned();
             ui.ctx()
                 .accesskit_node_builder(self.id.with("dialog"), |node| {
@@ -171,6 +132,71 @@ impl Calendar<'_> {
                     .is_some_and(|pos| rect.contains(pos))
         });
         shown
+    }
+
+    /// The calendar drawn in place (a multi date field's inline calendar): the header and the
+    /// grid, with no popover.
+    pub(crate) fn show_inline(self, ui: &mut Ui) -> Shown {
+        let theme = Theme::of(ui);
+        let mut shown = self.shown();
+        let rect = ui
+            .scope(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                Self::header(ui, &theme, &mut shown);
+                self.grid(ui, &theme, &mut shown);
+            })
+            .response
+            .rect;
+        shown.rect = rect;
+        shown
+    }
+
+    fn shown(&self) -> Shown {
+        Shown {
+            rect: Rect::NOTHING,
+            picked: None,
+            hovered: None,
+            preset: None,
+            action: None,
+            view: self.view,
+            focus: self.focus,
+            focus_next: false,
+            pressed_inside: false,
+            has_focus: false,
+        }
+    }
+
+    /// The presets, the header, the grid and the actions.
+    fn body(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            if !self.presets.is_empty() {
+                self.presets_column(ui, theme, shown);
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                Self::header(ui, theme, shown);
+                self.grid(ui, theme, shown);
+                if !self.actions.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (at, (label, enabled)) in self.actions.iter().enumerate() {
+                            let response = ui.add(
+                                Button::new(label.as_str())
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm)
+                                    .enabled(*enabled),
+                            );
+                            shown.has_focus |= response.has_focus();
+                            if response.clicked() {
+                                shown.action = Some(at);
+                            }
+                        }
+                    });
+                }
+            });
+        });
     }
 
     /// `.ui-date-time-field__presets`: a column of ghost buttons with a rule after it.
@@ -312,7 +338,7 @@ impl Calendar<'_> {
                 (None, _, Some((low, high))) => (low, high),
                 _ => (Date::from_days(i64::MAX / 4), Date::from_days(i64::MIN / 4)),
             };
-            let selected = low <= date && date <= high;
+            let selected = (low <= date && date <= high) || self.set.contains(&date);
             let end = date == low || date == high;
             let name = day_name(date);
             response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, &name));
