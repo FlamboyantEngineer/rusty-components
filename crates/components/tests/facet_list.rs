@@ -60,7 +60,7 @@ fn heading_group_and_counted_names() {
         .get_by_role_and_label(Role::CheckBox, "Archived, 0")
         .click();
     harness.run();
-    assert!(harness.state().is_empty());
+    assert_eq!(harness.state(), &Vec::<String>::new());
 }
 
 // RC-FACET-LIST-1.2: ticks report the values in option order, after which unknown ticked values

@@ -141,7 +141,7 @@ fn move_all_follows_item_order() {
         .get_by_role_and_label(Role::Button, "Move all to Available")
         .click();
     harness.run();
-    assert!(harness.state().value.is_empty());
+    assert_eq!(harness.state().value, Vec::<String>::new());
 }
 
 // RC-TRANSFER-LIST-2.3: Enter on a focused row moves it across.
@@ -153,7 +153,7 @@ fn enter_moves_the_focused_row() {
     harness.run();
     harness.key_press(Key::Enter);
     harness.run();
-    assert!(harness.state().value.is_empty());
+    assert_eq!(harness.state().value, Vec::<String>::new());
     assert_eq!(harness.state().moves, [(1, TransferSide::Chosen)]);
 }
 
@@ -176,7 +176,10 @@ fn filter_ignores_case_and_accents() {
         .get_by_role_and_label(Role::SearchInput, "Filter Available")
         .type_text(" zzz");
     harness.run();
-    assert!(rows_of(&harness, TransferSide::Available).is_empty());
+    assert_eq!(
+        rows_of(&harness, TransferSide::Available),
+        Vec::<String>::new()
+    );
     harness.get_by_label("No results");
 }
 
@@ -206,7 +209,7 @@ fn reorder_buttons_step_the_selection() {
         .click();
     harness.run();
     assert_eq!(harness.state().value, ["apple", "cherry", "banana"]);
-    assert!(harness.state().moves.is_empty());
+    assert_eq!(harness.state().moves, Vec::<(usize, TransferSide)>::new());
 }
 
 // RC-TRANSFER-LIST-2.5: a disabled list moves nothing.
