@@ -12,6 +12,8 @@
 - **1.4** `show_arrow` draws an arrow pointing at the trigger (RC-OVERLAY-1.2).
 - **1.5** The response reports whether it opened or closed this pass, and why it closed.
 - **1.6** `match_trigger_width` makes the panel as wide as its trigger.
+- **1.7** `flush` lays the content against the panel's border without the body's padding, for
+  content that lays out its own margins, such as the emoji picker.
 
 ## RC-POPOVER-2 Dismissal
 
@@ -21,6 +23,8 @@
   closes it outside goes no further.
 - **2.3** A non-modal popover leaves the page usable: no trap, presses outside go through, and it
   closes when focus leaves both it and its trigger.
+- **2.4** Opening moves focus to the panel itself, or with `initial_focus(InitialFocus::First)` to
+  its first focusable element, such as a picker's search field.
 
 ## RC-POPOVER-3 Naming
 

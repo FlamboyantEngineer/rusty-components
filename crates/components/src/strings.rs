@@ -538,6 +538,51 @@ pub const SEARCH_CHARACTERS: &str = "Search characters";
 /// `recentCharacters`: the heading of the recently chosen characters.
 pub const RECENT_CHARACTERS: &str = "Recently used";
 
+/// `emojiPicker`: the default name of an emoji picker.
+pub const EMOJI_PICKER: &str = "Emoji picker";
+
+/// `searchEmoji`: the name and hint of an emoji picker's search field.
+pub const SEARCH_EMOJI: &str = "Search emoji";
+
+/// `emojiCategories`: the name of an emoji picker's category tabs.
+pub const EMOJI_CATEGORIES: &str = "Emoji categories";
+
+/// `emojiCategory`: the name of an emoji picker's category, by its id (`recent`, `custom`,
+/// `search`, `smileys` … `flags`).
+pub fn emoji_category(id: &str) -> &'static str {
+    match id {
+        "recent" => "Recently used",
+        "custom" => "Custom",
+        "search" => "Search results",
+        "smileys" => "Smileys & Emotion",
+        "people" => "People & Body",
+        "nature" => "Animals & Nature",
+        "food" => "Food & Drink",
+        "travel" => "Travel & Places",
+        "activities" => "Activities",
+        "objects" => "Objects",
+        "symbols" => "Symbols",
+        "flags" => "Flags",
+        _ => "",
+    }
+}
+
+/// `skinTone`: the name of an emoji picker's skin tone choice.
+pub const SKIN_TONE: &str = "Skin tone";
+
+/// `skinToneName`: the name of a skin tone, by its id (`default`, `light`, `medium-light`,
+/// `medium`, `medium-dark`, `dark`).
+pub fn skin_tone_name(id: &str) -> &'static str {
+    match id {
+        "light" => "Light",
+        "medium-light" => "Medium-light",
+        "medium" => "Medium",
+        "medium-dark" => "Medium-dark",
+        "dark" => "Dark",
+        _ => "Default",
+    }
+}
+
 /// `containsOverrides`: names the mark of a property section or card holding an overridden value.
 pub const CONTAINS_OVERRIDES: &str = "Contains overridden values";
 

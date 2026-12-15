@@ -44,6 +44,8 @@ pub struct Popover {
     non_modal: bool,
     escape_dismiss: bool,
     match_trigger_width: bool,
+    flush: bool,
+    initial_focus: InitialFocus,
 }
 
 impl Popover {
@@ -62,6 +64,8 @@ impl Popover {
             non_modal: false,
             escape_dismiss: true,
             match_trigger_width: false,
+            flush: false,
+            initial_focus: InitialFocus::Dialog,
         }
     }
 
@@ -129,6 +133,20 @@ impl Popover {
     /// Makes the panel as wide as its trigger (RC-POPOVER-1.6).
     pub fn match_trigger_width(mut self, matched: bool) -> Self {
         self.match_trigger_width = matched;
+        self
+    }
+
+    /// Lays the content against the panel's border, without the body's padding, for content
+    /// that lays out its own margins, such as a picker (RC-POPOVER-1.7).
+    pub fn flush(mut self, flush: bool) -> Self {
+        self.flush = flush;
+        self
+    }
+
+    /// Where focus goes when it opens: the panel itself by default, or its first focusable
+    /// element with [`InitialFocus::First`] (RC-POPOVER-2.4).
+    pub fn initial_focus(mut self, initial: InitialFocus) -> Self {
+        self.initial_focus = initial;
         self
     }
 
@@ -215,10 +233,12 @@ impl Popover {
             .unwrap_or_default();
         let title = self.title.clone();
         let close_button = self.close_button;
+        let flush = self.flush;
+        let initial_focus = self.initial_focus;
         let body_width_id = id.with("body-width");
         let body_width = ctx.data(|data| data.get_temp::<f32>(body_width_id));
         let body = |ui: &mut Ui, close: &mut Close, close_clicked: &mut bool| {
-            focus.anchor(ui, Role::Dialog, &name, InitialFocus::Dialog);
+            focus.anchor(ui, Role::Dialog, &name, initial_focus);
             if title.is_some() || close_button {
                 // `.ui-popover__header`: padding 10px 12px 0.
                 egui::Frame::new()
@@ -259,11 +279,15 @@ impl Popover {
             };
             // `.ui-popover__body`: padding 8px 12px 12px (12 px on top without a header).
             let inner = egui::Frame::new()
-                .inner_margin(Margin {
-                    left: 12,
-                    right: 12,
-                    top,
-                    bottom: 12,
+                .inner_margin(if flush {
+                    Margin::ZERO
+                } else {
+                    Margin {
+                        left: 12,
+                        right: 12,
+                        top,
+                        bottom: 12,
+                    }
                 })
                 .show(ui, |ui| content(ui, close));
             ui.data_mut(|data| data.insert_temp(body_width_id, inner.response.rect.width()));

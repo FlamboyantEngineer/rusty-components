@@ -16,6 +16,7 @@ mod code_labs;
 mod collection_labs;
 mod display_labs;
 mod editing_labs;
+mod emoji_labs;
 mod field_labs;
 mod file_labs;
 mod form_labs;
