@@ -23,6 +23,7 @@ same pull request.
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |
+| [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
@@ -48,10 +49,15 @@ same pull request.
 | [TRACE.md](TRACE.md) | Trace |
 | [REACTION-BAR.md](REACTION-BAR.md) | Reaction bar |
 | [LIST-ROW.md](LIST-ROW.md) | List, list row, row content, list view |
+| [CARD.md](CARD.md) | Card, card grid |
 | [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |
 | [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
 | [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |
 | [SECTION.md](SECTION.md) | Section header, section, headings, expand toggle |
+| [PEOPLE.md](PEOPLE.md) | Avatar, avatar group, user identity |
+| [STEPS.md](STEPS.md) | Steps, description list, relative time |
+| [COLLECTIONS.md](COLLECTIONS.md) | Prose table, segmented bar, pagination, load more |
+| [CONTENT-MEDIA.md](CONTENT-MEDIA.md) | Image, text match |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there

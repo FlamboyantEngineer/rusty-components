@@ -6,14 +6,18 @@
 //! builds the same labs; `?lab=<lab>&theme=dark&flavor=shadcn` picks one.
 
 mod app;
+mod card_labs;
 mod chart_labs;
+mod collection_labs;
 mod display_labs;
 mod field_labs;
 mod labs;
 mod layout_labs;
 mod list_labs;
 mod navigation_labs;
+mod number_field_lab;
 mod overlay_labs;
+mod people_labs;
 mod section;
 mod simple_field_labs;
 

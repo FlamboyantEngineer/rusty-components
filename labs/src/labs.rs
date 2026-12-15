@@ -8,13 +8,17 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
+use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
 use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
+use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
+use crate::people_labs::{self, PeopleState};
 use crate::section::{caption, row, section};
 use crate::simple_field_labs::{self, SimpleFieldState};
 
@@ -66,6 +70,8 @@ pub enum Lab {
     ChoiceGroup,
     /// Ratings with glyphs.
     RatingField,
+    /// Number fields.
+    NumberField,
     /// Spinners and progress bars.
     Progress,
     /// Keyboard shortcuts.
@@ -110,6 +116,10 @@ pub enum Lab {
     ListRow,
     /// Grid lists of rows.
     ListView,
+    /// Cards.
+    Card,
+    /// Card grids.
+    CardGrid,
     /// Markers.
     Marker,
     /// Skeletons.
@@ -136,6 +146,30 @@ pub enum Lab {
     EmptyState,
     /// Section headers and sections.
     SectionHeader,
+    /// Avatars.
+    Avatar,
+    /// Avatar groups.
+    AvatarGroup,
+    /// User identities.
+    UserIdentity,
+    /// Steps.
+    Steps,
+    /// Description lists.
+    DescriptionList,
+    /// Relative times.
+    RelativeTime,
+    /// Prose tables.
+    ProseTable,
+    /// Segmented bars.
+    SegmentedBar,
+    /// Pagination.
+    Pagination,
+    /// Load more buttons.
+    LoadMore,
+    /// Images.
+    Image,
+    /// Text matches.
+    TextMatch,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -160,7 +194,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 67] = [
+    pub const ALL: &'static [Self] = &[
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -183,6 +217,7 @@ impl Lab {
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
+        Self::NumberField,
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
@@ -205,6 +240,8 @@ impl Lab {
         Self::ReactionBar,
         Self::ListRow,
         Self::ListView,
+        Self::Card,
+        Self::CardGrid,
         Self::Marker,
         Self::Skeleton,
         Self::Label,
@@ -218,6 +255,18 @@ impl Lab {
         Self::Banner,
         Self::EmptyState,
         Self::SectionHeader,
+        Self::Avatar,
+        Self::AvatarGroup,
+        Self::UserIdentity,
+        Self::Steps,
+        Self::DescriptionList,
+        Self::RelativeTime,
+        Self::ProseTable,
+        Self::SegmentedBar,
+        Self::Pagination,
+        Self::LoadMore,
+        Self::Image,
+        Self::TextMatch,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -255,6 +304,7 @@ impl Lab {
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
+            Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
@@ -277,6 +327,8 @@ impl Lab {
             Self::ReactionBar => "reaction-bar",
             Self::ListRow => "list-row",
             Self::ListView => "list-view",
+            Self::Card => "card",
+            Self::CardGrid => "card-grid",
             Self::Marker => "marker",
             Self::Skeleton => "skeleton",
             Self::Label => "label",
@@ -290,6 +342,18 @@ impl Lab {
             Self::Banner => "banner",
             Self::EmptyState => "empty-state",
             Self::SectionHeader => "section-header",
+            Self::Avatar => "avatar",
+            Self::AvatarGroup => "avatar-group",
+            Self::UserIdentity => "user-identity",
+            Self::Steps => "steps",
+            Self::DescriptionList => "description-list",
+            Self::RelativeTime => "relative-time",
+            Self::ProseTable => "prose-table",
+            Self::SegmentedBar => "segmented-bar",
+            Self::Pagination => "pagination",
+            Self::LoadMore => "load-more",
+            Self::Image => "image",
+            Self::TextMatch => "text-match",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -305,7 +369,7 @@ impl Lab {
 
     /// The lab named `id`.
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|lab| lab.id() == id)
+        Self::ALL.iter().copied().find(|lab| lab.id() == id)
     }
 
     /// The lab's title.
@@ -333,6 +397,7 @@ impl Lab {
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
+            Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
@@ -355,6 +420,8 @@ impl Lab {
             Self::ReactionBar => "Reaction bar",
             Self::ListRow => "List row",
             Self::ListView => "List view",
+            Self::Card => "Card",
+            Self::CardGrid => "Card grid",
             Self::Marker => "Marker",
             Self::Skeleton => "Skeleton",
             Self::Label => "Label",
@@ -368,6 +435,18 @@ impl Lab {
             Self::Banner => "Banner",
             Self::EmptyState => "Empty state",
             Self::SectionHeader => "Section header",
+            Self::Avatar => "Avatar",
+            Self::AvatarGroup => "Avatar group",
+            Self::UserIdentity => "User identity",
+            Self::Steps => "Steps",
+            Self::DescriptionList => "Description list",
+            Self::RelativeTime => "Relative time",
+            Self::ProseTable => "Prose table",
+            Self::SegmentedBar => "Segmented bar",
+            Self::Pagination => "Pagination",
+            Self::LoadMore => "Load more",
+            Self::Image => "Image",
+            Self::TextMatch => "Text match",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -432,6 +511,9 @@ impl Lab {
             Self::RatingField => {
                 "Rating with stars in whole or half steps, and scores shown as filled glyphs."
             }
+            Self::NumberField => {
+                "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons."
+            }
             Self::Progress => {
                 "The library spinner and determinate and indeterminate progress bars."
             }
@@ -482,6 +564,12 @@ impl Lab {
             Self::ListView => {
                 "Rows to select, act on, reorder and search by typing, in sections or thousands long."
             }
+            Self::Card => {
+                "Framed content with a header, body and footer, a whole-card action, collapse and adaptive presentations."
+            }
+            Self::CardGrid => {
+                "Cards as a grid the arrow keys move through, with selection and actions."
+            }
             Self::Marker => {
                 "Muted lines that set apart a point in a list: plain, between rules or over a rule."
             }
@@ -518,6 +606,40 @@ impl Lab {
             }
             Self::SectionHeader => {
                 "Titled sections with descriptions and actions, nested heading levels and collapsible sections."
+            }
+            Self::Avatar => {
+                "Initials or a picture in a stable color, sizes, shapes, status dots and decorative use."
+            }
+            Self::AvatarGroup => "Overlapping avatars named together, with an overflow count.",
+            Self::UserIdentity => {
+                "An avatar beside a name and description, with a presence status."
+            }
+            Self::Steps => {
+                "Ordered steps with statuses, optional steps, horizontal or vertical, pressable to go back."
+            }
+            Self::DescriptionList => {
+                "Labelled values in one to four columns, stacked or side by side, with spans."
+            }
+            Self::RelativeTime => {
+                "Dates and times in words that keep up with the clock, with the exact date on hover."
+            }
+            Self::ProseTable => {
+                "A table in running text: headings, a caption, aligned figures, row headers, totals and a sticky header."
+            }
+            Self::SegmentedBar => {
+                "One bar, donut or pie split into toned shares, with totals, legends, sizes and an entry sweep."
+            }
+            Self::Pagination => {
+                "Previous and next around page buttons, with gaps where long runs of pages are skipped."
+            }
+            Self::LoadMore => {
+                "Asks for the next page on press or as it scrolls into reach, with counts and a pending state."
+            }
+            Self::Image => {
+                "Pictures that own their request: placeholders while loading, a backup address, a fallback and Reload image."
+            }
+            Self::TextMatch => {
+                "A query's terms marked inside labels, folding case, separators and optionally accents."
             }
             Self::Disclosure => {
                 "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
@@ -575,6 +697,7 @@ impl Lab {
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
+            Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
@@ -597,6 +720,8 @@ impl Lab {
             Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
             Self::ListRow => list_labs::list_row(ui, &mut state.list),
             Self::ListView => list_labs::list_view(ui, &mut state.list),
+            Self::Card => card_labs::card(ui, &mut state.card),
+            Self::CardGrid => card_labs::card_grid(ui, &mut state.card),
             Self::Marker => display_labs::marker(ui),
             Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
             Self::Label => display_labs::label(ui),
@@ -610,6 +735,18 @@ impl Lab {
             Self::Banner => display_labs::banner(ui, &mut state.display),
             Self::EmptyState => display_labs::empty_state(ui, &mut state.display),
             Self::SectionHeader => display_labs::section_header(ui, &mut state.display),
+            Self::Avatar => people_labs::avatar(ui),
+            Self::AvatarGroup => people_labs::avatar_group(ui),
+            Self::UserIdentity => people_labs::user_identity(ui),
+            Self::Steps => people_labs::steps(ui, &mut state.people),
+            Self::DescriptionList => people_labs::description_list(ui, &mut state.people),
+            Self::RelativeTime => people_labs::relative_time(ui),
+            Self::ProseTable => collection_labs::prose_table(ui),
+            Self::SegmentedBar => collection_labs::segmented_bar(ui, &mut state.collection),
+            Self::Pagination => collection_labs::pagination(ui, &mut state.collection),
+            Self::LoadMore => collection_labs::load_more(ui, &mut state.collection),
+            Self::Image => collection_labs::image(ui, &mut state.collection),
+            Self::TextMatch => collection_labs::text_match(ui, &mut state.collection),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
@@ -627,10 +764,14 @@ impl Lab {
             .chain(state.layout.events())
             .chain(state.fields.events())
             .chain(state.simple_fields.events())
+            .chain(state.number_field.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
+            .chain(state.card.events())
             .chain(state.chart.events())
             .chain(state.display.events())
+            .chain(state.people.events())
+            .chain(state.collection.events())
             .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
@@ -655,10 +796,14 @@ pub struct State {
     layout: LayoutState,
     fields: FieldState,
     simple_fields: SimpleFieldState,
+    number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
+    card: CardState,
     chart: ChartState,
     display: DisplayState,
+    people: PeopleState,
+    collection: CollectionState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -685,10 +830,14 @@ impl Default for State {
             layout: LayoutState::default(),
             fields: FieldState::default(),
             simple_fields: SimpleFieldState::default(),
+            number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
+            card: CardState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
+            people: PeopleState::default(),
+            collection: CollectionState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],

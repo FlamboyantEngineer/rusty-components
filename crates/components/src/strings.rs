@@ -52,6 +52,34 @@ pub fn character_count(count: usize, max_length: Option<usize>) -> String {
     }
 }
 
+/// `decimalUnreadable`: typed text that is no decimal number.
+pub const DECIMAL_UNREADABLE: &str = "Enter a decimal number.";
+
+/// `rangeUnderflow`: a number below its minimum, given the formatted minimum.
+pub fn range_underflow(minimum: &str) -> String {
+    format!("Enter {minimum} or more.")
+}
+
+/// `rangeOverflow`: a number above its maximum, given the formatted maximum.
+pub fn range_overflow(maximum: &str) -> String {
+    format!("Enter {maximum} or less.")
+}
+
+/// `stepMismatch`: a number off its step, given the formatted step.
+pub fn step_mismatch(step: &str) -> String {
+    format!("Enter a value in steps of {step}.")
+}
+
+/// `numberIncrease`: names a number field's increment button, before the field's label.
+pub fn number_increase(label: &str) -> String {
+    format!("Increase {label}")
+}
+
+/// `numberDecrease`: names a number field's decrement button, before the field's label.
+pub fn number_decrease(label: &str) -> String {
+    format!("Decrease {label}")
+}
+
 /// `clearSearch`: names a search box's clear button.
 pub const CLEAR_SEARCH: &str = "Clear search";
 

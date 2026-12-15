@@ -82,7 +82,10 @@ impl LabApp {
             ui.add_space(12.0);
             let mut lab = self.options.lab;
             if ui
-                .add(Select::new(&mut lab, Lab::ALL.map(|lab| (lab, lab.title()))).size(Size::Sm))
+                .add(
+                    Select::new(&mut lab, Lab::ALL.iter().map(|lab| (*lab, lab.title())))
+                        .size(Size::Sm),
+                )
                 .changed()
             {
                 self.options.lab = lab;

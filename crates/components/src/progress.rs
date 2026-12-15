@@ -11,7 +11,7 @@ use rusty_theme::{Size, Theme};
 use crate::Tone;
 
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at `t`, solved for x by bisection.
-fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+pub(crate) fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
     let curve = |a: f32, b: f32, s: f32| {
         let u = 1.0 - s;
         3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s

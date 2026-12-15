@@ -2,12 +2,14 @@
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; textareas, input groups, inline text fields, search fields, boolean fields, choice groups and rating fields; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
 //! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
-//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles,
-//! traces, reaction bars, lists of rows and list views; and display pieces: markers, skeletons,
-//! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
-//! errors, banners, empty states and sections; and overlays: disclosures and accordions,
+//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces,
+//! reaction bars, lists of rows, list views, cards and card grids; and display pieces: markers,
+//! skeletons, labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses,
+//! inline errors, banners, empty states and sections; and overlays: disclosures and accordions,
 //! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
-//! live-region announcer, loading overlays and tours.
+//! live-region announcer, loading overlays and tours; and avatars, avatar groups, user
+//! identities, steps, description lists and relative times; and prose tables, segmented bars,
+//! pagination, load more buttons, images and text matches.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -17,12 +19,15 @@ mod action_row;
 mod boolean_field;
 mod breadcrumb;
 mod button;
+mod card;
+mod card_grid;
 mod chart;
 mod choice;
 mod choice_group;
 mod common;
 mod content;
 mod conversation;
+mod description_list;
 mod dock;
 mod drag_handle;
 mod feedback;
@@ -31,26 +36,36 @@ mod field_value;
 mod fit;
 pub mod glyph;
 pub mod heading;
+mod image;
 mod inline_text_field;
 mod input_group;
 mod layout;
 mod list_row;
 mod list_view;
+mod load_more;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
+mod number_field;
 mod overflow_list;
 mod overlay;
+mod pagination;
+mod people;
 mod progress;
+mod prose_table;
 mod rating_field;
 mod reaction_bar;
+mod relative_time;
 mod search_field;
 mod section;
+mod segmented_bar;
 mod skeleton;
 mod split;
+mod steps;
 pub mod strings;
 mod text;
 mod text_field;
+mod text_match;
 mod textarea;
 mod tooltip;
 mod trace;
@@ -60,6 +75,11 @@ pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
+pub use card::{
+    Card, CardDensity, CardResponse, CardSelection, CardVariant, Presentation, PresentationStep,
+    PresentationSteps,
+};
+pub use card_grid::{CardGrid, CardGridItem, CardGridResponse, CardGridSlot};
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
     ChartEvent, ChartResponse, Date, DonutChart, DonutSegment, EventChart, LineChart, LineSeries,
@@ -76,6 +96,7 @@ pub use content::{
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
 };
+pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
 pub use feedback::{
@@ -91,6 +112,7 @@ pub use field_value::PickResponse;
 pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
 pub use heading::Heading;
+pub use image::{Image, ImageResponse, ImageStatus};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
 pub use layout::{
@@ -104,10 +126,14 @@ pub use list_view::{
     AUTO_VIRTUALIZE_ROWS, DragTrigger, DropPosition, ListMove, ListView, ListViewEntry,
     ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
+pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
+};
+pub use number_field::{
+    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
 };
 pub use overflow_list::{CollapseFrom, OverflowList, OverflowResponse};
 pub use overlay::{
@@ -129,21 +155,36 @@ pub use overlay::{
     tour::{Tour, TourResponse, TourStep, TourTarget},
     unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
 };
+pub use pagination::{PageItem, Pagination, clamp_page, pagination_items};
+pub use people::{
+    Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
+    UserIdentity, color_index, initials,
+};
 pub use progress::{ProgressBar, Spinner};
+pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
 };
+pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use search_field::{SearchField, SearchFieldResponse, SearchLabelLayout};
 pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};
+pub use segmented_bar::{
+    BarSize, Segment, SegmentShape, SegmentedBar, format_count, format_share, segment_shares,
+};
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
+pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
 pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
+pub use text_match::{
+    MAX_MATCH_TERMS, MatchOptions, MatchRange, TextMatch, TextMatchQuery, find_term_ranges,
+    is_word_match_at, normalize_match_text, split_match_terms, text_matches_terms, with_text_match,
+};
 pub use textarea::Textarea;
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};

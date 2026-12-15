@@ -9,16 +9,18 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
 - **`rusty-components`** draws basic widgets with those tokens, after the ui-components
   components of the same names: button, toggle button, button group, link, badge, checkbox, radio,
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
-  input, text field (with the field around it: label, description, validation message), spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
+  input, text field (with the field around it: label, description, validation message), number field (exact decimals), spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
-  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
-  on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors;
-  and navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag
-  handle, trace, reaction bar, list rows and the list view; and display pieces: marker, skeleton,
-  label, meta line, bubble, message, expand toggle, copy button, save status, inline error,
-  banner, empty state, section header and section; and overlays: disclosure and accordion,
+  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and, on
+  a zoomable numeric axis, the event chart and the linked line chart with measuring cursors; and
+  navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag handle,
+  trace, reaction bar, list rows, the list view, card and card grid; and display pieces: marker,
+  skeleton, label, meta line, bubble, message, expand toggle, copy button, save status, inline
+  error, banner, empty state, section header and section; and overlays: disclosure and accordion,
   popover, hover card, dialog and confirmation, unsaved changes guard, drawer, toast, announcer,
-  loading overlay and tour.
+  loading overlay and tour; and people and facts: avatar, avatar group, user identity, steps,
+  description list and relative time; and prose table, segmented bar, pagination, load more,
+  image and text match.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -86,6 +88,19 @@ let response = LinkedLineChart::new("capture", "Capture")
 if response.changed { /* response.cursors moved */ }
 ```
 
+A number field for an exact decimal, read on Enter or on leaving the field:
+
+```rust
+use rusty_components::{Decimal, NumberField};
+
+let edit = NumberField::new("Level", &mut self.level) // Option<Decimal>
+    .min(10).max(6000).step(10)
+    .end_adornment("mV")
+    .show_stepper(true)
+    .show(ui);
+if edit.entered && !edit.validation.is_invalid() { /* submit self.level */ }
+```
+
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
 memory, which eframe saves between runs.
 
@@ -101,7 +116,7 @@ tools/build-web.sh                               # the same labs for the web, in
 ```
 
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
-`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `input`, `text-field`, `progress`, `shortcut`, `separator`,
+`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `input`, `text-field`, `number-field`, `progress`, `shortcut`, `separator`,
 `layout`, `toolbar-row`, `split-view`, `dock-panel`, `chart`, `calendar-heatmap`, `sparkline`,
 `event-chart`, `linked-line-chart`, `marker`, `skeleton`, `label`, `meta-line`, `bubble`,
 `message`, `expand-toggle`, `copy-button`, `save-status`, `inline-error`, `banner`, `empty-state`,
