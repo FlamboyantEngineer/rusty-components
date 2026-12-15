@@ -1,12 +1,14 @@
 //! Behaviour of the rich text editor, driven through its accessibility tree by role and label,
 //! with typing, keys and focus as a user would.
 
-use egui::{Key, Modifiers, Role};
+use egui::{Key, Modifiers, Role, accesskit};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{RichTextDocument, RichTextEditor, TextField, ValidationStatus};
+use rusty_components::{
+    FormatToolbar, RichTextDocument, RichTextEditor, SelectionToolbar, TextField, ValidationStatus,
+};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -17,6 +19,7 @@ struct Page {
     status: ValidationStatus,
     read_only: bool,
     required: bool,
+    toolbars: bool,
 }
 
 fn harness(doc: RichTextDocument) -> Harness<'static, Page> {
@@ -29,11 +32,16 @@ fn harness(doc: RichTextDocument) -> Harness<'static, Page> {
 fn harness_with(page: Page) -> Harness<'static, Page> {
     Harness::new_ui_state(
         |ui, page: &mut Page| {
-            let edit = RichTextEditor::new("Notes", &mut page.doc)
+            let mut editor = RichTextEditor::new("Notes", &mut page.doc)
                 .placeholder("Write…")
                 .read_only(page.read_only)
-                .required(page.required)
-                .show(ui);
+                .required(page.required);
+            if page.toolbars {
+                editor = editor
+                    .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                    .chrome(|ui, editor| SelectionToolbar::new().show(ui, editor));
+            }
+            let edit = editor.show(ui);
             if let Some(committed) = edit.committed {
                 page.commits.push(committed);
             }
@@ -239,5 +247,241 @@ fn a_press_focuses_the_document() {
             .as_str()
             .map(|t| t.contains('!')),
         Some(true)
+    );
+}
+
+fn with_toolbars(json: Value) -> Harness<'static, Page> {
+    harness_with(Page {
+        doc: doc(json),
+        toolbars: true,
+        ..Page::default()
+    })
+}
+
+fn paragraph(text: &str) -> Value {
+    json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [{ "type": "text", "text": text }] },
+    ]})
+}
+
+/// The format toolbar, whose buttons the selection toolbar repeats.
+fn formatting<'a>(harness: &'a Harness<'_, Page>) -> egui_kittest::Node<'a> {
+    harness.get_by_role_and_label(Role::Toolbar, "Text formatting")
+}
+
+fn select_all(harness: &mut Harness<'_, Page>) {
+    focus(harness);
+    press(harness, Modifiers::COMMAND, Key::A);
+}
+
+// RC-RICH-TEXT-EDITOR-6.1: the format toolbar is a toolbar named "Text formatting" whose buttons
+// run commands at the selection (RC-RICH-TEXT-EDITOR-5.1, 5.2); a mark's toggle is pressed while the
+// selection has it, and undo is disabled with nothing to undo.
+#[test]
+fn the_format_toolbar_formats_the_selection() {
+    let mut harness = with_toolbars(paragraph("Plant the peas"));
+    harness.run();
+    let _toolbar = harness.get_by_role_and_label(Role::Toolbar, "Text formatting");
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    select_all(&mut harness);
+    formatting(&harness).get_by_label("Bold").click();
+    harness.run();
+    assert_eq!(
+        content(&harness)[0]["content"][0]["marks"],
+        json!([{ "type": "bold" }])
+    );
+    assert_eq!(
+        formatting(&harness)
+            .get_by_label("Bold")
+            .accesskit_node()
+            .toggled(),
+        Some(accesskit::Toggled::True)
+    );
+    assert!(!harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+// RC-RICH-TEXT-EDITOR-6.2: the block type select shows the selection's block type, and choosing
+// another turns the selected blocks into it.
+#[test]
+fn the_block_type_select_changes_the_block() {
+    let mut harness = with_toolbars(json!({ "type": "doc", "content": [
+        { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Plan" }] },
+    ]}));
+    focus(&mut harness);
+    let select = harness.get_by_label("Block type");
+    assert_eq!(
+        select.accesskit_node().value().as_deref(),
+        Some("Heading 2")
+    );
+    select.click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Text")
+        .click();
+    harness.run();
+    assert_eq!(content(&harness)[0]["type"], "paragraph");
+}
+
+// RC-RICH-TEXT-EDITOR-6.1, 5.1: the list and quote toggles wrap the selection, turn one list into
+// another, and unwrap it.
+#[test]
+fn the_list_buttons_wrap_and_unwrap() {
+    let mut harness = with_toolbars(paragraph("Peas"));
+    focus(&mut harness);
+    harness.get_by_label("Bulleted list").click();
+    harness.run();
+    assert_eq!(content(&harness)[0]["type"], "bulletList");
+    harness.get_by_label("Task list").click();
+    harness.run();
+    assert_eq!(content(&harness)[0]["type"], "taskList");
+    harness.get_by_label("Task list").click();
+    harness.run();
+    assert_eq!(content(&harness)[0]["type"], "paragraph");
+    harness.get_by_label("Quote").click();
+    harness.run();
+    assert_eq!(content(&harness)[0]["type"], "blockquote");
+}
+
+// RC-RICH-TEXT-EDITOR-6.3, 5.4: the link editor links the selection to the typed address, read as a
+// web address, and removes the link around the caret.
+#[test]
+fn the_link_editor_links_and_unlinks() {
+    let mut harness = with_toolbars(paragraph("Guide"));
+    select_all(&mut harness);
+    formatting(&harness).get_by_label("Link").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Link address")
+        .type_text("example.org");
+    harness.run();
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(
+        content(&harness)[0]["content"][0]["marks"],
+        json!([{ "type": "link", "attrs": { "href": "https://example.org" } }])
+    );
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    formatting(&harness).get_by_label("Link").click();
+    harness.run();
+    harness.get_by_label("Remove link").click();
+    harness.run();
+    assert_eq!(content(&harness)[0]["content"][0].get("marks"), None);
+}
+
+// RC-RICH-TEXT-EDITOR-5.4: at a caret outside any link, the address goes in as linked text.
+#[test]
+fn a_link_at_a_caret_inserts_the_address() {
+    let mut harness = with_toolbars(json!({ "type": "doc", "content": [{ "type": "paragraph" }] }));
+    focus(&mut harness);
+    harness.get_by_label("Link").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Link address")
+        .type_text("name@example.org");
+    harness.run();
+    harness.get_by_label("Apply").click();
+    harness.run();
+    assert_eq!(
+        content(&harness)[0]["content"][0],
+        json!({ "type": "text", "text": "mailto:name@example.org",
+            "marks": [{ "type": "link", "attrs": { "href": "mailto:name@example.org" } }] })
+    );
+}
+
+fn tasks() -> Value {
+    json!({ "type": "doc", "content": [{ "type": "taskList", "content": [
+        { "type": "taskItem", "attrs": { "checked": false },
+          "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Net the brassicas" }] }] },
+    ]}]})
+}
+
+// RC-RICH-TEXT-EDITOR-2.3: a task's box is a checkbox named "Task done", described by the task,
+// that ticks it; a read-only editor's boxes do not change.
+#[test]
+fn a_task_box_ticks_the_task() {
+    let mut harness = harness(doc(tasks()));
+    harness.run();
+    let task = harness.get_by_role_and_label(Role::CheckBox, "Task done");
+    assert_eq!(
+        task.accesskit_node().description().as_deref(),
+        Some("Net the brassicas")
+    );
+    task.click();
+    harness.run();
+    assert_eq!(content(&harness)[0]["content"][0]["attrs"]["checked"], true);
+
+    let mut read_only = harness_with(Page {
+        doc: doc(tasks()),
+        read_only: true,
+        ..Page::default()
+    });
+    read_only.run();
+    read_only
+        .get_by_role_and_label(Role::CheckBox, "Task done")
+        .click();
+    read_only.run();
+    assert_eq!(
+        content(&read_only)[0]["content"][0]["attrs"]["checked"],
+        false
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-7.1: selected text shows the selection toolbar, whose buttons format it;
+// RC-RICH-TEXT-EDITOR-7.2: Alt+F10 moves focus into it and Escape hides it, back in the document.
+#[test]
+fn the_selection_toolbar_floats_over_selected_text() {
+    let mut harness = with_toolbars(paragraph("Plant the peas"));
+    focus(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Toolbar, "Selection formatting")
+            .is_none()
+    );
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.run();
+    let _toolbar = harness.get_by_role_and_label(Role::Toolbar, "Selection formatting");
+    press(&mut harness, Modifiers::ALT, Key::F10);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Toolbar, "Selection formatting")
+            .get_by_label("Bold")
+            .accesskit_node()
+            .is_focused()
+    );
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Toolbar, "Selection formatting")
+            .is_none()
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+            .accesskit_node()
+            .is_focused()
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-7.1, 7.2: a selection toolbar button formats the selection and sends focus
+// back to the document, where Escape keeps it.
+#[test]
+fn a_selection_toolbar_button_returns_focus() {
+    let mut harness = with_toolbars(paragraph("Plant the peas"));
+    select_all(&mut harness);
+    press(&mut harness, Modifiers::ALT, Key::F10);
+    press(&mut harness, Modifiers::NONE, Key::Space);
+    harness.run();
+    assert_eq!(
+        content(&harness)[0]["content"][0]["marks"],
+        json!([{ "type": "bold" }])
+    );
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+            .accesskit_node()
+            .is_focused()
     );
 }
