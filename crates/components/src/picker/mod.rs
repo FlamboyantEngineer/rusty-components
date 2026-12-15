@@ -3,6 +3,7 @@
 
 pub(crate) mod chips;
 pub(crate) mod list;
+pub mod tree;
 
 use egui::{
     Align2, Color32, CornerRadius, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
@@ -233,23 +234,46 @@ pub(crate) struct RowLook<'q> {
     pub checkbox: Option<bool>,
     /// Marks the typed terms in labels.
     pub query: Option<&'q TextMatchQuery>,
+    /// Indents the row and draws its expand button: a tree select's row.
+    pub tree: Option<tree::TreeLook>,
+}
+
+/// What a press on an option row reached.
+pub(crate) struct RowParts {
+    /// The row.
+    pub row: Response,
+    /// A tree branch's expand button.
+    pub expand: Option<Response>,
+    /// A tree row's checkbox.
+    pub check: Option<Response>,
 }
 
 /// `.ui-combobox__option`: at least a control tall, `padding: 2px 8px`, 8 px between icon and
 /// label, the description on its own line under the label.
+///
+/// An option row with the parts a tree row adds: `.ui-tree__item` indents by 20 px a level
+/// (`--ref-indent`) and leads with a 20 px expand button or spacer, 4 px before the rest.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn option_row(
     ui: &mut Ui,
     id: Id,
     option: &PickerOption,
     look: &RowLook<'_>,
-) -> Response {
+) -> RowParts {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let width = ui.available_width();
     let min_height = look.size.control_height(tokens);
     let font = theme.control_font(look.size, Weight::Regular);
     let icon = look.size.icon_size(tokens);
-    let lead = option.icon.map_or(0.0, |_| icon + 8.0) + look.checkbox.map_or(0.0, |_| 16.0 + 8.0);
+    // A tree row starts 4 px earlier than an option's 8 px padding, then indents and leads with
+    // the 20 px expand button and its 4 px gap.
+    let tree_lead = look
+        .tree
+        .map_or(0.0, |tree| tree.depth as f32 * 20.0 + 20.0);
+    let lead = option.icon.map_or(0.0, |_| icon + 8.0)
+        + look.checkbox.map_or(0.0, |_| 16.0 + 8.0)
+        + tree_lead;
     let text_width = (width - 16.0 - lead).max(20.0);
     let label_color = if look.selected && look.checkbox.is_none() {
         tokens.accent_ink.color()
@@ -303,18 +327,66 @@ pub(crate) fn option_row(
             name.push(' ');
             name.push_str(description);
         }
-        WidgetInfo::selected(Role::ListBoxOption, !option.disabled, look.selected, name)
+        let role = if look.tree.is_some() {
+            Role::TreeItem
+        } else {
+            Role::ListBoxOption
+        };
+        WidgetInfo::selected(role, !option.disabled, look.selected, name)
     });
     // A list option reports its choice as `aria-selected`, which egui leaves out.
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.set_selected(look.selected));
+    let tree = look.tree;
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_selected(look.selected);
+        if let Some(tree) = tree {
+            node.set_level(tree.depth + 1);
+            if let Some(expanded) = tree.branch {
+                node.set_expanded(expanded);
+            }
+        }
+    });
+    let top = rect.center().y - content_height / 2.0;
+    let first_line = top + label.size().y / 2.0;
+    let mut x = rect.left() + 8.0;
+    let mut expand = None;
+    let mut check = None;
+    if let Some(tree) = look.tree {
+        x = rect.left() + 4.0 + tree.depth as f32 * 20.0;
+        if tree.branch.is_some() {
+            let button = Rect::from_min_size(pos2(x, first_line - 10.0), Vec2::splat(20.0));
+            // Pressing the expand button never chooses, so it is no tab stop of its own.
+            expand = Some(ui.interact(button, id.with("expand"), Sense::CLICK));
+        }
+        x += 20.0 + 4.0;
+    }
+    if look.tree.is_some() && look.checkbox.is_some() && !option.disabled {
+        let box_rect = Rect::from_min_size(pos2(x, first_line - 10.0), vec2(16.0, 20.0));
+        check = Some(ui.interact(box_rect, id.with("check"), Sense::CLICK));
+    }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter().clone();
         if look.highlighted {
             painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
         }
-        let mut x = rect.left() + 8.0;
-        let top = rect.center().y - content_height / 2.0;
+        if let (Some(tree), Some(button)) = (look.tree, &expand) {
+            if button.hovered() {
+                painter.rect_filled(
+                    button.rect,
+                    rusty_theme::radius(tokens.radius_sm),
+                    theme.hover(),
+                );
+            }
+            let glyph = if tree.branch == Some(true) {
+                Glyph::ChevronDown
+            } else {
+                Glyph::ChevronRight
+            };
+            glyph.paint(
+                &painter,
+                Rect::from_center_size(button.rect.center(), Vec2::splat(16.0)),
+                theme.muted(),
+            );
+        }
         if let Some(checked) = look.checkbox {
             let box_rect = Rect::from_center_size(
                 pos2(x + 8.0, top + label.size().y / 2.0),
@@ -325,7 +397,7 @@ pub(crate) fn option_row(
                 box_rect,
                 crate::choice::CheckMark {
                     checked,
-                    indeterminate: false,
+                    indeterminate: look.tree.is_some_and(|tree| tree.partial),
                     invalid: false,
                     hovered: look.highlighted,
                     enabled: !option.disabled,
@@ -363,7 +435,11 @@ pub(crate) fn option_row(
             );
         }
     }
-    response
+    RowParts {
+        row: response,
+        expand,
+        check,
+    }
 }
 
 /// `.ui-combobox__section-header`: `padding: 4px 8px 2px`, xs strong muted.

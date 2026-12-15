@@ -69,7 +69,7 @@ fn rows_of(harness: &Harness<'_, Lab>, side: TransferSide) -> Vec<String> {
         .get_by_role_and_label(Role::Group, "Fruit")
         .accesskit_node()
         .bounding_box()
-        .map_or(0.0, |rect| (rect.x0 + rect.x1) / 2.0);
+        .map_or(0.0, |rect| f64::midpoint(rect.x0, rect.x1));
     harness
         .query_all_by_role(Role::Row)
         .filter(|node| {

@@ -818,6 +818,7 @@ impl Combobox<'_> {
                 header: self.list_header.take(),
                 checkboxes: false,
                 blocked: &[],
+                tree: None,
             };
             let shown_list =
                 listed.show(ui.ctx(), &mut memory.highlight, memory.scroll_to_highlight);

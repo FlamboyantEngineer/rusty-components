@@ -43,6 +43,7 @@ mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
+mod find_bar;
 mod fit;
 pub mod glyph;
 mod grid_size_picker;
@@ -76,6 +77,8 @@ mod relation_columns;
 mod relative_time;
 mod scroll_region;
 mod search_field;
+mod search_pane;
+mod search_snippet;
 mod section;
 mod segmented_bar;
 mod select_field;
@@ -155,6 +158,7 @@ pub use field::{
     paint_control_frame,
 };
 pub use field_value::PickResponse;
+pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
 pub use grid_size_picker::{
@@ -219,6 +223,7 @@ pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
     UserIdentity, color_index, initials,
 };
+pub use picker::tree::ValueDisplay;
 pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use progress::{ProgressBar, Spinner};
@@ -240,6 +245,11 @@ pub use scroll_region::{
     ScrollRegionResponse, ScrollbarMode, ScrollbarVisibility, overview_segments, scroll_spy,
 };
 pub use search_field::{SearchField, SearchFieldResponse, SearchLabelLayout};
+pub use search_pane::{
+    ReplaceMode, SearchPane, SearchPaneResponse, SearchPaneState, SearchResult, SearchStatus,
+    step_search_result,
+};
+pub use search_snippet::{SearchSnippet, SnippetContext, build_search_snippet};
 pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};
 pub use segmented_bar::{
     BarSize, Segment, SegmentShape, SegmentedBar, format_count, format_share, segment_shares,

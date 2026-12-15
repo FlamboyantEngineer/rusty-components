@@ -32,6 +32,8 @@ same pull request.
 | [INLINE-EDIT.md](INLINE-EDIT.md) | Inline edit |
 | [TAG-GROUP.md](TAG-GROUP.md) | Tag group |
 | [TAGS-INPUT.md](TAGS-INPUT.md) | Tags input |
+| [FIND-BAR.md](FIND-BAR.md) | Find bar |
+| [SEARCH-PANE.md](SEARCH-PANE.md) | Search pane, search snippet |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

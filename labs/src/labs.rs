@@ -16,6 +16,7 @@ use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
 use crate::field_labs::{self, FieldState};
+use crate::form_labs::{self, FormState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
@@ -75,6 +76,8 @@ pub enum Lab {
     ComboboxField,
     /// Select fields.
     SelectField,
+    /// Tree select fields.
+    SelectTreeField,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -95,6 +98,10 @@ pub enum Lab {
     TagGroup,
     /// A field for a list of free-text values.
     TagsInput,
+    /// A find row with stepping and replacing.
+    FindBar,
+    /// A search pane with results as snippets.
+    SearchPane,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -262,6 +269,7 @@ impl Lab {
         Self::Combobox,
         Self::ComboboxField,
         Self::SelectField,
+        Self::SelectTreeField,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -272,6 +280,8 @@ impl Lab {
         Self::InlineEdit,
         Self::TagGroup,
         Self::TagsInput,
+        Self::FindBar,
+        Self::SearchPane,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -369,6 +379,7 @@ impl Lab {
             Self::Combobox => "combobox",
             Self::ComboboxField => "combobox-field",
             Self::SelectField => "select-field",
+            Self::SelectTreeField => "select-tree-field",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -379,6 +390,8 @@ impl Lab {
             Self::InlineEdit => "inline-edit",
             Self::TagGroup => "tag-group",
             Self::TagsInput => "tags-input",
+            Self::FindBar => "find-bar",
+            Self::SearchPane => "search-pane",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -482,6 +495,7 @@ impl Lab {
             Self::Combobox => "Combobox",
             Self::ComboboxField => "Combobox field",
             Self::SelectField => "Select field",
+            Self::SelectTreeField => "Tree select field",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -492,6 +506,8 @@ impl Lab {
             Self::InlineEdit => "Inline edit",
             Self::TagGroup => "Tag group",
             Self::TagsInput => "Tags input",
+            Self::FindBar => "Find bar",
+            Self::SearchPane => "Search pane",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -616,6 +632,9 @@ impl Lab {
             Self::SelectField => {
                 "A field that picks one or several options from a list, with search, chips, a limit and the field states."
             }
+            Self::SelectTreeField => {
+                "A select field that chooses among nested nodes, with search, paths and propagation through branches."
+            }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
             }
@@ -637,6 +656,10 @@ impl Lab {
             Self::GridSizePicker => "Rows and columns chosen from a growing grid of cells.",
             Self::InlineEdit => "A value read in place that opens its editor, saves and cancels.",
             Self::TagGroup => "Tags with one tab stop, removal by key or button, and selection.",
+            Self::FindBar => {
+                "A find row: the count, previous and next match, options, replace and close."
+            }
+            Self::SearchPane => "A find row over a document with its results as one-line snippets.",
             Self::TagsInput => {
                 "Free-text values typed, pasted or edited as tags, with duplicates refused."
             }
@@ -856,6 +879,7 @@ impl Lab {
             Self::Combobox => picker_labs::combobox(ui, &mut state.pickers),
             Self::ComboboxField => picker_labs::combobox_field(ui, &mut state.pickers),
             Self::SelectField => picker_labs::select_field(ui, &mut state.pickers),
+            Self::SelectTreeField => picker_labs::select_tree_field(ui, &mut state.pickers),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
@@ -870,6 +894,8 @@ impl Lab {
             Self::InlineEdit => editing_labs::inline_edit(ui, &mut state.editing),
             Self::TagGroup => editing_labs::tag_group(ui, &mut state.editing),
             Self::TagsInput => editing_labs::tags_input(ui, &mut state.editing),
+            Self::FindBar => form_labs::find_bar(ui, &mut state.forms),
+            Self::SearchPane => form_labs::search_pane(ui, &mut state.forms),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
@@ -948,6 +974,7 @@ impl Lab {
             .chain(state.fields.events())
             .chain(state.simple_fields.events())
             .chain(state.editing.events())
+            .chain(state.forms.events())
             .chain(state.number_field.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
@@ -983,6 +1010,7 @@ pub struct State {
     fields: FieldState,
     simple_fields: SimpleFieldState,
     editing: EditingState,
+    forms: FormState,
     pickers: PickerState,
     number_field: NumberFieldState,
     navigation: NavigationState,
@@ -1022,6 +1050,7 @@ impl Default for State {
             fields: FieldState::default(),
             simple_fields: SimpleFieldState::default(),
             editing: EditingState::default(),
+            forms: FormState::default(),
             pickers: PickerState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),

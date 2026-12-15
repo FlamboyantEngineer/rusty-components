@@ -237,3 +237,80 @@ pub fn too_many_values(max_values: usize) -> String {
         format!("Add up to {max_values} values.")
     }
 }
+
+/// `find`: names a find bar's box and landmark.
+pub const FIND: &str = "Find";
+
+/// `searching`: a find bar's status while matches are looked for.
+pub const SEARCHING: &str = "Searching…";
+
+/// `stepOfTotal`: the current match of the total.
+pub fn step_of_total(current: usize, total: usize) -> String {
+    format!("{current} of {total}")
+}
+
+/// `matchTotal`: how many matches there are.
+pub fn match_total(total: usize) -> String {
+    if total == 1 {
+        "1 match".to_owned()
+    } else {
+        format!("{total} matches")
+    }
+}
+
+/// `previousMatch`.
+pub const PREVIOUS_MATCH: &str = "Previous match";
+
+/// `nextMatch`.
+pub const NEXT_MATCH: &str = "Next match";
+
+/// `findOptions`: names a find bar's options menu.
+pub const FIND_OPTIONS: &str = "Find options";
+
+/// `replaceWith`: names the replacement box.
+pub const REPLACE_WITH: &str = "Replace with";
+
+/// `replace`.
+pub const REPLACE: &str = "Replace";
+
+/// `replaceAll`.
+pub const REPLACE_ALL: &str = "Replace all";
+
+/// `close`.
+pub const CLOSE: &str = "Close";
+
+/// `searchPrompt`: a search pane without a query.
+pub const SEARCH_PROMPT: &str = "Type to search.";
+
+/// `searchError`: a failed search.
+pub const SEARCH_ERROR: &str = "The search failed.";
+
+/// `searchFailed`: no search possible.
+pub const SEARCH_FAILED: &str = "Search is unavailable.";
+
+/// `toggleReplace`: names the button that shows and hides the replace controls.
+pub const TOGGLE_REPLACE: &str = "Toggle replace";
+
+/// `searchResults`: names a search pane's result list.
+pub const SEARCH_RESULTS: &str = "Search results";
+
+/// `notReplaceable`: marks a result that cannot be replaced.
+pub const NOT_REPLACEABLE: &str = "Can’t be replaced";
+
+/// `showEarlierResults`.
+pub fn show_earlier_results(count: usize) -> String {
+    if count == 1 {
+        "Show 1 earlier result".to_owned()
+    } else {
+        format!("Show {count} earlier results")
+    }
+}
+
+/// `showLaterResults`.
+pub fn show_later_results(count: usize) -> String {
+    if count == 1 {
+        "Show 1 more result".to_owned()
+    } else {
+        format!("Show {count} more results")
+    }
+}
