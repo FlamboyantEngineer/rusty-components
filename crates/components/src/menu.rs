@@ -30,6 +30,7 @@ pub struct MenuItem {
     enabled: bool,
     size: Size,
     trailing: Option<String>,
+    highlight: bool,
 }
 
 impl MenuItem {
@@ -47,7 +48,15 @@ impl MenuItem {
             enabled: true,
             size: Size::Md,
             trailing: None,
+            highlight: false,
         }
+    }
+
+    /// Draws the row highlighted whatever the pointer and focus, for a list whose focus stays
+    /// elsewhere (a command palette's search field).
+    pub(crate) fn highlighted(mut self, highlight: bool) -> Self {
+        self.highlight = highlight;
+        self
     }
 
     /// A muted second line under the label.
@@ -185,7 +194,7 @@ impl Widget for MenuItem {
         }
         let painter = ui.painter();
         let corner = rusty_theme::radius(tokens.radius_sm);
-        let highlighted = enabled && (response.hovered() || response.has_focus());
+        let highlighted = enabled && (self.highlight || response.hovered() || response.has_focus());
         if response.is_pointer_button_down_on() && enabled {
             painter.rect_filled(rect, corner, theme.pressed());
         } else if highlighted {
@@ -271,6 +280,14 @@ impl<'u> Menu<'u> {
                 .inner
             })
             .inner
+    }
+
+    /// A menu's rows drawn in place without its frame, filling the width of `ui`.
+    pub(crate) fn rows<R>(ui: &mut Ui, size: Size, content: impl FnOnce(&mut Menu<'_>) -> R) -> R {
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+            content(&mut Menu::new(ui, size))
+        })
+        .inner
     }
 
     /// The menu's ui.

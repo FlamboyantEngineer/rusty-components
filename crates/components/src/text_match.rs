@@ -371,7 +371,7 @@ impl TextMatch {
 
 /// A mark's background for term `term`: the selection, then success and warning washes
 /// (labs/reference/text-match.css).
-fn mark_color(theme: &Theme, term: usize) -> Color32 {
+pub(crate) fn mark_color(theme: &Theme, term: usize) -> Color32 {
     let tint = theme.tokens.tint;
     match term {
         1 => Theme::mix(Color32::TRANSPARENT, theme.tokens.success.color(), tint),

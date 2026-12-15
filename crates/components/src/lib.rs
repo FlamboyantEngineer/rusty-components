@@ -39,6 +39,7 @@ mod choice_group;
 mod color_field;
 mod color_swatch;
 mod combobox;
+mod command_palette;
 mod common;
 mod condition_builder;
 mod content;
@@ -173,6 +174,9 @@ pub use combobox::{
     Combobox, ComboboxChangeReason, ComboboxField, ComboboxFieldResponse,
     ComboboxInputChangeReason, ComboboxOpenChangeReason, ComboboxResponse, ComboboxValue,
     ComboboxVariant, MenuTrigger,
+};
+pub use command_palette::{
+    Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
 };
 pub use common::{Tone, focus_visible};
 pub use condition_builder::{

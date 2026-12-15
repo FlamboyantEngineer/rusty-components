@@ -829,3 +829,9 @@ pub const ASSET_THUMBNAIL_UNAVAILABLE: &str = "No preview";
 
 /// `insert`: places the chosen item.
 pub const INSERT: &str = "Insert";
+
+/// `commandPalette`: names a command palette's dialog.
+pub const COMMAND_PALETTE: &str = "Command palette";
+
+/// `searchCommands`: names and hints a command palette's search field.
+pub const SEARCH_COMMANDS: &str = "Search commands";

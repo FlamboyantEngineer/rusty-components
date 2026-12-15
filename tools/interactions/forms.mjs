@@ -3,7 +3,8 @@
 // menu, in the search pane chooses the second result and shows the replace controls, and submits
 // the form so its fields and problem list show their validation; selects a form layout node; opens the property panel's
 // Shadow card; presses Next on the empty first step of the wizard and the first question of the
-// questionnaire so both show why they stay; opens the filter bar's Status editor.
+// questionnaire so both show why they stay; opens the filter bar's Status editor; opens the
+// command palette with Ctrl+K and types "o".
 const positions = {
   reference: {
     'find-bar': [
@@ -39,8 +40,16 @@ const positions = {
   },
 };
 
+const typed = { 'command-palette': 'o' };
+
 export default async function interact(page, lab) {
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
+  if (lab in typed) {
+    await page.mouse.click(1000, 400);
+    await page.keyboard.press('Control+K');
+    await page.waitForTimeout(300);
+    await page.keyboard.type(typed[lab]);
+  }
   for (const [x, y] of positions[flavor][lab] ?? []) {
     await page.mouse.click(x, y);
     await page.waitForTimeout(200);
