@@ -3,18 +3,19 @@
 
 use egui::Ui;
 use rusty_components::{
-    ActivityKind, Attachment, AttachmentData, ChatAuthor, ChatDateSeparator, ChatDelivery,
-    ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData, ChatReadReceipts,
-    ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps, ChatToolKind,
-    ChatTranscript, ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor,
-    CommentComposer, CommentFormat, CommentThread, ComposerAction, ComposerMenuEvent,
-    ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
-    ComposerSuggestion, ComposerToggle, DeliveryPresentation, GroupOptions, GroupableMessage,
-    MentionCandidate, MentionSearch, MenuEntry, MessageComposer, MessageScroller, MessageToken,
-    PlanStepStatus, Reaction, ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions,
-    ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, StatusLineActivity,
-    StatusLineIcon, StepsAction, Submission, Switch, ThreadActivity, ThreadComment, TimePlacement,
-    TokenKind, TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow,
+    ActivityKind, ApprovalDecision, Attachment, AttachmentData, ChatAuthor, ChatDateSeparator,
+    ChatDelivery, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
+    ChatReadReceipts, ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps,
+    ChatToolCall, ChatToolKind, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
+    ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentThread, ComposerAction,
+    ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption,
+    ComposerSelect, ComposerSuggestion, ComposerToggle, DeliveryPresentation, GroupOptions,
+    GroupableMessage, MentionCandidate, MentionSearch, MenuEntry, MessageComposer, MessageScroller,
+    MessageToken, PlanStepStatus, Reaction, ReactionBar, ReasoningFormat, ReasoningStatus,
+    ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening,
+    StatusLineActivity, StatusLineIcon, StepsAction, Submission, Switch, ThreadActivity,
+    ThreadComment, TimePlacement, TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
+    ToolCallVariant, TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow,
     group_chat_messages, parse_mentions,
 };
 
@@ -36,6 +37,7 @@ pub struct ConversationState {
     scrollers: Option<ScrollerSamples>,
     composers: Option<ComposerSamples>,
     activity: Option<ActivitySamples>,
+    tools: Option<ToolSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -1929,6 +1931,212 @@ pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
             ChatStatusLine::new("icon")
                 .icon(StatusLineIcon::Glyph(rusty_components::Glyph::Sparkles))
                 .show(ui);
+        },
+    );
+}
+
+/// The tool call samples' calls.
+#[derive(Debug)]
+struct ToolSamples {
+    calls: Vec<ToolCallData>,
+    rows: Vec<ToolCallData>,
+    events: Vec<String>,
+}
+
+fn tool_call(
+    id: &str,
+    name: &str,
+    kind: ChatToolKind,
+    status: ToolCallStatus,
+    target: Option<&str>,
+) -> ToolCallData {
+    ToolCallData {
+        kind,
+        status,
+        target: target.map(str::to_owned),
+        ..ToolCallData::new(id, name)
+    }
+}
+
+impl ToolSamples {
+    fn new() -> Self {
+        let mut search = tool_call(
+            "c1",
+            "search_recipes",
+            ChatToolKind::Search,
+            ToolCallStatus::Succeeded,
+            None,
+        );
+        search.args = Some(r#"{"query":"sourdough","limit":3,"ratio":1.0}"#.to_owned());
+        search.result = Some(
+            r#"[{"title":"Country loaf","minutes":45},{"title":"Rye loaf","minutes":50}]"#
+                .to_owned(),
+        );
+        search.duration_ms = Some(1_240);
+        search.approval = Some(ToolApproval {
+            auto_approved: true,
+            ..ToolApproval::default()
+        });
+        let mut ask = tool_call(
+            "c2",
+            "set_oven_temperature",
+            ChatToolKind::Other,
+            ToolCallStatus::ApprovalRequested,
+            None,
+        );
+        ask.args = Some(r#"{"celsius":250,"steam":true}"#.to_owned());
+        ask.approval = Some(ToolApproval {
+            scope_label: Some("this conversation".to_owned()),
+            ..ToolApproval::default()
+        });
+        let mut running = tool_call(
+            "c3",
+            "fetchPage",
+            ChatToolKind::Fetch,
+            ToolCallStatus::Running,
+            Some("example.org/bread"),
+        );
+        running.duration_ms = Some(350);
+        let mut failed = tool_call(
+            "c4",
+            "read_file",
+            ChatToolKind::Read,
+            ToolCallStatus::Failed,
+            Some("notes/oven.txt"),
+        );
+        failed.error = Some("The file does not exist.".to_owned());
+        failed.duration_ms = Some(80);
+        let mut denied = tool_call(
+            "c5",
+            "delete_recipe",
+            ChatToolKind::Other,
+            ToolCallStatus::Denied,
+            None,
+        );
+        denied.approval = Some(ToolApproval {
+            decision: Some(ApprovalDecision::Denied),
+            reason: Some("Keep it for now".to_owned()),
+            ..ToolApproval::default()
+        });
+        let mut weather = tool_call(
+            "c6",
+            "get_forecast",
+            ChatToolKind::Other,
+            ToolCallStatus::Succeeded,
+            None,
+        );
+        weather.source = Some("Weather".to_owned());
+        let rows = vec![
+            {
+                let mut call = tool_call(
+                    "r1",
+                    "read_file",
+                    ChatToolKind::Read,
+                    ToolCallStatus::Succeeded,
+                    Some("recipes/sourdough.md"),
+                );
+                call.args = Some(r#"{"path":"recipes/sourdough.md"}"#.to_owned());
+                call.result = Some("Mix, rest, fold, shape, bake.".to_owned());
+                call.duration_ms = Some(120);
+                call
+            },
+            tool_call(
+                "r2",
+                "run_command",
+                ChatToolKind::Command,
+                ToolCallStatus::Running,
+                Some("oven --max-temperature"),
+            ),
+            tool_call(
+                "r3",
+                "edit_file",
+                ChatToolKind::Edit,
+                ToolCallStatus::Pending,
+                Some("recipes/rye.md"),
+            ),
+        ];
+        Self {
+            calls: vec![search, ask, running, failed, denied, weather],
+            rows,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// Tool calls: each status, approvals, a custom body and rows among steps.
+pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.tools.get_or_insert_with(ToolSamples::new);
+    section(
+        ui,
+        "Cards",
+        "A finished call opens to its arguments and result; a call that asks for approval is open with Approve, Deny (with a reason) and Always allow. Ctrl+Enter approves and Escape moves to Deny while focus is in the card.",
+        |ui| {
+            if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                let events = std::mem::take(&mut samples.events);
+                *samples = ToolSamples::new();
+                samples.events = events;
+            }
+            ui.add_space(8.0);
+            for index in 0..samples.calls.len() {
+                let call = samples.calls[index].clone();
+                let mut tool = ChatToolCall::new(&call)
+                    .approvable(true)
+                    .deniable(true)
+                    .always_allowable(true);
+                if call.id == "c6" {
+                    tool = tool.default_expanded(true).body(|ui| {
+                        ui.label("Tomorrow: 18\u{b0}, light rain in the afternoon.");
+                    });
+                }
+                let response = tool.show(ui);
+                let decision = if response.approved {
+                    Some((ApprovalDecision::Approved, None, ToolCallStatus::Running))
+                } else if let Some(denial) = response.denied {
+                    Some((
+                        ApprovalDecision::Denied,
+                        denial.reason,
+                        ToolCallStatus::Denied,
+                    ))
+                } else if response.always_allowed {
+                    Some((ApprovalDecision::Always, None, ToolCallStatus::Running))
+                } else {
+                    None
+                };
+                if let Some((decision, reason, status)) = decision {
+                    samples.events.push(format!("{}: {decision:?}", call.id));
+                    let call = &mut samples.calls[index];
+                    call.status = status;
+                    if let Some(approval) = call.approval.as_mut() {
+                        approval.decision = Some(decision);
+                        approval.reason = reason;
+                    }
+                }
+                ui.add_space(8.0);
+            }
+            caption(
+                ui,
+                &format!(
+                    "Decisions: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Rows",
+        "Among the steps of a reply each call is a quiet line: its kind's glyph, label and target, and a chevron. A finished call keeps its status for screen readers only.",
+        |ui| {
+            for call in &samples.rows {
+                ChatToolCall::new(call)
+                    .variant(ToolCallVariant::Row)
+                    .show(ui);
+                ui.add_space(2.0);
+            }
         },
     );
 }

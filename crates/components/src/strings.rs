@@ -1653,3 +1653,66 @@ pub fn chat_plan_change(label: &str, status: &str) -> String {
 pub fn chat_plan_changed(changes: &[String]) -> String {
     changes.join(", ")
 }
+
+/// `toolCallAutoApproved`: marks a call that ran without asking.
+pub const TOOL_CALL_AUTO_APPROVED: &str = "Auto-approved";
+/// `toolCallArguments`: titles a tool call's arguments.
+pub const TOOL_CALL_ARGUMENTS: &str = "Arguments";
+/// `toolCallResult`: titles a tool call's result.
+pub const TOOL_CALL_RESULT: &str = "Result";
+/// `copyToolCallPart` for the arguments.
+pub const COPY_TOOL_CALL_ARGUMENTS: &str = "Copy arguments";
+/// `copyToolCallPart` for the result.
+pub const COPY_TOOL_CALL_RESULT: &str = "Copy result";
+/// `toolCallNoDetails`: a call with neither arguments nor a result.
+pub const TOOL_CALL_NO_DETAILS: &str = "No details";
+/// `approve`: lets a tool run.
+pub const APPROVE: &str = "Approve";
+/// `toolCallDeny`: refuses to let a tool run.
+pub const TOOL_CALL_DENY: &str = "Deny";
+/// `toolCallDenyReason`: names the optional reason field that Deny opens.
+pub const TOOL_CALL_DENY_REASON: &str = "Reason (optional)";
+/// `send`: sends a form.
+pub const SEND_FORM: &str = "Send";
+
+/// `toolCallStatus`: a tool call's status words. `status` is `pending`, `running`,
+/// `approval-requested`, `succeeded`, `failed`, `denied` or anything else for cancelled.
+#[must_use]
+pub fn tool_call_status(status: &str) -> &'static str {
+    match status {
+        "pending" => "Pending",
+        "running" => "Running",
+        "approval-requested" => "Needs approval",
+        "succeeded" => "Done",
+        "failed" => "Failed",
+        "denied" => "Denied",
+        _ => "Cancelled",
+    }
+}
+
+/// `toolCallApprovalPrompt`: asks the reader to let a tool run.
+#[must_use]
+pub fn tool_call_approval_prompt(label: &str) -> String {
+    format!("Allow \u{201c}{label}\u{201d}?")
+}
+
+/// `toolCallAlwaysAllow`: lets a tool run from now on, within the host's scope.
+#[must_use]
+pub fn tool_call_always_allow(scope: Option<&str>) -> String {
+    match scope.filter(|scope| !scope.is_empty()) {
+        Some(scope) => format!("Always allow in {scope}"),
+        None => "Always allow".to_owned(),
+    }
+}
+
+/// `toolCallDecision`: the decision on a resolved approval. `decision` is `approved`, `always` or
+/// anything else for denied.
+#[must_use]
+pub fn tool_call_decision(decision: &str, reason: Option<&str>) -> String {
+    match (decision, reason.filter(|reason| !reason.is_empty())) {
+        ("approved", _) => "Approved".to_owned(),
+        ("always", _) => "Always allowed".to_owned(),
+        (_, Some(reason)) => format!("Denied: {reason}"),
+        (_, None) => "Denied".to_owned(),
+    }
+}
