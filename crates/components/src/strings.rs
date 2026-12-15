@@ -507,3 +507,32 @@ pub const SEARCH_CHARACTERS: &str = "Search characters";
 
 /// `recentCharacters`: the heading of the recently chosen characters.
 pub const RECENT_CHARACTERS: &str = "Recently used";
+
+/// `containsOverrides`: names the mark of a property section or card holding an overridden value.
+pub const CONTAINS_OVERRIDES: &str = "Contains overridden values";
+
+/// `inheritedValue`: introduces a property row's inherited value.
+pub const INHERITED_VALUE: &str = "Inherited";
+
+/// `resetToInherited`: names a property row's reset button.
+pub const RESET_TO_INHERITED: &str = "Reset to inherited value";
+
+/// `noPropertyMatches`: a property scope's message when nothing matches the query.
+pub fn no_property_matches(query: &str) -> String {
+    format!("No properties match “{query}”.")
+}
+
+/// `clearFilter`: names the button that empties a property scope's query.
+pub const CLEAR_FILTER: &str = "Clear filter";
+
+/// `linkSides` for all four sides.
+pub const LINK_ALL_SIDES: &str = "Link all sides";
+
+/// `linkSides` for the top and bottom (or block) pair.
+pub const LINK_TOP_AND_BOTTOM: &str = "Link top and bottom";
+
+/// `linkSides` for the left and right pair.
+pub const LINK_LEFT_AND_RIGHT: &str = "Link left and right";
+
+/// `linkSides` for the inline pair.
+pub const LINK_START_AND_END: &str = "Link start and end";

@@ -53,6 +53,7 @@ mod find_bar;
 mod fit;
 mod form;
 mod form_layout;
+mod four_side_property_strip;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
@@ -80,6 +81,7 @@ mod picker;
 mod pin_input;
 mod problem_list;
 mod progress;
+mod property_panel;
 mod prose_table;
 mod qr_code;
 mod rating_field;
@@ -198,6 +200,9 @@ pub use form_layout::{
     insert_form_layout_node, list_form_layout_places, move_form_layout_node,
     next_form_layout_place, remove_form_layout_node, update_form_layout_node, validate_form_layout,
 };
+pub use four_side_property_strip::{
+    BoxSide, FourSideLink, FourSidePropertyStrip, FourSideResponse, FourSideValueAlign, FourSides,
+};
 pub use glyph::Glyph;
 pub use grid_size_picker::{
     GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
@@ -267,6 +272,12 @@ pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use problem_list::{ProblemList, ProblemListResponse};
 pub use progress::{ProgressBar, Spinner};
+pub use property_panel::{
+    PropertyCard, PropertyDisclosureResponse, PropertyFilter, PropertyGroup, PropertyIconGroup,
+    PropertyIconGroupVariant, PropertyInheritance, PropertyLabelLayout, PropertyPanel,
+    PropertyPanelResponse, PropertyRow, PropertyRowResponse, PropertyScope, PropertyScopeResponse,
+    PropertySection, PropertyStrip, PropertyStripCell,
+};
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 pub use qr_code::{QrCode, QrErrorCorrection, QrSymbol, encode_qr};
 pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};
