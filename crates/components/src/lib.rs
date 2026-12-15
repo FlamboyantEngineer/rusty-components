@@ -221,8 +221,8 @@ pub use chart::{
     ValueRef, ViewResponse, XValue, series_color,
 };
 pub use chat::{
-    Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatResponse,
-    ParticipantKind, ThinkingUntil,
+    Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction,
+    ChatQueueOperation, ChatQueuedMessage, ChatResponse, ParticipantKind, ThinkingUntil,
 };
 pub use chat_activity::{
     ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,

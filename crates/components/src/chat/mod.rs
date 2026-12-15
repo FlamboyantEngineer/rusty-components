@@ -3,7 +3,9 @@
 
 mod header;
 mod model;
+mod queue;
 mod row;
+mod search;
 
 use std::collections::HashMap;
 
@@ -11,17 +13,26 @@ use egui::{Response, Sense, Ui, UiBuilder, vec2};
 use rusty_theme::{Theme, Weight};
 
 pub use header::ChatHeader;
-pub use model::{ChatOutgoingMessage, ChatParticipant, ChatPreset, ParticipantKind, ThinkingUntil};
+pub use model::{
+    ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
+    ChatQueuedMessage, ParticipantKind, ThinkingUntil,
+};
 use model::{editable_text, has_written_text, read_message_text, to_excerpt};
 
 use crate::{
     AppliedCode, ChatFeedback, ChatMessageData, ChatPartsExpansion, ChatQuestionAnswer, ChatQuote,
     ChatReactionChange, ChatRequestTarget, ChatSequenceItem, ChatStatus, ChatTextFormat,
-    ChatTranscript, ChatTypingIndicator, ChatVariant, ChatWidth, ComposerControls,
-    ComposerMenuEvent, ComposerMessage, ComposerSuggestion, Denial, GroupOptions, GroupableMessage,
-    MessageComposer, ScrollMode, StatusLineIcon, Submission, TimePlacement, TranscriptEntry,
+    ChatTranscript, ChatTypingIndicator, ChatVariant, ChatWidth, ComposerAction, ComposerControls,
+    ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerShortcuts,
+    ComposerSuggestion, Denial, GroupOptions, GroupableMessage, MessageComposer, MessageToken,
+    ScrollMode, StatusLineIcon, Submission, TimePlacement, TokenKind, TranscriptEntry,
     TranscriptMessage, group_chat_messages, strings,
 };
+
+/// The id of the steering option in the composer's menu.
+const STEER_OPTION: &str = "chat-steer-while-pending";
+/// The id of the send-with-a-modifier option in the composer's menu.
+const MODIFIER_OPTION: &str = "chat-send-with-modifier";
 
 type Slot<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 type Controls<'a> = Box<dyn FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a>;
@@ -73,6 +84,14 @@ pub struct ChatResponse {
     pub load_older: bool,
     /// The newest message the reader has seen (`onRead`).
     pub read: Option<String>,
+    /// Steer was pressed on a queued message, by id (`onSteer`).
+    pub steered: Option<String>,
+    /// The queue the reader proposes, and what they did to it (`onQueueChange`).
+    pub queue_change: Option<(Vec<ChatQueuedMessage>, ChatQueueOperation)>,
+    /// The reader turned steering during a reply on or off (`onSteersWhilePendingChange`).
+    pub steers_while_pending_changed: Option<bool>,
+    /// The reader turned sending with a modifier on or off (`onSendsWithModifierChange`).
+    pub sends_with_modifier_changed: Option<bool>,
 }
 
 impl ChatResponse {
@@ -99,6 +118,10 @@ impl ChatResponse {
             menu: None,
             load_older: false,
             read: None,
+            steered: None,
+            queue_change: None,
+            steers_while_pending_changed: None,
+            sends_with_modifier_changed: None,
         }
     }
 }
@@ -121,6 +144,15 @@ struct State {
     bottom_height: f32,
     /// How far last frame's column ran past its rect, taken off the transcript.
     excess: f32,
+    search: search::Search,
+    editing_queued: Option<String>,
+    /// What the chat waits for the host to do, since when.
+    progress: Option<(ChatProgressAction, f64)>,
+    /// Whether the host reported that progress pending yet.
+    progress_seen: bool,
+    /// The reader's sending options while the host holds none.
+    steers: bool,
+    with_modifier: bool,
 }
 
 /// Which message commands the chat offers (RC-CHAT-2.1).
@@ -216,6 +248,15 @@ pub struct Chat<'a> {
     start_controls: Option<Controls<'a>>,
     end_controls: Option<Controls<'a>>,
     disclaimer: Option<String>,
+    searchable: bool,
+    queue: &'a [ChatQueuedMessage],
+    queue_changes: bool,
+    queue_steers: bool,
+    steers_while_pending: Option<bool>,
+    sends_with_modifier: Option<bool>,
+    show_send_options: Option<bool>,
+    show_command_menu: Option<bool>,
+    sends_now: bool,
 }
 
 impl<'a> Chat<'a> {
@@ -286,7 +327,73 @@ impl<'a> Chat<'a> {
             start_controls: None,
             end_controls: None,
             disclaimer: None,
+            searchable: false,
+            queue: &[],
+            queue_changes: false,
+            queue_steers: false,
+            steers_while_pending: None,
+            sends_with_modifier: None,
+            show_send_options: None,
+            show_command_menu: None,
+            sends_now: false,
         }
+    }
+
+    /// Ctrl+Enter sends at once while a reply runs, ahead of the queue (`onSendNow`).
+    pub fn sends_now(mut self, sends_now: bool) -> Self {
+        self.sends_now = sends_now;
+        self
+    }
+
+    /// A search button in the header opens a find bar over the conversation (`showSearch`,
+    /// RC-CHAT-5.3).
+    pub fn searchable(mut self, searchable: bool) -> Self {
+        self.searchable = searchable;
+        self
+    }
+
+    /// The messages waiting for the running reply to end (`queue`, RC-CHAT-4.5).
+    pub fn queue(mut self, queue: &'a [ChatQueuedMessage]) -> Self {
+        self.queue = queue;
+        self
+    }
+
+    /// The reader can edit, reorder and remove queued messages (`onQueueChange`).
+    pub fn queue_changes(mut self, changes: bool) -> Self {
+        self.queue_changes = changes;
+        self
+    }
+
+    /// Steer on queued messages (`onSteer`).
+    pub fn queue_steers(mut self, steers: bool) -> Self {
+        self.queue_steers = steers;
+        self
+    }
+
+    /// Steering during a reply, held by the host (`steersWhilePending`, RC-CHAT-4.7); the chat
+    /// holds the reader's choice without it.
+    pub fn steers_while_pending(mut self, steers: bool) -> Self {
+        self.steers_while_pending = Some(steers);
+        self
+    }
+
+    /// Sending with Ctrl+Enter only, held by the host (`sendsWithModifier`, RC-CHAT-4.7); the
+    /// chat holds the reader's choice without it.
+    pub fn sends_with_modifier(mut self, with_modifier: bool) -> Self {
+        self.sends_with_modifier = Some(with_modifier);
+        self
+    }
+
+    /// The composer's "+" menu ends with the sending options (`showSendOptions`).
+    pub fn show_send_options(mut self, show: bool) -> Self {
+        self.show_send_options = Some(show);
+        self
+    }
+
+    /// The composer's "+" menu lists the commands (`showCommandMenu`).
+    pub fn show_command_menu(mut self, show: bool) -> Self {
+        self.show_command_menu = Some(show);
+        self
     }
 
     /// The conversation shown (`conversationId`): the reply, the edit, the composer's draft and
@@ -689,7 +796,17 @@ impl<'a> Chat<'a> {
                 ..State::default()
             };
         }
-        self.settle(&mut state);
+        if !self.searchable {
+            state.search.reset();
+        }
+        if !self.drives_assistant() {
+            // A chat between people has no queue or steering (RC-CHAT-1.6).
+            self.queue = &[];
+            self.queue_steers = false;
+            self.sends_now = false;
+        }
+        let now = ui.input(|i| i.time);
+        self.settle(&mut state, now);
         let assistant = self.is_assistant();
         let total = self.height.unwrap_or_else(|| ui.available_height());
         let width = ui.available_width();
@@ -704,7 +821,7 @@ impl<'a> Chat<'a> {
         // .ui-chat { gap: 8px }
         let gap = 8.0;
         column.spacing_mut().item_spacing.y = gap;
-        if self.title.is_some() || self.header_actions.is_some() {
+        if self.title.is_some() || self.header_actions.is_some() || self.searchable {
             let mut header = ChatHeader::new(id.with("header"))
                 .status(self.header_status())
                 .show_identity(self.show_header_identity)
@@ -723,10 +840,26 @@ impl<'a> Chat<'a> {
             if let Some(title) = &self.title {
                 header = header.title(title.clone());
             }
-            if let Some(actions) = self.header_actions.take() {
-                header = header.actions(actions);
+            let host_actions = self.header_actions.take();
+            let searchable = self.searchable;
+            let search = &mut state.search;
+            let search_id = id.with("search-toggle");
+            if searchable || host_actions.is_some() {
+                header = header.actions(move |ui| {
+                    if searchable {
+                        search.button(ui, search_id);
+                    }
+                    if let Some(actions) = host_actions {
+                        actions(ui);
+                    }
+                });
             }
             header.show(&mut column);
+        }
+        if self.searchable {
+            state
+                .search
+                .bar(&mut column, id.with("search"), self.messages);
         }
         let used = column.min_rect().height();
         let transcript_height = (total - used - state.bottom_height - gap - state.excess).max(80.0);
@@ -751,7 +884,39 @@ impl<'a> Chat<'a> {
             column.add(ChatTypingIndicator::new(names));
         }
         if self.composer {
-            self.composer_view(&mut column, &mut state, &mut out, assistant);
+            let now = ui.input(|i| i.time);
+            progress_line(&mut column, state.progress, now);
+            let edited = state.editing_queued.clone();
+            let action = queue::show(
+                &mut column,
+                self.queue,
+                edited.as_deref(),
+                self.queue_steers,
+                self.queue_changes,
+                self.enabled && state.awaiting.is_none(),
+            );
+            if !self.queue.is_empty() {
+                // The queue sits on the composer's top edge.
+                column.add_space(-gap);
+            }
+            if let Some(id) = action.steer {
+                state.progress = Some((ChatProgressAction::Steer, now));
+                out.steered = Some(id);
+            }
+            if let Some(id) = action.edit {
+                state.editing_queued = Some(id);
+                state.editing = None;
+                state.reply_to = None;
+            }
+            if let Some(change) = action.change {
+                if matches!(change.1, ChatQueueOperation::Remove { .. }) {
+                    state.progress = Some((ChatProgressAction::Remove, now));
+                } else {
+                    state.progress = Some((ChatProgressAction::Save, now));
+                }
+                out.queue_change = Some(change);
+            }
+            self.composer_view(&mut column, &mut state, &mut out, assistant, now);
         }
         if let Some(disclaimer) = &self.disclaimer {
             let font = theme.font(tokens.font_size_xs, Weight::Regular);
@@ -781,7 +946,7 @@ impl<'a> Chat<'a> {
     }
 
     /// Ends the reply or the edit once the host accepts what was sent; keeps them when it fails.
-    fn settle(&self, state: &mut State) {
+    fn settle(&self, state: &mut State, now: f64) {
         match (state.awaiting, &self.submission) {
             (Some(Awaiting::Send), Submission::Idle) => {
                 state.reply_to = None;
@@ -789,6 +954,7 @@ impl<'a> Chat<'a> {
             }
             (Some(Awaiting::Save), Submission::Idle) => {
                 state.editing = None;
+                state.editing_queued = None;
                 state.awaiting = None;
             }
             (Some(_), Submission::Failed) => state.awaiting = None,
@@ -805,6 +971,25 @@ impl<'a> Chat<'a> {
         if !self.composer {
             state.reply_to = None;
             state.editing = None;
+            state.editing_queued = None;
+        }
+        if state
+            .editing_queued
+            .as_ref()
+            .is_some_and(|id| !self.queue.iter().any(|m| &m.id == id))
+        {
+            state.editing_queued = None;
+        }
+        // The host reports Pending a frame or so after the chat asks; until it does, or until
+        // the line could show, the progress stands.
+        if self.submission == Submission::Pending {
+            state.progress_seen = true;
+        } else if state
+            .progress
+            .is_some_and(|(_, since)| state.progress_seen || now - since >= PROGRESS_DELAY)
+        {
+            state.progress = None;
+            state.progress_seen = false;
         }
     }
 
@@ -858,6 +1043,7 @@ impl<'a> Chat<'a> {
         } else {
             ScrollMode::Follow
         });
+        let highlighted = state.search.current.clone();
         let mut transcript = ChatTranscript::new(self.id_salt_for("transcript"), &entries)
             .label(label)
             .scroll_mode(mode)
@@ -866,6 +1052,7 @@ impl<'a> Chat<'a> {
             .loading_initial(self.loading_initial)
             .first_unread(self.first_unread)
             .conversation(conversation)
+            .highlighted(highlighted.as_deref())
             .height(height);
         if let Some(empty) = self.empty_state.take() {
             transcript = transcript.empty_state(empty);
@@ -922,18 +1109,25 @@ impl<'a> Chat<'a> {
         }
     }
 
-    /// The composer, with the banner of the reply or the edit.
+    /// The composer, with the banner of the reply or the edit, the sending options and the
+    /// commands in its "+" menu.
+    #[allow(clippy::too_many_lines)]
     fn composer_view(
         &mut self,
         ui: &mut Ui,
         state: &mut State,
         out: &mut ChatResponse,
         assistant: bool,
+        now: f64,
     ) {
         let editing = state
             .editing
             .as_ref()
             .and_then(|id| self.messages.iter().find(|m| &m.id == id));
+        let editing_queued = state
+            .editing_queued
+            .as_ref()
+            .and_then(|id| self.queue.iter().find(|m| &m.id == id));
         let replied = state
             .reply_to
             .as_ref()
@@ -949,14 +1143,28 @@ impl<'a> Chat<'a> {
             .filter(|p| p.id != self.current_user)
             .map(|p| ComposerSuggestion::new(p.id.clone(), p.name.clone()))
             .collect();
+        let steers = self.steers_while_pending.unwrap_or(state.steers);
+        let with_modifier = self.sends_with_modifier.unwrap_or(state.with_modifier);
+        let pending = self.pending && self.drives_assistant();
         let mut composer = MessageComposer::new(self.id_salt_for("composer"))
             .enabled(self.enabled)
-            .pending(self.pending)
-            .stoppable(self.pending)
+            .pending(pending)
+            .stoppable(pending)
+            .allows_pending_submit(self.queue_changes || (steers && self.sends_now))
+            .submit_now(self.sends_now)
             .submission(self.submission)
             .mentions(&mentions)
             .commands(self.slash_commands)
             .accepts_files(self.accepts_files && editing.is_none());
+        if with_modifier {
+            // Ctrl+Enter alone sends and queues; Enter breaks the line (RC-CHAT-4.7).
+            let chord = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
+            composer = composer.shortcuts(ComposerShortcuts {
+                send: vec![chord],
+                queue: vec![chord],
+                send_now: Vec::new(),
+            });
+        }
         if let Some(key) = draft_key {
             composer = composer.persist_key(key);
         }
@@ -966,17 +1174,30 @@ impl<'a> Chat<'a> {
         if let (Some(min), Some(max)) = (self.min_rows, self.max_rows) {
             composer = composer.min_rows(min).max_rows(max);
         }
-        if assistant {
-            composer = composer.history(self.history);
+        // Up edits the newest queued message first, else edits the reader's last message
+        // between people or recalls the history in an assistant chat (RC-CHAT-4.2).
+        let queued_edit = self.queue_changes && !self.queue.is_empty();
+        if queued_edit || !assistant {
+            composer = composer.edit_last(queued_edit || self.commands.edit);
         } else {
-            composer = composer.edit_last(self.commands.edit);
+            composer = composer.history(self.history);
         }
-        if let Some(message) = editing
+        if let Some(message) = editing_queued {
+            composer = composer.edit(
+                ("queued", &message.id),
+                ComposerMessage {
+                    text: message.text.clone(),
+                    tokens: message.tokens.clone(),
+                },
+            );
+        } else if let Some(message) = editing
             && let Some(text) = editable_text(message)
         {
             composer = composer.edit(("message", &message.id), text);
         }
-        let banner = if editing.is_some() {
+        let banner = if editing_queued.is_some() {
+            Some((strings::CHAT_EDITING_QUEUED, None))
+        } else if editing.is_some() {
             Some((strings::CHAT_EDITING_MESSAGE, None))
         } else {
             replied.map(|message| {
@@ -995,6 +1216,12 @@ impl<'a> Chat<'a> {
             let cancel = &mut cancel_reply;
             composer = composer.banner(move |ui| banner_view(ui, label, quote.as_ref(), cancel));
         }
+        let chord = ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(
+            egui::Modifiers::COMMAND,
+            egui::Key::Enter,
+        ));
+        composer =
+            composer.menu_sections(self.menu_sections(assistant, steers, with_modifier, &chord));
         if let Some(start) = self.start_controls.as_mut() {
             composer = composer.start_controls(|ui, controls| start(ui, controls));
         }
@@ -1003,52 +1230,168 @@ impl<'a> Chat<'a> {
         }
         let shown = composer.show(ui);
         let escaped = shown.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if cancel_reply || (escaped && state.editing.is_none()) {
+        if cancel_reply || (escaped && state.editing.is_none() && state.editing_queued.is_none()) {
             state.reply_to = None;
         }
         if cancel_reply {
             shown.response.request_focus();
         }
-        if let Some(message) = shown.submitted {
+        // A message sent while a reply runs steers it with the option on, else is queued.
+        let steering = pending && steers && self.sends_now;
+        let (sent, sent_now) = if steering {
+            (None, shown.submitted.or(shown.submitted_now))
+        } else {
+            (shown.submitted, shown.submitted_now)
+        };
+        if let Some(message) = sent {
             out.sent = Some(ChatOutgoingMessage::from_composer(
                 message,
                 state.reply_to.clone(),
             ));
             state.awaiting = Some(Awaiting::Send);
+            let action = if pending {
+                ChatProgressAction::Queue
+            } else {
+                ChatProgressAction::Send
+            };
+            state.progress = Some((action, now));
         }
-        if let Some(message) = shown.submitted_now {
+        if let Some(message) = sent_now {
             out.sent_now = Some(ChatOutgoingMessage::from_composer(
                 message,
                 state.reply_to.clone(),
             ));
             state.awaiting = Some(Awaiting::Send);
+            state.progress = Some((ChatProgressAction::Steer, now));
         }
-        if let Some(message) = shown.saved
-            && let Some(id) = state.editing.clone()
-        {
-            out.edited = Some((id, ChatOutgoingMessage::from_composer(message, None)));
-            state.awaiting = Some(Awaiting::Save);
+        if let Some(message) = shown.saved {
+            if let Some(id) = state.editing_queued.clone() {
+                let next = self
+                    .queue
+                    .iter()
+                    .map(|queued| {
+                        if queued.id == id {
+                            ChatQueuedMessage {
+                                text: message.text.clone(),
+                                tokens: message.tokens.clone(),
+                                ..queued.clone()
+                            }
+                        } else {
+                            queued.clone()
+                        }
+                    })
+                    .collect();
+                out.queue_change = Some((
+                    next,
+                    ChatQueueOperation::Edit {
+                        id,
+                        text: message.text,
+                        tokens: message.tokens,
+                    },
+                ));
+                state.awaiting = Some(Awaiting::Save);
+                state.progress = Some((ChatProgressAction::Save, now));
+            } else if let Some(id) = state.editing.clone() {
+                out.edited = Some((id, ChatOutgoingMessage::from_composer(message, None)));
+                state.awaiting = Some(Awaiting::Save);
+                state.progress = Some((ChatProgressAction::Save, now));
+            }
         }
         if shown.cancelled {
             state.editing = None;
+            state.editing_queued = None;
         }
         if shown.edit_last {
-            state.editing = self
-                .messages
-                .iter()
-                .rev()
-                .find(|m| {
-                    m.author_id.as_deref() == Some(self.current_user)
-                        && !m.deleted
-                        && has_written_text(m)
-                })
-                .map(|m| m.id.clone());
+            if queued_edit {
+                state.editing_queued = self.queue.last().map(|m| m.id.clone());
+            } else {
+                state.editing = self
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|m| {
+                        m.author_id.as_deref() == Some(self.current_user)
+                            && !m.deleted
+                            && has_written_text(m)
+                    })
+                    .map(|m| m.id.clone());
+            }
         }
         out.stopped |= shown.stopped;
         out.attach |= shown.attach;
-        if shown.menu.is_some() {
-            out.menu = shown.menu;
+        match shown.menu {
+            Some(ComposerMenuEvent::Toggled(id, on)) if id == STEER_OPTION => {
+                state.steers = on;
+                out.steers_while_pending_changed = Some(on);
+            }
+            Some(ComposerMenuEvent::Toggled(id, on)) if id == MODIFIER_OPTION => {
+                state.with_modifier = on;
+                out.sends_with_modifier_changed = Some(on);
+            }
+            Some(event) => out.menu = Some(event),
+            None => {}
         }
+    }
+
+    /// Whether the chat may drive an assistant: a standard chat leaves out Stop, the queue,
+    /// steering and the sending options (RC-CHAT-1.6).
+    fn drives_assistant(&self) -> bool {
+        self.preset != ChatPreset::Standard
+    }
+
+    /// The chat's own sections of the "+" menu: the commands and the sending options
+    /// (RC-CHAT-4.7).
+    fn menu_sections(
+        &self,
+        assistant: bool,
+        steers: bool,
+        with_modifier: bool,
+        chord: &str,
+    ) -> Vec<ComposerMenuSection> {
+        let preset_default = self.preset == ChatPreset::Assistant;
+        let mut sections = Vec::new();
+        if self.show_command_menu.unwrap_or(preset_default) && !self.slash_commands.is_empty() {
+            let items = self
+                .slash_commands
+                .iter()
+                .map(|command| {
+                    let mut item =
+                        ComposerMenuItem::new(command.id.clone(), format!("/{}", command.label))
+                            .action(ComposerAction::InsertPill(MessageToken::new(
+                                TokenKind::Command,
+                                command.id.clone(),
+                                command.label.clone(),
+                            )));
+                    if let Some(description) = &command.description {
+                        item = item.description(description.clone());
+                    }
+                    item
+                })
+                .collect();
+            sections.push(ComposerMenuSection::new(
+                "chat-commands",
+                strings::CHAT_COMMANDS,
+                items,
+            ));
+        }
+        if assistant && self.drives_assistant() && self.show_send_options.unwrap_or(preset_default)
+        {
+            sections.push(ComposerMenuSection::new(
+                "chat-send-options",
+                strings::CHAT_SEND_OPTIONS,
+                vec![
+                    ComposerMenuItem::new(STEER_OPTION, strings::CHAT_STEER_WHILE_PENDING)
+                        .description(strings::CHAT_STEER_WHILE_PENDING_NOTE)
+                        .selected(steers),
+                    ComposerMenuItem::new(
+                        MODIFIER_OPTION,
+                        format!("{} {chord}", strings::CHAT_SEND_WITH),
+                    )
+                    .selected(with_modifier),
+                ],
+            ));
+        }
+        sections
     }
 }
 
@@ -1098,4 +1441,44 @@ fn hash_of(value: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     value.hash(&mut hasher);
     hasher.finish()
+}
+
+/// The line saying what the chat waits for the host to do, once it has waited 400 ms
+/// The 400 ms progress delay of ui-components' pending buttons.
+const PROGRESS_DELAY: f64 = 0.4;
+
+/// (`ui-chat__progress`, RC-CHAT-4.6).
+fn progress_line(ui: &mut Ui, progress: Option<(ChatProgressAction, f64)>, now: f64) {
+    let Some((action, since)) = progress else {
+        return;
+    };
+    let delay = PROGRESS_DELAY;
+    if now - since < delay {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(delay - (now - since)));
+        return;
+    }
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let text = strings::chat_progress(action);
+    // .ui-chat__progress { gap: 3px; padding-inline: 4px }, a 14 px icon.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        ui.add_space(4.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+        crate::Glyph::Clock.paint(ui.painter(), rect, theme.muted());
+        let label = ui.label(
+            egui::RichText::new(text)
+                .font(theme.font(tokens.font_size_xs, Weight::Regular))
+                .color(theme.muted()),
+        );
+        crate::common::live_region(
+            ui,
+            label.id,
+            egui::accesskit::Role::Status,
+            egui::accesskit::Live::Polite,
+        );
+        ui.ctx()
+            .accesskit_node_builder(label.id, |node| node.set_label(text));
+    });
 }

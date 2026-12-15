@@ -123,7 +123,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **4.2** While the reader is away from the bottom and nothing is anchored, the first message in
   view keeps its place as rows above it are added or resized.
 - **4.3** `highlighted` scrolls that message to the middle of the view (its top to the top when
-  taller), focuses it and tints it with the warning fill at the tint amount on the canvas, with
+  taller), focuses it (unless a text box has focus, as a search box stepping through matches
+  does) and tints it with the warning fill at the tint amount on the canvas, with
   the large radius.
 - **4.4** Messages from others arriving while the reader is away are counted on the jump button
   ("3 new messages"); reaching the bottom, jumping or sending clears the count.

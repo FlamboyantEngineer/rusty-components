@@ -3340,6 +3340,9 @@ pub(crate) struct ChatSamples {
     people: Vec<rusty_components::ChatMessageData>,
     /// The assistant's reply streaming in: its events and the next one's time.
     streaming: Option<(Vec<rusty_components::ChatStreamEvent>, f64)>,
+    /// The reply holds still, so the queue can be tried.
+    hold: bool,
+    queue: Vec<rusty_components::ChatQueuedMessage>,
     sent: usize,
     events: Vec<String>,
 }
@@ -3415,12 +3418,67 @@ impl ChatSamples {
         people[1].reactions = vec![ChatReaction::by("👍", ["ana", "me"])];
         people[2].delivery = Some(ChatDelivery::Read);
         people[3].reply_to = Some("p3".to_owned());
-        Self {
+        let mut samples = Self {
             assistant: vec![question, answer],
             people,
             streaming: None,
+            hold: true,
+            queue: vec![
+                rusty_components::ChatQueuedMessage::new(
+                    "queued-1",
+                    "Which day has the best views?",
+                ),
+                rusty_components::ChatQueuedMessage::new(
+                    "queued-2",
+                    "And where can we stay near the second cove?",
+                ),
+            ],
             sent: 0,
             events: Vec::new(),
+        };
+        // A reply runs, held partway, so the queue waits for it.
+        samples.start_turn("How long is each day's walk?", None, 0.0);
+        if let Some((script, _)) = samples.streaming.as_mut() {
+            let partial: Vec<_> = script.drain(..12).collect();
+            if let Some(reply) = samples.assistant.last_mut() {
+                for event in &partial {
+                    let _ = rusty_components::reduce_chat_stream(reply, event, &stream_context());
+                }
+            }
+        }
+        samples
+    }
+
+    /// Sends the reader's message as the next turn and starts the assistant's reply.
+    fn start_turn(&mut self, text: &str, reply_to: Option<String>, now: f64) {
+        self.sent += 1;
+        let mut question = chat_message(
+            &format!("q{}", self.sent),
+            Some("me"),
+            "2026-03-02T10:05:00Z",
+            text,
+        );
+        question.reply_to = reply_to;
+        self.assistant.push(question);
+        self.assistant
+            .push(rusty_components::ChatMessageData::streaming_reply(
+                format!("r{}", self.sent),
+                "assistant",
+                "2026-03-02T10:05:00Z",
+            ));
+        self.streaming = Some((chat_reply_script(text), now + 0.4));
+    }
+
+    /// Stops the running reply, keeping what it streamed.
+    fn stop(&mut self) {
+        if self.streaming.take().is_some()
+            && let Some(reply) = self.assistant.last_mut()
+        {
+            rusty_components::end_chat_reply(
+                reply,
+                &rusty_components::ChatReplyOutcome::Cancelled,
+                &stream_context(),
+            );
         }
     }
 }
@@ -3472,7 +3530,9 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     let participants = chat_participants();
     let now = ui.input(|input| input.time);
     // Streams the assistant's reply, one event every 60 ms.
-    if let Some((script, next)) = samples.streaming.as_mut() {
+    if let Some((script, next)) = samples.streaming.as_mut()
+        && !samples.hold
+    {
         if now >= *next {
             if let Some(reply) = samples.assistant.last_mut()
                 && !script.is_empty()
@@ -3484,63 +3544,80 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
         }
         if script.is_empty() {
             samples.streaming = None;
+            // The next queued message goes out once the reply finishes.
+            if !samples.queue.is_empty() {
+                let next = samples.queue.remove(0);
+                samples.start_turn(&next.text, next.reply_to, now);
+            }
         }
         ui.ctx().request_repaint();
     }
     section(
         ui,
         "Assistant chat",
-        "The assistant preset: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it. Rate an answer or Reply to quote it.",
+        "The assistant preset: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it. Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The search button finds words in the conversation.",
         |ui| {
             let pending = samples.streaming.is_some();
-            let out = rusty_components::Chat::new(
-                "lab-chat-assistant",
-                &samples.assistant,
-                &participants,
-                "me",
-            )
-            .conversation("trip")
-            .preset(rusty_components::ChatPreset::Assistant)
-            .variants(ChatVariant::Bubble, ChatVariant::Plain)
-            .now(CHAT_NOW)
-            .height(560.0)
-            .composer(true)
-            .placeholder("Ask about the trip")
-            .pending(pending)
-            .replies(true)
-            .feedback(["Accurate", "Clear", "Too long"])
-            .approvals(true, true, false)
-            .disclaimer("Answers can be wrong. Check opening times before you go.")
-            .show(ui);
-            if let Some(message) = out.sent.clone().or_else(|| out.sent_now.clone()) {
-                samples.sent += 1;
-                let mut question = chat_message(
-                    &format!("q{}", samples.sent),
-                    Some("me"),
-                    "2026-03-02T10:05:00Z",
-                    &message.text,
-                );
-                question.reply_to = message.reply_to;
-                samples.assistant.push(question);
-                samples
-                    .assistant
-                    .push(rusty_components::ChatMessageData::streaming_reply(
-                        format!("r{}", samples.sent),
-                        "assistant",
-                        "2026-03-02T10:05:00Z",
-                    ));
-                samples.streaming = Some((chat_reply_script(&message.text), now + 0.4));
-            }
-            if out.stopped {
-                samples.streaming = None;
-                if let Some(reply) = samples.assistant.last_mut() {
-                    rusty_components::end_chat_reply(
-                        reply,
-                        &rusty_components::ChatReplyOutcome::Cancelled,
-                        &stream_context(),
-                    );
+            let commands = [
+                rusty_components::ComposerSuggestion::new("summarize", "summarize")
+                    .description("Sum up the conversation"),
+                rusty_components::ComposerSuggestion::new("plan", "plan")
+                    .description("Draft a day-by-day plan"),
+            ];
+            let pair = [participants[0].clone(), participants[3].clone()];
+            let out =
+                rusty_components::Chat::new("lab-chat-assistant", &samples.assistant, &pair, "me")
+                    .conversation("trip")
+                    .preset(rusty_components::ChatPreset::Assistant)
+                    .variants(ChatVariant::Bubble, ChatVariant::Plain)
+                    .now(CHAT_NOW)
+                    .height(560.0)
+                    .composer(true)
+                    .placeholder("Ask about the trip")
+                    .pending(pending)
+                    .replies(true)
+                    .feedback(["Accurate", "Clear", "Too long"])
+                    .approvals(true, true, false)
+                    .searchable(true)
+                    .title("Trip planner")
+                    .queue(&samples.queue)
+                    .queue_changes(true)
+                    .queue_steers(true)
+                    .sends_now(true)
+                    .commands(&commands)
+                    .disclaimer("Answers can be wrong. Check opening times before you go.")
+                    .show(ui);
+            if let Some(message) = out.sent.clone() {
+                if pending {
+                    samples.sent += 1;
+                    samples.queue.push(rusty_components::ChatQueuedMessage {
+                        id: format!("queued-{}", samples.sent + 2),
+                        text: message.text,
+                        tokens: message.tokens,
+                        reply_to: message.reply_to,
+                    });
+                } else {
+                    samples.start_turn(&message.text, message.reply_to, now);
                 }
             }
+            if let Some(message) = out.sent_now.clone() {
+                samples.stop();
+                samples.start_turn(&message.text, message.reply_to, now);
+            }
+            if let Some(id) = &out.steered
+                && let Some(at) = samples.queue.iter().position(|m| &m.id == id)
+            {
+                let steered = samples.queue.remove(at);
+                samples.stop();
+                samples.start_turn(&steered.text, steered.reply_to, now);
+            }
+            if let Some((queue, _)) = &out.queue_change {
+                samples.queue.clone_from(queue);
+            }
+            if out.stopped {
+                samples.stop();
+            }
+            ui.add(Switch::new(&mut samples.hold, "Hold the reply"));
             record_chat(&mut samples.events, &out);
         },
     );
@@ -3563,6 +3640,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
             .conversation("walk")
             .preset(rusty_components::ChatPreset::Standard)
             .title("Saturday walk")
+            .searchable(true)
             .typing(&typing)
             .read_positions(&read)
             .now(CHAT_NOW)
