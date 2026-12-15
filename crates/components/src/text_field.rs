@@ -54,6 +54,39 @@ pub(crate) struct TextBox<'b> {
     /// keyboard focus, as a plain input does.
     pub ring_on_focus: bool,
     pub frame: FrameState,
+    /// Colors runs of the text, as a code editor highlights its source.
+    pub highlight: Option<Highlight<'b>>,
+}
+
+/// Colors runs of a text box's text: byte ranges and their colors, in order.
+pub(crate) type Highlight<'h> = &'h dyn Fn(&str) -> Vec<(std::ops::Range<usize>, egui::Color32)>;
+
+/// Lays a highlighted text out: the box's type and color, with the highlighted runs colored.
+fn highlighted_job(
+    text: &str,
+    font: &egui::FontId,
+    color: egui::Color32,
+    runs: &[(std::ops::Range<usize>, egui::Color32)],
+    wrap_width: f32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let format = |color| egui::TextFormat::simple(font.clone(), color);
+    let mut at = 0;
+    for (range, run_color) in runs {
+        if range.start < at || range.end > text.len() || range.start > range.end {
+            continue;
+        }
+        if range.start > at {
+            job.append(&text[at..range.start], 0.0, format(color));
+        }
+        job.append(&text[range.clone()], 0.0, format(*run_color));
+        at = range.end;
+    }
+    if at < text.len() {
+        job.append(&text[at..], 0.0, format(color));
+    }
+    job.wrap.max_width = wrap_width;
+    job
 }
 
 /// Draws the field frame around an egui text edit of `value`, with `end` drawn right to left at
@@ -167,6 +200,15 @@ pub(crate) fn text_box(
             })
     });
     let look = (&font, text_color, (text_width, height), placeholder);
+    let mut highlighter = options.highlight.map(|highlight| {
+        let font = font.clone();
+        move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+            let text = text.as_str();
+            let job = highlighted_job(text, &font, text_color, &highlight(text), wrap_width);
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        }
+    });
+    let layouter = highlighter.as_mut().map(|h| h as &mut Layouter<'_>);
     let response = if options.multiline {
         let line = child.fonts_mut(|fonts| fonts.row_height(&font));
         let mut scroll = egui::ScrollArea::vertical()
@@ -178,21 +220,32 @@ pub(crate) fn text_box(
         scroll
             .show(&mut child, |ui| {
                 if options.read_only {
-                    configure(&look, options, TextEdit::multiline(&mut value.as_str())).show(ui)
+                    configure(
+                        &look,
+                        options,
+                        TextEdit::multiline(&mut value.as_str()),
+                        layouter,
+                    )
+                    .show(ui)
                 } else {
-                    configure(&look, options, TextEdit::multiline(value)).show(ui)
+                    configure(&look, options, TextEdit::multiline(value), layouter).show(ui)
                 }
             })
             .inner
             .response
             .response
     } else if options.read_only {
-        configure(&look, options, TextEdit::singleline(&mut value.as_str()))
-            .show(&mut child)
-            .response
-            .response
+        configure(
+            &look,
+            options,
+            TextEdit::singleline(&mut value.as_str()),
+            layouter,
+        )
+        .show(&mut child)
+        .response
+        .response
     } else {
-        configure(&look, options, TextEdit::singleline(value))
+        configure(&look, options, TextEdit::singleline(value), layouter)
             .show(&mut child)
             .response
             .response
@@ -226,6 +279,9 @@ pub(crate) fn text_box(
     response
 }
 
+/// Lays a text box's text out.
+type Layouter<'l> = dyn FnMut(&Ui, &dyn egui::TextBuffer, f32) -> std::sync::Arc<egui::Galley> + 'l;
+
 /// The type, text color, size and placeholder of a text box's text.
 type TextLook<'f> = (
     &'f egui::FontId,
@@ -236,7 +292,12 @@ type TextLook<'f> = (
 
 /// Sets an egui text edit up as the text of a text box: no frame or margin of its own, the
 /// field's type, and Enter left to the field on a single line.
-fn configure<'t>(look: &TextLook<'_>, options: &TextBox<'_>, edit: TextEdit<'t>) -> TextEdit<'t> {
+fn configure<'t>(
+    look: &TextLook<'_>,
+    options: &TextBox<'_>,
+    edit: TextEdit<'t>,
+    layouter: Option<&'t mut Layouter<'_>>,
+) -> TextEdit<'t> {
     let &(font, text_color, (width, height), ref placeholder) = look;
     let edit = edit
         .id(options.control_id)
@@ -249,6 +310,10 @@ fn configure<'t>(look: &TextLook<'_>, options: &TextBox<'_>, edit: TextEdit<'t>)
         .interactive(!options.frame.disabled);
     let edit = match placeholder {
         Some(text) => edit.hint_text(text.clone()),
+        None => edit,
+    };
+    let edit = match layouter {
+        Some(layouter) => edit.layouter(layouter),
         None => edit,
     };
     if options.multiline {
@@ -367,6 +432,7 @@ impl Widget for Input<'_> {
             autosize: false,
             read_only: self.read_only,
             ring_on_focus: false,
+            highlight: None,
             frame: FrameState {
                 focused: false,
                 dirty: false,
@@ -471,7 +537,16 @@ pub struct TextField<'a> {
     start_adornment: Option<Adornment<'a>>,
     end_adornment: Option<Adornment<'a>>,
     id_salt: Option<IdSalt>,
+    /// Colors the text, as a code editor highlights its source (the math field's editor).
+    pub(crate) highlight: Option<Highlight<'a>>,
+    /// Draws below the text box, inside the field's control, given the value as it stands.
+    pub(crate) below: Option<Below<'a>>,
+    /// Commits this frame, as a submit key does (the math field's submit).
+    pub(crate) commit_now: bool,
 }
+
+/// Draws below a text field's text box, given its value.
+pub(crate) type Below<'b> = Box<dyn FnMut(&mut Ui, &str) + 'b>;
 
 impl<'a> TextField<'a> {
     /// A field named `label` editing `value`. Unless [`Self::committed`] says otherwise, the
@@ -508,6 +583,9 @@ impl<'a> TextField<'a> {
             start_adornment: None,
             end_adornment: None,
             id_salt: None,
+            highlight: None,
+            below: None,
+            commit_now: false,
         }
     }
 
@@ -837,6 +915,7 @@ impl<'a> TextField<'a> {
             autosize: self.autosize,
             read_only: locked,
             ring_on_focus: true,
+            highlight: self.highlight,
             frame: FrameState {
                 focused: false,
                 dirty: dirty_before,
@@ -901,6 +980,10 @@ impl<'a> TextField<'a> {
             crate::form::request_submit(ui);
         }
 
+        if self.commit_now {
+            commit = true;
+        }
+
         let control_focused = response.has_focus() || reverting;
         let focus_within = control_focused
             || reveal_clicked.as_ref().is_some_and(Response::has_focus)
@@ -926,6 +1009,10 @@ impl<'a> TextField<'a> {
             _ => committed,
         };
         let dirty = !locked && *self.value != committed_now;
+
+        if let Some(below) = self.below.as_mut() {
+            below(ui, self.value);
+        }
 
         // Validation, as the mode lets it show.
         let mode = crate::form::field_mode(ui, self.validation_mode);
