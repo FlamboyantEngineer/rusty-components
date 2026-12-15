@@ -12,14 +12,16 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    CellWrap, RowMark, SortDirection, Table, TableColumn, TableResponse, TableSlot, TableState,
+    CellWrap, ColumnFilter, RowMark, SortDirection, Table, TableColumn, TableResponse, TableSlot,
+    TableState,
+    filter::{column_filter_matches, filter_fields, prune, set_options},
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     rows::{filter_order, next_sort, sort_order},
     sizing::{ColumnWidth, Track, track_widths},
 };
 use crate::{
-    ColumnAlign, DropdownMenu, EmptyState, EmptyVariant, Glyph, InlineError, Pagination,
-    SearchField, SelectionBehavior, SelectionMode,
+    ColumnAlign, DropdownMenu, EmptyState, EmptyVariant, Glyph, InlineError, Pagination, Placement,
+    PlacementAlign, Popover, SearchField, SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset},
     fit::{hold_arrows, one_line},
@@ -36,6 +38,10 @@ const PADDING: f32 = 8.0;
 const WRAP_PADDING: f32 = 8.0;
 /// `.ui-table__sort-icon { margin-inline-start: 4px }` beside a glyph.
 const SORT_GAP: f32 = 4.0;
+/// `.ui-table__column-filter { margin-inline-start: 2px }`.
+const FILTER_GAP: f32 = 2.0;
+/// `.ui-table__column-filter-dialog { min-width: 240px }`, less the dialog's padding.
+const FILTER_DIALOG_WIDTH: f32 = 216.0;
 /// `.ui-table__filter { max-width: 280px }`.
 const FILTER_WIDTH: f32 = 280.0;
 /// `.ui-table { gap: 8px }` between the toolbar, the grid and the pages.
@@ -69,8 +75,8 @@ struct Current {
     row: RowRef,
     /// The focused cell's lane key; `None` focuses the whole body row.
     lane: Option<String>,
-    /// The header's resizer holds focus, not the header itself.
-    resizer: bool,
+    /// The part of a header cell that holds focus.
+    part: Part,
     /// Where the row was, so the row now at its place takes over when it goes.
     at: usize,
 }
@@ -80,7 +86,17 @@ struct Current {
 struct Spot {
     row: usize,
     lane: Option<usize>,
-    resizer: bool,
+    part: Part,
+}
+
+/// A header cell's focusable parts, left to right: the header itself, its filter button
+/// (RC-TABLE-2.8) and its resizer (RC-TABLE-4.2). Body cells are always `Cell`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Part {
+    #[default]
+    Cell,
+    Filter,
+    Resizer,
 }
 
 /// A resize under way.
@@ -102,6 +118,8 @@ struct Memory {
     trailing_height: f32,
     /// The row a Shift press extends the selection from.
     anchor: Option<String>,
+    /// The column whose filter dialog is open.
+    filter_open: Option<String>,
     /// The column a header drag moves, and where it would land.
     column_drag: Option<String>,
     column_drop: Option<(String, ColumnPosition)>,
@@ -116,6 +134,7 @@ struct Outcome {
     row_action: Option<String>,
     widths_changed: bool,
     layout_changed: bool,
+    filter_changed: bool,
     retry: bool,
 }
 
@@ -205,9 +224,12 @@ pub(super) fn show<T>(
         (response, out)
     });
     let (response, mut done) = outer.inner;
-    let reset =
-        (done.sort_changed && !table.owner_sorts) || (query_changed && !table.owner_filters);
-    if (reset || query_changed) && table.page_size.is_some() && state.page != 1 {
+    let reset = (done.sort_changed && !table.owner_sorts)
+        || ((query_changed || done.filter_changed) && !table.owner_filters);
+    if (reset || query_changed || done.filter_changed)
+        && table.page_size.is_some()
+        && state.page != 1
+    {
         // A change through the table's controls returns to the first page (RC-TABLE-10.3).
         state.page = 1;
         done.page_changed = true;
@@ -226,6 +248,7 @@ pub(super) fn show<T>(
         row_action: done.row_action,
         widths_changed: done.widths_changed,
         layout_changed: done.layout_changed || layout_changed,
+        filter_changed: done.filter_changed,
         retry: done.retry,
     }
 }
@@ -273,7 +296,8 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
 }
 
 /// The rows the table presents, in order: searched while the table owns the filter and draws
-/// the search box, sorted while it owns the sort (RC-TABLE-2.2, RC-TABLE-2.5).
+/// the search box, kept by the column filters while it owns the filter, sorted while it owns the
+/// sort (RC-TABLE-2.2, RC-TABLE-2.5, RC-TABLE-2.8).
 fn presented_rows<T>(table: &Table<'_, T>, state: &TableState) -> Vec<usize> {
     let rows = table.rows;
     let mut order: Vec<usize> = if table.filterable && !table.owner_filters {
@@ -292,6 +316,22 @@ fn presented_rows<T>(table: &Table<'_, T>, state: &TableState) -> Vec<usize> {
     } else {
         (0..rows.len()).collect()
     };
+    if !table.owner_filters && !state.filters.is_empty() {
+        // Column filters apply while their column is in the table (RC-TABLE-2.8).
+        let filters: Vec<(&TableColumn<'_, T>, &_)> = state
+            .filters
+            .iter()
+            .filter_map(|(id, value)| {
+                let column = table.columns.iter().find(|column| &column.id == id)?;
+                column.filter.is_some().then_some((column, value))
+            })
+            .collect();
+        order.retain(|&row| {
+            filters
+                .iter()
+                .all(|(column, value)| column_filter_matches(&(column.value)(&rows[row]), value))
+        });
+    }
     if !table.owner_sorts && !state.sort.is_empty() {
         let sorted = sort_order(order.len(), &state.sort, |at, column| {
             let column = table.columns.iter().find(|known| known.id == column)?;
@@ -682,7 +722,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 RowRef::Header
             },
             lane: None,
-            resizer: false,
+            part: Part::Cell,
             at: 1,
         });
         let lane = remembered.lane.as_ref().and_then(|key| {
@@ -718,9 +758,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             lane
         };
-        let resizer =
-            row == 0 && remembered.resizer && lane.is_some_and(|lane| self.resizable(lane));
-        self.current = Some(Spot { row, lane, resizer });
+        let part = match remembered.part {
+            Part::Resizer if row == 0 && lane.is_some_and(|lane| self.resizable(lane)) => {
+                Part::Resizer
+            }
+            Part::Filter if row == 0 && lane.is_some_and(|lane| self.filterable(lane)) => {
+                Part::Filter
+            }
+            _ => Part::Cell,
+        };
+        self.current = Some(Spot { row, lane, part });
         self.refocus = std::mem::take(&mut self.memory.refocus);
     }
 
@@ -742,6 +789,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn resizable(&self, lane: usize) -> bool {
         matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.columns()[*at].resizable)
+    }
+
+    fn filterable(&self, lane: usize) -> bool {
+        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.columns()[*at].filter.is_some())
     }
 
     fn row_id(&self, key: &str) -> Id {
@@ -841,7 +892,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.memory.current = Some(Current {
             row,
             lane: spot.lane.map(|lane| self.lane_key(self.lanes[lane])),
-            resizer: spot.resizer,
+            part: spot.part,
             at: spot.row,
         });
         let _ = ui;
@@ -1113,7 +1164,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let spot = Spot {
                 row: spot_row,
                 lane: Some(lane),
-                resizer: false,
+                part: Part::Cell,
             };
             let is_current = current.is_some_and(|spot| spot.lane == Some(lane));
             let id = self.cell_id(&key, kind);
@@ -1158,7 +1209,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let spot = Spot {
                 row: spot_row,
                 lane: None,
-                resizer: false,
+                part: Part::Cell,
             };
             self.focus_spot(ui, &row_response, rect, spot);
             if row_response.has_focus() {
@@ -1484,7 +1535,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let spot = Spot {
             row: 0,
             lane: Some(lane),
-            resizer: false,
+            part: Part::Cell,
         };
         let is_current = self.current == Some(spot);
         let id = self.header_id(kind);
@@ -1565,11 +1616,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Lane::Actions => {}
             Lane::Data(at) => {
                 // A cut label shows whole in a tooltip.
-                if self.paint_header(ui, at, rect, hovered, sort, sortable) && hovered {
+                let (cut, filter) = self.paint_header(ui, at, rect, hovered, sort, sortable);
+                if cut && hovered {
                     response.clone().on_hover_text(&label);
                 }
                 if reorderable {
                     self.column_drag(ui, &response, at, rect);
+                }
+                if let Some(button) = filter {
+                    self.filter_button(ui, lane, at, button);
                 }
             }
         }
@@ -1668,6 +1723,107 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// A header's filter button, and the dialog it opens with the field of the column's filter
+    /// type and Clear filter; each change filters the rows at once (RC-TABLE-2.8).
+    fn filter_button(&mut self, ui: &mut Ui, lane: usize, at: usize, rect: Rect) {
+        let theme = self.theme;
+        let column = &self.columns()[at];
+        let Some(kind) = column.filter.clone() else {
+            return;
+        };
+        let column_id = column.id.clone();
+        let header = column.header.clone();
+        let title = strings::filter_label(&header);
+        let spot = Spot {
+            row: 0,
+            lane: Some(lane),
+            part: Part::Filter,
+        };
+        let is_current = self.current == Some(spot);
+        let id = self.header_id(self.lanes[lane]).with("filter");
+        let response = ui.interact(
+            rect,
+            id,
+            if is_current {
+                Sense::click()
+            } else {
+                Sense::CLICK
+            },
+        );
+        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
+        let filtered = self.state.filters.contains_key(&column_id);
+        let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str());
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        if response.hovered() || open {
+            painter.rect_filled(
+                rect,
+                rusty_theme::radius(theme.tokens.radius_sm),
+                theme.hover(),
+            );
+        }
+        // `[data-filtered] .ui-table__column-filter { color: var(--ref-accent-ink) }`.
+        let color = if filtered {
+            theme.accent_ink()
+        } else {
+            theme.muted()
+        };
+        let icon = theme.tokens.icon_size_sm;
+        Glyph::Funnel.paint(
+            &painter,
+            Rect::from_center_size(rect.center(), egui::Vec2::splat(icon)),
+            color,
+        );
+        if is_current {
+            self.focus_spot(ui, &response, rect, spot);
+            if response.has_focus() {
+                self.keys(ui, spot);
+            }
+        }
+        if response.clicked() {
+            if self.current != Some(spot) {
+                self.next = Some(spot);
+            }
+            open = true;
+        }
+        if !open {
+            return;
+        }
+        let options = match &kind {
+            ColumnFilter::Set(given) => {
+                set_options(given, self.table.rows.iter().map(|row| (column.value)(row)))
+            }
+            _ => Vec::new(),
+        };
+        let mut value = self.state.filters.get(&column_id).cloned();
+        let shown = Popover::new(self.id.with(("filter", &column_id)))
+            .title(title)
+            .placement(Placement::BOTTOM.align(PlacementAlign::Start))
+            .show_open(ui.ctx(), &mut open, None, rect, |ui, _close| {
+                // `.ui-table__column-filter-dialog { min-width: 240px }`.
+                ui.set_min_width(FILTER_DIALOG_WIDTH);
+                filter_fields(ui, &header, &kind, &options, &mut value)
+            });
+        if shown.inner == Some(true) {
+            match value {
+                Some(value) => {
+                    self.state.filters.insert(column_id.clone(), value);
+                }
+                None => {
+                    self.state.filters.remove(&column_id);
+                }
+            }
+            prune(&mut self.state.filters);
+            self.out.filter_changed = true;
+        }
+        if shown.closed.is_some() {
+            // Focus returns to the button itself, so Enter opens the filter again rather than
+            // sorting; egui drops focus on Escape, so the button takes it back.
+            self.next = Some(spot);
+            self.memory.refocus = true;
+        }
+        self.memory.filter_open = open.then_some(column_id);
+    }
+
     /// Moves `column` beside `target` in the layout.
     fn move_to(&mut self, column: &str, target: &str, position: ColumnPosition) {
         let (ids, pins) = self.column_keys();
@@ -1696,7 +1852,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         hovered: bool,
         sort: Option<(usize, SortDirection)>,
         sortable: bool,
-    ) -> bool {
+    ) -> (bool, Option<Rect>) {
         let theme = self.theme;
         let tokens = theme.tokens;
         let column = &self.columns()[at];
@@ -1717,11 +1873,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 theme.accent_ink(),
             )
         });
-        let extra = if sortable {
+        let sort_width = if sortable {
             SORT_GAP + icon + priority_galley.as_ref().map_or(0.0, |g| 2.0 + g.size().x)
         } else {
             0.0
         };
+        // `.ui-table__column-filter { margin-inline-start: 2px }`, an extra-small icon button.
+        let button = tokens.control_height_xs;
+        let extra = sort_width
+            + if column.filter.is_some() {
+                FILTER_GAP + button
+            } else {
+                0.0
+            };
         let (galley, cut) = one_line(
             ui,
             &column.header,
@@ -1757,7 +1921,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 painter.galley(at, galley, theme.accent_ink());
             }
         }
-        cut
+        let filter = column.filter.is_some().then(|| {
+            Rect::from_min_size(
+                pos2(
+                    left + size.x + sort_width + FILTER_GAP,
+                    rect.center().y - button / 2.0,
+                ),
+                egui::Vec2::splat(button),
+            )
+        });
+        (cut, filter)
     }
 
     fn resizer(&mut self, ui: &mut Ui, lane: usize, header: Rect) {
@@ -1774,7 +1947,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let spot = Spot {
             row: 0,
             lane: Some(lane),
-            resizer: true,
+            part: Part::Resizer,
         };
         let is_current = self.current == Some(spot);
         let id = self.resizer_id(kind);
@@ -2125,7 +2298,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 // A reorderable header moves within its pinned group, keeping focus
                 // (RC-TABLE-8.5).
                 if at.row == 0
-                    && !at.resizer
+                    && at.part == Part::Cell
                     && let Some(Lane::Data(column)) = at.lane.map(|lane| self.lanes[lane])
                     && self.columns()[column].reorderable
                 {
@@ -2178,23 +2351,38 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let body = |row: usize, lane: Option<usize>| Spot {
             row,
             lane: if notice { None } else { lane },
-            resizer: false,
+            part: Part::Cell,
         };
         if at.row == 0 {
-            // The header row: cells and their resizers, left to right.
+            // The header row: cells, their filter buttons and their resizers, left to right.
             let lane = at.lane.unwrap_or(0);
-            let header = |lane: usize, resizer: bool| Spot {
+            let header = |lane: usize, part: Part| Spot {
                 row: 0,
                 lane: Some(lane),
-                resizer,
+                part,
             };
+            let parts = |lane: usize| {
+                let mut parts = vec![Part::Cell];
+                if self.filterable(lane) {
+                    parts.push(Part::Filter);
+                }
+                if self.resizable(lane) {
+                    parts.push(Part::Resizer);
+                }
+                parts
+            };
+            let here = parts(lane);
+            let place = here.iter().position(|part| *part == at.part).unwrap_or(0);
             return match step {
-                Move::Right if !at.resizer && self.resizable(lane) => header(lane, true),
-                Move::Right if lane + 1 < lanes => header(lane + 1, false),
-                Move::Left if at.resizer => header(lane, false),
-                Move::Left if lane > 0 => header(lane - 1, self.resizable(lane - 1)),
-                Move::Home => header(0, false),
-                Move::End => header(lanes - 1, false),
+                Move::Right if place + 1 < here.len() => header(lane, here[place + 1]),
+                Move::Right if lane + 1 < lanes => header(lane + 1, Part::Cell),
+                Move::Left if place > 0 => header(lane, here[place - 1]),
+                Move::Left if lane > 0 => header(
+                    lane - 1,
+                    parts(lane - 1).last().copied().unwrap_or_default(),
+                ),
+                Move::Home => header(0, Part::Cell),
+                Move::End => header(lanes - 1, Part::Cell),
                 Move::Down | Move::PageDown if rows > 0 => body(1, Some(lane)),
                 Move::Bottom if rows > 0 => body(rows, Some(lane)),
                 _ => at,
@@ -2205,7 +2393,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             (Move::Up, lane) if at.row == 1 => Spot {
                 row: 0,
                 lane: Some(lane.unwrap_or(0)),
-                resizer: false,
+                part: Part::Cell,
             },
             (Move::Up, lane) => body(at.row - 1, lane),
             (Move::Down, lane) => body((at.row + 1).min(last), lane),

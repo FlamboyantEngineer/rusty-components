@@ -597,6 +597,9 @@ pub const RANGE_FROM: &str = "From";
 /// `rangeTo`: names a range's second field.
 pub const RANGE_TO: &str = "To";
 
+/// `contains`: names a text column filter's field.
+pub const CONTAINS: &str = "Contains";
+
 /// `filterRange`: a range of numbers in a condition, "2 and 5".
 #[must_use]
 pub fn filter_range(start: &str, end: &str) -> String {

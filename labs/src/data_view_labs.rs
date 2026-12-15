@@ -7,15 +7,16 @@ use egui::Ui;
 use rusty_components::{
     Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
-    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnGroup, ColumnLabels, ColumnPin,
-    ColumnWidth, DashboardGrid, DashboardItem, DashboardTile, DashboardTileAction,
-    DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem, MatrixRelation,
-    MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation, RelationKind,
-    RelationMatrix, RowMark, SegmentedChoice, SelectionMode, Size, SortDescriptor, Table,
-    TableColumn, TableSlot, TableState, Timeline, TimelineDependency, TimelineItem, TimelineRow,
-    TimelineScale, Tone, Variant, apply_board_move, apply_column_move, set_relation,
+    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
+    ColumnLabels, ColumnPin, ColumnWidth, DashboardGrid, DashboardItem, DashboardTile,
+    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem,
+    MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation,
+    RelationKind, RelationMatrix, RowMark, SegmentedChoice, SelectionMode, Size, SortDescriptor,
+    Table, TableColumn, TableSlot, TableState, Theme, Timeline, TimelineDependency, TimelineItem,
+    TimelineRow, TimelineScale, Tone, Variant, apply_board_move, apply_column_move, set_relation,
     toggle_relation,
 };
+use rusty_theme::Weight;
 
 use crate::section::{caption, section};
 
@@ -1000,6 +1001,7 @@ struct TableLab {
     widths: TableState,
     marks: TableState,
     layout: TableState,
+    filters: TableState,
     pages: TableState,
     large: TableState,
     paged_rows: Vec<Stock>,
@@ -1090,6 +1092,7 @@ impl Default for TableLab {
             widths: TableState::default(),
             marks: TableState::default(),
             layout: TableState::default(),
+            filters: TableState::default(),
             pages: TableState::default(),
             large: TableState::default(),
             paged_rows: stock(240),
@@ -1314,6 +1317,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
         },
     );
     column_layout(ui, lab);
+    column_filters(ui, lab);
     let stock_columns = stock_columns();
     section(
         ui,
@@ -1346,6 +1350,60 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
 }
 
 /// The table's column layout section: pins, groups, the columns menu and moves.
+fn column_filters(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Column filters",
+        "Each header's funnel opens its filter: text that a name contains, the colors to keep, a weight range and a range of picking days. The funnel turns accent while it filters; Clear filter empties it. Focus a header and press Right to reach its funnel.",
+        |ui| {
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .sortable(true)
+                    .filter(ColumnFilter::Text),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .filter(ColumnFilter::Set(Vec::new())),
+                TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End)
+                    .sortable(true)
+                    .filter(ColumnFilter::Number),
+                // Dates show through a custom cell, as `renderCell` shows them.
+                TableColumn::new("picked", "Picked", |row: &Fruit| picked(row).into())
+                    .sortable(true)
+                    .custom(true)
+                    .filter(ColumnFilter::Date),
+            ];
+            let response = Table::new("Filtered fruit", &lab.fruit, &columns, |row| row.id.clone())
+                .show_with(ui, &mut lab.filters, |ui, row, slot| {
+                    if slot == TableSlot::Cell("picked") {
+                        let theme = Theme::of(ui);
+                        let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
+                        ui.label(egui::RichText::new(picked(row).medium()).font(font));
+                    }
+                });
+            if response.filter_changed {
+                lab.log.push("filter changed".to_owned());
+            }
+            let filtered: Vec<&str> = lab.filters.filters.keys().map(String::as_str).collect();
+            caption(
+                ui,
+                &format!(
+                    "Filtered columns: {}.",
+                    if filtered.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        filtered.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+}
+
+/// A sample picking day, spread over September 2024 by weight.
+fn picked(row: &Fruit) -> Date {
+    day("2024-09-01").add_days(i64::from(row.weight % 28))
+}
+
 fn column_layout(ui: &mut Ui, lab: &mut TableLab) {
     section(
         ui,

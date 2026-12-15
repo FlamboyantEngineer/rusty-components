@@ -9,15 +9,16 @@ selection and the widths the reader set. Every change lands in the state and is 
 `TableResponse`. Custom cells and the trailing row actions are drawn by the closure of
 `show_with`; the trailing row by `trailing`.
 
-Ported so far: columns and rows, sorting, the search box, selection and row actions, column
-widths and resizing, notices, size, the sticky header, windowed rows, pages and the column layout
-(hiding, moving, pinning and groups). Not ported yet: the layout persisted by key (the owner keeps
-`TableState`, serializable with the `persistence` feature), column filters, row reordering, nested and detail rows, editing, the summary row and loading more, row
-groups, cell ranges and the clipboard, the selection bar and bulk edit, CSV, the edit history,
-pinned rows and reveal handles. Also not ported: locale collation (text orders by folded Unicode
-code points, naturally for digits), right-to-left mirroring, measured custom cells (a custom cell
-is a row tall), and the reuse of derivations across passes (the rows are searched and sorted each
-pass).
+Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
+and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
+moving, pinning and groups) and column filters. Not ported yet: the layout persisted by key (the
+owner keeps `TableState`, serializable with the `persistence` feature), time zones for date filters
+(days are read as written), row reordering, nested and detail rows, editing, the summary row and
+loading more, row groups, cell ranges and the clipboard, the selection bar and bulk edit, CSV, the
+edit history, pinned rows and reveal handles. Also not ported: locale collation (text orders by
+folded Unicode code points, naturally for digits), right-to-left mirroring, measured custom cells
+(a custom cell is a row tall), and the reuse of derivations across passes (the rows are searched
+and sorted each pass).
 
 ## RC-TABLE-1 Columns and rows
 
@@ -61,6 +62,24 @@ pass).
   the column last or stepping it in place and removing it after descending (`next_sort`); a plain
   press sorts by that column alone. Each sorted header shows its place from 1 in extra-small
   accent ink beside its glyph; rows order by each column in turn.
+- **2.7** The search query and the column filters' values (`TableState::filters`, by column id)
+  form the table's filter. Unless `filtered_by_owner`, the table keeps the rows that pass the
+  query and every column filter of a column it shows; with it, the rows show as given and the
+  controls only edit the state. A change is reported in `query_changed` or `filter_changed`.
+- **2.8** A column with `filter(ColumnFilter)` draws a funnel button after its header label, named
+  `Filter <header>`, in accent ink while its column filters rows. It opens a dialog titled the
+  same under the button with the field of the filter's type: `Text` a `Contains` text field,
+  `Number` `From` and `To` number fields, `Date` a date range field, `Set` a checkbox group of its
+  options or, without any, the column's distinct values in the table's order; then a Clear filter
+  button. Each change filters the rows at once and an emptied filter is dropped. The button is
+  reached from its header with the right arrow while the header keeps Enter for sorting; closing
+  the dialog returns focus to the button.
+- **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
+  ignoring case and accents; `Number` keeps number cells within its bounds, either open; `Date`
+  keeps date cells, or text starting with a `YYYY-MM-DD` day, on or between its days, in years 1
+  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown, the
+  `YYYY-MM-DD` day, `true` or `false`) is one of its values. Empty text, an empty set and a range
+  with no bound filter nothing.
 
 ## RC-TABLE-3 Selection and row actions
 

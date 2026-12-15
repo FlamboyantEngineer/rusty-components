@@ -2,6 +2,7 @@
 //! rows with resizable columns, notices, pages and windowed rows (`specs/TABLE.md`).
 
 mod draw;
+mod filter;
 mod layout;
 mod rows;
 mod sizing;
@@ -11,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
+pub use filter::{ColumnFilter, ColumnFilterValue, column_filter_matches, filter_set_text};
 pub use layout::{
     ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, arrange_columns, move_column,
     ordered_columns, step_column,
@@ -53,6 +55,7 @@ pub struct TableColumn<'a, T> {
     hideable: bool,
     reorderable: bool,
     pin: Option<ColumnPin>,
+    filter: Option<ColumnFilter>,
 }
 
 impl<'a, T> TableColumn<'a, T> {
@@ -78,6 +81,7 @@ impl<'a, T> TableColumn<'a, T> {
             hideable: false,
             reorderable: false,
             pin: None,
+            filter: None,
         }
     }
 
@@ -157,6 +161,13 @@ impl<'a, T> TableColumn<'a, T> {
         self
     }
 
+    /// Draws a filter button in the header that opens the field of this filter's type
+    /// (`filter`, RC-TABLE-2.8).
+    pub fn filter(mut self, filter: ColumnFilter) -> Self {
+        self.filter = Some(filter);
+        self
+    }
+
     /// The column's id.
     pub fn id(&self) -> &str {
         &self.id
@@ -195,6 +206,8 @@ pub struct TableState {
     pub widths: BTreeMap<String, f32>,
     /// The column order and hidden columns the reader set (RC-TABLE-8.2).
     pub layout: ColumnLayout,
+    /// The column filters' values by column id; only filtering values are kept (RC-TABLE-2.7).
+    pub filters: BTreeMap<String, ColumnFilterValue>,
 }
 
 /// What a custom cell draws, in [`Table::show_with`].
@@ -227,6 +240,8 @@ pub struct TableResponse {
     pub widths_changed: bool,
     /// A column moved, hid or showed in [`TableState::layout`] (`onColumnLayoutChange`).
     pub layout_changed: bool,
+    /// A column filter changed in [`TableState::filters`] (`onFilterChange`, RC-TABLE-2.8).
+    pub filter_changed: bool,
     /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
     pub retry: bool,
 }
@@ -378,8 +393,8 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// The owner filters `rows` itself; the search box only edits the query
-    /// (`filter` given, RC-TABLE-2.7).
+    /// The owner filters `rows` itself; the search box and the column filters only edit
+    /// [`TableState`] (`filter` given, RC-TABLE-2.7).
     pub fn filtered_by_owner(mut self, owner: bool) -> Self {
         self.owner_filters = owner;
         self

@@ -7,8 +7,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    CellValue, ColumnAlign, ColumnGroup, ColumnPin, ColumnWidth, SelectionMode, SortDescriptor,
-    Table, TableColumn, TableSlot, TableState,
+    CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnPin, ColumnWidth,
+    Decimal, NumberBounds, SelectionMode, SortDescriptor, Table, TableColumn, TableSlot,
+    TableState,
 };
 
 #[derive(Clone)]
@@ -723,4 +724,135 @@ fn pinned_columns_stay_while_the_table_scrolls_and_groups_head_their_runs() {
         header_left(&harness, "Color") < color - 100.0,
         "Color scrolled"
     );
+}
+
+fn filter_table(state: TableState, owner: bool) -> Harness<'static, (TableState, usize)> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui_state(
+            move |ui, (state, changes): &mut (TableState, usize)| {
+                let rows = fruit();
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .filter(ColumnFilter::Text),
+                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                        .filter(ColumnFilter::Set(Vec::new())),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .filter(ColumnFilter::Number),
+                ];
+                let response = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                    .filtered_by_owner(owner)
+                    .show(ui, state);
+                *changes += usize::from(response.filter_changed);
+            },
+            (state, 0),
+        )
+}
+
+fn shown_rows(harness: &Harness<'_, (TableState, usize)>) -> Vec<String> {
+    NAMES
+        .iter()
+        .filter(|name| harness.query_by_role_and_label(Role::Row, name).is_some())
+        .map(|name| (*name).to_owned())
+        .collect()
+}
+
+#[test]
+fn a_set_filter_lists_the_column_values_and_keeps_the_ticked_ones() {
+    // RC-TABLE-2.7, RC-TABLE-2.8, RC-TABLE-2.9
+    let mut harness = filter_table(TableState::default(), false);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Filter Color")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Filter Color");
+    for value in ["Brown", "Red", "Yellow"] {
+        harness.get_by_role_and_label(Role::CheckBox, value);
+    }
+    harness.get_by_role_and_label(Role::CheckBox, "Red").click();
+    harness.run();
+    assert_eq!(shown_rows(&harness), ["Apple", "Cherry"]);
+    assert_eq!(
+        harness.state().0.filters.get("color"),
+        Some(&ColumnFilterValue::Set(vec!["Red".to_owned()]))
+    );
+    assert_eq!(harness.state().1, 1);
+    // Clear filter empties it and every row returns.
+    harness.get_by_label("Clear filter").click();
+    harness.run();
+    assert_eq!(shown_rows(&harness), NAMES);
+    assert!(!harness.state().0.filters.contains_key("color"));
+}
+
+#[test]
+fn a_text_filter_keeps_rows_containing_its_text() {
+    // RC-TABLE-2.8, RC-TABLE-2.9
+    let mut harness = filter_table(TableState::default(), false);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Filter Name")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Contains")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Contains")
+        .type_text("ECL");
+    harness.run();
+    assert_eq!(shown_rows(&harness), ["Éclair"]);
+}
+
+#[test]
+fn number_filters_keep_numbers_within_bounds_unless_the_owner_filters() {
+    // RC-TABLE-2.7, RC-TABLE-2.9
+    let mut state = TableState::default();
+    state.filters.insert(
+        "weight".to_owned(),
+        ColumnFilterValue::Number(NumberBounds {
+            min: Some(Decimal::from(100)),
+            max: None,
+        }),
+    );
+    let mut harness = filter_table(state.clone(), false);
+    harness.run();
+    assert_eq!(shown_rows(&harness), ["Apple", "Banana"]);
+    let mut owned = filter_table(state, true);
+    owned.run();
+    assert_eq!(shown_rows(&owned), NAMES);
+}
+
+#[test]
+fn the_filter_button_is_reached_with_the_right_arrow_and_keeps_focus() {
+    // RC-TABLE-2.8
+    let mut harness = filter_table(TableState::default(), false);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    for key in [Key::ArrowUp, Key::ArrowRight] {
+        harness.key_press(key);
+        harness.run();
+        harness.run();
+    }
+    let button = |harness: &Harness<'_, (TableState, usize)>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Filter Name")
+            .is_focused()
+    };
+    assert!(button(&harness));
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Filter Name");
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_role(Role::Dialog).is_none());
+    assert!(button(&harness));
+    // Enter opens it again rather than sorting.
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Filter Name");
+    assert_eq!(harness.state().0.sort, Vec::<SortDescriptor>::new());
 }
