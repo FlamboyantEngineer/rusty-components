@@ -384,11 +384,28 @@ fn show_menu<R>(
     min_width: f32,
     content: impl FnOnce(&mut Menu<'_>) -> R,
 ) -> Option<InnerResponse<R>> {
+    show_menu_closing(
+        ui,
+        popup,
+        (size, min_width),
+        PopupCloseBehavior::CloseOnClick,
+        content,
+    )
+}
+
+/// [`show_menu`] with the clicks that close it: any click, or only one outside the menu.
+fn show_menu_closing<R>(
+    ui: &Ui,
+    popup: Popup<'_>,
+    (size, min_width): (Size, f32),
+    close: PopupCloseBehavior,
+    content: impl FnOnce(&mut Menu<'_>) -> R,
+) -> Option<InnerResponse<R>> {
     let theme = Theme::of(ui);
     popup
         .frame(overlay_frame(&theme))
         .style(menu_style(theme))
-        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .close_behavior(close)
         .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
             MenuConfig::MENU_CONFIG_TAG,
             MenuConfig::new().style(menu_style(theme)),
@@ -407,6 +424,7 @@ pub struct DropdownMenu {
     trigger: Button,
     size: Size,
     chevron: bool,
+    close_on_select: bool,
 }
 
 impl DropdownMenu {
@@ -421,6 +439,7 @@ impl DropdownMenu {
             trigger,
             size: Size::Md,
             chevron: true,
+            close_on_select: true,
         }
     }
 
@@ -433,6 +452,13 @@ impl DropdownMenu {
     /// Whether a labelled trigger ends in a chevron; on by default.
     pub fn chevron(mut self, chevron: bool) -> Self {
         self.chevron = chevron;
+        self
+    }
+
+    /// Whether choosing a row closes the menu (`shouldCloseOnSelect`); on by default. Turn it
+    /// off for a menu of options the reader turns on and off one after another (RC-MENU-3.4).
+    pub fn close_on_select(mut self, close_on_select: bool) -> Self {
+        self.close_on_select = close_on_select;
         self
     }
 
@@ -450,7 +476,18 @@ impl DropdownMenu {
             trigger = trigger.end_glyph(Glyph::ChevronDown);
         }
         let response = ui.add(trigger);
-        let inner = show_menu(ui, Popup::menu(&response), self.size, 180.0, content);
+        let close = if self.close_on_select {
+            PopupCloseBehavior::CloseOnClick
+        } else {
+            PopupCloseBehavior::CloseOnClickOutside
+        };
+        let inner = show_menu_closing(
+            ui,
+            Popup::menu(&response),
+            (self.size, 180.0),
+            close,
+            content,
+        );
         (response, inner.map(|inner| inner.inner))
     }
 }
