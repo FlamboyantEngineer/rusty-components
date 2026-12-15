@@ -66,6 +66,8 @@ same pull request.
 | [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
 | [IMAGE-HOTSPOTS.md](IMAGE-HOTSPOTS.md) | Image hotspots and the shared zoomable viewport |
 | [MEDIA-VIEWER.md](MEDIA-VIEWER.md) | The media viewer lightbox |
+| [DIFF.md](DIFF.md) | Line, word and sequence diffs |
+| [TEXT-DIFF.md](TEXT-DIFF.md) | The text diff and the inline text diff |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
