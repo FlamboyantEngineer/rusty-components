@@ -79,6 +79,7 @@ same pull request.
 | [MESSAGE-SCROLLER.md](MESSAGE-SCROLLER.md) | Message viewport: opening, anchoring, following, jump buttons |
 | [MESSAGE-COMPOSER.md](MESSAGE-COMPOSER.md) | Chat message box: sending, pending, editing, recall, controls row |
 | [CHAT-ACTIVITY.md](CHAT-ACTIVITY.md) | Assistant reasoning, groups of steps, plans and the status line |
+| [CHAT-TOOL-CALL.md](CHAT-TOOL-CALL.md) | Tool call cards and rows: status, JSON body, approvals |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

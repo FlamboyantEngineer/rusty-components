@@ -1,0 +1,181 @@
+//! A tool call's body: its error, then its arguments and result as copyable JSON, or the host's
+//! own body (RC-CHAT-TOOL-CALL-2).
+
+use egui::{
+    Align, Frame, Layout, Margin, RichText, Sense, Stroke, Ui, WidgetInfo, accesskit::Role, vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+use super::{ToolCallData, ToolCallStatus, format_tool_value};
+use crate::{CopyButton, Glyph, ScrollAxis, ScrollRegion, Size, strings};
+
+/// Draws the body under the trigger.
+pub(super) fn show(ui: &mut Ui, data: &ToolCallData, row: bool, custom: Option<super::BodyFn<'_>>) {
+    let theme = Theme::of(ui);
+    let frame = if row {
+        // margin-block: 4px 2px; margin-inline-start: 7px; padding-inline: 14px 0; rule at start
+        Frame::new().inner_margin(Margin {
+            left: 21,
+            right: 0,
+            top: 4,
+            bottom: 2,
+        })
+    } else {
+        // .ui-chat-tool-call__body { padding-inline: 10px } > :last-child { margin-bottom: 6px }
+        Frame::new().inner_margin(Margin {
+            left: 10,
+            right: 10,
+            top: 0,
+            bottom: 6,
+        })
+    };
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 8.0;
+        if row {
+            ui.style_mut().override_font_id =
+                Some(theme.font(theme.tokens.font_size_sm, Weight::Regular));
+        }
+        if data.status == ToolCallStatus::Failed
+            && let Some(error) = data.error.as_deref().filter(|error| !error.is_empty())
+        {
+            error_line(ui, error);
+        }
+        if let Some(custom) = custom {
+            custom(ui);
+            return;
+        }
+        let parts = [
+            (
+                data.args.as_deref(),
+                strings::TOOL_CALL_ARGUMENTS,
+                strings::COPY_TOOL_CALL_ARGUMENTS,
+            ),
+            (
+                data.result.as_deref(),
+                strings::TOOL_CALL_RESULT,
+                strings::COPY_TOOL_CALL_RESULT,
+            ),
+        ];
+        let mut any = false;
+        for (value, title, copy) in parts {
+            if let Some(value) = value {
+                any = true;
+                part(ui, &data.id, value, title, copy, row);
+            }
+        }
+        if !any {
+            ui.label(RichText::new(strings::TOOL_CALL_NO_DETAILS).color(theme.muted()));
+        }
+    });
+    if row {
+        let rect = shown.response.rect;
+        ui.painter().vline(
+            rect.min.x + 7.5,
+            rect.top() + 4.0..=rect.bottom() - 2.0,
+            Stroke::new(1.0, theme.border()),
+        );
+    }
+}
+
+/// The error with its glyph, in the danger color (`.ui-chat-tool-call__error`).
+fn error_line(ui: &mut Ui, error: &str) {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let danger = tokens.danger.color();
+    ui.horizontal_top(|ui| {
+        // gap: 6px; .ui-glyph { icon-size-lg }
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let size = tokens.icon_size_lg;
+        let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+        Glyph::ExclamationCircle.paint(ui.painter(), rect, danger);
+        ui.add(egui::Label::new(RichText::new(error).color(danger)).wrap());
+    });
+}
+
+/// One part: its title and copy button over its text in a scrolling box.
+fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let text = format_tool_value(value);
+    let card = if row {
+        // padding: 6px 4px 8px 12px; radius-xl; background: surface
+        Frame::new()
+            .inner_margin(Margin {
+                left: 12,
+                right: 4,
+                top: 6,
+                bottom: 8,
+            })
+            .corner_radius(rusty_theme::radius(tokens.radius_xl))
+            .fill(theme.surface())
+    } else {
+        Frame::new()
+    };
+    card.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        // .ui-chat-tool-call__part { gap: 2px }
+        ui.spacing_mut().item_spacing.y = 2.0;
+        // .ui-chat-tool-call__part-header: the title, and the copy button at the end, one small
+        // control high.
+        let height = tokens.control_height_sm;
+        let (header, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let title_galley = crate::common::galley(
+            ui,
+            RichText::new(title).color(theme.muted()),
+            theme.font(tokens.font_size_sm, Weight::Strong),
+        );
+        ui.painter().galley(
+            egui::pos2(
+                header.min.x,
+                header.center().y - title_galley.size().y / 2.0,
+            ),
+            title_galley,
+            theme.muted(),
+        );
+        let button =
+            egui::Rect::from_min_max(egui::pos2(header.max.x - height, header.min.y), header.max);
+        let mut button_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(button)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        CopyButton::new(text.clone())
+            .label(copy)
+            .size(Size::Sm)
+            .show(&mut button_ui);
+        let boxed = if row {
+            Frame::new()
+        } else {
+            Frame::new()
+                .stroke(Stroke::new(1.0, theme.border()))
+                .corner_radius(rusty_theme::radius(tokens.radius_sm))
+                .fill(theme.canvas())
+        };
+        let inner = boxed.show(ui, |ui| {
+            ScrollRegion::new((id, title))
+                .axis(ScrollAxis::Both)
+                .max_height(240.0)
+                .max_width(ui.available_width())
+                .show(ui, |ui| {
+                    // pre { padding: 6px 8px; font: font-size-sm / 1.45 mono }
+                    Frame::new()
+                        .inner_margin(Margin::symmetric(8, 6))
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&text)
+                                        .font(theme.mono(tokens.font_size_sm))
+                                        .color(theme.text()),
+                                )
+                                .extend(),
+                            );
+                        });
+                })
+        });
+        let group = inner.response;
+        let name = title.to_owned();
+        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+    });
+}
