@@ -636,6 +636,8 @@ impl<'a> SearchPane<'a> {
                     accesskit::Live::Assertive,
                 );
             }
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_label(message));
         }
 
         if has_list {

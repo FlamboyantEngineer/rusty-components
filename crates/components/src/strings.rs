@@ -241,9 +241,6 @@ pub fn too_many_values(max_values: usize) -> String {
 /// `find`: names a find bar's box and landmark.
 pub const FIND: &str = "Find";
 
-/// `search`: names a search pane's landmark.
-pub const SEARCH: &str = "Search";
-
 /// `searching`: a find bar's status while matches are looked for.
 pub const SEARCHING: &str = "Searching…";
 

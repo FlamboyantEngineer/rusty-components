@@ -637,6 +637,9 @@ impl<'a> FindBar<'a> {
             accesskit::Role::Status,
             accesskit::Live::Polite,
         );
+        let read = status.clone();
+        ui.ctx()
+            .accesskit_node_builder(status_id, |node| node.set_label(read));
         ui.painter().galley(
             pos2(
                 status_rect.min.x,
