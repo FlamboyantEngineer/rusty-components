@@ -31,7 +31,10 @@ adds at once).
 - **1.2** Each node draws, in the order of the nodes, at its position with its size (160 by 48
   points by default), as a `--ref-raised` box with a `--ref-border-strong` outline, its content
   from `node_content(ui, node, state)` or else its label truncated to one line.
-- **1.3** Each port is a mark centred on its node's side at its `position` along it (0.5 by
+- **1.3** `bare_nodes(true)` leaves the node boxes to `node_content`, which gets the node's
+  screen box and the visible viewport in `DiagramNodeState` (to draw marks beside the box);
+  `default_view` chooses the view shown at first while the canvas holds it.
+- **1.4** Each port is a mark centred on its node's side at its `position` along it (0.5 by
   default). In edit mode it is a button named "<node label>, <port label>".
 
 ## RC-DIAGRAM-CANVAS-2 Edges

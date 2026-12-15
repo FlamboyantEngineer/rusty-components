@@ -13,12 +13,13 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::{
     CellWrap, RowMark, SortDirection, Table, TableColumn, TableResponse, TableSlot, TableState,
+    layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     rows::{filter_order, next_sort, sort_order},
     sizing::{ColumnWidth, Track, track_widths},
 };
 use crate::{
-    ColumnAlign, EmptyState, EmptyVariant, Glyph, InlineError, Pagination, SearchField,
-    SelectionBehavior, SelectionMode,
+    ColumnAlign, DropdownMenu, EmptyState, EmptyVariant, Glyph, InlineError, Pagination,
+    SearchField, SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset},
     fit::{hold_arrows, one_line},
@@ -39,6 +40,8 @@ const SORT_GAP: f32 = 4.0;
 const FILTER_WIDTH: f32 = 280.0;
 /// `.ui-table { gap: 8px }` between the toolbar, the grid and the pages.
 const GAP: f32 = 8.0;
+/// `.ui-table__column-group { height: 32px }`.
+const GROUP_HEIGHT: f32 = 32.0;
 /// A keyboard resize step.
 const RESIZE_STEP: f32 = 10.0;
 /// Rows drawn past each edge of the view.
@@ -99,6 +102,9 @@ struct Memory {
     trailing_height: f32,
     /// The row a Shift press extends the selection from.
     anchor: Option<String>,
+    /// The column a header drag moves, and where it would land.
+    column_drag: Option<String>,
+    column_drop: Option<(String, ColumnPosition)>,
 }
 
 #[derive(Debug, Default)]
@@ -109,6 +115,7 @@ struct Outcome {
     selection_pressed: bool,
     row_action: Option<String>,
     widths_changed: bool,
+    layout_changed: bool,
     retry: bool,
 }
 
@@ -131,6 +138,7 @@ pub(super) fn show<T>(
     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let theme = Theme::of(ui);
     let mut query_changed = false;
+    let mut layout_changed = false;
 
     // A sort on a column that left the table is dropped (RC-TABLE-2.2).
     let before = state.sort.len();
@@ -144,18 +152,28 @@ pub(super) fn show<T>(
 
     let outer = ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = GAP;
-        if table.filterable {
-            let label = table
-                .filter_label
-                .clone()
-                .unwrap_or_else(|| strings::FILTER_ROWS.to_owned());
-            let width = FILTER_WIDTH.min(ui.available_width());
-            let search = SearchField::new(label.clone(), &mut state.query)
-                .placeholder(label)
-                .width(width)
-                .id_salt(id.with("filter"))
-                .show(ui);
-            query_changed = search.changed;
+        let hideable = table.columns.iter().any(|column| column.hideable);
+        if table.filterable || hideable {
+            // `.ui-table__toolbar { gap: 8px }`: the search box, then the columns menu at the end.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                if table.filterable {
+                    let label = table
+                        .filter_label
+                        .clone()
+                        .unwrap_or_else(|| strings::FILTER_ROWS.to_owned());
+                    let width = FILTER_WIDTH.min(ui.available_width());
+                    let search = SearchField::new(label.clone(), &mut state.query)
+                        .placeholder(label)
+                        .width(width)
+                        .id_salt(id.with("filter"))
+                        .show(ui);
+                    query_changed = search.changed;
+                }
+                if hideable {
+                    layout_changed = columns_menu(ui, id, &table, state);
+                }
+            });
         }
 
         let presented = presented_rows(&table, state);
@@ -207,8 +225,51 @@ pub(super) fn show<T>(
         selection_pressed: done.selection_pressed,
         row_action: done.row_action,
         widths_changed: done.widths_changed,
+        layout_changed: done.layout_changed || layout_changed,
         retry: done.retry,
     }
+}
+
+/// The toolbar's columns menu: a checkable item per hideable column, in display order, that
+/// hides or shows it and stays open (RC-TABLE-8.1). Says whether the layout changed.
+fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableState) -> bool {
+    let ids: Vec<&str> = table
+        .columns
+        .iter()
+        .map(|column| column.id.as_str())
+        .collect();
+    let order = crate::table::layout::ordered_columns(&ids, &state.layout);
+    // At the toolbar's end, placed by last pass's width.
+    let width_id = id.with("columns-menu-width");
+    let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+    ui.add_space((ui.available_width() - last).max(0.0));
+    let mut changed = false;
+    let (trigger, _) = DropdownMenu::new(strings::COLUMNS)
+        .size(Size::Sm)
+        .close_on_select(false)
+        .show(ui, |menu| {
+            for at in order {
+                let column = &table.columns[at];
+                if !column.hideable {
+                    continue;
+                }
+                let mut shown = !state.layout.hidden.contains(&column.id);
+                if menu.checkbox(&mut shown, column.header.as_str()).clicked() {
+                    if shown {
+                        state.layout.hidden.remove(&column.id);
+                    } else {
+                        state.layout.hidden.insert(column.id.clone());
+                    }
+                    changed = true;
+                }
+            }
+        });
+    let width = trigger.rect.width();
+    if (width - last).abs() > 0.5 {
+        ui.data_mut(|data| data.insert_temp(width_id, width));
+        ui.ctx().request_repaint();
+    }
+    changed
 }
 
 /// The rows the table presents, in order: searched while the table owns the filter and draws
@@ -270,6 +331,14 @@ struct Run<'r, 'a, T> {
     theme: Theme,
     id: Id,
     lanes: Vec<Lane>,
+    /// Each lane's pinned edge.
+    pins: Vec<Option<ColumnPin>>,
+    /// Each pinned lane's distance from its edge: the widths of the pinned lanes between them.
+    pin_offsets: Vec<f32>,
+    /// The scroll area's view, in content coordinates, while the grid draws.
+    view: Rect,
+    /// The grid's top-left corner on screen while it draws.
+    origin: Pos2,
     /// Each lane's width, and where it starts from the grid's left edge.
     widths: Vec<f32>,
     lefts: Vec<f32>,
@@ -301,13 +370,30 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         page: Vec<usize>,
     ) -> Self {
         let mut lanes = Vec::new();
+        let mut pins = Vec::new();
         if !table.columns.is_empty() {
+            let ids: Vec<&str> = table
+                .columns
+                .iter()
+                .map(|column| column.id.as_str())
+                .collect();
+            let column_pins: Vec<Option<ColumnPin>> =
+                table.columns.iter().map(|column| column.pin).collect();
+            let drawn = arrange_columns(&ids, &column_pins, &state.layout);
+            let pinned = |edge| drawn.iter().any(|at| column_pins[*at] == Some(edge));
+            // The selection column pins with the start columns, the actions column with the end
+            // columns (RC-TABLE-8.6).
             if table.selection_mode == SelectionMode::Multiple {
                 lanes.push(Lane::Select);
+                pins.push(pinned(ColumnPin::Start).then_some(ColumnPin::Start));
             }
-            lanes.extend((0..table.columns.len()).map(Lane::Data));
+            for &at in &drawn {
+                lanes.push(Lane::Data(at));
+                pins.push(column_pins[at]);
+            }
             if table.row_controls {
                 lanes.push(Lane::Actions);
+                pins.push(pinned(ColumnPin::End).then_some(ColumnPin::End));
             }
         }
         let notice = if table.columns.is_empty() {
@@ -344,6 +430,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             theme,
             id,
             lanes,
+            pins,
+            pin_offsets: Vec::new(),
+            view: Rect::NOTHING,
+            origin: Pos2::ZERO,
             widths: Vec::new(),
             lefts: Vec::new(),
             page: if notice.is_some() { Vec::new() } else { page },
@@ -471,6 +561,43 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 start
             })
             .collect();
+        let mut start = 0.0;
+        let mut offsets = vec![0.0; self.lanes.len()];
+        for lane in 0..self.lanes.len() {
+            if self.pins[lane] == Some(ColumnPin::Start) {
+                offsets[lane] = start;
+                start += self.widths[lane];
+            }
+        }
+        let mut end = 0.0;
+        for lane in (0..self.lanes.len()).rev() {
+            if self.pins[lane] == Some(ColumnPin::End) {
+                end += self.widths[lane];
+                offsets[lane] = end;
+            }
+        }
+        self.pin_offsets = offsets;
+    }
+
+    /// Where a lane starts from the grid's left edge: its place, or held at its pinned edge of
+    /// the view (RC-TABLE-8.6).
+    fn lane_left(&self, lane: usize) -> f32 {
+        let natural = self.lefts[lane];
+        match self.pins[lane] {
+            Some(ColumnPin::Start) => natural.max(self.view.min.x + self.pin_offsets[lane]),
+            Some(ColumnPin::End) => natural.min(self.view.max.x - self.pin_offsets[lane]),
+            None => natural,
+        }
+    }
+
+    /// The lanes in drawing order: pinned lanes last, so they cover the lanes scrolled under them.
+    fn draw_order(&self) -> Vec<usize> {
+        let lanes = 0..self.lanes.len();
+        lanes
+            .clone()
+            .filter(|lane| self.pins[*lane].is_none())
+            .chain(lanes.filter(|lane| self.pins[*lane].is_some()))
+            .collect()
     }
 
     /// Each body row's top: a fixed row height, or, where a cell wraps, its tallest text
@@ -633,8 +760,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.id.with(("resizer", self.lane_key(lane)))
     }
 
+    /// The group row's height: `.ui-table__column-group { height: 32px }`, none without groups.
+    fn group_height(&self) -> f32 {
+        if self.table.groups.is_empty() {
+            0.0
+        } else {
+            GROUP_HEIGHT
+        }
+    }
+
     fn header_height(&self) -> f32 {
-        self.row_height
+        self.group_height() + self.row_height
     }
 
     fn content_width(&self) -> f32 {
@@ -718,6 +854,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         viewport: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
+        self.view = viewport;
+        self.origin = origin;
         let header = self.header_height();
         let width = self.content_width();
         let header_top = if self.table.sticky_header {
@@ -934,12 +1072,40 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         );
 
         let mut pressed: Option<(Spot, bool, Option<Key>, bool)> = None;
-        for lane in 0..self.lanes.len() {
+        let last_data = self
+            .lanes
+            .iter()
+            .rposition(|lane| matches!(lane, Lane::Data(_)));
+        for lane in self.draw_order() {
             let kind = self.lanes[lane];
             let cell_rect = Rect::from_min_size(
-                pos2(rect.left() + self.lefts[lane], rect.top()),
+                pos2(rect.left() + self.lane_left(lane), rect.top()),
                 vec2(self.widths[lane], rect.height() - 1.0),
             );
+            if self.pins[lane].is_some() {
+                // A pinned cell covers what scrolls under it with the row's own fills.
+                let full = Rect::from_min_max(cell_rect.min, pos2(cell_rect.max.x, rect.max.y));
+                let painter = ui.painter();
+                painter.rect_filled(full, CornerRadius::ZERO, theme.canvas());
+                if let Some(tone) = mark.tint {
+                    painter.rect_filled(
+                        full,
+                        CornerRadius::ZERO,
+                        theme.tint(tone.color(&theme), tokens.tint_subtle),
+                    );
+                }
+                if hovered {
+                    painter.rect_filled(full, CornerRadius::ZERO, theme.hover());
+                }
+                if selected {
+                    painter.rect_filled(full, CornerRadius::ZERO, theme.selected());
+                }
+                painter.hline(
+                    full.x_range(),
+                    full.bottom() - 0.5,
+                    Stroke::new(1.0, theme.border()),
+                );
+            }
             if !ui.is_rect_visible(cell_rect) && current.is_none_or(|spot| spot.lane != Some(lane))
             {
                 continue;
@@ -962,7 +1128,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             );
             self.cell_node(ui, &response, kind, row, spot_row, lane, selected, disabled);
             if let Some(last) = mark.last_cell
-                && kind == Lane::Data(self.columns().len() - 1)
+                && Some(lane) == last_data
             {
                 ui.painter().rect_filled(
                     cell_rect,
@@ -1204,12 +1370,102 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             rect.bottom() - 0.5,
             Stroke::new(1.0, theme.border()),
         );
-        for lane in 0..self.lanes.len() {
-            let cell_rect = Rect::from_min_size(
-                pos2(rect.left() + self.lefts[lane], rect.top()),
-                vec2(self.widths[lane], rect.height() - 1.0),
+        let groups = self.group_height();
+        if groups > 0.0 {
+            self.group_row(
+                ui,
+                Rect::from_min_size(rect.min, vec2(rect.width(), groups)),
             );
+        }
+        let top = rect.top() + groups;
+        for lane in self.draw_order() {
+            let cell_rect = Rect::from_min_size(
+                pos2(rect.left() + self.lane_left(lane), top),
+                vec2(self.widths[lane], self.row_height - 1.0),
+            );
+            if self.pins[lane].is_some() {
+                let painter = ui.painter();
+                let full = cell_rect.with_max_y(cell_rect.max.y + 1.0);
+                painter.rect_filled(full, CornerRadius::ZERO, theme.surface());
+                painter.hline(
+                    full.x_range(),
+                    full.bottom() - 0.5,
+                    Stroke::new(1.0, theme.border()),
+                );
+            }
             self.header_cell(ui, lane, cell_rect);
+        }
+    }
+
+    /// The group headers: one over each run of neighbouring columns of a group, and a blank cell
+    /// over the others (RC-TABLE-8.7).
+    fn group_row(&self, ui: &Ui, rect: Rect) {
+        let theme = self.theme;
+        let tokens = theme.tokens;
+        let lanes: Vec<(Option<usize>, Option<ColumnPin>)> = self
+            .lanes
+            .iter()
+            .zip(&self.pins)
+            .map(|(lane, pin)| {
+                let group = match lane {
+                    Lane::Data(at) => {
+                        let id = &self.columns()[*at].id;
+                        self.table
+                            .groups
+                            .iter()
+                            .position(|group| group.columns.iter().any(|column| column == id))
+                    }
+                    _ => None,
+                };
+                (group, *pin)
+            })
+            .collect();
+        let runs = group_runs(&lanes);
+        // Pinned runs draw last, over what scrolls under them.
+        let order = runs
+            .iter()
+            .enumerate()
+            .filter(|(_, run)| lanes[run.1].1.is_none())
+            .chain(
+                runs.iter()
+                    .enumerate()
+                    .filter(|(_, run)| lanes[run.1].1.is_some()),
+            );
+        let line = Stroke::new(1.0, theme.border());
+        for (at, &(group, first, count)) in order {
+            let left = rect.left() + self.lane_left(first);
+            let width: f32 = self.widths[first..first + count].iter().sum();
+            let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()));
+            let painter = ui.painter();
+            painter.rect_filled(cell, CornerRadius::ZERO, theme.surface());
+            painter.hline(cell.x_range(), cell.bottom() - 0.5, line);
+            // A border between a group and its neighbours.
+            let previous = at.checked_sub(1).map(|before| runs[before].0);
+            if previous.is_some() && (group.is_some() || previous.flatten().is_some()) {
+                painter.vline(cell.left() + 0.5, cell.y_range(), line);
+            }
+            let Some(group) = group else {
+                continue;
+            };
+            let header = &self.table.groups[group].header;
+            let id = self.id.with(("group", group, first));
+            let response = ui.interact(cell, id, Sense::hover());
+            response
+                .widget_info(|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
+            ui.ctx().accesskit_node_builder(id, |node| {
+                node.set_role(accesskit::Role::ColumnHeader);
+                node.set_column_index(first);
+                node.set_column_span(count);
+            });
+            let (galley, _) = one_line(
+                ui,
+                header,
+                theme.font(tokens.font_size_md, Weight::Strong),
+                theme.muted(),
+                width - 2.0 * PADDING,
+            );
+            let size = galley.size();
+            painter.galley(cell.center() - size / 2.0, galley, theme.muted());
         }
     }
 
@@ -1232,15 +1488,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.header_id(kind);
-        let response = ui.interact(
-            rect,
-            id,
-            if is_current {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        );
+        let reorderable = matches!(kind, Lane::Data(at) if self.columns()[at].reorderable);
+        let mut sense = if is_current {
+            Sense::click()
+        } else {
+            Sense::CLICK
+        };
+        if reorderable {
+            sense |= Sense::DRAG;
+        }
+        let response = ui.interact(rect, id, sense);
         let (label, sort) = match kind {
             Lane::Select => (strings::SELECT_ALL.to_owned(), None),
             Lane::Actions => (strings::ROW_ACTIONS.to_owned(), None),
@@ -1311,6 +1568,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 if self.paint_header(ui, at, rect, hovered, sort, sortable) && hovered {
                     response.clone().on_hover_text(&label);
                 }
+                if reorderable {
+                    self.column_drag(ui, &response, at, rect);
+                }
             }
         }
 
@@ -1337,6 +1597,95 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if self.resizable(lane) {
             self.resizer(ui, lane, rect);
         }
+    }
+
+    /// A header dragged by pointer: where it would land, drawn as a line at that edge of the
+    /// target header, and the move when it drops (RC-TABLE-8.4).
+    fn column_drag(&mut self, ui: &Ui, response: &Response, at: usize, rect: Rect) {
+        let theme = self.theme;
+        let column = self.columns()[at].id.clone();
+        if response.drag_started() {
+            self.memory.column_drag = Some(column.clone());
+            self.memory.column_drop = None;
+        }
+        let dragging = self.memory.column_drag.as_ref() == Some(&column);
+        if dragging
+            && response.dragged()
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let pin = self.columns()[at].pin;
+            self.memory.column_drop = self.lanes.iter().enumerate().find_map(|(lane, kind)| {
+                let Lane::Data(target) = *kind else {
+                    return None;
+                };
+                let target_column = &self.columns()[target];
+                if target == at || target_column.pin != pin {
+                    return None;
+                }
+                let left = self.origin.x + self.lane_left(lane);
+                let right = left + self.widths[lane];
+                (left..right).contains(&pointer.x).then(|| {
+                    let position = if pointer.x < f32::midpoint(left, right) {
+                        ColumnPosition::Before
+                    } else {
+                        ColumnPosition::After
+                    };
+                    (target_column.id.clone(), position)
+                })
+            });
+        }
+        if dragging && response.drag_stopped() {
+            if let Some((target, position)) = self.memory.column_drop.take() {
+                self.move_to(&column, &target, position);
+            }
+            self.memory.column_drag = None;
+        }
+        let painter = ui.painter();
+        if self.memory.column_drag.as_ref() == Some(&column) {
+            // `[data-dragging] { opacity: var(--ref-dragging-opacity) }`.
+            painter.rect_filled(
+                rect,
+                CornerRadius::ZERO,
+                theme
+                    .surface()
+                    .gamma_multiply(1.0 - theme.tokens.dragging_opacity),
+            );
+        }
+        if let Some((target, position)) = &self.memory.column_drop
+            && *target == column
+            && self.memory.column_drag.is_some()
+        {
+            // `[data-drop-position] { box-shadow: inset 2px 0 0 var(--ref-accent) }`.
+            let x = match position {
+                ColumnPosition::Before => rect.left(),
+                ColumnPosition::After => rect.right() - 2.0,
+            };
+            painter.rect_filled(
+                Rect::from_min_size(pos2(x, rect.top()), vec2(2.0, rect.height())),
+                CornerRadius::ZERO,
+                theme.accent(),
+            );
+        }
+    }
+
+    /// Moves `column` beside `target` in the layout.
+    fn move_to(&mut self, column: &str, target: &str, position: ColumnPosition) {
+        let (ids, pins) = self.column_keys();
+        if let Some(layout) = move_column(&ids, &pins, &self.state.layout, column, target, position)
+        {
+            self.state.layout = layout;
+            self.out.layout_changed = true;
+        }
+    }
+
+    fn column_keys(&self) -> (Vec<String>, Vec<Option<ColumnPin>>) {
+        (
+            self.columns()
+                .iter()
+                .map(|column| column.id.clone())
+                .collect(),
+            self.columns().iter().map(|column| column.pin).collect(),
+        )
     }
 
     fn paint_header(
@@ -1735,6 +2084,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 }
                 return None;
             }
+            if modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.command {
+                if input.consume_key(Modifiers::ALT, Key::ArrowLeft) {
+                    return Some(Press::Column(-1));
+                }
+                if input.consume_key(Modifiers::ALT, Key::ArrowRight) {
+                    return Some(Press::Column(1));
+                }
+                return None;
+            }
             if !modifiers.is_none() {
                 return None;
             }
@@ -1761,6 +2119,23 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 let next = self.moved(at, step);
                 if next != at {
                     self.next = Some(next);
+                }
+            }
+            Press::Column(step) => {
+                // A reorderable header moves within its pinned group, keeping focus
+                // (RC-TABLE-8.5).
+                if at.row == 0
+                    && !at.resizer
+                    && let Some(Lane::Data(column)) = at.lane.map(|lane| self.lanes[lane])
+                    && self.columns()[column].reorderable
+                {
+                    let (ids, pins) = self.column_keys();
+                    let id = self.columns()[column].id.clone();
+                    if let Some(layout) = step_column(&ids, &pins, &self.state.layout, &id, step) {
+                        self.state.layout = layout;
+                        self.out.layout_changed = true;
+                        self.memory.refocus = true;
+                    }
                 }
             }
             Press::All => {
@@ -1863,6 +2238,8 @@ impl Spot {
 enum Press {
     Move(Move),
     All,
+    /// Alt and an arrow: a column steps along.
+    Column(isize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
