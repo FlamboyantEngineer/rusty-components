@@ -125,6 +125,8 @@ pub enum Lab {
     RelationMatrix,
     /// Records in sortable, searchable, selectable columns.
     Table,
+    /// A table's rows grouped, pinned and revealed by key.
+    TableRows,
     /// Highlight marks over anchored content with comment cards stacked in a margin.
     AnnotationLayer,
     /// Nodes joined by edges on a pannable, zoomable surface, editable, with an outline view.
@@ -423,6 +425,7 @@ impl Lab {
         Self::DashboardGrid,
         Self::RelationMatrix,
         Self::Table,
+        Self::TableRows,
         Self::AnnotationLayer,
         Self::DiagramCanvas,
         Self::StateMachineView,
@@ -595,6 +598,7 @@ impl Lab {
             Self::DashboardGrid => "dashboard-grid",
             Self::RelationMatrix => "relation-matrix",
             Self::Table => "table",
+            Self::TableRows => "table-rows",
             Self::AnnotationLayer => "annotation-layer",
             Self::DiagramCanvas => "diagram-canvas",
             Self::StateMachineView => "state-machine-view",
@@ -773,6 +777,7 @@ impl Lab {
             Self::DashboardGrid => "Dashboard grid",
             Self::RelationMatrix => "Relation matrix",
             Self::Table => "Table",
+            Self::TableRows => "Table rows",
             Self::AnnotationLayer => "Annotation layer",
             Self::DiagramCanvas => "Diagram canvas",
             Self::StateMachineView => "State machine view",
@@ -1005,6 +1010,9 @@ impl Lab {
             }
             Self::Table => {
                 "Records in columns, sorted, searched, selected, resized, paged and windowed."
+            }
+            Self::TableRows => {
+                "A table's rows grouped under headings, pinned to its edges and revealed by key."
             }
             Self::AnnotationLayer => {
                 "Highlight marks over anchored content with comment cards stacked in a margin."
@@ -1395,6 +1403,7 @@ impl Lab {
             Self::DashboardGrid => data_view_labs::dashboard_grid(ui, &mut state.data_views),
             Self::RelationMatrix => data_view_labs::relation_matrix(ui, &mut state.data_views),
             Self::Table => data_view_labs::table(ui, &mut state.data_views),
+            Self::TableRows => data_view_labs::table_rows(ui, &mut state.data_views),
             Self::AnnotationLayer => canvas_labs::annotation_layer(ui, &mut state.canvas),
             Self::DiagramCanvas => canvas_labs::diagram_canvas(ui, &mut state.canvas),
             Self::StateMachineView => canvas_labs::state_machine_view(ui, &mut state.canvas),
