@@ -31,6 +31,7 @@ use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
 use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
+use crate::pdf_labs::{self, PdfState};
 use crate::people_labs::{self, PeopleState};
 use crate::picker_labs::{self, PickerState};
 use crate::rich_text_labs::{self, RichTextState};
@@ -191,6 +192,8 @@ pub enum Lab {
     ImageHotspots,
     /// A lightbox over a set of pictures and files.
     MediaViewer,
+    /// A PDF reader.
+    PdfViewer,
     /// Two texts compared line by line.
     TextDiff,
     /// Two hierarchies aligned row by row.
@@ -458,6 +461,7 @@ impl Lab {
         Self::Attachment,
         Self::ImageHotspots,
         Self::MediaViewer,
+        Self::PdfViewer,
         Self::TextDiff,
         Self::TreeCompare,
         Self::MergeView,
@@ -631,6 +635,7 @@ impl Lab {
             Self::Attachment => "attachment",
             Self::ImageHotspots => "image-hotspots",
             Self::MediaViewer => "media-viewer",
+            Self::PdfViewer => "pdf-viewer",
             Self::TextDiff => "text-diff",
             Self::TreeCompare => "tree-compare",
             Self::MergeView => "merge-view",
@@ -810,6 +815,7 @@ impl Lab {
             Self::Attachment => "Attachment",
             Self::ImageHotspots => "Image hotspots",
             Self::MediaViewer => "Media viewer",
+            Self::PdfViewer => "PDF viewer",
             Self::TextDiff => "Text diff",
             Self::TreeCompare => "Tree compare",
             Self::MergeView => "Merge view",
@@ -1091,6 +1097,9 @@ impl Lab {
             }
             Self::MediaViewer => {
                 "A lightbox that pages through pictures and files, and zooms and turns pictures."
+            }
+            Self::PdfViewer => {
+                "A PDF reader: pages drawn near the view, zoom and fits, page navigation, passwords."
             }
             Self::TextDiff => {
                 "Two texts compared line by line, with word changes, folds and line notes."
@@ -1442,6 +1451,7 @@ impl Lab {
             Self::Attachment => text_labs::attachment(ui, &mut state.text),
             Self::ImageHotspots => text_labs::image_hotspots(ui, &mut state.text),
             Self::MediaViewer => text_labs::media_viewer(ui, &mut state.text),
+            Self::PdfViewer => pdf_labs::pdf_viewer(ui, &mut state.pdf),
             Self::TextDiff => text_labs::text_diff(ui, &mut state.text),
             Self::TreeCompare => text_labs::tree_compare(ui, &mut state.text),
             Self::MergeView => text_labs::merge_view(ui, &mut state.text),
@@ -1613,6 +1623,7 @@ pub struct State {
     arrange: ArrangeState,
     codes: CodeState,
     text: TextState,
+    pdf: PdfState,
     code_editor: code_editor_labs::CodeEditorState,
     rich_text: RichTextState,
     conversation: ConversationState,
@@ -1664,6 +1675,7 @@ impl Default for State {
             arrange: ArrangeState::default(),
             codes: CodeState::default(),
             text: TextState::default(),
+            pdf: PdfState::default(),
             code_editor: code_editor_labs::CodeEditorState::default(),
             rich_text: RichTextState::default(),
             conversation: ConversationState::default(),

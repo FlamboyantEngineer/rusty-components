@@ -32,6 +32,11 @@ regex-automata = "0.4"
 pulldown-latex = "0.8"
 # Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
 pulldown-cmark = { version = "0.13", default-features = false }
+# The PDF viewer parses and renders pages in pure Rust (also on the web): hayro draws a page to
+# pixels, hayro-interpret reads its glyphs for the text layer, hayro-syntax its links and outline.
+hayro = { version = "0.10", optional = true }
+hayro-interpret = { version = "0.10", optional = true }
+hayro-syntax = { version = "0.10", optional = true }
 # A code editor keeps the indentation on Enter, Tab, Shift+Tab, Backspace and closing brackets.
 alumina-code = "=0.1.1"
 # The rich text editor runs on the canvist engine (Unlicense): its ProseMirror-shaped document
@@ -53,7 +58,9 @@ web-sys = { version = "0.3", features = ["ContextAttributes2d", "OffscreenCanvas
 wasm-bindgen = { version = "0.2", optional = true }
 
 [features]
-default = ["color-emoji", "system-emoji"]
+default = ["color-emoji", "system-emoji", "pdf"]
+# The PDF viewer, rendered by hayro with its embedded standard fonts and CMaps.
+pdf = ["dep:hayro", "dep:hayro-interpret", "dep:hayro-syntax"]
 # Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
 # draws the font's monochrome glyphs.
 color-emoji = ["dep:twemoji-assets", "dep:image"]
