@@ -87,6 +87,7 @@ same pull request.
 | [CHAT-STREAM.md](CHAT-STREAM.md) | Chat messages as data, and the reducer folding a streamed reply |
 | [CHAT.md](CHAT.md) | The chat: header, transcript, thinking line, composer and disclaimer |
 | [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
+| [CHAT-LIST.md](CHAT-LIST.md) | Conversations to open: rows, search, selection, loading, menus |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

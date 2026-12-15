@@ -40,6 +40,7 @@ mod chart;
 mod chat;
 mod chat_activity;
 mod chat_conversation;
+mod chat_list;
 mod chat_message_actions;
 mod chat_model_picker;
 mod chat_parts;
@@ -230,6 +231,10 @@ pub use chat_activity::{
     StatusLineIcon, StepsAction,
 };
 pub use chat_conversation::{ChatMessageData, set_message_reaction};
+pub use chat_list::{
+    ChatConversation, ChatConversationStatus, ChatList, ChatListLoadingRows, ChatListParticipant,
+    ChatListResponse,
+};
 pub use chat_message_actions::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
 };

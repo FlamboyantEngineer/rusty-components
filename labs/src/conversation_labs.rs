@@ -3,20 +3,21 @@
 
 use egui::Ui;
 use rusty_components::{
-    ActivityKind, ApprovalDecision, Attachment, AttachmentData, ChatAuthor, ChatDateSeparator,
-    ChatDelivery, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
+    ActivityKind, ApprovalDecision, Attachment, AttachmentData, Avatar, ChatAuthor,
+    ChatConversation, ChatDateSeparator, ChatDelivery, ChatList, ChatListLoadingRows,
+    ChatListParticipant, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
     ChatReadReceipts, ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps,
     ChatToolCall, ChatToolKind, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
     ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentThread, ComposerAction,
     ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption,
-    ComposerSelect, ComposerSuggestion, ComposerToggle, DeliveryPresentation, GroupOptions,
-    GroupableMessage, MentionCandidate, MentionSearch, MenuEntry, MessageComposer, MessageScroller,
-    MessageToken, PlanStepStatus, Reaction, ReactionBar, ReasoningFormat, ReasoningStatus,
-    ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening,
-    StatusLineActivity, StatusLineIcon, StepsAction, Submission, Switch, ThreadActivity,
-    ThreadComment, TimePlacement, TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
-    ToolCallVariant, TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow,
-    group_chat_messages, parse_mentions,
+    ComposerSelect, ComposerSuggestion, ComposerToggle, DeliveryPresentation, Glyph, GroupOptions,
+    GroupableMessage, ListLoading, MentionCandidate, MentionSearch, MenuEntry, MenuItem,
+    MessageComposer, MessageScroller, MessageToken, PlanStepStatus, PresenceStatus, Reaction,
+    ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions, ScrollMode, ScrollerEdge,
+    ScrollerItem, ScrollerMode, ScrollerOpening, StatusLineActivity, StatusLineIcon, StepsAction,
+    Submission, Switch, ThreadActivity, ThreadComment, TimePlacement, TokenKind, Tone,
+    ToolApproval, ToolCallData, ToolCallStatus, ToolCallVariant, TranscriptEntry,
+    TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages, parse_mentions,
 };
 
 use crate::section::{caption, section};
@@ -44,6 +45,7 @@ pub struct ConversationState {
     pickers: Option<PickerSamples>,
     stream: Option<StreamSamples>,
     chat: Option<ChatSamples>,
+    chat_lists: Option<ChatListSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -3716,4 +3718,212 @@ fn record_chat(events: &mut Vec<String>, out: &rusty_components::ChatResponse) {
     if out.stopped {
         events.push("stopped".to_owned());
     }
+}
+
+/// The chat list lab's conversations, selection and events.
+#[derive(Debug)]
+struct ChatListSamples {
+    history: Vec<ChatConversation>,
+    people: Vec<ChatConversation>,
+    pages: usize,
+    loading_until: Option<f64>,
+    events: Vec<String>,
+}
+
+/// Untitled chats of an assistant, newest first: titles alone.
+fn history_page(page: usize) -> Vec<ChatConversation> {
+    let titles = [
+        [
+            "Trip planner",
+            "Packing list for three days",
+            "Coastal path timings",
+            "Ferry times",
+        ],
+        [
+            "Museum opening hours",
+            "Rainy day ideas",
+            "Budget for the week",
+            "Bakeries near the harbour",
+        ],
+        [
+            "Train back on Sunday",
+            "Picnic spots",
+            "Map of the hill trails",
+            "Hostel check-in",
+        ],
+    ];
+    titles[page % titles.len()]
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let id = format!("h{page}-{index}");
+            let conversation = ChatConversation::new(id, *title).glyph(Glyph::ChatBubbleLeft);
+            if page == 0 && index == 1 {
+                conversation.status(Glyph::History, "Has earlier versions")
+            } else {
+                conversation
+            }
+        })
+        .collect()
+}
+
+fn people_conversations() -> Vec<ChatConversation> {
+    vec![
+        ChatConversation::new("ana", "Ana Lopez")
+            .participants([
+                ChatListParticipant::new("ana", "Ana Lopez").presence(PresenceStatus::Active)
+            ])
+            .last_message("Who brings the map?")
+            .time("2025-12-15T11:48:00Z")
+            .unread(2),
+        ChatConversation::new("walk", "Saturday walk")
+            .participants([
+                ChatListParticipant::new("ben", "Ben Okafor"),
+                ChatListParticipant::new("sam", "Sam Rivera"),
+                ChatListParticipant::new("ana", "Ana Lopez"),
+            ])
+            .last_message("Ben: I have the paper one. The trail app works offline too.")
+            .time("2025-12-15T10:05:00Z")
+            .activity("Typing"),
+        ChatConversation::new("ben", "Ben Okafor")
+            .participants([
+                ChatListParticipant::new("ben", "Ben Okafor").presence(PresenceStatus::Away)
+            ])
+            .last_message("Thanks, see you at eight.")
+            .time("2025-12-14T18:20:00Z"),
+        ChatConversation::new("club", "Hiking club")
+            .avatar(Avatar::new("Hiking club"))
+            .last_message("Sam: The spring schedule is up.")
+            .time("2025-12-12T09:00:00Z")
+            .unread(124)
+            .muted(true),
+        ChatConversation::new("sam", "Sam Rivera")
+            .participants([
+                ChatListParticipant::new("sam", "Sam Rivera").presence(PresenceStatus::Busy)
+            ])
+            .last_message("Great, I'll pack the first-aid kit and snacks.")
+            .time("2025-12-01T16:40:00Z"),
+    ]
+}
+
+impl ChatListSamples {
+    fn new() -> Self {
+        Self {
+            history: history_page(0),
+            people: people_conversations(),
+            pages: 1,
+            loading_until: None,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// A bordered box `width` by `height` holding a list.
+fn list_box(ui: &mut Ui, width: f32, height: f32, content: impl FnOnce(&mut Ui)) {
+    let theme = rusty_theme::Theme::of(ui);
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, theme.border()))
+        .corner_radius(rusty_theme::radius(theme.tokens.radius_lg))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.set_height(height);
+                content(ui);
+            });
+        });
+}
+
+pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.chat_lists.get_or_insert_with(ChatListSamples::new);
+    let now = ui.input(|input| input.time);
+    // The next page arrives a second after it was asked for.
+    if let Some(until) = samples.loading_until {
+        if now >= until {
+            samples.history.extend(history_page(samples.pages));
+            samples.pages += 1;
+            samples.loading_until = None;
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    section(
+        ui,
+        "Chat history and people's conversations",
+        "Left, an assistant's history: titles alone under a heading, a New chat row, search (try \"map\"), a status mark and Load more. Right, conversations between people: avatars with presence, last messages, unread counts (capped at 99), a muted group and someone typing. Arrow keys move through the rows, typed letters jump to a title, Enter opens; a secondary click or Shift+F10 opens a row's menu.",
+        |ui| {
+            let mut events = Vec::new();
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 24.0;
+                let history = &mut samples.history;
+                let loading = samples.loading_until.is_some();
+                let more = samples.pages < 3;
+                list_box(ui, 300.0, 460.0, |ui| {
+                    let mut deleted = None;
+                    let out = ChatList::new("history", history)
+                        .heading("Recents")
+                        .new_chat(true)
+                        .show_search(true)
+                        .load_more(more)
+                        .loading(loading.then_some(ListLoading::LoadingMore))
+                        .now(NOW)
+                        .context_menu(|menu, conversation| {
+                            if menu
+                                .add(MenuItem::new("Rename").glyph(Glyph::PencilSquare))
+                                .clicked()
+                            {
+                                events.push(format!("Rename {}", conversation.title));
+                            }
+                            if menu
+                                .add(
+                                    MenuItem::new("Delete")
+                                        .glyph(Glyph::Trash)
+                                        .tone(Tone::Danger),
+                                )
+                                .clicked()
+                            {
+                                deleted = Some(conversation.id.clone());
+                            }
+                        })
+                        .show(ui);
+                    if let Some(id) = out.selected {
+                        events.push(format!("Opened {id}"));
+                    }
+                    if out.new_chat {
+                        events.push("New chat".to_owned());
+                    }
+                    if out.load_more {
+                        events.push("Load more".to_owned());
+                        samples.loading_until = Some(now + 1.0);
+                        ui.ctx().request_repaint();
+                    }
+                    if let Some(id) = deleted {
+                        history.retain(|conversation| conversation.id != id);
+                        events.push(format!("Deleted {id}"));
+                    }
+                });
+                let people = &samples.people;
+                list_box(ui, 340.0, 460.0, |ui| {
+                    let out = ChatList::new("people", people)
+                        .label("Messages")
+                        .show_search(true)
+                        .now(NOW)
+                        .show(ui);
+                    if let Some(id) = out.selected {
+                        events.push(format!("Opened {id}"));
+                    }
+                });
+                list_box(ui, 260.0, 460.0, |ui| {
+                    ChatList::new("loading", &[])
+                        .heading("Loading")
+                        .loading(Some(ListLoading::Loading))
+                        .loading_rows(ChatListLoadingRows::Avatars)
+                        .show(ui);
+                });
+            });
+            samples.events.extend(events);
+            let last = samples.events.last().map_or("none yet", String::as_str);
+            ui.add_space(8.0);
+            ui.label(format!("Events: {last}"));
+        },
+    );
 }
