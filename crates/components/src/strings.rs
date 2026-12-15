@@ -155,3 +155,45 @@ pub fn grid_size_cell(rows: usize, columns: usize) -> String {
     };
     format!("{rows} by {columns}")
 }
+
+/// `save`: names an inline edit's save button.
+pub const SAVE: &str = "Save";
+
+/// `saving`: an inline edit's message while a save runs.
+pub const SAVING: &str = "Saving";
+
+/// `cancel`: names an inline edit's cancel button.
+pub const CANCEL: &str = "Cancel";
+
+/// `saveFailed`: a failed save that carries no message of its own.
+pub const SAVE_FAILED: &str = "The change could not be saved.";
+
+/// `editValue`: names an inline edit's read view, before the value it shows.
+pub fn edit_value(label: &str) -> String {
+    format!("Edit {label}")
+}
+
+/// `remove`: names a tag's remove button, before the tag's text.
+pub const REMOVE: &str = "Remove";
+
+/// `removeTagDescription`: describes a removable tag that has keyboard focus.
+pub const REMOVE_TAG_DESCRIPTION: &str = "Press Delete to remove tag.";
+
+/// `selectedValues`: names the tags of a tags input.
+pub fn selected_values(label: &str) -> String {
+    format!("{label} selected values")
+}
+
+/// `duplicateValue`: a tag the field already holds.
+pub fn duplicate_value(value: &str) -> String {
+    format!("“{value}” is already added.")
+}
+
+/// `tooManyValues`: a tag past the field's most values.
+pub fn too_many_values(max_values: usize) -> String {
+    if max_values == 1 {
+        "Add up to 1 value.".to_owned()
+    } else {
+        format!("Add up to {max_values} values.")
+    }
+}
