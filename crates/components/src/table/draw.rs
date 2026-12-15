@@ -24,7 +24,7 @@ use super::{
     reorder,
     rows::{next_sort, sort_order},
     sizing::{ColumnWidth, Track, track_widths},
-    tree::{Forest, Node, NodeKind, lay_out},
+    tree::{Forest, Node, NodeKind, RowPin, lay_out},
 };
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
@@ -167,6 +167,7 @@ struct Outcome {
     expanded_changed: bool,
     row_move: Option<super::TableMove>,
     cells_changed: Vec<super::CellChange>,
+    reveal: Option<Result<(), super::TableRevealMiss>>,
     load_more: bool,
     groups_changed: bool,
     retry: bool,
@@ -296,6 +297,7 @@ pub(super) fn show<T>(
         run.footer_rows = presented.top;
         run.groups = presented.groups;
         run.out.sort_changed = dropped;
+        run.reveal(&presented.kept, &presented.page_roots);
         let response = run.grid(ui, &mut cell);
         let mut out = std::mem::take(&mut run.out);
         step_history(&mut table, &mut out.cells_changed);
@@ -349,6 +351,7 @@ pub(super) fn show<T>(
         expanded_changed: done.expanded_changed,
         row_move: done.row_move,
         cells_changed: done.cells_changed,
+        reveal: done.reveal,
         load_more: done.load_more,
         groups_changed: done.groups_changed,
         retry: done.retry,
@@ -405,6 +408,11 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
 /// when the table pages (RC-TABLE-10.1, RC-TABLE-10.2); a page past the last shows the last.
 fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a, T> {
     let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
+    // Pinned rows stand outside filtering, sorting, paging and grouping (RC-TABLE-18.2).
+    let (pinned_top, pinned_bottom) = pinned_roots(table, &forest);
+    forest
+        .roots
+        .retain(|at| !pinned_top.contains(at) && !pinned_bottom.contains(at));
     if table.filterable && !table.owner_filters {
         let query = TextMatchQuery::with_options(
             &state.query,
@@ -501,6 +509,7 @@ fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a,
                         expanded: open,
                         parent,
                         group: Some(*at),
+                        pin: None,
                     });
                     if open {
                         stack.extend(
@@ -524,19 +533,92 @@ fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a,
         }
         nodes
     };
-    let presented = forest
-        .walk(&roots, |at| state.expanded.contains(&key(forest.rows[at])))
-        .into_iter()
-        .map(|(at, _)| key(forest.rows[at]))
+    let (kept, page_root_keys) = if table.reveal.is_some() {
+        let kept = forest
+            .walk(&forest.roots, |_| true)
+            .into_iter()
+            .map(|(at, _)| at)
+            .chain(pinned_top.iter().copied())
+            .chain(pinned_bottom.iter().copied())
+            .map(|at| key(forest.rows[at]))
+            .collect();
+        let page_root_keys = page_roots
+            .iter()
+            .chain(&pinned_top)
+            .chain(&pinned_bottom)
+            .map(|at| key(forest.rows[*at]))
+            .collect();
+        (kept, page_root_keys)
+    } else {
+        (BTreeSet::new(), BTreeSet::new())
+    };
+    let pinned_node = |at: &usize, pin| Node {
+        row: forest.rows[*at],
+        key: key(forest.rows[*at]),
+        level: 1,
+        kind: NodeKind::Data,
+        expandable: false,
+        expanded: false,
+        parent: None,
+        group: None,
+        pin: Some(pin),
+    };
+    let page: Vec<Node<'a, T>> = pinned_top
+        .iter()
+        .map(|at| pinned_node(at, RowPin::Top))
+        .chain(page)
+        .chain(
+            pinned_bottom
+                .iter()
+                .map(|at| pinned_node(at, RowPin::Bottom)),
+        )
         .collect();
-    let top = roots.iter().map(|at| forest.rows[*at]).collect();
+    let walked = forest.walk(&roots, |at| state.expanded.contains(&key(forest.rows[at])));
+    let presented = pinned_top
+        .iter()
+        .copied()
+        .chain(walked.into_iter().map(|(at, _)| at))
+        .chain(pinned_bottom.iter().copied())
+        .map(|at| key(forest.rows[at]))
+        .collect();
+    let top = pinned_top
+        .iter()
+        .chain(&roots)
+        .chain(&pinned_bottom)
+        .map(|at| forest.rows[*at])
+        .collect();
     Presented {
+        kept,
+        page_roots: page_root_keys,
         page,
         keys: presented,
         top,
         pages,
         groups,
     }
+}
+
+/// The top-level rows `pinned_rows` names at each edge, in each list's order, once each: a row
+/// named at both edges stays at the top, and an id naming no top-level row is skipped
+/// (RC-TABLE-18.1).
+fn pinned_roots<T>(table: &Table<'_, T>, forest: &Forest<'_, T>) -> (Vec<usize>, Vec<usize>) {
+    if table.pinned_top.is_empty() && table.pinned_bottom.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut by_key: BTreeMap<String, usize> = BTreeMap::new();
+    for at in forest.roots.iter().rev() {
+        by_key.insert((table.key)(forest.rows[*at]), *at);
+    }
+    let mut taken = BTreeSet::new();
+    let mut pick = |keys: &[String]| -> Vec<usize> {
+        keys.iter()
+            .filter_map(|key| by_key.get(key).copied())
+            .filter(|at| taken.insert(*at))
+            .collect()
+    };
+    let top = pick(&table.pinned_top);
+    let bottom = pick(&table.pinned_bottom);
+    (top, bottom)
 }
 
 /// The table's groupings: columns by id with their values and headers, computed groupings as
@@ -574,6 +656,10 @@ fn resolve_groupings<'g, T>(table: &'g Table<'_, T>, state: &TableState) -> Vec<
 
 /// What [`present`] gives a pass.
 struct Presented<'a, T> {
+    /// What a reveal needs, while one is asked for (RC-TABLE-19.2): the keys the search and
+    /// filters keep, nested ones included, and the keys of the page's top-level rows.
+    kept: BTreeSet<String>,
+    page_roots: BTreeSet<String>,
     page: Vec<Node<'a, T>>,
     keys: Vec<String>,
     top: Vec<&'a T>,
@@ -628,6 +714,8 @@ struct Run<'r, 'a, T> {
     footer_rows: Vec<&'a T>,
     /// The page's groups, by their place in the group header rows' nodes (RC-TABLE-13).
     groups: Vec<GroupHead<'a, T>>,
+    /// A revealed row (from 0) and lane to scroll into view this pass (RC-TABLE-19.1).
+    reveal_at: Option<(usize, Option<usize>)>,
 }
 
 impl<'r, 'a, T> Run<'r, 'a, T> {
@@ -728,6 +816,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             body_top: 0.0,
             footer_rows: Vec::new(),
             groups: Vec::new(),
+            reveal_at: None,
         };
         // A sort the table owns suspends reordering: it would sort a moved row straight back.
         let grouped = run.page.iter().any(|node| node.kind == NodeKind::Group);
@@ -743,7 +832,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             run.order = run
                 .page
                 .iter()
-                .filter(|node| node.level == 1 && node.kind == NodeKind::Data)
+                .filter(|node| node.level == 1 && node.kind == NodeKind::Data && node.pin.is_none())
                 .map(|node| node.key.clone())
                 .collect();
         } else {
@@ -1257,6 +1346,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             {
                 drawn.push(row - 1);
             }
+            if let Some((at, lane)) = self.reveal_at.take() {
+                self.scroll_to_row(ui, origin, body_top, at, lane);
+            }
+            drawn.retain(|at| self.page[*at].pin.is_none());
             for at in drawn {
                 let top = body_top + self.tops[at];
                 let height = self.tops[at + 1] - self.tops[at];
@@ -1264,6 +1357,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.body_row(ui, at, rect, cell);
             }
             body_end = body_top + self.tops.last().copied().unwrap_or(0.0);
+            self.pinned_rows(ui, origin, viewport, body_top, cell);
             self.body_top = body_top;
             if self.reorders {
                 self.drag_feedback(ui, body_end);
@@ -1296,6 +1390,159 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
         let rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
         self.header_row(ui, rect);
+    }
+
+    /// Answers [`Table::reveal`]: a row the page draws scrolls into view, with focus when asked;
+    /// any other row says why it is not shown (RC-TABLE-19).
+    fn reveal(&mut self, kept: &BTreeSet<String>, page_roots: &BTreeSet<String>) {
+        let Some((key, column, focus)) = self.table.reveal.clone() else {
+            return;
+        };
+        let found = self
+            .page
+            .iter()
+            .position(|node| node.key == key && node.kind == NodeKind::Data);
+        let Some(at) = found.filter(|_| self.notice.is_none()) else {
+            self.out.reveal = Some(Err(self.reveal_miss(&key, kept, page_roots)));
+            return;
+        };
+        // A hidden column falls back to the row.
+        let lane = column.and_then(|id| {
+            self.lanes
+                .iter()
+                .position(|lane| matches!(lane, Lane::Data(at) if self.columns()[*at].id == id))
+        });
+        if focus {
+            self.current = Some(Spot {
+                row: at + 1,
+                lane,
+                part: Part::Cell,
+            });
+            self.refocus = true;
+            self.memory.refocus = true;
+        } else {
+            self.reveal_at = Some((at, lane));
+        }
+        self.out.reveal = Some(Ok(()));
+    }
+
+    /// Why the row `key` is not on the page: no row has it, the search or a filter hides it, it
+    /// is on another page, or a collapsed row or group holds it (RC-TABLE-19.2).
+    fn reveal_miss(
+        &self,
+        key: &str,
+        kept: &BTreeSet<String>,
+        page_roots: &BTreeSet<String>,
+    ) -> super::TableRevealMiss {
+        use super::TableRevealMiss as Miss;
+        let forest = Forest::build(self.table.rows, self.table.child_rows.as_ref());
+        let key_of = |at: usize| (self.table.key)(forest.rows[at]);
+        let mut parents = vec![None; forest.rows.len()];
+        for (at, children) in forest.children.iter().enumerate() {
+            for child in children {
+                parents[*child] = Some(at);
+            }
+        }
+        let Some(mut at) = (0..forest.rows.len()).find(|at| key_of(*at) == key) else {
+            return Miss::Missing;
+        };
+        if !kept.contains(key) {
+            return Miss::Filtered;
+        }
+        while let Some(parent) = parents[at] {
+            at = parent;
+        }
+        if page_roots.contains(&key_of(at)) {
+            Miss::Collapsed
+        } else {
+            Miss::Paged
+        }
+    }
+
+    /// How far a row scrolled into view stays from the view's top and bottom: clear of the
+    /// header and the rows pinned at the top, and of the rows pinned at the bottom and a sticky
+    /// summary (`scroll-margin` in `labs/reference/table.css`, RC-TABLE-18.4).
+    fn clear_margins(&self) -> (f32, f32) {
+        let height = |at: usize| self.tops[at + 1] - self.tops[at];
+        let pinned = |pin| -> f32 {
+            (0..self.page.len().min(self.tops.len().saturating_sub(1)))
+                .filter(|at| self.page[*at].pin == Some(pin))
+                .map(height)
+                .sum()
+        };
+        let footer = if self.table.sticky_header && self.has_footer() {
+            self.row_height
+        } else {
+            0.0
+        };
+        (
+            self.header_height() + pinned(RowPin::Top),
+            pinned(RowPin::Bottom) + footer,
+        )
+    }
+
+    /// Scrolls the row `at` (from 0), or its cell in `lane`, into view clear of the header and
+    /// the pinned rows.
+    fn scroll_to_row(&self, ui: &Ui, origin: Pos2, body_top: f32, at: usize, lane: Option<usize>) {
+        let (left, width) = match lane {
+            Some(lane) => (origin.x + self.lane_left(lane), self.widths[lane]),
+            None => (origin.x, 0.0),
+        };
+        let (above, below) = self.clear_margins();
+        let top = body_top + self.tops[at];
+        let bottom = body_top + self.tops[at + 1];
+        let rect = Rect::from_min_max(pos2(left, top - above), pos2(left + width, bottom + below));
+        ui.scroll_to_rect(rect, None);
+    }
+
+    /// The pinned rows, drawn always and over the rows scrolling under them, on the surface: each
+    /// at its place, kept inside the view past the sticky header or summary and the rows pinned
+    /// between it and its edge (RC-TABLE-18.4).
+    fn pinned_rows(
+        &mut self,
+        ui: &mut Ui,
+        origin: Pos2,
+        viewport: Rect,
+        body_top: f32,
+        cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) {
+        let width = self.content_width();
+        let sticky = self.table.sticky_header;
+        let top_edge = origin.y + viewport.min.y + if sticky { self.header_height() } else { 0.0 };
+        let footer = if sticky && self.has_footer() {
+            self.row_height
+        } else {
+            0.0
+        };
+        let bottom_edge = origin.y + viewport.max.y - footer;
+        let tops: Vec<usize> = (0..self.page.len())
+            .filter(|at| self.page[*at].pin == Some(RowPin::Top))
+            .collect();
+        let bottoms: Vec<usize> = (0..self.page.len())
+            .filter(|at| self.page[*at].pin == Some(RowPin::Bottom))
+            .collect();
+        let mut places = Vec::new();
+        let mut above = 0.0;
+        for at in tops {
+            let height = self.tops[at + 1] - self.tops[at];
+            places.push((at, (body_top + self.tops[at]).max(top_edge + above)));
+            above += height;
+        }
+        let mut below = 0.0;
+        for at in bottoms.into_iter().rev() {
+            let height = self.tops[at + 1] - self.tops[at];
+            let top = (body_top + self.tops[at]).min(bottom_edge - below - height);
+            places.push((at, top));
+            below += height;
+        }
+        for (at, top) in places {
+            let height = self.tops[at + 1] - self.tops[at];
+            let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
+            // `.ui-table__row[data-pinned] { background: var(--ref-surface) }`: opaque.
+            ui.painter()
+                .rect_filled(rect, self.round(rect), self.theme.surface());
+            self.body_row(ui, at, rect, cell);
+        }
     }
 
     /// A detail row: one full-width cell under its expanded row, on the surface, filled by the
@@ -2162,13 +2409,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn focus_spot(&self, ui: &Ui, response: &Response, rect: Rect, spot: Spot) {
         if self.refocus && self.current == Some(spot) {
             response.request_focus();
-            let header = if spot.row > 0 {
-                self.header_height()
+            let (above, below) = if spot.row > 0 {
+                self.clear_margins()
             } else {
-                0.0
+                (0.0, 0.0)
             };
             ui.scroll_to_rect(
-                Rect::from_min_max(rect.min - vec2(0.0, header), rect.max),
+                Rect::from_min_max(rect.min - vec2(0.0, above), rect.max + vec2(0.0, below)),
                 None,
             );
         }

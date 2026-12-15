@@ -107,6 +107,13 @@ pub(super) enum NodeKind {
     Group,
 }
 
+/// The edge a pinned row stays at (`pinnedRows`, RC-TABLE-18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowPin {
+    Top,
+    Bottom,
+}
+
 /// A drawn body row.
 pub(super) struct Node<'a, T> {
     pub row: &'a T,
@@ -122,6 +129,8 @@ pub(super) struct Node<'a, T> {
     pub parent: Option<String>,
     /// A group header row's group, by its place among the pass's groups (RC-TABLE-13.2).
     pub group: Option<usize>,
+    /// The edge a pinned row stays at (RC-TABLE-18.1).
+    pub pin: Option<RowPin>,
 }
 
 /// A detail row's key.
@@ -165,6 +174,7 @@ pub(super) fn lay_out<'a, T>(
             expanded: open,
             parent,
             group: None,
+            pin: None,
         });
         if open && with_detail {
             nodes.push(Node {
@@ -176,6 +186,7 @@ pub(super) fn lay_out<'a, T>(
                 expanded: false,
                 parent: Some(row_key),
                 group: None,
+                pin: None,
             });
         }
     }

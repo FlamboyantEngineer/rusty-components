@@ -104,6 +104,7 @@ mod inline_edit;
 mod inline_links;
 mod inline_text_field;
 mod input_group;
+mod json;
 mod layered_layout;
 mod layout;
 mod list_row;
@@ -294,8 +295,9 @@ pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
 pub use code_editor::{
-    CodeCompletionSource, CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeHover, CodeResize,
-    CodeTokenizer, CodeWrap, CompletionAnswer, CompletionRequest,
+    CodeCompletionSource, CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeField,
+    CodeFieldResponse, CodeHover, CodeResize, CodeTokenizer, CodeWrap, CompletionAnswer,
+    CompletionRequest,
 };
 pub use code_syntax::{
     CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
@@ -611,10 +613,10 @@ pub use table::{
     Aggregate, AggregateOf, CSV_BYTE_ORDER_MARK, CellChange, CellEditor, CellValue, CellWrap,
     ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition,
     ColumnWidth, CsvOptions, EditHistory, GroupBy, InvalidDelimiter, RowMark, SortDescriptor,
-    SortDirection, Table, TableColumn, TableMove, TableResponse, TableSlot, TableState,
-    apply_table_move, arrange_columns, column_filter_matches, compare_cell_values, filter_order,
-    filter_set_text, format_csv, format_table_csv, move_column, next_sort, ordered_columns,
-    read_cell_text, sort_order, step_column,
+    SortDirection, Table, TableColumn, TableMove, TableResponse, TableRevealMiss, TableSlot,
+    TableState, apply_table_move, arrange_columns, column_filter_matches, compare_cell_values,
+    filter_order, filter_set_text, format_csv, format_table_csv, move_column, next_sort,
+    ordered_columns, read_cell_text, sort_order, step_column,
 };
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};

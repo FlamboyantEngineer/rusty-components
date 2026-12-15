@@ -345,8 +345,24 @@ pub struct TableResponse {
     /// The cells an editor committed new values to (`onCellsChange`, RC-TABLE-11.2); the owner
     /// applies them.
     pub cells_changed: Vec<CellChange>,
+    /// The answer to [`Table::reveal`]: `Ok` once the row is drawn and scrolled into view
+    /// (RC-TABLE-19).
+    pub reveal: Option<Result<(), TableRevealMiss>>,
     /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
     pub retry: bool,
+}
+
+/// Why [`Table::reveal`] found no row to show (RC-TABLE-19.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableRevealMiss {
+    /// No row or nested row has the key.
+    Missing,
+    /// The search box or a column filter hides it.
+    Filtered,
+    /// It is on another page.
+    Paged,
+    /// A collapsed row or row group holds it.
+    Collapsed,
 }
 
 type Trailing<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
@@ -379,6 +395,9 @@ pub struct Table<'a, T> {
     loading_more: bool,
     group_by: Vec<GroupBy<'a, T>>,
     history: Option<&'a mut EditHistory>,
+    pinned_top: Vec<String>,
+    pinned_bottom: Vec<String>,
+    reveal: Option<(String, Option<String>, bool)>,
     loading_message: Option<String>,
     empty_text: Option<String>,
     error: Option<String>,
@@ -429,6 +448,9 @@ impl<'a, T> Table<'a, T> {
             loading_more: false,
             group_by: Vec::new(),
             history: None,
+            pinned_top: Vec::new(),
+            pinned_bottom: Vec::new(),
+            reveal: None,
             loading_message: None,
             empty_text: None,
             error: None,
@@ -553,6 +575,25 @@ impl<'a, T> Table<'a, T> {
     /// Y redoes, on a focused row or cell (`editHistory`, RC-TABLE-17).
     pub fn edit_history(mut self, history: &'a mut EditHistory) -> Self {
         self.history = Some(history);
+        self
+    }
+
+    /// Scrolls the row keyed `key` into view, or its cell in `column` when given and shown, and
+    /// with `focus` focuses it; answered in [`TableResponse::reveal`]. It never expands, filters,
+    /// pages or asks for rows: the owner does and reveals again (`TableHandle.revealKey` and
+    /// `focusKey`, RC-TABLE-19).
+    pub fn reveal(mut self, key: impl Into<String>, column: Option<&str>, focus: bool) -> Self {
+        self.reveal = Some((key.into(), column.map(str::to_owned), focus));
+        self
+    }
+
+    /// Draws the top-level rows keyed `top` first and those keyed `bottom` last, in each list's
+    /// order, outside the search, filters, sort, pages and groups; in a bounded table they stick
+    /// to their edge of the view (`pinnedRows`, RC-TABLE-18).
+    pub fn pinned_rows<S: AsRef<str>>(mut self, top: &[S], bottom: &[S]) -> Self {
+        let owned = |keys: &[S]| keys.iter().map(|key| key.as_ref().to_owned()).collect();
+        self.pinned_top = owned(top);
+        self.pinned_bottom = owned(bottom);
         self
     }
 

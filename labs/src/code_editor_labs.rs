@@ -2,8 +2,8 @@
 
 use egui::{Rect, Sense, Ui, vec2};
 use rusty_components::{
-    CodeDiagnostic, CodeEditor, CodeResize, CodeWrap, Completion, CompletionAnswer, CompletionList,
-    CompletionRequest,
+    CodeDiagnostic, CodeEditor, CodeField, CodeResize, CodeWrap, Completion, CompletionAnswer,
+    CompletionList, CompletionRequest,
 };
 use rusty_theme::Size;
 
@@ -126,6 +126,9 @@ const COMPLETING: &str = "// Type w, ctrl+space or bed. to complete.\nconst bed 
 #[derive(Debug)]
 pub struct CodeEditorState {
     script: String,
+    field: String,
+    field_committed: Option<String>,
+    broken: String,
     completing: String,
     fields: String,
     list_active: [usize; 2],
@@ -148,6 +151,11 @@ impl Default for CodeEditorState {
     fn default() -> Self {
         Self {
             script: SCRIPT.to_owned(),
+            field: "{\"season\":\"spring\",\"beds\":[\"north\",\"south\"],\"minutesPerDay\":25}"
+                .to_owned(),
+            field_committed: None,
+            broken: "{\n  \"season\": \"spring\",\n  \"beds\": [\"north\", \"south\",]\n}\n"
+                .to_owned(),
             completing: COMPLETING.to_owned(),
             fields: "bed.".to_owned(),
             list_active: [0, 1],
@@ -266,6 +274,38 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
                 .language("yaml")
                 .line_numbers(true)
                 .allows_search(true)
+                .width(460.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "JSON field",
+        "The editor as a field: JSON is checked as it is typed, Format lays valid text out and \
+         commits it, leaving the field commits, and the restore button puts the committed text \
+         back.",
+        |ui| {
+            let response = CodeField::new("Garden settings", &mut state.field)
+                .language("json")
+                .description("Committed when focus leaves the field.")
+                .auto_close_brackets(true)
+                .show_restore_button(true)
+                .width(460.0)
+                .show(ui);
+            if let Some(committed) = response.committed {
+                state.field_committed = Some(committed);
+            }
+            caption(
+                ui,
+                &match &state.field_committed {
+                    Some(text) => format!("Committed {} characters.", text.chars().count()),
+                    None => "Nothing committed yet.".to_owned(),
+                },
+            );
+            ui.add_space(8.0);
+            let _ = CodeField::new("Draft settings", &mut state.broken)
+                .language("json")
+                .size(Size::Sm)
                 .width(460.0)
                 .show(ui);
         },
