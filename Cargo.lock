@@ -2532,12 +2532,14 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "egui_kittest",
+ "image",
  "jiff",
  "pulldown-cmark",
  "pulldown-latex",
  "regex-automata",
  "rusty-theme",
  "serde",
+ "twemoji-assets",
  "unicode-general-category",
  "unicode-normalization",
  "unicode-segmentation",
@@ -2977,6 +2979,12 @@ dependencies = [
  "nom",
  "petgraph",
 ]
+
+[[package]]
+name = "twemoji-assets"
+version = "1.5.1+17.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6857896b4a287e70f8197ab8fb9d68b3c43bb7ae97595aceaf2d11c21b93d9e9"
 
 [[package]]
 name = "type-map"

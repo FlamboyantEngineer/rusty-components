@@ -21,6 +21,7 @@ use crate::conversation_labs::{self, ConversationState};
 use crate::data_view_labs;
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
+use crate::emoji_labs::{self, EmojiState};
 use crate::field_labs::{self, FieldState};
 use crate::file_labs::{self, FileState};
 use crate::form_labs::{self, FormState};
@@ -344,6 +345,8 @@ pub enum Lab {
     StepListEditor,
     /// Character grids.
     CharacterGrid,
+    /// Emoji pickers.
+    EmojiPicker,
     /// QR codes.
     QrCode,
     /// Linear barcodes.
@@ -525,6 +528,7 @@ impl Lab {
         Self::RelationColumns,
         Self::StepListEditor,
         Self::CharacterGrid,
+        Self::EmojiPicker,
         Self::QrCode,
         Self::Barcode,
         Self::Disclosure,
@@ -694,6 +698,7 @@ impl Lab {
             Self::RelationColumns => "relation-columns",
             Self::StepListEditor => "step-list-editor",
             Self::CharacterGrid => "character-grid",
+            Self::EmojiPicker => "emoji-picker",
             Self::QrCode => "qr-code",
             Self::Barcode => "barcode",
             Self::Disclosure => "disclosure",
@@ -869,6 +874,7 @@ impl Lab {
             Self::RelationColumns => "Relation columns",
             Self::StepListEditor => "Step list editor",
             Self::CharacterGrid => "Character grid",
+            Self::EmojiPicker => "Emoji picker",
             Self::QrCode => "QR code",
             Self::Barcode => "Barcode",
             Self::Disclosure => "Disclosure",
@@ -1272,6 +1278,9 @@ impl Lab {
             Self::CharacterGrid => {
                 "Choose a character from headed sections: search, recently used first, arrow keys and a preview."
             }
+            Self::EmojiPicker => {
+                "Choose an emoji: search, category tabs, recently used and custom emoji, skin tones, inline or from a button."
+            }
             Self::QrCode => {
                 "Text as a QR code: byte mode, versions 1 to 40, four error correction levels, quiet zones and names."
             }
@@ -1499,6 +1508,7 @@ impl Lab {
             Self::RelationColumns => arrange_labs::relation_columns(ui, &mut state.arrange),
             Self::StepListEditor => arrange_labs::step_list_editor(ui, &mut state.arrange),
             Self::CharacterGrid => character_labs::character_grid(ui, &mut state.characters),
+            Self::EmojiPicker => emoji_labs::emoji_picker(ui, &mut state.emoji),
             Self::QrCode => code_labs::qr_code(ui, &mut state.codes),
             Self::Barcode => code_labs::barcode(ui, &mut state.codes),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
@@ -1576,6 +1586,7 @@ pub struct State {
     text: TextState,
     conversation: ConversationState,
     characters: CharacterState,
+    emoji: EmojiState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -1624,6 +1635,7 @@ impl Default for State {
             text: TextState::default(),
             conversation: ConversationState::default(),
             characters: CharacterState::default(),
+            emoji: EmojiState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],

@@ -19,6 +19,7 @@ mod conversation_labs;
 mod data_view_labs;
 mod display_labs;
 mod editing_labs;
+mod emoji_labs;
 mod field_labs;
 mod file_labs;
 mod form_labs;

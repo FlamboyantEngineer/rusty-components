@@ -14,7 +14,8 @@
 //! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
 //! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
 //! columns and step list editors;
-//! character grids, QR codes and barcodes; and annotation layers with their margins.
+//! character grids, emoji pickers, QR codes and barcodes; and annotation layers with their
+//! margins.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -77,6 +78,7 @@ mod diagram_canvas;
 mod diff;
 mod dock;
 mod drag_handle;
+mod emoji_picker;
 mod facet_list;
 mod feedback;
 mod field;
@@ -359,6 +361,17 @@ pub use diff::{
 };
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
+pub use emoji_picker::{
+    EmojiPicker, EmojiPickerResponse, EmojiPopoverResponse,
+    catalog::{
+        CustomEmoji, EmojiCategory, EmojiEntry, EmojiFilter, EmojiKeep, EmojiSelection,
+        NativeEmoji, RECENT_EMOJI_LIMIT, SkinTone, add_recent_emoji, apply_skin_tone,
+        bundled_emoji, filter_native_emoji, is_country_flag, parse_emoji_data, plain_glyph,
+        resolve_emoji_keys, to_emoji_selection, to_hexcode,
+    },
+    emoji_image_uri, install_emoji_images,
+    search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
+};
 pub use facet_list::{
     FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
     list_facet_options, order_ticked, show_more_values_text,

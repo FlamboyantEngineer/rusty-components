@@ -21,6 +21,10 @@ unicode-segmentation = "1"
 # same on every platform and on the web.
 jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive"], optional = true }
+# The emoji picker draws the color Twemoji images (graphics CC-BY 4.0, Twitter and contributors),
+# decoded from PNG.
+twemoji-assets = { version = "1.5", default-features = false, features = ["png"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 # A code block highlights its language's syntax with ui-components' preset rules, read one token
 # at a time with anchored matches.
 regex-automata = "0.4"
@@ -30,6 +34,10 @@ pulldown-latex = "0.8"
 pulldown-cmark = { version = "0.13", default-features = false }
 
 [features]
+default = ["color-emoji"]
+# Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
+# draws the font's monochrome glyphs.
+color-emoji = ["dep:twemoji-assets", "dep:image"]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
 persistence = ["egui/persistence", "dep:serde"]
 
