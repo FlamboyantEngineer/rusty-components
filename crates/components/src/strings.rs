@@ -314,3 +314,49 @@ pub fn show_later_results(count: usize) -> String {
         format!("Show {count} more results")
     }
 }
+
+/// `previous`: names a previous-page button.
+pub const PREVIOUS: &str = "Previous";
+
+/// `next`: names a next-page button.
+pub const NEXT: &str = "Next";
+
+/// `today`: the quick action that picks today.
+pub const TODAY: &str = "Today";
+
+/// `now`: the quick action that picks the current date and time.
+pub const NOW: &str = "Now";
+
+/// `timeLater`: names a time field's later step.
+pub const TIME_LATER: &str = "Later";
+
+/// `timeEarlier`: names a time field's earlier step.
+pub const TIME_EARLIER: &str = "Earlier";
+
+/// Names a date field's calendar button.
+pub const CALENDAR: &str = "Calendar";
+
+/// Names a range's first value.
+pub const START_DATE: &str = "Start date";
+
+/// Names a range's last value.
+pub const END_DATE: &str = "End date";
+
+/// `dateTooEarly`: a value before the field's minimum.
+pub fn date_too_early(min: &str) -> String {
+    format!("Choose a value on or after {min}.")
+}
+
+/// `dateTooLate`: a value after the field's maximum.
+pub fn date_too_late(max: &str) -> String {
+    format!("Choose a value on or before {max}.")
+}
+
+/// `dateUnavailable`: a value on a date the field refuses.
+pub const DATE_UNAVAILABLE: &str = "Choose an available date.";
+
+/// `dateIncomplete`: segments typed in part.
+pub const DATE_INCOMPLETE: &str = "Finish entering the date.";
+
+/// `dateUnreadable`: a value the field cannot read.
+pub const DATE_UNREADABLE: &str = "Enter a valid date.";

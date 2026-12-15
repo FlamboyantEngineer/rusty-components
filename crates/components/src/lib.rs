@@ -1,18 +1,18 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
 //! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their
-//! labelled field; comboboxes, combobox fields and select fields; textareas, input groups, inline text fields,
-//! search fields, boolean fields, choice groups and rating fields; and the layouts that hold them:
-//! stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and charts:
-//! bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
-//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles, traces,
-//! reaction bars, lists of rows, list views, cards, card grids and attributions; and display
-//! pieces: markers, skeletons, labels, meta lines, bubbles, messages, expand toggles, copy buttons,
-//! save statuses, inline errors, banners, empty states and sections; and overlays: disclosures and
-//! accordions, popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers,
-//! toasts, a live-region announcer, loading overlays and tours; and avatars, avatar groups, user
-//! identities, steps, description lists and relative times; and prose tables, segmented bars,
-//! pagination, load more buttons, images and text matches; and scroll regions, outlines,
-//! navigation rails, carousels and trees.
+//! labelled field; comboboxes, combobox fields, select fields and date time fields; textareas,
+//! input groups, inline text fields, search fields, boolean fields, choice groups and rating
+//! fields; and the layouts that hold them: stacks, clusters, grids, toolbar rows, status bars,
+//! split views and dock panels; and charts: bar, line, donut and scatter charts, calendar heatmaps
+//! and sparklines; and navigation: breadcrumbs, overflow lists, navigation menus, action rows, zoom
+//! controls, drag handles, traces, reaction bars, lists of rows, list views, cards, card grids and
+//! attributions; and display pieces: markers, skeletons, labels, meta lines, bubbles, messages,
+//! expand toggles, copy buttons, save statuses, inline errors, banners, empty states and sections;
+//! and overlays: disclosures and accordions, popovers, hover cards, dialogs and confirmations, an
+//! unsaved changes guard, drawers, toasts, a live-region announcer, loading overlays and tours; and
+//! avatars, avatar groups, user identities, steps, description lists and relative times; and prose
+//! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
+//! regions, outlines, navigation rails, carousels and trees.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -35,6 +35,7 @@ mod combobox;
 mod common;
 mod content;
 mod conversation;
+mod date_time_field;
 mod description_list;
 mod dock;
 mod drag_handle;
@@ -135,6 +136,10 @@ pub use content::{
 };
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
+};
+pub use date_time_field::{
+    DatePreset, DateRange, DateTimeField, DateTimeFieldResponse, DateTimeMode, Granularity,
+    HourCycle, PresetValue,
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
