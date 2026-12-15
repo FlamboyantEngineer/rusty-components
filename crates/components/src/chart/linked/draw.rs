@@ -1,0 +1,1314 @@
+//! Drawing a linked chart's plots, legends, cursors and menus (RC-CHART-15).
+
+use egui::{
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Mesh, Pos2, Rect, Response,
+    Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+use super::channel::{LinkedChannel, Sample, Target};
+use super::{Layer, LinkedLayout, LinkedLineChart, LinkedMemory, YDrag};
+use crate::MenuItem;
+use crate::chart::frame::{self, RefAxis, Side, Tick};
+use crate::chart::viewport::{self, Axis, AxisScale, ViewState};
+use crate::chart::{XValue, series_color};
+use crate::common::{focus_visible, galley};
+use crate::menu::{Menu, context_menu};
+
+/// Stacked plots are 160 tall, the overlay 320; the plot leaves 12 above (24 in the overlay,
+/// for the axis titles), 28 below for the x axis and 32 on the right.
+const STACKED_HEIGHT: f32 = 160.0;
+const OVERLAY_HEIGHT: f32 = 320.0;
+const BOTTOM: f32 = 28.0;
+const RIGHT: f32 = 32.0;
+/// Marks snap to a sample within 8 plot pixels; so do zeros while an axis moves.
+const SNAP: f32 = 8.0;
+
+/// One plot: its rect and the channels it draws.
+struct Lane {
+    plot: Rect,
+    channels: Vec<usize>,
+}
+
+/// A channel's y axis this frame.
+fn y_axis(channel: &LinkedChannel, linked: &LinkedMemory, plot: Rect) -> Axis {
+    let domain = linked
+        .y_range(&channel.id)
+        .filter(|(low, high)| {
+            low < high && channel.y_scale.forward(*low).is_some() && high.is_finite()
+        })
+        .unwrap_or_else(|| channel.home());
+    Axis {
+        scale: channel.y_scale,
+        domain,
+        range: (plot.max.y, plot.min.y),
+    }
+}
+
+fn y_ticks(channel: &LinkedChannel, axis: &Axis) -> Vec<(f64, String)> {
+    let format_y = |value: f64| channel.write(value);
+    axis.ticks_every(40.0, Some(&format_y))
+}
+
+/// The layers a channel draws, with their legend names.
+fn layers(channel: &LinkedChannel) -> Vec<(Layer, String)> {
+    let mut layers = vec![(Layer::Trace, channel.title())];
+    if !channel.reference.is_empty() {
+        layers.push((Layer::Reference, "Reference".to_owned()));
+    }
+    if !channel.band.is_empty() || channel.samples.iter().any(|s| s.limits.is_some()) {
+        layers.push((Layer::Band, "Band".to_owned()));
+    }
+    if channel.baseline.is_some() {
+        layers.push((Layer::Baseline, "Baseline".to_owned()));
+    }
+    if channel.threshold.is_some() {
+        layers.push((Layer::Threshold, "Threshold".to_owned()));
+    }
+    layers
+}
+
+/// The color a channel draws in: the accent ink when stacked, its series color in the overlay.
+fn channel_color(chart: &LinkedLineChart, theme: &Theme, index: usize) -> Color32 {
+    match chart.layout {
+        LinkedLayout::Stacked => theme.accent_ink(),
+        LinkedLayout::Overlay => series_color(theme, index, None),
+    }
+}
+
+/// Draws the plots and handles their pointer and keys; returns the visible x range.
+pub(super) fn draw(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    extent: (f64, f64),
+    view: &mut ViewState,
+    linked: &mut LinkedMemory,
+) -> (f64, f64) {
+    let theme = Theme::of(ui);
+    let overlay = chart.layout == LinkedLayout::Overlay;
+    let height = chart.channel_height.unwrap_or(if overlay {
+        OVERLAY_HEIGHT
+    } else {
+        STACKED_HEIGHT
+    });
+    let top = if overlay { 24.0 } else { 12.0 };
+    let length = (height - top - BOTTOM).max(1.0);
+    // Each axis is as wide as its widest label and 12 more.
+    let widths: Vec<f32> = chart
+        .channels
+        .iter()
+        .map(|channel| {
+            let probe = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, length));
+            let axis = y_axis(channel, linked, probe);
+            frame::widest_label(ui, y_ticks(channel, &axis).into_iter().map(|t| t.1)) + 12.0
+        })
+        .collect();
+    let left = if overlay {
+        widths.iter().sum::<f32>()
+    } else {
+        widths.iter().copied().fold(0.0, f32::max)
+    }
+    .max(24.0);
+    let mut lanes = Vec::new();
+    let mut x_axis = None;
+    if overlay {
+        let legend_width = legend_width(chart, ui);
+        let width = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let plot_right = (rect.max.x - legend_width - 12.0 - RIGHT).max(rect.min.x + left + 1.0);
+        let plot = Rect::from_min_max(
+            pos2(rect.min.x + left, rect.min.y + top),
+            pos2(plot_right, rect.max.y - BOTTOM),
+        );
+        let lane = Lane {
+            plot,
+            channels: (0..chart.channels.len()).collect(),
+        };
+        let legend = Rect::from_min_max(pos2(plot_right + RIGHT + 12.0, rect.min.y), rect.max);
+        overlay_legend(chart, ui, id, legend, linked, &theme);
+        x_axis = Some(lane_view(
+            chart, ui, id, 0, &lane, &widths, extent, view, linked,
+        ));
+        lanes.push(lane);
+        x_label(chart, ui, &theme, plot.x_range());
+    } else {
+        for index in 0..chart.channels.len() {
+            title_row(chart, ui, id, index, linked, &theme);
+            let width = ui.available_width();
+            let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+            let plot = Rect::from_min_max(
+                pos2(rect.min.x + left, rect.min.y + top),
+                pos2(
+                    (rect.max.x - RIGHT).max(rect.min.x + left + 1.0),
+                    rect.max.y - BOTTOM,
+                ),
+            );
+            let lane = Lane {
+                plot,
+                channels: vec![index],
+            };
+            let axis = lane_view(chart, ui, id, index, &lane, &widths, extent, view, linked);
+            x_axis.get_or_insert(axis);
+            lanes.push(lane);
+            x_label(chart, ui, &theme, plot.x_range());
+        }
+    }
+    let Some(axis) = x_axis else {
+        return extent;
+    };
+    // Every lane reads the view as it stands after all of them handled their input.
+    let axis = Axis {
+        domain: view.visible(chart.view.scale, extent),
+        ..axis
+    };
+    for lane in &lanes {
+        paint_lane(chart, ui, id, lane, &widths, &axis, linked, &theme);
+    }
+    lines(chart, ui, id, &lanes, &axis, extent, linked, &theme);
+    axis.domain
+}
+
+/// The viewport, gutters and menus of one plot; returns its x axis.
+#[allow(clippy::too_many_arguments)]
+fn lane_view(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    index: usize,
+    lane: &Lane,
+    widths: &[f32],
+    extent: (f64, f64),
+    view: &mut ViewState,
+    linked: &mut LinkedMemory,
+) -> Axis {
+    let plot = lane.plot;
+    let scale = chart.view.scale;
+    let name = match chart.layout {
+        LinkedLayout::Stacked => chart.channels[index].label.clone(),
+        LinkedLayout::Overlay => chart.label.clone(),
+    };
+    let (axis, surface) = viewport::viewport(
+        ui,
+        id.with(("lane", index)),
+        &name,
+        plot,
+        (scale, extent, (plot.min.x, plot.max.x)),
+        view,
+    );
+    gutters(chart, ui, id, lane, widths, linked);
+    context_menu(&surface, |menu| {
+        plot_menu(chart, menu, &lane.channels, extent, view, linked);
+    });
+    axis
+}
+
+/// The strips left of the plot that zoom and move each y axis (RC-CHART-15.7, 15.8).
+fn gutters(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    lane: &Lane,
+    widths: &[f32],
+    linked: &mut LinkedMemory,
+) {
+    if !chart.allows_y_zoom && !chart.allows_y_pan {
+        return;
+    }
+    let plot = lane.plot;
+    let mut right = plot.min.x;
+    for &index in &lane.channels {
+        let channel = &chart.channels[index];
+        let width = match chart.layout {
+            LinkedLayout::Stacked => widths.iter().copied().fold(24.0, f32::max),
+            LinkedLayout::Overlay => widths[index],
+        };
+        let strip = Rect::from_x_y_ranges(right - width..=right, plot.y_range());
+        right -= width;
+        let axis = y_axis(channel, linked, plot);
+        let shown = |value: f64| channel.y_scale.forward(value).unwrap_or(0.0);
+        let current = (shown(axis.domain.0), shown(axis.domain.1));
+        let home = channel.home();
+        let home = (shown(home.0), shown(home.1));
+        let response = ui.interact(
+            strip,
+            id.with(("gutter", index)),
+            Sense::CLICK | Sense::DRAG,
+        );
+        if chart.allows_y_zoom && response.hovered() {
+            let zoom = ui.input(egui::InputState::zoom_delta);
+            if (zoom - 1.0).abs() > f32::EPSILON
+                && let Some(pos) = response.hover_pos()
+            {
+                let anchor = shown(axis.invert(pos.y));
+                let factor = 1.0 / f64::from(zoom);
+                let wanted = (
+                    anchor - (anchor - current.0) * factor,
+                    anchor + (current.1 - anchor) * factor,
+                );
+                let bound = (home.0.min(current.0), home.1.max(current.1));
+                let range = if wanted.1 - wanted.0 >= bound.1 - bound.0 {
+                    bound
+                } else {
+                    let span = wanted.1 - wanted.0;
+                    let start = wanted.0.clamp(bound.0, bound.1 - span);
+                    (start, start + span)
+                };
+                set_shown(linked, channel, range, home);
+            }
+        }
+        if chart.allows_y_pan {
+            let command = ui.input(|input| input.modifiers.command || input.modifiers.ctrl);
+            if response.drag_started()
+                && command
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                linked.y_drag = Some(YDrag {
+                    channel: index,
+                    start: current,
+                    from: pos.y,
+                });
+            }
+            if let (Some(drag), Some(pos)) = (linked.y_drag, response.interact_pointer_pos())
+                && drag.channel == index
+                && response.dragged()
+            {
+                ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+                let span = drag.start.1 - drag.start.0;
+                let shift = f64::from((pos.y - drag.from) / plot.height()) * span;
+                let mut range = (drag.start.0 + shift, drag.start.1 + shift);
+                let alt = ui.input(|input| input.modifiers.alt);
+                if channel.y_scale == AxisScale::Linear && !alt {
+                    let zero_at =
+                        |low: f64| plot.max.y - ((0.0 - low) / span) as f32 * plot.height();
+                    let mut targets = vec![plot.center().y];
+                    targets.extend(
+                        lane.channels
+                            .iter()
+                            .filter(|&&other| other != index)
+                            .filter_map(|&other| {
+                                let other_channel = &chart.channels[other];
+                                let other_axis = y_axis(other_channel, linked, plot);
+                                (other_channel.y_scale == AxisScale::Linear
+                                    && other_axis.contains(0.0))
+                                .then(|| other_axis.map(0.0))
+                                .flatten()
+                            }),
+                    );
+                    let at = zero_at(range.0);
+                    if let Some(target) = targets
+                        .into_iter()
+                        .filter(|target| (target - at).abs() <= SNAP)
+                        .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
+                    {
+                        let low = -f64::from((plot.max.y - target) / plot.height()) * span;
+                        range = (low, low + span);
+                        let painter = ui.painter_at(plot);
+                        let theme = Theme::of(ui);
+                        painter.extend(Shape::dashed_line(
+                            &[pos2(plot.min.x, target), pos2(plot.max.x, target)],
+                            Stroke::new(1.5, theme.text()),
+                            4.0,
+                            3.0,
+                        ));
+                    }
+                }
+                set_shown(linked, channel, range, home);
+            }
+            if response.drag_stopped() {
+                linked.y_drag = None;
+            }
+        }
+        context_menu(&response, |menu| {
+            axis_menu(chart, menu, lane, index, plot, linked);
+        });
+    }
+}
+
+/// Keeps a y range given in the axis's displayed scale, or forgets it at the full range.
+fn set_shown(
+    linked: &mut LinkedMemory,
+    channel: &LinkedChannel,
+    range: (f64, f64),
+    home: (f64, f64),
+) {
+    let same = crate::chart::same(range.0, home.0) && crate::chart::same(range.1, home.1);
+    let scale = channel.y_scale;
+    linked.set_y_range(
+        &channel.id,
+        (!same).then(|| (scale.back(range.0), scale.back(range.1))),
+    );
+}
+
+/// The menu over a y axis's strip: center zero, align zero with another axis, reset.
+fn axis_menu(
+    chart: &LinkedLineChart,
+    menu: &mut Menu<'_>,
+    lane: &Lane,
+    index: usize,
+    plot: Rect,
+    linked: &mut LinkedMemory,
+) {
+    let channel = &chart.channels[index];
+    let axis = y_axis(channel, linked, plot);
+    let span = axis.domain.1 - axis.domain.0;
+    let home = channel.home();
+    let linear = channel.y_scale == AxisScale::Linear;
+    if chart.allows_y_pan && linear {
+        if menu.item("Center zero").clicked() {
+            set_shown(linked, channel, (-span / 2.0, span / 2.0), home);
+        }
+        for &other in lane.channels.iter().filter(|&&other| other != index) {
+            let other_channel = &chart.channels[other];
+            let other_axis = y_axis(other_channel, linked, plot);
+            let Some(target) = (other_channel.y_scale == AxisScale::Linear
+                && other_axis.contains(0.0))
+            .then(|| other_axis.map(0.0))
+            .flatten() else {
+                continue;
+            };
+            if menu
+                .item(format!("Align zero with {}", other_channel.title()))
+                .clicked()
+            {
+                let low = -f64::from((plot.max.y - target) / plot.height()) * span;
+                set_shown(linked, channel, (low, low + span), home);
+            }
+        }
+    }
+    if menu
+        .add(MenuItem::new("Reset axis").enabled(linked.y_range(&channel.id).is_some()))
+        .clicked()
+    {
+        linked.set_y_range(&channel.id, None);
+    }
+}
+
+/// Where a placement puts a line.
+#[derive(Clone, Debug)]
+enum Place {
+    Cursor(String),
+    Marker(String),
+    NewMarker,
+}
+
+fn apply(linked: &mut LinkedMemory, place: &Place, value: f64) {
+    match place {
+        Place::Cursor(id) => linked.place_cursor(id, value),
+        Place::Marker(id) => {
+            linked.move_mark(&format!("marker:{id}"), value);
+            linked.selected = Some(format!("marker:{id}"));
+        }
+        Place::NewMarker => linked.add_marker(value),
+    }
+}
+
+/// The sample of `channel` nearest `at` along the displayed axis, earlier on a tie.
+fn nearest(channel: &LinkedChannel, at: f64, scale: AxisScale) -> Option<f64> {
+    let shown = scale.forward(at)?;
+    channel
+        .samples
+        .iter()
+        .filter(|s| s.y.is_finite())
+        .filter_map(|s| scale.forward(s.x).map(|x| (s.x, (x - shown).abs())))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(x, _)| x)
+}
+
+/// The plot's menu: cursors and markers, placements, zoom and resets (RC-CHART-15.3, 15.9).
+fn plot_menu(
+    chart: &LinkedLineChart,
+    menu: &mut Menu<'_>,
+    channels: &[usize],
+    extent: (f64, f64),
+    view: &mut ViewState,
+    linked: &mut LinkedMemory,
+) {
+    let scale = chart.view.scale;
+    let visible = view.visible(scale, extent);
+    let at = view
+        .menu_at
+        .unwrap_or_else(|| f64::midpoint(visible.0, visible.1))
+        .clamp(extent.0, extent.1);
+    if menu.item("Insert cursor").clicked() {
+        linked.insert_cursor(at);
+    }
+    let mut places = vec![
+        ("Cursor A".to_owned(), Place::Cursor("A".to_owned())),
+        ("Cursor B".to_owned(), Place::Cursor("B".to_owned())),
+    ];
+    places.extend(linked.markers().iter().map(|marker| {
+        (
+            format!("Marker {}", marker.name()),
+            Place::Marker(marker.id.clone()),
+        )
+    }));
+    places.push(("Add marker".to_owned(), Place::NewMarker));
+    for (label, place) in places {
+        menu.submenu(MenuItem::new(label), |menu| {
+            if menu.item("Here").clicked() {
+                apply(linked, &place, at);
+            }
+            for &index in channels {
+                let channel = &chart.channels[index];
+                if channels.len() > 1 {
+                    menu.section(channel.title());
+                }
+                let near = nearest(channel, at, scale);
+                if menu
+                    .add(MenuItem::new("Nearest displayed sample").enabled(near.is_some()))
+                    .clicked()
+                    && let Some(x) = near
+                {
+                    apply(linked, &place, x);
+                }
+                for target in Target::ALL {
+                    let found = channel.place(target, visible);
+                    if menu
+                        .add(MenuItem::new(target.label()).enabled(found.is_some()))
+                        .clicked()
+                        && let Some(x) = found
+                    {
+                        apply(linked, &place, x);
+                    }
+                }
+            }
+        });
+    }
+    for &index in channels {
+        let channel = &chart.channels[index];
+        let low = channel.place(Target::Minimum, visible);
+        let high = channel.place(Target::Maximum, visible);
+        let label = if channels.len() > 1 {
+            format!("Place cursors at minimum and maximum of {}", channel.label)
+        } else {
+            "Place cursors at minimum and maximum".to_owned()
+        };
+        if menu
+            .add(MenuItem::new(label).enabled(low.is_some() && high.is_some()))
+            .clicked()
+            && let (Some(low), Some(high)) = (low, high)
+        {
+            linked.place_cursor("A", low);
+            linked.place_cursor("B", high);
+            linked.selected = Some("delta".to_owned());
+        }
+    }
+    menu.separator();
+    let pair = linked.pair();
+    if menu
+        .add(
+            MenuItem::new("Zoom between cursors")
+                .enabled(pair.is_some_and(|(a, b)| !crate::chart::same(a, b))),
+        )
+        .clicked()
+        && let Some((a, b)) = pair
+    {
+        view.zoom_to(scale, extent, a, b);
+    }
+    if menu
+        .add(MenuItem::new("Reset view").enabled(view.is_zoomed(scale, extent)))
+        .clicked()
+    {
+        view.reset();
+    }
+    if (chart.allows_y_zoom || chart.allows_y_pan)
+        && menu
+            .add(MenuItem::new("Reset vertical axes").enabled(!linked.y_ranges.is_empty()))
+            .clicked()
+    {
+        linked.y_ranges.clear();
+    }
+}
+
+/// The x axis's name under a plot.
+fn x_label(chart: &LinkedLineChart, ui: &mut Ui, theme: &Theme, span: egui::Rangef) {
+    let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+    let text = galley(ui, chart.view.label(), font);
+    // .ui-linked-line-chart__x-label: margin-block 4px 8px.
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), text.size().y + 12.0),
+        Sense::hover(),
+    );
+    ui.painter().galley(
+        pos2(span.center() - text.size().x / 2.0, rect.min.y + 4.0),
+        text,
+        theme.muted(),
+    );
+}
+
+/// A stacked channel's name, with its layer toggles when it draws more than its trace.
+fn title_row(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    index: usize,
+    linked: &mut LinkedMemory,
+    theme: &Theme,
+) {
+    let channel = &chart.channels[index];
+    let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
+    let title = galley(ui, channel.title(), font);
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), title.size().y + 8.0),
+        Sense::hover(),
+    );
+    let title_width = title.size().x;
+    ui.painter().galley(
+        pos2(rect.min.x, rect.center().y - title.size().y / 2.0),
+        title,
+        theme.text(),
+    );
+    let layers = layers(channel);
+    if layers.len() < 2 {
+        return;
+    }
+    let mut x = rect.min.x + title_width + 16.0;
+    for (layer, label) in layers {
+        let size = toggle_size(ui, &label, theme);
+        let place = Rect::from_min_size(pos2(x, rect.center().y - size.y / 2.0), size);
+        toggle(
+            chart,
+            ui,
+            id,
+            (index, layer),
+            &label,
+            place,
+            false,
+            linked,
+            theme,
+        );
+        x += size.x + 8.0;
+    }
+}
+
+fn toggle_size(ui: &Ui, label: &str, theme: &Theme) -> egui::Vec2 {
+    let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+    let text = galley(ui, label, font);
+    // .ui-chart-legend__item: padding 2px 4px, a 16px line swatch and 4px after it.
+    vec2(4.0 + 16.0 + 4.0 + text.size().x + 4.0, text.size().y + 4.0)
+}
+
+/// A legend toggle that shows or hides one layer of a channel.
+#[allow(clippy::too_many_arguments)]
+fn toggle(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    (index, layer): (usize, Layer),
+    label: &str,
+    rect: Rect,
+    strong: bool,
+    linked: &mut LinkedMemory,
+    theme: &Theme,
+) -> Response {
+    let channel = &chart.channels[index];
+    let response = ui
+        .interact(rect, id.with(("layer", index, layer as u8)), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let shown = linked.shows(&channel.id, layer);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, label));
+    if response.clicked() {
+        if shown {
+            linked.hidden_layers.push((channel.id.clone(), layer));
+        } else {
+            linked
+                .hidden_layers
+                .retain(|(key, hidden)| key != &channel.id || *hidden != layer);
+        }
+    }
+    let shown = linked.shows(&channel.id, layer);
+    let painter = ui.painter();
+    let corner = rusty_theme::radius(theme.tokens.radius_sm);
+    if response.hovered() {
+        painter.rect_filled(rect, corner, theme.hover());
+    }
+    let color = channel_color(chart, theme, index);
+    let swatch = Rect::from_min_size(
+        pos2(rect.min.x + 4.0, rect.center().y - 4.0),
+        vec2(16.0, 8.0),
+    );
+    let alpha = if shown { 1.0 } else { 0.35 };
+    let mid = swatch.center().y;
+    let ends = [pos2(swatch.min.x, mid), pos2(swatch.max.x, mid)];
+    match layer {
+        Layer::Trace => {
+            painter.line_segment(ends, Stroke::new(2.0, color.gamma_multiply(alpha)));
+        }
+        Layer::Reference => painter.extend(Shape::dashed_line(
+            &ends,
+            Stroke::new(
+                2.0,
+                reference_color(chart, theme, color).gamma_multiply(alpha),
+            ),
+            5.0,
+            3.0,
+        )),
+        Layer::Band => {
+            painter.rect_filled(
+                swatch,
+                CornerRadius::ZERO,
+                color.gamma_multiply(0.3 * alpha),
+            );
+        }
+        Layer::Baseline => painter.extend(Shape::dotted_line(
+            &ends,
+            baseline_color(chart, theme, color).gamma_multiply(alpha),
+            3.0,
+            1.0,
+        )),
+        Layer::Threshold => painter.extend(Shape::dashed_line(
+            &ends,
+            Stroke::new(1.5, theme.text().gamma_multiply(alpha)),
+            4.0,
+            3.0,
+        )),
+    }
+    let weight = if strong {
+        Weight::Strong
+    } else {
+        Weight::Regular
+    };
+    let font = theme.font(theme.tokens.font_size_sm, weight);
+    let text = galley(ui, label, font);
+    let text_color = if shown { theme.text() } else { theme.muted() };
+    let text_pos = pos2(swatch.max.x + 4.0, rect.center().y - text.size().y / 2.0);
+    let text_rect = Rect::from_min_size(text_pos, text.size());
+    painter.galley(text_pos, text, text_color);
+    if !shown {
+        painter.hline(
+            text_rect.x_range(),
+            text_rect.center().y + 1.0,
+            Stroke::new(1.0, text_color),
+        );
+    }
+    if focus_visible(&response) {
+        crate::common::paint_focus_halo(painter, rect.shrink(1.0), corner, theme);
+    }
+    response
+}
+
+fn reference_color(chart: &LinkedLineChart, theme: &Theme, color: Color32) -> Color32 {
+    match chart.layout {
+        LinkedLayout::Stacked => theme.muted(),
+        LinkedLayout::Overlay => color.gamma_multiply(0.6),
+    }
+}
+
+fn baseline_color(chart: &LinkedLineChart, theme: &Theme, color: Color32) -> Color32 {
+    match chart.layout {
+        LinkedLayout::Stacked => theme.muted(),
+        LinkedLayout::Overlay => color,
+    }
+}
+
+fn legend_width(chart: &LinkedLineChart, ui: &Ui) -> f32 {
+    let theme = Theme::of(ui);
+    chart
+        .channels
+        .iter()
+        .flat_map(layers)
+        .map(|(_, label)| toggle_size(ui, &label, &theme).x)
+        .fold(0.0, f32::max)
+}
+
+/// The overlay's vertical legend: a group of layer toggles per channel (RC-CHART-15.5).
+fn overlay_legend(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    rect: Rect,
+    linked: &mut LinkedMemory,
+    theme: &Theme,
+) {
+    // .ui-linked-line-chart__overlay > .ui-chart__legend: gap 10px, 20px above; items 2px apart.
+    let mut y = rect.min.y + 20.0;
+    let mut front = None;
+    for (index, channel) in chart.channels.iter().enumerate() {
+        for (place, (layer, label)) in layers(channel).into_iter().enumerate() {
+            let size = toggle_size(ui, &label, theme);
+            let item = Rect::from_min_size(pos2(rect.min.x, y), size);
+            let response = toggle(
+                chart,
+                ui,
+                id,
+                (index, layer),
+                &label,
+                item,
+                place == 0,
+                linked,
+                theme,
+            );
+            if response.hovered() || response.has_focus() {
+                front = Some(index);
+            }
+            y += size.y + 2.0;
+        }
+        y += 8.0;
+    }
+    linked.front = front;
+}
+
+/// Paints one plot: axes, references, bands, traces, levels and points.
+#[allow(clippy::too_many_arguments)]
+fn paint_lane(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    lane: &Lane,
+    widths: &[f32],
+    axis: &Axis,
+    linked: &mut LinkedMemory,
+    theme: &Theme,
+) {
+    let plot = lane.plot;
+    let overlay = chart.layout == LinkedLayout::Overlay;
+    let format_x = chart.view.format_x.as_deref();
+    let x_ticks: Vec<Tick> = axis
+        .ticks(format_x)
+        .into_iter()
+        .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
+        .collect();
+    let mut offset = 0.0;
+    for (place, &index) in lane.channels.iter().enumerate() {
+        let channel = &chart.channels[index];
+        let y = y_axis(channel, linked, plot);
+        let ticks: Vec<Tick> = y_ticks(channel, &y)
+            .into_iter()
+            .filter_map(|(value, label)| y.map(value).map(|position| Tick { position, label }))
+            .collect();
+        let axis_box = Rect::from_x_y_ranges(plot.min.x - offset..=plot.max.x, plot.y_range());
+        let color = overlay.then(|| channel_color(chart, theme, index));
+        frame::paint_axis_in(ui, axis_box, Side::Left, &ticks, place == 0, color);
+        if overlay {
+            let title = channel
+                .unit
+                .clone()
+                .unwrap_or_else(|| channel.label.clone());
+            let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
+            let text = galley(ui, title, font);
+            let at = Align2::RIGHT_BOTTOM
+                .anchor_size(pos2(axis_box.min.x + 4.0, plot.min.y - 6.0), text.size());
+            ui.painter()
+                .galley(at.min, text, color.unwrap_or(theme.text()));
+        }
+        offset += widths[index];
+    }
+    frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, true);
+    frame::paint_references(
+        ui,
+        plot,
+        RefAxis::Across,
+        &chart.x_references,
+        &|value| match value {
+            XValue::Number(value) => axis.map(value),
+            XValue::Date(_) => None,
+        },
+    );
+    let mut order = lane.channels.clone();
+    if let Some(front) = linked.front
+        && let Some(place) = order.iter().position(|index| *index == front)
+    {
+        let index = order.remove(place);
+        order.push(index);
+    }
+    let painter = ui.painter_at(plot.expand(1.0));
+    for index in order {
+        let channel = &chart.channels[index];
+        let y = y_axis(channel, linked, plot);
+        let color = channel_color(chart, theme, index);
+        let window = channel.window(axis.domain);
+        let place = |x: f64, value: f64| Some(pos2(axis.map(x)?, y.map(value)?));
+        if linked.shows(&channel.id, Layer::Band) {
+            let fill = color.gamma_multiply(if overlay { 0.12 } else { 0.15 });
+            let limits: Vec<Option<(Pos2, Pos2)>> = window
+                .iter()
+                .map(|s| {
+                    let (lower, upper) = s.limits?;
+                    Some((place(s.x, lower)?, place(s.x, upper)?))
+                })
+                .collect();
+            painter.add(envelope(&limits, fill));
+            let band: Vec<Option<(Pos2, Pos2)>> = channel
+                .band
+                .iter()
+                .map(|(x, lower, upper)| Some((place(*x, *lower)?, place(*x, *upper)?)))
+                .collect();
+            painter.add(envelope(&band, fill));
+        }
+        if linked.shows(&channel.id, Layer::Baseline)
+            && let Some(level) = channel.baseline.and_then(|level| y.map(level))
+        {
+            painter.extend(Shape::dotted_line(
+                &[pos2(plot.min.x, level), pos2(plot.max.x, level)],
+                baseline_color(chart, theme, color),
+                3.0,
+                if overlay { 1.25 } else { 1.0 },
+            ));
+        }
+        if linked.shows(&channel.id, Layer::Threshold)
+            && let Some(level) = channel.threshold
+        {
+            let reference = crate::chart::Reference::line("threshold", "Threshold", level);
+            frame::paint_references(ui, plot, RefAxis::Up, &[reference], &|value| match value {
+                XValue::Number(value) => y.map(value),
+                XValue::Date(_) => None,
+            });
+        }
+        if linked.shows(&channel.id, Layer::Reference) {
+            let points: Vec<Pos2> = channel
+                .reference
+                .iter()
+                .filter_map(|(x, value)| place(*x, *value))
+                .collect();
+            painter.extend(Shape::dashed_line(
+                &points,
+                Stroke::new(1.5, reference_color(chart, theme, color)),
+                5.0,
+                3.0,
+            ));
+        }
+        if linked.shows(&channel.id, Layer::Trace) {
+            for run in trace(window, axis, &y) {
+                painter.add(Shape::line(run, Stroke::new(1.5, color)));
+            }
+        }
+        points(chart, ui, id, index, axis, &y, plot, linked, theme);
+    }
+    // Peak-to-peak rings each channel's lowest and highest sample in view.
+    if linked.selected.as_deref() == Some("peak") {
+        for &index in &lane.channels {
+            let channel = &chart.channels[index];
+            let y = y_axis(channel, linked, plot);
+            for target in [Target::Minimum, Target::Maximum] {
+                if let Some(x) = channel.place(target, axis.domain)
+                    && let Some(reading) = channel.sample_at(x, axis.scale)
+                    && let (Some(px), Some(py)) = (axis.map(x), y.map(reading.y))
+                {
+                    painter.circle_stroke(pos2(px, py), 5.0, Stroke::new(3.0, theme.focus()));
+                }
+            }
+        }
+    }
+}
+
+/// An area between lower and upper limits, broken where a limit is missing.
+fn envelope(limits: &[Option<(Pos2, Pos2)>], fill: Color32) -> Shape {
+    let mut mesh = Mesh::default();
+    for pair in limits.windows(2) {
+        let (Some((a_low, a_high)), Some((b_low, b_high))) = (pair[0], pair[1]) else {
+            continue;
+        };
+        let base = mesh.vertices.len() as u32;
+        for point in [a_low, a_high, b_high, b_low] {
+            mesh.colored_vertex(point, fill);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    Shape::mesh(mesh)
+}
+
+/// The trace's runs, keeping each pixel column's first, lowest, highest and last sample
+/// (RC-CHART-15.1).
+fn trace(window: &[Sample], x: &Axis, y: &Axis) -> Vec<Vec<Pos2>> {
+    let mut runs: Vec<Vec<Pos2>> = Vec::new();
+    let mut run: Vec<(f32, Pos2)> = Vec::new();
+    let flush = |run: &mut Vec<(f32, Pos2)>, runs: &mut Vec<Vec<Pos2>>| {
+        if run.len() > 1 {
+            runs.push(reduce(run));
+        }
+        run.clear();
+    };
+    for sample in window {
+        match (x.map(sample.x), y.map(sample.y)) {
+            (Some(px), Some(py)) if sample.y.is_finite() => run.push((px.floor(), pos2(px, py))),
+            _ => flush(&mut run, &mut runs),
+        }
+    }
+    flush(&mut run, &mut runs);
+    runs
+}
+
+fn reduce(run: &[(f32, Pos2)]) -> Vec<Pos2> {
+    let mut kept = Vec::new();
+    let mut start = 0;
+    while start < run.len() {
+        let column = run[start].0;
+        let end = run[start..]
+            .iter()
+            .position(|(other, _)| (*other - column).abs() > 0.5)
+            .map_or(run.len(), |offset| start + offset);
+        let members = &run[start..end];
+        // Screen y grows downward: the lowest value has the largest y.
+        let low = (0..members.len())
+            .max_by(|a, b| members[*a].1.y.total_cmp(&members[*b].1.y))
+            .unwrap_or(0);
+        let high = (0..members.len())
+            .min_by(|a, b| members[*a].1.y.total_cmp(&members[*b].1.y))
+            .unwrap_or(0);
+        let mut chosen = vec![0, low, high, members.len() - 1];
+        chosen.sort_unstable();
+        chosen.dedup();
+        kept.extend(chosen.into_iter().map(|index| members[index].1));
+        start = end;
+    }
+    kept
+}
+
+/// A channel's fixed points: labelled circles that select their readout row.
+#[allow(clippy::too_many_arguments)]
+fn points(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    index: usize,
+    x: &Axis,
+    y: &Axis,
+    plot: Rect,
+    linked: &mut LinkedMemory,
+    theme: &Theme,
+) {
+    let channel = &chart.channels[index];
+    let color = channel_color(chart, theme, index);
+    for point in &channel.points {
+        let (Some(px), Some(py)) = (x.map(point.x), y.map(point.y)) else {
+            continue;
+        };
+        let centre = pos2(px, py);
+        if !plot.contains(centre) {
+            continue;
+        }
+        let key = format!("point:{}:{}", channel.id, point.id);
+        let selected = linked.selected.as_deref() == Some(key.as_str());
+        let font = theme.font(theme.tokens.font_size_xs, Weight::Medium);
+        let text = galley(ui, &point.label, font);
+        let label = Align2::LEFT_BOTTOM.anchor_size(centre + vec2(6.0, -4.0), text.size());
+        let response = ui
+            .interact(
+                Rect::from_center_size(centre, vec2(12.0, 12.0)).union(label),
+                id.with(&key),
+                Sense::click(),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let name = format!(
+            "{}, {} {}, {} {}",
+            point.label,
+            chart.view.label(),
+            chart.view.write(point.x),
+            channel.label,
+            channel.write(point.y)
+        );
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &name));
+        if response.clicked() {
+            linked.selected = if selected { None } else { Some(key.clone()) };
+        }
+        let selected = linked.selected.as_deref() == Some(key.as_str());
+        let painter = ui.painter_at(plot.expand(16.0));
+        let ring = if selected || focus_visible(&response) {
+            Stroke::new(3.0, theme.focus())
+        } else {
+            Stroke::new(1.0, color)
+        };
+        painter.circle(
+            centre,
+            4.0,
+            color
+                .gamma_multiply(0.2)
+                .blend(theme.canvas().gamma_multiply(0.8)),
+            ring,
+        );
+        painter.galley(label.min, text, theme.text());
+    }
+}
+
+/// The value nearest `raw` among the samples of `channels` within 8 px, else `raw`.
+fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f64 {
+    let Some(at) = axis.map(raw) else {
+        return raw;
+    };
+    channels
+        .iter()
+        .flat_map(|&index| {
+            let samples = &chart.channels[index].samples;
+            let after = samples.partition_point(|s| s.x < raw);
+            [after.checked_sub(1), Some(after)]
+                .into_iter()
+                .flatten()
+                .filter_map(|i| samples.get(i))
+                .filter(|s| s.y.is_finite())
+                .filter_map(|s| axis.map(s.x).map(|px| (s.x, (px - at).abs())))
+                .collect::<Vec<_>>()
+        })
+        .filter(|(_, distance)| *distance <= SNAP)
+        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)))
+        .map_or(raw, |(x, _)| x)
+}
+
+/// The cursors and markers: draggable, focusable sliders across every plot (RC-CHART-15.2).
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn lines(
+    chart: &LinkedLineChart,
+    ui: &mut Ui,
+    id: Id,
+    lanes: &[Lane],
+    axis: &Axis,
+    extent: (f64, f64),
+    linked: &mut LinkedMemory,
+    theme: &Theme,
+) {
+    let scale = axis.scale;
+    let marks: Vec<(String, String, bool, bool)> = linked
+        .cursors()
+        .iter()
+        .map(|c| {
+            (
+                format!("cursor:{}", c.id),
+                format!("Cursor {}", c.name()),
+                true,
+                c.permanent,
+            )
+        })
+        .chain(linked.markers().iter().map(|m| {
+            (
+                format!("marker:{}", m.id),
+                format!("Marker {}", m.name()),
+                false,
+                m.permanent,
+            )
+        }))
+        .collect();
+    let value_of = |linked: &LinkedMemory, key: &str| {
+        let (kind, mark) = key.split_once(':').unwrap_or_default();
+        let list = if kind == "cursor" {
+            linked.cursors()
+        } else {
+            linked.markers()
+        };
+        list.iter()
+            .find(|line| line.id == mark)
+            .map(|line| (line.value, line.name().to_owned()))
+    };
+    for (key, name, is_cursor, permanent) in marks {
+        let Some((value, short)) = value_of(linked, &key) else {
+            continue;
+        };
+        if !axis.contains(value) {
+            continue;
+        }
+        let Some(px) = axis.map(value) else { continue };
+        let slider_id = id.with(("mark", &key));
+        let mut focused = false;
+        for (place, lane) in lanes.iter().enumerate() {
+            let strip = Rect::from_x_y_ranges(px - 4.0..=px + 4.0, lane.plot.y_range());
+            let handle = if place == 0 {
+                slider_id
+            } else {
+                id.with(("mark", &key, place))
+            };
+            let sense = if place == 0 {
+                Sense::click_and_drag()
+            } else {
+                Sense::CLICK | Sense::DRAG
+            };
+            let response = ui
+                .interact(strip, handle, sense)
+                .on_hover_cursor(CursorIcon::ResizeHorizontal);
+            if place == 0 {
+                let span = (scale.forward(axis.domain.1).unwrap_or(1.0)
+                    - scale.forward(axis.domain.0).unwrap_or(0.0))
+                .max(f64::MIN_POSITIVE);
+                let percent = (scale.forward(value).unwrap_or(0.0)
+                    - scale.forward(axis.domain.0).unwrap_or(0.0))
+                    / span
+                    * 100.0;
+                let text = slider_text(chart, value, lanes);
+                response.widget_info(|| WidgetInfo::slider(true, percent, &name));
+                ui.ctx()
+                    .accesskit_node_builder(slider_id, |node| node.set_value(text));
+                focused = response.has_focus();
+            }
+            if response.drag_started() || response.clicked() {
+                linked.dragging = response.drag_started().then(|| key.clone());
+                linked.selected = Some(key.clone());
+                ui.memory_mut(|m| m.request_focus(slider_id));
+            }
+            if response.dragged()
+                && linked.dragging.as_deref() == Some(key.as_str())
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                let raw = axis.invert(pos.x).clamp(extent.0, extent.1);
+                linked.move_mark(&key, snap(chart, &lane.channels, raw, axis));
+            }
+            if response.drag_stopped() {
+                linked.dragging = None;
+            }
+            let label = if is_cursor {
+                "Delete cursor"
+            } else {
+                "Delete marker"
+            };
+            context_menu(&response, |menu| {
+                if menu.add(MenuItem::new(label).enabled(!permanent)).clicked() {
+                    linked.delete(&key);
+                }
+            });
+        }
+        if focused {
+            move_by_keys(
+                chart,
+                ui,
+                (slider_id, &key, value),
+                lanes,
+                axis,
+                extent,
+                permanent,
+                linked,
+            );
+        }
+        // Paint where the line is now.
+        let Some((value, _)) = value_of(linked, &key) else {
+            continue;
+        };
+        let Some(px) = axis.map(value).filter(|_| axis.contains(value)) else {
+            continue;
+        };
+        let dragging = linked.dragging.as_deref() == Some(key.as_str());
+        let selected = linked.selected.as_deref() == Some(key.as_str())
+            || (linked.selected.as_deref() == Some("delta")
+                && (key == "cursor:A" || key == "cursor:B"));
+        let active = dragging || focused;
+        let color = if selected {
+            theme.focus()
+        } else {
+            theme.text()
+        };
+        let stroke = Stroke::new(if active { 2.0 } else { 1.0 }, color);
+        for lane in lanes {
+            let plot = lane.plot;
+            let painter = ui.painter_at(plot.expand(1.0));
+            let ends = [pos2(px, plot.min.y), pos2(px, plot.max.y)];
+            if is_cursor {
+                painter.line_segment(ends, stroke);
+            } else {
+                painter.extend(Shape::dashed_line(&ends, stroke, 2.0, 3.0));
+            }
+            let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
+            let text = galley(ui, &short, font);
+            let at = if px + 4.0 + text.size().x > plot.max.x {
+                Align2::RIGHT_TOP.anchor_size(pos2(px - 4.0, plot.min.y + 2.0), text.size())
+            } else {
+                Align2::LEFT_TOP.anchor_size(pos2(px + 4.0, plot.min.y + 2.0), text.size())
+            };
+            painter.galley(at.min, text, color);
+            for &index in &lane.channels {
+                let channel = &chart.channels[index];
+                if !linked.shows(&channel.id, Layer::Trace) {
+                    continue;
+                }
+                let y = y_axis(channel, linked, plot);
+                if let Some(reading) = channel.sample_at(value, scale)
+                    && let Some(py) = y.map(reading.y)
+                    && plot.y_range().contains(py)
+                {
+                    painter.circle_filled(pos2(px, py), 3.5, channel_color(chart, theme, index));
+                }
+            }
+        }
+    }
+}
+
+/// What a cursor's slider reads: `x 1.25, Voltage ≈3.2 V, Current 0.4 A`.
+fn slider_text(chart: &LinkedLineChart, value: f64, lanes: &[Lane]) -> String {
+    let mut parts = vec![format!(
+        "{} {}",
+        chart.view.label(),
+        chart.view.write(value)
+    )];
+    for lane in lanes {
+        for &index in &lane.channels {
+            let channel = &chart.channels[index];
+            let reading = channel.sample_at(value, chart.view.scale).map_or_else(
+                || "No data".to_owned(),
+                |reading| {
+                    let approx = if reading.interpolated { "≈" } else { "" };
+                    let unit = channel
+                        .unit
+                        .as_deref()
+                        .map_or_else(String::new, |unit| format!(" {unit}"));
+                    format!("{approx}{}{unit}", channel.write(reading.y))
+                },
+            );
+            parts.push(format!("{} {reading}", channel.label));
+        }
+    }
+    parts.join(", ")
+}
+
+/// Arrows move the focused line a hundredth of the view (Shift, a tenth), snapping toward
+/// samples ahead; Home and End take it to the view's edges; Delete removes it.
+#[allow(clippy::too_many_arguments)]
+fn move_by_keys(
+    chart: &LinkedLineChart,
+    ui: &Ui,
+    (slider, key, value): (Id, &str, f64),
+    lanes: &[Lane],
+    axis: &Axis,
+    extent: (f64, f64),
+    permanent: bool,
+    linked: &mut LinkedMemory,
+) {
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            slider,
+            EventFilter {
+                horizontal_arrows: true,
+                ..EventFilter::default()
+            },
+        );
+    });
+    let scale = axis.scale;
+    let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
+    let span = shown(axis.domain.1) - shown(axis.domain.0);
+    let (left, right, shift, home, end, delete) = ui.input(|input| {
+        (
+            input.key_pressed(Key::ArrowLeft),
+            input.key_pressed(Key::ArrowRight),
+            input.modifiers.shift,
+            input.key_pressed(Key::Home),
+            input.key_pressed(Key::End),
+            input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace),
+        )
+    });
+    let step = span * if shift { 0.1 } else { 0.01 };
+    let target = if left || right {
+        let raw = scale
+            .back(shown(value) + if left { -step } else { step })
+            .clamp(extent.0, extent.1)
+            .clamp(axis.domain.0, axis.domain.1);
+        let channels: Vec<usize> = lanes
+            .iter()
+            .flat_map(|lane| lane.channels.clone())
+            .collect();
+        let snapped = snap(chart, &channels, raw, axis);
+        // Snapping never moves the line back past where it was.
+        Some(if (snapped - value) * (raw - value) > 0.0 {
+            snapped
+        } else {
+            raw
+        })
+    } else if home {
+        Some(axis.domain.0.max(extent.0))
+    } else if end {
+        Some(axis.domain.1.min(extent.1))
+    } else {
+        None
+    };
+    if let Some(target) = target {
+        linked.move_mark(key, target);
+        linked.selected = Some(key.to_owned());
+    }
+    if delete && !permanent {
+        linked.delete(key);
+    }
+}

@@ -1,0 +1,370 @@
+//! Drawn values (RC-CHART-4): named images behind one tab stop, moved between by the arrow
+//! keys, each opening a tooltip while hovered or focused.
+
+use egui::{
+    Color32, EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+use super::frame::{Key2, Memory, ValueRef};
+use crate::common::focus_visible;
+
+/// Where a drawn value takes the pointer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Hit {
+    Rect(Rect),
+    Circle(Pos2, f32),
+    /// A ring segment from `start` to `end` turns, clockwise from the top.
+    Slice {
+        centre: Pos2,
+        inner: f32,
+        outer: f32,
+        start: f32,
+        end: f32,
+    },
+}
+
+impl Hit {
+    fn contains(&self, pos: Pos2) -> bool {
+        match *self {
+            Self::Rect(rect) => rect.expand(0.5).contains(pos),
+            // A point takes the pointer a little beyond its edge.
+            Self::Circle(centre, radius) => centre.distance(pos) <= radius + 3.0,
+            Self::Slice {
+                centre,
+                inner,
+                outer,
+                start,
+                end,
+            } => {
+                let offset = pos - centre;
+                let distance = offset.length();
+                let turn = (offset.x.atan2(-offset.y) / std::f32::consts::TAU).rem_euclid(1.0);
+                distance >= inner && distance <= outer && turn >= start && turn <= end
+            }
+        }
+    }
+
+    /// The box the value's widget takes, and its tooltip points at.
+    pub fn bounds(&self) -> Rect {
+        match *self {
+            Self::Rect(rect) => rect,
+            Self::Circle(centre, radius) => {
+                Rect::from_center_size(centre, Vec2::splat(radius * 2.0))
+            }
+            Self::Slice {
+                centre,
+                inner,
+                outer,
+                start,
+                end,
+            } => {
+                let at = |radius: f32, turn: f32| {
+                    let angle = turn * std::f32::consts::TAU;
+                    centre + vec2(angle.sin(), -angle.cos()) * radius
+                };
+                let middle = f32::midpoint(start, end);
+                let mut rect = Rect::from_two_pos(at(inner, start), at(outer, start));
+                for point in [
+                    at(inner, end),
+                    at(outer, end),
+                    at(outer, middle),
+                    at(inner, middle),
+                ] {
+                    rect.extend_with(point);
+                }
+                rect
+            }
+        }
+    }
+}
+
+/// What a value's tooltip shows (RC-CHART-4.4).
+pub(crate) struct Tip {
+    pub title: Option<String>,
+    pub color: Color32,
+    pub label: String,
+    pub value: String,
+}
+
+/// A drawn value: its identity, its series row for the keyboard, where it sits along the shared
+/// axis, its shape, its name and its tooltip.
+pub(crate) struct Mark {
+    pub key: Key2,
+    pub row: usize,
+    pub along: f64,
+    pub hit: Hit,
+    pub name: String,
+    pub tip: Tip,
+}
+
+/// How the arrow keys move between values.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Nav {
+    /// Along a series with left and right, between series with up and down; `swap` turns them
+    /// for a horizontal bar chart, whose categories run down.
+    Series { swap: bool },
+    /// A calendar's days: up and down a day, left and right a week.
+    Calendar,
+}
+
+/// The values' state this frame.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct State {
+    /// The hovered or focused value.
+    pub active: Option<usize>,
+    /// The value with the keyboard's focus ring.
+    pub ring: Option<usize>,
+}
+
+impl State {
+    pub fn is_active(&self, index: usize) -> bool {
+        self.active == Some(index)
+    }
+
+    pub fn has_ring(&self, index: usize) -> bool {
+        self.ring == Some(index)
+    }
+}
+
+fn value_id(chart: Id, key: &Key2) -> Id {
+    chart.with(("value", key))
+}
+
+/// Indices of `marks` grouped by row, each row ordered along the axis, given order breaking ties.
+fn rows(marks: &[Mark]) -> Vec<Vec<usize>> {
+    let mut rows: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (index, mark) in marks.iter().enumerate() {
+        match rows.iter_mut().find(|(row, _)| *row == mark.row) {
+            Some((_, members)) => members.push(index),
+            None => rows.push((mark.row, vec![index])),
+        }
+    }
+    rows.into_iter()
+        .map(|(_, mut members)| {
+            members.sort_by(|a, b| marks[*a].along.total_cmp(&marks[*b].along));
+            members
+        })
+        .collect()
+}
+
+fn step(marks: &[Mark], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
+    let pressed = |key| ui.input(|input| input.key_pressed(key) && !input.modifiers.any());
+    if nav == Nav::Calendar {
+        let count = marks.len();
+        let offset = |by: isize| current.checked_add_signed(by).filter(|next| *next < count);
+        return if pressed(Key::ArrowUp) {
+            offset(-1)
+        } else if pressed(Key::ArrowDown) {
+            offset(1)
+        } else if pressed(Key::ArrowLeft) {
+            offset(-7)
+        } else if pressed(Key::ArrowRight) {
+            offset(7)
+        } else if pressed(Key::Home) {
+            Some(current % 7)
+        } else if pressed(Key::End) {
+            Some(current + (count - 1 - current) / 7 * 7)
+        } else {
+            None
+        };
+    }
+    let Nav::Series { swap } = nav else {
+        return None;
+    };
+    let (next, previous, next_row, previous_row) = if swap {
+        (
+            Key::ArrowDown,
+            Key::ArrowUp,
+            Key::ArrowRight,
+            Key::ArrowLeft,
+        )
+    } else {
+        (
+            Key::ArrowRight,
+            Key::ArrowLeft,
+            Key::ArrowDown,
+            Key::ArrowUp,
+        )
+    };
+    let rows = rows(marks);
+    let (row, place) = rows.iter().enumerate().find_map(|(row, members)| {
+        members
+            .iter()
+            .position(|member| *member == current)
+            .map(|place| (row, place))
+    })?;
+    let members = &rows[row];
+    let nearest = |row: &Vec<usize>| {
+        let along = marks[current].along;
+        row.iter().copied().min_by(|a, b| {
+            (marks[*a].along - along)
+                .abs()
+                .total_cmp(&(marks[*b].along - along).abs())
+                .then(a.cmp(b))
+        })
+    };
+    if pressed(next) {
+        members.get(place + 1).copied()
+    } else if pressed(previous) {
+        place.checked_sub(1).map(|place| members[place])
+    } else if pressed(Key::Home) {
+        members.first().copied()
+    } else if pressed(Key::End) {
+        members.last().copied()
+    } else if pressed(next_row) {
+        rows.get(row + 1).and_then(nearest)
+    } else if pressed(previous_row) {
+        row.checked_sub(1).and_then(|row| nearest(&rows[row]))
+    } else {
+        None
+    }
+}
+
+/// Registers the values as named images, moves the keyboard's value, finds the hovered one and
+/// shows the active value's tooltip. Paint the values after, with the returned state.
+pub(crate) fn interact(
+    ui: &mut Ui,
+    chart: Id,
+    memory: &mut Memory,
+    marks: &[Mark],
+    nav: Nav,
+    area: Rect,
+) -> State {
+    if marks.is_empty() {
+        memory.current = None;
+        return State::default();
+    }
+    let mut current = memory
+        .current
+        .as_ref()
+        .and_then(|key| marks.iter().position(|mark| &mark.key == key))
+        .unwrap_or(0);
+    if ui.memory(|m| m.has_focus(value_id(chart, &marks[current].key))) {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                value_id(chart, &marks[current].key),
+                EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: true,
+                    ..EventFilter::default()
+                },
+            );
+        });
+        if let Some(next) = step(marks, current, nav, ui).filter(|next| *next != current) {
+            current = next;
+            ui.memory_mut(|m| m.request_focus(value_id(chart, &marks[next].key)));
+        }
+    }
+    let hovered = if ui.rect_contains_pointer(area) {
+        ui.ctx()
+            .pointer_hover_pos()
+            .and_then(|pos| marks.iter().rposition(|mark| mark.hit.contains(pos)))
+    } else {
+        None
+    };
+    if let Some(hovered) = hovered
+        && ui.input(|input| input.pointer.primary_pressed())
+    {
+        current = hovered;
+        ui.memory_mut(|m| m.request_focus(value_id(chart, &marks[hovered].key)));
+    }
+    memory.current = Some(marks[current].key.clone());
+    let mut focused = None;
+    for (index, mark) in marks.iter().enumerate() {
+        let sense = if index == current {
+            Sense::FOCUSABLE
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(mark.hit.bounds(), value_id(chart, &mark.key), sense);
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &mark.name));
+        if index == current && response.has_focus() {
+            focused = Some((index, focus_visible(&response)));
+        }
+    }
+    let active = hovered.or(focused.map(|(index, _)| index));
+    let active_key = active.map(|index| &marks[index].key);
+    if active_key != memory.dismissed.as_ref() {
+        memory.dismissed = None;
+    }
+    if active.is_some() && ui.input(|input| input.key_pressed(Key::Escape)) {
+        memory.dismissed = active_key.cloned();
+    }
+    if let Some(index) = active
+        && memory.dismissed.is_none()
+    {
+        tooltip(ui, chart, &marks[index]);
+    }
+    State {
+        active,
+        ring: focused.and_then(|(index, ring)| ring.then_some(index)),
+    }
+}
+
+/// The active value as the chart reports it.
+pub(crate) fn active_ref(marks: &[Mark], state: State) -> Option<ValueRef> {
+    state.active.map(|index| ValueRef {
+        series: marks[index].key.0.clone(),
+        index: marks[index].key.1,
+    })
+}
+
+/// The tooltip: the place, a swatch in the series' color, the series and the value in strong
+/// (RC-CHART-4.4). Drawn as the default (label) tooltip: canvas text on the text color.
+fn tooltip(ui: &Ui, chart: Id, mark: &Mark) {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let frame = Frame::new()
+        .fill(theme.text())
+        .corner_radius(rusty_theme::radius(tokens.radius_sm))
+        .inner_margin(Margin::symmetric(8, 4))
+        .shadow(rusty_theme::shadow(&theme));
+    let color = theme.canvas();
+    let regular = theme.font(tokens.font_size_sm, Weight::Regular);
+    let strong = theme.font(tokens.font_size_sm, Weight::Strong);
+    egui::Popup::new(
+        chart.with("tooltip"),
+        ui.ctx().clone(),
+        mark.hit.bounds(),
+        ui.layer_id(),
+    )
+    .kind(egui::PopupKind::Tooltip)
+    .open(true)
+    .gap(6.0)
+    .frame(frame)
+    .interactable(false)
+    .show(|ui| {
+        ui.style_mut().interaction.selectable_labels = false;
+        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+        if let Some(title) = &mark.tip.title {
+            ui.label(
+                egui::RichText::new(title)
+                    .color(color.gamma_multiply(0.85))
+                    .font(regular.clone()),
+            );
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let (rect, _) = ui.allocate_exact_size(vec2(12.0, 8.0), Sense::hover());
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(rect.min.x, rect.min.y), Vec2::splat(8.0)),
+                rusty_theme::radius(tokens.radius_xs),
+                mark.tip.color,
+            );
+            ui.label(
+                egui::RichText::new(&mark.tip.label)
+                    .color(color)
+                    .font(regular),
+            );
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(&mark.tip.value)
+                    .color(color)
+                    .font(strong),
+            );
+        });
+    });
+}

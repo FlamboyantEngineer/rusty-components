@@ -1,0 +1,592 @@
+//! The chart labs: bar, line, donut and scatter charts with references; the calendar heatmap;
+//! sparklines; the event chart and the linked line chart on a numeric viewport.
+
+use egui::Ui;
+use rusty_components::{
+    AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
+    ChartEvent, ChartResponse, Date, DonutChart, DonutSegment, EventChart, LineChart, LineSeries,
+    LineVariant, LinkedChannel, LinkedLayout, LinkedLineChart, Reference, ScatterChart,
+    ScatterPoint, ScatterSeries, SegmentedChoice, Sparkline, SparklineMarker, SparklineVariant,
+    Switch, Tone, ViewResponse,
+};
+
+use crate::section::{caption, row, section};
+
+/// What the chart samples keep between frames.
+#[derive(Debug, Default)]
+pub struct ChartState {
+    events: Vec<String>,
+    stacked: bool,
+    horizontal: bool,
+    area: bool,
+    empty: bool,
+    monday: bool,
+    second_quarter: bool,
+    y_axes: bool,
+    log_x: bool,
+}
+
+impl ChartState {
+    /// The events the samples reported, newest last.
+    pub fn events(&self) -> &[String] {
+        &self.events
+    }
+
+    fn report(&mut self, chart: &str, response: &ChartResponse) {
+        if response.hidden_changed {
+            let hidden = if response.hidden.is_empty() {
+                "none".to_owned()
+            } else {
+                response.hidden.join(", ")
+            };
+            self.events
+                .push(format!("{chart}: hidden series: {hidden}"));
+        }
+        if response.view_changed {
+            let view = if response.table_view {
+                "table"
+            } else {
+                "chart"
+            };
+            self.events.push(format!("{chart}: view: {view}"));
+        }
+    }
+}
+
+impl ChartState {
+    fn note(&mut self, event: String) {
+        if self.events.last() != Some(&event) {
+            self.events.push(event);
+        }
+    }
+
+    fn report_view(&mut self, chart: &str, response: &ViewResponse) {
+        self.report(chart, &response.chart);
+        if response.range_changed {
+            let (from, to) = response.visible_range;
+            self.note(format!("{chart}: visible {from:.3} to {to:.3}"));
+        }
+    }
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).unwrap_or_else(|| Date::from_days(0))
+}
+
+const QUARTERS: [&str; 4] = ["Q1", "Q2", "Q3", "Q4"];
+
+fn crates() -> [BarSeries; 3] {
+    [
+        BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0, 48.0]),
+        BarSeries::new("pears", "Pears", [24.0, 31.0, 28.0, 35.0]),
+        BarSeries::new("plums", "Plums", [12.0, 18.0, 26.0, 15.0]),
+    ]
+}
+
+/// The bar, line, donut and scatter charts.
+pub fn chart(ui: &mut Ui, state: &mut ChartState) {
+    section(
+        ui,
+        "Bar chart",
+        "Grouped or stacked, vertical or horizontal. Hover or tab to a bar; arrows move between values and series.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.stacked, "Stacked"));
+                ui.add(Switch::new(&mut state.horizontal, "Horizontal"));
+                ui.add(Switch::new(&mut state.empty, "No data"));
+            });
+            ui.add_space(8.0);
+            let [apples, pears, plums] = crates();
+            let mut chart = BarChart::new("crates", "Crates sold")
+                .categories(QUARTERS)
+                .layout(if state.stacked {
+                    BarLayout::Stacked
+                } else {
+                    BarLayout::Grouped
+                })
+                .orientation(if state.horizontal {
+                    BarOrientation::Horizontal
+                } else {
+                    BarOrientation::Vertical
+                })
+                .category_label("Quarter")
+                .reference(Reference::line("goal", "Goal", 50.0).tone(Tone::Info));
+            if !state.empty {
+                chart = chart.series(apples).series(pears).series(plums);
+            }
+            let response = chart.show(ui);
+            state.report("Crates sold", &response);
+        },
+    );
+    section(
+        ui,
+        "Tones and a summary",
+        "Series take a tone's color; neutral is the strong border. The summary can show under the title.",
+        |ui| {
+            let weeks = ["Week 1", "Week 2", "Week 3", "Week 4", "Week 5"];
+            let response = BarChart::new("checks", "Checks per week")
+                .categories(weeks)
+                .layout(BarLayout::Stacked)
+                .series(
+                    BarSeries::new("passed", "Passed", [180.0, 192.0, 201.0, 188.0, 214.0])
+                        .tone(Tone::Success),
+                )
+                .series(
+                    BarSeries::new("failed", "Failed", [14.0, 9.0, 11.0, 22.0, 6.0])
+                        .tone(Tone::Danger),
+                )
+                .series(
+                    BarSeries::new("skipped", "Skipped", [6.0, 4.0, 3.0, 5.0, 2.0])
+                        .tone(Tone::Neutral),
+                )
+                .height(200.0)
+                .show_summary(true)
+                .show(ui);
+            state.report("Checks per week", &response);
+        },
+    );
+    section(
+        ui,
+        "Line chart",
+        "Dates make a calendar axis. A missing value breaks the line; a neutral series is dashed. References mark a target and a band.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.area, "Area"));
+            });
+            ui.add_space(8.0);
+            let days = [
+                "2026-03-02",
+                "2026-03-03",
+                "2026-03-04",
+                "2026-03-05",
+                "2026-03-06",
+                "2026-03-09",
+                "2026-03-10",
+                "2026-03-11",
+                "2026-03-12",
+                "2026-03-13",
+            ];
+            let remaining = [
+                40.0,
+                38.0,
+                35.0,
+                35.0,
+                30.0,
+                f64::NAN,
+                24.0,
+                19.0,
+                14.0,
+                9.0,
+            ];
+            let response = LineChart::new("burndown", "Sprint burndown")
+                .series(LineSeries::new(
+                    "remaining",
+                    "Remaining",
+                    days.iter().map(|day| date(day)).zip(remaining),
+                ))
+                .series(
+                    LineSeries::new(
+                        "ideal",
+                        "Ideal",
+                        [(date(days[0]), 40.0), (date(days[9]), 0.0)],
+                    )
+                    .tone(Tone::Neutral),
+                )
+                .variant(if state.area {
+                    LineVariant::Area
+                } else {
+                    LineVariant::Line
+                })
+                .category_label("Day")
+                .reference(Reference::band("buffer", "Buffer", 0.0, 10.0).tone(Tone::Success))
+                .x_reference(
+                    Reference::line("review", "Review", date("2026-03-06")).tone(Tone::Warning),
+                )
+                .show_summary(true)
+                .show(ui);
+            state.report("Sprint burndown", &response);
+            ui.add_space(12.0);
+            let minutes = [6.2, 6.8, 6.1, 7.4, 9.2, 8.1, 7.3, 6.9];
+            let response = LineChart::new("builds", "Build minutes")
+                .series(LineSeries::new(
+                    "minutes",
+                    "Build minutes",
+                    (1201..).map(f64::from).zip(minutes),
+                ))
+                .reference(Reference::line("budget", "Budget", 8.0).tone(Tone::Danger))
+                .height(180.0)
+                .show(ui);
+            state.report("Build minutes", &response);
+        },
+    );
+    section(
+        ui,
+        "Donut chart",
+        "Slices clockwise from the top around the total. The legend always shows.",
+        |ui| {
+            row(ui, |ui| {
+                let response = DonutChart::new("results", "Test results")
+                    .segment(DonutSegment::new("passed", "Passed", 214.0).tone(Tone::Success))
+                    .segment(DonutSegment::new("failed", "Failed", 6.0).tone(Tone::Danger))
+                    .segment(DonutSegment::new("blocked", "Blocked", 9.0).tone(Tone::Warning))
+                    .segment(DonutSegment::new("skipped", "Skipped", 2.0).tone(Tone::Neutral))
+                    .show(ui);
+                state.report("Test results", &response);
+            });
+            ui.add_space(12.0);
+            let response = DonutChart::new("fruit", "Fruit sold")
+                .segment(DonutSegment::new("apples", "Apples", 48.0))
+                .segment(DonutSegment::new("pears", "Pears", 35.0))
+                .segment(DonutSegment::new("plums", "Plums", 15.0))
+                .segment(DonutSegment::new("figs", "Figs", 9.0))
+                .diameter(200.0)
+                .show(ui);
+            state.report("Fruit sold", &response);
+        },
+    );
+    section(
+        ui,
+        "Scatter chart",
+        "Observations on two linear axes; labelled ones name themselves in the tooltip.",
+        |ui| {
+            let heights = [
+                (152.0, 48.0),
+                (160.0, 55.0),
+                (165.0, 61.0),
+                (171.0, 66.0),
+                (178.0, 72.0),
+                (183.0, 80.0),
+                (169.0, 58.0),
+            ];
+            let spans = [
+                (148.0, 44.0),
+                (156.0, 50.0),
+                (162.0, 53.0),
+                (175.0, 64.0),
+                (181.0, 70.0),
+            ];
+            let response = ScatterChart::new("measures", "Height and weight")
+                .series(ScatterSeries::new(
+                    "first",
+                    "First group",
+                    heights.map(ScatterPoint::from),
+                ))
+                .series(ScatterSeries::new(
+                    "second",
+                    "Second group",
+                    spans.iter().enumerate().map(|(index, (x, y))| {
+                        let point = ScatterPoint::new(*x, *y);
+                        if index == 3 {
+                            point.label("Tallest of the week")
+                        } else {
+                            point
+                        }
+                    }),
+                ))
+                .x_label("Height")
+                .y_label("Weight")
+                .show(ui);
+            state.report("Height and weight", &response);
+        },
+    );
+    section(
+        ui,
+        "Table view",
+        "The toggle shows the values as a table, hidden series included.",
+        |ui| {
+            let [apples, pears, plums] = crates();
+            let response = BarChart::new("crates-table", "Crates sold, as a table")
+                .categories(QUARTERS)
+                .series(apples)
+                .series(pears)
+                .series(plums)
+                .category_label("Quarter")
+                .default_hidden(["plums"])
+                .default_table_view(true)
+                .show(ui);
+            state.report("Crates sold, as a table", &response);
+        },
+    );
+}
+
+/// Daily counts over a quarter from `first`: quiet weekends, a missing reading every 17th day,
+/// no entry every 23rd day, and one outlier above the scale's bound.
+fn quarter(first: &str, length: i64, seed: i64) -> Vec<(Date, f64)> {
+    let start = date(first);
+    (0..length)
+        .filter(|offset| offset % 23 != 22)
+        .map(|offset| {
+            let day = start.add_days(offset);
+            let base = if matches!(day.weekday(), 0 | 6) { 1 } else { 6 };
+            let value = if offset == 40 {
+                48.0
+            } else if offset % 17 == 16 {
+                f64::NAN
+            } else {
+                (base + (offset * 7 + seed) % 11) as f64
+            };
+            (day, value)
+        })
+        .collect()
+}
+
+/// The calendar heatmap.
+pub fn heatmap(ui: &mut Ui, state: &mut ChartState) {
+    section(
+        ui,
+        "Calendar heatmap",
+        "A week per column, a weekday per row, five levels. Missing readings are dashed, days without an entry faded. Arrows move a day or a week.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.monday, "Weeks start on Monday"));
+                let mut which = u8::from(state.second_quarter);
+                ui.add(SegmentedChoice::new(
+                    &mut which,
+                    [(0, "First quarter"), (1, "Second quarter")],
+                ));
+                state.second_quarter = which == 1;
+            });
+            ui.add_space(8.0);
+            let (start, end, seed) = if state.second_quarter {
+                ("2028-04-01", "2028-06-30", 5)
+            } else {
+                ("2028-01-01", "2028-03-31", 3)
+            };
+            let response = CalendarHeatmap::new("sign-ins", "Daily sign-ins")
+                .days(quarter(start, 91, seed))
+                .start(date(start))
+                .end(date(end))
+                .first_day_of_week(u32::from(state.monday))
+                .max_value(20.0)
+                .show_summary(true)
+                .show(ui);
+            state.report("Daily sign-ins", &response);
+        },
+    );
+    section(
+        ui,
+        "Small squares",
+        "A long range shrinks its squares to fit, down to 8 points.",
+        |ui| {
+            let response = CalendarHeatmap::new("year", "A year of readings")
+                .days(quarter("2027-01-01", 365, 7))
+                .show(ui);
+            state.report("A year of readings", &response);
+        },
+    );
+}
+
+/// Sparklines.
+pub fn sparkline(ui: &mut Ui) {
+    let week = [4.0, 9.0, 7.0, 12.0, 18.0, 11.0, 15.0];
+    section(
+        ui,
+        "Sparkline",
+        "A word-sized line with no axes, named by its label and described by its lowest, highest and last values.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Sparkline::new(week).label("Sign-ins this week"));
+                caption(ui, "Line");
+                ui.add(
+                    Sparkline::new(week)
+                        .label("Sign-ins this week, as an area")
+                        .variant(SparklineVariant::Area),
+                );
+                caption(ui, "Area");
+                ui.add(
+                    Sparkline::new(week)
+                        .label("Sign-ins this week, marked")
+                        .markers([
+                            SparklineMarker::Min,
+                            SparklineMarker::Max,
+                            SparklineMarker::Last,
+                        ]),
+                );
+                caption(ui, "Markers");
+            });
+        },
+    );
+    section(
+        ui,
+        "Gaps and edges",
+        "Values that are not numbers leave gaps; a value alone is a dot. Values cross zero, and the area fills toward it.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(
+                    Sparkline::new([3.0, 5.0, f64::NAN, 6.0, f64::NAN, 4.0, 7.0, 8.0])
+                        .label("Readings with gaps"),
+                );
+                caption(ui, "Gaps");
+                ui.add(
+                    Sparkline::new([4.0, -2.0, 3.0, -5.0, 6.0, 1.0])
+                        .label("Balance")
+                        .variant(SparklineVariant::Area),
+                );
+                caption(ui, "Across zero");
+                ui.add(Sparkline::new([5.0, 5.0, 5.0, 5.0]).label("Flat"));
+                caption(ui, "Flat");
+                ui.add(Sparkline::new([f64::NAN]).label("No readings"));
+                caption(ui, "No data");
+            });
+        },
+    );
+    section(
+        ui,
+        "Sizes",
+        "Any box: a wide trend beside a figure, a narrow one in a table cell.",
+        |ui| {
+            row(ui, |ui| {
+                let trend = [
+                    12.0, 14.0, 13.0, 17.0, 16.0, 21.0, 19.0, 24.0, 23.0, 27.0, 26.0, 31.0,
+                ];
+                ui.add(
+                    Sparkline::new(trend)
+                        .label("Monthly visitors")
+                        .size(200.0, 40.0)
+                        .variant(SparklineVariant::Area)
+                        .markers([SparklineMarker::Last]),
+                );
+                ui.add(
+                    Sparkline::new(trend)
+                        .label("Monthly visitors, small")
+                        .size(48.0, 16.0),
+                );
+            });
+        },
+    );
+}
+
+/// Seconds as the event and linked samples write them.
+fn seconds(value: f64) -> String {
+    format!("{value:.1} s")
+}
+
+/// The event chart: points and intervals on the numeric viewport.
+pub fn event_chart(ui: &mut Ui, state: &mut ChartState) {
+    section(
+        ui,
+        "Event chart",
+        "Points and intervals along one track. Tab to an event and use the arrows; hover for details. Drag a zoomed track to pan, Shift+drag to zoom to an interval, Ctrl+wheel to zoom; the plot's menu resets the view.",
+        |ui| {
+            let response = EventChart::new("events", "Test run")
+                .events([
+                    ChartEvent::interval("warm", "Warm-up", 0.0, 1.5),
+                    ChartEvent::point("start", "Start", 1.5),
+                    ChartEvent::point("peak", "Peak load", 3.24),
+                    ChartEvent::point("peak-2", "Second peak", 3.3),
+                    ChartEvent::interval("hold", "Hold", 4.0, 6.5),
+                    ChartEvent::point("stop", "Stop", 7.5),
+                    ChartEvent::interval("cool", "Cool-down", 7.5, 10.0),
+                ])
+                .format_x(seconds)
+                .x_label("Time")
+                .show(ui);
+            state.report_view("Event chart", &response);
+        },
+    );
+    section(
+        ui,
+        "Logarithmic axis",
+        "Equal ratios take equal distances; only positive values draw.",
+        |ui| {
+            let response = EventChart::new("events-log", "Resonances")
+                .events([
+                    ChartEvent::point("a", "First mode", 12.0),
+                    ChartEvent::point("b", "Second mode", 85.0),
+                    ChartEvent::interval("c", "Band", 300.0, 900.0),
+                    ChartEvent::point("d", "Fourth mode", 4200.0),
+                ])
+                .x_scale(AxisScale::Log)
+                .format_x(|value| format!("{value} Hz"))
+                .x_label("Frequency")
+                .show(ui);
+            state.report_view("Log events", &response);
+        },
+    );
+}
+
+/// A damped wave sampled every 5 ms, with a gap.
+fn capture() -> (LinkedChannel, LinkedChannel) {
+    let xs = (0..=2000).map(|i| f64::from(i) * 0.005);
+    let voltage = xs.clone().map(|t| {
+        let y = 4.0 * (-t / 4.0).exp() * (t * 3.0).sin() + 0.5;
+        (t, if (5.2..5.4).contains(&t) { f64::NAN } else { y })
+    });
+    let current = xs.map(|t| {
+        let y = 0.8 + 0.6 * (t * 1.3).cos() * (-t / 6.0).exp();
+        (t, y, y - 0.08, y + 0.08)
+    });
+    let voltage = LinkedChannel::new("voltage", "Voltage", voltage.collect::<Vec<_>>())
+        .unit("V")
+        .threshold(1.0)
+        .baseline(0.5)
+        .reference((0..=40).map(|i| {
+            let t = f64::from(i) * 0.25;
+            (t, 0.5 + 3.0 * (-t / 3.0).exp() * (t * 3.0).sin())
+        }))
+        .band([(0.0, -4.0, 5.0), (5.0, -1.5, 2.5), (10.0, -0.5, 1.5)])
+        .point("p1", "Overshoot", 0.52, 4.0);
+    let current = LinkedChannel::with_limits("current", "Current", current.collect::<Vec<_>>())
+        .unit("A")
+        .format_y(|value| format!("{value:.2}"));
+    (voltage, current)
+}
+
+/// The linked line chart: channels on a shared axis, cursors, placements and readings.
+pub fn linked_line_chart(ui: &mut Ui, state: &mut ChartState) {
+    section(
+        ui,
+        "Stacked channels",
+        "Channels of one capture share the x axis, its pan and zoom, and the cursors. Drag or tab to a cursor and use the arrows; right-click a plot to place cursors and markers, or a row of the readings to delete one.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.log_x, "Logarithmic x"));
+            });
+            ui.add_space(8.0);
+            linked(ui, state, LinkedLayout::Stacked);
+        },
+    );
+    section(
+        ui,
+        "Overlay",
+        "Every channel in one plot, each with its own y axis and color, beside a legend that toggles each layer. With y zoom and pan, Ctrl+wheel over an axis zooms it and Ctrl+drag moves it, its zero snapping to the middle.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(Switch::new(&mut state.y_axes, "Y zoom and pan"));
+            });
+            ui.add_space(8.0);
+            linked(ui, state, LinkedLayout::Overlay);
+        },
+    );
+}
+
+fn linked(ui: &mut Ui, state: &mut ChartState, layout: LinkedLayout) {
+    let (voltage, current) = capture();
+    let overlay = layout == LinkedLayout::Overlay;
+    let log_x = state.log_x && !overlay;
+    let mut chart = LinkedLineChart::new(("linked", overlay, log_x), "Capture")
+        .channel(voltage)
+        .channel(current)
+        .layout(layout)
+        .x_reference(Reference::line("trigger", "Trigger", 2.0))
+        .default_cursors(vec![ChartCursor::new("A", 1.0), ChartCursor::new("B", 3.0)])
+        .default_markers(vec![ChartCursor::new("M1", 6.0).label("Settled")])
+        .allows_y_zoom(overlay && state.y_axes)
+        .allows_y_pan(overlay && state.y_axes)
+        .format_x(seconds)
+        .x_label("Time");
+    if log_x {
+        chart = chart.x_scale(AxisScale::Log);
+    }
+    let response = chart.show(ui);
+    let name = if overlay { "Overlay" } else { "Stacked" };
+    state.report_view(name, &response.view);
+    if response.changed {
+        let cursors: Vec<String> = response
+            .cursors
+            .iter()
+            .map(|cursor| format!("{} at {:.3}", cursor.name(), cursor.value()))
+            .collect();
+        state.note(format!("{name}: cursors {}", cursors.join(", ")));
+    }
+}

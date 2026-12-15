@@ -1,46 +1,140 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
-//! radios, segmented choices, tabs, tooltips, menus and dropdowns; and the layouts that hold
-//! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels.
+//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; and the layouts that hold
+//! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
+//! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
+//! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles,
+//! traces, reaction bars, lists of rows and list views; and display pieces: markers, skeletons,
+//! labels, meta lines, bubbles, messages, expand toggles, copy buttons, save statuses, inline
+//! errors, banners, empty states and sections; and overlays: disclosures and accordions,
+//! popovers, hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a
+//! live-region announcer, loading overlays and tours.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
 //! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
 
+mod action_row;
+mod breadcrumb;
 mod button;
+mod chart;
 mod choice;
 mod common;
+mod content;
+mod conversation;
 mod dock;
+mod drag_handle;
+mod feedback;
 mod field;
+mod fit;
 pub mod glyph;
+pub mod heading;
 mod layout;
+mod list_row;
+mod list_view;
 mod menu;
+mod menu_entries;
+mod navigation_menu;
 mod number_field;
+mod overflow_list;
+mod overlay;
 mod progress;
+mod reaction_bar;
+mod section;
+mod skeleton;
 mod split;
 pub mod strings;
 mod text;
+mod text_field;
 mod tooltip;
+mod trace;
+mod zoom_control;
 
+pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
+pub use chart::{
+    AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
+    ChartEvent, ChartResponse, Date, DonutChart, DonutSegment, EventChart, LineChart, LineSeries,
+    LineVariant, LinkedChannel, LinkedLayout, LinkedLineChart, LinkedResponse, Reference,
+    ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
+    ValueRef, ViewResponse, XValue, series_color,
+};
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use common::{Tone, focus_visible};
+pub use content::{
+    Label, META_SEPARATOR, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_line,
+};
+pub use conversation::{
+    Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
+};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
+pub use drag_handle::DragHandle;
+pub use feedback::{
+    Banner, CopyButton, CopyResponse, EmptyState, EmptyVariant, FeedbackAction, FeedbackResponse,
+    InlineError, SavePhase, SaveStatus,
+};
 pub use field::{
     Density, Field, FieldContext, FieldReport, FieldResponse, FrameState, Issue, LabelLayout,
-    Severity, Validation, ValidationMode, ValidationStatus, Validity, paint_control_frame,
+    Severity, Validation, ValidationMode, ValidationStatus, Validity, control_frame_shapes,
+    paint_control_frame,
 };
+pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
+pub use heading::Heading;
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
 };
+pub use list_row::{
+    Leading, LeadingVariant, List, ListLoading, ListResponse, ListRow, ListRowContent, ListUi,
+    RowVariant,
+};
+pub use list_view::{
+    AUTO_VIRTUALIZE_ROWS, DragTrigger, DropPosition, ListMove, ListView, ListViewEntry,
+    ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
+};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
+pub use menu_entries::{MenuEntry, MenuEntryItem};
+pub use navigation_menu::{
+    NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
+};
 pub use number_field::{
     CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
 };
+pub use overflow_list::{CollapseFrom, OverflowList, OverflowResponse};
+pub use overlay::{
+    Close, CloseReason, Edge, InitialFocus, Placement, PlacementAlign, Side,
+    announcer::{Announcer, Politeness},
+    dialog::{
+        BodyLayout, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction, DialogActionKind,
+        DialogControl, DialogFocus, DialogResponse, DialogSize,
+    },
+    disclosure::{Accordion, AccordionUi, Disclosure, DisclosureResponse, IndicatorPosition},
+    drawer::{Drawer, DrawerResponse, DrawerSize},
+    hover_card::{HOVER_CARD_CLOSE_DELAY, HOVER_CARD_DELAY, HoverCard, HoverCardResponse},
+    loading::{LoadingCard, LoadingPresentation, LoadingRegion, loading_overlay},
+    popover::{POPOVER_ARROW_OFFSET, POPOVER_OFFSET, Popover, PopoverResponse},
+    toast::{
+        ToastContent, ToastKey, ToastList, ToastOptions, ToastQueue, ToastRegion,
+        ToastRegionResponse,
+    },
+    tour::{Tour, TourResponse, TourStep, TourTarget},
+    unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
+};
 pub use progress::{ProgressBar, Spinner};
+pub use reaction_bar::{
+    QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
+    reaction_summary,
+};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
+pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};
+pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
+pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
+pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+pub use zoom_control::{
+    DEFAULT_ZOOM_LEVELS, ZoomControl, ZoomPreset, ZoomResponse, find_next_zoom_level, format_zoom,
+};

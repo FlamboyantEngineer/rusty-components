@@ -1,0 +1,354 @@
+//! Popover (`specs/POPOVER.md`).
+
+use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
+use rusty_theme::Theme;
+
+use super::{
+    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, panel_frame,
+    stack_touch, take_escape, title_row,
+};
+
+/// `POPOVER_OFFSET`: the gap between the trigger and the panel.
+pub const POPOVER_OFFSET: f32 = 8.0;
+/// `POPOVER_ARROW_OFFSET`: the gap with an arrow, whose tip then meets the trigger.
+pub const POPOVER_ARROW_OFFSET: f32 = 7.0;
+
+/// What a popover reports.
+#[derive(Debug)]
+pub struct PopoverResponse<R> {
+    /// Whether it is open after this pass.
+    pub open: bool,
+    /// Why it closed this pass, if it did (`onOpenChange(false)`).
+    pub closed: Option<CloseReason>,
+    /// Whether it opened this pass.
+    pub opened: bool,
+    /// The side it opened on (`data-placement`), while open.
+    pub placement: Option<Side>,
+    /// What the content returned, while open.
+    pub inner: Option<R>,
+}
+
+/// A dialog that floats against its trigger: an optional title and close button, then the
+/// content (RC-POPOVER-1).
+#[must_use = "show it with `.show(&trigger, |ui, close| …)`"]
+pub struct Popover {
+    id: Id,
+    title: Option<String>,
+    label: Option<String>,
+    close_button: bool,
+    placement: Placement,
+    offset: Option<f32>,
+    cross_offset: f32,
+    flip: bool,
+    arrow: bool,
+    non_modal: bool,
+    escape_dismiss: bool,
+    match_trigger_width: bool,
+}
+
+impl Popover {
+    /// A popover keyed by `id_salt`.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self {
+            id: Id::unique(id_salt),
+            title: None,
+            label: None,
+            close_button: false,
+            placement: Placement::BOTTOM,
+            offset: None,
+            cross_offset: 0.0,
+            flip: true,
+            arrow: false,
+            non_modal: false,
+            escape_dismiss: true,
+            match_trigger_width: false,
+        }
+    }
+
+    /// The title: the dialog's heading, which names it (RC-POPOVER-3.1).
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Names a popover without a title (`aria-label`).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Adds a close button at the end of the header (RC-POPOVER-3.2).
+    pub fn show_close_button(mut self, show: bool) -> Self {
+        self.close_button = show;
+        self
+    }
+
+    /// The side and alignment against the trigger (RC-POPOVER-1.3).
+    pub fn placement(mut self, placement: Placement) -> Self {
+        self.placement = placement;
+        self
+    }
+
+    /// The distance from the trigger.
+    pub fn offset(mut self, offset: f32) -> Self {
+        self.offset = Some(offset);
+        self
+    }
+
+    /// The shift along the side.
+    pub fn cross_offset(mut self, offset: f32) -> Self {
+        self.cross_offset = offset;
+        self
+    }
+
+    /// Whether it flips to the opposite side when it does not fit (on by default).
+    pub fn should_flip(mut self, flip: bool) -> Self {
+        self.flip = flip;
+        self
+    }
+
+    /// Draws an arrow pointing at the trigger (RC-POPOVER-1.4).
+    pub fn show_arrow(mut self, arrow: bool) -> Self {
+        self.arrow = arrow;
+        self
+    }
+
+    /// Leaves the page usable: no focus trap, outside presses go through, and it closes when focus
+    /// leaves both it and its trigger (RC-POPOVER-2.3).
+    pub fn non_modal(mut self, non_modal: bool) -> Self {
+        self.non_modal = non_modal;
+        self
+    }
+
+    /// Ignores Escape (`isEscapeDismissDisabled`).
+    pub fn escape_dismiss_disabled(mut self, disabled: bool) -> Self {
+        self.escape_dismiss = !disabled;
+        self
+    }
+
+    /// Makes the panel as wide as its trigger (RC-POPOVER-1.6).
+    pub fn match_trigger_width(mut self, matched: bool) -> Self {
+        self.match_trigger_width = matched;
+        self
+    }
+
+    /// Shows the popover against `trigger` (`PopoverTrigger`): a click on the trigger opens it, a
+    /// second closes it, and its open state lives in egui's memory.
+    pub fn show<R>(
+        self,
+        trigger: &Response,
+        content: impl FnOnce(&mut Ui, &mut Close) -> R,
+    ) -> PopoverResponse<R> {
+        let state = trigger.id.with(self.id).with("open");
+        let ctx = trigger.ctx.clone();
+        let mut open = ctx.data(|data| data.get_temp::<bool>(state).unwrap_or(false));
+        let response = self.show_open(&ctx, &mut open, Some(trigger), trigger.rect, content);
+        ctx.data_mut(|data| data.insert_temp(state, open));
+        response
+    }
+
+    /// Shows the popover while `open`, against `anchor` (a controlled popover with a custom
+    /// anchor, RC-POPOVER-1.2); `trigger`, when given, toggles it.
+    pub fn show_open<R>(
+        self,
+        ctx: &Context,
+        open: &mut bool,
+        trigger: Option<&Response>,
+        anchor: Rect,
+        content: impl FnOnce(&mut Ui, &mut Close) -> R,
+    ) -> PopoverResponse<R> {
+        let id = trigger.map_or(self.id, |trigger| trigger.id.with(self.id));
+        let focus = Focus::new(id);
+        let mut opened = false;
+        if let Some(trigger) = trigger
+            && trigger.clicked()
+        {
+            // A modal popover's backdrop takes the second press, so a click here opens it;
+            // a non-modal one toggles.
+            if *open {
+                *open = false;
+                focus.close(ctx, None);
+                return closed(Some(CloseReason::Trigger));
+            }
+            *open = true;
+        }
+        if !*open {
+            focus.close(ctx, None);
+            return closed(None);
+        }
+        if focus.open(ctx) {
+            opened = true;
+        }
+        stack_touch(ctx, id);
+        let theme = Theme::of_ctx(ctx);
+        let arrow = self.arrow;
+        let float = Float {
+            anchor: Some(anchor),
+            placement: self.placement,
+            offset: self.offset.unwrap_or(if arrow {
+                POPOVER_ARROW_OFFSET
+            } else {
+                POPOVER_OFFSET
+            }),
+            cross_offset: self.cross_offset,
+            flip: self.flip,
+            arrow,
+            // `.ui-popover`: at most 320 px wide.
+            max_width: if self.match_trigger_width {
+                anchor.width()
+            } else {
+                320.0
+            },
+            min_width: if self.match_trigger_width {
+                anchor.width()
+            } else {
+                0.0
+            },
+            frame: panel_frame(&theme, Margin::ZERO),
+        };
+        let mut close = Close::default();
+        let mut close_clicked = false;
+        let name = self
+            .title
+            .clone()
+            .or_else(|| self.label.clone())
+            .unwrap_or_default();
+        let title = self.title.clone();
+        let close_button = self.close_button;
+        let body_width_id = id.with("body-width");
+        let body_width = ctx.data(|data| data.get_temp::<f32>(body_width_id));
+        let body = |ui: &mut Ui, close: &mut Close, close_clicked: &mut bool| {
+            focus.anchor(ui, Role::Dialog, &name, InitialFocus::Dialog);
+            if title.is_some() || close_button {
+                // `.ui-popover__header`: padding 10px 12px 0.
+                egui::Frame::new()
+                    .inner_margin(Margin {
+                        left: 12,
+                        right: 12,
+                        top: 10,
+                        bottom: 0,
+                    })
+                    .show(ui, |ui| {
+                        // The header spans the body's width, like the panel's flex row, and no
+                        // more: the panel fits its content.
+                        if let Some(width) = body_width {
+                            let title_width = title.as_deref().map_or(0.0, |title| {
+                                crate::common::galley(
+                                    ui,
+                                    title,
+                                    theme.font(theme.tokens.font_size, rusty_theme::Weight::Strong),
+                                )
+                                .size()
+                                .x
+                            });
+                            ui.set_max_width((width - 24.0).max(title_width + 40.0));
+                        }
+                        *close_clicked = title_row(
+                            ui,
+                            title.as_deref().unwrap_or(""),
+                            theme.tokens.font_size,
+                            close_button.then_some(("Close", true)),
+                            None,
+                        );
+                    });
+            }
+            let top = if title.is_some() || close_button {
+                8
+            } else {
+                12
+            };
+            // `.ui-popover__body`: padding 8px 12px 12px (12 px on top without a header).
+            let inner = egui::Frame::new()
+                .inner_margin(Margin {
+                    left: 12,
+                    right: 12,
+                    top,
+                    bottom: 12,
+                })
+                .show(ui, |ui| content(ui, close));
+            ui.data_mut(|data| data.insert_temp(body_width_id, inner.response.rect.width()));
+            inner.inner
+        };
+        let (inner, side, layer, outside) = if self.non_modal {
+            let (inner, _, side, layer) = float.show(ctx, id, Order::Foreground, |ui| {
+                body(ui, &mut close, &mut close_clicked)
+            });
+            (inner, side, layer, false)
+        } else {
+            let (rect, side, known) = float.place(ctx, id);
+            let (layer_response, outside) = blocking_layer(
+                ctx,
+                id.with("layer"),
+                Order::Foreground,
+                Color32::TRANSPARENT,
+                true,
+                |ui, _| {
+                    float
+                        .draw(ui, id, rect, side, known, |ui| {
+                            body(ui, &mut close, &mut close_clicked)
+                        })
+                        .0
+                },
+            );
+            (
+                layer_response.inner,
+                side,
+                layer_response.response.layer_id,
+                outside,
+            )
+        };
+        let mut reason = None;
+        if close.is_requested() {
+            reason = Some(CloseReason::Content);
+        } else if close_clicked {
+            reason = Some(CloseReason::CloseButton);
+        } else if self.escape_dismiss && take_escape(ctx, id) {
+            reason = Some(CloseReason::Escape);
+        } else if outside {
+            reason = Some(CloseReason::Outside);
+        } else if self.non_modal && focus_left(ctx, layer, trigger) {
+            reason = Some(CloseReason::Trigger);
+        }
+        if let Some(reason) = reason {
+            *open = false;
+            focus.close(ctx, Some(layer));
+            ctx.request_repaint();
+            return PopoverResponse {
+                open: false,
+                closed: Some(reason),
+                opened,
+                placement: None,
+                inner: Some(inner),
+            };
+        }
+        PopoverResponse {
+            open: true,
+            closed: None,
+            opened,
+            placement: side,
+            inner: Some(inner),
+        }
+    }
+}
+
+fn closed<R>(reason: Option<CloseReason>) -> PopoverResponse<R> {
+    PopoverResponse {
+        open: false,
+        closed: reason,
+        opened: false,
+        placement: None,
+        inner: None,
+    }
+}
+
+/// Whether keyboard focus is on a widget outside the popover's layer and its trigger.
+fn focus_left(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
+    let Some(focused) = ctx.memory(egui::Memory::focused) else {
+        return false;
+    };
+    if trigger.is_some_and(|trigger| trigger.id == focused) {
+        return false;
+    }
+    ctx.read_response(focused)
+        .is_some_and(|response| response.layer_id != layer)
+}

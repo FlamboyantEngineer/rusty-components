@@ -149,3 +149,122 @@ pub fn galley(ui: &Ui, text: impl Into<WidgetText>, font: FontId) -> Arc<Galley>
         egui::FontSelection::FontId(font),
     )
 }
+
+/// Makes the node of `id` a live region: `role` (status or alert) read `live` and whole.
+pub(crate) fn live_region(
+    ui: &Ui,
+    id: egui::Id,
+    role: egui::accesskit::Role,
+    live: egui::accesskit::Live,
+) {
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_role(role);
+        node.set_live(live);
+        node.set_live_atomic();
+    });
+}
+
+/// The heights and the trailing width `row_with_trail` measured last frame.
+#[derive(Clone, Copy, Debug, Default)]
+struct RowMemory {
+    height: f32,
+    main: f32,
+    trail: f32,
+}
+
+/// A row like CSS `display: flex`: `lead` pixels left free at the start (for a glyph the caller
+/// paints), then `main` in a column taking the width the trailing part leaves, then `trail` left
+/// to right, `gap` apart, all aligned on the row by `cross` (`align-items`). The trailing width
+/// and the heights come from last frame, so widgets keep their reading and tab order.
+pub(crate) fn row_with_trail(
+    ui: &mut Ui,
+    id: egui::Id,
+    cross: egui::Align,
+    lead: f32,
+    gap: f32,
+    main: impl FnOnce(&mut Ui),
+    trail: impl FnOnce(&mut Ui),
+) -> Rect {
+    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let width = ui.available_width();
+    let lead_room = if lead > 0.0 { lead + gap } else { 0.0 };
+    let trail_room = if memory.trail > 0.0 {
+        memory.trail + gap
+    } else {
+        0.0
+    };
+    let main_width = (width - lead_room - trail_room).max(0.0);
+    let layout = egui::Layout::left_to_right(cross);
+    let row = ui.allocate_ui_with_layout(egui::vec2(width, memory.height), layout, |ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        let origin = ui.cursor().min;
+        let free = (memory.height - memory.main).max(0.0);
+        let top = origin.y
+            + match cross {
+                egui::Align::Min => 0.0,
+                egui::Align::Center => free / 2.0,
+                egui::Align::Max => free,
+            };
+        let main_rect = Rect::from_min_size(
+            egui::pos2(origin.x + lead_room, top),
+            egui::vec2(main_width, f32::INFINITY),
+        );
+        let column = ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(main_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+            |ui| {
+                ui.set_width(main_width);
+                main(ui);
+            },
+        );
+        let main_height = column.response.rect.height();
+        let start = ui.cursor().min.x;
+        let before = ui.min_rect().max.x;
+        trail(ui);
+        let end = ui.min_rect().max.x;
+        let trail_width = if end > before + 0.5 { end - start } else { 0.0 };
+        (main_height, trail_width)
+    });
+    let (main_height, trail_width) = row.inner;
+    let rect = row.response.rect;
+    let next = RowMemory {
+        height: rect.height().max(main_height),
+        main: main_height,
+        trail: trail_width,
+    };
+    let changed = (next.height - memory.height).abs() > 0.5
+        || (next.main - memory.main).abs() > 0.5
+        || (next.trail - memory.trail).abs() > 0.5;
+    if changed {
+        ui.data_mut(|data| data.insert_temp(id, next));
+        ui.ctx().request_repaint();
+    }
+    rect
+}
+
+/// The trailing width a [`row_with_trail`] of `id` measured last frame.
+pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
+    ui.data(|data| data.get_temp::<RowMemory>(id))
+        .map_or(0.0, |memory| memory.trail)
+}
+
+/// A left-to-right row as `ui.horizontal` lays it out (as tall as a control, growing with its
+/// content), but built from `builder`, so the row can carry a role, a name or a live region.
+pub(crate) fn row_scope<R>(
+    ui: &mut Ui,
+    builder: egui::UiBuilder,
+    align: egui::Align,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let rect = Rect::from_min_size(
+        ui.cursor().min,
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+    );
+    ui.scope_builder(
+        builder
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(align)),
+        content,
+    )
+}

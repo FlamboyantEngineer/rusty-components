@@ -19,7 +19,7 @@ use crate::{
     Glyph,
     field::{
         Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, Validity,
-        paint_control_frame,
+        control_frame_shapes,
     },
     strings,
 };
@@ -430,25 +430,9 @@ impl<'a> NumberField<'a> {
         };
         let (start, end) = (self.start_adornment.take(), self.end_adornment.take());
 
-        // The frame first, so the input and buttons draw over it, in the state the frame
-        // starts with; a change this frame repaints.
-        let parsed_before = if draft.edited {
-            text::read(&draft.text)
-        } else {
-            Ok(*self.value)
-        };
-        paint_control_frame(
-            ui.painter(),
-            group,
-            &theme,
-            FrameState {
-                focused: focused_before,
-                dirty: editable && *self.value != committed,
-                status: self.validate(&draft, parsed_before).status,
-                read_only: self.read_only,
-                disabled: !ui.is_enabled(),
-            },
-        );
+        // A slot for the frame under the input and buttons, filled once this frame's state is
+        // known.
+        let frame_slot = ui.painter().add(egui::Shape::Noop);
         adornment(ui, &start, true);
         adornment(ui, &end, false);
 
@@ -573,9 +557,18 @@ impl<'a> NumberField<'a> {
 
         let validation = self.validate(&draft, parsed);
         let focused = ui.memory(|memory| memory.has_focus(control_id));
-        if draft.text != before || changed || focused != focused_before {
-            ui.ctx().request_repaint();
-        }
+        let frame = control_frame_shapes(
+            group,
+            &theme,
+            FrameState {
+                focused,
+                dirty,
+                status: validation.status,
+                read_only: self.read_only,
+                disabled: !ui.is_enabled(),
+            },
+        );
+        ui.painter().set(frame_slot, egui::Shape::Vec(frame));
         draft.shown = Some((*self.value, self.write(*self.value)));
         ui.data_mut(|data| data.insert_temp(draft_id, draft));
         if changed {

@@ -1,0 +1,288 @@
+//! The chart family (`specs/CHART.md`): bar, line, donut and scatter charts, the calendar
+//! heatmap and the sparkline, and the frame, legend, axes, references, tooltips and table they
+//! share.
+//!
+//! Every chart is a named figure described by a text summary; every drawn value is a named
+//! image that the keyboard reaches through one tab stop and that opens a tooltip; a toggle shows
+//! the values as a table instead. Series take the eight category colors by position, or their
+//! tone's color.
+
+mod bar;
+mod donut;
+mod event;
+mod format;
+mod frame;
+mod heatmap;
+mod line;
+mod linked;
+mod marks;
+mod scale;
+mod scatter;
+mod sparkline;
+mod viewport;
+
+use egui::Color32;
+use rusty_theme::Theme;
+
+use crate::Tone;
+pub use bar::{BarChart, BarLayout, BarOrientation, BarSeries};
+pub use donut::{DonutChart, DonutSegment};
+pub use event::{ChartEvent, EventChart};
+pub use format::Date;
+pub use frame::{ChartResponse, ValueRef};
+pub use heatmap::CalendarHeatmap;
+pub use line::{LineChart, LineSeries, LineVariant};
+pub use linked::{ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart, LinkedResponse};
+pub use scatter::{ScatterChart, ScatterPoint, ScatterSeries};
+pub use sparkline::{Sparkline, SparklineMarker, SparklineVariant};
+pub use viewport::{AxisScale, ViewResponse};
+
+/// A position along an axis: a number, or a calendar day on a date axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum XValue {
+    /// A number on a linear axis.
+    Number(f64),
+    /// A day on a date axis.
+    Date(Date),
+}
+
+impl From<f64> for XValue {
+    fn from(value: f64) -> Self {
+        Self::Number(value)
+    }
+}
+
+impl From<i32> for XValue {
+    fn from(value: i32) -> Self {
+        Self::Number(f64::from(value))
+    }
+}
+
+impl From<Date> for XValue {
+    fn from(value: Date) -> Self {
+        Self::Date(value)
+    }
+}
+
+impl XValue {
+    /// The value on a numeric axis (`dates` false) or a date axis (days since 1970), or `None`
+    /// when the axis cannot read it.
+    fn read(self, dates: bool) -> Option<f64> {
+        match (self, dates) {
+            (Self::Number(value), false) if value.is_finite() => Some(value),
+            (Self::Date(date), true) => Some(date.days() as f64),
+            _ => None,
+        }
+    }
+
+    /// The value as names, tooltips and tables write it.
+    fn text(self) -> String {
+        match self {
+            Self::Number(value) => format::number(value),
+            Self::Date(date) => date.medium(),
+        }
+    }
+}
+
+/// A reference line or band drawn across a chart along one of its axes (RC-CHART-9).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reference {
+    id: String,
+    label: String,
+    from: XValue,
+    to: Option<XValue>,
+    tone: Option<Tone>,
+}
+
+impl Reference {
+    /// A dashed line at `value`.
+    pub fn line(id: impl Into<String>, label: impl Into<String>, value: impl Into<XValue>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            from: value.into(),
+            to: None,
+            tone: None,
+        }
+    }
+
+    /// A faint band from `from` to `to`.
+    pub fn band(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        from: impl Into<XValue>,
+        to: impl Into<XValue>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            from: from.into(),
+            to: Some(to.into()),
+            tone: None,
+        }
+    }
+
+    /// Draws the reference in a tone's color instead of the text color.
+    #[must_use]
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// The reference's id, which keys it among its axis's references.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// How the summary reads it (`Target: 40`, `Normal: 10 to 20`), or `None` when its values
+    /// cannot be read on an axis of numbers (`dates` false) or dates.
+    fn summary(&self, dates: bool) -> Option<String> {
+        self.from.read(dates)?;
+        match self.to {
+            None => Some(format!("{}: {}", self.label, self.from.text())),
+            Some(to) => {
+                to.read(dates)?;
+                Some(format!(
+                    "{}: {} to {}",
+                    self.label,
+                    self.from.text(),
+                    to.text()
+                ))
+            }
+        }
+    }
+}
+
+/// The color of the series at `slot`: its tone's color, the strong border for a neutral tone,
+/// else the category color of its position (RC-CHART-4.1).
+pub fn series_color(theme: &Theme, slot: usize, tone: Option<Tone>) -> Color32 {
+    let tokens = theme.tokens;
+    match tone {
+        Some(Tone::Neutral) => theme.border_strong(),
+        Some(tone) => tone.color(theme),
+        None => match slot {
+            1 => tokens.category_1.color(),
+            2 => tokens.category_2.color(),
+            3 => tokens.category_3.color(),
+            4 => tokens.category_4.color(),
+            5 => tokens.category_5.color(),
+            6 => tokens.category_6.color(),
+            7 => tokens.category_7.color(),
+            _ => tokens.category_0.color(),
+        },
+    }
+}
+
+/// Whether two readings are the same number, give or take rounding.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() <= f64::EPSILON * a.abs().max(b.abs())
+}
+
+/// `items` joined as an English list: `A`, `A and B`, `A, B, and C`.
+fn join_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+/// The summary of a bar, line or scatter chart (RC-CHART-4.5): `2 series, 12 values, from 3 to
+/// 48`, then the references that can be read.
+fn values_summary(series: usize, values: &[f64], references: &[Reference], dates: bool) -> String {
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let summary = format!(
+        "{series} series, {} {}, from {} to {}",
+        values.len(),
+        if values.len() == 1 { "value" } else { "values" },
+        format::number(low),
+        format::number(high)
+    );
+    let marked: Vec<String> = references
+        .iter()
+        .filter_map(|reference| reference.summary(dates))
+        .collect();
+    if marked.is_empty() {
+        summary
+    } else {
+        format!("{summary}. Marked: {}", join_list(&marked))
+    }
+}
+
+/// The options every framed chart shares, set through the chart's builder.
+#[derive(Clone, Debug, Default)]
+struct Options {
+    summary: Option<String>,
+    show_summary: bool,
+    show_legend: Option<bool>,
+    default_hidden: Vec<String>,
+    default_table: bool,
+}
+
+/// Adds the shared frame options to a chart builder.
+macro_rules! frame_options {
+    () => {
+        /// Describes the chart with `summary` instead of the generated one (RC-CHART-1.2).
+        pub fn summary(mut self, summary: impl Into<String>) -> Self {
+            self.options.summary = Some(summary.into());
+            self
+        }
+
+        /// Shows the summary under the title; by default only assistive technology reads it.
+        pub fn show_summary(mut self, show: bool) -> Self {
+            self.options.show_summary = show;
+            self
+        }
+
+        /// Draws the legend, or not, whatever the series (RC-CHART-2.1).
+        pub fn show_legend(mut self, show: bool) -> Self {
+            self.options.show_legend = Some(show);
+            self
+        }
+
+        /// The series hidden when the chart first shows, by id.
+        pub fn default_hidden<S: Into<String>>(mut self, ids: impl IntoIterator<Item = S>) -> Self {
+            self.options.default_hidden = ids.into_iter().map(Into::into).collect();
+            self
+        }
+
+        /// Starts in the table view (RC-CHART-1.3).
+        pub fn default_table_view(mut self, table: bool) -> Self {
+            self.options.default_table = table;
+            self
+        }
+    };
+}
+use frame_options;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_join_in_english() {
+        let items = |list: &[&str]| {
+            list.iter()
+                .map(|item| (*item).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(join_list(&items(&["A"])), "A");
+        assert_eq!(join_list(&items(&["A", "B"])), "A and B");
+        assert_eq!(join_list(&items(&["A", "B", "C"])), "A, B, and C");
+    }
+
+    #[test]
+    fn summaries_count_values_and_references() {
+        let references = [
+            Reference::line("goal", "Target", 40.0),
+            Reference::band("normal", "Normal", 10.0, 20.0),
+            Reference::line("day", "Release", Date::parse("2026-03-05").expect("a date")),
+        ];
+        assert_eq!(
+            values_summary(2, &[3.0, 48.0, 12.0], &references, false),
+            "2 series, 3 values, from 3 to 48. Marked: Target: 40 and Normal: 10 to 20"
+        );
+    }
+}

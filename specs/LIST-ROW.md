@@ -1,0 +1,98 @@
+# List row
+
+Reference: ui-components `specs/LIST-ROW.md`, `labs/reference/list-row.css`.
+
+`List` and `ListRow` draw a list of rows, each with one primary control holding its text and
+optional trailing controls beside it. `ListRowContent` draws a row's text alone. `ListView`, with
+`ListViewItem` and `ListViewSection`, draws the same rows as a grid of rows the reader selects,
+acts on, reorders, searches by typing or scrolls through at length.
+
+## RC-LIST-ROW-1 List
+
+- **1.1** `List` is a list named by `label`; each row's primary control is a link (`url`), a
+  button (`action`) or a focusable read-only row.
+- **1.2** Exactly one enabled row is a tab stop: the first row until focus enters the list, then
+  the enabled row that last held focus, including focus on one of its trailing controls. A press
+  or a focus request on another row moves the stop there. When the stop's row is disabled or
+  removed, the stop moves to a neighbouring enabled row.
+- **1.3** Arrow Down and Arrow Up on a primary control move focus to the next or previous enabled
+  row, and Home and End to the first or last, without wrapping or activating anything. Keys with
+  a modifier, and keys in trailing controls, keep their ordinary behaviour.
+- **1.4** Arrow Up on the first row reports `navigated_past_start`. `List::focus_first` focuses
+  the first enabled row when the list draws next.
+- **1.5** When the row holding focus is removed, focus moves to the nearest remaining enabled
+  row, the next one at equal distance. Focus that left the list, or a window that lost focus,
+  cancels the recovery.
+- **1.6** `loading` marks the list busy, with a progress cursor over it. `divided` draws a 1 px
+  rule between adjacent rows.
+- **1.8** `separator` draws a decorative 1 px rule with 4 px above and below; rows beside it draw
+  no divider.
+
+## RC-LIST-ROW-2 Row
+
+- **2.1** A row with `url` is a link, opened in the same tab (a new tab with Ctrl or Cmd, or a
+  middle click, reported as `aux_pressed`); a row with `action` is a button; both report the row
+  key as `pressed`. A row with neither offers no command.
+- **2.2** Trailing controls draw after the primary control, never inside it, 4 px apart and
+  8 px from the row's end; the primary control takes the remaining width. `ListRowContent::show`
+  draws the text with no control.
+- **2.4** A row draws its title (strong) and its meta line (sm, muted) below it, each on one
+  line, cut with an ellipsis. A `glyph` sized to the text draws beside both lines and takes
+  precedence over `leading` media, which is decorative.
+- **2.5** `current` fills the row with the selected color and reports it selected.
+- **2.6** A disabled row draws muted, opens no link, ignores presses and leaves the tab
+  sequence and arrow navigation.
+- **2.7** Tone `Danger` draws the meta line in the danger color.
+- **2.10** `variant` `Outline` borders the row and `Muted` fills it with the muted tint, both
+  with rounded corners; `size` `Md` (40 px rows, 4 × 8 px padding), `Sm` (32 px, 2 × 8 px, sm
+  text) or `Xs` (24 px, 0 × 6 px, xs text).
+- **2.11** `header` draws a muted line before the primary control and `footer` one after the
+  trailing controls, across the row.
+- **2.12** `leading_variant` `Icon` frames a glyph in a bordered 32 px square; `Image` crops a
+  picture to a square of 40, 32 or 24 px by row size.
+
+## RC-LIST-ROW-3 List view
+
+- **3.1** `ListView` draws rows (`ListViewItem`, keyed) and sections from `entries`, each row a
+  focusable row named by its title and meta, with `trailing` controls after its text. The list is
+  one tab stop: Arrow Down and Arrow Up move between enabled rows, Home and End to the ends, and
+  Enter or a press acts: it follows the row's `url` or, with `actions(true)`, reports `action`.
+- **3.2** Typing printable characters moves focus to the next row whose text value (its title
+  unless `text_value` is set) starts with the typed text; characters within a second of each
+  other join one search.
+- **3.3** `selection_mode` `Single` or `Multiple` selects rows into the caller's set, reporting
+  `selection_changed`; selected rows fill with the selected color and report themselves
+  selected. With `Toggle` (the default) each row draws a checkbox named `Select <title>` before
+  its text, a press or Space toggles the row, and with `actions(true)` a press acts while the
+  checkbox selects. With `Replace` a press selects only that row, Ctrl adds or removes a row,
+  Shift selects the range from the last pressed row, the arrow keys move the selection with
+  focus, and a double press or Enter acts. `disabled_keys` rows cannot be focused, selected,
+  acted on or moved; `disallow_empty_selection` keeps one row selected.
+- **3.4** `ListViewSection` draws its title as an uppercase muted header row before its rows;
+  the arrow keys and typeahead pass over headers. `sticky_headers` keeps the header of the section
+  scrolled past at the top of the list.
+- **3.5** With `reorder`, each row draws a `DragHandle` first. A pointer drag from the row
+  (`DragTrigger::Row`) or only its handle (`DragTrigger::Handle`) moves the row, or the selection
+  when the row is selected, drawn at the dragging opacity, and a 2 px accent line inset 8 px marks
+  where it would land. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
+  handle starts a keyboard drag at the first spot that moves the rows, the arrow keys move the
+  spot, Enter drops and Escape cancels. A drop reports one `ListMove` (keys, target, before or
+  after); spots on or beside a dragged row are refused, and rows disabled by the drop are left
+  out. The list never reorders itself.
+- **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
+  default; a height not above 0 means 48), headers included; unset, the list virtualizes itself
+  past 100 rows unless headers stick, and `Some(false)` draws every row. A focus move to a row
+  out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows
+  comes into view while nothing loads; `loading` draws a small loading empty state after the rows,
+  alone while there are none. `empty_state` is drawn, muted and italic, for an empty list.
+
+## RC-LIST-ROW-4 Row controls
+
+- **4.1** Drag handles, then checkboxes, precede the row text, vertically centred, 8 px apart.
+
+## Differences
+
+- Rows take their content as data (`ListRow`, `ListViewItem`) and trailing controls as a
+  closure; header and footer lines are text.
+- Without React keys, a removed row's focus recovery reads the previous frame's order.
+- Virtualized rows have one fixed height; a list that virtualizes itself does not measure rows.

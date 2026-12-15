@@ -4,12 +4,12 @@
 use std::hash::Hash;
 
 use egui::{
-    Align, Color32, CornerRadius, Id, Layout, Painter, Rect, RichText, Stroke, StrokeKind, Ui,
-    accesskit, pos2, vec2,
+    Align, Color32, CornerRadius, Id, Layout, Painter, Rect, RichText, Shape, Stroke, StrokeKind,
+    Ui, accesskit, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
-use crate::{common::paint_focus_halo, strings};
+use crate::strings;
 
 /// How serious an issue is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -559,6 +559,12 @@ pub struct FrameState {
 /// read-only or disabled, and the focus ring while focused (`labs/reference/text-field.css`,
 /// `labs/shadcn/text-field.css`).
 pub fn paint_control_frame(painter: &Painter, rect: Rect, theme: &Theme, state: FrameState) {
+    painter.extend(control_frame_shapes(rect, theme, state));
+}
+
+/// The shapes [`paint_control_frame`] paints, for a control that reserves a slot behind its
+/// content (`Painter::add(Shape::Noop)`) and fills it once it knows its state.
+pub fn control_frame_shapes(rect: Rect, theme: &Theme, state: FrameState) -> Vec<Shape> {
     let tokens = theme.tokens;
     let corner = rusty_theme::radius(tokens.radius);
     let inactive = state.read_only || state.disabled;
@@ -568,7 +574,12 @@ pub fn paint_control_frame(painter: &Painter, rect: Rect, theme: &Theme, state: 
         tokens.field_fill.color()
     };
     let danger = tokens.danger.color();
+    let invalid = state.status == ValidationStatus::Invalid;
     let border = match state.status {
+        ValidationStatus::Invalid if theme.flavor == Flavor::Shadcn && theme.dark => {
+            // `border-color: color-mix(in oklab, var(--destructive) 50%, transparent)`.
+            danger.gamma_multiply(0.5)
+        }
         ValidationStatus::Invalid => danger,
         ValidationStatus::Warning => tokens.warning.color(),
         _ if state.dirty => tokens.dirty.color(),
@@ -582,44 +593,39 @@ pub fn paint_control_frame(painter: &Painter, rect: Rect, theme: &Theme, state: 
             color
         }
     };
-    let invalid = state.status == ValidationStatus::Invalid;
+    let mut shapes = Vec::new();
+    let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
+        shapes.push(Shape::rect_stroke(
+            rect.expand(out),
+            grow(corner, out),
+            Stroke::new(width, color),
+            StrokeKind::Inside,
+        ));
+    };
     if theme.flavor == Flavor::Shadcn && invalid && !state.disabled {
         // `box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent)`, 40%
         // in the dark.
         let amount = if theme.dark { 0.4 } else { 0.2 };
-        painter.rect_stroke(
-            rect.expand(3.0),
-            grow(corner, 3.0),
-            Stroke::new(3.0, danger.gamma_multiply(amount)),
-            StrokeKind::Inside,
-        );
-    }
-    painter.rect_filled(rect, corner, fade(fill));
-    let border = if theme.flavor == Flavor::Shadcn && invalid && theme.dark {
-        danger.gamma_multiply(0.5)
-    } else {
-        border
-    };
-    let stroke = Stroke::new(1.0, fade(border));
-    if state.read_only {
-        paint_dashed_frame(painter, rect, stroke);
-    } else {
-        painter.rect_stroke(rect, corner, stroke, StrokeKind::Inside);
-    }
-    if state.focused && !(theme.flavor == Flavor::Shadcn && invalid) {
+        ring(&mut shapes, 3.0, 3.0, danger.gamma_multiply(amount));
+    } else if state.focused && !state.disabled {
         match theme.flavor {
             // `outline: var(--ref-focus-ring-thin)`: 1px solid focus, outside the border.
-            Flavor::Reference => {
-                painter.rect_stroke(
-                    rect.expand(1.0),
-                    grow(corner, 1.0),
-                    Stroke::new(1.0, theme.focus()),
-                    StrokeKind::Inside,
-                );
+            Flavor::Reference => ring(&mut shapes, 1.0, 1.0, theme.focus()),
+            // `box-shadow: var(--ref-focus-halo)`, as `paint_focus_halo` draws it.
+            Flavor::Shadcn => {
+                ring(&mut shapes, 3.0, 2.0, theme.focus().gamma_multiply(0.45));
+                ring(&mut shapes, 1.0, 1.0, theme.focus());
             }
-            Flavor::Shadcn => paint_focus_halo(painter, rect, corner, theme),
         }
     }
+    shapes.push(Shape::rect_filled(rect, corner, fade(fill)));
+    let stroke = Stroke::new(1.0, fade(border));
+    if state.read_only {
+        dashed_frame(&mut shapes, rect, stroke);
+    } else {
+        shapes.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
+    }
+    shapes
 }
 
 fn grow(corner: CornerRadius, amount: f32) -> CornerRadius {
@@ -633,7 +639,7 @@ fn grow(corner: CornerRadius, amount: f32) -> CornerRadius {
 }
 
 /// `border-style: dashed`: 3 pixel dashes 3 pixels apart, half a pixel in from the edge.
-fn paint_dashed_frame(painter: &Painter, rect: Rect, stroke: Stroke) {
+fn dashed_frame(shapes: &mut Vec<Shape>, rect: Rect, stroke: Stroke) {
     let r = rect.shrink(stroke.width / 2.0);
     let corners = [
         pos2(r.min.x, r.min.y),
@@ -643,6 +649,6 @@ fn paint_dashed_frame(painter: &Painter, rect: Rect, stroke: Stroke) {
         pos2(r.min.x, r.min.y),
     ];
     for pair in corners.windows(2) {
-        painter.extend(egui::Shape::dashed_line(pair, stroke, 3.0, 3.0));
+        shapes.extend(Shape::dashed_line(pair, stroke, 3.0, 3.0));
     }
 }

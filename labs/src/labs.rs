@@ -8,8 +8,14 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::chart_labs::{self, ChartState};
+use crate::display_labs::{self, DisplayState};
+use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
+use crate::list_labs::{self, ListState};
+use crate::navigation_labs::{self, NavigationState};
 use crate::number_field_lab::{self, NumberFieldState};
+use crate::overlay_labs::{self, OverlayState};
 use crate::section::{caption, row, section};
 
 /// One lab.
@@ -42,6 +48,10 @@ pub enum Lab {
     Menubar,
     /// Select dropdowns.
     Select,
+    /// Plain text inputs.
+    Input,
+    /// Text fields.
+    TextField,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -58,6 +68,78 @@ pub enum Lab {
     SplitView,
     /// Dock panels.
     DockPanel,
+    /// Bar, line, donut and scatter charts.
+    Chart,
+    /// Calendar heatmaps.
+    CalendarHeatmap,
+    /// Sparklines.
+    Sparkline,
+    /// Event charts on a numeric viewport.
+    EventChart,
+    /// Linked line charts with cursors.
+    LinkedLineChart,
+    /// Location trails.
+    Breadcrumb,
+    /// Rows that keep what fits.
+    OverflowList,
+    /// Site navigation.
+    NavigationMenu,
+    /// Rows of actions.
+    ActionRow,
+    /// Zoom controls.
+    ZoomControl,
+    /// Drag handles.
+    DragHandle,
+    /// Agent steps.
+    Trace,
+    /// Reaction chips.
+    ReactionBar,
+    /// Lists of rows.
+    ListRow,
+    /// Grid lists of rows.
+    ListView,
+    /// Markers.
+    Marker,
+    /// Skeletons.
+    Skeleton,
+    /// Labels.
+    Label,
+    /// Meta lines.
+    MetaLine,
+    /// Bubbles.
+    Bubble,
+    /// Messages.
+    Message,
+    /// Expand toggles.
+    ExpandToggle,
+    /// Copy buttons.
+    CopyButton,
+    /// Save statuses.
+    SaveStatus,
+    /// Inline errors.
+    InlineError,
+    /// Banners.
+    Banner,
+    /// Empty states.
+    EmptyState,
+    /// Section headers and sections.
+    SectionHeader,
+    /// Disclosures and accordions.
+    Disclosure,
+    /// Popovers.
+    Popover,
+    /// Hover cards.
+    HoverCard,
+    /// Dialogs, confirmations and the unsaved-changes guard.
+    Dialog,
+    /// Drawers.
+    Drawer,
+    /// Toasts.
+    Toast,
+    /// Loading cards, overlays and regions.
+    LoadingOverlay,
+    /// Tours.
+    Tour,
     /// The design tokens.
     Tokens,
     /// The built-in glyphs.
@@ -66,7 +148,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 61] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -80,6 +162,8 @@ impl Lab {
         Self::ContextMenu,
         Self::Menubar,
         Self::Select,
+        Self::Input,
+        Self::TextField,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -88,6 +172,42 @@ impl Lab {
         Self::ToolbarRow,
         Self::SplitView,
         Self::DockPanel,
+        Self::Chart,
+        Self::CalendarHeatmap,
+        Self::Sparkline,
+        Self::EventChart,
+        Self::LinkedLineChart,
+        Self::Breadcrumb,
+        Self::OverflowList,
+        Self::NavigationMenu,
+        Self::ActionRow,
+        Self::ZoomControl,
+        Self::DragHandle,
+        Self::Trace,
+        Self::ReactionBar,
+        Self::ListRow,
+        Self::ListView,
+        Self::Marker,
+        Self::Skeleton,
+        Self::Label,
+        Self::MetaLine,
+        Self::Bubble,
+        Self::Message,
+        Self::ExpandToggle,
+        Self::CopyButton,
+        Self::SaveStatus,
+        Self::InlineError,
+        Self::Banner,
+        Self::EmptyState,
+        Self::SectionHeader,
+        Self::Disclosure,
+        Self::Popover,
+        Self::HoverCard,
+        Self::Dialog,
+        Self::Drawer,
+        Self::Toast,
+        Self::LoadingOverlay,
+        Self::Tour,
         Self::Tokens,
         Self::Glyphs,
     ];
@@ -108,6 +228,8 @@ impl Lab {
             Self::ContextMenu => "context-menu",
             Self::Menubar => "menubar",
             Self::Select => "select",
+            Self::Input => "input",
+            Self::TextField => "text-field",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -116,6 +238,42 @@ impl Lab {
             Self::ToolbarRow => "toolbar-row",
             Self::SplitView => "split-view",
             Self::DockPanel => "dock-panel",
+            Self::Chart => "chart",
+            Self::CalendarHeatmap => "calendar-heatmap",
+            Self::Sparkline => "sparkline",
+            Self::EventChart => "event-chart",
+            Self::LinkedLineChart => "linked-line-chart",
+            Self::Breadcrumb => "breadcrumb",
+            Self::OverflowList => "overflow-list",
+            Self::NavigationMenu => "navigation-menu",
+            Self::ActionRow => "action-row",
+            Self::ZoomControl => "zoom-control",
+            Self::DragHandle => "drag-handle",
+            Self::Trace => "trace",
+            Self::ReactionBar => "reaction-bar",
+            Self::ListRow => "list-row",
+            Self::ListView => "list-view",
+            Self::Marker => "marker",
+            Self::Skeleton => "skeleton",
+            Self::Label => "label",
+            Self::MetaLine => "meta-line",
+            Self::Bubble => "bubble",
+            Self::Message => "message",
+            Self::ExpandToggle => "expand-toggle",
+            Self::CopyButton => "copy-button",
+            Self::SaveStatus => "save-status",
+            Self::InlineError => "inline-error",
+            Self::Banner => "banner",
+            Self::EmptyState => "empty-state",
+            Self::SectionHeader => "section-header",
+            Self::Disclosure => "disclosure",
+            Self::Popover => "popover",
+            Self::HoverCard => "hover-card",
+            Self::Dialog => "dialog",
+            Self::Drawer => "drawer",
+            Self::Toast => "toast",
+            Self::LoadingOverlay => "loading-overlay",
+            Self::Tour => "tour",
             Self::Tokens => "tokens",
             Self::Glyphs => "glyphs",
         }
@@ -142,6 +300,8 @@ impl Lab {
             Self::ContextMenu => "Context menu",
             Self::Menubar => "Menubar",
             Self::Select => "Select",
+            Self::Input => "Input",
+            Self::TextField => "Text field",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -150,6 +310,42 @@ impl Lab {
             Self::ToolbarRow => "Toolbar row and status bar",
             Self::SplitView => "Split view",
             Self::DockPanel => "Dock panel",
+            Self::Chart => "Chart",
+            Self::CalendarHeatmap => "Calendar heatmap",
+            Self::Sparkline => "Sparkline",
+            Self::EventChart => "Event chart",
+            Self::LinkedLineChart => "Linked line chart",
+            Self::Breadcrumb => "Breadcrumb",
+            Self::OverflowList => "Overflow list",
+            Self::NavigationMenu => "Navigation menu",
+            Self::ActionRow => "Action row",
+            Self::ZoomControl => "Zoom control",
+            Self::DragHandle => "Drag handle",
+            Self::Trace => "Trace",
+            Self::ReactionBar => "Reaction bar",
+            Self::ListRow => "List row",
+            Self::ListView => "List view",
+            Self::Marker => "Marker",
+            Self::Skeleton => "Skeleton",
+            Self::Label => "Label",
+            Self::MetaLine => "Meta line",
+            Self::Bubble => "Bubble",
+            Self::Message => "Message",
+            Self::ExpandToggle => "Expand toggle",
+            Self::CopyButton => "Copy button",
+            Self::SaveStatus => "Save status",
+            Self::InlineError => "Inline error",
+            Self::Banner => "Banner",
+            Self::EmptyState => "Empty state",
+            Self::SectionHeader => "Section header",
+            Self::Disclosure => "Disclosure",
+            Self::Popover => "Popover",
+            Self::HoverCard => "Hover card",
+            Self::Dialog => "Dialog",
+            Self::Drawer => "Drawer",
+            Self::Toast => "Toast",
+            Self::LoadingOverlay => "Loading overlay",
+            Self::Tour => "Tour",
             Self::Tokens => "Tokens",
             Self::Glyphs => "Glyphs",
         }
@@ -183,6 +379,10 @@ impl Lab {
                 "A row of menus; hovering another title while one is open switches to it."
             }
             Self::Select => "A dropdown that picks one option, with a check on the current one.",
+            Self::Input => "A plain framed text input: states and sizes.",
+            Self::TextField => {
+                "Labelled free text: commit on Enter or leaving, Escape to revert, rules, masked text, adornments and layouts."
+            }
             Self::NumberField => {
                 "Exact decimals typed into a draft, read on Enter or on leaving, stepped by keys and buttons."
             }
@@ -200,6 +400,100 @@ impl Lab {
             }
             Self::DockPanel => {
                 "Panels against a frame edge: tabs over panes, rails of launchers, resizing and a drawer in narrow frames."
+            }
+            Self::Chart => {
+                "Bar, line, donut and scatter charts: legends, tooltips, keyboard values, references and a table view."
+            }
+            Self::CalendarHeatmap => "Daily values as shaded squares, a week per column.",
+            Self::Sparkline => "Word-sized lines and areas with no axes, with gaps and markers.",
+            Self::EventChart => "Points and intervals on a numeric axis that pans and zooms.",
+            Self::LinkedLineChart => {
+                "Channels on one shared axis with cursors, markers, placements and a readings table."
+            }
+            Self::Breadcrumb => {
+                "Location trails: links to each container, menus of nearby places and a menu of hidden crumbs."
+            }
+            Self::OverflowList => {
+                "One row that keeps as many items as fit, the rest counted at one end, with priorities."
+            }
+            Self::NavigationMenu => {
+                "Site navigation: top-level links and items whose panels open on press or a resting mouse."
+            }
+            Self::ActionRow => {
+                "Actions as data: icon buttons with tooltips, toggles, menus, a toolbar and a more menu."
+            }
+            Self::ZoomControl => {
+                "Zoom out and in, a slider over the levels, the percentage, presets and a reset."
+            }
+            Self::DragHandle => "The drag button of a row that reorders, out of the tab sequence.",
+            Self::Trace => "What an agent did, a line per step, with collapsible details.",
+            Self::ReactionBar => {
+                "Reaction chips that toggle the reader's reaction, read-only chips and a summary chip."
+            }
+            Self::ListRow => {
+                "Lists of link, action and read-only rows with one tab stop, trailing controls and variants."
+            }
+            Self::ListView => {
+                "Rows to select, act on, reorder and search by typing, in sections or thousands long."
+            }
+            Self::Marker => {
+                "Muted lines that set apart a point in a list: plain, between rules or over a rule."
+            }
+            Self::Skeleton => {
+                "Placeholder blocks and text, and content hidden behind a placeholder while it loads."
+            }
+            Self::Label => {
+                "A glyph and a text sized together, cut with a tooltip, or the glyph alone."
+            }
+            Self::MetaLine => "Muted metadata joined by middots, skipping blank entries.",
+            Self::Bubble => {
+                "Message surfaces in seven variants on either side, grouped and with reactions."
+            }
+            Self::Message => {
+                "Articles with avatars, headers, bubbles and footers on both sides of a conversation."
+            }
+            Self::ExpandToggle => {
+                "The chevron that expands rows; leaves keep its box, pending rows show a spinner."
+            }
+            Self::CopyButton => {
+                "Copies a value, shows a check for two seconds and reads \"Copied\"."
+            }
+            Self::SaveStatus => {
+                "Where an editor's changes stand: unsaved, saving, saved, failed with Retry, offline."
+            }
+            Self::InlineError => {
+                "Compact feedback after a failed operation, with Retry and suggested actions as links."
+            }
+            Self::Banner => {
+                "The state of a surface in place: tone glyphs, actions, dismiss, pending and inline."
+            }
+            Self::EmptyState => {
+                "What a panel shows in place of content: nothing yet, loading, or a failure."
+            }
+            Self::SectionHeader => {
+                "Titled sections with descriptions and actions, nested heading levels and collapsible sections."
+            }
+            Self::Disclosure => {
+                "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
+            }
+            Self::Popover => {
+                "Dialogs floating against their trigger: titles, close buttons, arrows, matched widths, non-modal."
+            }
+            Self::HoverCard => {
+                "Extra content shown while the pointer rests on a trigger or focus reaches it."
+            }
+            Self::Dialog => {
+                "Blocking dialogs at every size, sheets, non-modal dialogs, confirmations and the unsaved-changes question."
+            }
+            Self::Drawer => "Panels sliding in from a viewport edge over a page they block.",
+            Self::Toast => {
+                "Transient messages in a pile at the bottom end, with tones, actions, pending work and timers."
+            }
+            Self::LoadingOverlay => {
+                "Status cards and regions that block their content while work runs."
+            }
+            Self::Tour => {
+                "Steps against elements of the page, with a spotlight, Next, Back and Skip."
             }
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
@@ -224,6 +518,8 @@ impl Lab {
             Self::ContextMenu => context(ui, state),
             Self::Menubar => menubar(ui, state),
             Self::Select => select(ui, state),
+            Self::Input => field_labs::input(ui, &mut state.fields),
+            Self::TextField => field_labs::text_field(ui, &mut state.fields),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
@@ -232,6 +528,42 @@ impl Lab {
             Self::ToolbarRow => layout_labs::toolbar_row(ui, &mut state.layout),
             Self::SplitView => layout_labs::split_view(ui, &mut state.layout),
             Self::DockPanel => layout_labs::dock_panel(ui, &mut state.layout),
+            Self::Chart => chart_labs::chart(ui, &mut state.chart),
+            Self::CalendarHeatmap => chart_labs::heatmap(ui, &mut state.chart),
+            Self::Sparkline => chart_labs::sparkline(ui),
+            Self::EventChart => chart_labs::event_chart(ui, &mut state.chart),
+            Self::LinkedLineChart => chart_labs::linked_line_chart(ui, &mut state.chart),
+            Self::Breadcrumb => navigation_labs::breadcrumb(ui, &mut state.navigation),
+            Self::OverflowList => navigation_labs::overflow_list(ui, &mut state.navigation),
+            Self::NavigationMenu => navigation_labs::navigation_menu(ui, &mut state.navigation),
+            Self::ActionRow => navigation_labs::action_row(ui, &mut state.navigation),
+            Self::ZoomControl => navigation_labs::zoom_control(ui, &mut state.navigation),
+            Self::DragHandle => navigation_labs::drag_handle(ui, &mut state.navigation),
+            Self::Trace => navigation_labs::trace(ui, &mut state.navigation),
+            Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
+            Self::ListRow => list_labs::list_row(ui, &mut state.list),
+            Self::ListView => list_labs::list_view(ui, &mut state.list),
+            Self::Marker => display_labs::marker(ui),
+            Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
+            Self::Label => display_labs::label(ui),
+            Self::MetaLine => display_labs::meta_line(ui),
+            Self::Bubble => display_labs::bubble(ui),
+            Self::Message => display_labs::message(ui, &mut state.display),
+            Self::ExpandToggle => display_labs::expand_toggle(ui, &mut state.display),
+            Self::CopyButton => display_labs::copy_button(ui, &mut state.display),
+            Self::SaveStatus => display_labs::save_status(ui, &mut state.display),
+            Self::InlineError => display_labs::inline_error(ui, &mut state.display),
+            Self::Banner => display_labs::banner(ui, &mut state.display),
+            Self::EmptyState => display_labs::empty_state(ui, &mut state.display),
+            Self::SectionHeader => display_labs::section_header(ui, &mut state.display),
+            Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
+            Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
+            Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
+            Self::Dialog => overlay_labs::dialog(ui, &mut state.overlay),
+            Self::Drawer => overlay_labs::drawer(ui, &mut state.overlay),
+            Self::Toast => overlay_labs::toast(ui, &mut state.overlay),
+            Self::LoadingOverlay => overlay_labs::loading_overlay(ui, &mut state.overlay),
+            Self::Tour => overlay_labs::tour(ui, &mut state.overlay),
             Self::Tokens => tokens(ui),
             Self::Glyphs => glyphs(ui),
         }
@@ -239,7 +571,13 @@ impl Lab {
             .events
             .iter()
             .chain(state.layout.events())
+            .chain(state.fields.events())
             .chain(state.number_field.events())
+            .chain(state.navigation.events())
+            .chain(state.list.events())
+            .chain(state.chart.events())
+            .chain(state.display.events())
+            .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
             section(
@@ -261,7 +599,13 @@ impl Lab {
 pub struct State {
     events: Vec<String>,
     layout: LayoutState,
+    fields: FieldState,
     number_field: NumberFieldState,
+    navigation: NavigationState,
+    list: ListState,
+    chart: ChartState,
+    display: DisplayState,
+    overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
     checks: [bool; 6],
@@ -285,7 +629,13 @@ impl Default for State {
         Self {
             events: Vec::new(),
             layout: LayoutState::default(),
+            fields: FieldState::default(),
             number_field: NumberFieldState::default(),
+            navigation: NavigationState::default(),
+            list: ListState::default(),
+            chart: ChartState::default(),
+            display: DisplayState::default(),
+            overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
             checks: [false, true, false, true, false, true],
