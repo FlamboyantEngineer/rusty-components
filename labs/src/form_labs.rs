@@ -1,5 +1,5 @@
 //! The form and command labs: find bar, search pane, form, problem list, form layout, property
-//! panel, four-side property strip, wizard and questionnaire.
+//! panel, four-side property strip, wizard, questionnaire and filter bar.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -8,15 +8,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::{Ui, text::LayoutJob};
 use rusty_components::{
-    Answers, Arrangement, BooleanField, Button, Checkbox, EmptyNavigation, FindBar,
-    FindBarResponse, FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode,
-    FormLayoutNode, FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, FourSideLink,
-    FourSidePropertyStrip, FourSideValueAlign, FourSides, Glyph, Input, PickerOption, Problem,
-    ProblemList, PropertyCard, PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant,
-    PropertyInheritance, PropertyPanel, PropertyRow, PropertySection, PropertyStrip,
-    PropertyStripCell, Question, QuestionChoice, Questionnaire, ReplaceMode, SearchPane,
-    SearchPaneResponse, SearchResult, SearchStatus, SelectField, Severity, Size, Switch, TextField,
-    TextFieldType, Theme, ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
+    Answers, Arrangement, BooleanField, Button, Checkbox, DateRange, Decimal, EmptyNavigation,
+    FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher, FilterOperator,
+    FilterOption, FilterRecordValue, FilterValue, FindBar, FindBarResponse, FindOption, Form,
+    FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry,
+    FormLayoutType, FormLayoutTypes, FourSideLink, FourSidePropertyStrip, FourSideValueAlign,
+    FourSides, Glyph, Input, NumberBounds, PickerOption, Problem, ProblemList, PropertyCard,
+    PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel,
+    PropertyRow, PropertySection, PropertyStrip, PropertyStripCell, Question, QuestionChoice,
+    Questionnaire, ReplaceMode, SearchField, SearchPane, SearchPaneResponse, SearchResult,
+    SearchStatus, SelectField, Severity, Size, Switch, TextField, TextFieldType, Theme,
+    ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -113,6 +115,7 @@ pub struct FormState {
     locked_selected: Option<String>,
     property: PropertyLabState,
     steps: StepLabState,
+    filters: FilterLabState,
 }
 
 impl Default for FormState {
@@ -163,6 +166,7 @@ impl Default for FormState {
             locked_selected: Some("street".to_owned()),
             property: PropertyLabState::default(),
             steps: StepLabState::default(),
+            filters: FilterLabState::default(),
         }
     }
 }
@@ -1477,6 +1481,199 @@ pub fn questionnaire(ui: &mut Ui, state: &mut FormState) {
                     .label("Submitted survey")
                     .show(ui);
             });
+        },
+    );
+    for event in log {
+        state.log(event);
+    }
+}
+
+/// What the filter bar lab keeps.
+#[derive(Debug)]
+pub struct FilterLabState {
+    query: String,
+    conditions: Vec<FilterCondition>,
+    every: Vec<FilterCondition>,
+}
+
+impl Default for FilterLabState {
+    fn default() -> Self {
+        let condition = |field: &str, operator, value| FilterCondition {
+            field: field.to_owned(),
+            operator,
+            value,
+        };
+        Self {
+            query: String::new(),
+            conditions: vec![condition(
+                "status",
+                FilterOperator::AnyOf,
+                FilterValue::List(vec!["open".to_owned(), "doing".to_owned()]),
+            )],
+            every: vec![
+                condition(
+                    "title",
+                    FilterOperator::Contains,
+                    FilterValue::Text("bed".to_owned()),
+                ),
+                condition(
+                    "hours",
+                    FilterOperator::Between,
+                    FilterValue::NumberRange(NumberBounds {
+                        min: Some(Decimal::from(2)),
+                        max: Some(Decimal::from(8)),
+                    }),
+                ),
+                condition(
+                    "due",
+                    FilterOperator::Between,
+                    FilterValue::DateRange(DateRange::new("2026-03-01", "2026-03-31")),
+                ),
+                condition(
+                    "owner",
+                    FilterOperator::AnyOf,
+                    FilterValue::List(vec!["ada".to_owned(), "lin".to_owned()]),
+                ),
+                condition("urgent", FilterOperator::Equals, FilterValue::Boolean(true)),
+                condition("hours", FilterOperator::AtLeast, FilterValue::Null),
+                condition(
+                    "site",
+                    FilterOperator::Equals,
+                    FilterValue::Text("north".to_owned()),
+                ),
+            ],
+        }
+    }
+}
+
+fn filter_fields() -> Vec<FilterField> {
+    vec![
+        FilterField::new("title", "Title", FilterFieldType::Text),
+        FilterField::new("status", "Status", FilterFieldType::Choice).options([
+            FilterOption::new("open", "Open"),
+            FilterOption::new("doing", "In progress"),
+            FilterOption::new("done", "Done"),
+        ]),
+        FilterField::new("hours", "Hours", FilterFieldType::Number),
+        FilterField::new("due", "Due", FilterFieldType::Date),
+        FilterField::new("owner", "Owner", FilterFieldType::Person).options([
+            FilterOption::new("ada", "Ada Park").description("Gardener"),
+            FilterOption::new("lin", "Lin Moreau").description("Planner"),
+            FilterOption::new("sam", "Sam Okafor"),
+        ]),
+        FilterField::new("urgent", "Urgent", FilterFieldType::Boolean),
+    ]
+}
+
+/// The sample tasks: title, status, hours, due day, owner, urgent.
+const TASKS: [(&str, &str, f64, &str, &str, bool); 6] = [
+    (
+        "Test the north bed soil",
+        "open",
+        2.0,
+        "2026-03-04",
+        "ada",
+        true,
+    ),
+    (
+        "Order fern seedlings",
+        "doing",
+        1.0,
+        "2026-03-10",
+        "lin",
+        false,
+    ),
+    (
+        "Lay the south path",
+        "open",
+        12.0,
+        "2026-04-02",
+        "sam",
+        false,
+    ),
+    (
+        "Plant the tomato row",
+        "done",
+        4.0,
+        "2026-05-15",
+        "ada",
+        false,
+    ),
+    (
+        "Edge the marigold border",
+        "open",
+        3.0,
+        "2026-03-21",
+        "lin",
+        true,
+    ),
+    (
+        "Water the lettuce bed",
+        "doing",
+        0.5,
+        "2026-03-05",
+        "sam",
+        false,
+    ),
+];
+
+/// The filter bar lab.
+pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
+    let fields = filter_fields();
+    let mut log = Vec::new();
+    let lab = &mut state.filters;
+    section(
+        ui,
+        "Filters over a list",
+        "A search leads the row; each chip opens its editor, Add filter lists the fields and the \
+         list below keeps the tasks that pass every filter.",
+        |ui| {
+            let bar =
+                FilterBar::new("tasks", &fields, &mut lab.conditions).show_with_search(ui, |ui| {
+                    SearchField::new("Search tasks", &mut lab.query).show(ui);
+                });
+            if bar.changed {
+                log.push(format!("Filters: {} conditions", lab.conditions.len()));
+            }
+            ui.add_space(8.0);
+            let matcher = FilterMatcher::new(&lab.conditions, &fields).time_zone("UTC");
+            let query = lab.query.to_lowercase();
+            let kept: Vec<_> = TASKS
+                .iter()
+                .filter(|(title, ..)| title.to_lowercase().contains(&query))
+                .filter(|(title, status, hours, due, owner, urgent)| {
+                    matcher.matches(|id| match id {
+                        "title" => FilterRecordValue::from(*title),
+                        "status" => FilterRecordValue::from(*status),
+                        "hours" => FilterRecordValue::Number(*hours),
+                        "due" => FilterRecordValue::from(*due),
+                        "owner" => FilterRecordValue::from(*owner),
+                        "urgent" => FilterRecordValue::Boolean(*urgent),
+                        _ => FilterRecordValue::Null,
+                    })
+                })
+                .collect();
+            caption(ui, &format!("{} of {} tasks", kept.len(), TASKS.len()));
+            for (title, status, hours, due, ..) in kept {
+                ui.label(format!(
+                    "{title} \u{b7} {status} \u{b7} {hours} h \u{b7} due {due}"
+                ));
+            }
+        },
+    );
+    section(
+        ui,
+        "Every kind of value",
+        "Text, a range of numbers, a range of days, people and a boolean; an incomplete condition \
+         has a dashed border, and a condition on a field no longer listed keeps only its remove \
+         button.",
+        |ui| {
+            let bar = FilterBar::new("every", &fields, &mut lab.every)
+                .label("Every filter")
+                .show(ui);
+            if bar.changed {
+                log.push(format!("Every filter: {} conditions", lab.every.len()));
+            }
         },
     );
     for event in log {

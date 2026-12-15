@@ -52,6 +52,8 @@ mod field;
 mod field_value;
 mod file_field;
 mod file_upload;
+mod filter;
+mod filter_bar;
 mod find_bar;
 mod fit;
 mod form;
@@ -205,6 +207,12 @@ pub use file_upload::{
     FileUploadResponse, FileUploadVariant, FileValidator, FileVerdict, MultipleFileBehavior,
     OfferedFile, RejectionReason, file_glyph, format_bytes, is_file_type_accepted,
 };
+pub use filter::{
+    FilterCondition, FilterConditionText, FilterField, FilterFieldType, FilterMatcher,
+    FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds,
+    filter_condition_text, matches_filter_condition,
+};
+pub use filter_bar::{FilterBar, FilterBarResponse};
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
 pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};

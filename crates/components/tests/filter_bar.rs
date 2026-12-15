@@ -1,0 +1,363 @@
+//! Behaviour of the filter bar and the filter model's matching, driven by role and label as a user
+//! would.
+
+use egui::Role;
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    DateRange, Decimal, FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher,
+    FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds,
+    matches_filter_condition,
+};
+
+fn fields() -> Vec<FilterField> {
+    vec![
+        FilterField::new("name", "Name", FilterFieldType::Text),
+        FilterField::new("status", "Status", FilterFieldType::Choice).options([
+            FilterOption::new("open", "Open"),
+            FilterOption::new("doing", "In progress"),
+            FilterOption::new("done", "Done"),
+        ]),
+        FilterField::new("count", "Count", FilterFieldType::Number),
+        FilterField::new("due", "Due", FilterFieldType::Date),
+        FilterField::new("flag", "Flagged", FilterFieldType::Boolean),
+    ]
+}
+
+fn condition(field: &str, operator: FilterOperator, value: FilterValue) -> FilterCondition {
+    FilterCondition {
+        field: field.to_owned(),
+        operator,
+        value,
+    }
+}
+
+fn text(value: &str) -> FilterRecordValue {
+    FilterRecordValue::from(value)
+}
+
+// RC-FILTER-BAR-3.1: text matches without case or accents, as written.
+#[test]
+fn text_matches_without_case_or_accents() {
+    let field = &fields()[0];
+    let contains = condition(
+        "name",
+        FilterOperator::Contains,
+        FilterValue::Text("CAFE".to_owned()),
+    );
+    assert!(matches_filter_condition(&text("Le café"), &contains, field));
+    assert!(matches_filter_condition(
+        &text("cafe\u{301} noir"),
+        &contains,
+        field
+    ));
+    assert!(!matches_filter_condition(&text("tea"), &contains, field));
+    let not = condition(
+        "name",
+        FilterOperator::NotContains,
+        FilterValue::Text("cafe".to_owned()),
+    );
+    assert!(!matches_filter_condition(&text("Café"), &not, field));
+    assert!(matches_filter_condition(
+        &FilterRecordValue::Null,
+        &not,
+        field
+    ));
+    let starts = condition(
+        "name",
+        FilterOperator::StartsWith,
+        FilterValue::Text("le c".to_owned()),
+    );
+    assert!(matches_filter_condition(&text("Le café"), &starts, field));
+}
+
+// RC-FILTER-BAR-3.1: numbers compare as numbers, plainly written text counts, ranges include
+// their ends.
+#[test]
+fn numbers_compare_and_ranges_include_their_ends() {
+    let field = &fields()[2];
+    let at_least = condition(
+        "count",
+        FilterOperator::AtLeast,
+        FilterValue::Number(Decimal::from(3)),
+    );
+    assert!(matches_filter_condition(
+        &FilterRecordValue::Number(3.0),
+        &at_least,
+        field
+    ));
+    assert!(matches_filter_condition(&text("2.5e2"), &at_least, field));
+    assert!(!matches_filter_condition(&text("1,000"), &at_least, field));
+    let between = condition(
+        "count",
+        FilterOperator::Between,
+        FilterValue::NumberRange(NumberBounds {
+            min: Some(Decimal::from(2)),
+            max: Some(Decimal::from(5)),
+        }),
+    );
+    assert!(matches_filter_condition(
+        &FilterRecordValue::Number(5.0),
+        &between,
+        field
+    ));
+    assert!(!matches_filter_condition(
+        &FilterRecordValue::Number(5.5),
+        &between,
+        field
+    ));
+}
+
+// RC-FILTER-BAR-3.1, RC-FILTER-BAR-3.2: an instant falls on its day in the matcher's time zone,
+// other text on its written day.
+#[test]
+fn dates_fall_on_their_day_in_the_time_zone() {
+    let fields = fields();
+    let on = condition(
+        "due",
+        FilterOperator::Equals,
+        FilterValue::Date("2024-03-03".to_owned()),
+    );
+    let tokyo = FilterMatcher::new(std::slice::from_ref(&on), &fields).time_zone("Asia/Tokyo");
+    assert!(tokyo.matches(|_| text("2024-03-02T23:30:00Z")));
+    let utc = FilterMatcher::new(std::slice::from_ref(&on), &fields).time_zone("UTC");
+    assert!(!utc.matches(|_| text("2024-03-02T23:30:00Z")));
+    assert!(utc.matches(|_| text("2024-03-03 morning")));
+    let range = condition(
+        "due",
+        FilterOperator::Between,
+        FilterValue::DateRange(DateRange::new("2024-03-01", "2024-03-03")),
+    );
+    assert!(matches_filter_condition(
+        &text("2024-03-01"),
+        &range,
+        &fields[3]
+    ));
+    assert!(!matches_filter_condition(
+        &text("next week"),
+        &range,
+        &fields[3]
+    ));
+}
+
+// RC-FILTER-BAR-3.1, RC-FILTER-BAR-3.2: lists pass when one entry passes, a negated operator fails
+// when one matches, incomplete conditions pass everything and unknown fields are left out.
+#[test]
+fn lists_empty_values_and_incomplete_conditions() {
+    let fields = fields();
+    let any = condition(
+        "status",
+        FilterOperator::AnyOf,
+        FilterValue::List(vec!["open".to_owned()]),
+    );
+    let tags = FilterRecordValue::List(vec![text("done"), text("open")]);
+    assert!(matches_filter_condition(&tags, &any, &fields[1]));
+    let none = condition(
+        "status",
+        FilterOperator::NoneOf,
+        FilterValue::List(vec!["open".to_owned()]),
+    );
+    assert!(!matches_filter_condition(&tags, &none, &fields[1]));
+    let empty = condition("status", FilterOperator::Empty, FilterValue::Null);
+    assert!(matches_filter_condition(
+        &FilterRecordValue::List(Vec::new()),
+        &empty,
+        &fields[1]
+    ));
+    assert!(matches_filter_condition(&text(""), &empty, &fields[1]));
+    let incomplete = condition(
+        "status",
+        FilterOperator::AnyOf,
+        FilterValue::List(Vec::new()),
+    );
+    let unknown = condition(
+        "gone",
+        FilterOperator::Contains,
+        FilterValue::Text("x".to_owned()),
+    );
+    let matcher = FilterMatcher::new(&[incomplete, unknown, any], &fields);
+    assert!(matcher.matches(|id| if id == "status" {
+        text("open")
+    } else {
+        text("")
+    }));
+    assert!(!matcher.matches(|id| if id == "status" {
+        text("done")
+    } else {
+        text("")
+    }));
+}
+
+struct Host {
+    fields: Vec<FilterField>,
+    conditions: Vec<FilterCondition>,
+    changes: u32,
+}
+
+fn bar(conditions: Vec<FilterCondition>) -> Harness<'static, Host> {
+    Harness::new_ui_state(
+        |ui, host: &mut Host| {
+            let response = FilterBar::new("filters", &host.fields, &mut host.conditions).show(ui);
+            host.changes += u32::from(response.changed);
+        },
+        Host {
+            fields: fields(),
+            conditions,
+            changes: 0,
+        },
+    )
+}
+
+// RC-FILTER-BAR-2.1, RC-FILTER-BAR-4.1: each condition is a chip button named by its text, with a
+// remove button; an incomplete condition reads only its field and operator.
+#[test]
+fn chips_read_their_conditions() {
+    let mut harness = bar(vec![
+        condition(
+            "status",
+            FilterOperator::AnyOf,
+            FilterValue::List(vec!["open".to_owned(), "doing".to_owned()]),
+        ),
+        condition("count", FilterOperator::AtLeast, FilterValue::Null),
+        condition("flag", FilterOperator::Equals, FilterValue::Boolean(false)),
+    ]);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Filters")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Status is any of Open or In progress")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Count is at least")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Flagged is False")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Remove filter Flagged is False")
+            .is_some()
+    );
+}
+
+// RC-FILTER-BAR-2.3, RC-FILTER-BAR-2.2: the add menu lists the fields; choosing one appends a
+// condition and opens its editor, whose value edits update the chip.
+#[test]
+fn adding_a_field_opens_its_editor() {
+    let mut harness = bar(Vec::new());
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Clear all")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Add filter")
+        .click();
+    harness.run();
+    harness.get_by_label("Name").click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().conditions.len(), 1);
+    assert_eq!(
+        harness.state().conditions[0].operator,
+        FilterOperator::Contains
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Name")
+            .is_some()
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Value")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Value")
+        .type_text("plan");
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness.state().conditions[0].value,
+        FilterValue::Text("plan".to_owned())
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Name contains plan")
+            .is_some()
+    );
+}
+
+// RC-FILTER-BAR-2.4: removing a chip or clearing all moves focus to the add button.
+#[test]
+fn removing_and_clearing_focus_the_add_button() {
+    let mut harness = bar(vec![
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text("a".to_owned()),
+        ),
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text("b".to_owned()),
+        ),
+    ]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Remove filter Name contains a")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().conditions.len(), 1);
+    assert_eq!(
+        harness.state().conditions[0].value,
+        FilterValue::Text("b".to_owned())
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Add filter")
+            .accesskit_node()
+            .is_focused()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Clear all")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().conditions.len(), 0);
+    assert_eq!(harness.state().changes, 2);
+}
+
+// RC-FILTER-BAR-2.1: a condition on a field the host no longer lists draws an unavailable chip
+// with its remove button.
+#[test]
+fn a_condition_on_an_unknown_field_draws_an_unavailable_chip() {
+    let mut harness = bar(vec![condition(
+        "owner",
+        FilterOperator::AnyOf,
+        FilterValue::List(vec!["ada".to_owned()]),
+    )]);
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("owner is no longer available")
+            .is_some()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Remove filter owner is no longer available")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().conditions.len(), 0);
+}
