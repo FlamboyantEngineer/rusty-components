@@ -279,7 +279,7 @@ mod tests {
             found(&pages, "yields  rose", options),
             [(0, "yields\nrose".to_owned())]
         );
-        assert!(found(&pages, "   ", options).is_empty());
+        assert_eq!(found(&pages, "   ", options), []);
     }
 
     #[test]
