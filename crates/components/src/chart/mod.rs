@@ -10,7 +10,7 @@
 mod bar;
 mod donut;
 mod event;
-mod format;
+pub(crate) mod format;
 mod frame;
 mod heatmap;
 mod line;

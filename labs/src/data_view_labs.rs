@@ -1,5 +1,5 @@
-//! The data view labs: timeline, calendar view, board, dashboard grid, relation matrix and
-//! table. The labs own their items and apply each change, as an owner does.
+//! The data view labs: timeline, calendar view, board, dashboard grid, relation matrix, table
+//! and pivot table. The labs own their items and apply each change, as an owner does.
 
 use std::collections::BTreeSet;
 
@@ -10,8 +10,9 @@ use rusty_components::{
     CalendarViewState, Card, CellValue, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
     ColumnLabels, ColumnPin, ColumnWidth, CsvOptions, DashboardGrid, DashboardItem, DashboardTile,
     DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, DragTrigger,
-    DropPosition, EditHistory, Glyph, GroupBy, MatrixItem, MatrixRelation, MenuEntry, RelationAxis,
-    RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
+    DropPosition, EditHistory, Glyph, GroupBy, MatrixItem, MatrixRelation, MenuEntry,
+    PivotAggregate, PivotField, PivotKey, PivotLayout, PivotTable, PivotTableState, PivotValue,
+    RelationAxis, RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
     SegmentedChoice, SelectionMode, Size, SortDescriptor, Table, TableColumn, TableSlot,
     TableState, Theme, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale,
     TimelineView, Tone, Variant, apply_board_move, apply_column_move, apply_table_move,
@@ -34,6 +35,7 @@ pub struct DataViewState {
     dashboard: DashboardLab,
     matrix: MatrixLab,
     table: TableLab,
+    pivot: PivotLab,
 }
 
 /// The timeline lab's plan.
@@ -1896,4 +1898,223 @@ fn column_layout(ui: &mut Ui, lab: &mut TableLab) {
             );
         },
     );
+}
+
+/// A sale of the pivot table lab.
+#[derive(Debug)]
+struct Sale {
+    region: &'static str,
+    fruit: &'static str,
+    year: u32,
+    quarter: u32,
+    boxes: u32,
+    price: f64,
+    store: &'static str,
+}
+
+/// Deterministic sample sales: every region, fruit and quarter of two years, a few left out.
+fn sales() -> Vec<Sale> {
+    let regions = ["North", "South", "East"];
+    let fruits = ["Apple", "Pear", "Plum", "Cherry"];
+    let mut sales = Vec::new();
+    for (region_at, region) in regions.into_iter().enumerate() {
+        for (fruit_at, fruit) in fruits.into_iter().enumerate() {
+            for year in [2025, 2026] {
+                for quarter in 1..=4 {
+                    if (region_at as u32 + fruit_at as u32 + quarter + year).is_multiple_of(5) {
+                        continue;
+                    }
+                    sales.push(Sale {
+                        region,
+                        fruit,
+                        year,
+                        quarter,
+                        boxes: 20
+                            + (region_at as u32 * 7 + fruit_at as u32 * 11 + quarter * 5 + year)
+                                % 37,
+                        price: 1.5 + f64::from((fruit_at as u32 + quarter) % 4) * 0.25,
+                        store: match (region_at, fruit_at % 2) {
+                            (2, _) if fruit_at == 3 => "",
+                            (_, 0) => "Store 1",
+                            _ => "Store 2",
+                        },
+                    });
+                }
+            }
+        }
+    }
+    sales
+}
+
+fn read_sale(sale: &Sale, field: &str) -> CellValue {
+    match field {
+        "region" => sale.region.into(),
+        "fruit" => sale.fruit.into(),
+        "store" => sale.store.into(),
+        "year" => CellValue::Number(f64::from(sale.year)),
+        "quarter" => CellValue::Number(f64::from(sale.quarter)),
+        "boxes" => CellValue::Number(f64::from(sale.boxes)),
+        "price" => CellValue::Number(sale.price),
+        _ => CellValue::Empty,
+    }
+}
+
+fn sale_fields() -> Vec<PivotField<'static>> {
+    vec![
+        PivotField::new("region", "Region"),
+        PivotField::new("fruit", "Fruit"),
+        PivotField::new("store", "Store"),
+        PivotField::new("year", "Year"),
+        PivotField::new("quarter", "Quarter").format_key(|key| match key {
+            PivotKey::Number(quarter) => format!("Q{quarter}"),
+            _ => String::new(),
+        }),
+        PivotField::new("boxes", "Boxes").aggregate(PivotAggregate::Sum),
+        PivotField::new("price", "Price")
+            .aggregate(PivotAggregate::Average)
+            .format(|price| format!("€{price:.2}")),
+    ]
+}
+
+/// The pivot table lab's sales and pivots.
+#[derive(Debug)]
+struct PivotLab {
+    sales: Vec<Sale>,
+    explorer: PivotTableState,
+    values: PivotTableState,
+    nested: PivotTableState,
+    no_rows: PivotTableState,
+    empty: PivotTableState,
+}
+
+impl Default for PivotLab {
+    fn default() -> Self {
+        let layout = |rows: &[&str], columns: &[&str], values: Vec<PivotValue>| PivotLayout {
+            rows: rows.iter().map(|&field| field.to_owned()).collect(),
+            columns: columns.iter().map(|&field| field.to_owned()).collect(),
+            values,
+        };
+        let distinct_stores = PivotAggregate::Custom(std::rc::Rc::new(|values: &[CellValue]| {
+            let stores: BTreeSet<String> = values
+                .iter()
+                .filter_map(CellValue::text)
+                .filter(|store| !store.is_empty())
+                .collect();
+            Some(stores.len() as f64)
+        }));
+        let mut explorer = PivotTableState::new(layout(
+            &["region", "fruit"],
+            &["year"],
+            vec![PivotValue::new("boxes", PivotAggregate::Sum)],
+        ));
+        explorer.expanded.insert("[\"North\"]".to_owned());
+        Self {
+            sales: sales(),
+            explorer,
+            values: PivotTableState::new(layout(
+                &["fruit"],
+                &["year"],
+                vec![
+                    PivotValue::new("boxes", PivotAggregate::Sum),
+                    PivotValue::new("price", PivotAggregate::Average),
+                ],
+            )),
+            nested: PivotTableState::new(layout(
+                &["region", "fruit"],
+                &[],
+                vec![
+                    PivotValue::new("boxes", PivotAggregate::Max),
+                    PivotValue::new("store", distinct_stores).label("Stores"),
+                ],
+            )),
+            no_rows: PivotTableState::new(layout(
+                &[],
+                &["quarter"],
+                vec![PivotValue::new("boxes", PivotAggregate::Min)],
+            )),
+            empty: PivotTableState::new(layout(
+                &["region"],
+                &["year"],
+                vec![PivotValue::new("boxes", PivotAggregate::Sum)],
+            )),
+        }
+    }
+}
+
+/// The pivot table lab (RC-PIVOT-TABLE).
+pub fn pivot_table(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.pivot;
+    let fields = sale_fields();
+    section(
+        ui,
+        "Sales explorer",
+        "Boxes sold by region and fruit, against the year. Drag a field card, or press Alt with an arrow on it, to move it between the zones; a value's card picks its aggregation. Regions expand into their fruit, the row totals close each row and the summary row totals each column. Every header sorts, at every level of the groups.",
+        |ui| {
+            let shown = PivotTable::new("Fruit sales", &lab.sales, &fields, read_sale)
+                .field_chooser(true)
+                .show(ui, &mut lab.explorer);
+            let layout = &lab.explorer.layout;
+            let values: Vec<String> = layout
+                .values
+                .iter()
+                .map(|value| format!("{:?} {}", value.aggregate, value.field))
+                .collect();
+            caption(
+                ui,
+                &format!(
+                    "Rows {}; columns {}; values {}",
+                    or_dash(&layout.rows.join(", ")),
+                    or_dash(&layout.columns.join(", ")),
+                    or_dash(&values.join(", ")),
+                ),
+            );
+            let sort = lab.explorer.sort.as_ref().map_or_else(
+                || "none".to_owned(),
+                |sort| format!("{:?} {:?}", sort.target, sort.direction),
+            );
+            caption(
+                ui,
+                &format!(
+                    "Sort: {sort}{}",
+                    if shown.sort_changed { " (changed)" } else { "" }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Several values",
+        "Two values per year: the sum of boxes and the average price, written as euros. Each year's values sit under its header, the totals under Total.",
+        |ui| {
+            PivotTable::new("Boxes and prices", &lab.sales, &fields, read_sale)
+                .show(ui, &mut lab.values);
+        },
+    );
+    section(
+        ui,
+        "Nested rows",
+        "Regions and fruit without column fields: the largest sale and a caller's aggregation counting distinct stores. An empty store reads as (empty) when it groups.",
+        |ui| {
+            PivotTable::new("Largest sales", &lab.sales, &fields, read_sale)
+                .show(ui, &mut lab.nested);
+        },
+    );
+    section(
+        ui,
+        "No row fields",
+        "Without row fields, one Total row holds the smallest sale per quarter, written by the field's key format.",
+        |ui| {
+            PivotTable::new("Smallest sales", &lab.sales, &fields, read_sale)
+                .show(ui, &mut lab.no_rows);
+        },
+    );
+    section(ui, "Empty", "No records: the table says so.", |ui| {
+        PivotTable::new("No sales", &[], &fields, read_sale)
+            .empty_text("No sales yet")
+            .show(ui, &mut lab.empty);
+    });
+}
+
+fn or_dash(text: &str) -> &str {
+    if text.is_empty() { "-" } else { text }
 }

@@ -74,6 +74,8 @@ pub struct TableColumn<'a, T> {
     footer: Option<FooterOf<'a, T>>,
     aggregate: Option<Aggregate<'a, T>>,
     export_text: Option<ExportText<'a, T>>,
+    display: Option<ExportText<'a, T>>,
+    strong: Option<RowTest<'a, T>>,
 }
 
 type ParseText<'a, T> = Box<dyn Fn(&str, &T) -> CellValue + 'a>;
@@ -112,6 +114,8 @@ impl<'a, T> TableColumn<'a, T> {
             footer: None,
             aggregate: None,
             export_text: None,
+            display: None,
+            strong: None,
         }
     }
 
@@ -239,6 +243,33 @@ impl<'a, T> TableColumn<'a, T> {
     pub fn aggregate(mut self, aggregate: Aggregate<'a, T>) -> Self {
         self.aggregate = Some(aggregate);
         self
+    }
+
+    /// The text a cell shows, is named by and searched by, in place of its value's text, which
+    /// still sorts: a formatted number or a day, say (`renderCell` with plain text).
+    pub fn display(mut self, display: impl Fn(&T) -> String + 'a) -> Self {
+        self.display = Some(Box::new(display));
+        self
+    }
+
+    /// Draws the cells of the rows it holds for in strong text, as totals stand out
+    /// (`renderCell` with strong text).
+    pub fn strong(mut self, strong: impl Fn(&T) -> bool + 'a) -> Self {
+        self.strong = Some(Box::new(strong));
+        self
+    }
+
+    /// Whether the row's cell draws strong.
+    pub(crate) fn is_strong(&self, row: &T) -> bool {
+        self.strong.as_ref().is_some_and(|strong| strong(row))
+    }
+
+    /// The text a cell shows: [`TableColumn::display`], else its value's text.
+    pub(crate) fn text_of(&self, row: &T) -> Option<String> {
+        match &self.display {
+            Some(display) => Some(display(row)),
+            None => (self.value)(row).text(),
+        }
     }
 
     /// The cell's text in [`format_table_csv`], in place of its value as plain text, such as a

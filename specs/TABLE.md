@@ -26,9 +26,13 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **1.1** The table is a grid named by its label: a header row of column headers, then a row per
   presented row, keyed by `key`, with a cell per column. A cell shows its value's text (text, and
   numbers as JavaScript writes them; booleans, dates and empty values show nothing) or, for a
-  `custom` column, what `show_with`'s closure draws. Rows are read by the text of the
-  `row_header` column (the first column when none is marked), whose cells are row headers.
-- **1.2** Headers and cells place their content by the column's `align` (start by default).
+  `custom` column, what `show_with`'s closure draws. A column's `display` text replaces its
+  value's text wherever the cell shows, is named or searched (a formatted number, say) while the
+  value still sorts, and `strong` draws chosen rows' cells in the strong weight (totals). Rows are
+  read by the text of the `row_header` column (the first column when none is marked), whose cells
+  are row headers.
+- **1.2** Headers and cells place their content by the column's `align` (start by default); a
+  custom cell's content lays out from that edge too.
 - **1.3** Each header reads its label in strong weight, muted until hovered or sorted, cut with an
   ellipsis and shown whole in a tooltip while hovered. The actions column is read as `Actions`
   and draws no label.

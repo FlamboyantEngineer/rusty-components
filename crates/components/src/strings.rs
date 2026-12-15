@@ -2273,6 +2273,51 @@ pub fn json_problem_at(line: usize, column: usize, message: &str) -> String {
     format!("Line {line}, column {column}: {message}")
 }
 
+/// `pivotFields`: names the list of fields a pivot does not use.
+pub const PIVOT_FIELDS: &str = "Fields";
+
+/// `pivotRows`: names the fields that group a pivot's rows.
+pub const PIVOT_ROWS: &str = "Rows";
+
+/// `pivotColumns`: names the fields that group a pivot's columns.
+pub const PIVOT_COLUMNS: &str = "Columns";
+
+/// `pivotValues`: names the values a pivot aggregates.
+pub const PIVOT_VALUES: &str = "Values";
+
+/// `pivotTotal`: heads the totals of a pivot.
+pub const PIVOT_TOTAL: &str = "Total";
+
+/// `pivotEmptyKey`: stands for an empty group key in a pivot.
+pub const PIVOT_EMPTY_KEY: &str = "(empty)";
+
+/// `pivotNoFields`: shown in a zone of the pivot field chooser without fields.
+pub const PIVOT_NO_FIELDS: &str = "No fields";
+
+/// `pivotFieldChooser`: names the pivot field chooser.
+pub const PIVOT_FIELD_CHOOSER: &str = "Pivot fields";
+
+/// `pivotAggregate`: names a built-in aggregation (`sum`, `count`, `min`, `max`, `average`).
+pub fn pivot_aggregate(name: &str) -> &'static str {
+    match name {
+        "sum" => "Sum",
+        "count" => "Count",
+        "min" => "Minimum",
+        "max" => "Maximum",
+        _ => "Average",
+    }
+}
+
+/// `pivotValueLabel`: heads a value's columns by its aggregation and field: `Sum of Boxes`.
+pub fn pivot_value_label(aggregate: &str, field: &str) -> String {
+    format!("{aggregate} of {field}")
+}
+
+/// `pivotAggregationOf`: names a value's aggregation picker by its field.
+pub fn pivot_aggregation_of(field: &str) -> String {
+    format!("Aggregation of {field}")
+}
+
 /// `expressionResult`: names an expression field's result for assistive technology.
 pub const EXPRESSION_RESULT: &str = "Result";
 

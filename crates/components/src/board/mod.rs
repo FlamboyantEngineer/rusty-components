@@ -152,6 +152,7 @@ pub struct Board<'a, T> {
     collapsed_columns: Vec<String>,
     collapsed_lanes: Vec<String>,
     column_actions: Option<ColumnActions<'a>>,
+    column_width: f32,
 }
 
 impl<'a, T> Board<'a, T> {
@@ -181,6 +182,7 @@ impl<'a, T> Board<'a, T> {
             collapsed_columns: Vec::new(),
             collapsed_lanes: Vec::new(),
             column_actions: None,
+            column_width: COLUMN_WIDTH,
         }
     }
 
@@ -236,6 +238,13 @@ impl<'a, T> Board<'a, T> {
     /// The lanes collapsed when the board first shows (`defaultCollapsedLanes`).
     pub fn default_collapsed_lanes(mut self, lanes: &[&str]) -> Self {
         self.collapsed_lanes = lanes.iter().map(|key| (*key).to_owned()).collect();
+        self
+    }
+
+    /// The width of each open column and its cells, 264 points by default (a host stylesheet's
+    /// `.ui-board__column` width).
+    pub fn column_width(mut self, width: f32) -> Self {
+        self.column_width = width;
         self
     }
 
@@ -345,7 +354,7 @@ impl<T> Board<'_, T> {
                 if *collapsed {
                     COLLAPSED_WIDTH
                 } else {
-                    COLUMN_WIDTH
+                    self.column_width
                 }
             })
             .collect();

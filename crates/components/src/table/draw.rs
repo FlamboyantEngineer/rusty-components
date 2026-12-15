@@ -426,7 +426,7 @@ fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a,
                 let parts: Vec<String> = table
                     .columns
                     .iter()
-                    .filter_map(|column| (column.value)(row).text())
+                    .filter_map(|column| column.text_of(row))
                     .collect();
                 let text = if parts.is_empty() {
                     (table.key)(row)
@@ -916,15 +916,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .x
             })
         };
-        let mut widest = measure(&column.header, header_font);
+        let mut widest = measure(&column.header, header_font.clone());
         if column.sortable {
             widest += SORT_GAP + tokens.icon_size_sm;
         }
         for node in &self.page {
             if node.kind == NodeKind::Data
-                && let Some(text) = (column.value)(node.row).text()
+                && let Some(text) = column.text_of(node.row)
             {
-                widest = widest.max(measure(&text, font.clone()));
+                let font = if column.is_strong(node.row) {
+                    header_font.clone()
+                } else {
+                    font.clone()
+                };
+                widest = widest.max(measure(&text, font));
             }
         }
         (widest + 2.0 * PADDING).ceil()
@@ -1045,8 +1050,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
             for &(lane, at) in &wrapping {
                 let column = &self.columns()[at];
-                if let Some(text) = (column.value)(node.row).text() {
-                    let galley = self.cell_galley(ui, &text, column, lane, Color32::WHITE);
+                if let Some(text) = column.text_of(node.row) {
+                    let strong = column.is_strong(node.row);
+                    let galley =
+                        self.cell_galley(ui, &text, column, lane, (Color32::WHITE, strong));
                     height = height.max(galley.size().y + 2.0 * WRAP_PADDING);
                 }
             }
@@ -1063,10 +1070,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         text: &str,
         column: &TableColumn<'_, T>,
         lane: usize,
-        color: Color32,
+        (color, strong): (Color32, bool),
     ) -> Arc<Galley> {
         let tokens = self.theme.tokens;
-        let font = self.theme.font(tokens.font_size_md, Weight::Regular);
+        let weight = if strong {
+            Weight::Strong
+        } else {
+            Weight::Regular
+        };
+        let font = self.theme.font(tokens.font_size_md, weight);
         let width = (self.widths[lane] - 2.0 * PADDING).max(0.0);
         let wrap = self.wrap_of(column);
         if wrap == CellWrap::NoWrap {
@@ -1577,7 +1589,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let name = self
             .columns()
             .get(self.row_header)
-            .and_then(|column| (column.value)(row).text())
+            .and_then(|column| column.text_of(row))
             .unwrap_or_default();
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
         ui.ctx().accesskit_node_builder(id, |node| {
@@ -2047,7 +2059,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let name = self
             .columns()
             .get(self.row_header)
-            .and_then(|column| (column.value)(row).text())
+            .and_then(|column| column.text_of(row))
             .unwrap_or_else(|| key.clone());
         row_response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
         let (level, expandable, expanded) = {
@@ -2278,7 +2290,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             ),
             Lane::Actions => (accesskit::Role::Cell, String::new(), None),
             Lane::Data(at) => {
-                let text = (self.columns()[at].value)(row).text().unwrap_or_default();
+                let text = self.columns()[at].text_of(row).unwrap_or_default();
                 let role = if at == self.row_header {
                     accesskit::Role::RowHeader
                 } else {
@@ -2349,21 +2361,25 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Lane::Data(at) => {
                 let column = &self.columns()[at];
                 if column.custom {
-                    let align = match column.align {
-                        ColumnAlign::Start => Align::Min,
-                        ColumnAlign::Center => Align::Center,
-                        ColumnAlign::End => Align::Max,
+                    // A left-to-right layout ignores its main alignment, so an end-aligned
+                    // cell lays out from the right.
+                    let layout = match column.align {
+                        ColumnAlign::Start => Layout::left_to_right(Align::Center),
+                        ColumnAlign::Center => {
+                            Layout::left_to_right(Align::Center).with_main_align(Align::Center)
+                        }
+                        ColumnAlign::End => Layout::right_to_left(Align::Center),
                     };
                     let mut child = ui.new_child(
                         UiBuilder::new()
                             .max_rect(rect.shrink2(vec2(PADDING, 0.0)))
-                            .layout(Layout::left_to_right(Align::Center).with_main_align(align)),
+                            .layout(layout),
                     );
                     child.set_clip_rect(rect.intersect(ui.clip_rect()));
                     cell(&mut child, row, TableSlot::Cell(&column.id));
                     return;
                 }
-                let Some(text) = (column.value)(row).text() else {
+                let Some(text) = column.text_of(row) else {
                     return;
                 };
                 let color = if disabled || mark.muted {
@@ -2371,7 +2387,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 } else {
                     theme.text()
                 };
-                let galley = self.cell_galley(ui, &text, column, lane, color);
+                let galley =
+                    self.cell_galley(ui, &text, column, lane, (color, column.is_strong(row)));
                 let size = galley.size();
                 let inner = rect.shrink2(vec2(PADDING, 0.0));
                 let x = match column.align {
