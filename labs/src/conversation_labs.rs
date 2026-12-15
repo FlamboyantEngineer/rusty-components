@@ -3,7 +3,9 @@
 
 use egui::Ui;
 use rusty_components::{
-    CommentComposer, CommentSubmission, MentionCandidate, MentionSearch, Switch, parse_mentions,
+    ActivityKind, CommentAuthor, CommentComposer, CommentFormat, CommentSubmission, CommentThread,
+    MentionCandidate, MentionSearch, MenuEntry, Reaction, ReactionBar, ReplyOptions, Switch,
+    ThreadActivity, ThreadComment, parse_mentions,
 };
 
 use crate::section::{caption, section};
@@ -18,6 +20,98 @@ pub struct ConversationState {
     focus_event: Option<String>,
     mention_event: Option<String>,
     mention_asked: Option<(String, f64)>,
+    threads: Option<ThreadSamples>,
+}
+
+/// The comment thread samples' comments and states.
+#[derive(Debug)]
+struct ThreadSamples {
+    discussion: Vec<ThreadComment>,
+    reactions: Vec<Vec<Reaction>>,
+    resolved: bool,
+    long: Vec<ThreadComment>,
+    highlight: usize,
+    activity: Vec<ThreadActivity>,
+    expanded: bool,
+    closed: bool,
+    started: Vec<ThreadComment>,
+    event: Option<String>,
+    thread_asked: Option<(String, f64)>,
+}
+
+/// The lab's clock: comment times are written relative to it.
+const NOW: f64 = 1_765_800_000.0;
+
+fn person(name: &str) -> CommentAuthor {
+    CommentAuthor::new(name)
+}
+
+impl ThreadSamples {
+    fn new() -> Self {
+        let mine = |id: &str, text: &str, time: &str| {
+            ThreadComment::new(id, person("Ana Lopez"), text)
+                .time(time)
+                .editable(true, true)
+        };
+        let discussion = vec![
+            ThreadComment::new(
+                "d1",
+                person("Ben Okafor"),
+                "Should the bake time move to the next step? @[Ana Lopez](1)",
+            )
+            .time("2025-12-15T10:12:00Z")
+            .menu(vec![MenuEntry::item("copy-link", "Copy link").into()]),
+            mine(
+                "d2",
+                "Yes, it reads better there. I will **move it** and keep the oven note.",
+                "2025-12-15T11:05:00Z",
+            )
+            .format(CommentFormat::Markdown)
+            .edited(true),
+            ThreadComment::new("d3", person("Chloe Martin"), "Agreed, thanks both.")
+                .time("2025-12-15T11:30:00Z"),
+        ];
+        let reactions = vec![
+            vec![Reaction::new("👍").people(["Ana Lopez", "Chloe Martin"])],
+            vec![Reaction::new("🎉").people(["Ben Okafor"]).reacted(false)],
+            Vec::new(),
+        ];
+        let long = (1..=6)
+            .map(|n| {
+                let who = ["Ben Okafor", "Chloe Martin", "Dev Patel"][n % 3];
+                ThreadComment::new(
+                    format!("l{n}"),
+                    person(who),
+                    format!("Note {n} on the proofing times."),
+                )
+                .time(format!("2025-12-14T0{n}:00:00Z"))
+            })
+            .collect();
+        let activity = vec![
+            ThreadActivity::new("draft", ActivityKind::Pending, "Helper is drafting a reply")
+                .actions(true, false),
+            ThreadActivity::new("typing", ActivityKind::Typing, "Ben Okafor is typing"),
+            ThreadActivity::new(
+                "failed",
+                ActivityKind::Error,
+                "The summary could not be written",
+            )
+            .actions(false, true),
+        ];
+        Self {
+            discussion,
+            reactions,
+            resolved: false,
+            long,
+            highlight: 0,
+            activity,
+            expanded: true,
+            closed: false,
+            started: Vec::new(),
+            event: None,
+            thread_asked: None,
+        }
+    }
 }
 
 /// The people and groups `@` finds in the samples.
@@ -213,4 +307,208 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
             );
         },
     );
+}
+
+/// The comment thread lab.
+pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
+    let now = ui.input(|input| input.time);
+    let samples = state.threads.get_or_insert_with(ThreadSamples::new);
+    section(
+        ui,
+        "Discussion",
+        "A quoted anchor, a resolve button, menus to edit or delete your own comments, reactions, mentions and a reply box.",
+        |ui| {
+            let mut asked = samples.thread_asked.clone();
+            let mut source = |query: &str| search_mentions(&mut asked, now, query);
+            let reactions = std::cell::RefCell::new(std::mem::take(&mut samples.reactions));
+            let ids: Vec<String> = samples.discussion.iter().map(|c| c.id.clone()).collect();
+            let thread = CommentThread::new("lab-discussion", &samples.discussion)
+                .quote("Bake for 25 minutes, then rest the loaf on a rack.")
+                .resolvable(true)
+                .resolved(samples.resolved)
+                .now(NOW)
+                .mentions(&mut source)
+                .reply(ReplyOptions::default())
+                .reactions(|ui, comment| {
+                    let index = ids.iter().position(|id| *id == comment.id);
+                    let mut all = reactions.borrow_mut();
+                    if let Some(list) = index.and_then(|i| all.get_mut(i)) {
+                        let toggled = ReactionBar::new(list).toggles(true).show(ui).toggled;
+                        if let Some((emoji, on)) = toggled {
+                            toggle_reaction(list, &emoji, on);
+                        }
+                    }
+                })
+                .width(460.0)
+                .show(ui);
+            samples.reactions = reactions.into_inner();
+            samples.thread_asked = asked;
+            if matches!(samples.thread_asked, Some((_, at)) if now - at < 0.2) {
+                ui.ctx().request_repaint();
+            }
+            if let Some(text) = thread.replied {
+                samples.discussion.push(
+                    ThreadComment::new(
+                        format!("d{}", samples.discussion.len() + 10),
+                        person("Ana Lopez"),
+                        text,
+                    )
+                    .time("2025-12-15T12:00:00Z")
+                    .editable(true, true),
+                );
+                samples.reactions.push(Vec::new());
+                samples.event = Some("Replied.".to_owned());
+            }
+            if let Some(resolved) = thread.resolve {
+                samples.resolved = resolved;
+                samples.event = Some(if resolved { "Resolved." } else { "Reopened." }.to_owned());
+            }
+            if let Some((id, text)) = thread.edited
+                && let Some(comment) = samples.discussion.iter_mut().find(|c| c.id == id)
+            {
+                comment.text = text;
+                comment.edited = true;
+                samples.event = Some("Edited.".to_owned());
+            }
+            if let Some(id) = thread.deleted
+                && let Some(index) = samples.discussion.iter().position(|c| c.id == id)
+            {
+                samples.discussion.remove(index);
+                samples.reactions.remove(index);
+                samples.event = Some("Deleted.".to_owned());
+            }
+            if let Some(action) = thread.action {
+                samples.event = Some(format!("Chose {}.", action.id));
+            }
+            caption(
+                ui,
+                samples
+                    .event
+                    .as_deref()
+                    .unwrap_or("Reply, resolve, or open your comment's menu."),
+            );
+        },
+    );
+    section(
+        ui,
+        "Long thread",
+        "Only the opener and the last two replies show until Show more; replies are indented and one is highlighted.",
+        |ui| {
+            if ui.button("Highlight the next reply").clicked() {
+                samples.highlight = (samples.highlight + 1) % samples.long.len();
+            }
+            ui.add_space(8.0);
+            let highlighted = samples.long.get(samples.highlight).map(|c| c.id.as_str());
+            let _ = CommentThread::new("lab-long", &samples.long)
+                .label("Proofing notes")
+                .visible_replies(2)
+                .indent_replies(true)
+                .highlighted(highlighted)
+                .now(NOW)
+                .width(460.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Activity and states",
+        "Activity rows, an error, a resolved read-only thread, a collapsible thread and a new thread with a close button.",
+        |ui| {
+            let opener = [ThreadComment::new(
+                "a1",
+                person("Dev Patel"),
+                "Can someone summarise the changes?",
+            )
+            .time("2025-12-15T09:00:00Z")];
+            let busy = CommentThread::new("lab-activity", &opener)
+                .activity(&samples.activity)
+                .error(Some("The last reply could not be sent."))
+                .now(NOW)
+                .reply(ReplyOptions::default())
+                .width(460.0)
+                .show(ui);
+            if let Some(key) = busy.cancel_activity.or(busy.retry_activity) {
+                samples.activity.retain(|row| row.key != key);
+            }
+            ui.add_space(12.0);
+            let done = [
+                ThreadComment::new("r1", person("Chloe Martin"), "Fixed the typo.")
+                    .time("2025-12-13T16:00:00Z"),
+            ];
+            let _ = CommentThread::new("lab-resolved", &done)
+                .resolvable(true)
+                .resolved(true)
+                .status_icon_only(true)
+                .read_only(true)
+                .now(NOW)
+                .width(460.0)
+                .show(ui);
+            ui.add_space(12.0);
+            let folded = [
+                ThreadComment::new("c1", person("Ben Okafor"), "Rename the second section?")
+                    .time("2025-12-12T10:00:00Z"),
+                ThreadComment::new("c2", person("Ana Lopez"), "Done.").time("2025-12-12T10:30:00Z"),
+            ];
+            let _ = CommentThread::new("lab-collapsible", &folded)
+                .label("Section names")
+                .quote("Section names")
+                .collapsible(true)
+                .expanded(&mut samples.expanded)
+                .now(NOW)
+                .width(460.0)
+                .show(ui);
+            ui.add_space(12.0);
+            if samples.closed {
+                if ui.button("Start a new thread").clicked() {
+                    samples.closed = false;
+                }
+            } else {
+                let fresh = CommentThread::new("lab-new", &samples.started)
+                    .author(person("Ana Lopez"), None)
+                    .closable(true)
+                    .quote("rest the loaf on a rack")
+                    .reply(ReplyOptions::default())
+                    .now(NOW)
+                    .width(460.0)
+                    .show(ui);
+                if let Some(text) = fresh.replied {
+                    samples.started.push(
+                        ThreadComment::new(
+                            format!("n{}", samples.started.len()),
+                            person("Ana Lopez"),
+                            text,
+                        )
+                        .time("2025-12-15T12:00:00Z")
+                        .editable(true, true),
+                    );
+                }
+                if fresh.closed {
+                    samples.closed = true;
+                    samples.started.clear();
+                }
+            }
+        },
+    );
+}
+
+/// Adds or removes the reader's reaction with `emoji`.
+fn toggle_reaction(list: &mut Vec<Reaction>, emoji: &str, on: bool) {
+    let me = "Ana Lopez";
+    let existing = list.iter().position(|r| r.emoji() == emoji);
+    let mut people: Vec<String> = existing
+        .map(|i| list[i].names().to_vec())
+        .unwrap_or_default();
+    people.retain(|name| name != me);
+    if on {
+        people.push(me.to_owned());
+    }
+    let next = Reaction::new(emoji).people(people.clone()).reacted(on);
+    match (existing, people.is_empty()) {
+        (Some(i), true) => {
+            list.remove(i);
+        }
+        (Some(i), false) => list[i] = next,
+        (None, false) => list.push(next),
+        (None, true) => {}
+    }
 }

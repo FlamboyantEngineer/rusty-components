@@ -1399,3 +1399,35 @@ pub fn mention_group_count(count: u64) -> String {
 pub fn removed_from_message(label: &str) -> String {
     format!("{label} removed")
 }
+
+/// `resolved`: a resolved thread's status.
+pub const RESOLVED: &str = "Resolved";
+/// `resolve`: resolves a thread.
+pub const RESOLVE: &str = "Resolve";
+/// `reopen`: reopens a resolved thread.
+pub const REOPEN: &str = "Reopen";
+/// `reply`: names a thread's reply box and its submit button.
+pub const REPLY: &str = "Reply";
+/// `editComment`: names a comment's editor.
+pub const EDIT_COMMENT: &str = "Edit comment";
+/// `deleteComment`: titles the confirmation before a comment is deleted.
+pub const DELETE_COMMENT: &str = "Delete comment";
+/// `deleteCommentMessage`: what deleting a comment does.
+pub const DELETE_COMMENT_MESSAGE: &str = "The comment will be removed from the thread.";
+/// `commentActions`: names a comment's menu.
+pub const COMMENT_ACTIONS: &str = "Comment actions";
+/// `moreActions`: names a menu of further actions.
+pub const MORE_ACTIONS: &str = "More actions";
+/// `commentThread`: names a comment thread.
+pub const COMMENT_THREAD: &str = "Comment thread";
+/// `edited`: marks an edited comment.
+pub const EDITED: &str = "Edited";
+
+/// `showMoreReplies`: reveals a long thread's hidden replies.
+pub fn show_more_replies(count: usize) -> String {
+    if count == 1 {
+        "Show 1 more reply".to_owned()
+    } else {
+        format!("Show {count} more replies")
+    }
+}

@@ -47,6 +47,8 @@ mod combobox;
 mod command_palette;
 mod comment_composer;
 mod comment_mentions;
+mod comment_text;
+mod comment_thread;
 mod common;
 mod compare_blocks;
 mod compare_trees;
@@ -228,6 +230,11 @@ pub use comment_composer::{
 pub use comment_mentions::{
     CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
     parse_mentions, serialize_mention,
+};
+pub use comment_text::{CommentFormat, CommentText};
+pub use comment_thread::{
+    ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
+    ThreadActivity, ThreadComment,
 };
 pub use common::{Tone, focus_visible};
 pub use compare_blocks::{
