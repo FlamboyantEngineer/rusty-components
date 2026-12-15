@@ -85,6 +85,8 @@ same pull request.
 | [FACET-LIST.md](FACET-LIST.md) | Facet list |
 | [RELATION-COLUMNS.md](RELATION-COLUMNS.md) | Relation columns |
 | [STEP-LIST-EDITOR.md](STEP-LIST-EDITOR.md) | Step list editor |
+| [QR-CODE.md](QR-CODE.md) | QR code |
+| [BARCODE.md](BARCODE.md) | Barcode |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there
