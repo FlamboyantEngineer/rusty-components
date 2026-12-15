@@ -3,6 +3,7 @@
 //! (`specs/CODE-EDITOR.md`, after ui-components' `CodeEditor` surface).
 
 mod brackets;
+mod complete;
 mod diagnostics;
 mod edit;
 mod keys;
@@ -26,11 +27,12 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::{
-    CodeSyntax, CodeToken, Severity,
+    CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, retokenize, tokenize_with},
     field::{FrameState, ValidationStatus, control_frame_shapes},
 };
 
+pub use complete::{CodeCompletionSource, CompletionAnswer, CompletionRequest};
 pub use diagnostics::CodeDiagnostic;
 pub(crate) use edit::{byte_to_char, char_to_byte};
 
@@ -108,6 +110,8 @@ pub struct CodeEditor<'a> {
     list_diagnostics: bool,
     hover: Option<CodeHover<'a>>,
     allows_search: bool,
+    completions: complete::Completions<'a>,
+    flip_completions: bool,
 }
 
 impl std::fmt::Debug for CodeEditor<'_> {
@@ -151,6 +155,8 @@ impl<'a> CodeEditor<'a> {
             list_diagnostics: true,
             hover: None,
             allows_search: false,
+            completions: complete::Completions::None,
+            flip_completions: true,
         }
     }
 
@@ -304,6 +310,27 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
+    /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
+    /// caret moves open the list of matches, Ctrl+Space every completion.
+    pub fn completions(mut self, completions: &'a [Completion]) -> Self {
+        self.completions = complete::Completions::Vocabulary(completions);
+        self
+    }
+
+    /// Completes from a source called on each edit, caret move and Ctrl+Space
+    /// (RC-CODE-EDITOR-4.6).
+    pub fn completion_source(mut self, source: CodeCompletionSource<'a>) -> Self {
+        self.completions = complete::Completions::Source(source);
+        self
+    }
+
+    /// `false` keeps the completion list below the caret line, as tall as the room below allows
+    /// (`shouldFlipCompletions`).
+    pub fn flip_completions(mut self, flip: bool) -> Self {
+        self.flip_completions = flip;
+        self
+    }
+
     /// A row above the source for the caller's label, counts and tools (RC-CODE-EDITOR-1.5).
     pub fn toolbar(mut self, toolbar: impl FnOnce(&mut Ui) + 'a) -> Self {
         self.toolbar = Some(Box::new(toolbar));
@@ -358,7 +385,9 @@ impl<'a> CodeEditor<'a> {
                 auto_close_brackets: self.auto_close_brackets,
                 submits: self.submits,
             };
+            let inserted = self.completes() && self.completion_keys(ui, text_id, &mut memory);
             outcome = keys::take_keys(ui, text_id, self.value, &options, &mut memory);
+            outcome.changed |= inserted;
         }
 
         let tokens = self.tokens(ui, id);
@@ -695,6 +724,18 @@ impl<'a> CodeEditor<'a> {
             }
         });
 
+        if self.completes()
+            && self.after_text_area(
+                ui,
+                id,
+                text_id,
+                (text_focused, response.changed()),
+                (&galley, galley_pos, selection.as_ref()),
+                &mut memory,
+            )
+        {
+            response.mark_changed();
+        }
         memory.hash = Some(hash_of(self.value.as_str()));
         memory.store(ui, id);
         CodeEditorResponse {
@@ -1023,6 +1064,8 @@ pub(crate) struct Memory {
     window: Option<Range<usize>>,
     /// The find row.
     search: SearchMemory,
+    /// The completion list and snippet fields.
+    completion: complete::CompletionMemory,
     /// The hover tip, and where it was drawn last frame.
     tip: Option<Tip>,
     tip_rect: Option<Rect>,

@@ -65,6 +65,7 @@ same pull request.
 | [COMMAND-PALETTE.md](COMMAND-PALETTE.md) | Command palette, its ranking and pages |
 | [CODE-BLOCK.md](CODE-BLOCK.md) | Code block, syntax presets and terminals |
 | [CODE-EDITOR.md](CODE-EDITOR.md) | Code editor |
+| [COMPLETION-LIST.md](COMPLETION-LIST.md) | Completion list and completion matching |
 | [MATH-PREVIEW.md](MATH-PREVIEW.md) | Math preview, math field and the MathML allow-list |
 | [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
 | [IMAGE-HOTSPOTS.md](IMAGE-HOTSPOTS.md) | Image hotspots and the shared zoomable viewport |
