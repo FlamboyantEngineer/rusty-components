@@ -192,7 +192,11 @@ fn rc_state_machine_view_5_1_activates_on_every_press_and_selects_apart() {
     harness.run();
     harness.key_press(Key::Tab);
     harness.run();
-    assert!(take_log(&mut harness).is_empty(), "focus never selects");
+    assert_eq!(
+        take_log(&mut harness),
+        Vec::<String>::new(),
+        "focus never selects"
+    );
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(
@@ -263,7 +267,11 @@ fn rc_state_machine_view_5_2_one_tab_stop_moved_by_arrows_home_and_end() {
     harness.run();
     harness.run();
     assert!(focused(&harness, "Done"));
-    assert!(take_log(&mut harness).is_empty(), "focus never selects");
+    assert_eq!(
+        take_log(&mut harness),
+        Vec::<String>::new(),
+        "focus never selects"
+    );
     // The next Tab leaves the row for the first transition label.
     harness.key_press(Key::Tab);
     harness.run();
@@ -320,7 +328,7 @@ fn rc_state_machine_view_5_3_leaves_a_selection_ahead_of_its_data_alone() {
         .push(StateMachineState::new("later", "Later"));
     harness.run();
     assert!(toggled(&harness, "Later"));
-    assert!(take_log(&mut harness).is_empty());
+    assert_eq!(take_log(&mut harness), Vec::<String>::new());
 }
 
 #[test]
