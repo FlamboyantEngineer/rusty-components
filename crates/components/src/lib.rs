@@ -121,6 +121,7 @@ mod text_mask;
 mod text_match;
 mod textarea;
 mod time_zone_field;
+mod timeline;
 mod tooltip;
 mod trace;
 mod transfer_list;
@@ -372,6 +373,10 @@ pub use text_match::{
 };
 pub use textarea::Textarea;
 pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
+pub use timeline::{
+    Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
+    TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale,
+};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use transfer_list::{

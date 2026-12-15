@@ -830,6 +830,46 @@ pub const ASSET_THUMBNAIL_UNAVAILABLE: &str = "No preview";
 /// `insert`: places the chosen item.
 pub const INSERT: &str = "Insert";
 
+/// `timeline`: names a timeline without a label.
+pub const TIMELINE: &str = "Timeline";
+
+/// `timelineDates`: a bar's days.
+pub fn timeline_dates(start: &str, end: &str) -> String {
+    format!("{start} to {end}")
+}
+
+/// `timelineMilestone`: a milestone's day.
+pub fn timeline_milestone(date: &str) -> String {
+    format!("Milestone on {date}")
+}
+
+/// `timelineProgress`: a bar's progress.
+pub fn timeline_progress(percent: &str) -> String {
+    format!("{percent} complete")
+}
+
+/// `timelineDependsOn`: the items an item follows.
+pub fn timeline_depends_on(names: &str) -> String {
+    format!("Depends on {names}")
+}
+
+/// `timelineConflict`: an item that starts before an item it follows ends.
+pub const TIMELINE_CONFLICT: &str = "Starts before an item it depends on ends";
+
+/// `timelineKeyboardHint`: the keys that move an item, and change a bar's end.
+pub fn timeline_keyboard_hint(bar: bool) -> &'static str {
+    if bar {
+        "Arrow keys move it; Shift and arrow keys change its end"
+    } else {
+        "Arrow keys move it"
+    }
+}
+
+/// `timelineQuarter`: a quarter in the time scale.
+pub fn timeline_quarter(quarter: u32) -> String {
+    format!("Q{quarter}")
+}
+
 /// `commandPalette`: names a command palette's dialog.
 pub const COMMAND_PALETTE: &str = "Command palette";
 
