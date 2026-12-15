@@ -187,6 +187,8 @@ pub enum Lab {
     Markdown,
     /// A comment box with submit, cancel and mentions.
     CommentComposer,
+    /// A comment thread with replies, resolve, reactions and activity.
+    CommentThread,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -412,6 +414,7 @@ impl Lab {
         Self::RedlineCompare,
         Self::Markdown,
         Self::CommentComposer,
+        Self::CommentThread,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -564,6 +567,7 @@ impl Lab {
             Self::RedlineCompare => "redline-compare",
             Self::Markdown => "markdown",
             Self::CommentComposer => "comment-composer",
+            Self::CommentThread => "comment-thread",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -722,6 +726,7 @@ impl Lab {
             Self::RedlineCompare => "Redline compare",
             Self::Markdown => "Markdown",
             Self::CommentComposer => "Comment composer",
+            Self::CommentThread => "Comment thread",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -982,6 +987,9 @@ impl Lab {
             }
             Self::CommentComposer => {
                 "A comment box: post with Ctrl+Enter, cancel, pending and failed saves, compact states and @ mentions."
+            }
+            Self::CommentThread => {
+                "Comments on an anchor: replies, resolve, edit and delete, reactions, activity rows and a reply box."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1273,6 +1281,9 @@ impl Lab {
             Self::Markdown => text_labs::markdown(ui, &mut state.text),
             Self::CommentComposer => {
                 conversation_labs::comment_composer(ui, &mut state.conversation);
+            }
+            Self::CommentThread => {
+                conversation_labs::comment_thread(ui, &mut state.conversation);
             }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
