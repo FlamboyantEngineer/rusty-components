@@ -668,7 +668,7 @@ fn grow(corner: CornerRadius, amount: f32) -> CornerRadius {
 }
 
 /// `border-style: dashed`: 3 pixel dashes 3 pixels apart, half a pixel in from the edge.
-fn dashed_frame(shapes: &mut Vec<Shape>, rect: Rect, stroke: Stroke) {
+pub(crate) fn dashed_frame(shapes: &mut Vec<Shape>, rect: Rect, stroke: Stroke) {
     let r = rect.shrink(stroke.width / 2.0);
     let corners = [
         pos2(r.min.x, r.min.y),

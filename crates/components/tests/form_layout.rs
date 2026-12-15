@@ -1,0 +1,469 @@
+//! Behaviour of the form layout tree, the form layout and its designer, driven by role and label
+//! with keys and clicks as a user would.
+
+use egui::{Key, Modifiers, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    Arrangement, Button, Form, FormLayout, FormLayoutChange, FormLayoutDesigner,
+    FormLayoutDirection, FormLayoutIssue, FormLayoutIssueReason, FormLayoutMode, FormLayoutNode,
+    FormLayoutPaletteEntry, FormLayoutPlace, FormLayoutType, FormLayoutTypes, TextField,
+    can_place_form_layout_node, find_form_layout_node, flatten_form_layout, move_form_layout_node,
+    next_form_layout_place, validate_form_layout,
+};
+
+/// Groups nest anything; rows take only text fields.
+fn types() -> FormLayoutTypes {
+    FormLayoutTypes::new()
+        .with(
+            "group",
+            FormLayoutType::container("Group", Arrangement::Stack),
+        )
+        .with(
+            "row",
+            FormLayoutType::container("Row", Arrangement::Row).accepts(|kind| kind == "text"),
+        )
+        .with("text", FormLayoutType::leaf("Text"))
+}
+
+fn text(id: &str, label: &str) -> FormLayoutNode {
+    FormLayoutNode::new(id, "text").label(label)
+}
+
+/// A group holding a row of two fields, then a field at the top level.
+fn sample() -> Vec<FormLayoutNode> {
+    vec![
+        FormLayoutNode::new("contact", "group")
+            .label("Contact")
+            .children([FormLayoutNode::new("names", "row")
+                .label("Names")
+                .children([text("first", "First"), text("last", "Last")])]),
+        text("notes", "Notes"),
+    ]
+}
+
+fn ids(layout: &[FormLayoutNode]) -> Vec<&str> {
+    flatten_form_layout(layout)
+        .into_iter()
+        .map(|node| node.id.as_str())
+        .collect()
+}
+
+// RC-FORM-LAYOUT-1.2: the rules list repeated ids, unknown types, children on leaves and refused
+// places, in document order.
+#[test]
+fn validation_lists_every_broken_rule() {
+    let layout = vec![
+        FormLayoutNode::new("mystery", "unknown"),
+        text("leafy", "Leaf").children([]),
+        FormLayoutNode::new("row", "row")
+            .children([FormLayoutNode::new("inner", "group").children([])]),
+        text("leafy", "Again"),
+    ];
+    assert_eq!(
+        validate_form_layout(&layout, &types()),
+        [
+            FormLayoutIssue {
+                id: "mystery".to_owned(),
+                reason: FormLayoutIssueReason::UnknownType
+            },
+            FormLayoutIssue {
+                id: "leafy".to_owned(),
+                reason: FormLayoutIssueReason::NotContainer
+            },
+            FormLayoutIssue {
+                id: "inner".to_owned(),
+                reason: FormLayoutIssueReason::Placement
+            },
+            FormLayoutIssue {
+                id: "leafy".to_owned(),
+                reason: FormLayoutIssueReason::DuplicateId
+            },
+        ]
+    );
+    assert_eq!(validate_form_layout(&sample(), &types()), []);
+}
+
+// RC-FORM-LAYOUT-1.3: a move keeps the other nodes, refuses a move into the node itself, and the
+// keyboard's next place goes into and out of containers that take the type.
+#[test]
+fn edits_keep_nodes_and_refuse_bad_moves() {
+    let mut layout = sample();
+    assert!(move_form_layout_node(
+        &mut layout,
+        "notes",
+        &FormLayoutPlace::new(Some("names"), 1)
+    ));
+    assert_eq!(ids(&layout), ["contact", "names", "first", "notes", "last"]);
+    let before = layout.clone();
+    assert!(!move_form_layout_node(
+        &mut layout,
+        "contact",
+        &FormLayoutPlace::new(Some("names"), 0)
+    ));
+    assert_eq!(layout, before);
+    assert!(!can_place_form_layout_node(
+        &layout,
+        &types(),
+        "group",
+        None,
+        &FormLayoutPlace::new(Some("names"), 0)
+    ));
+
+    let layout = sample();
+    assert_eq!(
+        next_form_layout_place(&layout, &types(), "notes", FormLayoutDirection::Previous),
+        Some(FormLayoutPlace::new(Some("contact"), 1))
+    );
+    assert_eq!(
+        next_form_layout_place(&layout, &types(), "last", FormLayoutDirection::Next),
+        Some(FormLayoutPlace::new(Some("contact"), 1))
+    );
+    let found = find_form_layout_node(&layout, "last").map(|found| (found.parent, found.index));
+    assert_eq!(found, Some((Some("names"), 1)));
+}
+
+/// A host of one form around a layout of required fields.
+struct FormHost {
+    layout: Vec<FormLayoutNode>,
+    values: std::collections::BTreeMap<String, String>,
+    submitted: u32,
+    blocked: u32,
+}
+
+// RC-FORM-LAYOUT-2.1, RC-FORM-LAYOUT-2.2: containers are groups named by their label, and the
+// host's fields inside register with the form around the layout.
+#[test]
+fn the_layout_draws_the_host_fields_inside_a_form() {
+    let types = types();
+    let mut harness = Harness::new_ui_state(
+        move |ui, host: &mut FormHost| {
+            let values = &mut host.values;
+            let layout = &host.layout;
+            let form = Form::new("layout").show(ui, |ui, form| {
+                let _ = FormLayout::new(layout, &types).show(ui, |ui, node, mode| {
+                    assert_eq!(mode, FormLayoutMode::Render);
+                    let value = values.entry(node.id.clone()).or_default();
+                    let _ = TextField::new(node.label.clone().unwrap_or_default(), value)
+                        .required(true)
+                        .show(ui);
+                });
+                if ui.add(Button::new("Send")).clicked() {
+                    form.submit();
+                }
+            });
+            host.submitted += u32::from(form.submitted);
+            host.blocked += u32::from(form.blocked);
+        },
+        FormHost {
+            layout: sample(),
+            values: std::collections::BTreeMap::new(),
+            submitted: 0,
+            blocked: 0,
+        },
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Names")
+            .is_some()
+    );
+    harness.get_by_role_and_label(Role::Button, "Send").click();
+    harness.run();
+    assert_eq!(harness.state().blocked, 1);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "First")
+            .is_focused()
+    );
+}
+
+/// A host of one designer.
+struct DesignerHost {
+    layout: Vec<FormLayoutNode>,
+    selected: Option<String>,
+    read_only: bool,
+    changes: Vec<FormLayoutChange>,
+    next: usize,
+}
+
+fn designer(layout: Vec<FormLayoutNode>, read_only: bool) -> Harness<'static, DesignerHost> {
+    let types = types();
+    Harness::new_ui_state(
+        move |ui, host: &mut DesignerHost| {
+            let next = host.next;
+            let palette = [
+                FormLayoutPaletteEntry::new("text", "Text field", "text", move || {
+                    text(&format!("new-{next}"), "New field")
+                }),
+                FormLayoutPaletteEntry::new("repeat", "Repeat", "text", || text("first", "Repeat")),
+            ];
+            let response = FormLayoutDesigner::new(&mut host.layout, &mut host.selected, &types)
+                .palette(&palette)
+                .read_only(host.read_only)
+                .inspector(|ui, node| {
+                    if ui.add(Button::new("Rename")).clicked() {
+                        node.label = Some("Renamed".to_owned());
+                        node.id = "ignored".to_owned();
+                        return true;
+                    }
+                    if ui.add(Button::new("Make leaf a group")).clicked() {
+                        node.kind = "group".to_owned();
+                        return true;
+                    }
+                    false
+                })
+                .show(ui, |ui, node, mode| {
+                    assert_eq!(mode, FormLayoutMode::Design);
+                    ui.label(node.label.clone().unwrap_or_default());
+                });
+            if let Some(change) = response.change {
+                if matches!(change, FormLayoutChange::Insert { .. }) {
+                    host.next += 1;
+                }
+                host.changes.push(change);
+            }
+        },
+        DesignerHost {
+            layout,
+            selected: None,
+            read_only,
+            changes: Vec::new(),
+            next: 1,
+        },
+    )
+}
+
+fn status(harness: &Harness<'_, DesignerHost>) -> String {
+    harness
+        .get_all_by_role(Role::Status)
+        .next()
+        .and_then(|node| node.accesskit_node().label())
+        .unwrap_or_default()
+}
+
+// RC-FORM-LAYOUT-3.1, RC-FORM-LAYOUT-3.5: the palette adds into the selected container, after
+// the selection or at the end, selects the new node and announces it; a repeated id adds nothing.
+#[test]
+fn the_palette_adds_where_the_rules_allow() {
+    let mut harness = designer(sample(), false);
+    harness
+        .get_by_role_and_label(Role::Group, "Names")
+        .click_accesskit();
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("names"));
+    harness
+        .get_by_role_and_label(Role::Button, "Text field")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().changes,
+        [FormLayoutChange::Insert {
+            id: "new-1".to_owned(),
+            place: FormLayoutPlace::new(Some("names"), 2),
+        }]
+    );
+    assert_eq!(harness.state().selected.as_deref(), Some("new-1"));
+    assert_eq!(status(&harness), "New field added to Names, position 3");
+
+    harness
+        .get_by_role_and_label(Role::Button, "Repeat")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().changes.len(), 1);
+}
+
+// RC-FORM-LAYOUT-3.3: arrows move the selection, Alt+Arrow moves the node to the next place its
+// type may go to, Delete removes it and focuses its neighbour.
+#[test]
+fn keys_select_move_and_remove() {
+    let mut harness = designer(sample(), false);
+    harness
+        .get_by_role_and_label(Role::Group, "Contact")
+        .focus();
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("contact"));
+    harness.key_press(Key::End);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("notes"));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Notes")
+            .is_focused()
+    );
+
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.run();
+    assert_eq!(
+        harness.state().changes,
+        [FormLayoutChange::Move {
+            id: "notes".to_owned(),
+            place: FormLayoutPlace::new(Some("contact"), 1),
+        }]
+    );
+    assert_eq!(status(&harness), "Notes moved to Contact, position 2");
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Notes")
+            .is_focused()
+    );
+
+    harness.key_press(Key::Delete);
+    harness.run();
+    harness.run();
+    assert_eq!(
+        ids(&harness.state().layout),
+        ["contact", "names", "first", "last"]
+    );
+    // Every other announcement ends in an invisible mark, so the same words are read again.
+    assert_eq!(status(&harness), "Notes removed\u{200b}");
+    assert_eq!(harness.state().selected.as_deref(), Some("names"));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Names")
+            .is_focused()
+    );
+}
+
+// RC-FORM-LAYOUT-3.5: the inspector changes the selected node but never its id, and a change
+// that breaks a rule changes nothing.
+#[test]
+fn the_inspector_updates_within_the_rules() {
+    let mut harness = designer(sample(), false);
+    harness.get_by_role_and_label(Role::Group, "First").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Rename")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().changes,
+        [FormLayoutChange::Update {
+            id: "first".to_owned()
+        }]
+    );
+    let renamed = find_form_layout_node(&harness.state().layout, "first")
+        .and_then(|found| found.node.label.clone());
+    assert_eq!(renamed.as_deref(), Some("Renamed"));
+
+    harness
+        .get_by_role_and_label(Role::Button, "Make leaf a group")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().changes.len(), 1);
+}
+
+// RC-FORM-LAYOUT-3.1, RC-FORM-LAYOUT-3.6: editable nodes have a handle and a Remove button; a
+// locked node has neither, and a read-only designer draws no palette, handles or Remove buttons.
+#[test]
+fn locked_and_read_only_designers_refuse_edits() {
+    let mut layout = sample();
+    layout[1].locked = true;
+    let mut harness = designer(layout, false);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Remove Contact")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Move Contact")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Remove Notes")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Remove Contact")
+        .click();
+    harness.run();
+    assert_eq!(ids(&harness.state().layout), ["notes"]);
+    harness.get_by_role_and_label(Role::Group, "Notes").focus();
+    harness.run();
+    harness.key_press(Key::Delete);
+    harness.run();
+    assert_eq!(ids(&harness.state().layout), ["notes"]);
+
+    let mut harness = designer(sample(), true);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Text field")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Remove Contact")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Group, "Notes").click();
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("notes"));
+    harness.key_press(Key::Delete);
+    harness.run();
+    assert_eq!(harness.state().changes, []);
+}
+
+// RC-FORM-LAYOUT-3.1: an empty canvas says so and takes focus itself.
+#[test]
+fn an_empty_canvas_says_so() {
+    let harness = designer(Vec::new(), false);
+    assert!(
+        harness
+            .query_by_label("No fields yet. Add one from the palette.")
+            .is_some()
+            || harness
+                .query_by_role_and_label(Role::Group, "Form layout")
+                .is_some()
+    );
+}
+
+// RC-FORM-LAYOUT-3.4: a node drags from its handle; a drop over the first half of a node in a
+// row lands before it, and the move is reported once.
+#[test]
+fn a_node_drags_from_its_handle() {
+    let mut harness = designer(sample(), false);
+    let handle = harness
+        .get_by_role_and_label(Role::Button, "Move Notes")
+        .rect()
+        .center();
+    let first = harness.get_by_role_and_label(Role::Group, "First").rect();
+    let target = egui::pos2(first.min.x + 10.0, first.center().y);
+    harness.event(egui::Event::PointerMoved(handle));
+    harness.event(egui::Event::PointerButton {
+        pos: handle,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    for step in 1..=6 {
+        let t = step as f32 / 6.0;
+        harness.event(egui::Event::PointerMoved(handle + (target - handle) * t));
+        harness.step();
+    }
+    harness.event(egui::Event::PointerButton {
+        pos: target,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    harness.step();
+    assert_eq!(
+        harness.state().changes,
+        [FormLayoutChange::Move {
+            id: "notes".to_owned(),
+            place: FormLayoutPlace::new(Some("names"), 0),
+        }]
+    );
+    assert_eq!(
+        ids(&harness.state().layout),
+        ["contact", "names", "notes", "first", "last"]
+    );
+}

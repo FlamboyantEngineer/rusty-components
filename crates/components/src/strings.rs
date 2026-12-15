@@ -390,3 +390,52 @@ pub const DATE_INCOMPLETE: &str = "Finish entering the date.";
 
 /// `dateUnreadable`: a value the field cannot read.
 pub const DATE_UNREADABLE: &str = "Enter a valid date.";
+
+/// `formLayoutCanvas`: names a form layout designer's canvas.
+pub const FORM_LAYOUT_CANVAS: &str = "Form layout";
+
+/// `formLayoutPalette`: names a form layout designer's palette.
+pub const FORM_LAYOUT_PALETTE: &str = "Add to form";
+
+/// `formLayoutEmpty`: the note in an empty canvas.
+pub const FORM_LAYOUT_EMPTY: &str = "No fields yet. Add one from the palette.";
+
+/// `formLayoutTopLevel`: the container an announcement names for the top level.
+pub const FORM_LAYOUT_TOP_LEVEL: &str = "the form";
+
+/// `formLayoutKeys`: describes every designer node.
+pub const FORM_LAYOUT_KEYS: &str = "Alt+Arrow keys move, Delete removes.";
+
+/// `formLayoutDropAtEnd`: names a container's end slot.
+pub fn form_layout_drop_at_end(container: &str) -> String {
+    format!("End of {container}")
+}
+
+/// `formLayoutMove`: names a node's drag handle.
+pub fn form_layout_move(node: &str) -> String {
+    format!("Move {node}")
+}
+
+/// `formLayoutRemove`: names a node's Remove button.
+pub fn form_layout_remove(node: &str) -> String {
+    format!("Remove {node}")
+}
+
+/// `formLayoutMoved`: announces a move.
+pub fn form_layout_moved(node: &str, container: &str, position: usize) -> String {
+    format!("{node} moved to {container}, position {position}")
+}
+
+/// `formLayoutAdded`: announces an insert.
+pub fn form_layout_added(node: &str, container: &str, position: usize) -> String {
+    format!("{node} added to {container}, position {position}")
+}
+
+/// `formLayoutRemoved`: announces a removal.
+pub fn form_layout_removed(node: &str) -> String {
+    format!("{node} removed")
+}
+
+/// An invisible zero-width space appended to a live region's repeated text, so it still changes
+/// and screen readers read the same words again.
+pub const REANNOUNCE_MARK: &str = "\u{200b}";
