@@ -17,6 +17,9 @@ unicode-normalization = "0.1"
 unicode-general-category = "1"
 # A search pane cuts its snippets at word and grapheme boundaries.
 unicode-segmentation = "1"
+# A time zone field lists the IANA zones and their offsets from the bundled zone database, the
+# same on every platform and on the web.
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive"], optional = true }
 
 [features]

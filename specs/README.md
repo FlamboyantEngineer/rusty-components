@@ -26,6 +26,7 @@ same pull request.
 | [MULTI-DATE-FIELD.md](MULTI-DATE-FIELD.md) | Multi date field |
 | [RELATIVE-DATE-FIELD.md](RELATIVE-DATE-FIELD.md) | Relative date field |
 | [PERIOD-FIELD.md](PERIOD-FIELD.md) | Period field |
+| [TIME-ZONE-FIELD.md](TIME-ZONE-FIELD.md) | Time zone field |
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |

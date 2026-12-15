@@ -449,6 +449,9 @@ pub fn too_many_dates(max_values: usize) -> String {
     }
 }
 
+/// `timeZoneUnknown`: a time zone field's value is no zone the database knows.
+pub const TIME_ZONE_UNKNOWN: &str = "Not a known time zone";
+
 /// `qrCodeOf`: names a QR code from the text it holds.
 pub fn qr_code_of(value: &str) -> String {
     format!("QR code: {value}")
