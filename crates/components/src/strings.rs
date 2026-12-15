@@ -1013,6 +1013,47 @@ pub fn change_event_end(title: &str) -> String {
     format!("Change end of {title}")
 }
 
+/// `collapsePanel`: names a toggle that collapses `panel`.
+pub fn collapse_panel(panel: &str) -> String {
+    format!("Collapse {panel}")
+}
+
+/// `expandPanel`: names a toggle that expands `panel`.
+pub fn expand_panel(panel: &str) -> String {
+    format!("Expand {panel}")
+}
+
+/// `addCard`: a board cell's add button.
+pub const ADD_CARD: &str = "Add card";
+
+/// `noCards`: an empty board cell.
+pub const NO_CARDS: &str = "No cards";
+
+/// `cardCount`: a count of cards, read with its limit: `3 cards`, `3 cards, limit 5` or `6 cards,
+/// over the limit of 5`.
+pub fn card_count(count: usize, limit: Option<usize>) -> String {
+    let cards = if count == 1 {
+        "1 card".to_owned()
+    } else {
+        format!("{count} cards")
+    };
+    match limit {
+        Some(limit) if count > limit => format!("{cards}, over the limit of {limit}"),
+        Some(limit) => format!("{cards}, limit {limit}"),
+        None => cards,
+    }
+}
+
+/// `cardCountOfLimit`: a count shown against its limit, `3/5`.
+pub fn card_count_of_limit(count: usize, limit: usize) -> String {
+    format!("{count}/{limit}")
+}
+
+/// `moveColumn`: names a board column's drag handle.
+pub fn move_column(column: &str) -> String {
+    format!("Move column {column}")
+}
+
 /// `imageLoadFailed`: an image that failed to load, named by its description or address.
 pub fn image_load_failed(name: &str) -> String {
     format!("\u{201c}{name}\u{201d} could not be loaded.")
@@ -1090,3 +1131,51 @@ pub const VALUE_BEFORE: &str = "Before";
 
 /// `valueAfter`: names the later of two values compared.
 pub const VALUE_AFTER: &str = "After";
+
+/// `moveTile`: names a dashboard tile's move handle.
+pub fn move_tile(tile: &str) -> String {
+    format!("Move {tile}")
+}
+
+/// `resizeTile`: names a dashboard tile's resize handle.
+pub fn resize_tile(tile: &str) -> String {
+    format!("Resize {tile}")
+}
+
+/// `tileMoved`: where a moved dashboard tile now starts, counting columns and rows from 1.
+pub fn tile_moved(tile: &str, column: u32, row: u32) -> String {
+    format!("{tile} moved to column {column}, row {row}")
+}
+
+/// `tileResized`: the columns and rows a resized dashboard tile now spans.
+pub fn tile_resized(tile: &str, columns: u32, rows: u32) -> String {
+    let columns = if columns == 1 {
+        "1 column".to_owned()
+    } else {
+        format!("{columns} columns")
+    };
+    let rows = if rows == 1 {
+        "1 row".to_owned()
+    } else {
+        format!("{rows} rows")
+    };
+    format!("{tile} resized to {columns} by {rows}")
+}
+
+/// `removeTile`: removes a dashboard tile from the layout, from its menu.
+pub fn remove_tile(tile: &str) -> String {
+    format!("Remove {tile}")
+}
+
+/// `tileRemoved`: a dashboard tile removed from the layout.
+pub fn tile_removed(tile: &str) -> String {
+    format!("{tile} removed")
+}
+
+/// `tileActions`: names a dashboard tile's context menu.
+pub fn tile_actions(tile: &str) -> String {
+    format!("{tile} actions")
+}
+
+/// `gridSpaceActions`: names the menu of a dashboard grid's empty space.
+pub const GRID_SPACE_ACTIONS: &str = "Empty space actions";

@@ -733,6 +733,10 @@ impl Run<'_> {
         let from = self.focus;
         let week = layout::week_days(from, self.first_day);
         ui.input_mut(|input| {
+            // Only plain keys: a plain pattern also matches a chord with Alt or Control held.
+            if !input.modifiers.is_none() {
+                return None;
+            }
             let mut next = None;
             for (key, days) in [
                 (egui::Key::ArrowLeft, -1),

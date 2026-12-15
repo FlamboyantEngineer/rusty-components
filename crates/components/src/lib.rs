@@ -26,6 +26,7 @@ mod asset_picker;
 mod attachment;
 mod attribution;
 mod barcode;
+mod board;
 mod boolean_field;
 mod breadcrumb;
 mod button;
@@ -48,6 +49,7 @@ mod common;
 mod condition_builder;
 mod content;
 mod conversation;
+mod dashboard_grid;
 mod date_time_field;
 mod description_list;
 mod diff;
@@ -155,6 +157,10 @@ pub use barcode::{
     Barcode, BarcodeFormat, BarcodeInvalid, BarcodeSymbol, code128_values, ean_check_digit,
     encode_barcode,
 };
+pub use board::{
+    Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
+    BoardResponse, apply_board_move, apply_column_move,
+};
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
@@ -213,6 +219,12 @@ pub use content::{
 };
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
+};
+pub use dashboard_grid::{
+    DashboardGrid, DashboardGridResponse, DashboardItem, DashboardSpaceAction, DashboardTile,
+    DashboardTileAction, DashboardTileMenuAction, DashboardTileMenuEntry, fit_columns,
+    normalize_dashboard_layout, place_dashboard_item, place_dashboard_tiles,
+    reflow_dashboard_layout,
 };
 pub use date_time_field::{
     DatePreset, DateRange, DateTimeField, DateTimeFieldResponse, DateTimeMode, DateUnit,

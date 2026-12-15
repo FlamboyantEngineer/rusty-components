@@ -1,14 +1,37 @@
-// Opens a crowded day's `+n more` list in the calendar view lab before its screenshots, at the
-// position the lab draws it in a 1100 px wide viewport (the shadcn flavor's rows sit lower).
+// Before the data view labs' screenshots: opens a crowded day's `+n more` list in the calendar
+// view, holds a card mid-drag over another column of the board, and holds the dashboard grid's
+// Notes tile mid-move onto the first row, pushing the tiles there down, at the positions the labs
+// draw them in a 1100 px wide viewport (the shadcn flavor's rows sit lower).
 const positions = {
-  reference: { 'calendar-view': [476, 541] },
-  shadcn: { 'calendar-view': [478, 556] },
+  reference: {
+    'calendar-view': { click: [476, 541] },
+    board: { drag: [[170, 600], [445, 428]] },
+    'dashboard-grid': { drag: [[673, 674], [300, 300]] },
+  },
+  shadcn: {
+    'calendar-view': { click: [478, 556] },
+    board: { drag: [[180, 620], [445, 440]] },
+    'dashboard-grid': { drag: [[673, 703], [300, 329]] },
+  },
 };
 
 export default async function interact(page, lab) {
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
-  const click = positions[flavor][lab];
-  if (!click) return;
-  await page.mouse.click(...click);
+  const step = positions[flavor][lab];
+  if (!step) return;
+  if (step.click) await page.mouse.click(...step.click);
+  if (step.drag) {
+    // Held, not dropped, so the shot shows the faded card and where it would land.
+    const [from, to] = step.drag;
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    for (let part = 1; part <= 10; part += 1) {
+      await page.mouse.move(
+        from[0] + ((to[0] - from[0]) * part) / 10,
+        from[1] + ((to[1] - from[1]) * part) / 10,
+      );
+      await page.waitForTimeout(16);
+    }
+  }
   await page.waitForTimeout(500);
 }
