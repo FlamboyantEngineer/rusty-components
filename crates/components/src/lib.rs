@@ -43,6 +43,7 @@ mod field;
 mod field_value;
 mod find_bar;
 mod fit;
+mod form;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
@@ -67,6 +68,7 @@ mod pagination;
 mod people;
 mod picker;
 mod pin_input;
+mod problem_list;
 mod progress;
 mod prose_table;
 mod rating_field;
@@ -151,6 +153,7 @@ pub use field::{
 pub use field_value::PickResponse;
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
+pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};
 pub use glyph::Glyph;
 pub use grid_size_picker::{
     GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
@@ -216,6 +219,7 @@ pub use people::{
 };
 pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
+pub use problem_list::{ProblemList, ProblemListResponse};
 pub use progress::{ProgressBar, Spinner};
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};

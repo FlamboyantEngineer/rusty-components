@@ -457,7 +457,7 @@ pub struct TextField<'a> {
     max_length: Option<usize>,
     trim: bool,
     validate: Option<Validator<'a>>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
     show_count: bool,
     show_restore_button: bool,
     allows_reveal: bool,
@@ -493,7 +493,7 @@ impl<'a> TextField<'a> {
             max_length: None,
             trim: false,
             validate: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
             show_count: false,
             show_restore_button: false,
             allows_reveal: false,
@@ -635,7 +635,7 @@ impl<'a> TextField<'a> {
     /// When the field shows its validation: immediately (the default), once changed, or once
     /// focus has left it.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 
@@ -887,6 +887,8 @@ impl<'a> TextField<'a> {
         // Enter on a single line commits; a multiline field takes it as a line break.
         if enter && (had_focus || response.has_focus()) && !self.multiline && !reverting {
             commit = true;
+            // Enter in a form's text field submits it, as a browser does (RC-FORM-1.9).
+            crate::form::request_submit(ui);
         }
 
         let control_focused = response.has_focus() || reverting;
@@ -916,10 +918,11 @@ impl<'a> TextField<'a> {
         let dirty = !locked && *self.value != committed_now;
 
         // Validation, as the mode lets it show.
-        if changed && self.validation_mode == ValidationMode::Change || left {
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
-        let shown = self.validation_mode == ValidationMode::Immediate || memory.shown;
+        let shown = crate::form::shows(ui, mode, memory.shown);
         let checked = if self.trim {
             self.value.trim()
         } else {
@@ -934,11 +937,10 @@ impl<'a> TextField<'a> {
         if let Some(validate) = &self.validate {
             issues.extend(validate(self.value));
         }
-        let validation = if shown {
-            Validation::decide(self.required, checked.is_empty(), issues, self.pending)
-        } else {
-            Validation::hidden()
-        };
+        let (validation, actual) = crate::form::split(
+            shown,
+            Validation::decide(self.required, checked.is_empty(), issues, self.pending),
+        );
         let note = self
             .show_count
             .then(|| strings::character_count(checked.chars().count(), self.max_length));
@@ -955,6 +957,7 @@ impl<'a> TextField<'a> {
             note,
             control_id: Some(control_id),
             read_only: self.read_only,
+            actual,
         };
         (
             TextFieldResponse {

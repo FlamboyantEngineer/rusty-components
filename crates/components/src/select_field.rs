@@ -109,7 +109,7 @@ pub struct SelectField<'a> {
     chip_placement: ChipPlacement,
     committed: Option<Vec<String>>,
     error: Option<String>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> SelectField<'a> {
@@ -135,7 +135,7 @@ impl<'a> SelectField<'a> {
             chip_placement: ChipPlacement::Below,
             committed: None,
             error: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
         }
     }
 
@@ -254,7 +254,7 @@ impl<'a> SelectField<'a> {
 
     /// When the field shows its validation.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 }
@@ -323,12 +323,13 @@ impl SelectField<'_> {
         let salt = self.id_salt;
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.read_only;
-            let (outcome, validation) = self.control(ui, context.id, context.control_id);
+            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
                 validation,
                 note: None,
                 control_id: Some(context.control_id),
                 read_only,
+                actual,
             };
             (outcome, report)
         });
@@ -345,7 +346,12 @@ impl SelectField<'_> {
 
     /// The select: its trigger, clear button, chips and open list.
     #[allow(clippy::too_many_lines)]
-    fn control(mut self, ui: &mut Ui, id: Id, trigger_id: Id) -> (Outcome, Validation) {
+    fn control(
+        mut self,
+        ui: &mut Ui,
+        id: Id,
+        trigger_id: Id,
+    ) -> (Outcome, Validation, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("select");
@@ -749,15 +755,15 @@ impl SelectField<'_> {
         let value = self.value.ids();
         let dirty = value != committed;
         let left = open_changed == Some(false) || trigger.lost_focus();
-        if (changed && self.validation_mode == ValidationMode::Change) || left {
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
         let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
-        let validation = if self.validation_mode == ValidationMode::Immediate || memory.shown {
-            Validation::decide(self.required, value.is_empty(), issues, false)
-        } else {
-            Validation::hidden()
-        };
+        let (validation, actual) = crate::form::split(
+            crate::form::shows(ui, mode, memory.shown),
+            Validation::decide(self.required, value.is_empty(), issues, false),
+        );
 
         // Painting the trigger.
         let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
@@ -857,6 +863,7 @@ impl SelectField<'_> {
                 value,
             },
             validation,
+            actual,
         )
     }
 }

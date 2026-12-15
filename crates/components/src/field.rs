@@ -163,6 +163,8 @@ pub enum ValidationMode {
     Change,
     /// Once focus leaves it.
     Blur,
+    /// Once the [`crate::Form`] around it has been submitted: the default inside a form.
+    Submit,
 }
 
 /// Where the label sits (`labelLayout` in ui-components, RC-FIELD-1.2).
@@ -202,6 +204,9 @@ pub struct FieldReport {
     pub control_id: Option<Id>,
     /// Whether the control is read-only, for assistive technology.
     pub read_only: bool,
+    /// The validation the value has while the validation mode still hides it, which a form
+    /// blocks a submit on; `None` when it is `validation`.
+    pub actual: Option<Validation>,
 }
 
 /// What a field hands the control it holds.
@@ -336,6 +341,19 @@ impl Field {
             });
         let rect = inner.response.rect;
         let (inner, report) = inner.inner;
+        crate::form::register(
+            ui,
+            crate::form::FormEntry {
+                label: self.label.clone(),
+                control_id: report.control_id,
+                shown: report.validation.clone(),
+                actual: report
+                    .actual
+                    .clone()
+                    .unwrap_or_else(|| report.validation.clone()),
+                blocks: ui.is_enabled() && !report.read_only,
+            },
+        );
         FieldResponse {
             inner,
             validation: report.validation,

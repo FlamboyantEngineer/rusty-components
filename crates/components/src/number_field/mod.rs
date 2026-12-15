@@ -320,6 +320,7 @@ impl<'a> NumberField<'a> {
                     note: None,
                     control_id: Some(context.control_id),
                     read_only: self.read_only,
+                    actual: None,
                 };
                 (out, report)
             })

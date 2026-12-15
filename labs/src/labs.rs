@@ -99,6 +99,10 @@ pub enum Lab {
     FindBar,
     /// A search pane with results as snippets.
     SearchPane,
+    /// Fields validated together on submit.
+    Form,
+    /// A summary of validation problems.
+    ProblemList,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -270,6 +274,8 @@ impl Lab {
         Self::TagsInput,
         Self::FindBar,
         Self::SearchPane,
+        Self::Form,
+        Self::ProblemList,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -375,6 +381,8 @@ impl Lab {
             Self::TagsInput => "tags-input",
             Self::FindBar => "find-bar",
             Self::SearchPane => "search-pane",
+            Self::Form => "form",
+            Self::ProblemList => "problem-list",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -486,6 +494,8 @@ impl Lab {
             Self::TagsInput => "Tags input",
             Self::FindBar => "Find bar",
             Self::SearchPane => "Search pane",
+            Self::Form => "Form",
+            Self::ProblemList => "Problem list",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -631,6 +641,8 @@ impl Lab {
                 "A find row: the count, previous and next match, options, replace and close."
             }
             Self::SearchPane => "A find row over a document with its results as one-line snippets.",
+            Self::Form => "Fields validated together when the form is submitted.",
+            Self::ProblemList => "A summary of problems, each leading to its field.",
             Self::TagsInput => {
                 "Free-text values typed, pasted or edited as tags, with duplicates refused."
             }
@@ -854,6 +866,8 @@ impl Lab {
             Self::TagsInput => editing_labs::tags_input(ui, &mut state.editing),
             Self::FindBar => form_labs::find_bar(ui, &mut state.forms),
             Self::SearchPane => form_labs::search_pane(ui, &mut state.forms),
+            Self::Form => form_labs::form(ui, &mut state.forms),
+            Self::ProblemList => form_labs::problem_list(ui, &mut state.forms),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

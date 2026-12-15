@@ -11,20 +11,26 @@ use crate::{Button, Glyph, Variant, field::ValidationMode, strings};
 pub(crate) fn validation_shown(
     ui: &Ui,
     id: Id,
-    mode: ValidationMode,
+    own: Option<ValidationMode>,
     changed: bool,
     focus_within: bool,
 ) -> bool {
+    let mode = crate::form::field_mode(ui, own);
     let (mut shown, was_within): (bool, bool) = ui
         .data(|data| data.get_temp(id.with("shown")))
         .unwrap_or((false, false));
-    match mode {
-        ValidationMode::Immediate => shown = true,
-        ValidationMode::Change => shown |= changed || (was_within && !focus_within),
-        ValidationMode::Blur => shown |= was_within && !focus_within,
-    }
+    shown |= crate::form::starts_showing(mode, changed, was_within && !focus_within);
     ui.data_mut(|data| data.insert_temp(id.with("shown"), (shown, focus_within)));
-    shown
+    crate::form::shows(ui, mode, shown)
+}
+
+/// Whether a field's validation showed last frame, before this frame's edits.
+pub(crate) fn validation_was_shown(ui: &Ui, id: Id, own: Option<ValidationMode>) -> bool {
+    let mode = crate::form::field_mode(ui, own);
+    let own_shown = ui
+        .data(|data| data.get_temp::<(bool, bool)>(id.with("shown")))
+        .is_some_and(|(shown, _)| shown);
+    crate::form::shows(ui, mode, own_shown)
 }
 
 /// The size one step below a field's, which its buttons take (`xs` stays `xs`).
@@ -72,7 +78,7 @@ pub(crate) struct FieldOptions {
     pub density: crate::Density,
     pub width: Option<f32>,
     pub show_restore_button: bool,
-    pub validation_mode: ValidationMode,
+    pub validation_mode: Option<ValidationMode>,
     pub id_salt: Option<egui::IdSalt>,
 }
 
@@ -89,7 +95,7 @@ impl FieldOptions {
             density: crate::Density::default(),
             width: None,
             show_restore_button: false,
-            validation_mode: ValidationMode::default(),
+            validation_mode: None,
             id_salt: None,
         }
     }
@@ -173,7 +179,7 @@ macro_rules! field_option_setters {
 
         /// When the validation shows.
         pub fn validation_mode(mut self, mode: $crate::ValidationMode) -> Self {
-            self.options.validation_mode = mode;
+            self.options.validation_mode = Some(mode);
             self
         }
 
@@ -277,10 +283,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                             crate::Validation::hidden()
                         }
                     };
-                    let was_shown = options.validation_mode == ValidationMode::Immediate
-                        || ui
-                            .data(|data| data.get_temp::<(bool, bool)>(context.id.with("shown")))
-                            .is_some_and(|(shown, _)| shown);
+                    let was_shown = validation_was_shown(ui, context.id, options.validation_mode);
                     let state = ControlState {
                         locked: options.read_only || !enabled,
                         invalid: decide(value, was_shown).is_invalid(),
@@ -326,7 +329,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         changed,
                         focus_within,
                     );
-                    let validation = decide(value, shown);
+                    let (validation, actual) = crate::form::split(shown, decide(value, true));
                     let name = control.name;
                     let mut response = control.response;
                     if changed {
@@ -338,6 +341,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         note: None,
                         control_id: Some(response.id),
                         read_only: options.read_only,
+                        actual,
                     };
                     own_name = name;
                     (

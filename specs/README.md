@@ -34,6 +34,8 @@ same pull request.
 | [TAGS-INPUT.md](TAGS-INPUT.md) | Tags input |
 | [FIND-BAR.md](FIND-BAR.md) | Find bar |
 | [SEARCH-PANE.md](SEARCH-PANE.md) | Search pane, search snippet |
+| [FORM.md](FORM.md) | Form |
+| [PROBLEM-LIST.md](PROBLEM-LIST.md) | Problem list |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
