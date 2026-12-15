@@ -7,13 +7,14 @@ use egui::Ui;
 use rusty_components::{
     Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
-    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnLabels, ColumnWidth,
-    DashboardGrid, DashboardItem, DashboardTile, DashboardTileAction, DashboardTileMenuEntry, Date,
-    DonutChart, DonutSegment, Glyph, MatrixItem, MatrixRelation, MenuEntry, RelationAxis,
-    RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
-    SegmentedChoice, SelectionMode, Size, SortDescriptor, Table, TableColumn, TableSlot,
-    TableState, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone,
-    Variant, apply_board_move, apply_column_move, set_relation, toggle_relation,
+    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnGroup, ColumnLabels, ColumnPin,
+    ColumnWidth, DashboardGrid, DashboardItem, DashboardTile, DashboardTileAction,
+    DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem, MatrixRelation,
+    MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation, RelationKind,
+    RelationMatrix, RowMark, SegmentedChoice, SelectionMode, Size, SortDescriptor, Table,
+    TableColumn, TableSlot, TableState, Timeline, TimelineDependency, TimelineItem, TimelineRow,
+    TimelineScale, Tone, Variant, apply_board_move, apply_column_move, set_relation,
+    toggle_relation,
 };
 
 use crate::section::{caption, section};
@@ -998,6 +999,7 @@ struct TableLab {
     notices: [TableState; 3],
     widths: TableState,
     marks: TableState,
+    layout: TableState,
     pages: TableState,
     large: TableState,
     paged_rows: Vec<Stock>,
@@ -1087,6 +1089,7 @@ impl Default for TableLab {
             notices: Default::default(),
             widths: TableState::default(),
             marks: TableState::default(),
+            layout: TableState::default(),
             pages: TableState::default(),
             large: TableState::default(),
             paged_rows: stock(240),
@@ -1310,6 +1313,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             caption(ui, &format!("Added items: {}.", lab.added));
         },
     );
+    column_layout(ui, lab);
     let stock_columns = stock_columns();
     section(
         ui,
@@ -1337,6 +1341,81 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             .max_height(360.0)
             .selection_mode(SelectionMode::Multiple)
             .show(ui, &mut lab.large);
+        },
+    );
+}
+
+/// The table's column layout section: pins, groups, the columns menu and moves.
+fn column_layout(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Column layout",
+        "Name is pinned to the start and Weight to the end: scroll sideways and they stay. Hide columns from the Columns menu; drag a header, or focus it and press Alt with Left or Right, to move it among its neighbours. Look and Place head their columns.",
+        |ui| {
+            let wide = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .width(ColumnWidth::Points(120.0))
+                    .pin(ColumnPin::Start)
+                    .sortable(true),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .width(ColumnWidth::Points(180.0))
+                    .hideable(true)
+                    .reorderable(true),
+                TableColumn::new("shade", "Shade", |row: &Fruit| {
+                    let depth = if row.weight > 60 { "Deep" } else { "Light" };
+                    format!("{depth} {}", row.color.to_lowercase()).into()
+                })
+                .width(ColumnWidth::Points(180.0))
+                .hideable(true)
+                .reorderable(true),
+                TableColumn::new("origin", "Origin", |row: &Fruit| row.origin.into())
+                    .width(ColumnWidth::Points(180.0))
+                    .hideable(true)
+                    .reorderable(true),
+                TableColumn::new("note", "Note", |row: &Fruit| row.note.into())
+                    .width(ColumnWidth::Points(320.0))
+                    .hideable(true)
+                    .reorderable(true),
+                TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+                    .width(ColumnWidth::Points(110.0))
+                    .align(ColumnAlign::End)
+                    .pin(ColumnPin::End),
+            ];
+            let groups = [
+                ColumnGroup::new("look", "Look", &["color", "shade"]),
+                ColumnGroup::new("place", "Place", &["origin"]),
+            ];
+            let response = Table::new("Wide fruit", &lab.fruit, &wide, |row| row.id.clone())
+                .column_groups(&groups)
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &mut lab.layout);
+            if response.layout_changed {
+                lab.log.push("layout changed".to_owned());
+            }
+            let order = lab.layout.layout.order.join(", ");
+            let hidden: Vec<&str> = lab
+                .layout
+                .layout
+                .hidden
+                .iter()
+                .map(String::as_str)
+                .collect();
+            caption(
+                ui,
+                &format!(
+                    "Order: {}. Hidden: {}.",
+                    if order.is_empty() {
+                        "as declared"
+                    } else {
+                        order.as_str()
+                    },
+                    if hidden.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        hidden.join(", ")
+                    }
+                ),
+            );
         },
     );
 }

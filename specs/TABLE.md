@@ -9,10 +9,10 @@ selection and the widths the reader set. Every change lands in the state and is 
 `TableResponse`. Custom cells and the trailing row actions are drawn by the closure of
 `show_with`; the trailing row by `trailing`.
 
-This is the first part of the port: columns and rows, sorting, the search box, selection and row
-actions, column widths and resizing, notices, size, the sticky header, windowed rows and pages.
-Not ported yet: column layout (hiding, moving, pinning, groups and the persisted layout), column
-filters, row reordering, nested and detail rows, editing, the summary row and loading more, row
+Ported so far: columns and rows, sorting, the search box, selection and row actions, column
+widths and resizing, notices, size, the sticky header, windowed rows, pages and the column layout
+(hiding, moving, pinning and groups). Not ported yet: the layout persisted by key (the owner keeps
+`TableState`, serializable with the `persistence` feature), column filters, row reordering, nested and detail rows, editing, the summary row and loading more, row
 groups, cell ranges and the clipboard, the selection bar and bulk edit, CSV, the edit history,
 pinned rows and reveal handles. Also not ported: locale collation (text orders by folded Unicode
 code points, naturally for digits), right-to-left mirroring, measured custom cells (a custom cell
@@ -124,6 +124,30 @@ pass).
 - **7.3** Only the rows in view of the scroll area, three past each edge, and the focused row are
   drawn and in the accessibility tree; the scroll area keeps the full height, so scrolling reaches
   the last row and a moved-to row scrolls into view clear of the header.
+
+## RC-TABLE-8 Column layout
+
+- **8.1** With any `hideable` column, the toolbar ends with a `Columns` menu button: a checkable
+  item per hideable column, in display order, read by its header. The menu stays open while items
+  are checked; unchecking hides the column, checking shows it again.
+- **8.2** The layout the reader sets is `TableState::layout` (`ColumnLayout`: the column order and
+  the hidden ids), reported in `layout_changed`. Columns the order does not list follow in their
+  declared order; unknown ids are ignored.
+- **8.4** A `reorderable` column's header drags: while dragging, an accent line marks where it
+  would land and the header follows the pointer; dropping it before or after another column of
+  the same pinned group moves it there. A drop outside its group or where it already is changes
+  nothing.
+- **8.5** Alt+Left and Alt+Right on a focused reorderable header move its column one drawn column
+  along within its pinned group, and focus stays on the moved header.
+- **8.6** `pin(ColumnPin::Start)` columns are drawn first and `ColumnPin::End` columns last; while
+  the table scrolls sideways they stay at the view's edges, drawn over the columns scrolled under
+  them. The selection column pins to the start, and the row actions column to the end, when any
+  column pins to that edge.
+- **8.7** `column_groups` heads runs of neighbouring drawn columns with a group header row above
+  the column headers; a run breaks where the group or the pinned edge changes. Group headers are
+  column headers spanning their run.
+- **8.8** `ordered_columns`, `arrange_columns`, `move_column` and `step_column` compute the same
+  layouts for owners that keep their own controls.
 
 ## RC-TABLE-10 Pagination
 

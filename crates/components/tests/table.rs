@@ -7,8 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    CellValue, ColumnAlign, ColumnWidth, SelectionMode, SortDescriptor, Table, TableColumn,
-    TableSlot, TableState,
+    CellValue, ColumnAlign, ColumnGroup, ColumnPin, ColumnWidth, SelectionMode, SortDescriptor,
+    Table, TableColumn, TableSlot, TableState,
 };
 
 #[derive(Clone)]
@@ -532,4 +532,195 @@ fn dragging_the_resizer_keeps_the_new_width() {
     harness.run();
     assert_eq!(harness.state().state.widths.get("name"), Some(&190.0));
     assert_eq!(harness.state().widths_changed, 1);
+}
+
+/// A wide table with hideable, reorderable, pinned and grouped columns.
+fn layout_table(state: TableState) -> Harness<'static, (TableState, usize)> {
+    Harness::builder()
+        .with_size(egui::vec2(500.0, 400.0))
+        .build_ui_state(
+            |ui, (state, changes): &mut (TableState, usize)| {
+                let rows = fruit();
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .pin(ColumnPin::Start)
+                        .width(ColumnWidth::Points(120.0)),
+                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                        .width(ColumnWidth::Points(200.0))
+                        .hideable(true)
+                        .reorderable(true),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .width(ColumnWidth::Points(200.0))
+                        .hideable(true)
+                        .reorderable(true),
+                    TableColumn::new("id", "Code", |row: &Fruit| row.id.as_str().into())
+                        .width(ColumnWidth::Points(200.0))
+                        .reorderable(true),
+                ];
+                let groups = [ColumnGroup::new("look", "Look", &["color", "weight"])];
+                let response = Table::new("Wide fruit", &rows, &columns, |row| row.id.clone())
+                    .column_groups(&groups)
+                    .show(ui, state);
+                *changes += usize::from(response.layout_changed);
+            },
+            (state, 0),
+        )
+}
+
+fn header_left(harness: &Harness<'_, (TableState, usize)>, label: &str) -> f32 {
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, label)
+        .rect()
+        .min
+        .x
+}
+
+#[test]
+fn the_columns_menu_hides_and_shows_columns() {
+    // RC-TABLE-8.1, RC-TABLE-8.2
+    let mut harness = layout_table(TableState::default());
+    harness.run();
+    harness.get_by_label("Columns").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItemCheckBox, "Weight")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "Weight")
+            .is_none()
+    );
+    assert!(harness.state().0.layout.hidden.contains("weight"));
+    assert_eq!(harness.state().1, 1);
+    // The menu stays open, and the item shows the column again.
+    harness
+        .get_by_role_and_label(Role::MenuItemCheckBox, "Weight")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::ColumnHeader, "Weight");
+}
+
+#[test]
+fn alt_and_the_arrows_move_a_column_within_its_group() {
+    // RC-TABLE-8.5, RC-TABLE-8.8
+    let mut harness = layout_table(TableState::default());
+    harness.run();
+    // The columns menu comes first, then the grid.
+    for _ in 0..2 {
+        harness.key_press(Key::Tab);
+        harness.run();
+    }
+    for key in [Key::ArrowUp, Key::ArrowRight] {
+        harness.key_press(key);
+        harness.run();
+        harness.run();
+    }
+    assert!(
+        harness
+            .get_by_role_and_label(Role::ColumnHeader, "Color")
+            .is_focused()
+    );
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowRight);
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness.state().0.layout.order,
+        ["name", "weight", "color", "id"]
+    );
+    assert!(header_left(&harness, "Weight") < header_left(&harness, "Color"));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::ColumnHeader, "Color")
+            .is_focused()
+    );
+    // The pinned Name column is another group: Weight cannot step past it.
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
+    harness.run();
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
+    harness.run();
+    assert_eq!(
+        harness.state().0.layout.order,
+        ["name", "weight", "color", "id"]
+    );
+    assert_eq!(harness.state().1, 1);
+}
+
+#[test]
+fn dragging_a_header_moves_its_column() {
+    // RC-TABLE-8.4
+    let mut harness = layout_table(TableState::default());
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Color")
+        .rect()
+        .center();
+    let to = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Code")
+        .rect()
+        .left_center()
+        + vec2(10.0, 0.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(button(from, true));
+    harness.run();
+    for step in 1..=4 {
+        #[allow(clippy::cast_precision_loss)]
+        let at = from + (to - from) * (step as f32 / 4.0);
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    harness.event(button(to, false));
+    harness.run();
+    assert_eq!(
+        harness.state().0.layout.order,
+        ["name", "weight", "color", "id"]
+    );
+}
+
+#[test]
+fn pinned_columns_stay_while_the_table_scrolls_and_groups_head_their_runs() {
+    // RC-TABLE-8.6, RC-TABLE-8.7
+    let mut harness = layout_table(TableState::default());
+    harness.run();
+    let name = header_left(&harness, "Name");
+    let color = header_left(&harness, "Color");
+    let group = harness.get_by_role_and_label(Role::ColumnHeader, "Look");
+    assert!(
+        (group.rect().width() - 400.0).abs() < 1.0,
+        "Look spans its two columns"
+    );
+    assert!((group.rect().min.x - color).abs() < 1.0);
+    // Focus moves to the last cell, which scrolls the table sideways.
+    // The columns menu comes first, then the grid.
+    for _ in 0..2 {
+        harness.key_press(Key::Tab);
+        harness.run();
+    }
+    for key in [Key::ArrowRight, Key::End] {
+        harness.key_press(key);
+        harness.run_steps(10);
+    }
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Cell, "apple")
+            .is_focused()
+    );
+    assert!(
+        (header_left(&harness, "Name") - name).abs() < 1.0,
+        "Name stays"
+    );
+    assert!(
+        header_left(&harness, "Color") < color - 100.0,
+        "Color scrolled"
+    );
 }
