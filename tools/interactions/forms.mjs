@@ -1,7 +1,7 @@
 // Drives the form labs before their screenshots, in a 1100 by 1400 viewport (the shadcn flavor's
 // controls are a little taller): steps the find bar to its second match and opens its options
 // menu, in the search pane chooses the second result and shows the replace controls, and submits
-// the form so its fields and problem list show their validation.
+// the form so its fields and problem list show their validation; selects a form layout node.
 const positions = {
   reference: {
     'find-bar': [
@@ -13,6 +13,7 @@ const positions = {
       [52, 223],
     ],
     form: [[97, 783]],
+    'form-layout': [[300, 477]],
   },
   shadcn: {
     'find-bar': [
@@ -24,6 +25,7 @@ const positions = {
       [54, 249],
     ],
     form: [[100, 885]],
+    'form-layout': [[300, 519]],
   },
 };
 
