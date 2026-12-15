@@ -11,9 +11,10 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Avatar, Badge, Button, CommentComposer, CommentFormat, CommentSubmission, CommentText,
-    ConfirmDialog, ConfirmOutcome, DropdownMenu, ExpandToggle, Glyph, InlineError, MentionSource,
-    MenuEntry, MenuItem, RelativeTime, Spinner, Tone, Variant, menu_entries::show_entries, strings,
+    Avatar, Badge, Button, CommentComposer, CommentFormat, CommentText, ConfirmDialog,
+    ConfirmOutcome, DropdownMenu, ExpandToggle, Glyph, InlineError, MentionSource, MenuEntry,
+    MenuItem, RelativeTime, Spinner, Submission, Tone, Variant, menu_entries::show_entries,
+    strings,
 };
 
 /// Who wrote a comment: a name, and optionally the initials and color key of their avatar.
@@ -88,10 +89,10 @@ pub struct ThreadComment {
     pub menu: Vec<MenuEntry>,
     /// Where the last edit's save stands, as the host reports it after
     /// [`CommentThreadResponse::edited`].
-    pub save: CommentSubmission,
+    pub save: Submission,
     /// Where the last deletion stands, as the host reports it after
     /// [`CommentThreadResponse::deleted`].
-    pub delete: CommentSubmission,
+    pub delete: Submission,
     /// What a failed save or deletion says; "The action could not be completed." by default.
     pub error: Option<String>,
 }
@@ -110,8 +111,8 @@ impl ThreadComment {
             deletable: false,
             confirms_delete: None,
             menu: Vec::new(),
-            save: CommentSubmission::Idle,
-            delete: CommentSubmission::Idle,
+            save: Submission::Idle,
+            delete: Submission::Idle,
             error: None,
         }
     }
@@ -230,7 +231,7 @@ pub struct ReplyOptions {
     pub persist: bool,
     /// Where the last reply stands, as the host reports it after
     /// [`CommentThreadResponse::replied`].
-    pub submission: CommentSubmission,
+    pub submission: Submission,
     /// Shows the composer only while the thread is selected (`visibility: 'selected'`).
     pub only_when_selected: bool,
 }
@@ -1241,8 +1242,8 @@ impl<'a> CommentThread<'a> {
             if memory.confirm.as_deref() == Some(comment.id.as_str()) {
                 let mut open = true;
                 let pending = memory.deleting.as_deref() == Some(comment.id.as_str())
-                    && comment.delete == CommentSubmission::Pending;
-                let failed = comment.delete == CommentSubmission::Failed;
+                    && comment.delete == Submission::Pending;
+                let failed = comment.delete == Submission::Failed;
                 let outcome =
                     ConfirmDialog::new(comment_id.with("confirm"), strings::DELETE_COMMENT)
                         .message(strings::DELETE_COMMENT_MESSAGE)
@@ -1286,7 +1287,7 @@ impl<'a> CommentThread<'a> {
         let submission = if editor.awaiting.is_some() {
             comment.save
         } else {
-            CommentSubmission::Idle
+            Submission::Idle
         };
         let mut composer = CommentComposer::new(comment_id.with("editor"))
             .value(&mut editor.draft)
@@ -1296,7 +1297,7 @@ impl<'a> CommentThread<'a> {
             .failure_alert(false)
             .cancellable(true)
             .auto_focus(!editor.started)
-            .enabled(comment.delete != CommentSubmission::Pending);
+            .enabled(comment.delete != Submission::Pending);
         editor.started = true;
         if let Some(search) = self.mentions.as_mut() {
             composer = composer.mentions(&mut **search);
@@ -1429,13 +1430,13 @@ fn settle(memory: &mut Memory, comments: &[ThreadComment]) {
             return true;
         };
         match comment.save {
-            CommentSubmission::Pending => true,
-            CommentSubmission::Failed => {
+            Submission::Pending => true,
+            Submission::Failed => {
                 editor.awaiting = None;
                 editor.failed = true;
                 true
             }
-            CommentSubmission::Idle => {
+            Submission::Idle => {
                 editor.awaiting = None;
                 editor.draft != sent
             }
@@ -1443,8 +1444,8 @@ fn settle(memory: &mut Memory, comments: &[ThreadComment]) {
     });
     if let Some(id) = memory.deleting.clone() {
         match by_id.get(id.as_str()).map(|c| c.delete) {
-            Some(CommentSubmission::Pending) => {}
-            Some(CommentSubmission::Failed) => {
+            Some(Submission::Pending) => {}
+            Some(Submission::Failed) => {
                 memory.deleting = None;
                 if memory.confirm.as_deref() != Some(id.as_str()) {
                     memory.delete_failed.insert(id);

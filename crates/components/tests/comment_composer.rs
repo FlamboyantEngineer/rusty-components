@@ -7,16 +7,14 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 
-use rusty_components::{
-    Button, CommentComposer, CommentSubmission, MentionCandidate, MentionSearch,
-};
+use rusty_components::{Button, CommentComposer, MentionCandidate, MentionSearch, Submission};
 
 /// A host of one composer that saves at once, or later while `slow`.
 #[derive(Default)]
 struct Host {
     submitted: Vec<String>,
     cancels: u32,
-    submission: CommentSubmission,
+    submission: Submission,
     slow: bool,
     disabled: bool,
     cancellable: bool,
@@ -67,7 +65,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
             if let Some(text) = response.submitted {
                 host.submitted.push(text);
                 if host.slow {
-                    host.submission = CommentSubmission::Pending;
+                    host.submission = Submission::Pending;
                 }
             }
             ui.add(Button::new("Elsewhere"));
@@ -136,7 +134,7 @@ fn pending_and_failed_submits_keep_the_draft() {
         "no second submit while pending"
     );
     assert_eq!(harness.state().draft, "Draft");
-    harness.state_mut().submission = CommentSubmission::Failed;
+    harness.state_mut().submission = Submission::Failed;
     harness.run();
     harness.run();
     assert_eq!(harness.state().draft, "Draft");
@@ -145,7 +143,7 @@ fn pending_and_failed_submits_keep_the_draft() {
             .query_by_label_contains("could not be completed")
             .is_some()
     );
-    harness.state_mut().submission = CommentSubmission::Idle;
+    harness.state_mut().submission = Submission::Idle;
     harness.state_mut().slow = false;
     type_reply(&mut harness, "!");
     assert!(
