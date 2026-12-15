@@ -1,12 +1,13 @@
 //! `RichTextEditor`: the field around the editable document (RC-RICH-TEXT-EDITOR-1, 4).
 
 use std::fmt;
+use std::sync::PoisonError;
 
 use egui::{Align, IdSalt, Layout, Rect, Response, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::{Size, Theme};
 
-use super::RichTextDocument;
 use super::view::{self, SurfaceOptions};
+use super::{RichTextController, RichTextDocument};
 use crate::button::Button;
 use crate::field::{
     Field, FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
@@ -15,8 +16,8 @@ use crate::field::{
 use crate::glyph::Glyph;
 use crate::strings;
 
-/// Draws the toolbar row above the document.
-type Toolbar<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
+/// Draws chrome with the editor's controller: the toolbar row, or what follows the document.
+type Chrome<'a> = Box<dyn FnMut(&mut Ui, &mut RichTextController<'_>) + 'a>;
 
 /// A field for formatted text, as ui-components' `RichTextEditor` (RC-RICH-TEXT-EDITOR-1):
 /// paragraphs, headings, bullet, numbered and task lists, quotes, code blocks, dividers, hard
@@ -51,7 +52,8 @@ pub struct RichTextEditor<'a> {
     width: Option<f32>,
     max_height: Option<f32>,
     show_restore_button: bool,
-    toolbar: Option<Toolbar<'a>>,
+    toolbar: Option<Chrome<'a>>,
+    chrome: Option<Chrome<'a>>,
     id_salt: Option<IdSalt>,
 }
 
@@ -101,6 +103,7 @@ impl<'a> RichTextEditor<'a> {
             max_height: None,
             show_restore_button: false,
             toolbar: None,
+            chrome: None,
             id_salt: None,
         }
     }
@@ -175,9 +178,20 @@ impl<'a> RichTextEditor<'a> {
         self
     }
 
-    /// Draws a row above the document, such as a format toolbar (RC-RICH-TEXT-EDITOR-1.5).
-    pub fn toolbar(mut self, toolbar: impl FnMut(&mut Ui) + 'a) -> Self {
+    /// Draws a row above the document, such as a [`FormatToolbar`](super::FormatToolbar)
+    /// (RC-RICH-TEXT-EDITOR-1.5), with the editor's controller (`toolbar`).
+    pub fn toolbar(
+        mut self,
+        toolbar: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a,
+    ) -> Self {
         self.toolbar = Some(Box::new(toolbar));
+        self
+    }
+
+    /// Draws chrome after the document, with the editor's controller, such as a
+    /// [`SelectionToolbar`](super::SelectionToolbar) (ui-components' `children`).
+    pub fn chrome(mut self, chrome: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a) -> Self {
+        self.chrome = Some(Box::new(chrome));
         self
     }
 
@@ -243,15 +257,33 @@ impl<'a> RichTextEditor<'a> {
                 .layout(Layout::top_down(Align::Min)),
         );
         inner.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        let shared = view::surface_of(ui, context.control_id.with("surface"));
+        let editable = enabled && !self.read_only;
+        let mut focus_inside = false;
+        let mut with_controller = |ui: &mut Ui, draw: &mut Chrome<'a>| {
+            let mut surface = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut controller = RichTextController::new(
+                &mut surface,
+                editable,
+                context.control_id,
+                ui.ctx().clone(),
+            );
+            draw(ui, &mut controller);
+            focus_inside |= controller.focus_inside();
+        };
         if let Some(toolbar) = &mut self.toolbar {
             // `.ui-rich-text-editor__toolbar { padding: 4px 6px; border-bottom: 1px solid border }`.
-            let row = inner.scope_builder(
-                UiBuilder::new().layout(Layout::left_to_right(Align::Center)),
+            // A top-aligned row: centring in the field's unbounded height would place the row
+            // at infinity.
+            let row = inner.allocate_ui_with_layout(
+                vec2(width, 0.0),
+                Layout::left_to_right(Align::Min),
                 |ui| {
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| toolbar(ui));
+                        ui.set_width(width - 12.0);
+                        with_controller(ui, toolbar);
                         ui.add_space(4.0);
                     });
                 },
@@ -275,7 +307,10 @@ impl<'a> RichTextEditor<'a> {
             required: self.required,
             max_height: self.max_height,
         };
-        let surface = view::show(&mut inner, self.value, &options);
+        let surface = view::show(&mut inner, &shared, self.value, &options);
+        if let Some(chrome) = &mut self.chrome {
+            with_controller(&mut inner, chrome);
+        }
         let frame = inner.min_rect();
         ui.advance_cursor_after_rect(frame);
 
@@ -311,7 +346,7 @@ impl<'a> RichTextEditor<'a> {
         }
 
         // Focus leaving the field commits (RC-RICH-TEXT-EDITOR-4.2).
-        let focused = surface.response.has_focus();
+        let focused = surface.response.has_focus() || focus_inside;
         let mut committed_now = None;
         if memory.had_focus && !focused && memory.dirty {
             committed_now = Some(self.value.clone());
