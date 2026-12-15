@@ -16,6 +16,7 @@ same pull request.
 | [MENU.md](MENU.md) | Menu rows, dropdown menu, context menu, menubar, select |
 | [FIELD.md](FIELD.md) | Field layout, control frame, validation |
 | [TEXT-FIELD.md](TEXT-FIELD.md) | Input, text field |
+| [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |

@@ -36,6 +36,7 @@ mod list_view;
 mod menu;
 mod menu_entries;
 mod navigation_menu;
+mod number_field;
 mod overflow_list;
 mod overlay;
 mod progress;
@@ -102,6 +103,9 @@ pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context
 pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
+};
+pub use number_field::{
+    CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
 };
 pub use overflow_list::{CollapseFrom, OverflowList, OverflowResponse};
 pub use overlay::{
