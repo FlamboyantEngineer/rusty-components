@@ -1,0 +1,417 @@
+//! Prose table: a table that belongs to running text, with plain headings and rows in the text's
+//! typography and no interaction of its own (RC-PROSE-TABLE-1, RC-PROSE-TABLE-2).
+
+use std::sync::Arc;
+
+use egui::text::LayoutJob;
+use egui::{
+    Align, Galley, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+/// How a column's cells align (Markdown's `:---`, `:---:` and `---:`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ColumnAlign {
+    /// At the start, the default.
+    #[default]
+    Start,
+    /// Centered.
+    Center,
+    /// At the end, for figures.
+    End,
+}
+
+/// A column heading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct ProseColumn {
+    label: String,
+    align: ColumnAlign,
+    row_header: bool,
+}
+
+impl ProseColumn {
+    /// A column headed `label`.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            align: ColumnAlign::Start,
+            row_header: false,
+        }
+    }
+
+    /// Aligns the heading and every cell of the column (RC-PROSE-TABLE-2.4).
+    pub fn align(mut self, align: ColumnAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// Makes the column's cells row headers, so each names its row (RC-PROSE-TABLE-2.3).
+    pub fn row_header(mut self, row_header: bool) -> Self {
+        self.row_header = row_header;
+        self
+    }
+}
+
+/// A body or footer row.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[must_use]
+pub struct ProseRow {
+    cells: Vec<String>,
+    current: bool,
+}
+
+impl ProseRow {
+    /// A row of `cells`, in column order; missing cells are empty (RC-PROSE-TABLE-1.2).
+    pub fn new<S: Into<String>>(cells: impl IntoIterator<Item = S>) -> Self {
+        Self {
+            cells: cells.into_iter().map(Into::into).collect(),
+            current: false,
+        }
+    }
+
+    /// Marks the row as the current one in a related view (`aria-current`).
+    pub fn current(mut self, current: bool) -> Self {
+        self.current = current;
+        self
+    }
+}
+
+/// A table in running text: headings over body rows and optional footer rows, a caption naming
+/// it, column alignment, row headers and a header that sticks to the top of a scroll area.
+#[must_use = "add it with `ui.add(prose_table)`"]
+pub struct ProseTable {
+    columns: Vec<ProseColumn>,
+    rows: Vec<ProseRow>,
+    footer: Vec<ProseRow>,
+    caption: Option<String>,
+    sticky_header: bool,
+}
+
+impl ProseTable {
+    /// A table under `columns`.
+    pub fn new(columns: impl IntoIterator<Item = ProseColumn>) -> Self {
+        Self {
+            columns: columns.into_iter().collect(),
+            rows: Vec::new(),
+            footer: Vec::new(),
+            caption: None,
+            sticky_header: false,
+        }
+    }
+
+    /// Adds a body row.
+    pub fn row(mut self, row: ProseRow) -> Self {
+        self.rows.push(row);
+        self
+    }
+
+    /// Adds body rows.
+    pub fn rows(mut self, rows: impl IntoIterator<Item = ProseRow>) -> Self {
+        self.rows.extend(rows);
+        self
+    }
+
+    /// Adds a footer row, such as totals, after the body (RC-PROSE-TABLE-2.2).
+    pub fn footer(mut self, row: ProseRow) -> Self {
+        self.footer.push(row);
+        self
+    }
+
+    /// A caption over the table, which names it (RC-PROSE-TABLE-2.1).
+    pub fn caption(mut self, caption: impl Into<String>) -> Self {
+        self.caption = Some(caption.into()).filter(|caption| !caption.is_empty());
+        self
+    }
+
+    /// Keeps the heading row at the top of the enclosing scroll area while the rows scroll under
+    /// it (RC-PROSE-TABLE-2.5).
+    pub fn sticky_header(mut self, sticky: bool) -> Self {
+        self.sticky_header = sticky;
+        self
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Head,
+    Body,
+    Foot,
+}
+
+/// `.ui-prose-table :is(th, td) { padding: 4px 8px }`.
+const PAD_X: f32 = 8.0;
+const PAD_Y: f32 = 4.0;
+
+/// Column widths for `natural` (unwrapped) and `least` (longest word) content widths filling
+/// `width`, as an automatic table layout does: extra room goes to each column by its natural
+/// width; short room takes from the columns that can wrap.
+fn column_widths(natural: &[f32], least: &[f32], width: f32) -> Vec<f32> {
+    let total: f32 = natural.iter().sum();
+    if total <= width || total <= 0.0 {
+        let extra = (width - total).max(0.0);
+        return natural
+            .iter()
+            .map(|w| {
+                w + if total > 0.0 {
+                    extra * w / total
+                } else {
+                    extra / natural.len() as f32
+                }
+            })
+            .collect();
+    }
+    let floor: f32 = least.iter().sum();
+    if floor >= width {
+        return least.to_vec();
+    }
+    let slack: f32 = natural.iter().zip(least).map(|(n, l)| n - l).sum();
+    let room = width - floor;
+    natural
+        .iter()
+        .zip(least)
+        .map(|(n, l)| {
+            l + if slack > 0.0 {
+                room * (n - l) / slack
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+impl egui::Widget for ProseTable {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass lays out, paints and names the table"
+    )]
+    fn ui(self, ui: &mut Ui) -> Response {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let regular = theme.font(tokens.font_size_md, Weight::Regular);
+        let strong = theme.font(tokens.font_size_md, Weight::Strong);
+        let count = self.columns.len().max(1);
+        let cell_text = |row: &ProseRow, column: usize| -> String {
+            row.cells.get(column).cloned().unwrap_or_default()
+        };
+        let font_of = |part: Part, column: usize| {
+            let header = part == Part::Head
+                || part == Part::Foot
+                || self.columns.get(column).is_some_and(|c| c.row_header);
+            if header {
+                strong.clone()
+            } else {
+                regular.clone()
+            }
+        };
+        // Natural and least widths per column, over every row.
+        let mut natural = vec![0.0_f32; count];
+        let mut least = vec![0.0_f32; count];
+        let mut measure = |text: &str, font: &egui::FontId, column: usize| {
+            let line = crate::common::galley(ui, text, font.clone()).size().x;
+            let word = text
+                .split_whitespace()
+                .map(|word| crate::common::galley(ui, word, font.clone()).size().x)
+                .fold(0.0_f32, f32::max);
+            natural[column] = natural[column].max(line + PAD_X * 2.0);
+            least[column] = least[column].max(word + PAD_X * 2.0);
+        };
+        for (column, heading) in self.columns.iter().enumerate() {
+            measure(&heading.label, &strong, column);
+        }
+        for (part, rows) in [(Part::Body, &self.rows), (Part::Foot, &self.footer)] {
+            for row in rows {
+                for column in 0..count {
+                    measure(&cell_text(row, column), &font_of(part, column), column);
+                }
+            }
+        }
+        let width = ui.available_width();
+        let widths = column_widths(&natural, &least, width);
+        let table_width: f32 = widths.iter().sum();
+        let layout = |text: &str, font: egui::FontId, wrap: f32| -> Arc<Galley> {
+            let mut job = LayoutJob::simple(text.to_owned(), font, theme.text(), wrap);
+            job.wrap.max_width = wrap;
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        };
+        let lay_row = |part: Part, texts: Vec<String>| -> (Vec<Arc<Galley>>, f32) {
+            let galleys: Vec<Arc<Galley>> = texts
+                .iter()
+                .enumerate()
+                .map(|(column, text)| {
+                    layout(text, font_of(part, column), widths[column] - PAD_X * 2.0)
+                })
+                .collect();
+            let height = galleys.iter().map(|g| g.size().y).fold(0.0_f32, f32::max) + PAD_Y * 2.0;
+            (galleys, height)
+        };
+        let head = lay_row(
+            Part::Head,
+            (0..count)
+                .map(|column| {
+                    self.columns
+                        .get(column)
+                        .map(|c| c.label.clone())
+                        .unwrap_or_default()
+                })
+                .collect(),
+        );
+        let body: Vec<(Vec<Arc<Galley>>, f32, bool)> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let (galleys, height) =
+                    lay_row(Part::Body, (0..count).map(|c| cell_text(row, c)).collect());
+                (galleys, height, row.current)
+            })
+            .collect();
+        let foot: Vec<(Vec<Arc<Galley>>, f32, bool)> = self
+            .footer
+            .iter()
+            .map(|row| {
+                let (galleys, height) =
+                    lay_row(Part::Foot, (0..count).map(|c| cell_text(row, c)).collect());
+                (galleys, height, row.current)
+            })
+            .collect();
+        let caption = self.caption.as_deref().map(|text| {
+            let mut job = LayoutJob::simple(text.to_owned(), regular.clone(), theme.muted(), width);
+            job.wrap.max_width = width;
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        });
+        let mut builder = UiBuilder::new().accessibility_role(Role::Table);
+        if let Some(caption) = &self.caption {
+            builder = builder.accessibility_label(caption.clone());
+        }
+        let columns = &self.columns;
+        let sticky = self.sticky_header;
+        ui.scope_builder(builder, |ui| {
+            // .ui-prose-table { margin-block: 8px }; sticky tables drop the top margin.
+            let top = ui.cursor().min.y + if sticky { 0.0 } else { 8.0 };
+            let left = ui.cursor().min.x;
+            let mut y = top;
+            if let Some(galley) = caption {
+                // .ui-prose-table__caption { padding-block-end: 4px }
+                ui.painter()
+                    .galley(pos2(left, y), galley.clone(), theme.muted());
+                y += galley.size().y + 4.0;
+            }
+            let border = theme.border();
+            let row_ui = |ui: &mut Ui,
+                          y: f32,
+                          part: Part,
+                          galleys: &[Arc<Galley>],
+                          height: f32,
+                          current: bool,
+                          paint: bool| {
+                let rect = Rect::from_min_size(pos2(left, y), vec2(table_width, height));
+                let row_builder = UiBuilder::new()
+                    .max_rect(rect)
+                    .accessibility_role(Role::Row)
+                    .layout(egui::Layout::left_to_right(Align::Min));
+                ui.scope_builder(row_builder, |ui| {
+                    if current {
+                        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                            node.set_aria_current(egui::accesskit::AriaCurrent::True);
+                        });
+                    }
+                    let mut x = left;
+                    for (column, galley) in galleys.iter().enumerate() {
+                        let cell = Rect::from_min_size(pos2(x, y), vec2(widths[column], height));
+                        let row_header =
+                            part != Part::Head && columns.get(column).is_some_and(|c| c.row_header);
+                        let role = match part {
+                            Part::Head => Role::ColumnHeader,
+                            _ if row_header => Role::RowHeader,
+                            _ => Role::Cell,
+                        };
+                        let response = ui.allocate_rect(cell, Sense::hover());
+                        let text = galley.text().to_owned();
+                        response.widget_info(|| WidgetInfo::labeled(role, true, &text));
+                        if paint && ui.is_rect_visible(cell) {
+                            let painter = ui.painter();
+                            if part == Part::Head {
+                                painter.rect_filled(cell, 0.0, theme.surface());
+                            }
+                            // border-collapse: neighbours' borders share one centred line.
+                            painter.rect_stroke(
+                                cell,
+                                0.0,
+                                Stroke::new(1.0, border),
+                                egui::StrokeKind::Middle,
+                            );
+                            if part == Part::Foot {
+                                // tfoot cells: border-top-width: 2px.
+                                painter.hline(
+                                    cell.x_range(),
+                                    cell.top() + 1.0,
+                                    Stroke::new(2.0, border),
+                                );
+                            }
+                            let align = columns.get(column).map(|c| c.align).unwrap_or_default();
+                            let inner = cell.shrink2(vec2(PAD_X, PAD_Y));
+                            let gx = match align {
+                                ColumnAlign::Start => inner.left(),
+                                ColumnAlign::Center => inner.center().x - galley.size().x / 2.0,
+                                ColumnAlign::End => inner.right() - galley.size().x,
+                            };
+                            painter.galley(pos2(gx, inner.top()), galley.clone(), theme.text());
+                        }
+                        x += widths[column];
+                    }
+                });
+                rect
+            };
+            let head_y = y;
+            let head_rect = row_ui(ui, y, Part::Head, &head.0, head.1, false, !sticky);
+            y += head.1;
+            for (galleys, height, current) in &body {
+                row_ui(ui, y, Part::Body, galleys, *height, *current, true);
+                y += height;
+            }
+            for (galleys, height, current) in &foot {
+                row_ui(ui, y, Part::Foot, galleys, *height, *current, true);
+                y += height;
+            }
+            if sticky {
+                // The heading row sticks to the top of the visible area while the table passes.
+                let stuck = ui.clip_rect().top().clamp(head_y, (y - head.1).max(head_y));
+                let painter = ui.painter().clone().with_layer_id(egui::LayerId::new(
+                    egui::Order::Middle,
+                    ui.scope_id().with("sticky-header"),
+                ));
+                let painter = painter.with_clip_rect(ui.clip_rect());
+                let mut x = left;
+                for (column, galley) in head.0.iter().enumerate() {
+                    let cell = Rect::from_min_size(pos2(x, stuck), vec2(widths[column], head.1));
+                    painter.rect_filled(cell, 0.0, theme.surface());
+                    painter.rect_stroke(
+                        cell,
+                        0.0,
+                        Stroke::new(1.0, border),
+                        egui::StrokeKind::Middle,
+                    );
+                    let align = columns.get(column).map(|c| c.align).unwrap_or_default();
+                    let inner = cell.shrink2(vec2(PAD_X, PAD_Y));
+                    let gx = match align {
+                        ColumnAlign::Start => inner.left(),
+                        ColumnAlign::Center => inner.center().x - galley.size().x / 2.0,
+                        ColumnAlign::End => inner.right() - galley.size().x,
+                    };
+                    painter.galley(pos2(gx, inner.top()), galley.clone(), theme.text());
+                    x += widths[column];
+                }
+                let _ = head_rect;
+            }
+            let bottom = y + 8.0;
+            ui.allocate_rect(
+                Rect::from_min_max(
+                    pos2(left, top - if sticky { 0.0 } else { 8.0 }),
+                    pos2(left + table_width, bottom),
+                ),
+                Sense::hover(),
+            );
+        })
+        .response
+    }
+}

@@ -10,6 +10,7 @@ use rusty_components::{
 
 use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
+use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
 use crate::field_labs::{self, FieldState};
 use crate::layout_labs::{self, LayoutState};
@@ -17,6 +18,7 @@ use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
 use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
+use crate::people_labs::{self, PeopleState};
 use crate::section::{caption, row, section};
 
 /// One lab.
@@ -129,6 +131,30 @@ pub enum Lab {
     EmptyState,
     /// Section headers and sections.
     SectionHeader,
+    /// Avatars.
+    Avatar,
+    /// Avatar groups.
+    AvatarGroup,
+    /// User identities.
+    UserIdentity,
+    /// Steps.
+    Steps,
+    /// Description lists.
+    DescriptionList,
+    /// Relative times.
+    RelativeTime,
+    /// Prose tables.
+    ProseTable,
+    /// Segmented bars.
+    SegmentedBar,
+    /// Pagination.
+    Pagination,
+    /// Load more buttons.
+    LoadMore,
+    /// Images.
+    Image,
+    /// Text matches.
+    TextMatch,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -153,7 +179,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 63] = [
+    pub const ALL: &'static [Self] = &[
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -207,6 +233,18 @@ impl Lab {
         Self::Banner,
         Self::EmptyState,
         Self::SectionHeader,
+        Self::Avatar,
+        Self::AvatarGroup,
+        Self::UserIdentity,
+        Self::Steps,
+        Self::DescriptionList,
+        Self::RelativeTime,
+        Self::ProseTable,
+        Self::SegmentedBar,
+        Self::Pagination,
+        Self::LoadMore,
+        Self::Image,
+        Self::TextMatch,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -275,6 +313,18 @@ impl Lab {
             Self::Banner => "banner",
             Self::EmptyState => "empty-state",
             Self::SectionHeader => "section-header",
+            Self::Avatar => "avatar",
+            Self::AvatarGroup => "avatar-group",
+            Self::UserIdentity => "user-identity",
+            Self::Steps => "steps",
+            Self::DescriptionList => "description-list",
+            Self::RelativeTime => "relative-time",
+            Self::ProseTable => "prose-table",
+            Self::SegmentedBar => "segmented-bar",
+            Self::Pagination => "pagination",
+            Self::LoadMore => "load-more",
+            Self::Image => "image",
+            Self::TextMatch => "text-match",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -290,7 +340,7 @@ impl Lab {
 
     /// The lab named `id`.
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|lab| lab.id() == id)
+        Self::ALL.iter().copied().find(|lab| lab.id() == id)
     }
 
     /// The lab's title.
@@ -349,6 +399,18 @@ impl Lab {
             Self::Banner => "Banner",
             Self::EmptyState => "Empty state",
             Self::SectionHeader => "Section header",
+            Self::Avatar => "Avatar",
+            Self::AvatarGroup => "Avatar group",
+            Self::UserIdentity => "User identity",
+            Self::Steps => "Steps",
+            Self::DescriptionList => "Description list",
+            Self::RelativeTime => "Relative time",
+            Self::ProseTable => "Prose table",
+            Self::SegmentedBar => "Segmented bar",
+            Self::Pagination => "Pagination",
+            Self::LoadMore => "Load more",
+            Self::Image => "Image",
+            Self::TextMatch => "Text match",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -490,6 +552,40 @@ impl Lab {
             Self::SectionHeader => {
                 "Titled sections with descriptions and actions, nested heading levels and collapsible sections."
             }
+            Self::Avatar => {
+                "Initials or a picture in a stable color, sizes, shapes, status dots and decorative use."
+            }
+            Self::AvatarGroup => "Overlapping avatars named together, with an overflow count.",
+            Self::UserIdentity => {
+                "An avatar beside a name and description, with a presence status."
+            }
+            Self::Steps => {
+                "Ordered steps with statuses, optional steps, horizontal or vertical, pressable to go back."
+            }
+            Self::DescriptionList => {
+                "Labelled values in one to four columns, stacked or side by side, with spans."
+            }
+            Self::RelativeTime => {
+                "Dates and times in words that keep up with the clock, with the exact date on hover."
+            }
+            Self::ProseTable => {
+                "A table in running text: headings, a caption, aligned figures, row headers, totals and a sticky header."
+            }
+            Self::SegmentedBar => {
+                "One bar, donut or pie split into toned shares, with totals, legends, sizes and an entry sweep."
+            }
+            Self::Pagination => {
+                "Previous and next around page buttons, with gaps where long runs of pages are skipped."
+            }
+            Self::LoadMore => {
+                "Asks for the next page on press or as it scrolls into reach, with counts and a pending state."
+            }
+            Self::Image => {
+                "Pictures that own their request: placeholders while loading, a backup address, a fallback and Reload image."
+            }
+            Self::TextMatch => {
+                "A query's terms marked inside labels, folding case, separators and optionally accents."
+            }
             Self::Disclosure => {
                 "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
             }
@@ -575,6 +671,18 @@ impl Lab {
             Self::Banner => display_labs::banner(ui, &mut state.display),
             Self::EmptyState => display_labs::empty_state(ui, &mut state.display),
             Self::SectionHeader => display_labs::section_header(ui, &mut state.display),
+            Self::Avatar => people_labs::avatar(ui),
+            Self::AvatarGroup => people_labs::avatar_group(ui),
+            Self::UserIdentity => people_labs::user_identity(ui),
+            Self::Steps => people_labs::steps(ui, &mut state.people),
+            Self::DescriptionList => people_labs::description_list(ui, &mut state.people),
+            Self::RelativeTime => people_labs::relative_time(ui),
+            Self::ProseTable => collection_labs::prose_table(ui),
+            Self::SegmentedBar => collection_labs::segmented_bar(ui, &mut state.collection),
+            Self::Pagination => collection_labs::pagination(ui, &mut state.collection),
+            Self::LoadMore => collection_labs::load_more(ui, &mut state.collection),
+            Self::Image => collection_labs::image(ui, &mut state.collection),
+            Self::TextMatch => collection_labs::text_match(ui, &mut state.collection),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
@@ -597,6 +705,8 @@ impl Lab {
             .chain(state.card.events())
             .chain(state.chart.events())
             .chain(state.display.events())
+            .chain(state.people.events())
+            .chain(state.collection.events())
             .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
@@ -626,6 +736,8 @@ pub struct State {
     card: CardState,
     chart: ChartState,
     display: DisplayState,
+    people: PeopleState,
+    collection: CollectionState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -657,6 +769,8 @@ impl Default for State {
             card: CardState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
+            people: PeopleState::default(),
+            collection: CollectionState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],

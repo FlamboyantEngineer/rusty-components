@@ -151,6 +151,7 @@ pub struct Label {
     text_hidden: bool,
     color: Option<egui::Color32>,
     font_size: Option<f32>,
+    weight: Weight,
 }
 
 impl Label {
@@ -205,6 +206,12 @@ impl Label {
         self
     }
 
+    /// The type weight; regular by default.
+    pub fn weight(mut self, weight: Weight) -> Self {
+        self.weight = weight;
+        self
+    }
+
     fn icon_and_gap(&self, theme: &Theme) -> (f32, f32) {
         let tokens = theme.tokens;
         match self.size.unwrap_or(Size::Md) {
@@ -221,7 +228,7 @@ impl Widget for Label {
         let color = self.color.unwrap_or_else(|| theme.text());
         let font = theme.font(
             self.font_size.unwrap_or(theme.tokens.font_size),
-            Weight::Regular,
+            self.weight,
         );
         let (icon, gap) = self.icon_and_gap(&theme);
         let show_text = !self.text_hidden && !self.text.is_empty();

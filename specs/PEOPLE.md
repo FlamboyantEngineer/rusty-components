@@ -1,0 +1,47 @@
+# Avatar, avatar group, user identity
+
+## RC-AVATAR-1 Content and color
+
+- **1.1** An avatar shows a picture when `image` is set and loads, else initials, else (for
+  `AvatarKind::Group`) the users glyph on the surface with a border.
+- **1.2** Initials come from the first and last words of the name, else its first two
+  characters, upper-cased; `initials` replaces them.
+- **1.3** The fill is a categorical color slot picked by ui-components' rolling UTF-16 hash of
+  `color_key` (else the name), so both libraries give a person the same color; `color_slot`
+  fixes it and `color_count` narrows the palette.
+
+## RC-AVATAR-2 Sizes, variants and shapes
+
+- **2.1** Sizes `Xs` 20, `Sm` 24, `Md` 32 (the default) and `Lg` 40 px, initials scaled with them.
+- **2.2** `Filled` (the default) fills the slot color with on-color initials; `Outline` rings it
+  and draws the initials in the text color.
+- **2.3** Shapes: `Circle` (people, the default), `Rounded` and `Square`.
+
+## RC-AVATAR-3 Naming
+
+- **3.1** An avatar is an image named by `label`, else the name; `decorative` drops the node.
+
+## RC-AVATAR-11 Presence
+
+- **11.1** `status` draws a dot on the bottom end corner, ringed in the canvas: active (success),
+  away (warning), busy (danger), idle (hollow).
+- **11.2** The status label follows the name ("Ada Lovelace, Away").
+
+## RC-AVATAR-GROUP-1 Stack
+
+- **1.1** Avatars overlap by 6 (`Xs`/`Sm`), 10 (`Md`) or 12 (`Lg`) px, each ringed 2 px in the
+  canvas color, later ones on top; `strip` spaces them 4 px apart without rings.
+- **1.2** Past `max_visible` (default 4) a circle shows "+N" for the people left out.
+
+## RC-AVATAR-GROUP-2 Naming
+
+- **2.1** The group is a `Group` named by `label`, else everyone's names joined; the count is an
+  image named "N more people: …".
+
+## RC-USER-IDENTITY-1 Identity row
+
+- **1.1** A decorative avatar, then the name (strong, cut with a tooltip) over a muted
+  description, 8 px apart (`Lg`: 12 px; `Xs`: 6 px).
+- **1.5** The name identifies the person; the avatar adds no node.
+- **1.7** `status` draws the avatar's dot and adds an image named by the status label after the
+  name.

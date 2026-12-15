@@ -1,0 +1,378 @@
+//! Behaviour of text matches, pagination, load more, segmented bars, prose tables and images,
+//! driven through their accessibility tree.
+
+use egui::Role;
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Image, ImageStatus, LoadMore, MAX_MATCH_TERMS, MatchOptions, PageItem, Pagination, ProseColumn,
+    ProseRow, ProseTable, Segment, SegmentedBar, TextMatch, TextMatchQuery, find_term_ranges,
+    format_count, format_share, load_more_text, normalize_match_text, pagination_items,
+    segment_shares, split_match_terms, text_matches_terms, with_text_match,
+};
+
+const NO_HITS: [(String, usize); 0] = [];
+
+fn ranges(text: &str, query: &str, options: MatchOptions) -> Vec<(String, usize)> {
+    find_term_ranges(text, &split_match_terms(query, options), options)
+        .into_iter()
+        .map(|hit| (text[hit.range].to_owned(), hit.term))
+        .collect()
+}
+
+// RC-TEXT-MATCH-1.1: case, composition, final sigma and separators fold.
+#[test]
+fn match_text_folds() {
+    let plain = MatchOptions::default();
+    assert_eq!(
+        normalize_match_text("Line-height/Size_x", plain),
+        "line height size x"
+    );
+    assert_eq!(
+        normalize_match_text("ΟΔΟΣ", plain),
+        normalize_match_text("οδος", plain)
+    );
+    assert_eq!(normalize_match_text("cafe\u{301}", plain), "café");
+    assert_eq!(
+        split_match_terms(" Line height  LINE ", plain),
+        ["line", "height"]
+    );
+}
+
+// RC-TEXT-MATCH-1.2: hits advance past each other and touching hits merge under the first term.
+#[test]
+fn term_ranges_advance_and_merge() {
+    let plain = MatchOptions::default();
+    assert_eq!(ranges("aaa", "aa", plain), [("aa".to_owned(), 0)]);
+    assert_eq!(
+        ranges("Line-height", "line height", plain),
+        [("Line".to_owned(), 0), ("height".to_owned(), 1)]
+    );
+    assert_eq!(
+        ranges("open the door", "door open", plain),
+        [("open".to_owned(), 1), ("door".to_owned(), 0)]
+    );
+    assert_eq!(ranges("anything", "", plain), NO_HITS);
+    assert!(text_matches_terms("anything", &[] as &[&str], plain));
+    assert!(!text_matches_terms("anything", &[""], plain));
+    assert!(text_matches_terms(
+        "Line height",
+        &["height", "line"],
+        plain
+    ));
+    assert!(!text_matches_terms(
+        "Line height",
+        &["height", "width"],
+        plain
+    ));
+}
+
+// RC-TEXT-MATCH-1.3: with word matching, terms start words, and short terms end them.
+#[test]
+fn word_matching() {
+    let words = MatchOptions {
+        match_words: true,
+        ..MatchOptions::default()
+    };
+    assert_eq!(
+        ranges("to top separator", "to", words),
+        [("to".to_owned(), 0)]
+    );
+    assert_eq!(ranges("Favorites", "fav", words), [("Fav".to_owned(), 0)]);
+    assert_eq!(ranges("prefavor", "fav", words), NO_HITS);
+}
+
+// RC-TEXT-MATCH-1.4: accents count unless ignored; a match never stops inside a letter's marks.
+#[test]
+fn accents() {
+    let plain = MatchOptions::default();
+    let loose = MatchOptions {
+        ignore_accents: true,
+        ..MatchOptions::default()
+    };
+    assert_eq!(ranges("Café", "cafe", plain), NO_HITS);
+    assert_eq!(
+        ranges("cafe\u{301}", "café", plain),
+        [("cafe\u{301}".to_owned(), 0)]
+    );
+    assert_eq!(ranges("Café", "cafe", loose), [("Café".to_owned(), 0)]);
+    assert_eq!(ranges("résumé", "resume", loose).len(), 1);
+    assert_eq!(ranges("ISPARTA", "ısparta", loose).len(), 1);
+    assert_eq!(ranges("q\u{301}x", "q", plain), NO_HITS);
+}
+
+// RC-TEXT-MATCH-1.5: distinct terms once, at most 64.
+#[test]
+fn bounded_terms() {
+    let plain = MatchOptions::default();
+    let query = (0..100)
+        .map(|n| format!("w{n} w{n}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let terms = split_match_terms(&query, plain);
+    assert_eq!(terms.len(), MAX_MATCH_TERMS);
+    assert_eq!(terms[1], "w1");
+}
+
+// RC-TEXT-MATCH-2.1, RC-TEXT-MATCH-2.4: marks only split the text; the label reads the same.
+#[test]
+fn text_match_keeps_the_label() {
+    let mut harness = Harness::new_ui(|ui| {
+        with_text_match(ui, &TextMatchQuery::new("line"), |ui| {
+            ui.add(TextMatch::new("Line height"));
+        });
+        ui.add(TextMatch::new("Plain line"));
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "Line height");
+    harness.get_by_role_and_label(Role::Label, "Plain line");
+    assert!(TextMatchQuery::new("line").matches("Line height"));
+    assert!(TextMatchQuery::new("").matches("anything"));
+}
+
+// RC-PAGINATION-1.4: up to seven pages all show; past that seven entries with gaps.
+#[test]
+fn page_lists() {
+    use PageItem::{Gap, Page};
+    assert_eq!(
+        pagination_items(2, 5),
+        (1..=5).map(Page).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        pagination_items(1, 20),
+        [Page(1), Page(2), Page(3), Page(4), Page(5), Gap, Page(20)]
+    );
+    assert_eq!(
+        pagination_items(10, 20),
+        [Page(1), Gap, Page(9), Page(10), Page(11), Gap, Page(20)]
+    );
+    assert_eq!(
+        pagination_items(99, 20),
+        [
+            Page(1),
+            Gap,
+            Page(16),
+            Page(17),
+            Page(18),
+            Page(19),
+            Page(20)
+        ]
+    );
+    assert_eq!(pagination_items(1, 0), [Page(1)]);
+}
+
+// RC-PAGINATION-1.1 to RC-PAGINATION-1.3: a named navigation with previous, pages and next;
+// previous is disabled on the first page; pressing pages moves.
+#[test]
+fn pagination_moves_between_pages() {
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut usize| {
+            Pagination::new(page, 12).label("Results pages").show(ui);
+        },
+        1_usize,
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::Navigation, "Results pages");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Previous page")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Next page")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), 2);
+    harness
+        .get_by_role_and_label(Role::Button, "Page 5")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), 5);
+    harness.get_by_role_and_label(Role::Button, "Page 12");
+}
+
+#[derive(Default)]
+struct Loads {
+    count: usize,
+    pending: bool,
+}
+
+// RC-LOAD-MORE-1.1 to RC-LOAD-MORE-1.4: the text carries the count, the name the collection, a
+// press loads, and a pending control refuses presses.
+#[test]
+fn load_more_loads_on_press() {
+    assert_eq!(
+        load_more_text("Load more", Some(0)),
+        "Load more (0 remaining)"
+    );
+    let mut harness = Harness::new_ui_state(
+        |ui, loads: &mut Loads| {
+            let response = LoadMore::new("messages")
+                .remaining(12)
+                .item_label(" messages ")
+                .pending(loads.pending)
+                .show(ui);
+            if response.load {
+                loads.count += 1;
+            }
+        },
+        Loads::default(),
+    );
+    harness.run();
+    let name = "Load more (12 remaining) messages";
+    harness.get_by_role_and_label(Role::Button, name).click();
+    harness.run();
+    assert_eq!(harness.state().count, 1);
+    harness.state_mut().pending = true;
+    // A pending control spins, so it never settles: step instead of run.
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, name).click();
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().count,
+        1,
+        "a pending control refuses presses"
+    );
+}
+
+// RC-LOAD-MORE-1.7: with auto load, the control loads as it comes into reach, and stops when a
+// page adds nothing.
+#[test]
+fn load_more_loads_in_view_until_no_progress() {
+    let mut harness = Harness::new_ui_state(
+        |ui, loads: &mut Loads| {
+            if LoadMore::new("auto").auto_load(true).show(ui).load {
+                loads.count += 1;
+            }
+        },
+        Loads::default(),
+    );
+    harness.run_steps(6);
+    assert_eq!(harness.state().count, 1, "nothing new arrived, so it stops");
+}
+
+// RC-SEGMENTED-BAR-1.2, RC-SEGMENTED-BAR-1.4: shares of the whole, with a larger total leaving
+// room; invalid values count as 0.
+#[test]
+fn segment_shares_of_the_whole() {
+    let (whole, shares) = segment_shares(&[24.0, 3.0, 3.0], None);
+    assert!((whole - 30.0).abs() < f64::EPSILON);
+    assert_eq!(format_share(shares[0]), "80%");
+    let (whole, shares) = segment_shares(&[40.0, f64::NAN, -2.0], Some(100.0));
+    assert!((whole - 100.0).abs() < f64::EPSILON);
+    assert_eq!(
+        shares
+            .iter()
+            .map(|share| format_share(*share))
+            .collect::<Vec<_>>(),
+        ["40%", "0%", "0%"]
+    );
+    assert_eq!(format_share(1.0 / 3.0), "33.3%");
+    assert_eq!(format_count(12_345.5), "12,345.5");
+    let (_, empty) = segment_shares(&[0.0], None);
+    assert_eq!(empty, [0.0]);
+}
+
+// RC-SEGMENTED-BAR-2.1: a named group whose list reads every segment, shown or not.
+#[test]
+fn segmented_bar_reads_its_segments() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            SegmentedBar::new([
+                Segment::new("Passed", 24.0),
+                Segment::new("Failed", 3.0),
+                Segment::new("Skipped", 3.0),
+            ])
+            .label("Checks"),
+        );
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Checks");
+    harness.get_by_role_and_label(Role::ListItem, "Passed 24 80%");
+    harness.get_by_role_and_label(Role::ListItem, "Skipped 3 10%");
+}
+
+// RC-PROSE-TABLE-1.1 to RC-PROSE-TABLE-2.3: headings, padded rows, row headers and a caption.
+#[test]
+fn prose_table_keeps_table_semantics() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            ProseTable::new([
+                ProseColumn::new("Planet").row_header(true),
+                ProseColumn::new("Moons"),
+                ProseColumn::new("Notes"),
+            ])
+            .caption("Outer planets")
+            .row(ProseRow::new(["Jupiter", "95", "Largest"]))
+            .row(ProseRow::new(["Saturn", "146"]))
+            .footer(ProseRow::new(["Total", "241"])),
+        );
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Table, "Outer planets");
+    assert_eq!(harness.query_all_by_role(Role::Row).count(), 4);
+    harness.get_by_role_and_label(Role::ColumnHeader, "Moons");
+    harness.get_by_role_and_label(Role::RowHeader, "Saturn");
+    harness.get_by_role_and_label(Role::Cell, "146");
+    assert_eq!(
+        harness.query_all_by_role(Role::Cell).count(),
+        6,
+        "short rows are padded"
+    );
+}
+
+#[derive(Default)]
+struct Shown {
+    status: Option<ImageStatus>,
+}
+
+// RC-IMAGE-2.3 to RC-IMAGE-2.5: an unreadable source and backup end in the fallback, named by
+// alt, with a retry.
+#[test]
+fn image_falls_back_when_every_source_fails() {
+    let mut harness = Harness::new_ui_state(
+        |ui, shown: &mut Shown| {
+            let response = Image::new("photo", "nowhere://photo.png", "A lighthouse at dusk")
+                .fallback_source("nowhere://backup.png")
+                .fallback("No picture")
+                .show_retry(true)
+                .show(ui);
+            shown.status = Some(response.status);
+        },
+        Shown::default(),
+    );
+    harness.run();
+    assert_eq!(harness.state().status, Some(ImageStatus::Error));
+    harness.get_by_role_and_label(Role::Image, "A lighthouse at dusk");
+    harness.get_by_role_and_label(Role::Button, "Reload image");
+}
+
+// RC-IMAGE-1.2, RC-IMAGE-1.3: a loaded image is named by alt; an empty alt is decorative.
+#[test]
+fn image_loads_from_a_texture() {
+    let mut harness = Harness::new_ui_state(
+        |ui, shown: &mut Shown| {
+            let texture = ui.ctx().load_texture(
+                "square",
+                egui::ColorImage::filled([4, 4], egui::Color32::GRAY),
+                egui::TextureOptions::default(),
+            );
+            let source =
+                egui::ImageSource::Texture((texture.id(), texture.resolution_vec2()).into());
+            shown.status = Some(
+                Image::new("a", source.clone(), "A gray square")
+                    .show(ui)
+                    .status,
+            );
+            Image::new("b", source, "").show(ui);
+        },
+        Shown::default(),
+    );
+    harness.run();
+    assert_eq!(harness.state().status, Some(ImageStatus::Loaded));
+    harness.get_by_role_and_label(Role::Image, "A gray square");
+    assert_eq!(harness.query_all_by_role(Role::Image).count(), 1);
+}
