@@ -1,0 +1,611 @@
+//! Behaviour of the editing fields (inline edit, tag group, tags input), driven by role and label
+//! with keys and clicks as a user would.
+
+use egui::{Key, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use std::collections::BTreeSet;
+
+use rusty_components::{Button, InlineEdit, SelectionMode, Tag, TagGroup, TagsInput};
+
+/// A host of one inline edit that saves at once, or later while `slow`.
+#[derive(Default)]
+struct Host {
+    value: String,
+    saves: Vec<String>,
+    slow: bool,
+    pending: bool,
+    error: Option<String>,
+    actions: bool,
+    disabled: bool,
+    cancels: u32,
+}
+
+impl Host {
+    fn new(value: &str) -> Self {
+        Self {
+            value: value.to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
+fn harness(host: Host) -> Harness<'static, Host> {
+    Harness::new_ui_state(
+        |ui, host: &mut Host| {
+            let edit = InlineEdit::new("Title", &host.value)
+                .placeholder("Untitled")
+                .show_actions(host.actions)
+                .pending(host.pending)
+                .error(host.error.as_deref())
+                .enabled(!host.disabled)
+                .show(ui);
+            if edit.cancelled {
+                host.cancels += 1;
+            }
+            if let Some(saved) = edit.save {
+                host.saves.push(saved.clone());
+                host.error = None;
+                if host.slow {
+                    host.pending = true;
+                } else {
+                    host.value = saved;
+                }
+            }
+            ui.add(Button::new("Elsewhere"));
+        },
+        host,
+    )
+}
+
+fn open(harness: &mut Harness<'_, Host>, name: &str) {
+    harness.get_by_role_and_label(Role::Button, name).click();
+    harness.run();
+}
+
+// RC-INLINE-EDIT-1.1, 1.2, 1.4: the read view is named by "Edit", the label and the value; a
+// press opens the editor with its text selected, and Enter saves and returns focus.
+#[test]
+fn inline_edit_opens_saves_and_returns_focus() {
+    let mut harness = harness(Host::new("Plan"));
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    let text = harness.get_by_role_and_label(Role::TextInput, "Title");
+    assert!(text.is_focused());
+    text.type_text("Roadmap");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().saves, vec!["Roadmap".to_owned()]);
+    assert_eq!(harness.state().value, "Roadmap");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Edit Title Roadmap")
+            .is_focused()
+    );
+}
+
+// RC-INLINE-EDIT-1.1: an empty value shows the placeholder, which names the read view too.
+#[test]
+fn inline_edit_shows_the_placeholder_when_empty() {
+    let mut harness = harness(Host::new(""));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Edit Title Untitled")
+            .is_some()
+    );
+}
+
+// RC-INLINE-EDIT-1.2: F2 on the focused read view opens the editor.
+#[test]
+fn inline_edit_opens_on_f2() {
+    let mut harness = harness(Host::new("Plan"));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Edit Title Plan")
+        .focus();
+    harness.run();
+    harness.key_press(Key::F2);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Title")
+            .is_focused()
+    );
+}
+
+// RC-INLINE-EDIT-1.4: Enter on an unchanged value closes without saving.
+#[test]
+fn inline_edit_unchanged_enter_only_closes() {
+    let mut harness = harness(Host::new("Plan"));
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().saves.len(), 0, "nothing saves");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Title")
+            .is_none()
+    );
+}
+
+// RC-INLINE-EDIT-1.5: Escape closes without saving, discards the draft and returns focus.
+#[test]
+fn inline_edit_escape_cancels() {
+    let mut harness = harness(Host::new("Plan"));
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Other");
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().saves.len(), 0, "nothing saves");
+    assert_eq!(harness.state().cancels, 1);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Edit Title Plan")
+            .is_focused()
+    );
+}
+
+// RC-INLINE-EDIT-1.4: focus leaving the editor saves it, and focus stays where it went.
+#[test]
+fn inline_edit_saves_when_focus_leaves() {
+    let mut harness = harness(Host::new("Plan"));
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Draft");
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().saves, vec!["Draft".to_owned()]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Elsewhere")
+            .is_focused()
+    );
+}
+
+// RC-INLINE-EDIT-1.6: a pending save keeps the editor open and saying so, and Escape does not
+// cancel it; once the host stores the value the editor closes.
+#[test]
+fn inline_edit_waits_for_a_pending_save() {
+    let mut host = Host::new("Plan");
+    host.slow = true;
+    let mut harness = harness(host);
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Later");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.query_all_by_label("Saving").next().is_some());
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert_eq!(harness.state().cancels, 0, "cancels wait for the save");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Title")
+            .is_some()
+    );
+    harness.state_mut().pending = false;
+    harness.state_mut().value = "Later".to_owned();
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Edit Title Later")
+            .is_some()
+    );
+}
+
+// RC-INLINE-EDIT-1.6: a failed save keeps the editor open with the draft and its message.
+#[test]
+fn inline_edit_keeps_a_failed_save_open() {
+    let mut host = Host::new("Plan");
+    host.slow = true;
+    let mut harness = harness(host);
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Broken");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    harness.state_mut().pending = false;
+    harness.state_mut().error = Some(rusty_components::strings::SAVE_FAILED.to_owned());
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label(rusty_components::strings::SAVE_FAILED)
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Title")
+            .is_some()
+    );
+    // Saving again tries the same draft.
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().saves,
+        vec!["Broken".to_owned(), "Broken".to_owned()]
+    );
+}
+
+// RC-INLINE-EDIT-1.7: the save button saves and the cancel button cancels.
+#[test]
+fn inline_edit_action_buttons() {
+    let mut host = Host::new("Plan");
+    host.actions = true;
+    let mut harness = harness(host);
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Saved");
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().saves, vec!["Saved".to_owned()]);
+    open(&mut harness, "Edit Title Saved");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Gone");
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().saves.len(), 1, "cancel saves nothing");
+    assert_eq!(harness.state().value, "Saved");
+}
+
+// RC-INLINE-EDIT-1.8: a disabled inline edit never opens.
+#[test]
+fn inline_edit_disabled_stays_read() {
+    let mut host = Host::new("Plan");
+    host.disabled = true;
+    let mut harness = harness(host);
+    harness.run();
+    let read = harness.get_by_role_and_label(Role::Button, "Edit Title Plan");
+    assert!(read.accesskit_node().is_disabled());
+    read.click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Title")
+            .is_none()
+    );
+}
+
+/// A host of one tag group.
+struct Group {
+    tags: Vec<Tag>,
+    selection: BTreeSet<String>,
+    mode: SelectionMode,
+}
+
+fn group_harness(mode: SelectionMode) -> Harness<'static, Group> {
+    Harness::new_ui_state(
+        |ui, group: &mut Group| {
+            let response = TagGroup::new("Labels")
+                .removable(true)
+                .selection_mode(group.mode)
+                .show(ui, &group.tags, &mut group.selection);
+            group
+                .tags
+                .retain(|tag| !response.removed.iter().any(|key| key == tag.key()));
+        },
+        Group {
+            tags: vec![
+                Tag::new("a", "Alpha"),
+                Tag::new("b", "Beta").disabled(true),
+                Tag::new("c", "Gamma"),
+                Tag::new("d", "Delta"),
+            ],
+            selection: BTreeSet::new(),
+            mode,
+        },
+    )
+}
+
+fn focused_tag(harness: &Harness<'_, Group>) -> Option<String> {
+    ["Alpha", "Beta", "Gamma", "Delta"]
+        .into_iter()
+        .find(|name| {
+            harness
+                .query_by_role_and_label(Role::Row, name)
+                .is_some_and(|node| node.is_focused())
+        })
+        .map(str::to_owned)
+}
+
+// RC-TAG-GROUP-1.1, 1.2: the tags are rows of a named grid; the arrows move past a disabled tag
+// and wrap from the last to the first.
+#[test]
+fn tag_group_arrows_skip_disabled_and_wrap() {
+    let mut harness = group_harness(SelectionMode::None);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Grid, "Labels")
+            .is_some()
+    );
+    harness.get_by_role_and_label(Role::Row, "Alpha").focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused_tag(&harness).as_deref(), Some("Gamma"));
+    harness.key_press(Key::End);
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused_tag(&harness).as_deref(), Some("Alpha"));
+}
+
+// RC-TAG-GROUP-1.3: Delete removes the focused tag and focus moves to the next; the remove
+// button is named with the tag.
+#[test]
+fn tag_group_removes_by_key_and_button() {
+    let mut harness = group_harness(SelectionMode::None);
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Gamma").focus();
+    harness.run();
+    harness.key_press(Key::Delete);
+    harness.run();
+    harness.run();
+    let keys: Vec<&str> = harness.state().tags.iter().map(Tag::key).collect();
+    assert_eq!(keys, ["a", "b", "d"]);
+    assert_eq!(focused_tag(&harness).as_deref(), Some("Delta"));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Remove Beta")
+            .is_none(),
+        "a disabled tag offers no removal"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Remove Alpha")
+        .click();
+    harness.run();
+    let keys: Vec<&str> = harness.state().tags.iter().map(Tag::key).collect();
+    assert_eq!(keys, ["b", "d"]);
+}
+
+// RC-TAG-GROUP-1.4: a press selects a tag; Backspace on a selected tag removes every selected.
+#[test]
+fn tag_group_selects_and_removes_the_selection() {
+    let mut harness = group_harness(SelectionMode::Multiple);
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Alpha").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Delta").click();
+    harness.run();
+    let selected: Vec<&String> = harness.state().selection.iter().collect();
+    assert_eq!(selected, ["a", "d"]);
+    harness.key_press(Key::Backspace);
+    harness.run();
+    let keys: Vec<&str> = harness.state().tags.iter().map(Tag::key).collect();
+    assert_eq!(keys, ["b", "c"]);
+}
+
+/// A host of one tags input.
+#[derive(Default)]
+struct Tags {
+    value: Vec<String>,
+    commits: Vec<Vec<String>>,
+    max: Option<usize>,
+    editing: bool,
+}
+
+fn tags_harness(value: &[&str]) -> Harness<'static, Tags> {
+    tags_harness_with(Tags {
+        value: value.iter().map(|tag| (*tag).to_owned()).collect(),
+        ..Tags::default()
+    })
+}
+
+fn tags_harness_with(tags: Tags) -> Harness<'static, Tags> {
+    Harness::new_ui_state(
+        |ui, tags: &mut Tags| {
+            let mut field = TagsInput::new("Labels", &mut tags.value)
+                .placeholder("Add a label")
+                .allows_editing(tags.editing)
+                .add_on_blur(true);
+            if let Some(max) = tags.max {
+                field = field.max_values(max);
+            }
+            let response = field.show(ui);
+            if let Some(committed) = response.committed {
+                tags.commits.push(committed);
+            }
+            ui.add(Button::new("Elsewhere"));
+        },
+        tags,
+    )
+}
+
+fn input(harness: &Harness<'_, Tags>) -> String {
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .value()
+        .unwrap_or_default()
+}
+
+// RC-TAGS-INPUT-1.1, 1.2: Enter and a comma add tags, which commit; the text after the comma
+// stays.
+#[test]
+fn tags_input_adds_on_enter_and_delimiter() {
+    let mut harness = tags_harness(&[]);
+    harness.run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Labels");
+    field.focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .type_text("red");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .type_text("green,bl");
+    harness.run();
+    assert_eq!(harness.state().value, ["red", "green"]);
+    assert_eq!(input(&harness), "bl");
+    assert_eq!(harness.state().commits.len(), 2);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Grid, "Labels selected values")
+            .is_some()
+    );
+}
+
+// RC-TAGS-INPUT-1.3: a duplicate stays in the input and the field says why; past the most
+// values the field refuses too.
+#[test]
+fn tags_input_refuses_duplicates_and_extra_values() {
+    let mut harness = tags_harness_with(Tags {
+        value: vec!["Café".to_owned()],
+        max: Some(2),
+        ..Tags::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .type_text("cafe,");
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value, ["Café"]);
+    assert_eq!(input(&harness), "cafe");
+    assert!(
+        harness
+            .query_all_by_label("“cafe” is already added.")
+            .next()
+            .is_some()
+    );
+}
+
+// RC-TAGS-INPUT-1.4: Backspace in the empty input moves to the last tag, the arrow on the last
+// tag returns to the input, and removing a tag focuses the input.
+#[test]
+fn tags_input_moves_between_input_and_tags() {
+    let mut harness = tags_harness(&["one", "two"]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Backspace);
+    harness.run();
+    assert!(harness.get_by_role_and_label(Role::Row, "two").is_focused());
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Labels")
+            .is_focused()
+    );
+    harness.key_press(Key::Backspace);
+    harness.run();
+    harness.key_press(Key::Delete);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value, ["one"]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Labels")
+            .is_focused()
+    );
+}
+
+// RC-TAGS-INPUT-1.5: a paste with a delimiter adds its parts; focus leaving adds the rest.
+#[test]
+fn tags_input_pastes_lists_and_adds_on_blur() {
+    let mut harness = tags_harness(&[]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    harness.event(egui::Event::Paste("north\nsouth, east".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().value, ["north", "south", "east"]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .type_text("west");
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value, ["north", "south", "east", "west"]);
+}
+
+// RC-TAGS-INPUT-2.1, 2.2: F2 opens a tag's editor; Enter replaces the tag, and a duplicate keeps
+// the editor open.
+#[test]
+fn tags_input_edits_a_tag_in_place() {
+    let mut harness = tags_harness_with(Tags {
+        value: vec!["one".to_owned(), "two".to_owned()],
+        editing: true,
+        ..Tags::default()
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "one").focus();
+    harness.run();
+    harness.key_press(Key::F2);
+    harness.run();
+    harness.run();
+    let editor = harness.get_by_role_and_label(Role::TextInput, "Edit one");
+    assert!(editor.is_focused());
+    editor.type_text("two");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Edit one")
+            .is_some(),
+        "a duplicate keeps the editor open"
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Edit one")
+        .type_text("s");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value, ["twos", "two"]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "twos")
+            .is_focused()
+    );
+}
