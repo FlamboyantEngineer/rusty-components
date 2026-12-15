@@ -52,6 +52,40 @@ impl Glyph {
     }
 }
 
+impl Glyph {
+    /// Paints the glyph's closed shapes filled in `color`, and its strokes over them, as an SVG
+    /// with `fill: currentColor` draws it (a rating's filled star). Each closed shape is filled as
+    /// a fan from its center, so it suits shapes that are star-shaped around their center: stars,
+    /// circles, hearts.
+    pub fn paint_filled(self, painter: &Painter, rect: Rect, color: Color32) {
+        let side = rect.width().min(rect.height());
+        let scale = side / 24.0;
+        let origin = rect.center() - Vec2::splat(side / 2.0);
+        for subpath in path::flatten(self.path(), 0.25) {
+            if !subpath.closed || subpath.points.len() < 3 {
+                continue;
+            }
+            let points: Vec<Pos2> = subpath
+                .points
+                .iter()
+                .map(|point| origin + point.to_vec2() * scale)
+                .collect();
+            let center = Rect::from_points(&points).center();
+            let mut mesh = egui::Mesh::default();
+            mesh.colored_vertex(center, color);
+            for point in &points {
+                mesh.colored_vertex(*point, color);
+            }
+            let count = u32::try_from(points.len()).unwrap_or(u32::MAX);
+            for index in 0..count {
+                mesh.add_triangle(0, 1 + index, 1 + (index + 1) % count);
+            }
+            painter.add(Shape::mesh(mesh));
+        }
+        self.paint(painter, rect, color);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

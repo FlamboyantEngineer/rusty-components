@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// The outline ui-components draws 2 pixels off a focused mark (`outline-offset: 2px`).
-fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, theme: &Theme) {
+pub(crate) fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, theme: &Theme) {
     ui.painter().rect_stroke(
         rect.expand(4.0),
         CornerRadius::from(corner.nw.saturating_add(4)),

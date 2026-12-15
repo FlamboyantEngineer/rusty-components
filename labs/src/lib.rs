@@ -20,6 +20,7 @@ mod number_field_lab;
 mod overlay_labs;
 mod people_labs;
 mod section;
+mod simple_field_labs;
 
 pub use app::{LabApp, Options};
 pub use labs::Lab;

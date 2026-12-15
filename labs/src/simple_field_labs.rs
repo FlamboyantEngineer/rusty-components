@@ -1,0 +1,728 @@
+//! The simple field labs: textarea, input group, inline text field, search field, boolean field,
+//! choice group and rating field.
+
+use egui::{RichText, Ui};
+use rusty_components::{
+    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, ChoiceOrientation, Glyph,
+    InlineTextField, InputGroup, InputGroupButton, InputGroupText, Issue, MultiChoiceGroup,
+    PickResponse, Rating, RatingField, RatingStep, SearchField, SearchLabelLayout, Size, Textarea,
+    ValidationMode,
+};
+
+use crate::section::{caption, section};
+
+/// A row of fields aligned at their tops, wrapping when narrow.
+fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(16.0, 12.0);
+        content(ui);
+    });
+}
+
+/// A column of `width` inside a row.
+fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 0.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+            content(ui);
+        },
+    );
+}
+
+/// What the simple field samples keep between frames.
+#[derive(Debug)]
+pub struct SimpleFieldState {
+    events: Vec<String>,
+    notes: [String; 4],
+    group: [String; 6],
+    captions: [String; 3],
+    queries: [String; 6],
+    booleans: [Option<bool>; 10],
+    plan: Option<&'static str>,
+    plans: [Option<&'static str>; 4],
+    toppings: Vec<&'static str>,
+    days: Vec<&'static str>,
+    ratings: [Option<f64>; 6],
+}
+
+impl Default for SimpleFieldState {
+    fn default() -> Self {
+        Self {
+            events: Vec::new(),
+            notes: [
+                String::new(),
+                "Two lines of notes,\nwrapped in the frame.".to_owned(),
+                "Read-only notes".to_owned(),
+                "Disabled notes".to_owned(),
+            ],
+            group: [
+                "120".to_owned(),
+                "example".to_owned(),
+                String::new(),
+                "Draft a reply".to_owned(),
+                "4".to_owned(),
+                String::new(),
+            ],
+            captions: [
+                "A quiet lake at dawn".to_owned(),
+                "Figure 2: sample layout".to_owned(),
+                "Read-only caption".to_owned(),
+            ],
+            queries: [
+                String::new(),
+                "report".to_owned(),
+                "pending query".to_owned(),
+                "read only".to_owned(),
+                String::new(),
+                "x".to_owned(),
+            ],
+            booleans: [
+                Some(true),
+                None,
+                Some(false),
+                Some(true),
+                None,
+                Some(true),
+                Some(false),
+                Some(true),
+                Some(false),
+                None,
+            ],
+            plan: Some("plus"),
+            plans: [None, Some("basic"), Some("plus"), Some("team")],
+            toppings: vec!["olives"],
+            days: vec!["mon", "wed"],
+            ratings: [Some(3.0), Some(3.5), None, Some(4.0), Some(2.0), Some(5.0)],
+        }
+    }
+}
+
+impl SimpleFieldState {
+    /// What the samples reported.
+    pub fn events(&self) -> &[String] {
+        &self.events
+    }
+
+    fn log(&mut self, event: String) {
+        self.events.push(event);
+        if self.events.len() > 40 {
+            self.events.remove(0);
+        }
+    }
+
+    fn log_pick<T: std::fmt::Debug>(&mut self, label: &str, response: &PickResponse<T>) {
+        if let Some(value) = &response.committed {
+            self.log(format!("{label} committed {value:?}"));
+        }
+        if response.restored {
+            self.log(format!("{label} restored"));
+        }
+    }
+}
+
+/// The textarea lab.
+pub fn textarea(ui: &mut Ui, state: &mut SimpleFieldState) {
+    section(
+        ui,
+        "States",
+        "A framed multiline input; Enter inserts a line. Name it from a label beside it.",
+        |ui| {
+            row(ui, |ui| {
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Empty, with a placeholder");
+                    ui.add(
+                        Textarea::new(&mut state.notes[0])
+                            .label("Notes")
+                            .placeholder("Write a note…"),
+                    );
+                });
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Grows to five rows, then scrolls");
+                    ui.add(
+                        Textarea::new(&mut state.notes[1])
+                            .label("Long notes")
+                            .rows(2, Some(5)),
+                    );
+                });
+            });
+            row(ui, |ui| {
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Invalid");
+                    ui.add(
+                        Textarea::new(&mut state.notes[0])
+                            .label("Invalid notes")
+                            .id_salt("invalid-notes")
+                            .invalid(true),
+                    );
+                });
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Read only");
+                    ui.add(
+                        Textarea::new(&mut state.notes[2])
+                            .label("Read-only notes")
+                            .read_only(true),
+                    );
+                });
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Disabled");
+                    ui.add(
+                        Textarea::new(&mut state.notes[3])
+                            .label("Disabled notes")
+                            .enabled(false),
+                    );
+                });
+            });
+        },
+    );
+}
+
+/// The input group lab.
+pub fn input_group(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut cleared = false;
+    let mut sent = false;
+    section(
+        ui,
+        "Addons",
+        "Text and actions along the input's edges, in one frame. Pressing plain addon text focuses the input.",
+        |ui| {
+            row(ui, |ui| {
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Prefix and suffix text");
+                    ui.add(
+                        InputGroup::input(&mut state.group[0])
+                            .label("Amount")
+                            .addon(AddonAlign::InlineStart, |ui| {
+                                ui.add(InputGroupText::new("$"));
+                            })
+                            .addon(AddonAlign::InlineEnd, |ui| {
+                                ui.add(InputGroupText::new("USD"));
+                            }),
+                    );
+                });
+                column(ui, 260.0, |ui| {
+                    caption(ui, "A glyph and a clear button");
+                    ui.add(
+                        InputGroup::input(&mut state.group[1])
+                            .label("Address")
+                            .addon(AddonAlign::InlineStart, |ui| {
+                                let (rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(16.0, 16.0),
+                                    egui::Sense::hover(),
+                                );
+                                let color = rusty_components::Theme::of(ui).muted();
+                                Glyph::GlobeAlt.paint(ui.painter(), rect, color);
+                            })
+                            .addon(AddonAlign::InlineEnd, |ui| {
+                                if ui
+                                    .add(InputGroupButton::icon(Glyph::XMark, "Clear address"))
+                                    .clicked()
+                                {
+                                    cleared = true;
+                                }
+                            }),
+                    );
+                });
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Invalid, with a placeholder");
+                    ui.add(
+                        InputGroup::input(&mut state.group[2])
+                            .label("Handle")
+                            .placeholder("name")
+                            .invalid(true)
+                            .addon(AddonAlign::InlineStart, |ui| {
+                                ui.add(InputGroupText::new("@"));
+                            }),
+                    );
+                });
+            });
+            row(ui, |ui| {
+                column(ui, 400.0, |ui| {
+                    caption(ui, "A textarea with a header and a toolbar below");
+                    ui.add(
+                        InputGroup::textarea(&mut state.group[3])
+                            .label("Reply")
+                            .rows(3)
+                            .addon(AddonAlign::BlockStart, |ui| {
+                                ui.add(InputGroupText::new("To: the team"));
+                            })
+                            .addon(AddonAlign::BlockEnd, |ui| {
+                                ui.add(InputGroupButton::icon(Glyph::PaperClip, "Attach"));
+                                ui.add(InputGroupText::new("Markdown"));
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add(
+                                                InputGroupButton::text("Send")
+                                                    .variant(rusty_components::Variant::Primary)
+                                                    .size(Size::Sm),
+                                            )
+                                            .clicked()
+                                        {
+                                            sent = true;
+                                        }
+                                    },
+                                );
+                            }),
+                    );
+                });
+                column(ui, 200.0, |ui| {
+                    caption(ui, "Small, and disabled");
+                    ui.add(
+                        InputGroup::input(&mut state.group[4])
+                            .label("Quantity")
+                            .size(Size::Sm)
+                            .addon(AddonAlign::InlineEnd, |ui| {
+                                ui.add(InputGroupText::new("pcs"));
+                            }),
+                    );
+                    ui.add(
+                        InputGroup::input(&mut state.group[5])
+                            .label("Disabled group")
+                            .placeholder("Disabled")
+                            .enabled(false)
+                            .addon(AddonAlign::InlineStart, |ui| {
+                                ui.add(InputGroupText::new("#"));
+                            }),
+                    );
+                });
+            });
+        },
+    );
+    if cleared {
+        state.group[1].clear();
+        state.log("Address cleared".to_owned());
+    }
+    if sent {
+        state.log(format!("Reply sent: {}", state.group[3]));
+    }
+}
+
+/// The inline text field lab.
+pub fn inline_text_field(ui: &mut Ui, state: &mut SimpleFieldState) {
+    section(
+        ui,
+        "Editing in place",
+        "Borderless until hovered or focused. Enter commits, focus leaving commits a change, Escape puts the text back.",
+        |ui| {
+            for (index, label) in ["Photo caption", "Figure caption"].into_iter().enumerate() {
+                let theme = rusty_components::Theme::of(ui);
+                ui.label(
+                    RichText::new(format!("Committed: {}", state.captions[index]))
+                        .color(theme.muted())
+                        .size(theme.tokens.font_size_sm),
+                );
+                let edit = InlineTextField::new(label, &state.captions[index])
+                    .placeholder("Add a caption")
+                    .width(320.0)
+                    .show(ui);
+                if let Some(text) = edit.committed {
+                    // The host stores the text trimmed, which the field then shows.
+                    text.trim().clone_into(&mut state.captions[index]);
+                    state.log(format!("{label} committed {text:?}"));
+                }
+                if edit.cancelled {
+                    state.log(format!("{label} cancelled"));
+                }
+                ui.add_space(8.0);
+            }
+            caption(ui, "Read only");
+            let _ = InlineTextField::new("Read-only caption", &state.captions[2])
+                .read_only(true)
+                .width(320.0)
+                .show(ui);
+        },
+    );
+}
+
+/// The search field lab.
+pub fn search_field(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut events = Vec::new();
+    section(
+        ui,
+        "Search boxes",
+        "Enter submits, Escape and the clear button empty the query.",
+        |ui| {
+            row(ui, |ui| {
+                column(ui, 240.0, |ui| {
+                    caption(ui, "Empty, with a placeholder");
+                    let search = SearchField::new("Search files", &mut state.queries[0])
+                        .placeholder("Search files")
+                        .show(ui);
+                    if let Some(query) = search.submitted {
+                        events.push(format!("Searched {query:?}"));
+                    }
+                    if search.cleared {
+                        events.push("Search cleared".to_owned());
+                    }
+                });
+                column(ui, 240.0, |ui| {
+                    caption(ui, "With a query");
+                    let _ = SearchField::new("Search reports", &mut state.queries[1]).show(ui);
+                });
+                column(ui, 240.0, |ui| {
+                    caption(ui, "Loading results");
+                    let _ = SearchField::new("Search pending", &mut state.queries[2])
+                        .pending(true)
+                        .show(ui);
+                });
+            });
+            row(ui, |ui| {
+                for (size, name) in [
+                    (Size::Xs, "xs"),
+                    (Size::Sm, "sm"),
+                    (Size::Md, "md"),
+                    (Size::Lg, "lg"),
+                ] {
+                    column(ui, 200.0, |ui| {
+                        caption(ui, name);
+                        let _ = SearchField::new(format!("Search {name}"), &mut state.queries[4])
+                            .id_salt(("sizes", name))
+                            .size(size)
+                            .placeholder("Filter")
+                            .width(200.0)
+                            .show(ui);
+                    });
+                }
+            });
+            row(ui, |ui| {
+                column(ui, 240.0, |ui| {
+                    caption(ui, "Read only and disabled");
+                    let _ = SearchField::new("Read-only search", &mut state.queries[3])
+                        .read_only(true)
+                        .show(ui);
+                    let mut disabled = String::from("disabled");
+                    let _ = SearchField::new("Disabled search", &mut disabled)
+                        .enabled(false)
+                        .show(ui);
+                });
+                column(ui, 260.0, |ui| {
+                    let _ = SearchField::new("Find a person", &mut state.queries[5])
+                        .label_layout(SearchLabelLayout::LabelControl)
+                        .description("At least two characters.")
+                        .validate(|query| {
+                            if query.chars().count() == 1 {
+                                vec![Issue::error("Type one more character.")]
+                            } else {
+                                Vec::new()
+                            }
+                        })
+                        .width(260.0)
+                        .show(ui);
+                });
+            });
+        },
+    );
+    for event in events {
+        state.log(event);
+    }
+}
+
+/// The boolean field lab.
+pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut responses = Vec::new();
+    section(
+        ui,
+        "Variants",
+        "A checkbox, a switch, two segments, a dropdown and a toggle button; each press commits.",
+        |ui| {
+            row(ui, |ui| {
+                let variants = [
+                    ("Checkbox", BooleanVariant::Checkbox),
+                    ("Switch", BooleanVariant::Switch),
+                    ("Segmented", BooleanVariant::Segmented),
+                    ("Dropdown", BooleanVariant::Dropdown),
+                    ("Toggle button", BooleanVariant::ToggleButton),
+                ];
+                for (index, (name, variant)) in variants.into_iter().enumerate() {
+                    let response =
+                        BooleanField::new(format!("{name} answer"), &mut state.booleans[index])
+                            .variant(variant)
+                            .true_label("Yes")
+                            .false_label("No")
+                            .description(name)
+                            .width(180.0)
+                            .show(ui);
+                    responses.push((name, response));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Unset allowed",
+        "Presses cycle unset, true and false; segments and the dropdown list the unset value.",
+        |ui| {
+            row(ui, |ui| {
+                let variants = [
+                    ("Checkbox", BooleanVariant::Checkbox),
+                    ("Switch", BooleanVariant::Switch),
+                    ("Segmented", BooleanVariant::Segmented),
+                    ("Toggle button", BooleanVariant::ToggleButton),
+                ];
+                for (index, (name, variant)) in variants.into_iter().enumerate() {
+                    let response = BooleanField::new(
+                        format!("{name} with unset"),
+                        &mut state.booleans[5 + index],
+                    )
+                    .variant(variant)
+                    .allows_unset(true)
+                    .width(200.0)
+                    .show(ui);
+                    responses.push((name, response));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Field behaviour",
+        "Required consent, dirty against a committed value with restore, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                let response = BooleanField::new("Accept the terms", &mut state.booleans[2])
+                    .required(true)
+                    .width(200.0)
+                    .show(ui);
+                responses.push(("Terms", response));
+                let response = BooleanField::new("Publish", &mut state.booleans[9])
+                    .variant(BooleanVariant::Segmented)
+                    .allows_unset(true)
+                    .committed(Some(false))
+                    .show_restore_button(true)
+                    .width(240.0)
+                    .show(ui);
+                responses.push(("Publish", response));
+                let mut on = Some(true);
+                let _ = BooleanField::new("Read-only switch", &mut on)
+                    .variant(BooleanVariant::Switch)
+                    .read_only(true)
+                    .width(160.0)
+                    .show(ui);
+                let _ = BooleanField::new("Read-only toggle", &mut on)
+                    .variant(BooleanVariant::ToggleButton)
+                    .read_only(true)
+                    .width(160.0)
+                    .show(ui);
+                let _ = BooleanField::new("Disabled checkbox", &mut on)
+                    .enabled(false)
+                    .width(160.0)
+                    .show(ui);
+            });
+        },
+    );
+    for (name, response) in responses {
+        state.log_pick(name, &response);
+    }
+}
+
+const PLANS: [(&str, &str, &str); 4] = [
+    ("basic", "Basic", "One workspace and a week of history."),
+    ("plus", "Plus", "Unlimited history and shared folders."),
+    ("team", "Team", "Everything in Plus, for up to 20 people."),
+    ("custom", "Custom", "Talk to us about larger teams."),
+];
+
+fn plan_choices() -> Vec<Choice<&'static str>> {
+    PLANS
+        .iter()
+        .map(|(value, label, description)| {
+            Choice::new(*value, *label)
+                .description(*description)
+                .disabled(*value == "custom")
+        })
+        .collect()
+}
+
+/// The choice group lab.
+pub fn choice_group(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut events = Vec::new();
+    section(
+        ui,
+        "Single choice",
+        "Radios with descriptions: Tab enters on the selected radio, the arrow keys move and pick, skipping the disabled one.",
+        |ui| {
+            row(ui, |ui| {
+                let response = ChoiceGroup::new("Plan", &mut state.plan)
+                    .choices(plan_choices())
+                    .description("Change it any time.")
+                    .width(300.0)
+                    .show(ui);
+                if let Some(value) = response.committed {
+                    events.push(format!("Plan committed {value:?}"));
+                }
+                column(ui, 340.0, |ui| {
+                    let response = ChoiceGroup::new("Size", &mut state.plans[0])
+                        .choices(["S", "M", "L", "XL"].map(|size| Choice::new(size, size)))
+                        .orientation(ChoiceOrientation::Horizontal)
+                        .required(true)
+                        .validation_mode(ValidationMode::Change)
+                        .width(340.0)
+                        .show(ui);
+                    if let Some(value) = response.committed {
+                        events.push(format!("Size committed {value:?}"));
+                    }
+                    let _ = ChoiceGroup::new("Saved plan", &mut state.plans[1])
+                        .choices(
+                            PLANS
+                                .iter()
+                                .take(3)
+                                .map(|(value, label, _)| Choice::new(*value, *label)),
+                        )
+                        .orientation(ChoiceOrientation::Horizontal)
+                        .committed(Some("team"))
+                        .show_restore_button(true)
+                        .size(Size::Sm)
+                        .width(340.0)
+                        .show(ui);
+                });
+            });
+            row(ui, |ui| {
+                let _ = ChoiceGroup::new("Read-only plan", &mut state.plans[2])
+                    .choices(plan_choices().into_iter().take(3))
+                    .read_only(true)
+                    .width(200.0)
+                    .show(ui);
+                let _ = ChoiceGroup::new("Disabled plan", &mut state.plans[3])
+                    .choices(plan_choices().into_iter().take(3))
+                    .enabled(false)
+                    .width(200.0)
+                    .show(ui);
+                let mut invalid = None;
+                let _ = ChoiceGroup::new("Required plan", &mut invalid)
+                    .choices(plan_choices().into_iter().take(3))
+                    .required(true)
+                    .width(200.0)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Multiple choice",
+        "Checkboxes with a select-all box that ticks or clears every enabled choice.",
+        |ui| {
+            row(ui, |ui| {
+                let response = MultiChoiceGroup::new("Toppings", &mut state.toppings)
+                    .select_all("All toppings")
+                    .choices([
+                        Choice::new("olives", "Olives"),
+                        Choice::new("peppers", "Peppers"),
+                        Choice::new("onions", "Onions").description("Sliced thin"),
+                        Choice::new("anchovies", "Anchovies").disabled(true),
+                    ])
+                    .width(260.0)
+                    .show(ui);
+                if let Some(value) = response.committed {
+                    events.push(format!("Toppings committed {value:?}"));
+                }
+                let _ = MultiChoiceGroup::new("Days", &mut state.days)
+                    .choices(
+                        [
+                            ("mon", "Mon"),
+                            ("tue", "Tue"),
+                            ("wed", "Wed"),
+                            ("thu", "Thu"),
+                            ("fri", "Fri"),
+                        ]
+                        .map(|(value, label)| Choice::new(value, label)),
+                    )
+                    .orientation(ChoiceOrientation::Horizontal)
+                    .committed(vec!["mon"])
+                    .show_restore_button(true)
+                    .required(true)
+                    .width(360.0)
+                    .show(ui);
+            });
+        },
+    );
+    for event in events {
+        state.log(event);
+    }
+}
+
+/// The rating field lab.
+pub fn rating_field(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut responses = Vec::new();
+    section(
+        ui,
+        "Rating fields",
+        "Glyphs as radios: hover previews, a press or an arrow key picks and commits.",
+        |ui| {
+            row(ui, |ui| {
+                let response = RatingField::new("Your rating", &mut state.ratings[0])
+                    .description("Whole stars")
+                    .width(200.0)
+                    .show(ui);
+                responses.push(("Rating", response));
+                let response = RatingField::new("Half stars", &mut state.ratings[1])
+                    .step(RatingStep::Half)
+                    .description("Half steps")
+                    .width(200.0)
+                    .show(ui);
+                responses.push(("Half", response));
+                let response = RatingField::new("Required rating", &mut state.ratings[2])
+                    .required(true)
+                    .max_value(10.0)
+                    .size(Size::Sm)
+                    .width(260.0)
+                    .show(ui);
+                responses.push(("Required", response));
+            });
+            row(ui, |ui| {
+                let response = RatingField::new("Saved rating", &mut state.ratings[3])
+                    .committed(Some(2.0))
+                    .show_restore_button(true)
+                    .icon(Glyph::HandThumbUp)
+                    .size(Size::Lg)
+                    .width(240.0)
+                    .show(ui);
+                responses.push(("Saved", response));
+                let _ = RatingField::new("Read-only rating", &mut state.ratings[4])
+                    .read_only(true)
+                    .size(Size::Xs)
+                    .width(160.0)
+                    .show(ui);
+                let _ = RatingField::new("Disabled rating", &mut state.ratings[5])
+                    .enabled(false)
+                    .size(Size::Xs)
+                    .width(160.0)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Rating",
+        "A score as glyphs filled up to it, fractions included, read as one image.",
+        |ui| {
+            for (value, size) in [
+                (Some(4.3), Size::Sm),
+                (Some(2.75), Size::Md),
+                (None, Size::Lg),
+            ] {
+                ui.horizontal(|ui| {
+                    let rating = Rating::new(value).size(size);
+                    let name = rating.name();
+                    ui.add(rating);
+                    caption(ui, &name);
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.add(
+                    Rating::new(Some(3.6))
+                        .value_label("3.6 out of 5, 120 reviews")
+                        .icon(Glyph::FaceSmile),
+                );
+                caption(ui, "3.6 out of 5, 120 reviews");
+            });
+        },
+    );
+    for (name, response) in responses {
+        state.log_pick(name, &response);
+    }
+}
