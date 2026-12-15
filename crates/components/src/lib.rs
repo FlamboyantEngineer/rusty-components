@@ -25,6 +25,7 @@ mod ascii_digits;
 mod asset_picker;
 mod attribution;
 mod barcode;
+mod board;
 mod boolean_field;
 mod breadcrumb;
 mod button;
@@ -140,6 +141,10 @@ pub use attribution::{
 pub use barcode::{
     Barcode, BarcodeFormat, BarcodeInvalid, BarcodeSymbol, code128_values, ean_check_digit,
     encode_barcode,
+};
+pub use board::{
+    Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
+    BoardResponse, apply_board_move, apply_column_move,
 };
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};

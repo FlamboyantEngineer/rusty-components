@@ -31,7 +31,7 @@ const allLabs = [
   'tokens', 'glyphs',
   'breadcrumb', 'overflow-list', 'navigation-menu', 'action-row', 'zoom-control', 'drag-handle',
   'trace', 'reaction-bar', 'list-row', 'list-view', 'card', 'card-grid', 'attribution', 'combobox',
-  'combobox-field', 'select-field', 'select-tree-field', 'date-time-field', 'multi-date-field', 'relative-date-field', 'period-field', 'time-zone-field', 'color-field', 'cascader-field', 'people-picker', 'file-upload', 'file-field', 'signature-pad', 'asset-picker', 'timeline', 'calendar-view',
+  'combobox-field', 'select-field', 'select-tree-field', 'date-time-field', 'multi-date-field', 'relative-date-field', 'period-field', 'time-zone-field', 'color-field', 'cascader-field', 'people-picker', 'file-upload', 'file-field', 'signature-pad', 'asset-picker', 'timeline', 'calendar-view', 'board',
 ];
 const labs = option('labs', allLabs.join(',')).split(',');
 const flavors = args.includes('--flavors') ? ['reference', 'shadcn'] : ['reference'];

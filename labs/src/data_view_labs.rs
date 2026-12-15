@@ -1,13 +1,14 @@
-//! The data view labs: timeline and calendar view. The labs own their items and apply each
+//! The data view labs: timeline, calendar view and board. The labs own their items and apply each
 //! change, as an owner does.
 
 use std::collections::BTreeSet;
 
 use egui::Ui;
 use rusty_components::{
-    CalendarDragMode, CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView,
-    CalendarViewKind, CalendarViewState, Checkbox, Date, MenuEntry, SegmentedChoice, SelectionMode,
-    Size, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone,
+    Badge, Board, BoardColumn, BoardLane, CalendarDragMode, CalendarEvent, CalendarMenuEntry,
+    CalendarTime, CalendarView, CalendarViewKind, CalendarViewState, Checkbox, Date, Glyph,
+    MenuEntry, SegmentedChoice, SelectionMode, Size, Timeline, TimelineDependency, TimelineItem,
+    TimelineRow, TimelineScale, Tone, apply_board_move, apply_column_move,
 };
 
 use crate::section::{caption, section};
@@ -21,6 +22,7 @@ fn day(text: &str) -> Date {
 pub struct DataViewState {
     timeline: TimelineLab,
     calendar: CalendarLab,
+    board: BoardLab,
 }
 
 /// The timeline lab's plan.
@@ -423,4 +425,149 @@ fn apply(lab: &mut CalendarLab, response: rusty_components::CalendarViewResponse
         }
         lab.log.push(format!("{} {name}", chosen.action));
     }
+}
+
+/// A card of the board lab.
+#[derive(Clone, Debug)]
+struct Task {
+    id: String,
+    title: String,
+    column: String,
+    lane: String,
+    tag: (&'static str, Tone),
+}
+
+fn task(id: &str, title: &str, column: &str, lane: &str, tag: (&'static str, Tone)) -> Task {
+    Task {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        column: column.to_owned(),
+        lane: lane.to_owned(),
+        tag,
+    }
+}
+
+/// The board lab's cards and choices.
+#[derive(Debug)]
+struct BoardLab {
+    columns: Vec<BoardColumn>,
+    tasks: Vec<Task>,
+    lanes: bool,
+    handle_only: bool,
+    log: Vec<String>,
+    added: usize,
+}
+
+impl Default for BoardLab {
+    fn default() -> Self {
+        const BUG: (&str, Tone) = ("Bug", Tone::Danger);
+        const FEATURE: (&str, Tone) = ("Feature", Tone::Info);
+        const CHORE: (&str, Tone) = ("Chore", Tone::Neutral);
+        Self {
+            columns: vec![
+                BoardColumn::new("backlog", "Backlog").icon(Glyph::ListBullet),
+                BoardColumn::new("doing", "In progress").limit(2),
+                BoardColumn::new("review", "Review"),
+                BoardColumn::new("done", "Done").icon(Glyph::CheckCircle),
+            ],
+            tasks: vec![
+                task("t1", "Sign-in page copy", "backlog", "web", FEATURE),
+                task("t2", "Broken link in footer", "backlog", "web", BUG),
+                task("t3", "Upgrade build tools", "backlog", "tools", CHORE),
+                task("t4", "Search suggestions", "doing", "web", FEATURE),
+                task("t5", "Crash on empty list", "doing", "tools", BUG),
+                task("t6", "Export to file", "doing", "web", FEATURE),
+                task("t7", "Dark theme pass", "review", "web", FEATURE),
+                task("t8", "Release notes", "done", "tools", CHORE),
+            ],
+            lanes: true,
+            handle_only: false,
+            log: Vec::new(),
+            added: 0,
+        }
+    }
+}
+
+/// The board: limits, collapsing, lanes, adding, and card and column moves.
+pub fn board(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.board;
+    section(
+        ui,
+        "Board",
+        "Drag a card to another place or column, or focus it and use Alt with the arrow keys; the arrow keys move between a cell's cards. Drag a column's handle, or focus it and press Alt with Left or Right. In progress has a limit of 2. Collapse a column or lane with its chevron.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(Checkbox::new(&mut lab.lanes, "Lanes"));
+                ui.add_space(16.0);
+                ui.add(Checkbox::new(&mut lab.handle_only, "Drag from handle only"));
+            });
+            ui.add_space(12.0);
+            let lanes = [
+                BoardLane::new("web", "Web app"),
+                BoardLane::new("tools", "Tools"),
+            ];
+            let mut board = Board::new(
+                "Sprint board",
+                &lab.columns,
+                &lab.tasks,
+                |task: &Task| task.id.clone(),
+                |task: &Task| task.column.clone(),
+            )
+            .text(|task: &Task| task.title.clone())
+            .reorder(true)
+            .drag_from_handle(lab.handle_only)
+            .column_moves(true)
+            .add_card(true)
+            .default_collapsed_columns(&["done"]);
+            if lab.lanes {
+                board = board.lanes(&lanes, |task: &Task| task.lane.clone());
+            }
+            let response = board.show(ui, |ui, task, collapsed| {
+                if collapsed {
+                    ui.label(egui::RichText::new(&task.title).small());
+                    return;
+                }
+                ui.label(&task.title);
+                ui.add_space(4.0);
+                ui.add(Badge::new(task.tag.0).tone(task.tag.1).size(Size::Sm));
+            });
+            if let Some(id) = response.action {
+                lab.log.push(format!("opened {id}"));
+            }
+            if let Some(moved) = response.moved {
+                lab.log
+                    .push(format!("moved {} to {}", moved.key, moved.column));
+                lab.tasks = apply_board_move(
+                    &lab.tasks,
+                    &moved,
+                    |task| task.id.clone(),
+                    |task, column, lane| {
+                        column.clone_into(&mut task.column);
+                        if let Some(lane) = lane {
+                            lane.clone_into(&mut task.lane);
+                        }
+                    },
+                );
+            }
+            if let Some(moved) = response.column_moved {
+                lab.log.push(format!("moved column {}", moved.key));
+                lab.columns = apply_column_move(&lab.columns, &moved);
+            }
+            if let Some(cell) = response.add_card {
+                lab.added += 1;
+                lab.tasks.push(task(
+                    &format!("new-{}", lab.added),
+                    &format!("New card {}", lab.added),
+                    &cell.column,
+                    cell.lane.as_deref().unwrap_or("web"),
+                    ("Feature", Tone::Info),
+                ));
+                lab.log.push(format!("added a card to {}", cell.column));
+            }
+            caption(
+                ui,
+                &format!("Last: {}.", lab.log.last().map_or("none", String::as_str)),
+            );
+        },
+    );
 }
