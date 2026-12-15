@@ -68,6 +68,7 @@ same pull request.
 | [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
 | [IMAGE-HOTSPOTS.md](IMAGE-HOTSPOTS.md) | Image hotspots and the shared zoomable viewport |
 | [MEDIA-VIEWER.md](MEDIA-VIEWER.md) | The media viewer lightbox |
+| [PDF-VIEWER.md](PDF-VIEWER.md) | PDF viewer |
 | [DIFF.md](DIFF.md) | Line, word and sequence diffs |
 | [TEXT-DIFF.md](TEXT-DIFF.md) | The text diff and the inline text diff |
 | [TREE-COMPARE.md](TREE-COMPARE.md) | Two hierarchies aligned row by row |

@@ -29,6 +29,7 @@ mod list_labs;
 mod navigation_labs;
 mod number_field_lab;
 mod overlay_labs;
+mod pdf_labs;
 mod people_labs;
 mod picker_labs;
 mod scroll_labs;

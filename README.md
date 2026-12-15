@@ -24,7 +24,7 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   and prose table, segmented bar, pagination, load more, image and text match; and scroll region,
   outline, navigation rail, carousel and tree; transfer list, facet list, relation columns and step
   list editor; character grid, emoji picker, QR code
-  and barcode.
+  and barcode; and the PDF viewer.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -145,4 +145,6 @@ MIT. The embedded Geist fonts are under the SIL Open Font License 1.1
 (`crates/theme/fonts/OFL.txt`); the glyph paths carry the Heroicons MIT notice. The emoji data
 comes from Emojibase (MIT) through ui-components, and the color emoji images (the `color-emoji`
 feature, through the MIT `twemoji-assets` crate) are Twemoji graphics, Copyright Twitter, Inc and
-other contributors, licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+other contributors, licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The PDF viewer (the default
+`pdf` feature) renders with hayro, hayro-interpret and hayro-syntax (MIT or Apache-2.0), which embed
+standard fonts and character maps under their own permissive notices.
