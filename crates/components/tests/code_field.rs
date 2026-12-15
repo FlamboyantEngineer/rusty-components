@@ -1,12 +1,14 @@
 //! Behaviour of the code field (the code editor as a field), driven through its accessibility
 //! tree by role and label, with keys and typing as a user would.
 
+use std::sync::LazyLock;
+
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{CodeField, Input};
+use rusty_components::{CodeField, Input, JsonSchema};
 
 #[derive(Default)]
 struct Settings {
@@ -189,4 +191,96 @@ fn json_editing_pairs_and_indents() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(harness.state().text, "{\n  \n}");
+}
+
+fn plan_schema() -> JsonSchema {
+    JsonSchema::object()
+        .property(
+            "beds",
+            JsonSchema::integer()
+                .maximum(20.0)
+                .description("How many beds"),
+        )
+        .property(
+            "soil",
+            JsonSchema::string()
+                .enumeration(["loam", "clay"])
+                .description("Bed soil"),
+        )
+        .required(["name"])
+}
+
+fn with_schema() -> impl Fn(CodeField<'_>) -> CodeField<'_> + 'static {
+    static SCHEMA: LazyLock<JsonSchema> = LazyLock::new(plan_schema);
+    |field| field.language("json").schema(&SCHEMA)
+}
+
+fn option_names(harness: &Harness<'_, Settings>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .map(|node| node.accesskit_node().label().unwrap_or_default())
+        .collect()
+}
+
+// RC-CODE-EDITOR-13.1, 13.5: text that parses is checked against the schema: the field reports
+// the first problem with its place, F8 steps through each one marked, and the tip adds the
+// value's description.
+#[test]
+fn schema_problems_are_marked_and_reported() {
+    let mut harness = harness("{\"beds\": 40}", with_schema());
+    assert!(
+        harness
+            .query_by_label("Line 1, column 1: Missing property \"name\".")
+            .is_some()
+    );
+    assert!(source(&harness));
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Settings")
+        .focus();
+    harness.run();
+    harness.key_press(Key::F8);
+    harness.run();
+    let tip = harness.get_by_role(Role::Tooltip);
+    assert!(tip.query_by_label("Missing property \"name\".").is_some());
+    harness.key_press(Key::F8);
+    harness.run();
+    let tip = harness.get_by_role(Role::Tooltip);
+    assert!(tip.query_by_label("Enter 20 or less.").is_some());
+    assert!(tip.query_by_label("How many beds").is_some());
+}
+
+// RC-CODE-EDITOR-13.2, 13.4: typing a key lists the properties the object lacks, with their
+// types; one inserts its key and a starting value to fill in.
+#[test]
+fn schema_completes_keys() {
+    let mut harness = harness("{\n  \n}", with_schema());
+    focus_end(&mut harness);
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
+    harness.key_press(Key::ArrowDown);
+    harness.key_press(Key::End);
+    harness.run();
+    type_text(&mut harness, "\"b");
+    assert_eq!(option_names(&harness), ["\"beds\" integer"]);
+    harness.key_press(Key::Enter);
+    harness.run();
+    type_text(&mut harness, "5");
+    assert_eq!(harness.state().text, "{\n  \"beds\": 5\n}");
+}
+
+// RC-CODE-EDITOR-13.3, 13.4: after a colon the values the schema lists are offered.
+#[test]
+fn schema_completes_values() {
+    let mut harness = harness("{\"soil\"}", with_schema());
+    focus_end(&mut harness);
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
+    for _ in 0..7 {
+        harness.key_press(Key::ArrowRight);
+    }
+    harness.run();
+    type_text(&mut harness, ":");
+    assert_eq!(option_names(&harness), ["\"loam\"", "\"clay\""]);
+    harness.key_press(Key::ArrowDown);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().text, "{\"soil\":\"clay\"}");
 }

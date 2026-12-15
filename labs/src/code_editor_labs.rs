@@ -3,7 +3,7 @@
 use egui::{Rect, Sense, Ui, vec2};
 use rusty_components::{
     CodeDiagnostic, CodeEditor, CodeField, CodeResize, CodeWrap, Completion, CompletionAnswer,
-    CompletionList, CompletionRequest,
+    CompletionList, CompletionRequest, JsonSchema,
 };
 use rusty_theme::Size;
 
@@ -120,6 +120,45 @@ fn bed_fields(request: &CompletionRequest<'_>) -> Option<CompletionAnswer> {
     Some(CompletionAnswer::new(options).from(dot))
 }
 
+const PLAN: &str = "{\n  \"name\": \"North bed\",\n  \"rows\": 40,\n  \"soil\": \"sand\"\n}\n";
+
+/// The schema of the garden plan sample.
+fn plan_schema() -> JsonSchema {
+    JsonSchema::object()
+        .property(
+            "name",
+            JsonSchema::string()
+                .min_length(1)
+                .description("What the bed is called."),
+        )
+        .property(
+            "rows",
+            JsonSchema::integer()
+                .minimum(1.0)
+                .maximum(20.0)
+                .description("How many rows the bed holds."),
+        )
+        .property(
+            "soil",
+            JsonSchema::string()
+                .enumeration(["loam", "clay", "silt"])
+                .description("The bed's soil."),
+        )
+        .property(
+            "shaded",
+            JsonSchema::boolean().description("Whether the bed is in shade."),
+        )
+        .property(
+            "crops",
+            JsonSchema::array()
+                .items(JsonSchema::string())
+                .max_items(4)
+                .description("What grows in the bed."),
+        )
+        .required(["name", "rows", "soil"])
+        .additional_properties(false)
+}
+
 const COMPLETING: &str = "// Type w, ctrl+space or bed. to complete.\nconst bed = beds[0];\n";
 
 /// What the code editor samples keep between frames.
@@ -129,6 +168,8 @@ pub struct CodeEditorState {
     field: String,
     field_committed: Option<String>,
     broken: String,
+    plan: String,
+    plan_schema: JsonSchema,
     completing: String,
     fields: String,
     list_active: [usize; 2],
@@ -156,6 +197,8 @@ impl Default for CodeEditorState {
             field_committed: None,
             broken: "{\n  \"season\": \"spring\",\n  \"beds\": [\"north\", \"south\",]\n}\n"
                 .to_owned(),
+            plan: PLAN.to_owned(),
+            plan_schema: plan_schema(),
             completing: COMPLETING.to_owned(),
             fields: "bed.".to_owned(),
             list_active: [0, 1],
@@ -306,6 +349,20 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
             let _ = CodeField::new("Draft settings", &mut state.broken)
                 .language("json")
                 .size(Size::Sm)
+                .width(460.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "JSON schema",
+        "A schema marks the values that break it and reports the first, completes the keys an \
+         object lacks and the values a key allows (type a quote after a comma, or a colon after a key), and hovering a key or value shows its description.",
+        |ui| {
+            let _ = CodeField::new("Garden plan", &mut state.plan)
+                .language("json")
+                .schema(&state.plan_schema)
+                .auto_close_brackets(true)
                 .width(460.0)
                 .show(ui);
         },

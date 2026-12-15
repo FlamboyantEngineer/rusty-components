@@ -2,6 +2,12 @@
 //! stops parsing and formatting that changes only whitespace. Everything reads the text with
 //! explicit stacks, so deep nesting costs no recursion.
 
+pub(crate) mod complete;
+mod decimal;
+pub(crate) mod schema;
+pub(crate) mod tree;
+mod value;
+
 /// The kind of a JSON token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
