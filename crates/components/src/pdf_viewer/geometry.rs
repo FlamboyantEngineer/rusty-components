@@ -1,7 +1,7 @@
 //! Where the pages sit in the page column at a zoom, which page the reader is on, and the reading
 //! position that a zoom keeps (RC-PDF-VIEWER-2.3, 3.3, 4.1, 11.4).
 
-use egui::{Rect, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// `.ui-pdf-viewer__pages { padding: 12px }`.
 pub(crate) const PADDING: f32 = 12.0;
@@ -121,5 +121,80 @@ impl Column {
         self.pages
             .get(page)
             .map_or(0.0, |rect| rect.top() - PADDING)
+    }
+}
+
+/// The quarter turns clockwise the reader put on every page, on top of each page's own rotation
+/// (RC-PDF-VIEWER-9.2). Text and links stay in the unturned page's points; these map them onto
+/// the page as displayed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Turns(pub u8);
+
+impl Turns {
+    /// A quarter turn more, clockwise or counterclockwise.
+    pub(crate) fn turned(self, clockwise: bool) -> Self {
+        Self((self.0 + if clockwise { 1 } else { 3 }) % 4)
+    }
+
+    /// The page's size as displayed: a quarter turn swaps width and height.
+    pub(crate) fn size(self, size: Vec2) -> Vec2 {
+        if self.0 % 2 == 1 {
+            vec2(size.y, size.x)
+        } else {
+            size
+        }
+    }
+
+    /// A point of the unturned page of `size` on the page as displayed.
+    pub(crate) fn point(self, point: Pos2, size: Vec2) -> Pos2 {
+        match self.0 {
+            1 => pos2(size.y - point.y, point.x),
+            2 => pos2(size.x - point.x, size.y - point.y),
+            3 => pos2(point.y, size.x - point.x),
+            _ => point,
+        }
+    }
+
+    /// A point of the page as displayed on the unturned page of `size`.
+    pub(crate) fn unpoint(self, point: Pos2, size: Vec2) -> Pos2 {
+        match self.0 {
+            1 => pos2(point.y, size.y - point.x),
+            2 => pos2(size.x - point.x, size.y - point.y),
+            3 => pos2(size.x - point.y, point.x),
+            _ => point,
+        }
+    }
+
+    /// A rectangle of the unturned page of `size` on the page as displayed.
+    pub(crate) fn rect(self, rect: Rect, size: Vec2) -> Rect {
+        Rect::from_two_pos(self.point(rect.min, size), self.point(rect.max, size))
+    }
+
+    /// Clockwise degrees, for the caller.
+    pub(crate) fn degrees(self) -> u16 {
+        u16::from(self.0) * 90
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rc_pdf_viewer_9_2_turns_map_points_both_ways() {
+        let size = vec2(420.0, 595.0);
+        let corner = pos2(10.0, 20.0);
+        for turns in 0..4 {
+            let turns = Turns(turns);
+            let shown = turns.point(corner, size);
+            let room = turns.size(size);
+            assert!(shown.x >= 0.0 && shown.x <= room.x && shown.y >= 0.0 && shown.y <= room.y);
+            assert_eq!(turns.unpoint(shown, size), corner);
+        }
+        // A quarter turn clockwise puts the top left corner at the top right.
+        assert_eq!(Turns(1).point(pos2(0.0, 0.0), size), pos2(595.0, 0.0));
+        assert_eq!(Turns(0).turned(false), Turns(3));
+        assert_eq!(Turns(3).turned(true), Turns(0));
+        assert_eq!(Turns(3).degrees(), 270);
     }
 }

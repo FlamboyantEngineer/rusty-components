@@ -522,11 +522,11 @@ pub use overlay::{
 pub use pagination::{PageItem, Pagination, clamp_page, pagination_items};
 #[cfg(feature = "pdf")]
 pub use pdf_viewer::{
-    POINTS_PER_PDF_POINT, PageAction, PdfDestination, PdfDocument, PdfLinkTarget, PdfMatch,
-    PdfMenuEntries, PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead, PdfPageViewport,
-    PdfPosition, PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchResult, PdfSearchStatus,
-    PdfSelection, PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom, pdf_zoom_levels,
-    resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
+    POINTS_PER_PDF_POINT, PageAction, PdfDestination, PdfDocument, PdfDownload, PdfLinkTarget,
+    PdfMatch, PdfMenuEntries, PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead,
+    PdfPageViewport, PdfPosition, PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchResult,
+    PdfSearchStatus, PdfSelection, PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom,
+    pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,

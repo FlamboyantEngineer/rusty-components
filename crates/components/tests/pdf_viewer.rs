@@ -12,10 +12,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    PdfDocument, PdfLinkTarget, PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead,
-    PdfPageViewport, PdfPosition, PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchStatus,
-    PdfSelection, PdfStatus, PdfViewer, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
-    resolve_zoom_percent, zoom_scale,
+    PdfDocument, PdfDownload, PdfLinkTarget, PdfMenuTarget, PdfOutlineItem, PdfPageSpot,
+    PdfPageTextRead, PdfPageViewport, PdfPosition, PdfRevealRect, PdfSearch, PdfSearchOptions,
+    PdfSearchStatus, PdfSelection, PdfStatus, PdfViewer, PdfZoom, pdf_zoom_levels,
+    resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
 
 /// Three pages of 420 by 595 points.
@@ -101,6 +101,9 @@ struct Host {
     document: Option<PdfDocument>,
     default_sidebar_open: bool,
     sidebar_open: bool,
+    rotation: u16,
+    rotations: Vec<u16>,
+    downloads: Vec<PdfDownload>,
 }
 
 impl Host {
@@ -140,6 +143,9 @@ impl Host {
             document: None,
             default_sidebar_open: false,
             sidebar_open: false,
+            rotation: 0,
+            rotations: Vec::new(),
+            downloads: Vec::new(),
         }
     }
 }
@@ -203,6 +209,9 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             host.viewports = response.page_viewports;
             host.document = response.document;
             host.sidebar_open = response.sidebar_open;
+            host.rotation = response.rotation;
+            host.rotations.extend(response.rotation_changed);
+            host.downloads.extend(response.download);
         },
         host,
     )
@@ -1001,4 +1010,51 @@ fn rc_pdf_viewer_10_4_the_sidebar_resizes_between_its_limits() {
     harness.key_press(Key::Home);
     harness.run_steps(2);
     assert!((width(&harness) - 120.0).abs() < 0.5);
+}
+
+fn choose_command(harness: &mut Harness<'static, Host>, command: &str) {
+    harness
+        .get_by_role_and_label(Role::Button, "More options")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_label(command).click();
+    harness.run_steps(2);
+}
+
+#[test]
+fn rc_pdf_viewer_9_1_9_2_turns_every_page() {
+    let mut harness = open_with_room(Host::new(Some(report())));
+    let link = harness.get_by_role_and_label(Role::Link, "Page 3").rect();
+    assert!(link.width() > link.height());
+    choose_command(&mut harness, "Rotate clockwise");
+    wait(&mut harness, |host| host.rotation == 90 && !host.drawing);
+    assert_eq!(harness.state().rotations, [90]);
+    // The pages lie on their side, and their links turn with them.
+    let page = harness.state().viewports[0];
+    assert!(page.rect.width() > page.rect.height());
+    assert!((page.rect.width() / page.scale - 595.0).abs() < 0.5);
+    let link = harness.get_by_role_and_label(Role::Link, "Page 3").rect();
+    assert!(link.height() > link.width());
+    // The find still finds and shows its matches on the turned pages.
+    find(&mut harness, "harvest");
+    assert_eq!(harness.state().search.total, 4);
+    choose_command(&mut harness, "Rotate counterclockwise");
+    choose_command(&mut harness, "Rotate counterclockwise");
+    wait(&mut harness, |host| host.rotation == 270 && !host.drawing);
+    assert_eq!(harness.state().rotations, [90, 0, 270]);
+    // A new document opens unturned.
+    harness.state_mut().source = Some(report());
+    wait(&mut harness, |host| {
+        host.status == PdfStatus::Open && host.rotation == 0
+    });
+}
+
+#[test]
+fn rc_pdf_viewer_9_4_hands_the_document_over_to_save() {
+    let mut harness = open_with_room(Host::new(Some(report())));
+    choose_command(&mut harness, "Download");
+    let downloads = &harness.state().downloads;
+    assert_eq!(downloads.len(), 1);
+    assert_eq!(downloads[0].file_name, "Report.pdf");
+    assert_eq!(&downloads[0].bytes[..], REPORT);
 }

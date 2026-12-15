@@ -187,9 +187,10 @@ impl PdfViewer<'_> {
         };
         let mut followed = None;
         for (at, link) in links.iter().enumerate() {
+            let shown = inner.turned(index, link.rect);
             let rect = Rect::from_min_max(
-                page.min + link.rect.min.to_vec2() * scale,
-                page.min + link.rect.max.to_vec2() * scale,
+                page.min + shown.min.to_vec2() * scale,
+                page.min + shown.max.to_vec2() * scale,
             );
             let response = ui.interact(
                 rect,

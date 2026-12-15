@@ -92,7 +92,7 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
     section(
         ui,
         "Report",
-        "Zoom with the control, the fit buttons, Ctrl and the wheel or Ctrl + and -; page with the buttons, the field, or Home, End and Page Down in the focused pages. Find with the find row or Ctrl + F; drag over the text to select it, Ctrl + C or the context menu copies it.",
+        "Zoom with the control, the fit buttons, Ctrl and the wheel or Ctrl + and -; page with the buttons, the field, or Home, End and Page Down in the focused pages. Find with the find row or Ctrl + F; drag over the text to select it, Ctrl + C or the context menu copies it. The menu at the end turns the pages and hands the document over to save.",
         |ui| {
             stage(ui, 560.0, |ui| {
                 let response = PdfViewer::new("lab-report", Some(&state.report))
@@ -116,6 +116,16 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
                         ),
                         None => "Nothing selected.".to_owned(),
                     };
+                }
+                if let Some(degrees) = response.rotation_changed {
+                    state.report_event = format!("Turned the pages to {degrees}°.");
+                }
+                if let Some(download) = &response.download {
+                    state.report_event = format!(
+                        "Download asked: {} ({} bytes) for the host to save.",
+                        download.file_name,
+                        download.bytes.len()
+                    );
                 }
                 if let Some(spot) = response.page_click {
                     state.report_event = format!(

@@ -345,6 +345,7 @@ impl PdfViewer<'_> {
             width: pixels.x.round().max(1.0) as u32,
             height: pixels.y.round().max(1.0) as u32,
             thumbnail: true,
+            turns: inner.turns,
         };
         let shown = inner.sidebar.thumbs.get(&index);
         if let Some(shown) = shown {

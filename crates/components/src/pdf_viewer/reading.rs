@@ -113,7 +113,7 @@ impl PdfViewer<'_> {
         let page = column.page_at(at.y);
         let rect = column.pages[page];
         let text = inner.texts.get(&page)?;
-        let point = ((at - rect.min) / column.scale).to_pos2();
+        let point = inner.unturned(page, ((at - rect.min) / column.scale).to_pos2());
         Some(Caret {
             page,
             index: text.caret_at(point),
@@ -133,7 +133,10 @@ impl PdfViewer<'_> {
             if let Some(range) = selection.on_page(page, text.chars.len()) {
                 selected.push_str(&text.slice(range.clone()));
                 if first_line.is_none() {
-                    first_line = text.line_boxes(range).first().map(|rect| (page, *rect));
+                    first_line = text
+                        .line_boxes(range)
+                        .first()
+                        .map(|rect| (page, inner.turned(page, *rect)));
                 }
             }
         }
@@ -176,6 +179,7 @@ impl PdfViewer<'_> {
             theme.tokens.tint_strong,
         );
         for rect in text.line_boxes(range) {
+            let rect = inner.turned(index, rect);
             let rect =
                 Rect::from_min_size(page.min + rect.min.to_vec2() * scale, rect.size() * scale);
             ui.painter().rect_filled(rect, 0.0, color);
@@ -191,7 +195,7 @@ impl PdfViewer<'_> {
             && inner
                 .texts
                 .get(&spot.page)
-                .is_some_and(|text| text.over_text(spot.point))
+                .is_some_and(|text| text.over_text(inner.unturned(spot.page, spot.point)))
         {
             scroller.ctx.set_cursor_icon(CursorIcon::Text);
         }
