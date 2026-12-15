@@ -56,9 +56,7 @@ impl Default for ExpressionState {
                 .map(str::to_owned)
                 .to_vec(),
             live: "width * height + 1".to_owned(),
-            live_result: ExpressionResult::Pending {
-                source: "width * height + 1".to_owned(),
-            },
+            live_result: evaluate("width * height + 1"),
             asked: None,
             live_commits: Vec::new(),
             tolerance: "1e-100".to_owned(),
