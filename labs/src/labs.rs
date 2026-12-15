@@ -209,6 +209,8 @@ pub enum Lab {
     ChatModelPicker,
     /// Chat stream.
     ChatStream,
+    /// The chat.
+    Chat,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -445,6 +447,7 @@ impl Lab {
         Self::ChatMessageActions,
         Self::ChatModelPicker,
         Self::ChatStream,
+        Self::Chat,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -608,6 +611,7 @@ impl Lab {
             Self::ChatMessageActions => "chat-message-actions",
             Self::ChatModelPicker => "chat-model-picker",
             Self::ChatStream => "chat-stream",
+            Self::Chat => "chat",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -777,6 +781,7 @@ impl Lab {
             Self::ChatMessageActions => "Chat message actions",
             Self::ChatModelPicker => "Chat model picker",
             Self::ChatStream => "Chat stream",
+            Self::Chat => "Chat",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -1068,7 +1073,10 @@ impl Lab {
             Self::ChatModelPicker => {
                 "Choosing the model and its reasoning effort from a composer control."
             }
-            Self::ChatStream => "A streamed reply folded event by event into a message's parts",
+            Self::ChatStream => "A streamed reply folded event by event into a message's parts.",
+            Self::Chat => {
+                "A conversation in one widget: header, transcript, thinking line, composer and disclaimer."
+            }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
             }
@@ -1383,6 +1391,7 @@ impl Lab {
                 conversation_labs::chat_model_picker(ui, &mut state.conversation);
             }
             Self::ChatStream => conversation_labs::chat_stream(ui, &mut state.conversation),
+            Self::Chat => conversation_labs::chat(ui, &mut state.conversation),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

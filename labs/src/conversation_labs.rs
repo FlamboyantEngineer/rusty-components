@@ -43,6 +43,7 @@ pub struct ConversationState {
     actions: Option<ActionSamples>,
     pickers: Option<PickerSamples>,
     stream: Option<StreamSamples>,
+    chat: Option<ChatSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -3329,4 +3330,312 @@ fn stream_controls(ui: &mut Ui, samples: &mut StreamSamples) {
                 .unwrap_or_default()
         ),
     );
+}
+
+/// The chat samples: an assistant chat and a chat between people, each owned by the lab as a
+/// host owns its conversation.
+#[derive(Debug)]
+pub(crate) struct ChatSamples {
+    assistant: Vec<rusty_components::ChatMessageData>,
+    people: Vec<rusty_components::ChatMessageData>,
+    /// The assistant's reply streaming in: its events and the next one's time.
+    streaming: Option<(Vec<rusty_components::ChatStreamEvent>, f64)>,
+    sent: usize,
+    events: Vec<String>,
+}
+
+/// "Now" for the chat samples: 2026-03-02 10:05 UTC.
+const CHAT_NOW: f64 = 1_772_445_900.0;
+
+fn chat_text(text: &str) -> rusty_components::ChatPart {
+    rusty_components::ChatPart::Text(rusty_components::ChatTextPart {
+        text: text.to_owned(),
+        ..rusty_components::ChatTextPart::default()
+    })
+}
+
+fn chat_message(
+    id: &str,
+    author: Option<&str>,
+    at: &str,
+    text: &str,
+) -> rusty_components::ChatMessageData {
+    rusty_components::ChatMessageData::new(id, author, at, vec![chat_text(text)])
+}
+
+impl ChatSamples {
+    fn new() -> Self {
+        use rusty_components::{ChatDelivery, ChatReaction};
+        let mut question = chat_message(
+            "a1",
+            Some("me"),
+            "2026-03-02T09:58:00Z",
+            "Plan a three-day walking trip along the coast.",
+        );
+        question.delivery = Some(ChatDelivery::Read);
+        let mut answer = rusty_components::ChatMessageData::streaming_reply(
+            "a2",
+            "assistant",
+            "2026-03-02T09:58:30Z",
+        );
+        for event in stream_script() {
+            let _ = rusty_components::reduce_chat_stream(&mut answer, &event, &stream_context());
+        }
+        approve_stream_call(
+            &mut answer,
+            ApprovalDecision::Approved,
+            ToolCallStatus::Succeeded,
+        );
+        let mut people = vec![
+            chat_message(
+                "p1",
+                Some("ana"),
+                "2026-03-02T09:40:00Z",
+                "Who is bringing the map for Saturday?",
+            ),
+            chat_message(
+                "p2",
+                Some("ben"),
+                "2026-03-02T09:41:00Z",
+                "I have the paper one. The trail app works offline too.",
+            ),
+            chat_message(
+                "p3",
+                Some("me"),
+                "2026-03-02T09:52:00Z",
+                "Great, I'll pack the first-aid kit and snacks.",
+            ),
+            chat_message(
+                "p4",
+                Some("ana"),
+                "2026-03-02T09:53:00Z",
+                "Perfect. Meet at the station at eight?",
+            ),
+        ];
+        people[1].reactions = vec![ChatReaction::by("👍", ["ana", "me"])];
+        people[2].delivery = Some(ChatDelivery::Read);
+        people[3].reply_to = Some("p3".to_owned());
+        Self {
+            assistant: vec![question, answer],
+            people,
+            streaming: None,
+            sent: 0,
+            events: Vec::new(),
+        }
+    }
+}
+
+fn chat_participants() -> Vec<rusty_components::ChatParticipant> {
+    use rusty_components::{ChatParticipant, PresenceStatus};
+    vec![
+        ChatParticipant::new("me", "Sam Rivera"),
+        ChatParticipant::new("ana", "Ana Lopez").status(PresenceStatus::Active),
+        ChatParticipant::new("ben", "Ben Okafor").status(PresenceStatus::Away),
+        ChatParticipant::assistant("assistant", "Trip planner"),
+    ]
+}
+
+/// The reply the lab's assistant streams to each question.
+fn chat_reply_script(question: &str) -> Vec<rusty_components::ChatStreamEvent> {
+    use rusty_components::{ChatStreamEvent as E, ToolCallEvent};
+    let mut script = vec![
+        E::Status("Looking at the trail notes…".to_owned()),
+        E::ToolCall(ToolCallEvent {
+            id: format!("search-{}", question.len()),
+            name: "search_notes".to_owned(),
+            target: Some(question.chars().take(32).collect()),
+            kind: Some(ChatToolKind::Search),
+            ..ToolCallEvent::default()
+        }),
+        E::ToolResult {
+            id: format!("search-{}", question.len()),
+            result: Some("3 notes".to_owned()),
+            error: None,
+            duration_ms: Some(260),
+        },
+        E::Status(String::new()),
+    ];
+    let answer = "Here is what I found: the coastal path is about twelve kilometres a day, with \
+        a café at each end. Start early to catch the low tide at the second cove.";
+    script.extend(
+        answer
+            .split_inclusive(' ')
+            .map(|word| E::TextDelta(word.to_owned())),
+    );
+    script.push(E::Finish);
+    script
+}
+
+/// The chat lab.
+pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.chat.get_or_insert_with(ChatSamples::new);
+    let participants = chat_participants();
+    let now = ui.input(|input| input.time);
+    // Streams the assistant's reply, one event every 60 ms.
+    if let Some((script, next)) = samples.streaming.as_mut() {
+        if now >= *next {
+            if let Some(reply) = samples.assistant.last_mut()
+                && !script.is_empty()
+            {
+                let event = script.remove(0);
+                let _ = rusty_components::reduce_chat_stream(reply, &event, &stream_context());
+            }
+            *next = now + 0.06;
+        }
+        if script.is_empty() {
+            samples.streaming = None;
+        }
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Assistant chat",
+        "The assistant preset: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it. Rate an answer or Reply to quote it.",
+        |ui| {
+            let pending = samples.streaming.is_some();
+            let out = rusty_components::Chat::new(
+                "lab-chat-assistant",
+                &samples.assistant,
+                &participants,
+                "me",
+            )
+            .conversation("trip")
+            .preset(rusty_components::ChatPreset::Assistant)
+            .variants(ChatVariant::Bubble, ChatVariant::Plain)
+            .now(CHAT_NOW)
+            .height(560.0)
+            .composer(true)
+            .placeholder("Ask about the trip")
+            .pending(pending)
+            .replies(true)
+            .feedback(["Accurate", "Clear", "Too long"])
+            .approvals(true, true, false)
+            .disclaimer("Answers can be wrong. Check opening times before you go.")
+            .show(ui);
+            if let Some(message) = out.sent.clone().or_else(|| out.sent_now.clone()) {
+                samples.sent += 1;
+                let mut question = chat_message(
+                    &format!("q{}", samples.sent),
+                    Some("me"),
+                    "2026-03-02T10:05:00Z",
+                    &message.text,
+                );
+                question.reply_to = message.reply_to;
+                samples.assistant.push(question);
+                samples
+                    .assistant
+                    .push(rusty_components::ChatMessageData::streaming_reply(
+                        format!("r{}", samples.sent),
+                        "assistant",
+                        "2026-03-02T10:05:00Z",
+                    ));
+                samples.streaming = Some((chat_reply_script(&message.text), now + 0.4));
+            }
+            if out.stopped {
+                samples.streaming = None;
+                if let Some(reply) = samples.assistant.last_mut() {
+                    rusty_components::end_chat_reply(
+                        reply,
+                        &rusty_components::ChatReplyOutcome::Cancelled,
+                        &stream_context(),
+                    );
+                }
+            }
+            record_chat(&mut samples.events, &out);
+        },
+    );
+    section(
+        ui,
+        "Chat between people",
+        "The standard preset: a header with the people and who is typing, grouped messages with avatars, a quote, reactions that toggle and read receipts. Reply, React, Edit (or Up in the empty composer) and Delete act on the host's messages.",
+        |ui| {
+            let typing = vec!["ben".to_owned()];
+            let read = vec![
+                ("ana".to_owned(), "p3".to_owned()),
+                ("ben".to_owned(), "p3".to_owned()),
+            ];
+            let out = rusty_components::Chat::new(
+                "lab-chat-people",
+                &samples.people,
+                &participants[..3],
+                "me",
+            )
+            .conversation("walk")
+            .preset(rusty_components::ChatPreset::Standard)
+            .title("Saturday walk")
+            .typing(&typing)
+            .read_positions(&read)
+            .now(CHAT_NOW)
+            .height(520.0)
+            .composer(true)
+            .placeholder("Message the group")
+            .replies(true)
+            .reacts(true)
+            .edits(true)
+            .deletes(true)
+            .show(ui);
+            if let Some(message) = out.sent.clone() {
+                samples.sent += 1;
+                let mut mine = chat_message(
+                    &format!("m{}", samples.sent),
+                    Some("me"),
+                    "2026-03-02T10:05:00Z",
+                    &message.text,
+                );
+                mine.reply_to = message.reply_to;
+                mine.delivery = Some(rusty_components::ChatDelivery::Sent);
+                samples.people.push(mine);
+            }
+            if let Some((id, message)) = &out.edited
+                && let Some(edited) = samples.people.iter_mut().find(|m| &m.id == id)
+            {
+                edited.parts = vec![chat_text(&message.text)];
+                edited.edited = true;
+            }
+            if let Some(id) = &out.deleted
+                && let Some(deleted) = samples.people.iter_mut().find(|m| &m.id == id)
+            {
+                deleted.deleted = true;
+            }
+            if let Some((id, change)) = &out.reacted {
+                rusty_components::set_message_reaction(&mut samples.people, id, change);
+            }
+            record_chat(&mut samples.events, &out);
+            caption(
+                ui,
+                &format!(
+                    "Events: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+}
+
+fn record_chat(events: &mut Vec<String>, out: &rusty_components::ChatResponse) {
+    if let Some(message) = &out.sent {
+        events.push(format!("sent \"{}\"", message.text));
+    }
+    if let Some(id) = &out.copied {
+        events.push(format!("copied {id}"));
+    }
+    if let Some((id, feedback)) = &out.feedback {
+        events.push(format!("rated {id} {:?}", feedback.rating));
+    }
+    if let Some((id, change)) = &out.reacted {
+        events.push(format!("reacted {} on {id}", change.emoji));
+    }
+    if let Some((id, _)) = &out.edited {
+        events.push(format!("edited {id}"));
+    }
+    if let Some(id) = &out.deleted {
+        events.push(format!("deleted {id}"));
+    }
+    if out.stopped {
+        events.push("stopped".to_owned());
+    }
 }

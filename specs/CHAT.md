@@ -1,0 +1,104 @@
+# Chat
+
+Reference: ui-components `specs/CHAT.md` (UIC-CHAT-1 to UIC-CHAT-5), `labs/reference/chat.css`.
+
+`Chat` is a conversation in one widget over the host's messages ([`ChatMessageData`](CHAT-STREAM.md)):
+a header, the transcript ([CHAT-TRANSCRIPT](CHAT-TRANSCRIPT.md)) with each message's parts
+([CHAT-PARTS](CHAT-PARTS.md)), actions ([CHAT-MESSAGE-ACTIONS](CHAT-MESSAGE-ACTIONS.md)),
+reactions and read receipts, a thinking line on a streaming reply, the typing line, a composer
+([MESSAGE-COMPOSER](MESSAGE-COMPOSER.md)) that replies to and edits messages, and a disclaimer.
+The host owns the conversation: `ChatResponse` reports what the reader did (sent, edited,
+reacted, deleted, rated, approved…) and the host applies it, answering sends with
+`.submission(…)`.
+
+Not ported yet (chat part 5b2): the search bar, the queue of follow-ups and steering, the
+sending options, the progress line, the composer's attachments list and the built-in model
+picker (a host places `ChatModelPicker` with `composer_end_controls`). Not ported: virtualization
+switches, the composer handle and range API, host promises (sends settle through
+`Submission`), a controlled rating of `None` (an absent rating keeps the chat's own),
+`messageMenuIcons`, custom emoji, the transcript overlay, hook classes and caller attributes.
+
+## RC-CHAT-1 Conversation
+
+- **1.1** Layout, top to bottom: the header (RC-CHAT-5.1), the transcript filling the space left,
+  the typing line while someone types, the composer and the disclaimer; 8 px apart. The
+  transcript's feed is named by `label`, else the title, else "Conversation".
+- **1.2** Each message draws as a `ChatMessage`: sent for the reader's (`current_user`), a notice
+  without an author, received otherwise, authored by its participant (their name and presence),
+  with its time against `now`, status, delivery, error, edited and deleted marks; Retry
+  (`retries`) on a message whose status is error or whose delivery failed reports `retried`. A
+  streaming reply waiting for the reader (a call asking approval, a pending question) is not
+  busy. A message whose `reply_to` is loaded shows its quote. The reply, the edit and the
+  reader's open parts belong to the `conversation`: another conversation starts afresh.
+- **1.3** An assistant chat is the assistant preset's, else `assistant(…)`, else a chat with an
+  assistant participant: it scrolls anchored, recalls `history` on Up and offers no React, Edit
+  or Delete.
+- **1.4** Display: `show_avatars`, `show_author_names`, `time_placement` (footer by default),
+  `activity_time_placement` for messages without written text, a time only on the last
+  message of a group unless `shows_every_time`, `collapse_footer_time`, `variants` and
+  `widths` for the reader's messages and everyone else's, and `streaming_caret` while a reply's
+  latest part is text and no thinking line shows. Messages group by day (in `time_zone`) and
+  author, with the unread divider before `first_unread`.
+- **1.5** Parts: each message's parts draw with `ChatParts`, streaming while it streams, with
+  the chat's text format, `expands_activity`, approvals, questions and Apply; the reader's open
+  and closed choices are kept per message. Decisions come out in the response with their
+  message and part.
+- **1.6** Presets: `Standard` is a chat between people: no thinking line, approvals, questions,
+  ratings or Apply, no reasoning, tool call, question or plan parts, every message inset.
+  `Assistant` hides avatars and names, keeps the reader's messages inset and replies full
+  width, shows Thinking… until the reply has content and keeps activity closed. A host's own
+  option wins.
+- **1.7** A non-empty `disclaimer` draws last, in small muted text, centred and wrapping.
+
+## RC-CHAT-2 Message commands
+
+- **2.1** Offered, never on a deleted message or a notice: Copy (`copies`, on by default) and
+  the ratings (`feedback(reasons)`, an assistant's messages) once complete; Reply (`replies`,
+  with a composer: every message between people, complete messages with text in an assistant
+  chat); between people, React (`reacts`), Edit (`edits`, the reader's messages with text) and
+  Delete (`deletes`, the reader's messages). Each comes as the bar and the context menu.
+- **2.2** Copy reports `copied`; a rating reports `feedback`; reactions show whoever reacted,
+  named by participants, and between people with `reacts` a chip toggle or React reports
+  `reacted` as a `ChatReactionChange` for the reader, which the host applies with
+  `set_message_reaction`.
+- **2.3** Reply shows a banner above the input: "Replying to", the quote and Cancel reply.
+  Sending reports `sent` with `reply_to`; the reply ends once the host accepts the send (not
+  `Pending`, not `Failed`). Cancel reply, or Escape in the composer, ends it; so does the
+  message leaving or being deleted.
+- **2.4** Edit, or Up in the empty composer between people (the reader's last message with
+  text), puts the composer in edit mode with the message's first text part under "Editing your
+  message"; Save reports `edited` and the edit ends once accepted; Cancel or Escape leaves it.
+- **2.5** Delete reports `deleted` once the reader confirms.
+
+## RC-CHAT-3 Activity and receipts
+
+- **3.1** Typing: the typing line names the participants in `typing`, the reader left out.
+- **3.2** Thinking: a streaming reply from someone else ends with a `ChatStatusLine` while it
+  has no parts or has a status text; while its latest part is not text, unless
+  `thinking_until` is `Content`; with `End` also while its text streams, as the writing
+  indicator. It reads the reply's status text, else `thinking_text`, else "Thinking…", and is
+  gone while the reply waits for the reader.
+- **3.3** Read receipts: under each message, the participants whose `read_positions` name it,
+  the reader left out.
+
+## RC-CHAT-4 Composer
+
+- **4.1** With `composer(true)` the chat ends with a `MessageComposer`: `@` mentions the
+  participants other than the reader, `/` the `commands`; it takes `placeholder`, `enabled`,
+  `pending` (Stop reports `stopped`), `rows` and `accepts_files` (`attach`); with a
+  `conversation` its draft persists under `chat-draft:<conversation>`.
+- **4.2** Up in the empty composer recalls `history` in an assistant chat and edits the reader's
+  last message between people (RC-CHAT-2.4).
+- **4.3** `composer_start_controls` and `composer_end_controls` fill the row of controls.
+- **4.4** A send waits for the host: while `submission` is `Pending` the reply or edit stays; on
+  `Idle` it ends; on `Failed` it stays for another try.
+
+## RC-CHAT-5 Header
+
+- **5.1** With a title or header actions, the chat starts with a `ChatHeader`: the title, the
+  participants other than the reader, who is typing or else the status text of the reply that
+  streams, and the actions.
+- **5.2** `ChatHeader`: one participant as a small avatar, several as a group of three and a
+  count (`show_identity`, true by default); a non-blank title as a heading one level below its
+  section's, truncated; the status line under it, shown but kept from assistive technology; the
+  actions at the end; a bottom border.

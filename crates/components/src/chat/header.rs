@@ -1,0 +1,161 @@
+//! The chat's header: who takes part, the title, a status line and actions (RC-CHAT-5).
+
+use egui::{
+    Id, Layout, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{Avatar, AvatarGroup, fit::one_line, heading::next_level};
+
+type Actions<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+
+/// The header of a conversation (`ChatHeader`, RC-CHAT-5.2): the participants' avatar, a title
+/// heading with a status line under it, and actions at the end.
+#[must_use = "show it with `.show(ui)`"]
+pub struct ChatHeader<'a> {
+    id_salt: egui::IdSalt,
+    title: Option<String>,
+    status: Option<String>,
+    people: Vec<Avatar>,
+    show_identity: bool,
+    actions: Option<Actions<'a>>,
+}
+
+impl<'a> ChatHeader<'a> {
+    /// A header; `id_salt` tells headers apart.
+    pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self {
+            id_salt: egui::IdSalt::new(id_salt),
+            title: None,
+            status: None,
+            people: Vec::new(),
+            show_identity: true,
+            actions: None,
+        }
+    }
+
+    /// The title; a blank one draws no heading.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into()).filter(|title| !title.trim().is_empty());
+        self
+    }
+
+    /// The line under the title, such as who is typing.
+    pub fn status(mut self, status: Option<impl Into<String>>) -> Self {
+        self.status = status.map(Into::into).filter(|status| !status.is_empty());
+        self
+    }
+
+    /// The participants shown: one as a small avatar, several as a group of three and a count.
+    pub fn people(mut self, people: impl IntoIterator<Item = Avatar>) -> Self {
+        self.people = people.into_iter().collect();
+        self
+    }
+
+    /// Whether the participants show (`showIdentity`, true by default).
+    pub fn show_identity(mut self, show: bool) -> Self {
+        self.show_identity = show;
+        self
+    }
+
+    /// The actions at the end, such as a search button.
+    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.actions = Some(Box::new(actions));
+        self
+    }
+
+    /// Draws the header.
+    pub fn show(self, ui: &mut Ui) -> egui::Response {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let id = ui.make_persistent_id(("chat-header", &self.id_salt));
+        let actions_width_id: Id = id.with("actions-width");
+        let remembered: f32 = ui.data(|d| d.get_temp(actions_width_id)).unwrap_or(0.0);
+        // .ui-chat-header { padding: 4px 4px 8px; gap: 8px }
+        let (pad_x, pad_top, pad_bottom, gap) = (4.0, 4.0, 8.0, 8.0);
+        let width = ui.available_width();
+        let title_font = theme.font(tokens.font_size_md, Weight::Strong);
+        let status_font = theme.font(tokens.font_size_xs, Weight::Regular);
+        let title_height = ui.fonts_mut(|f| f.row_height(&title_font));
+        let status_height = ui.fonts_mut(|f| f.row_height(&status_font));
+        let shown = |line: bool, height: f32| if line { height } else { 0.0 };
+        let text_height =
+            shown(self.title.is_some(), title_height) + shown(self.status.is_some(), status_height);
+        let control = Size::Md.control_height(tokens);
+        // An avatar of size sm is 24 px.
+        let avatar = 24.0;
+        let height = pad_top + text_height.max(control).max(avatar) + pad_bottom;
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let inner = Rect::from_min_max(
+            pos2(rect.min.x + pad_x, rect.min.y + pad_top),
+            pos2(rect.max.x - pad_x, rect.max.y - pad_bottom),
+        );
+        ui.painter().hline(
+            rect.x_range(),
+            rect.max.y - 0.5,
+            Stroke::new(1.0, theme.border()),
+        );
+        let mut x = inner.min.x;
+        if self.show_identity && !self.people.is_empty() {
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(Rect::from_min_max(pos2(x, inner.min.y), inner.max))
+                    .layout(Layout::left_to_right(egui::Align::Center)),
+            );
+            let mut people = self.people;
+            let drawn = if people.len() == 1 {
+                let person = people.remove(0);
+                let decorative = person.accessible_name().is_empty();
+                child.add(person.size(Size::Sm).decorative(decorative))
+            } else {
+                child.add(AvatarGroup::new(people).max_visible(3).size(Size::Sm))
+            };
+            x = drawn.rect.max.x + gap;
+        }
+        let actions_left = if self.actions.is_some() {
+            inner.max.x - remembered
+        } else {
+            inner.max.x
+        };
+        let text_width = (actions_left - gap - x).max(0.0);
+        let text_top = inner.center().y - text_height / 2.0;
+        if let Some(title) = &self.title {
+            let (galley, _) = one_line(ui, title, title_font, theme.text(), text_width);
+            let title_rect = Rect::from_min_size(pos2(x, text_top), galley.size());
+            ui.painter().galley(title_rect.min, galley, theme.text());
+            let heading = ui.interact(title_rect, id.with("title"), Sense::hover());
+            heading.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+            let level = usize::from(next_level(ui));
+            ui.ctx()
+                .accesskit_node_builder(heading.id, |node| node.set_level(level));
+        }
+        if let Some(status) = &self.status {
+            // The status line is shown but kept from assistive technology (RC-CHAT-5.2).
+            let (galley, _) = one_line(ui, status, status_font, theme.muted(), text_width);
+            let top = text_top
+                + if self.title.is_some() {
+                    title_height
+                } else {
+                    0.0
+                };
+            ui.painter().galley(pos2(x, top), galley, theme.muted());
+        }
+        if let Some(actions) = self.actions {
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(Rect::from_min_max(
+                        pos2(actions_left, inner.min.y),
+                        pos2(inner.max.x + remembered, inner.max.y),
+                    ))
+                    .layout(Layout::left_to_right(egui::Align::Center)),
+            );
+            actions(&mut child);
+            let used = child.min_rect().width();
+            if (used - remembered).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(actions_width_id, used));
+                ui.ctx().request_repaint();
+            }
+        }
+        response
+    }
+}
