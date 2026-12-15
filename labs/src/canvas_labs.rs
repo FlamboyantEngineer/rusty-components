@@ -8,8 +8,9 @@ use rusty_components::{
     Annotation, AnnotationLayer, AnnotationMargin, AnnotationPresentation, AnnotationTargets,
     CardCrowding, CommentAuthor, CommentThread, DiagramCanvas, DiagramEdge, DiagramEdgeRouting,
     DiagramNode, DiagramPaletteItem, DiagramPort, DiagramPortSide, DiagramView, Glyph, Orientation,
-    SegmentedChoice, Size, StateMachineGraph, StateMachineState, StateMachineTransition, Theme,
-    ThreadComment, theme::Weight,
+    SegmentedChoice, SequenceDensity, SequenceMenuTarget, SequenceSize, Size, StateMachineGraph,
+    StateMachineSequence, StateMachineState, StateMachineTransition, Theme, ThreadComment, Tone,
+    theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -609,6 +610,188 @@ struct MachineLab {
     door_event: String,
     samples: Vec<(Vec<StateMachineState>, Vec<StateMachineTransition>)>,
     kettles: Vec<(Vec<StateMachineState>, Vec<StateMachineTransition>)>,
+    sequence: SequenceLab,
+}
+
+/// The sequence sections: a row to reshape, every size and a host that logs its events.
+#[derive(Debug)]
+struct SequenceLab {
+    narrow: bool,
+    reversed: bool,
+    linked: bool,
+    long_label: bool,
+    selected: Option<String>,
+    selected_transition: Option<String>,
+    action: String,
+    sizes: Vec<(Option<String>, Option<String>)>,
+    dataset: usize,
+    accepts: bool,
+    build_disabled: bool,
+    host_selected: Option<String>,
+    host_transition: Option<String>,
+    log: Vec<String>,
+}
+
+impl Default for SequenceLab {
+    fn default() -> Self {
+        Self {
+            narrow: false,
+            reversed: false,
+            linked: true,
+            long_label: false,
+            selected: Some(String::from("review")),
+            selected_transition: Some(String::from("advance")),
+            action: String::from("none"),
+            sizes: vec![(Some(String::from("draft")), None); 10],
+            dataset: 0,
+            accepts: true,
+            build_disabled: false,
+            host_selected: Some(String::from("build")),
+            host_transition: None,
+            log: Vec::new(),
+        }
+    }
+}
+
+impl SequenceLab {
+    fn record(&mut self, entry: String) {
+        self.log.insert(0, entry);
+        self.log.truncate(6);
+    }
+}
+
+fn sequence_states() -> Vec<StateMachineState> {
+    vec![
+        StateMachineState::new("first", "First"),
+        StateMachineState::new("second", "Second"),
+        StateMachineState::new("review", "Review"),
+        StateMachineState::new("ready", "Ready"),
+        StateMachineState::new("complete", "Complete").final_state(),
+    ]
+}
+
+fn sequence_transitions(long_label: bool) -> Vec<StateMachineTransition> {
+    let link = |id: &str, from: &str, to: &str, label: &str| {
+        StateMachineTransition::new(id, from, to).label(label)
+    };
+    vec![
+        link(
+            "advance",
+            "first",
+            "second",
+            if long_label {
+                "Advance with an extended description of the next action"
+            } else {
+                "Advance"
+            },
+        ),
+        link("alternate", "first", "second", "Alternate"),
+        link("submit", "second", "review", "Submit for review"),
+        link("prepare", "review", "ready", "Prepare"),
+        link("finish", "ready", "complete", "Finish"),
+        link(
+            "long",
+            "first",
+            "complete",
+            "Advance directly to the final state",
+        ),
+        link("return", "complete", "first", "Return to the beginning"),
+        link("back", "ready", "second", "Return for another review"),
+        link("loop", "review", "review", "Repeat review"),
+    ]
+}
+
+fn size_states() -> (Vec<StateMachineState>, Vec<StateMachineTransition>) {
+    (
+        vec![
+            StateMachineState::new("draft", "Draft").count(2),
+            StateMachineState::new("review", "Review").notification_count(3),
+            StateMachineState::new("complete", "Complete").final_state(),
+        ],
+        vec![
+            StateMachineTransition::new("submit", "draft", "review").label("Submit"),
+            StateMachineTransition::new("finish", "review", "complete").label("Finish"),
+            StateMachineTransition::new("return", "complete", "draft").label("Return"),
+        ],
+    )
+}
+
+fn host_states(build_disabled: bool) -> Vec<StateMachineState> {
+    vec![
+        StateMachineState::new("intake", "Intake")
+            .status("complete", Tone::Success)
+            .description("Complete."),
+        StateMachineState::new("check", "Check")
+            .status("complete", Tone::Success)
+            .count(0),
+        StateMachineState::new("build", "Build")
+            .status("blocked", Tone::Warning)
+            .description("Blocked: waiting on input.")
+            .notification_count(3)
+            .disabled(build_disabled),
+        StateMachineState::new("verify", "Verify")
+            .status("error", Tone::Danger)
+            .description("Failed.")
+            .notification_count(12),
+        StateMachineState::new("release", "Release")
+            .status("pending", Tone::Neutral)
+            .count(12)
+            .count_label("12 outgoing transitions"),
+    ]
+}
+
+fn host_data(
+    dataset: usize,
+    build_disabled: bool,
+) -> (Vec<StateMachineState>, Vec<StateMachineTransition>) {
+    match dataset {
+        0 => (
+            host_states(build_disabled),
+            vec![
+                StateMachineTransition::new("accept", "intake", "check")
+                    .label("Accept")
+                    .description("Key accept, from Intake to Check. Rule: the form is complete."),
+                StateMachineTransition::new("start", "check", "build").label("Start"),
+                StateMachineTransition::new("retry", "verify", "build").label("Retry"),
+            ],
+        ),
+        1 => (
+            vec![
+                StateMachineState::new("open", "Open").status("complete", Tone::Success),
+                StateMachineState::new("closed", "Closed")
+                    .status("pending", Tone::Neutral)
+                    .count(1),
+            ],
+            vec![StateMachineTransition::new("close", "open", "closed").label("Close")],
+        ),
+        _ => (Vec::new(), Vec::new()),
+    }
+}
+
+fn status_glyph(state: &StateMachineState) -> Option<Glyph> {
+    match state.status.as_deref()? {
+        "complete" => Some(Glyph::CheckCircle),
+        "blocked" => Some(Glyph::WarningTriangle),
+        "error" => Some(Glyph::XCircle),
+        "pending" => Some(Glyph::EllipsisHorizontalCircle),
+        _ => None,
+    }
+}
+
+fn status_hint(state: &StateMachineState) -> String {
+    format!(
+        "{}: {}",
+        state.label,
+        state.status.as_deref().unwrap_or("no status")
+    )
+}
+
+fn menu_target(target: &SequenceMenuTarget) -> String {
+    match target {
+        SequenceMenuTarget::State(key) => key.clone(),
+        SequenceMenuTarget::Transition(key) => format!("transition {key}"),
+        SequenceMenuTarget::Background => String::from("background"),
+    }
 }
 
 fn transition(id: &str, from: &str, to: &str) -> StateMachineTransition {
@@ -674,6 +857,7 @@ impl Default for MachineLab {
             door_event: String::from("none"),
             samples: vec![door_machine(); 6],
             kettles: vec![kettle; 2],
+            sequence: SequenceLab::default(),
         }
     }
 }
@@ -819,6 +1003,234 @@ pub fn state_machine_view(ui: &mut Ui, state: &mut CanvasState) {
                 );
                 ui.add_space(12.0);
             }
+        },
+    );
+    sequence_sections(ui, &mut lab.sequence);
+}
+
+fn sequence_sections(ui: &mut Ui, lab: &mut SequenceLab) {
+    section(
+        ui,
+        "Sequence",
+        "States follow the given order in one row; forward transitions run in lanes above it and reverse ones below, the shortest nearest the row. Choose a state to highlight its outgoing transitions; Tab reaches the row once and the arrow keys move along it. Transition labels are buttons.",
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Toggle sequence width").clicked() {
+                    lab.narrow = !lab.narrow;
+                }
+                if ui.button("Reverse sequence").clicked() {
+                    lab.reversed = !lab.reversed;
+                }
+                if ui.button("Toggle sequence transitions").clicked() {
+                    lab.linked = !lab.linked;
+                }
+                if ui.button("Change transition label").clicked() {
+                    lab.long_label = !lab.long_label;
+                }
+            });
+            let mut states = sequence_states();
+            if lab.reversed {
+                states.reverse();
+            }
+            let transitions = if lab.linked {
+                sequence_transitions(lab.long_label)
+            } else {
+                Vec::new()
+            };
+            let width = if lab.narrow {
+                320.0
+            } else {
+                ui.available_width()
+            };
+            for density in [SequenceDensity::Default, SequenceDensity::Compact] {
+                ui.allocate_ui_with_layout(
+                    vec2(width, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(width);
+                        let response = StateMachineSequence::new(&states, &transitions)
+                            .label(if density == SequenceDensity::Compact {
+                                "Sequence compact"
+                            } else {
+                                "Sequence default"
+                            })
+                            .density(density)
+                            .current(Some("second"))
+                            .selection(&mut lab.selected)
+                            .transition_selection(&mut lab.selected_transition)
+                            .transition_hint(|transition| {
+                                Some(format!(
+                                    "Details for {}",
+                                    transition.label.as_deref().unwrap_or_default()
+                                ))
+                            })
+                            .show(ui);
+                        if let Some(key) = response.transition_action {
+                            lab.action = key;
+                        }
+                        if let Some(menu) = response.context_menu {
+                            lab.action = format!("context {}", menu_target(&menu.target));
+                        }
+                    },
+                );
+                ui.add_space(8.0);
+            }
+            caption(ui, &format!("Last sequence action: {}.", lab.action));
+            let _ = StateMachineSequence::new(&states, &[])
+                .label("Own selection")
+                .default_selection("review")
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = StateMachineSequence::new(&states, &[])
+                .label("States only")
+                .density(SequenceDensity::Compact)
+                .current(Some("review"))
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = StateMachineSequence::new(&[StateMachineState::new("only", "Only state")], &[])
+                .label("Single state")
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = StateMachineSequence::new(&[], &[])
+                .label("Empty sequence")
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Sequence sizes",
+        "Every size at both densities, each selectable on its own. Draft counts two transitions; Review has three notifications.",
+        |ui| {
+            let (states, transitions) = size_states();
+            let mut slots = lab.sizes.iter_mut();
+            for size in SequenceSize::ALL {
+                for density in [SequenceDensity::Default, SequenceDensity::Compact] {
+                    let Some((selected, selected_transition)) = slots.next() else {
+                        return;
+                    };
+                    let name = if density == SequenceDensity::Compact {
+                        "compact"
+                    } else {
+                        "default"
+                    };
+                    caption(ui, &format!("{} {name}", size.name()));
+                    ui.allocate_ui_with_layout(
+                        vec2(544.0, 0.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(544.0);
+                            let _ = StateMachineSequence::new(&states, &transitions)
+                                .label(format!("Sequence {} {name}", size.name()))
+                                .size(size)
+                                .density(density)
+                                .current(Some("review"))
+                                .selection(selected)
+                                .transition_selection(selected_transition)
+                                .show(ui);
+                        },
+                    );
+                }
+            }
+        },
+    );
+    section(
+        ui,
+        "Sequence host",
+        "Statuses with glyphs, counts and notification badges; the host logs every event, may decline a selection, replaces the data and opens its own menus (right-click or Shift+F10). Disabled states stay readable but cannot be chosen.",
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Replace data").clicked() {
+                    lab.dataset = (lab.dataset + 1) % 3;
+                }
+                let decline = if lab.accepts {
+                    "Decline selection"
+                } else {
+                    "Accept selection"
+                };
+                if ui.button(decline).clicked() {
+                    lab.accepts = !lab.accepts;
+                }
+                if ui.button("Toggle Build disabled").clicked() {
+                    lab.build_disabled = !lab.build_disabled;
+                }
+            });
+            let (states, transitions) = host_data(lab.dataset, lab.build_disabled);
+            let before = lab.host_selected.clone();
+            let response = StateMachineSequence::new(&states, &transitions)
+                .label("Host sequence")
+                .density(SequenceDensity::Compact)
+                .current(Some("build"))
+                .selection(&mut lab.host_selected)
+                .transition_selection(&mut lab.host_transition)
+                .adornment(status_glyph)
+                .state_hint(|state| Some(status_hint(state)))
+                .transition_hint(|transition| {
+                    Some(format!(
+                        "{}: {} to {}",
+                        transition.label.as_deref().unwrap_or_default(),
+                        transition.from,
+                        transition.to
+                    ))
+                })
+                .empty(
+                    "Workflow states",
+                    Some("Right-click to add states to the workflow."),
+                )
+                .show(ui);
+            if response.selection_changed {
+                let key = lab
+                    .host_selected
+                    .clone()
+                    .unwrap_or_else(|| String::from("none"));
+                if lab.accepts || lab.host_selected.is_none() {
+                    lab.record(format!("select {key}"));
+                } else {
+                    lab.host_selected = before;
+                    lab.record(format!("select {key} declined"));
+                }
+            }
+            if response.transition_selection_changed {
+                let key = lab
+                    .host_transition
+                    .clone()
+                    .unwrap_or_else(|| String::from("none"));
+                lab.record(format!("select transition {key}"));
+            }
+            if let Some(key) = response.state_action {
+                lab.record(format!("activate {key}"));
+            }
+            if let Some(key) = response.transition_action {
+                lab.record(format!("activate transition {key}"));
+            }
+            if let Some(menu) = response.context_menu {
+                let how = if menu.keyboard { "keyboard" } else { "mouse" };
+                lab.record(format!("menu {} ({how})", menu_target(&menu.target)));
+            }
+            let log = if lab.log.is_empty() {
+                String::from("None")
+            } else {
+                lab.log.join(" | ")
+            };
+            caption(ui, &format!("Event log: {log}"));
+            caption(ui, "Narrow toolbar chrome:");
+            ui.allocate_ui_with_layout(
+                vec2(280.0, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(280.0);
+                    let _ = StateMachineSequence::new(&host_states(false), &[])
+                        .label("Toolbar sequence")
+                        .density(SequenceDensity::Compact)
+                        .current(Some("verify"))
+                        .state_hint(|state| Some(status_hint(state)))
+                        .show(ui);
+                },
+            );
+            caption(ui, "Read-only empty sequence:");
+            let _ = StateMachineSequence::new(&[], &[])
+                .label("Read-only empty sequence")
+                .empty("Read-only empty sequence", Some("No states yet."))
+                .show(ui);
         },
     );
 }

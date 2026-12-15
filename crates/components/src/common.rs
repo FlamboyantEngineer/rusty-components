@@ -10,6 +10,7 @@ use rusty_theme::Theme;
 
 /// The tone of a badge or menu item (`data-tone` in ui-components).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub enum Tone {
     /// Muted, the default.
     #[default]
