@@ -34,7 +34,7 @@ pub(crate) fn select(ui: &Ui, text_id: Id, text: &str, range: &Range<usize>) {
 }
 
 /// The selection of the text area `text_id`, in bytes; a caret at the start before it has one.
-fn selection(ui: &Ui, text_id: Id, text: &str) -> Range<usize> {
+pub(super) fn selection(ui: &Ui, text_id: Id, text: &str) -> Range<usize> {
     TextEditState::load(ui.ctx(), text_id)
         .and_then(|state| state.cursor.char_range())
         .map_or(0..0, |range| {

@@ -6,7 +6,9 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{CodeDiagnostic, CodeEditor, Input};
+use rusty_components::{
+    CodeDiagnostic, CodeEditor, Completion, CompletionAnswer, CompletionRequest, Input,
+};
 
 #[derive(Default)]
 struct Source {
@@ -465,4 +467,210 @@ fn escape_closes_the_find_row() {
             .is_focused()
     );
     assert_eq!(harness.state().selection, Some(17..21));
+}
+
+/// Words to complete: two that start with "to", one whose word starts with it, and a snippet.
+fn vocabulary() -> &'static [Completion] {
+    Box::leak(Box::new([
+        Completion::new("total").kind("variable"),
+        Completion::new("toggle")
+            .kind("function")
+            .description("Flips a flag"),
+        Completion::new("rowTotal").kind("field"),
+        Completion::new("forOf")
+            .kind("snippet")
+            .insert_text("for (const ${item} of ${items}) {\n  ${}\n}"),
+    ]))
+}
+
+fn completing() -> impl Fn(CodeEditor<'_>) -> CodeEditor<'_> + 'static {
+    let words = vocabulary();
+    move |editor| editor.completions(words)
+}
+
+fn option_names(harness: &Harness<'_, Source>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .map(|node| node.accesskit_node().label().unwrap_or_default())
+        .collect()
+}
+
+fn active_option(harness: &Harness<'_, Source>) -> Option<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .find(|node| node.accesskit_node().data().is_selected() == Some(true))
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-CODE-EDITOR-4.1, 4.2: typing opens the list of matches, prefixes before word starts, with
+// the first one active.
+#[test]
+fn typing_opens_the_matches() {
+    let mut harness = harness("", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "to");
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Suggestions")
+            .is_some()
+    );
+    assert_eq!(
+        option_names(&harness),
+        ["total", "toggle Flips a flag", "rowTotal"]
+    );
+    assert_eq!(active_option(&harness).as_deref(), Some("total"));
+}
+
+// RC-CODE-EDITOR-4.3, 4.4: the arrows move the active option, wrapping, and Enter inserts it in
+// place of the word, closing the list.
+#[test]
+fn arrows_and_enter_insert() {
+    let mut harness = harness("let a = ", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "to");
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(active_option(&harness).as_deref(), Some("rowTotal"));
+    harness.key_press(Key::ArrowDown);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(
+        active_option(&harness).as_deref(),
+        Some("toggle Flips a flag")
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().text, "let a = toggle");
+    assert!(harness.query_by_role(Role::ListBox).is_none());
+    assert_eq!(harness.state().selection, Some(14..14));
+}
+
+// RC-CODE-EDITOR-4.3: Escape closes the list until the next edit; Ctrl+Space opens every
+// completion for an empty word.
+#[test]
+fn escape_and_ctrl_space() {
+    let mut harness = harness("", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "to");
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_role(Role::ListBox).is_none());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Source")
+            .is_focused()
+    );
+    type_text(&mut harness, "t");
+    harness.run();
+    assert_eq!(option_names(&harness), ["total", "rowTotal"]);
+    type_text(&mut harness, " ");
+    harness.run();
+    assert!(harness.query_by_role(Role::ListBox).is_none());
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Space);
+    harness.run();
+    assert_eq!(option_names(&harness).len(), 4);
+}
+
+// RC-COMPLETION-LIST-2.8: without indent_with_tab, Tab shows the list after Escape, the next Tab
+// inserts, and the one after that leaves.
+#[test]
+fn tab_shows_then_inserts_then_leaves() {
+    let mut harness = harness("", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "rowT");
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(option_names(&harness), ["rowTotal"]);
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().text, "rowTotal");
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label("Other").is_focused());
+}
+
+// RC-CODE-EDITOR-4.3: pressing an option inserts it and keeps focus in the text area.
+#[test]
+fn pressing_an_option_inserts_it() {
+    let mut harness = harness("", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "to");
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "rowTotal")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().text, "rowTotal");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Source")
+            .is_focused()
+    );
+}
+
+// RC-CODE-EDITOR-4.8: a snippet goes in indented like its line with its first field selected;
+// Tab steps through the fields (moved along by typing in one) and then to the end, and the next
+// Tab leaves.
+#[test]
+fn snippets_step_through_fields() {
+    let mut harness = harness("  ", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "forO");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().text,
+        "  for (const item of items) {\n    \n  }"
+    );
+    assert_eq!(harness.state().selection, Some(13..17));
+    type_text(&mut harness, "x");
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().selection, Some(18..23));
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().selection, Some(31..31));
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().selection, Some(18..23));
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().selection, Some(35..35));
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label("Other").is_focused());
+}
+
+fn mentions(request: &CompletionRequest<'_>) -> Option<CompletionAnswer> {
+    let at = request.value[..request.caret].rfind('@')?;
+    let typed = &request.value[at + 1..request.caret];
+    let options = ["ada", "grace"]
+        .into_iter()
+        .filter(|name| name.starts_with(typed))
+        .map(|name| Completion::new(format!("@{name}")))
+        .collect();
+    Some(CompletionAnswer::new(options).from(at).filter(false))
+}
+
+// RC-CODE-EDITOR-4.6: a source answers its options and the text they replace.
+#[test]
+fn a_source_names_what_it_replaces() {
+    let mut harness = harness("ask ", |editor| editor.completion_source(&mentions));
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "@g");
+    harness.run();
+    assert_eq!(option_names(&harness), ["@grace"]);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().text, "ask @grace");
 }

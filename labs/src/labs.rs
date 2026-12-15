@@ -182,6 +182,8 @@ pub enum Lab {
     CodeBlock,
     /// The code editor.
     CodeEditor,
+    /// The completion list.
+    CompletionList,
     /// LaTeX typeset as math, and the math field.
     MathPreview,
     /// Attachments, their lists and composed attachments.
@@ -454,6 +456,7 @@ impl Lab {
         Self::CommandPalette,
         Self::CodeBlock,
         Self::CodeEditor,
+        Self::CompletionList,
         Self::MathPreview,
         Self::Attachment,
         Self::ImageHotspots,
@@ -627,6 +630,7 @@ impl Lab {
             Self::CommandPalette => "command-palette",
             Self::CodeBlock => "code-block",
             Self::CodeEditor => "code-editor",
+            Self::CompletionList => "completion-list",
             Self::MathPreview => "math-preview",
             Self::Attachment => "attachment",
             Self::ImageHotspots => "image-hotspots",
@@ -806,6 +810,7 @@ impl Lab {
             Self::CommandPalette => "Command palette",
             Self::CodeBlock => "Code block",
             Self::CodeEditor => "Code editor",
+            Self::CompletionList => "Completion list",
             Self::MathPreview => "Math preview",
             Self::Attachment => "Attachment",
             Self::ImageHotspots => "Image hotspots",
@@ -1077,6 +1082,9 @@ impl Lab {
             }
             Self::CodeEditor => {
                 "Source to edit: highlighting, line numbers, indentation keys, bracket pairs."
+            }
+            Self::CompletionList => {
+                "Completions under a caret: kinds, descriptions, groups, documentation, footers."
             }
             Self::MathPreview => {
                 "LaTeX typeset as math through a MathML allow-list, and a field that previews it."
@@ -1438,6 +1446,9 @@ impl Lab {
             Self::CommandPalette => form_labs::command_palette(ui, &mut state.forms),
             Self::CodeBlock => text_labs::code_block(ui, &mut state.text),
             Self::CodeEditor => code_editor_labs::code_editor(ui, &mut state.code_editor),
+            Self::CompletionList => {
+                code_editor_labs::completion_list(ui, &mut state.code_editor);
+            }
             Self::MathPreview => text_labs::math_preview(ui, &mut state.text),
             Self::Attachment => text_labs::attachment(ui, &mut state.text),
             Self::ImageHotspots => text_labs::image_hotspots(ui, &mut state.text),
