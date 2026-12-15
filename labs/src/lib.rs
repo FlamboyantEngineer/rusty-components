@@ -32,6 +32,7 @@ mod number_field_lab;
 mod overlay_labs;
 mod people_labs;
 mod picker_labs;
+mod rich_text_labs;
 mod scroll_labs;
 mod section;
 mod simple_field_labs;

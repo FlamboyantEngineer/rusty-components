@@ -33,6 +33,7 @@ use crate::number_field_lab::{self, NumberFieldState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::people_labs::{self, PeopleState};
 use crate::picker_labs::{self, PickerState};
+use crate::rich_text_labs::{self, RichTextState};
 use crate::scroll_labs::{self, ScrollState};
 use crate::section::{caption, row, section};
 use crate::simple_field_labs::{self, SimpleFieldState};
@@ -198,6 +199,8 @@ pub enum Lab {
     RedlineCompare,
     /// Markdown drawn as prose.
     Markdown,
+    /// A field for formatted text.
+    RichTextEditor,
     /// A comment box with submit, cancel and mentions.
     CommentComposer,
     /// A comment thread with replies, resolve, reactions and activity.
@@ -457,6 +460,7 @@ impl Lab {
         Self::MergeView,
         Self::RedlineCompare,
         Self::Markdown,
+        Self::RichTextEditor,
         Self::CommentComposer,
         Self::CommentThread,
         Self::ChatTranscript,
@@ -628,6 +632,7 @@ impl Lab {
             Self::MergeView => "merge-view",
             Self::RedlineCompare => "redline-compare",
             Self::Markdown => "markdown",
+            Self::RichTextEditor => "rich-text-editor",
             Self::CommentComposer => "comment-composer",
             Self::CommentThread => "comment-thread",
             Self::ChatTranscript => "chat-transcript",
@@ -805,6 +810,7 @@ impl Lab {
             Self::MergeView => "Merge view",
             Self::RedlineCompare => "Redline compare",
             Self::Markdown => "Markdown",
+            Self::RichTextEditor => "Rich text editor",
             Self::CommentComposer => "Comment composer",
             Self::CommentThread => "Comment thread",
             Self::ChatTranscript => "Chat transcript",
@@ -1092,6 +1098,9 @@ impl Lab {
             }
             Self::Markdown => {
                 "Markdown as prose: headings, lists, tasks, quotes, code, tables, links and images."
+            }
+            Self::RichTextEditor => {
+                "Formatted text: headings, lists, tasks, quotes, code, marks and links, with shortcuts and Markdown shortcuts."
             }
             Self::CommentComposer => {
                 "A comment box: post with Ctrl+Enter, cancel, pending and failed saves, compact states and @ mentions."
@@ -1429,6 +1438,7 @@ impl Lab {
             Self::MergeView => text_labs::merge_view(ui, &mut state.text),
             Self::RedlineCompare => text_labs::redline_compare(ui, &mut state.text),
             Self::Markdown => text_labs::markdown(ui, &mut state.text),
+            Self::RichTextEditor => rich_text_labs::rich_text_editor(ui, &mut state.rich_text),
             Self::CommentComposer => {
                 conversation_labs::comment_composer(ui, &mut state.conversation);
             }
@@ -1595,6 +1605,7 @@ pub struct State {
     codes: CodeState,
     text: TextState,
     code_editor: code_editor_labs::CodeEditorState,
+    rich_text: RichTextState,
     conversation: ConversationState,
     characters: CharacterState,
     emoji: EmojiState,
@@ -1645,6 +1656,7 @@ impl Default for State {
             codes: CodeState::default(),
             text: TextState::default(),
             code_editor: code_editor_labs::CodeEditorState::default(),
+            rich_text: RichTextState::default(),
             conversation: ConversationState::default(),
             characters: CharacterState::default(),
             emoji: EmojiState::default(),
