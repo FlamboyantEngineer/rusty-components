@@ -13,8 +13,11 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
   dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
   on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors;
-  and overlays: disclosure and accordion, popover, hover card, dialog and confirmation, unsaved
-  changes guard, drawer, toast, announcer, loading overlay and tour.
+  and navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag
+  handle, trace and reaction bar; and display pieces: marker, skeleton, label, meta line, bubble,
+  message, expand toggle, copy button, save status, inline error, banner, empty state, section
+  header and section; and overlays: disclosure and accordion, popover, hover card, dialog and
+  confirmation, unsaved changes guard, drawer, toast, announcer, loading overlay and tour.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -99,8 +102,10 @@ tools/build-web.sh                               # the same labs for the web, in
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
 `menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `progress`, `shortcut`, `separator`,
 `layout`, `toolbar-row`, `split-view`, `dock-panel`, `chart`, `calendar-heatmap`, `sparkline`,
-`event-chart`, `linked-line-chart`, `disclosure`, `popover`, `hover-card`, `dialog`, `drawer`,
-`toast`, `loading-overlay`, `tour`, `tokens`, `glyphs`.
+`event-chart`, `linked-line-chart`, `marker`, `skeleton`, `label`, `meta-line`, `bubble`,
+`message`, `expand-toggle`, `copy-button`, `save-status`, `inline-error`, `banner`, `empty-state`,
+`section-header`, `disclosure`, `popover`, `hover-card`, `dialog`, `drawer`, `toast`,
+`loading-overlay`, `tour`, `tokens`, `glyphs`.
 
 ## Updating the tokens
 

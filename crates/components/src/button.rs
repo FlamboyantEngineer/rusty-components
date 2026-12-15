@@ -98,7 +98,11 @@ pub struct Button {
     selected: bool,
     full_width: bool,
     enabled: bool,
+    focusable_when_disabled: bool,
+    tab_stop: bool,
+    tooltip: Option<String>,
     position: GroupPosition,
+    glyph_color: Option<Color32>,
 }
 
 impl Button {
@@ -115,7 +119,11 @@ impl Button {
             selected: false,
             full_width: false,
             enabled: true,
+            focusable_when_disabled: false,
+            tab_stop: true,
+            tooltip: None,
             position: GroupPosition::Alone,
+            glyph_color: None,
         }
     }
 
@@ -127,6 +135,12 @@ impl Button {
             icon_only: true,
             ..Self::new(label)
         }
+    }
+
+    /// Draws the glyphs in `color` instead of the text color, as a copy button's check does.
+    pub(crate) fn glyph_color(mut self, color: Option<Color32>) -> Self {
+        self.glyph_color = color;
+        self
     }
 
     /// How the button draws.
@@ -174,6 +188,27 @@ impl Button {
     /// Disables the button: dimmed and not clickable. `ui.add_enabled` does the same.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Keeps a disabled button focusable, so focus is not lost when it turns disabled and a
+    /// tooltip explaining it can be read (`aria-disabled`, RC-BUTTON-1.6).
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
+        self
+    }
+
+    /// Shows `text` in a tooltip on hover and keyboard focus, in place of an icon button's label;
+    /// the label still names the button.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
+    /// Leaves the button out of the tab sequence, for a group that moves focus between its
+    /// buttons with the arrow keys; it still takes clicks and focus.
+    pub(crate) fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.tab_stop = tab_stop;
         self
     }
 
@@ -351,12 +386,14 @@ impl Widget for Button {
                 height,
             )
         };
-        let sense = if !enabled {
+        let sense = if !enabled && !this.focusable_when_disabled {
             Sense::hover()
-        } else if this.pending {
+        } else if !enabled || this.pending {
             Sense::focusable_noninteractive()
-        } else {
+        } else if this.tab_stop {
             Sense::click()
+        } else {
+            Sense::CLICK
         };
         let (rect, response) = ui.allocate_exact_size(desired, sense);
         response.widget_info(|| {
@@ -397,7 +434,11 @@ impl Widget for Button {
                     pos2(*x, rect.center().y - icon / 2.0),
                     Vec2::splat(icon),
                 );
-                glyph.paint(painter, glyph_rect, content_color);
+                let color = match this.glyph_color {
+                    Some(color) if !this.pending && enabled => color,
+                    _ => content_color,
+                };
+                glyph.paint(painter, glyph_rect, color);
                 *x += icon + gap;
             };
             if let Some(glyph) = this.start_glyph {
@@ -428,10 +469,10 @@ impl Widget for Button {
                     );
             }
         }
-        let response = if this.icon_only {
-            tooltip(response, label_text)
-        } else {
-            response
+        let response = match (this.tooltip, this.icon_only) {
+            (Some(text), _) => tooltip(response, text),
+            (None, true) => tooltip(response, label_text),
+            (None, false) => response,
         };
         if this.pending || !enabled {
             response.on_hover_cursor(egui::CursorIcon::NotAllowed)

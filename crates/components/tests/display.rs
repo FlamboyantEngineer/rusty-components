@@ -1,0 +1,416 @@
+//! Behaviour of the display widgets (markers, labels, meta lines, skeletons, bubbles, messages,
+//! feedback, sections and expand toggles), driven through their accessibility tree.
+
+use egui::{Role, accesskit::Live};
+use egui_kittest::{
+    Harness, Node,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Banner, Bubble, Button, CopyButton, EmptyState, EmptyVariant, ExpandToggle, FeedbackAction,
+    InlineError, Label, Marker, MarkerVariant, Message, MessageAlign, MetaLine, SavePhase,
+    SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone, format_meta_line,
+};
+
+fn is_hidden(node: &Node<'_>) -> bool {
+    node.accesskit_node().is_hidden()
+}
+
+fn is_busy(node: &Node<'_>) -> bool {
+    node.accesskit_node().is_busy()
+}
+
+fn live(node: &Node<'_>) -> Live {
+    node.accesskit_node().live()
+}
+
+fn level(node: &Node<'_>) -> Option<usize> {
+    node.accesskit_node().level()
+}
+
+fn expanded(node: &Node<'_>) -> Option<bool> {
+    node.accesskit_node().data().is_expanded()
+}
+
+#[derive(Default)]
+struct Events {
+    log: Vec<String>,
+}
+
+// RC-MARKER-1.1: a marker reads its text; the separator and border variants span the width.
+#[test]
+fn marker_reads_its_text_and_spans_the_width() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_width(400.0);
+        ui.add(Marker::new("Today"));
+        ui.add(Marker::new("New messages").variant(MarkerVariant::Separator));
+    });
+    harness.run();
+    let plain = harness.get_by_role_and_label(Role::Label, "Today");
+    let separator = harness.get_by_role_and_label(Role::Label, "New messages");
+    let plain_width = plain.rect().width();
+    let separator_width = separator.rect().width();
+    assert!(plain_width < 100.0, "a plain marker is as wide as its text");
+    assert!(
+        separator_width > 390.0,
+        "a separator marker spans the width"
+    );
+}
+
+// RC-LABEL-1.1, RC-LABEL-1.4: a label is named by its text, also when only its glyph shows.
+#[test]
+fn label_is_named_by_its_text() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Label::new("Shared").glyph(rusty_components::Glyph::Users));
+        ui.add(
+            Label::new("Starred")
+                .glyph(rusty_components::Glyph::Star)
+                .hide_label(true),
+        );
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "Shared");
+    let hidden = harness.get_by_role_and_label(Role::Label, "Starred");
+    assert!(
+        hidden.rect().width() <= 17.0,
+        "only the 16 px glyph shows when the text is hidden"
+    );
+}
+
+// RC-LABEL-1.6: a cut label keeps its full text as its name.
+#[test]
+fn truncated_label_keeps_its_full_text() {
+    let text = "A rather long label that cannot fit in the narrow column";
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_max_width(120.0);
+        ui.add(Label::new(text).truncate(true));
+    });
+    harness.run();
+    let label = harness.get_by_role_and_label(Role::Label, text);
+    assert!(
+        label.rect().width() <= 120.5,
+        "the label is cut to the column"
+    );
+}
+
+// RC-META-LINE-1.1, RC-META-LINE-1.4: blank entries are skipped and zero is kept.
+#[test]
+fn meta_line_text_form_skips_blank_entries() {
+    assert_eq!(
+        format_meta_line(["Ada", "", "  ", "0", "3 min"]),
+        "Ada · 0 · 3 min"
+    );
+    assert_eq!(format_meta_line(Vec::<&str>::new()), "");
+}
+
+// RC-META-LINE-1.6: a named meta line is a group of its entries.
+#[test]
+fn named_meta_line_is_a_group() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(MetaLine::new(["Ada", "", "2 replies"]).name("Details"));
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Details");
+    harness.get_by_role_and_label(Role::Label, "Ada");
+    harness.get_by_role_and_label(Role::Label, "2 replies");
+    assert_eq!(
+        harness.query_all_by_role(Role::Label).count(),
+        2,
+        "the blank entry draws nothing"
+    );
+}
+
+// RC-SKELETON-2.1, RC-SKELETON-4.1: loading content is hidden and busy, and shows when loaded.
+#[test]
+fn skeleton_hides_content_while_loading() {
+    let mut harness = Harness::new_ui_state(
+        |ui, loading: &mut bool| {
+            Skeleton::new().loading(*loading).show(ui, |ui| {
+                ui.add(Button::new("Open"));
+            });
+            ui.add(SkeletonText::new(2));
+        },
+        true,
+    );
+    harness.run_steps(2);
+    let hidden = harness
+        .query_by_role_and_label(Role::Button, "Open")
+        .is_none_or(|button| is_hidden(&button));
+    assert!(hidden, "loading content is hidden");
+    *harness.state_mut() = false;
+    harness.run_steps(2);
+    let button = harness.get_by_role_and_label(Role::Button, "Open");
+    assert!(!is_hidden(&button), "loaded content shows");
+}
+
+// RC-BUBBLE-1.1: an end-aligned bubble sits at the end of the row and fits its content.
+#[test]
+fn end_bubble_sits_at_the_end() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_width(500.0);
+        Bubble::new().align(MessageAlign::End).show(ui, |ui| {
+            ui.label("Hello");
+        });
+    });
+    harness.run();
+    let text = harness.get_by_label("Hello");
+    assert!(text.rect().max.x > 450.0, "the bubble's text is at the end");
+}
+
+// RC-MESSAGE-1.1: a message is an article named by the caller, busy while it streams.
+#[test]
+fn message_is_a_named_article() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_width(500.0);
+        Message::new("Message from Ada")
+            .avatar("AL")
+            .header("Ada")
+            .streaming(true)
+            .show(ui, |ui| {
+                Bubble::new().show(ui, |ui| {
+                    ui.label("Good morning");
+                });
+            });
+    });
+    harness.run();
+    let article = harness.get_by_role_and_label(Role::Article, "Message from Ada");
+    assert!(is_busy(&article), "a streaming message is busy");
+    harness.get_by_label("Good morning");
+}
+
+// RC-INLINE-ERROR-1.1, RC-INLINE-ERROR-2.1: a danger message is an assertive alert; a warning a
+// polite status.
+#[test]
+fn inline_error_message_is_the_live_region() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = InlineError::new("Could not save").show(ui);
+        let _ = InlineError::new("Name is long")
+            .tone(Tone::Warning)
+            .show(ui);
+    });
+    harness.run();
+    let alert = harness.get_by_role_and_label(Role::Alert, "Could not save");
+    assert_eq!(live(&alert), Live::Assertive);
+    let status = harness.get_by_role_and_label(Role::Status, "Name is long");
+    assert_eq!(live(&status), Live::Polite);
+}
+
+// RC-INLINE-ERROR-1.3, RC-INLINE-ERROR-1.6: Retry and suggested actions report activation.
+#[test]
+fn inline_error_reports_retry_and_actions() {
+    let mut harness = Harness::new_ui_state(
+        |ui, events: &mut Events| {
+            let response = InlineError::new("Could not load")
+                .retry()
+                .action(FeedbackAction::new("details", "Show details"))
+                .show(ui);
+            if response.retry {
+                events.log.push("retry".to_owned());
+            }
+            if let Some(action) = response.action {
+                events.log.push(action);
+            }
+        },
+        Events::default(),
+    );
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Show details")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().log, ["retry", "details"]);
+}
+
+// RC-BANNER-2.1, RC-BANNER-1.3: a banner's content is its live region and dismiss reports.
+#[test]
+fn banner_announces_and_dismisses() {
+    let mut harness = Harness::new_ui_state(
+        |ui, events: &mut Events| {
+            let response = Banner::new("offline")
+                .tone(Tone::Danger)
+                .title("Offline")
+                .description("Changes are kept until you reconnect.")
+                .dismissible(true)
+                .show(ui);
+            if response.dismissed {
+                events.log.push("dismissed".to_owned());
+            }
+        },
+        Events::default(),
+    );
+    harness.run();
+    let alert =
+        harness.get_by_role_and_label(Role::Alert, "Offline Changes are kept until you reconnect.");
+    assert_eq!(live(&alert), Live::Assertive);
+    harness
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().log, ["dismissed"]);
+}
+
+// RC-SAVE-STATUS-1.1 to 1.3: the label follows the phase; Retry shows only after a failure.
+#[test]
+fn save_status_words_each_phase() {
+    let mut harness = Harness::new_ui_state(
+        |ui, phase: &mut SavePhase| {
+            let _ = SaveStatus::new("status", *phase).retry(true).show(ui);
+        },
+        SavePhase::Saving,
+    );
+    harness.run();
+    harness.get_by_role(Role::Status);
+    harness.get_by_label("Saving…");
+    assert!(harness.query_by_label("Retry").is_none());
+    *harness.state_mut() = SavePhase::Error;
+    harness.run();
+    harness.get_by_label("Not saved");
+    harness.get_by_role_and_label(Role::Button, "Retry");
+}
+
+// RC-SAVE-STATUS-1.4: the saved label leaves after `hide_saved_after`.
+#[test]
+fn saved_label_leaves_on_schedule() {
+    let mut harness = Harness::builder().with_step_dt(0.1).build_ui(|ui| {
+        let _ = SaveStatus::new("status", SavePhase::Saved)
+            .hide_saved_after(1.0)
+            .show(ui);
+    });
+    harness.run_steps(2);
+    harness.get_by_label("Saved");
+    harness.run_steps(20);
+    assert!(harness.query_by_label("Saved").is_none(), "the label left");
+}
+
+// RC-EMPTY-STATE-1.1, RC-EMPTY-STATE-1.4: the title is a heading one below the section's; a
+// loading notice is a polite status.
+#[test]
+fn empty_state_heading_and_loading_status() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Section::new("Files").heading_level(2).show(
+            ui,
+            |_| {},
+            |ui| {
+                EmptyState::new("No files yet")
+                    .description("Upload a file to start.")
+                    .show(ui, |_| {});
+            },
+        );
+        EmptyState::new("Loading files")
+            .variant(EmptyVariant::Loading)
+            .show(ui, |_| {});
+    });
+    harness.run_steps(3);
+    let heading = harness.get_by_role_and_label(Role::Heading, "No files yet");
+    assert_eq!(level(&heading), Some(3));
+    let status = harness.get_by_role_and_label(Role::Status, "Loading files");
+    assert_eq!(live(&status), Live::Polite);
+}
+
+// RC-SECTION-HEADER-1.3, RC-SECTION-HEADER-2.1: a section is a region named by its title; headings
+// take one level below the enclosing section, 3 outside any.
+#[test]
+fn sections_nest_heading_levels() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Section::new("Settings").show(
+            ui,
+            |_| {},
+            |ui| {
+                let _ = Section::new("Display").show(
+                    ui,
+                    |_| {},
+                    |ui| {
+                        ui.label("Theme");
+                    },
+                );
+            },
+        );
+        SectionHeader::new("Standalone").show(ui, |_| {});
+    });
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Region, "Settings");
+    let outer = harness.get_by_role_and_label(Role::Heading, "Settings");
+    let inner = harness.get_by_role_and_label(Role::Heading, "Display");
+    let alone = harness.get_by_role_and_label(Role::Heading, "Standalone");
+    assert_eq!(level(&outer), Some(3));
+    assert_eq!(level(&inner), Some(4));
+    assert_eq!(level(&alone), Some(3));
+}
+
+// RC-SECTION-HEADER-2.2: a collapsible section's title toggles its content.
+#[test]
+fn collapsible_section_toggles_its_content() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Section::new("Advanced")
+            .collapsible(true)
+            .default_expanded(false)
+            .show(
+                ui,
+                |_| {},
+                |ui| {
+                    ui.label("Hidden option");
+                },
+            );
+    });
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Hidden option").is_none());
+    let trigger = harness.get_by_role_and_label(Role::Button, "Advanced");
+    assert_eq!(expanded(&trigger), Some(false));
+    trigger.click();
+    harness.run_steps(2);
+    harness.get_by_label("Hidden option");
+    let trigger = harness.get_by_role_and_label(Role::Button, "Advanced");
+    assert_eq!(expanded(&trigger), Some(true));
+}
+
+// RC-EXPAND-TOGGLE-1.1, RC-EXPAND-TOGGLE-1.2: the toggle flips its state and is named for the
+// next action.
+#[test]
+fn expand_toggle_flips_and_renames() {
+    let mut harness = Harness::new_ui_state(
+        |ui, expanded: &mut bool| {
+            ui.add(ExpandToggle::new(expanded));
+        },
+        false,
+    );
+    harness.run();
+    let toggle = harness.get_by_role_and_label(Role::Button, "Expand");
+    assert_eq!(expanded(&toggle), Some(false));
+    toggle.click();
+    harness.run();
+    assert!(*harness.state());
+    let toggle = harness.get_by_role_and_label(Role::Button, "Collapse");
+    assert_eq!(expanded(&toggle), Some(true));
+}
+
+// RC-EXPAND-TOGGLE-1.5: a row that cannot expand keeps an empty box and no button.
+#[test]
+fn leaf_expand_toggle_draws_no_button() {
+    let mut harness = Harness::new_ui_state(
+        |ui, expanded: &mut bool| {
+            ui.add(ExpandToggle::new(expanded).expandable(false));
+        },
+        false,
+    );
+    harness.run();
+    assert_eq!(harness.query_all_by_role(Role::Button).count(), 0);
+}
+
+// RC-COPY-BUTTON-1.1: pressing copies the value and reads "Copied".
+#[test]
+fn copy_button_copies_and_announces() {
+    let mut harness = Harness::new_ui_state(
+        |ui, events: &mut Events| {
+            if CopyButton::new("  token-42 ").show(ui).copied {
+                events.log.push("copied".to_owned());
+            }
+        },
+        Events::default(),
+    );
+    harness.get_by_role_and_label(Role::Button, "Copy").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().log, ["copied"]);
+    let status = harness.get_by_role_and_label(Role::Status, "Copied");
+    assert_eq!(live(&status), Live::Polite);
+}

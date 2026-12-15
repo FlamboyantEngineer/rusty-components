@@ -1,0 +1,523 @@
+//! Zoom control: zoom out, a slider over the zoom levels, zoom in and the percentage, with
+//! optional presets and a reset (`specs/ZOOM-CONTROL.md`).
+
+use egui::{
+    CursorIcon, Event, Id, Key, MouseWheelUnit, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Button, DropdownMenu, Glyph, MenuItem, Variant,
+    common::{focus_visible, paint_focus_halo},
+};
+
+/// The zoom levels, in percent, a control steps through when the caller gives none.
+pub const DEFAULT_ZOOM_LEVELS: [f64; 9] =
+    [25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0, 400.0];
+
+const TOLERANCE: f64 = 1e-9;
+/// One wheel notch, in points, as a browser reports a mouse wheel (`deltaY: 100`).
+const NOTCH: f32 = 100.0;
+
+/// Finite levels in ascending order without duplicates (RC-ZOOM-CONTROL-1.2).
+fn sorted_levels(levels: &[f64]) -> Vec<f64> {
+    let mut sorted: Vec<f64> = levels.iter().copied().filter(|l| l.is_finite()).collect();
+    sorted.sort_by(f64::total_cmp);
+    sorted.dedup();
+    sorted
+}
+
+/// The level above (`up`) or below `value`, or none past the last or first level: a value
+/// between levels steps to the neighbouring level on that side (RC-ZOOM-CONTROL-1.3).
+pub fn find_next_zoom_level(levels: &[f64], value: f64, up: bool) -> Option<f64> {
+    let levels = sorted_levels(levels);
+    if let Some(exact) = levels
+        .iter()
+        .position(|&level| level.to_bits() == value.to_bits())
+    {
+        return if up {
+            levels.get(exact + 1).copied()
+        } else {
+            exact.checked_sub(1).map(|index| levels[index])
+        };
+    }
+    if up {
+        levels.into_iter().find(|&level| level > value + TOLERANCE)
+    } else {
+        levels
+            .into_iter()
+            .rev()
+            .find(|&level| level < value - TOLERANCE)
+    }
+}
+
+/// The slider's stops: the levels, with a value between or past them as a stop of its own, and
+/// the value's stop (RC-ZOOM-CONTROL-1.4).
+fn slider_stops(levels: &[f64], value: f64) -> (Vec<f64>, usize) {
+    if let Some(index) = levels
+        .iter()
+        .position(|&level| level.to_bits() == value.to_bits() || (level - value).abs() < TOLERANCE)
+    {
+        return (levels.to_vec(), index);
+    }
+    let index = levels
+        .iter()
+        .position(|&level| level > value)
+        .unwrap_or(levels.len());
+    let mut stops = levels.to_vec();
+    stops.insert(index, value);
+    (stops, index)
+}
+
+/// A percentage as the control shows it, without rounding: `137.5%`, `1,600%`.
+pub fn format_zoom(value: f64) -> String {
+    let text = format!("{value}");
+    let (whole, fraction) = text
+        .split_once('.')
+        .map_or((text.as_str(), None), |(w, f)| (w, Some(f)));
+    let (sign, digits) = whole.strip_prefix('-').map_or(("", whole), |d| ("-", d));
+    let mut grouped = String::new();
+    for (position, digit) in digits.chars().enumerate() {
+        if position > 0 && (digits.len() - position).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    match fraction {
+        Some(fraction) => format!("{sign}{grouped}.{fraction}%"),
+        None => format!("{sign}{grouped}%"),
+    }
+}
+
+/// A preset of the preset menu (RC-ZOOM-CONTROL-1.10).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ZoomPreset {
+    /// A percentage, shown like the value, that requests that zoom.
+    Percent(f64),
+    /// A named preset, such as fit to width, that the caller resolves by `id`.
+    Named {
+        /// What choosing it reports.
+        id: String,
+        /// What it reads.
+        label: String,
+    },
+}
+
+impl ZoomPreset {
+    /// A named preset.
+    pub fn named(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self::Named {
+            id: id.into(),
+            label: label.into(),
+        }
+    }
+}
+
+/// What a zoom control did this frame.
+#[derive(Debug)]
+pub struct ZoomResponse {
+    /// The group.
+    pub response: Response,
+    /// The zoom requested this frame, already applied to the value.
+    pub requested: Option<f64>,
+    /// The id of the named preset chosen this frame, for the caller to resolve.
+    pub preset: Option<String>,
+}
+
+/// A zoom percentage with the controls that request other levels: zoom out, a slider over the
+/// levels, zoom in and the value, then optional presets and a reset (RC-ZOOM-CONTROL-1).
+///
+/// The value may lie between levels, such as a fit-to-width zoom; every request is applied to
+/// the bound value and reported in [`ZoomResponse::requested`].
+#[must_use = "show it with `.show(ui)`"]
+pub struct ZoomControl<'a> {
+    value: &'a mut f64,
+    levels: Vec<f64>,
+    size: Size,
+    reset: Option<f64>,
+    presets: Vec<ZoomPreset>,
+    enabled: bool,
+    wheel: bool,
+    label: String,
+}
+
+impl<'a> ZoomControl<'a> {
+    /// A control over `value`, in percent (`100.0` is 100%), stepping the default levels.
+    pub fn new(value: &'a mut f64) -> Self {
+        Self {
+            value,
+            levels: DEFAULT_ZOOM_LEVELS.to_vec(),
+            size: Size::Sm,
+            reset: None,
+            presets: Vec::new(),
+            enabled: true,
+            wheel: true,
+            label: "Zoom".to_owned(),
+        }
+    }
+
+    /// The zoom levels in percent; sorted, deduplicated and finite ones only.
+    pub fn levels(mut self, levels: impl Into<Vec<f64>>) -> Self {
+        self.levels = levels.into();
+        self
+    }
+
+    /// Sizes the buttons and the slider; small by default (RC-ZOOM-CONTROL-1.9).
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A reset button after the value that requests `value` (RC-ZOOM-CONTROL-1.6).
+    pub fn reset(mut self, value: f64) -> Self {
+        self.reset = Some(value);
+        self
+    }
+
+    /// A preset menu after the value (RC-ZOOM-CONTROL-1.10).
+    pub fn presets(mut self, presets: Vec<ZoomPreset>) -> Self {
+        self.presets = presets;
+        self
+    }
+
+    /// Disables every part (RC-ZOOM-CONTROL-1.7).
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Whether the wheel over the control steps the zoom; on by default (RC-ZOOM-CONTROL-1.11).
+    pub fn zooms_on_wheel(mut self, wheel: bool) -> Self {
+        self.wheel = wheel;
+        self
+    }
+
+    /// Names the group; "Zoom" by default.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// Draws the control.
+    pub fn show(self, ui: &mut Ui) -> ZoomResponse {
+        let theme = Theme::of(ui);
+        let enabled = self.enabled && ui.is_enabled();
+        let levels = sorted_levels(&self.levels);
+        let value = *self.value;
+        let id = ui.make_persistent_id(("zoom-control", &self.label));
+        let mut requested = None;
+        let mut preset = None;
+        let previous = find_next_zoom_level(&levels, value, false);
+        let next = find_next_zoom_level(&levels, value, true);
+        let inner = ui.horizontal(|ui| {
+            // .ui-zoom-control { gap: 4px }
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let step = |glyph: Glyph, name: &str, target: Option<f64>| {
+                Button::icon(glyph, name)
+                    .variant(Variant::Ghost)
+                    .size(self.size)
+                    .enabled(enabled && target.is_some())
+                    .focusable_when_disabled(enabled)
+            };
+            if ui.add(step(Glyph::Minus, "Zoom out", previous)).clicked() {
+                requested = previous;
+            }
+            if let Some(level) = self.slider(ui, id.with("slider"), &levels, value, enabled) {
+                requested = Some(level);
+            }
+            if ui.add(step(Glyph::Plus, "Zoom in", next)).clicked() {
+                requested = next;
+            }
+            self.value_label(ui, value, enabled, &theme);
+            if !self.presets.is_empty() {
+                let trigger = Button::icon(Glyph::ChevronDown, "Zoom presets")
+                    .variant(Variant::Ghost)
+                    .size(self.size)
+                    .enabled(enabled);
+                let menu_size = if self.size == Size::Xs {
+                    Size::Sm
+                } else {
+                    self.size
+                };
+                let (_, chosen) =
+                    DropdownMenu::from_button(trigger)
+                        .size(menu_size)
+                        .show(ui, |menu| {
+                            let mut chosen = None;
+                            for entry in &self.presets {
+                                match entry {
+                                    ZoomPreset::Percent(percent) => {
+                                        if menu.add(MenuItem::new(format_zoom(*percent))).clicked()
+                                        {
+                                            chosen = Some(Err(*percent));
+                                        }
+                                    }
+                                    ZoomPreset::Named { id, label } => {
+                                        if menu.add(MenuItem::new(label.as_str())).clicked() {
+                                            chosen = Some(Ok(id.clone()));
+                                        }
+                                    }
+                                }
+                            }
+                            chosen
+                        });
+                match chosen.flatten() {
+                    Some(Ok(id)) => preset = Some(id),
+                    Some(Err(percent)) => requested = Some(percent),
+                    None => {}
+                }
+            }
+            if let Some(reset) = self.reset {
+                let at_reset = (value - reset).abs() < TOLERANCE;
+                let button = Button::icon(Glyph::ArrowPath, "Reset zoom")
+                    .variant(Variant::Ghost)
+                    .size(self.size)
+                    .enabled(enabled && !at_reset)
+                    .focusable_when_disabled(enabled);
+                if ui.add(button).clicked() {
+                    requested = Some(reset);
+                }
+            }
+        });
+        let response = inner.response;
+        let name = self.label.clone();
+        response.widget_info(|| WidgetInfo::labeled(Role::Group, enabled, &name));
+        if enabled && self.wheel && requested.is_none() {
+            requested = wheel_step(ui, id, &response, &levels, value);
+        }
+        if let Some(level) = requested {
+            *self.value = level;
+        }
+        ZoomResponse {
+            response,
+            requested,
+            preset,
+        }
+    }
+
+    /// The slider over the stops; returns the level it requests this frame.
+    fn slider(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        levels: &[f64],
+        value: f64,
+        enabled: bool,
+    ) -> Option<f64> {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        // --ref-zoom-control-slider-width, -track and -thumb by size.
+        let (width, track, thumb) = match self.size {
+            Size::Xs => (72.0, 2.0, 10.0),
+            Size::Sm => (96.0, 4.0, 14.0),
+            Size::Md => (112.0, 4.0, 16.0),
+            Size::Lg => (136.0, 6.0, 20.0),
+        };
+        let height = self.size.control_height(tokens);
+        // .ui-zoom-control__slider { margin: 0 4px }
+        ui.add_space(4.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let sense = if enabled {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, id, sense);
+        ui.add_space(4.0);
+        let (stops, index) = slider_stops(levels, value);
+        let last = stops.len().saturating_sub(1);
+        let x_of = |stop: usize| {
+            let t = if last == 0 {
+                0.0
+            } else {
+                stop as f32 / last as f32
+            };
+            rect.min.x + thumb / 2.0 + t * (width - thumb)
+        };
+        let mut target = None;
+        if response.has_focus() {
+            crate::fit::hold_arrows(ui, &response);
+            ui.input(|input| {
+                if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowUp) {
+                    target = Some((index + 1).min(last));
+                } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowDown) {
+                    target = Some(index.saturating_sub(1));
+                } else if input.key_pressed(Key::Home) {
+                    target = Some(0);
+                } else if input.key_pressed(Key::End) {
+                    target = Some(last);
+                }
+            });
+        }
+        if (response.dragged() || response.clicked())
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let t = ((pointer.x - rect.min.x - thumb / 2.0) / (width - thumb)).clamp(0.0, 1.0);
+            target = Some((t * last as f32).round() as usize);
+        }
+        let shown = format_zoom(value);
+        response.widget_info(|| {
+            let mut info = WidgetInfo::slider(enabled, index as f64, "Zoom level");
+            info.current_text_value = Some(shown.clone());
+            info
+        });
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            let track_rect =
+                Rect::from_center_size(rect.center(), vec2(width - thumb + track, track));
+            painter.rect_filled(
+                track_rect,
+                rusty_theme::radius(tokens.radius_full.min(127.0)),
+                fade(theme.border_strong(), enabled, &theme),
+            );
+            let center = pos2(x_of(index), rect.center().y);
+            let ring = if enabled {
+                theme.accent()
+            } else {
+                theme.border_strong()
+            };
+            painter.circle(
+                center,
+                thumb / 2.0 - 1.0,
+                theme.raised(),
+                Stroke::new(2.0, ring),
+            );
+            if focus_visible(&response) {
+                paint_focus_halo(painter, rect, rusty_theme::radius(tokens.radius_xs), &theme);
+            }
+        }
+        if enabled {
+            response.on_hover_cursor(CursorIcon::PointingHand);
+        }
+        target
+            .filter(|&stop| stop != index)
+            .and_then(|stop| stops.get(stop).copied())
+    }
+
+    fn value_label(&self, ui: &mut Ui, value: f64, enabled: bool, theme: &Theme) {
+        let tokens = theme.tokens;
+        let font_size = match self.size {
+            Size::Xs => tokens.font_size_xs,
+            Size::Lg => tokens.font_size,
+            Size::Sm | Size::Md => tokens.font_size_sm,
+        };
+        let font = theme.font(font_size, Weight::Regular);
+        // .ui-zoom-control__value { min-width: 6ch; text-align: end }
+        let min = crate::common::galley(ui, "000000", font.clone()).size().x;
+        let text = crate::common::galley(ui, format_zoom(value), font);
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(text.size().x.max(min), text.size().y), Sense::hover());
+        let shown = text.text().to_owned();
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, enabled, &shown));
+        let color = if enabled { theme.text() } else { theme.muted() };
+        ui.painter()
+            .galley(pos2(rect.max.x - text.size().x, rect.min.y), text, color);
+    }
+}
+
+fn fade(color: egui::Color32, enabled: bool, theme: &Theme) -> egui::Color32 {
+    if enabled {
+        color
+    } else {
+        theme.disabled(color)
+    }
+}
+
+/// Steps the zoom once per wheel notch over the control, adding small trackpad deltas up to a
+/// notch, and keeps the page still while it does (RC-ZOOM-CONTROL-1.11).
+fn wheel_step(ui: &Ui, id: Id, response: &Response, levels: &[f64], value: f64) -> Option<f64> {
+    if !response.contains_pointer() {
+        return None;
+    }
+    let acc_id = id.with("wheel");
+    let mut accumulated: f32 = ui.data(|data| data.get_temp(acc_id)).unwrap_or(0.0);
+    let mut steps: i32 = 0;
+    let mut used = false;
+    ui.input(|input| {
+        for event in &input.events {
+            if let Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+                ..
+            } = event
+            {
+                // The zoom gesture, and a mostly sideways wheel, stay with the system.
+                if modifiers.ctrl || modifiers.command || delta.x.abs() > delta.y.abs() {
+                    continue;
+                }
+                used = true;
+                match unit {
+                    MouseWheelUnit::Point => {
+                        accumulated += delta.y;
+                        while accumulated >= NOTCH {
+                            steps += 1;
+                            accumulated -= NOTCH;
+                        }
+                        while accumulated <= -NOTCH {
+                            steps -= 1;
+                            accumulated += NOTCH;
+                        }
+                    }
+                    MouseWheelUnit::Line | MouseWheelUnit::Page => {
+                        if delta.y > 0.0 {
+                            steps += 1;
+                        } else if delta.y < 0.0 {
+                            steps -= 1;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(acc_id, accumulated));
+    if used {
+        ui.ctx()
+            .input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);
+    }
+    let mut level = value;
+    let mut moved = false;
+    for _ in 0..steps.unsigned_abs() {
+        match find_next_zoom_level(levels, level, steps > 0) {
+            Some(next) => {
+                level = next;
+                moved = true;
+            }
+            None => break,
+        }
+    }
+    moved.then_some(level)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-ZOOM-CONTROL-1.3: steps reach the neighbouring level, from between levels too.
+    #[test]
+    fn steps_to_neighbouring_levels() {
+        let levels = DEFAULT_ZOOM_LEVELS;
+        assert_eq!(find_next_zoom_level(&levels, 100.0, true), Some(125.0));
+        assert_eq!(find_next_zoom_level(&levels, 137.5, false), Some(125.0));
+        assert_eq!(find_next_zoom_level(&levels, 137.5, true), Some(150.0));
+        assert_eq!(find_next_zoom_level(&levels, 400.0, true), None);
+        assert_eq!(find_next_zoom_level(&levels, 25.0, false), None);
+    }
+
+    // RC-ZOOM-CONTROL-1.4: a value between levels is a stop of its own.
+    #[test]
+    fn value_between_levels_is_a_stop() {
+        let (stops, index) = slider_stops(&[50.0, 100.0, 200.0], 137.5);
+        assert_eq!(stops, vec![50.0, 100.0, 137.5, 200.0]);
+        assert_eq!(index, 2);
+    }
+
+    // RC-ZOOM-CONTROL-1.5: the percentage is not rounded and is grouped.
+    #[test]
+    fn formats_without_rounding() {
+        assert_eq!(format_zoom(137.5), "137.5%");
+        assert_eq!(format_zoom(100.0), "100%");
+        assert_eq!(format_zoom(1600.0), "1,600%");
+    }
+}

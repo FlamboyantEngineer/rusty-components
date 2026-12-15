@@ -9,7 +9,9 @@ use rusty_components::{
 };
 
 use crate::chart_labs::{self, ChartState};
+use crate::display_labs::{self, DisplayState};
 use crate::layout_labs::{self, LayoutState};
+use crate::navigation_labs::{self, NavigationState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::section::{caption, row, section};
 
@@ -67,6 +69,48 @@ pub enum Lab {
     EventChart,
     /// Linked line charts with cursors.
     LinkedLineChart,
+    /// Location trails.
+    Breadcrumb,
+    /// Rows that keep what fits.
+    OverflowList,
+    /// Site navigation.
+    NavigationMenu,
+    /// Rows of actions.
+    ActionRow,
+    /// Zoom controls.
+    ZoomControl,
+    /// Drag handles.
+    DragHandle,
+    /// Agent steps.
+    Trace,
+    /// Reaction chips.
+    ReactionBar,
+    /// Markers.
+    Marker,
+    /// Skeletons.
+    Skeleton,
+    /// Labels.
+    Label,
+    /// Meta lines.
+    MetaLine,
+    /// Bubbles.
+    Bubble,
+    /// Messages.
+    Message,
+    /// Expand toggles.
+    ExpandToggle,
+    /// Copy buttons.
+    CopyButton,
+    /// Save statuses.
+    SaveStatus,
+    /// Inline errors.
+    InlineError,
+    /// Banners.
+    Banner,
+    /// Empty states.
+    EmptyState,
+    /// Section headers and sections.
+    SectionHeader,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -91,7 +135,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 56] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -117,6 +161,27 @@ impl Lab {
         Self::Sparkline,
         Self::EventChart,
         Self::LinkedLineChart,
+        Self::Breadcrumb,
+        Self::OverflowList,
+        Self::NavigationMenu,
+        Self::ActionRow,
+        Self::ZoomControl,
+        Self::DragHandle,
+        Self::Trace,
+        Self::ReactionBar,
+        Self::Marker,
+        Self::Skeleton,
+        Self::Label,
+        Self::MetaLine,
+        Self::Bubble,
+        Self::Message,
+        Self::ExpandToggle,
+        Self::CopyButton,
+        Self::SaveStatus,
+        Self::InlineError,
+        Self::Banner,
+        Self::EmptyState,
+        Self::SectionHeader,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -157,6 +222,27 @@ impl Lab {
             Self::Sparkline => "sparkline",
             Self::EventChart => "event-chart",
             Self::LinkedLineChart => "linked-line-chart",
+            Self::Breadcrumb => "breadcrumb",
+            Self::OverflowList => "overflow-list",
+            Self::NavigationMenu => "navigation-menu",
+            Self::ActionRow => "action-row",
+            Self::ZoomControl => "zoom-control",
+            Self::DragHandle => "drag-handle",
+            Self::Trace => "trace",
+            Self::ReactionBar => "reaction-bar",
+            Self::Marker => "marker",
+            Self::Skeleton => "skeleton",
+            Self::Label => "label",
+            Self::MetaLine => "meta-line",
+            Self::Bubble => "bubble",
+            Self::Message => "message",
+            Self::ExpandToggle => "expand-toggle",
+            Self::CopyButton => "copy-button",
+            Self::SaveStatus => "save-status",
+            Self::InlineError => "inline-error",
+            Self::Banner => "banner",
+            Self::EmptyState => "empty-state",
+            Self::SectionHeader => "section-header",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -203,6 +289,27 @@ impl Lab {
             Self::Sparkline => "Sparkline",
             Self::EventChart => "Event chart",
             Self::LinkedLineChart => "Linked line chart",
+            Self::Breadcrumb => "Breadcrumb",
+            Self::OverflowList => "Overflow list",
+            Self::NavigationMenu => "Navigation menu",
+            Self::ActionRow => "Action row",
+            Self::ZoomControl => "Zoom control",
+            Self::DragHandle => "Drag handle",
+            Self::Trace => "Trace",
+            Self::ReactionBar => "Reaction bar",
+            Self::Marker => "Marker",
+            Self::Skeleton => "Skeleton",
+            Self::Label => "Label",
+            Self::MetaLine => "Meta line",
+            Self::Bubble => "Bubble",
+            Self::Message => "Message",
+            Self::ExpandToggle => "Expand toggle",
+            Self::CopyButton => "Copy button",
+            Self::SaveStatus => "Save status",
+            Self::InlineError => "Inline error",
+            Self::Banner => "Banner",
+            Self::EmptyState => "Empty state",
+            Self::SectionHeader => "Section header",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -268,6 +375,63 @@ impl Lab {
             Self::LinkedLineChart => {
                 "Channels on one shared axis with cursors, markers, placements and a readings table."
             }
+            Self::Breadcrumb => {
+                "Location trails: links to each container, menus of nearby places and a menu of hidden crumbs."
+            }
+            Self::OverflowList => {
+                "One row that keeps as many items as fit, the rest counted at one end, with priorities."
+            }
+            Self::NavigationMenu => {
+                "Site navigation: top-level links and items whose panels open on press or a resting mouse."
+            }
+            Self::ActionRow => {
+                "Actions as data: icon buttons with tooltips, toggles, menus, a toolbar and a more menu."
+            }
+            Self::ZoomControl => {
+                "Zoom out and in, a slider over the levels, the percentage, presets and a reset."
+            }
+            Self::DragHandle => "The drag button of a row that reorders, out of the tab sequence.",
+            Self::Trace => "What an agent did, a line per step, with collapsible details.",
+            Self::ReactionBar => {
+                "Reaction chips that toggle the reader's reaction, read-only chips and a summary chip."
+            }
+            Self::Marker => {
+                "Muted lines that set apart a point in a list: plain, between rules or over a rule."
+            }
+            Self::Skeleton => {
+                "Placeholder blocks and text, and content hidden behind a placeholder while it loads."
+            }
+            Self::Label => {
+                "A glyph and a text sized together, cut with a tooltip, or the glyph alone."
+            }
+            Self::MetaLine => "Muted metadata joined by middots, skipping blank entries.",
+            Self::Bubble => {
+                "Message surfaces in seven variants on either side, grouped and with reactions."
+            }
+            Self::Message => {
+                "Articles with avatars, headers, bubbles and footers on both sides of a conversation."
+            }
+            Self::ExpandToggle => {
+                "The chevron that expands rows; leaves keep its box, pending rows show a spinner."
+            }
+            Self::CopyButton => {
+                "Copies a value, shows a check for two seconds and reads \"Copied\"."
+            }
+            Self::SaveStatus => {
+                "Where an editor's changes stand: unsaved, saving, saved, failed with Retry, offline."
+            }
+            Self::InlineError => {
+                "Compact feedback after a failed operation, with Retry and suggested actions as links."
+            }
+            Self::Banner => {
+                "The state of a surface in place: tone glyphs, actions, dismiss, pending and inline."
+            }
+            Self::EmptyState => {
+                "What a panel shows in place of content: nothing yet, loading, or a failure."
+            }
+            Self::SectionHeader => {
+                "Titled sections with descriptions and actions, nested heading levels and collapsible sections."
+            }
             Self::Disclosure => {
                 "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
             }
@@ -325,6 +489,27 @@ impl Lab {
             Self::Sparkline => chart_labs::sparkline(ui),
             Self::EventChart => chart_labs::event_chart(ui, &mut state.chart),
             Self::LinkedLineChart => chart_labs::linked_line_chart(ui, &mut state.chart),
+            Self::Breadcrumb => navigation_labs::breadcrumb(ui, &mut state.navigation),
+            Self::OverflowList => navigation_labs::overflow_list(ui, &mut state.navigation),
+            Self::NavigationMenu => navigation_labs::navigation_menu(ui, &mut state.navigation),
+            Self::ActionRow => navigation_labs::action_row(ui, &mut state.navigation),
+            Self::ZoomControl => navigation_labs::zoom_control(ui, &mut state.navigation),
+            Self::DragHandle => navigation_labs::drag_handle(ui, &mut state.navigation),
+            Self::Trace => navigation_labs::trace(ui, &mut state.navigation),
+            Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
+            Self::Marker => display_labs::marker(ui),
+            Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
+            Self::Label => display_labs::label(ui),
+            Self::MetaLine => display_labs::meta_line(ui),
+            Self::Bubble => display_labs::bubble(ui),
+            Self::Message => display_labs::message(ui, &mut state.display),
+            Self::ExpandToggle => display_labs::expand_toggle(ui, &mut state.display),
+            Self::CopyButton => display_labs::copy_button(ui, &mut state.display),
+            Self::SaveStatus => display_labs::save_status(ui, &mut state.display),
+            Self::InlineError => display_labs::inline_error(ui, &mut state.display),
+            Self::Banner => display_labs::banner(ui, &mut state.display),
+            Self::EmptyState => display_labs::empty_state(ui, &mut state.display),
+            Self::SectionHeader => display_labs::section_header(ui, &mut state.display),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
@@ -340,7 +525,9 @@ impl Lab {
             .events
             .iter()
             .chain(state.layout.events())
+            .chain(state.navigation.events())
             .chain(state.chart.events())
+            .chain(state.display.events())
             .chain(state.overlay.events())
             .collect();
         if !events.is_empty() {
@@ -363,7 +550,9 @@ impl Lab {
 pub struct State {
     events: Vec<String>,
     layout: LayoutState,
+    navigation: NavigationState,
     chart: ChartState,
+    display: DisplayState,
     overlay: OverlayState,
     pending_until: f64,
     toggles: [bool; 4],
@@ -388,7 +577,9 @@ impl Default for State {
         Self {
             events: Vec::new(),
             layout: LayoutState::default(),
+            navigation: NavigationState::default(),
             chart: ChartState::default(),
+            display: DisplayState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
             toggles: [true, false, false, true],
