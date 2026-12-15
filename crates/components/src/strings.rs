@@ -1013,6 +1013,47 @@ pub fn change_event_end(title: &str) -> String {
     format!("Change end of {title}")
 }
 
+/// `collapsePanel`: names a toggle that collapses `panel`.
+pub fn collapse_panel(panel: &str) -> String {
+    format!("Collapse {panel}")
+}
+
+/// `expandPanel`: names a toggle that expands `panel`.
+pub fn expand_panel(panel: &str) -> String {
+    format!("Expand {panel}")
+}
+
+/// `addCard`: a board cell's add button.
+pub const ADD_CARD: &str = "Add card";
+
+/// `noCards`: an empty board cell.
+pub const NO_CARDS: &str = "No cards";
+
+/// `cardCount`: a count of cards, read with its limit: `3 cards`, `3 cards, limit 5` or `6 cards,
+/// over the limit of 5`.
+pub fn card_count(count: usize, limit: Option<usize>) -> String {
+    let cards = if count == 1 {
+        "1 card".to_owned()
+    } else {
+        format!("{count} cards")
+    };
+    match limit {
+        Some(limit) if count > limit => format!("{cards}, over the limit of {limit}"),
+        Some(limit) => format!("{cards}, limit {limit}"),
+        None => cards,
+    }
+}
+
+/// `cardCountOfLimit`: a count shown against its limit, `3/5`.
+pub fn card_count_of_limit(count: usize, limit: usize) -> String {
+    format!("{count}/{limit}")
+}
+
+/// `moveColumn`: names a board column's drag handle.
+pub fn move_column(column: &str) -> String {
+    format!("Move column {column}")
+}
+
 /// `imageLoadFailed`: an image that failed to load, named by its description or address.
 pub fn image_load_failed(name: &str) -> String {
     format!("\u{201c}{name}\u{201d} could not be loaded.")
