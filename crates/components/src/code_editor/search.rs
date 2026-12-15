@@ -80,7 +80,7 @@ mod tests {
     fn matches_ignore_case_without_overlaps() {
         assert_eq!(find_matches("Aa aA aaa", "aa"), [0..2, 3..5, 6..8]);
         assert_eq!(find_matches("ÉTÉ été", "été"), [0..5, 6..11]);
-        assert!(find_matches("abc", "").is_empty());
+        assert_eq!(find_matches("abc", ""), Vec::<Range<usize>>::new());
         assert_eq!(find_matches("İx", "i̇x"), [0..3, 3..3][..1]);
     }
 

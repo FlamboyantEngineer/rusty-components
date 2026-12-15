@@ -259,7 +259,10 @@ mod tests {
             marked(source, CodeDiagnostic::error(1, "x").column(5).end(2, 5)),
             "alpha = 1;\n  be"
         );
-        assert!(marks(source, &[CodeDiagnostic::error(9, "x")], 1).is_empty());
+        assert_eq!(
+            marks(source, &[CodeDiagnostic::error(9, "x")], 1),
+            Vec::<Mark>::new()
+        );
         assert_eq!(
             marks(source, &[CodeDiagnostic::error(41, "x")], 40).len(),
             1
