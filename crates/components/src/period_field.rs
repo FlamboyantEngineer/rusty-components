@@ -193,7 +193,7 @@ pub struct PeriodField<'a> {
     max: Option<String>,
     now: Option<f64>,
     error: Option<String>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> PeriodField<'a> {
@@ -221,7 +221,7 @@ impl<'a> PeriodField<'a> {
             max: None,
             now: None,
             error: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
         }
     }
 
@@ -322,7 +322,7 @@ impl<'a> PeriodField<'a> {
 
     /// Sets when validation shows.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 
@@ -341,12 +341,14 @@ impl<'a> PeriodField<'a> {
         let salt = self.id_salt;
         let read_only = self.read_only;
         let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation) = self.control(ui, context.id, context.control_id);
+            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
                 validation,
                 note: None,
                 control_id: Some(context.control_id),
                 read_only,
+                actual,
+                focus_id: None,
             };
             (outcome, report)
         });
@@ -370,7 +372,12 @@ impl<'a> PeriodField<'a> {
 
     /// The trigger, and the open grid.
     #[allow(clippy::too_many_lines)]
-    fn control(self, ui: &mut Ui, id: Id, trigger_id: Id) -> (Outcome, Validation) {
+    fn control(
+        self,
+        ui: &mut Ui,
+        id: Id,
+        trigger_id: Id,
+    ) -> (Outcome, Validation, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let granularity = self.granularity;
@@ -736,17 +743,15 @@ impl<'a> PeriodField<'a> {
             (None, _) => {}
         }
         issues.extend(self.error.iter().map(Issue::error));
-        if (changed && self.validation_mode == ValidationMode::Change)
-            || trigger.lost_focus()
-            || open_changed == Some(false)
-        {
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let left = trigger.lost_focus() || open_changed == Some(false);
+        if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
-        let validation = if self.validation_mode == ValidationMode::Immediate || memory.shown {
-            Validation::decide(self.required, self.value.is_none(), issues, false)
-        } else {
-            Validation::hidden()
-        };
+        let (validation, actual) = crate::form::split(
+            crate::form::shows(ui, mode, memory.shown),
+            Validation::decide(self.required, self.value.is_none(), issues, false),
+        );
 
         // Painting the trigger.
         let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
@@ -797,6 +802,7 @@ impl<'a> PeriodField<'a> {
                 open,
             },
             validation,
+            actual,
         )
     }
 }
