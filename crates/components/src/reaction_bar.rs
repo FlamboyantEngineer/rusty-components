@@ -108,16 +108,6 @@ fn grouped(value: u64) -> String {
     out
 }
 
-/// Names joined as a sentence: `A`, `A and B`, `A, B, and C`.
-fn and_list(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    }
-}
-
 /// A chip's name: the emoji, the count and the first names (RC-REACTION-BAR-1.2), such as
 /// `👍 5, reacted by Ana Lima, Ben Ode and 3 others`.
 pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
@@ -134,7 +124,7 @@ pub fn reaction_label(reaction: &Reaction, max_names: usize) -> String {
     }
     let others = count.saturating_sub(names.len() as u64);
     let by = match others {
-        0 => and_list(&names),
+        0 => crate::strings::item_list_and(&names),
         1 => format!("{} and 1 other", names.join(", ")),
         _ => format!("{} and {} others", names.join(", "), grouped(others)),
     };
@@ -157,7 +147,7 @@ pub fn reaction_summary(reactions: &[Reaction], max_names: usize) -> String {
     let mut text = format!("{} {noun}: {}", grouped(total), labels.join(", "));
     if !own.is_empty() {
         text.push_str(". You reacted with ");
-        text.push_str(&and_list(&own));
+        text.push_str(&crate::strings::item_list_and(&own));
     }
     text
 }
@@ -347,33 +337,7 @@ impl<'a> ReactionBar<'a> {
             .size(Size::Sm);
         let (_, chosen) = DropdownMenu::from_button(button)
             .size(Size::Sm)
-            .show(ui, |menu| {
-                let theme = Theme::of(menu.ui());
-                let font = theme.font(theme.tokens.font_size_lg, Weight::Regular);
-                let mut chosen = None;
-                menu.ui().horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    for emoji in &self.quick {
-                        let text = galley(ui, emoji.as_str(), font.clone());
-                        let (rect, response) =
-                            ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
-                        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, emoji));
-                        if response.hovered() || response.has_focus() {
-                            ui.painter().rect_filled(
-                                rect,
-                                rusty_theme::radius(theme.tokens.radius_sm),
-                                theme.hover(),
-                            );
-                        }
-                        ui.painter()
-                            .galley(rect.center() - text.size() / 2.0, text, theme.text());
-                        if response.clicked() {
-                            chosen = Some(emoji.clone());
-                        }
-                    }
-                });
-                chosen
-            });
+            .show(ui, |menu| emoji_row(menu.ui(), &self.quick, false));
         chosen.flatten()
     }
 
@@ -485,6 +449,46 @@ impl<'a> ReactionBar<'a> {
             });
         chosen.and_then(|inner| inner.inner)
     }
+}
+
+/// A row of emoji buttons, 32 px each, named by their emoji; returns the one pressed. With
+/// `focus_first`, the first takes focus.
+pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Option<String> {
+    let theme = Theme::of(ui);
+    let font = theme.font(theme.tokens.font_size_lg, Weight::Regular);
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (index, emoji) in emoji.iter().enumerate() {
+            let text = galley(ui, emoji.as_str(), font.clone());
+            let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, emoji));
+            if focus_first && index == 0 && !response.has_focus() {
+                response.request_focus();
+            }
+            if response.hovered() || response.has_focus() {
+                ui.painter().rect_filled(
+                    rect,
+                    rusty_theme::radius(theme.tokens.radius_sm),
+                    theme.hover(),
+                );
+            }
+            if focus_visible(&response) {
+                paint_focus_halo(
+                    ui.painter(),
+                    rect,
+                    rusty_theme::radius(theme.tokens.radius_sm),
+                    &theme,
+                );
+            }
+            ui.painter()
+                .galley(rect.center() - text.size() / 2.0, text, theme.text());
+            if response.clicked() {
+                chosen = Some(emoji.clone());
+            }
+        }
+    });
+    chosen
 }
 
 #[cfg(test)]

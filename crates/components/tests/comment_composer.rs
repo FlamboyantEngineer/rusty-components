@@ -1,0 +1,272 @@
+//! Behaviour of the comment composer, driven by role and label with keys and clicks as a user
+//! would.
+
+use egui::{Key, Modifiers, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{Button, CommentComposer, MentionCandidate, MentionSearch, Submission};
+
+/// A host of one composer that saves at once, or later while `slow`.
+#[derive(Default)]
+struct Host {
+    submitted: Vec<String>,
+    cancels: u32,
+    submission: Submission,
+    slow: bool,
+    disabled: bool,
+    cancellable: bool,
+    on_focus: bool,
+    mentions: bool,
+    queries: Vec<String>,
+    draft: String,
+}
+
+fn people(query: &str) -> MentionSearch {
+    let lower = query.to_lowercase();
+    MentionSearch::Ready(
+        [
+            MentionCandidate::new("1", "Ana Lopez").description("Designer"),
+            MentionCandidate::new("2", "Ben Okafor"),
+            MentionCandidate::new("t", "Team").kind("group").count(4),
+        ]
+        .into_iter()
+        .filter(|c| c.name.to_lowercase().starts_with(&lower))
+        .collect(),
+    )
+}
+
+fn harness(host: Host) -> Harness<'static, Host> {
+    Harness::new_ui_state(
+        |ui, host: &mut Host| {
+            let mut queries = Vec::new();
+            let mut search = |query: &str| {
+                queries.push(query.to_owned());
+                people(query)
+            };
+            let mut composer = CommentComposer::new("reply")
+                .label("Reply")
+                .submission(host.submission)
+                .enabled(!host.disabled)
+                .cancellable(host.cancellable)
+                .actions_on_focus(host.on_focus)
+                .width(360.0);
+            if host.mentions {
+                composer = composer.mentions(&mut search);
+            }
+            let response = composer.show(ui);
+            host.draft.clone_from(&response.draft);
+            host.queries.extend(queries);
+            if response.cancelled {
+                host.cancels += 1;
+            }
+            if let Some(text) = response.submitted {
+                host.submitted.push(text);
+                if host.slow {
+                    host.submission = Submission::Pending;
+                }
+            }
+            ui.add(Button::new("Elsewhere"));
+        },
+        host,
+    )
+}
+
+fn type_reply(harness: &mut Harness<'_, Host>, text: &str) {
+    let field = harness.get_by_role_and_label(Role::MultilineTextInput, "Reply");
+    field.focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .type_text(text);
+    harness.run();
+}
+
+// RC-COMMENT-COMPOSER-1.1, 1.2: the text box is named by its label, submit is disabled while the
+// draft is blank, and Ctrl+Enter submits the whole draft once and clears it.
+#[test]
+fn ctrl_enter_submits_and_clears() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    let submit = harness.get_by_role_and_label(Role::Button, "Comment");
+    assert!(submit.accesskit_node().is_disabled());
+    type_reply(&mut harness, " Looks good ");
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::Button, "Comment")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().submitted, vec![" Looks good ".to_owned()]);
+    assert_eq!(harness.state().draft, "");
+    // Enter alone breaks the line.
+    type_reply(&mut harness, "one");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().submitted.len(), 1);
+}
+
+// RC-COMMENT-COMPOSER-1.3: a pending submit spins and refuses another; a failure keeps the draft
+// and shows the alert, which an edit clears.
+#[test]
+fn pending_and_failed_submits_keep_the_draft() {
+    let mut harness = harness(Host {
+        slow: true,
+        ..Host::default()
+    });
+    harness.run();
+    type_reply(&mut harness, "Draft");
+    harness
+        .get_by_role_and_label(Role::Button, "Comment")
+        .click();
+    // The pending button spins, so the frames never settle.
+    harness.run_steps(3);
+    assert_eq!(harness.state().submitted.len(), 1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().submitted.len(),
+        1,
+        "no second submit while pending"
+    );
+    assert_eq!(harness.state().draft, "Draft");
+    harness.state_mut().submission = Submission::Failed;
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().draft, "Draft");
+    assert!(
+        harness
+            .query_by_label_contains("could not be completed")
+            .is_some()
+    );
+    harness.state_mut().submission = Submission::Idle;
+    harness.state_mut().slow = false;
+    type_reply(&mut harness, "!");
+    assert!(
+        harness
+            .query_by_label_contains("could not be completed")
+            .is_none()
+    );
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().draft, "");
+}
+
+// RC-COMMENT-COMPOSER-1.4, 1.6: Escape clears a draft and cancels; disabled refuses everything.
+#[test]
+fn escape_cancels_and_disabled_refuses() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    assert!(harness.query_by_label("Cancel").is_none());
+    type_reply(&mut harness, "Gone soon");
+    assert!(harness.query_by_label("Cancel").is_some());
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().draft, "");
+    assert_eq!(harness.state().cancels, 1);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .is_focused()
+    );
+
+    let mut disabled = self::harness(Host {
+        disabled: true,
+        cancellable: true,
+        ..Host::default()
+    });
+    disabled.run();
+    assert!(disabled.query_by_label("Cancel").is_none());
+    assert!(
+        disabled
+            .get_by_role_and_label(Role::Button, "Comment")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+// RC-COMMENT-COMPOSER-1.8: with actions on focus, the buttons show only while focus is inside.
+#[test]
+fn actions_show_on_focus() {
+    let mut harness = harness(Host {
+        on_focus: true,
+        cancellable: true,
+        ..Host::default()
+    });
+    harness.run();
+    assert!(harness.query_by_label("Comment").is_none());
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .focus();
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_label("Comment").is_some());
+    assert!(harness.query_by_label("Cancel").is_some());
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_label("Comment").is_none());
+}
+
+// RC-COMMENT-COMPOSER-2.1, 2.2, 2.3: `@` asks the search, Enter inserts the active person as a
+// token and a space, and Backspace after the pill removes it whole.
+#[test]
+fn mentions_insert_tokens_and_remove_whole() {
+    let mut harness = harness(Host {
+        mentions: true,
+        ..Host::default()
+    });
+    harness.run();
+    type_reply(&mut harness, "Hi @an");
+    harness.run();
+    assert!(harness.state().queries.iter().any(|q| q == "an"));
+    assert!(harness.query_by_label_contains("Ana Lopez").is_some());
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().draft, "Hi @[Ana Lopez](1) ");
+    // Backspace takes the space, then the whole pill.
+    harness.key_press(Key::Backspace);
+    harness.run();
+    harness.key_press(Key::Backspace);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().draft, "Hi ");
+}
+
+// RC-COMMENT-COMPOSER-2.2: arrows wrap through the suggestions and Escape closes the list.
+#[test]
+fn arrows_wrap_and_escape_closes_the_list() {
+    let mut harness = harness(Host {
+        mentions: true,
+        ..Host::default()
+    });
+    harness.run();
+    type_reply(&mut harness, "@");
+    harness.run();
+    assert!(harness.query_by_label_contains("Team").is_some());
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().draft, "@group[Team](t) ");
+    type_reply(&mut harness, "@b");
+    assert!(harness.query_by_label_contains("Ben Okafor").is_some());
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_label_contains("Ben Okafor").is_none());
+    assert_eq!(
+        harness.state().cancels,
+        0,
+        "the first Escape only closes the list"
+    );
+}

@@ -1,0 +1,90 @@
+# Comment Thread
+
+Reference: ui-components `specs/COMMENT-THREAD.md`, `labs/reference/comment-thread.css`,
+`labs/reference/comment-text.css`.
+
+`CommentThread` shows the comments on one anchor: a header with the quoted anchor, the resolved
+status and Resolve, the comments, activity rows, an error and a reply box. The host owns the
+comments and their saving: egui has no promises, so the response reports what the reader asked
+for (a reply, a resolve, an edit, a deletion, a menu entry, a close) and the host shows the
+outcome in the comments it passes on the next frames.
+
+Not ported: uncontrolled resolution (the host always passes `resolved`), a custom composer or
+reply slot (the thread draws a `CommentComposer`), the `reply` render prop's caller parts (the
+`body` and `reactions` closures stand in), focus recovery after a deleted comment beyond egui's
+own, comment-text link cards and chip cards for mentions, inline Markdown editing (Markdown
+comments are read-only text drawn by `Markdown`), virtualized long threads, hook classes and
+caller attributes.
+
+## RC-COMMENT-THREAD-1 Contract
+
+- **1.1** Parts: a group named by `label` ("Comment thread" by default), drawn on the surface with
+  a 1 px border, the radius and `padding: 10px`, its parts 8 px apart: the header, then each
+  comment as an article named by its author, then activity rows, the error and the composer.
+  `width` sets its width, at most 440 px by default.
+- **1.2** `reply(ReplyOptions)` adds a composer after the comments. A posted reply is reported in
+  `replied`; the host adds the comment and reports how saving goes with `ReplyOptions.submission`.
+- **1.3** `resolvable` adds a ghost Resolve button (check glyph) in the header's end, reading
+  Reopen (undo glyph) on a resolved thread; a press reports the opposite state in `resolve`.
+  `resolve_pending` spins it and ignores presses; `resolve_icon_only` draws only the glyph, named
+  and with the text as tooltip.
+- **1.4** A resolved thread is drawn on the canvas color, shows a success "Resolved" badge before
+  Resolve and draws no composer.
+- **1.5** `visible_replies(n)` shows the opening comment and the last `n` replies, with a ghost
+  "Show N more replies" button between them that reveals the rest for good and focuses the first
+  revealed reply. A reply that is being edited, confirmed or highlighted is never hidden.
+- **1.6** `read_only` draws no composer, no Resolve and no comment menus.
+- **1.7** `error` shows an inline error after the comments and activity.
+- **1.8** `selected` draws the border and a 1 px ring in the accent; `ReplyOptions.only_when_selected`
+  shows the composer only then.
+- **1.9** A thread with no comments labels its composer "Add a comment" and its button "Comment";
+  otherwise both read "Reply". `ReplyOptions.label` and `submit_label` override them.
+- **1.10** `indent_replies` indents every reply 32 px under the opening comment.
+- **1.11** `status_icon_only` draws the Resolved status as a small check badge, a focusable image
+  named "Resolved" with that tooltip.
+- **1.12** `activity` rows follow the comments: a spinner for `Pending` and `Typing`, danger text
+  for `Error`, the label in the small size, and ghost Cancel and Retry buttons as each row allows,
+  reported in `cancel_activity` and `retry_activity` by the row's key. A pending or typing label
+  is announced politely.
+- **1.13** `highlighted` tints that comment with the highlight token over the thread's width at
+  the radius, and scrolls it into view when it changes.
+- **1.14** `closable` adds a ghost close button (x glyph) at the header's end, reported in
+  `closed`.
+- **1.15** `menu` entries go in a "More actions" header menu, reported in `action` with no
+  comment; `first_in_menu` moves the opening comment's menu entries there too.
+- **1.16** `resolve_in_menu` offers Reopen as a header menu entry instead of a button on a
+  resolved thread.
+- **1.17** `author(author, time)` shows who starts a thread that has no comments yet, above its
+  composer.
+- **1.18** The composer stands under a 1 px border line with `padding-top: 8px`.
+- **1.19** `collapsible` leads the header with an expand toggle; folded, only the header shows.
+  `expanded(&mut bool)` holds the state for the host, else `default_expanded` (true) seeds the
+  thread's own; `expanded` in the response reports a toggle.
+
+## RC-COMMENT-THREAD-2 Comments
+
+- **2.1** A `ThreadComment` shows its author's avatar (initials and color from the name, unless
+  set) and name in the strong weight, its `time` as a relative time against `now`, "· Edited"
+  when `edited`, then its text and its reactions.
+- **2.2** A comment that is `editable` or `deletable`, or has `menu` entries, gets a ghost
+  "Comment actions" menu at its end: Edit, Delete (danger), then the host's entries, reported in
+  `action` with the comment's id.
+- **2.3** Edit replaces the text with a focused composer named "Edit comment" holding it, with
+  Save and Cancel. Save reports `edited` (id, text); the editor stays pending until the comment
+  shows that text, and the comment's `save` submission can report a failure, which keeps the
+  editor open with an error. Cancel or Escape closes it.
+- **2.4** Delete opens a confirmation dialog ("Delete comment", Delete and Cancel) and reports
+  `deleted` once confirmed; `confirms_delete(false)` on the thread or the comment (which wins)
+  reports it at once. A failed `delete` submission
+  shows an error under the comment.
+- **2.5** `body` draws a comment's content in place of its text (returning true when it did), and
+  `reactions` draws after it, for a `ReactionBar` or the like.
+
+## RC-COMMENT-THREAD-3 Text and mentions
+
+- **3.1** `mentions` lets `@` mention people in the reply box and the comment editors, as the
+  comment composer does (RC-COMMENT-COMPOSER-2).
+- **3.2** `CommentText` draws stored comment text: each mention token as a chip with the name in
+  the medium weight on the accent tinted subtly, the small radius and 4 px padding.
+- **3.3** `CommentFormat::Markdown` draws the text as Markdown, each mention as its name in
+  strong text; `Plain` (the default) keeps line breaks and wraps.

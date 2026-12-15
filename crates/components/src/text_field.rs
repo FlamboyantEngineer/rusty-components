@@ -58,6 +58,15 @@ pub(crate) struct TextBox<'b> {
     pub highlight: Option<Highlight<'b>>,
     /// Sets the text in the monospace face, as code (a merge conflict's editor).
     pub mono: bool,
+    /// Draws tokens of the text as pills (a comment composer's mentions).
+    pub tokens: Option<TokenBox<'b>>,
+}
+
+/// The tokens a text box draws as pills, and how.
+#[derive(Clone, Copy)]
+pub(crate) struct TokenBox<'t> {
+    pub tokens: &'t [crate::token_text::Token],
+    pub look: &'t crate::token_text::TokenLook,
 }
 
 /// Colors runs of a text box's text: byte ranges and their colors, in order.
@@ -214,7 +223,22 @@ pub(crate) fn text_box(
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         }
     });
-    let layouter = highlighter.as_mut().map(|h| h as &mut Layouter<'_>);
+    let mut tokenizer = options.tokens.map(|tokens| {
+        move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+            let measure =
+                |font: &egui::FontId, c: char| ui.fonts_mut(|fonts| fonts.glyph_width(font, c));
+            let mut job =
+                crate::token_text::token_job(text.as_str(), tokens.tokens, tokens.look, &measure);
+            job.wrap.max_width = wrap_width;
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        }
+    });
+    let layouter = match (highlighter.as_mut(), tokenizer.as_mut()) {
+        (_, Some(t)) => Some(t as &mut Layouter<'_>),
+        (Some(h), None) => Some(h as &mut Layouter<'_>),
+        (None, None) => None,
+    };
+    let pills = options.tokens;
     let response = if options.multiline {
         let line = child.fonts_mut(|fonts| fonts.row_height(&font));
         let mut scroll = egui::ScrollArea::vertical()
@@ -233,13 +257,17 @@ pub(crate) fn text_box(
                         layouter,
                     )
                     .show(ui)
+                    .response
+                    .response
                 } else {
-                    configure(&look, options, TextEdit::multiline(value), layouter).show(ui)
+                    show_edit(
+                        ui,
+                        configure(&look, options, TextEdit::multiline(value), layouter),
+                        pills,
+                    )
                 }
             })
             .inner
-            .response
-            .response
     } else if options.read_only {
         configure(
             &look,
@@ -251,10 +279,11 @@ pub(crate) fn text_box(
         .response
         .response
     } else {
-        configure(&look, options, TextEdit::singleline(value), layouter)
-            .show(&mut child)
-            .response
-            .response
+        show_edit(
+            &mut child,
+            configure(&look, options, TextEdit::singleline(value), layouter),
+            pills,
+        )
     };
     let used_height = if options.multiline {
         // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
@@ -283,6 +312,24 @@ pub(crate) fn text_box(
         )),
     );
     response
+}
+
+/// Shows an editable text, with its tokens' pills painted behind the text.
+fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>) -> Response {
+    let behind = pills.map(|_| ui.painter().add(Shape::Noop));
+    let output = edit.show(ui);
+    if let (Some(slot), Some(pills)) = (behind, pills) {
+        let text = output.galley.job.text.as_str();
+        let shapes = crate::token_text::pill_shapes(
+            &output.galley,
+            output.galley_pos,
+            text,
+            pills.tokens,
+            pills.look,
+        );
+        ui.painter().set(slot, Shape::Vec(shapes));
+    }
+    output.response.response
 }
 
 /// Lays a text box's text out.
@@ -440,6 +487,7 @@ impl Widget for Input<'_> {
             ring_on_focus: false,
             highlight: None,
             mono: false,
+            tokens: None,
             frame: FrameState {
                 focused: false,
                 dirty: false,
@@ -924,6 +972,7 @@ impl<'a> TextField<'a> {
             ring_on_focus: true,
             highlight: self.highlight,
             mono: false,
+            tokens: None,
             frame: FrameState {
                 focused: false,
                 dirty: dirty_before,

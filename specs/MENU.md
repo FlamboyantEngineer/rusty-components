@@ -18,6 +18,12 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   rows. Danger rows draw in the danger color; disabled rows are dimmed and ignore clicks.
 - **2.3** Section headers are muted, strong, extra-small; separators are a border line with 4 px
   above and below.
+- **2.4** A checkable row with a glyph keeps both: the check in the lead column, then the glyph,
+  then the label.
+- **2.5** `badge` draws a small info [Badge](TEXT.md) 6 px after the label (`<Badge size="sm"
+  tone="info">`).
+- **2.6** `focusable_when_disabled` keeps a disabled row reachable by keyboard so its description
+  can be read; it still refuses presses. A row's description is its accessible description.
 
 ## RC-MENU-3 Dropdown menu
 

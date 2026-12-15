@@ -1,0 +1,230 @@
+//! Behaviour of a card of questions, driven by role and label as a user would.
+
+use egui::{
+    Key,
+    accesskit::{Role, Toggled},
+};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem, ChatQuestionOption,
+    ChatQuestionStatus, QuestionRequest, QuestionSelection,
+};
+
+struct Host {
+    data: ChatQuestionData,
+    answerable: bool,
+    request: QuestionRequest,
+    submitted: Vec<Vec<ChatQuestionAnswer>>,
+    dismissed: usize,
+}
+
+fn loaves() -> ChatQuestionData {
+    ChatQuestionData {
+        id: "q1".to_owned(),
+        questions: vec![
+            ChatQuestionItem {
+                header: Some("Bread".to_owned()),
+                options: vec![
+                    ChatQuestionOption::new("rye", "Rye").description("Dense and dark."),
+                    ChatQuestionOption::new("wheat", "Wheat").recommended(true),
+                    ChatQuestionOption::new("spelt", "Spelt"),
+                ],
+                allows_other: true,
+                ..ChatQuestionItem::new("bread", "Which loaf?", QuestionSelection::Single)
+            },
+            ChatQuestionItem::new("when", "When should it be ready?", QuestionSelection::None),
+        ],
+        status: ChatQuestionStatus::Pending,
+        answers: Vec::new(),
+    }
+}
+
+fn harness(data: ChatQuestionData, answerable: bool) -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 800.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let data = host.data.clone();
+                let response = ChatQuestion::new(&data)
+                    .answerable(host.answerable)
+                    .dismissible(true)
+                    .request(host.request.clone())
+                    .show(ui);
+                host.submitted.extend(response.submitted);
+                if response.dismissed {
+                    host.dismissed += 1;
+                }
+            },
+            Host {
+                data,
+                answerable,
+                request: QuestionRequest::Idle,
+                submitted: Vec::new(),
+                dismissed: 0,
+            },
+        )
+}
+
+fn chosen(harness: &Harness<'_, Host>, role: Role, label: &str) -> Option<Toggled> {
+    harness
+        .get_by_role_and_label(role, label)
+        .accesskit_node()
+        .data()
+        .toggled()
+}
+
+// RC-CHAT-QUESTION-1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 3.5: the card is named by its first question;
+// one question shows at a time under tabs and a counter; Next waits for an answer; Submit sends
+// one answer per question.
+#[test]
+fn answers_question_by_question() {
+    let mut harness = harness(loaves(), true);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Group, "2 questions: Which loaf?");
+    harness.get_by_role_and_label(Role::Tab, "Bread");
+    harness.get_by_role_and_label(Role::Tab, "Question 2");
+    harness.get_by_role_and_label(Role::Label, "Question 1 of 2");
+    harness.get_by_role_and_label(Role::RadioGroup, "Which loaf?");
+    harness.get_by_role_and_label(Role::RadioButton, "Wheat Recommended");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Submit")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::RadioGroup, "Which loaf?");
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Rye")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(
+        chosen(&harness, Role::RadioButton, "Rye"),
+        Some(Toggled::True)
+    );
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Label, "Question 2 of 2");
+    harness
+        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
+        .type_text("  Friday  ");
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Submit")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().submitted,
+        vec![vec![
+            ChatQuestionAnswer {
+                question_id: "bread".to_owned(),
+                option_ids: vec!["rye".to_owned()],
+                other_text: None,
+            },
+            ChatQuestionAnswer {
+                question_id: "when".to_owned(),
+                option_ids: Vec::new(),
+                other_text: Some("Friday".to_owned()),
+            },
+        ]]
+    );
+}
+
+// RC-CHAT-QUESTION-1.2, 1.5: the arrow keys walk the radios, choosing as they go, and wrap;
+// Other's field follows once chosen and takes the reader's words.
+#[test]
+fn walks_radios_and_answers_other() {
+    let mut harness = harness(loaves(), true);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Rye")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(3);
+    assert_eq!(
+        chosen(&harness, Role::RadioButton, "Wheat Recommended"),
+        Some(Toggled::True)
+    );
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(3);
+    assert_eq!(
+        chosen(&harness, Role::RadioButton, "Other"),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        chosen(&harness, Role::RadioButton, "Rye"),
+        Some(Toggled::False)
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Other answer")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Other answer")
+        .type_text("Oat");
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Tab, "Question 2")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::TextInput, "When should it be ready?");
+    let tab = harness.get_by_role_and_label(Role::Tab, "Bread");
+    assert_eq!(tab.accesskit_node().data().description(), Some("Answered"));
+}
+
+// RC-CHAT-QUESTION-2.8, 2.9: a refused request shows why; a card without Submit is read-only.
+#[test]
+fn shows_refusals_and_read_only_cards() {
+    let mut harness = harness(loaves(), true);
+    harness.state_mut().request = QuestionRequest::Failed(None);
+    harness.run_steps(3);
+    harness.get_by_label("The answers could not be sent. Try again.");
+    let mut read_only = self::harness(loaves(), false);
+    read_only.run_steps(3);
+    read_only
+        .get_by_role_and_label(Role::RadioButton, "Rye")
+        .click();
+    read_only.run_steps(3);
+    assert_eq!(
+        chosen(&read_only, Role::RadioButton, "Rye"),
+        Some(Toggled::False)
+    );
+    read_only.get_by_role_and_label(Role::Button, "Next");
+    read_only
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .click();
+    read_only.run_steps(2);
+    assert_eq!(read_only.state().dismissed, 1);
+}
+
+// RC-CHAT-QUESTION-4.1, 4.2: an answered card sums up the answers; a dismissed one says so.
+#[test]
+fn sums_up_answers() {
+    let mut data = loaves();
+    data.status = ChatQuestionStatus::Answered;
+    data.answers = vec![ChatQuestionAnswer {
+        question_id: "bread".to_owned(),
+        option_ids: vec!["rye".to_owned()],
+        other_text: None,
+    }];
+    let mut harness = harness(data, true);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::ListItem, "Rye");
+    harness.get_by_label("No answer");
+    harness.state_mut().data.status = ChatQuestionStatus::Dismissed;
+    harness.run_steps(3);
+    harness.get_by_label("Dismissed");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListItem, "Rye")
+            .is_none()
+    );
+}

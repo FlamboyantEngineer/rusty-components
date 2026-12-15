@@ -73,6 +73,22 @@ same pull request.
 | [TREE-COMPARE.md](TREE-COMPARE.md) | Two hierarchies aligned row by row |
 | [MERGE-VIEW.md](MERGE-VIEW.md) | The three-way merge view |
 | [REDLINE-COMPARE.md](REDLINE-COMPARE.md) | Rich documents compared block by block |
+| [MARKDOWN.md](MARKDOWN.md) | Markdown parsed and drawn as prose |
+| [COMMENT-COMPOSER.md](COMMENT-COMPOSER.md) | Comment box with submit, cancel and `@` mentions |
+| [COMMENT-THREAD.md](COMMENT-THREAD.md) | Comments on an anchor: replies, resolve, edit, delete and activity |
+| [CHAT-TRANSCRIPT.md](CHAT-TRANSCRIPT.md) | Conversation feed, chat messages, parts and grouping |
+| [MESSAGE-SCROLLER.md](MESSAGE-SCROLLER.md) | Message viewport: opening, anchoring, following, jump buttons |
+| [MESSAGE-COMPOSER.md](MESSAGE-COMPOSER.md) | Chat message box: sending, pending, editing, recall, controls row |
+| [CHAT-ACTIVITY.md](CHAT-ACTIVITY.md) | Assistant reasoning, groups of steps, plans and the status line |
+| [CHAT-TOOL-CALL.md](CHAT-TOOL-CALL.md) | Tool call cards and rows: status, JSON body, approvals |
+| [CHAT-SOURCES.md](CHAT-SOURCES.md) | Cited sources, citation markers and their previews |
+| [CHAT-QUESTION.md](CHAT-QUESTION.md) | Cards of questions: options, Other, free text, tabs, summaries |
+| [CHAT-MESSAGE-ACTIONS.md](CHAT-MESSAGE-ACTIONS.md) | A message's commands: bar, context menu, feedback, reactions |
+| [CHAT-MODEL-PICKER.md](CHAT-MODEL-PICKER.md) | Choosing the model and reasoning effort in a composer |
+| [CHAT-STREAM.md](CHAT-STREAM.md) | Chat messages as data, and the reducer folding a streamed reply |
+| [CHAT.md](CHAT.md) | The chat: header, transcript, thinking line, composer and disclaimer |
+| [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
+| [CHAT-LIST.md](CHAT-LIST.md) | Conversations to open: rows, search, selection, loading, menus |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

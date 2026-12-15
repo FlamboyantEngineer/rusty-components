@@ -1,0 +1,3929 @@
+//! Conversation labs: comment composers and threads, chat transcripts, message scrollers and
+//! composers, and the chat.
+
+use egui::Ui;
+use rusty_components::{
+    ActivityKind, ApprovalDecision, Attachment, AttachmentData, Avatar, ChatAuthor,
+    ChatConversation, ChatDateSeparator, ChatDelivery, ChatList, ChatListLoadingRows,
+    ChatListParticipant, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
+    ChatReadReceipts, ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps,
+    ChatToolCall, ChatToolKind, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
+    ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentThread, ComposerAction,
+    ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption,
+    ComposerSelect, ComposerSuggestion, ComposerToggle, DeliveryPresentation, Glyph, GroupOptions,
+    GroupableMessage, ListLoading, MentionCandidate, MentionSearch, MenuEntry, MenuItem,
+    MessageComposer, MessageScroller, MessageToken, PlanStepStatus, PresenceStatus, Reaction,
+    ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions, ScrollMode, ScrollerEdge,
+    ScrollerItem, ScrollerMode, ScrollerOpening, StatusLineActivity, StatusLineIcon, StepsAction,
+    Submission, Switch, ThreadActivity, ThreadComment, TimePlacement, TokenKind, Tone,
+    ToolApproval, ToolCallData, ToolCallStatus, ToolCallVariant, TranscriptEntry,
+    TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages, parse_mentions,
+};
+
+use crate::section::{caption, section};
+
+/// What the conversation samples keep between frames.
+#[derive(Debug, Default)]
+pub struct ConversationState {
+    posted: Vec<String>,
+    slow_save: Option<(String, f64)>,
+    fail_next: bool,
+    slow_event: Option<String>,
+    focus_event: Option<String>,
+    mention_event: Option<String>,
+    mention_asked: Option<(String, f64)>,
+    threads: Option<ThreadSamples>,
+    transcripts: Option<TranscriptSamples>,
+    chat_event: Option<String>,
+    scrollers: Option<ScrollerSamples>,
+    composers: Option<ComposerSamples>,
+    activity: Option<ActivitySamples>,
+    tools: Option<ToolSamples>,
+    parts: Option<PartsSamples>,
+    questions: Option<QuestionSamples>,
+    actions: Option<ActionSamples>,
+    pickers: Option<PickerSamples>,
+    stream: Option<StreamSamples>,
+    chat: Option<ChatSamples>,
+    chat_lists: Option<ChatListSamples>,
+}
+
+/// The comment thread samples' comments and states.
+#[derive(Debug)]
+struct ThreadSamples {
+    discussion: Vec<ThreadComment>,
+    reactions: Vec<Vec<Reaction>>,
+    resolved: bool,
+    long: Vec<ThreadComment>,
+    highlight: usize,
+    activity: Vec<ThreadActivity>,
+    expanded: bool,
+    closed: bool,
+    started: Vec<ThreadComment>,
+    event: Option<String>,
+    thread_asked: Option<(String, f64)>,
+}
+
+/// The lab's clock: comment times are written relative to it.
+const NOW: f64 = 1_765_800_000.0;
+
+fn person(name: &str) -> CommentAuthor {
+    CommentAuthor::new(name)
+}
+
+impl ThreadSamples {
+    fn new() -> Self {
+        let mine = |id: &str, text: &str, time: &str| {
+            ThreadComment::new(id, person("Ana Lopez"), text)
+                .time(time)
+                .editable(true, true)
+        };
+        let discussion = vec![
+            ThreadComment::new(
+                "d1",
+                person("Ben Okafor"),
+                "Should the bake time move to the next step? @[Ana Lopez](1)",
+            )
+            .time("2025-12-15T10:12:00Z")
+            .menu(vec![MenuEntry::item("copy-link", "Copy link").into()]),
+            mine(
+                "d2",
+                "Yes, it reads better there. I will **move it** and keep the oven note.",
+                "2025-12-15T11:05:00Z",
+            )
+            .format(CommentFormat::Markdown)
+            .edited(true),
+            ThreadComment::new("d3", person("Chloe Martin"), "Agreed, thanks both.")
+                .time("2025-12-15T11:30:00Z"),
+        ];
+        let reactions = vec![
+            vec![Reaction::new("👍").people(["Ana Lopez", "Chloe Martin"])],
+            vec![Reaction::new("🎉").people(["Ben Okafor"]).reacted(false)],
+            Vec::new(),
+        ];
+        let long = (1..=6)
+            .map(|n| {
+                let who = ["Ben Okafor", "Chloe Martin", "Dev Patel"][n % 3];
+                ThreadComment::new(
+                    format!("l{n}"),
+                    person(who),
+                    format!("Note {n} on the proofing times."),
+                )
+                .time(format!("2025-12-14T0{n}:00:00Z"))
+            })
+            .collect();
+        let activity = vec![
+            ThreadActivity::new("draft", ActivityKind::Pending, "Helper is drafting a reply")
+                .actions(true, false),
+            ThreadActivity::new("typing", ActivityKind::Typing, "Ben Okafor is typing"),
+            ThreadActivity::new(
+                "failed",
+                ActivityKind::Error,
+                "The summary could not be written",
+            )
+            .actions(false, true),
+        ];
+        Self {
+            discussion,
+            reactions,
+            resolved: false,
+            long,
+            highlight: 0,
+            activity,
+            expanded: true,
+            closed: false,
+            started: Vec::new(),
+            event: None,
+            thread_asked: None,
+        }
+    }
+}
+
+/// The people and groups `@` finds in the samples.
+fn sample_mentions() -> Vec<MentionCandidate> {
+    vec![
+        MentionCandidate::new("1", "Ana Lopez").description("Designer"),
+        MentionCandidate::new("2", "Ben Okafor").description("Engineer"),
+        MentionCandidate::new("3", "Chloe Martin").description("Writer"),
+        MentionCandidate::new("4", "Dev Patel").description("Away"),
+        MentionCandidate::new("bakers", "Bakers")
+            .kind("group")
+            .description("Team")
+            .count(4),
+        MentionCandidate::new("helper", "Helper")
+            .kind("assistant")
+            .description("Assistant"),
+    ]
+}
+
+/// Who `@query` finds: names with a word starting with the query, after a short delay.
+fn search_mentions(asked: &mut Option<(String, f64)>, now: f64, query: &str) -> MentionSearch {
+    match asked {
+        Some((asked, at)) if asked == query && now - *at >= 0.15 => {
+            let lower = query.to_lowercase();
+            MentionSearch::Ready(
+                sample_mentions()
+                    .into_iter()
+                    .filter(|c| {
+                        lower.is_empty()
+                            || c.name.to_lowercase().starts_with(&lower)
+                            || c.name
+                                .split(' ')
+                                .any(|part| part.to_lowercase().starts_with(&lower))
+                    })
+                    .collect(),
+            )
+        }
+        Some((asked, _)) if asked == query => MentionSearch::Loading,
+        _ => {
+            *asked = Some((query.to_owned(), now));
+            MentionSearch::Loading
+        }
+    }
+}
+
+/// The comment composer lab.
+pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
+    section(
+        ui,
+        "Reply",
+        "Ctrl+Enter or the button posts, Escape or Cancel clears; a host that saves at once clears the draft.",
+        |ui| {
+            let reply = CommentComposer::new("lab-reply")
+                .label("Reply")
+                .width(420.0)
+                .show(ui);
+            if let Some(text) = reply.submitted {
+                state.posted.push(text);
+            }
+            for text in state.posted.iter().rev().take(3) {
+                caption(ui, &format!("Posted: {text}"));
+            }
+            if state.posted.is_empty() {
+                caption(ui, "Post a reply to see it here.");
+            }
+        },
+    );
+    let now = ui.input(|input| input.time);
+    section(
+        ui,
+        "Pending submits",
+        "The host saves for a second and a half: the button spins and the text stays editable; a failure keeps the draft.",
+        |ui| {
+            ui.add(Switch::new(&mut state.fail_next, "Fail the next save"));
+            ui.add_space(8.0);
+            let submission = match &state.slow_save {
+                Some((_, started)) if now - started < 1.5 => {
+                    ui.ctx().request_repaint();
+                    Submission::Pending
+                }
+                Some((text, _)) => {
+                    let failed = state.fail_next;
+                    state.slow_event = Some(if failed {
+                        "The save failed; the draft stays.".to_owned()
+                    } else {
+                        format!("Saved: {text}")
+                    });
+                    state.fail_next = false;
+                    state.slow_save = None;
+                    if failed {
+                        Submission::Failed
+                    } else {
+                        Submission::Idle
+                    }
+                }
+                None => Submission::Idle,
+            };
+            let slow = CommentComposer::new("lab-slow")
+                .label("Slow reply")
+                .submit_label("Send")
+                .submission(submission)
+                .width(420.0)
+                .show(ui);
+            if let Some(text) = slow.submitted {
+                state.slow_save = Some((text, now));
+                ui.ctx().request_repaint();
+            }
+            caption(
+                ui,
+                state
+                    .slow_event
+                    .as_deref()
+                    .unwrap_or("Send a reply to watch it save."),
+            );
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Buttons that show only while focus is in the composer, a draft resumed from before, and a disabled composer.",
+        |ui| {
+            let compact = CommentComposer::new("lab-compact")
+                .label("Quick note")
+                .min_rows(1)
+                .actions_on_focus(true)
+                .cancellable(true)
+                .width(420.0)
+                .show(ui);
+            if compact.cancelled {
+                state.focus_event = Some("Cancelled.".to_owned());
+            }
+            if let Some(text) = compact.submitted {
+                state.focus_event = Some(format!("Noted: {text}"));
+            }
+            caption(
+                ui,
+                state
+                    .focus_event
+                    .as_deref()
+                    .unwrap_or("Focus the note to show its buttons."),
+            );
+            ui.add_space(12.0);
+            let _ = CommentComposer::new("lab-resume")
+                .label("Resume draft")
+                .default_value("Looks good to me, one question about the second step.")
+                .width(420.0)
+                .show(ui);
+            ui.add_space(12.0);
+            let _ = CommentComposer::new("lab-disabled")
+                .label("Locked thread")
+                .default_value("Replies are closed.")
+                .enabled(false)
+                .width(420.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Mentions",
+        "Type @ to mention a person, a group or the assistant: arrows move, Enter or Tab picks, Backspace removes a pill whole.",
+        |ui| {
+            let mut asked = state.mention_asked.clone();
+            let mut source = |query: &str| search_mentions(&mut asked, now, query);
+            let mentioned = CommentComposer::new("lab-mentions")
+                .label("Reply with mentions")
+                .default_value(
+                    "Thanks @[Ana Lopez](1), can @group[Bakers](bakers) check the oven times?",
+                )
+                .mentions(&mut source)
+                .width(420.0)
+                .show(ui);
+            state.mention_asked = asked;
+            if matches!(state.mention_asked, Some((_, at)) if now - at < 0.2) {
+                ui.ctx().request_repaint();
+            }
+            if let Some(text) = mentioned.submitted {
+                let people: Vec<String> = parse_mentions(&text)
+                    .into_iter()
+                    .filter_map(|segment| match segment {
+                        rusty_components::CommentTextSegment::Mention { name, .. } => Some(name),
+                        rusty_components::CommentTextSegment::Text(_) => None,
+                    })
+                    .collect();
+                state.mention_event =
+                    Some(format!("Posted, mentioning {}: {text}", people.join(", ")));
+            }
+            caption(
+                ui,
+                state
+                    .mention_event
+                    .as_deref()
+                    .unwrap_or("Post to see the stored text with its tokens."),
+            );
+        },
+    );
+}
+
+/// The comment thread lab.
+pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
+    let now = ui.input(|input| input.time);
+    let samples = state.threads.get_or_insert_with(ThreadSamples::new);
+    section(
+        ui,
+        "Discussion",
+        "A quoted anchor, a resolve button, menus to edit or delete your own comments, reactions, mentions and a reply box.",
+        |ui| {
+            let mut asked = samples.thread_asked.clone();
+            let mut source = |query: &str| search_mentions(&mut asked, now, query);
+            let reactions = std::cell::RefCell::new(std::mem::take(&mut samples.reactions));
+            let ids: Vec<String> = samples.discussion.iter().map(|c| c.id.clone()).collect();
+            let thread = CommentThread::new("lab-discussion", &samples.discussion)
+                .quote("Bake for 25 minutes, then rest the loaf on a rack.")
+                .resolvable(true)
+                .resolved(samples.resolved)
+                .now(NOW)
+                .mentions(&mut source)
+                .reply(ReplyOptions::default())
+                .reactions(|ui, comment| {
+                    let index = ids.iter().position(|id| *id == comment.id);
+                    let mut all = reactions.borrow_mut();
+                    if let Some(list) = index.and_then(|i| all.get_mut(i)) {
+                        let toggled = ReactionBar::new(list).toggles(true).show(ui).toggled;
+                        if let Some((emoji, on)) = toggled {
+                            toggle_reaction(list, &emoji, on);
+                        }
+                    }
+                })
+                .width(460.0)
+                .show(ui);
+            samples.reactions = reactions.into_inner();
+            samples.thread_asked = asked;
+            if matches!(samples.thread_asked, Some((_, at)) if now - at < 0.2) {
+                ui.ctx().request_repaint();
+            }
+            if let Some(text) = thread.replied {
+                samples.discussion.push(
+                    ThreadComment::new(
+                        format!("d{}", samples.discussion.len() + 10),
+                        person("Ana Lopez"),
+                        text,
+                    )
+                    .time("2025-12-15T12:00:00Z")
+                    .editable(true, true),
+                );
+                samples.reactions.push(Vec::new());
+                samples.event = Some("Replied.".to_owned());
+            }
+            if let Some(resolved) = thread.resolve {
+                samples.resolved = resolved;
+                samples.event = Some(if resolved { "Resolved." } else { "Reopened." }.to_owned());
+            }
+            if let Some((id, text)) = thread.edited
+                && let Some(comment) = samples.discussion.iter_mut().find(|c| c.id == id)
+            {
+                comment.text = text;
+                comment.edited = true;
+                samples.event = Some("Edited.".to_owned());
+            }
+            if let Some(id) = thread.deleted
+                && let Some(index) = samples.discussion.iter().position(|c| c.id == id)
+            {
+                samples.discussion.remove(index);
+                samples.reactions.remove(index);
+                samples.event = Some("Deleted.".to_owned());
+            }
+            if let Some(action) = thread.action {
+                samples.event = Some(format!("Chose {}.", action.id));
+            }
+            caption(
+                ui,
+                samples
+                    .event
+                    .as_deref()
+                    .unwrap_or("Reply, resolve, or open your comment's menu."),
+            );
+        },
+    );
+    section(
+        ui,
+        "Long thread",
+        "Only the opener and the last two replies show until Show more; replies are indented and one is highlighted.",
+        |ui| {
+            if ui.button("Highlight the next reply").clicked() {
+                samples.highlight = (samples.highlight + 1) % samples.long.len();
+            }
+            ui.add_space(8.0);
+            let highlighted = samples.long.get(samples.highlight).map(|c| c.id.as_str());
+            let _ = CommentThread::new("lab-long", &samples.long)
+                .label("Proofing notes")
+                .visible_replies(2)
+                .indent_replies(true)
+                .highlighted(highlighted)
+                .now(NOW)
+                .width(460.0)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Activity and states",
+        "Activity rows, an error, a resolved read-only thread, a collapsible thread and a new thread with a close button.",
+        |ui| {
+            let opener = [ThreadComment::new(
+                "a1",
+                person("Dev Patel"),
+                "Can someone summarise the changes?",
+            )
+            .time("2025-12-15T09:00:00Z")];
+            let busy = CommentThread::new("lab-activity", &opener)
+                .activity(&samples.activity)
+                .error(Some("The last reply could not be sent."))
+                .now(NOW)
+                .reply(ReplyOptions::default())
+                .width(460.0)
+                .show(ui);
+            if let Some(key) = busy.cancel_activity.or(busy.retry_activity) {
+                samples.activity.retain(|row| row.key != key);
+            }
+            ui.add_space(12.0);
+            let done = [
+                ThreadComment::new("r1", person("Chloe Martin"), "Fixed the typo.")
+                    .time("2025-12-13T16:00:00Z"),
+            ];
+            let _ = CommentThread::new("lab-resolved", &done)
+                .resolvable(true)
+                .resolved(true)
+                .status_icon_only(true)
+                .read_only(true)
+                .now(NOW)
+                .width(460.0)
+                .show(ui);
+            ui.add_space(12.0);
+            let folded = [
+                ThreadComment::new("c1", person("Ben Okafor"), "Rename the second section?")
+                    .time("2025-12-12T10:00:00Z"),
+                ThreadComment::new("c2", person("Ana Lopez"), "Done.").time("2025-12-12T10:30:00Z"),
+            ];
+            let _ = CommentThread::new("lab-collapsible", &folded)
+                .label("Section names")
+                .quote("Section names")
+                .collapsible(true)
+                .expanded(&mut samples.expanded)
+                .now(NOW)
+                .width(460.0)
+                .show(ui);
+            ui.add_space(12.0);
+            if samples.closed {
+                if ui.button("Start a new thread").clicked() {
+                    samples.closed = false;
+                }
+            } else {
+                let fresh = CommentThread::new("lab-new", &samples.started)
+                    .author(person("Ana Lopez"), None)
+                    .closable(true)
+                    .quote("rest the loaf on a rack")
+                    .reply(ReplyOptions::default())
+                    .now(NOW)
+                    .width(460.0)
+                    .show(ui);
+                if let Some(text) = fresh.replied {
+                    samples.started.push(
+                        ThreadComment::new(
+                            format!("n{}", samples.started.len()),
+                            person("Ana Lopez"),
+                            text,
+                        )
+                        .time("2025-12-15T12:00:00Z")
+                        .editable(true, true),
+                    );
+                }
+                if fresh.closed {
+                    samples.closed = true;
+                    samples.started.clear();
+                }
+            }
+        },
+    );
+}
+
+/// Adds or removes the reader's reaction with `emoji`.
+fn toggle_reaction(list: &mut Vec<Reaction>, emoji: &str, on: bool) {
+    let me = "Ana Lopez";
+    let existing = list.iter().position(|r| r.emoji() == emoji);
+    let mut people: Vec<String> = existing
+        .map(|i| list[i].names().to_vec())
+        .unwrap_or_default();
+    people.retain(|name| name != me);
+    if on {
+        people.push(me.to_owned());
+    }
+    let next = Reaction::new(emoji).people(people.clone()).reacted(on);
+    match (existing, people.is_empty()) {
+        (Some(i), true) => {
+            list.remove(i);
+        }
+        (Some(i), false) => list[i] = next,
+        (None, false) => list.push(next),
+        (None, true) => {}
+    }
+}
+
+/// One message of the chat samples.
+#[derive(Clone, Debug)]
+struct Sample {
+    id: String,
+    author: Option<&'static str>,
+    sent: bool,
+    at: String,
+    text: String,
+    streaming: bool,
+    delivery: Option<ChatDelivery>,
+    edited: bool,
+    quote: Option<(&'static str, &'static str, &'static str)>,
+    reactions: Vec<Reaction>,
+    system: bool,
+}
+
+impl Sample {
+    fn new(
+        id: impl Into<String>,
+        author: Option<&'static str>,
+        at: impl Into<String>,
+        text: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            author,
+            sent: author == Some(ME),
+            at: at.into(),
+            text: text.into(),
+            streaming: false,
+            delivery: None,
+            edited: false,
+            quote: None,
+            reactions: Vec::new(),
+            system: false,
+        }
+    }
+}
+
+/// The reader in the chat samples.
+const ME: &str = "Ana Lopez";
+
+/// The chat transcript samples' state.
+#[derive(Debug)]
+struct TranscriptSamples {
+    chat: Vec<Sample>,
+    anchor: bool,
+    reply: Option<(String, usize, f64)>,
+    sent: usize,
+    read: Option<String>,
+    escape: bool,
+    history: Vec<Sample>,
+    older_left: usize,
+    loading_since: Option<f64>,
+    highlight: Option<String>,
+    long: Vec<Sample>,
+    long_entries: Vec<TranscriptEntry>,
+    retried: bool,
+}
+
+/// `2025-12-15T<hh:mm>:00Z`, minutes before the lab's clock.
+fn minutes_ago(minutes: i64) -> String {
+    let at = (NOW as i64) - minutes * 60;
+    let day = at.div_euclid(86_400);
+    let seconds = at.rem_euclid(86_400);
+    let date = rusty_components::Date::from_days(day);
+    let (y, m, d) = date.ymd();
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:00Z",
+        seconds / 3600,
+        seconds % 3600 / 60
+    )
+}
+
+fn chat_samples() -> Vec<Sample> {
+    let mut first = Sample::new(
+        "c1",
+        Some("Ben Okafor"),
+        minutes_ago(26 * 60),
+        "Morning! Did the dough rise overnight?",
+    );
+    first.reactions = vec![Reaction::new("👍").people([ME])];
+    let mut quoted = Sample::new(
+        "c5",
+        Some("Ben Okafor"),
+        minutes_ago(42),
+        "Then shape it now and bake at noon.",
+    );
+    quoted.quote = Some(("Ana Lopez", "It doubled, maybe a bit more.", "c3"));
+    let mut mine = Sample::new(
+        "c6",
+        Some(ME),
+        minutes_ago(40),
+        "Will do. I'll send a photo when it is out.",
+    );
+    mine.delivery = Some(ChatDelivery::Read);
+    mine.edited = true;
+    let mut notice = Sample::new(
+        "c7",
+        None,
+        minutes_ago(35),
+        "Chloe Martin joined the conversation",
+    );
+    notice.system = true;
+    vec![
+        first,
+        Sample::new(
+            "c2",
+            Some("Ben Okafor"),
+            minutes_ago(26 * 60 - 1),
+            "It was cold in the kitchen.",
+        ),
+        Sample::new(
+            "c3",
+            Some(ME),
+            minutes_ago(45),
+            "It doubled, maybe a bit more.",
+        ),
+        Sample::new("c4", Some(ME), minutes_ago(44), "Smells great already."),
+        quoted,
+        mine,
+        notice,
+        Sample::new(
+            "c8",
+            Some("Chloe Martin"),
+            minutes_ago(30),
+            "Hello both! Saving me a slice?",
+        ),
+    ]
+}
+
+impl TranscriptSamples {
+    fn new() -> Self {
+        let history: Vec<Sample> = (0..30)
+            .map(|n| {
+                let who = if n % 3 == 0 {
+                    Some(ME)
+                } else {
+                    Some(["Ben Okafor", "Chloe Martin"][n % 2])
+                };
+                Sample::new(
+                    format!("h{n}"),
+                    who,
+                    minutes_ago(300 - i64::try_from(n).unwrap_or(0) * 7),
+                    format!("Message {n} about the weekend market."),
+                )
+            })
+            .collect();
+        let long: Vec<Sample> = (0..5000)
+            .map(|n| {
+                let who = if n % 4 == 0 { Some(ME) } else { Some(["Ben Okafor", "Chloe Martin", "Dev Patel"][n % 3]) };
+                let text = if n % 7 == 0 {
+                    format!("Note {n}: a longer message that wraps onto a second line so the rows have different heights.")
+                } else {
+                    format!("Note {n}")
+                };
+                Sample::new(format!("v{n}"), who, minutes_ago(6000 - i64::try_from(n).unwrap_or(0)), text)
+            })
+            .collect();
+        let long_entries = entries_of(&long, None);
+        Self {
+            chat: chat_samples(),
+            anchor: false,
+            reply: None,
+            sent: 0,
+            read: None,
+            escape: false,
+            history,
+            older_left: 2,
+            loading_since: None,
+            highlight: None,
+            long,
+            long_entries,
+            retried: false,
+        }
+    }
+}
+
+/// The grouped sequence of `samples`.
+fn sequence(samples: &[Sample], first_unread: Option<&str>) -> Vec<ChatSequenceItem> {
+    let messages: Vec<GroupableMessage> = samples
+        .iter()
+        .map(|s| {
+            let mut m = GroupableMessage::new(&s.id, s.author, &s.at);
+            m.system = s.system;
+            m.delivery = s.delivery;
+            m
+        })
+        .collect();
+    let mut options = GroupOptions::in_zone("UTC");
+    options.first_unread_id = first_unread.map(str::to_owned);
+    group_chat_messages(&messages, &options)
+}
+
+/// The transcript entries of `samples`.
+fn entries_of(samples: &[Sample], first_unread: Option<&str>) -> Vec<TranscriptEntry> {
+    sequence(samples, first_unread)
+        .iter()
+        .map(|item| match item {
+            ChatSequenceItem::Message { key, index, .. } => {
+                let s = &samples[*index];
+                let origin = if s.system {
+                    ChatOrigin::System
+                } else if s.sent {
+                    ChatOrigin::Sent
+                } else {
+                    ChatOrigin::Received
+                };
+                let mut message =
+                    TranscriptMessage::new(origin, s.text.clone()).status(if s.streaming {
+                        ChatStatus::Streaming
+                    } else {
+                        ChatStatus::Complete
+                    });
+                if let Some(author) = s.author {
+                    message = message.author(author);
+                }
+                TranscriptEntry::message(key.clone(), message)
+            }
+            other => TranscriptEntry::part(other.key()),
+        })
+        .collect()
+}
+
+/// Draws one row of a grouped sequence.
+fn draw_row(
+    ui: &mut Ui,
+    row: &TranscriptRow,
+    item: &ChatSequenceItem,
+    samples: &mut [Sample],
+    events: &mut Vec<String>,
+) {
+    match item {
+        ChatSequenceItem::Date { date, .. } => {
+            ui.add(ChatDateSeparator::new(date.clone(), NOW));
+        }
+        ChatSequenceItem::Unread { .. } => {
+            ui.add(ChatUnreadDivider);
+        }
+        ChatSequenceItem::Message {
+            index, position, ..
+        } => {
+            let mut copied = false;
+            let mut toggled = None;
+            let sample = &mut samples[*index];
+            let origin = if sample.system {
+                ChatOrigin::System
+            } else if sample.sent {
+                ChatOrigin::Sent
+            } else {
+                ChatOrigin::Received
+            };
+            let mut message = ChatMessage::new(sample.id.clone())
+                .row(row)
+                .origin(origin)
+                .group_position(*position)
+                .time(sample.at.clone())
+                .now(NOW)
+                .edited(sample.edited)
+                .streaming_caret(true)
+                .status(if sample.streaming {
+                    ChatStatus::Streaming
+                } else {
+                    ChatStatus::Complete
+                });
+            if let Some(author) = sample.author
+                && !sample.system
+            {
+                message = message.author(ChatAuthor::new(author));
+            }
+            if let Some(delivery) = sample.delivery {
+                message = message.delivery(delivery);
+            }
+            if let Some((who, excerpt, id)) = sample.quote {
+                message = message.quote(ChatQuoteData::new(who, excerpt).message_id(id));
+            }
+            let id = sample.id.clone();
+            if !sample.system {
+                message = message.actions(|ui| {
+                    copied = ui
+                        .add(
+                            rusty_components::Button::icon(
+                                rusty_components::Glyph::Clipboard,
+                                "Copy",
+                            )
+                            .variant(rusty_components::Variant::Ghost)
+                            .size(rusty_components::Size::Xs),
+                        )
+                        .clicked();
+                });
+            }
+            let reactions = &mut sample.reactions;
+            if !reactions.is_empty() {
+                let list: &[Reaction] = reactions;
+                message = message.reactions(|ui| {
+                    toggled = ReactionBar::new(list).toggles(true).show(ui).toggled;
+                });
+            }
+            if sample.delivery == Some(ChatDelivery::Read) {
+                message = message.readers(|ui| {
+                    ui.add(ChatReadReceipts::new([
+                        rusty_components::Avatar::new("Ben Okafor"),
+                        rusty_components::Avatar::new("Chloe Martin"),
+                    ]));
+                });
+            }
+            let text = sample.text.clone();
+            let out = message.show_text(ui, &text);
+            if let Some((emoji, on)) = toggled {
+                toggle_reaction(&mut sample.reactions, &emoji, on);
+            }
+            if copied {
+                events.push(format!("Copied {id}."));
+            }
+            if let Some(quoted) = out.quote_pressed {
+                events.push(format!("Quote pressed: {quoted}."));
+            }
+        }
+    }
+}
+
+/// The reply the lab streams after a sent message, word by word.
+const REPLY: &str = "Sounds good. Shape it gently, keep the seam underneath, and give it a last \
+    rest of about forty minutes while the oven heats. Score it just before it goes in, bake it \
+    with steam for the first twenty minutes, then open the oven and let the crust darken. Let \
+    it cool on a rack for an hour before slicing, or the crumb turns gummy.";
+
+/// The chat transcript lab.
+pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
+    let now = ui.input(|input| input.time);
+    let samples = state.transcripts.get_or_insert_with(TranscriptSamples::new);
+    let mut events = Vec::new();
+    section(
+        ui,
+        "Follow and anchor",
+        "Grouped messages with date separators, a quote, reactions and read receipts. Send a message: follow keeps the bottom as the reply streams in; anchor holds your message at the top. Scroll up to pause; the jump button returns.",
+        |ui| {
+            ui.add(Switch::new(&mut samples.anchor, "Anchor the sent message"));
+            ui.add_space(8.0);
+            // Stream the reply.
+            if let Some((id, words, started)) = samples.reply.clone() {
+                let total = REPLY.split(' ').count();
+                let due = (((now - started) / 0.08) as usize).min(total);
+                if due > words {
+                    if let Some(sample) = samples.chat.iter_mut().find(|s| s.id == id) {
+                        sample.text = REPLY.split(' ').take(due).collect::<Vec<_>>().join(" ");
+                        sample.streaming = due < total;
+                    }
+                    samples.reply = (due < total).then_some((id, due, started));
+                }
+                ui.ctx().request_repaint();
+            }
+            let items = sequence(&samples.chat, None);
+            let entries = entries_of(&samples.chat, None);
+            let mode = if samples.anchor {
+                ScrollMode::Anchor
+            } else {
+                ScrollMode::Follow
+            };
+            let chat = &mut samples.chat;
+            let out = ChatTranscript::new("lab-follow", &entries)
+                .scroll_mode(mode)
+                .height(380.0)
+                .show(ui, |ui, row| {
+                    draw_row(ui, row, &items[row.index], chat, &mut events);
+                });
+            if let Some(read) = out.read {
+                samples.read = Some(read);
+            }
+            if out.escaped {
+                samples.escape = true;
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Send a question"))
+                    .clicked()
+                    && samples.reply.is_none()
+                {
+                    samples.sent += 1;
+                    let mut mine = Sample::new(
+                        format!("s{}", samples.sent),
+                        Some(ME),
+                        minutes_ago(1),
+                        "How long should the final rest be?",
+                    );
+                    mine.delivery = Some(ChatDelivery::Sent);
+                    samples.chat.push(mine);
+                    let mut reply = Sample::new(
+                        format!("r{}", samples.sent),
+                        Some("Ben Okafor"),
+                        minutes_ago(0),
+                        "",
+                    );
+                    reply.streaming = true;
+                    samples.reply = Some((reply.id.clone(), 0, now + 0.4));
+                    samples.chat.push(reply);
+                }
+                if ui
+                    .add(rusty_components::Button::new("Receive a message"))
+                    .clicked()
+                {
+                    samples.sent += 1;
+                    samples.chat.push(Sample::new(
+                        format!("x{}", samples.sent),
+                        Some("Chloe Martin"),
+                        minutes_ago(0),
+                        "Photo please!",
+                    ));
+                }
+                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                    samples.chat = chat_samples();
+                    samples.reply = None;
+                }
+            });
+            caption(
+                ui,
+                &format!(
+                    "Read up to: {}. {}",
+                    samples.read.as_deref().unwrap_or("nothing yet"),
+                    if samples.escape {
+                        "Escape left the transcript."
+                    } else {
+                        "Tab into the feed and use the arrow keys, Enter and Escape."
+                    }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "History, unread and highlight",
+        "Scroll to the top: older messages load after a short delay and the messages in view stay put. The unread bar jumps to the first unread message; Highlight scrolls a message to the middle and focuses it.",
+        |ui| {
+            if let Some(since) = samples.loading_since {
+                if now - since > 1.0 {
+                    samples.loading_since = None;
+                    samples.older_left -= 1;
+                    let batch = samples.older_left;
+                    let older: Vec<Sample> = (0..10)
+                        .map(|n| {
+                            let who = Some(["Ben Okafor", "Chloe Martin", ME][n % 3]);
+                            Sample::new(
+                                format!("o{batch}-{n}"),
+                                who,
+                                minutes_ago(
+                                    800 - i64::try_from(batch).unwrap_or(0) * 100
+                                        + i64::try_from(n).unwrap_or(0) * 6,
+                                ),
+                                format!("Older message {n} from batch {batch}."),
+                            )
+                        })
+                        .collect();
+                    samples.history.splice(0..0, older);
+                } else {
+                    ui.ctx().request_repaint();
+                }
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Highlight message 12"))
+                    .clicked()
+                {
+                    samples.highlight = Some("h12".to_owned());
+                }
+                if ui
+                    .add(rusty_components::Button::new("Highlight message 3"))
+                    .clicked()
+                {
+                    samples.highlight = Some("h3".to_owned());
+                }
+            });
+            ui.add_space(8.0);
+            let items = sequence(&samples.history, Some("h18"));
+            let entries = entries_of(&samples.history, Some("h18"));
+            let history = &mut samples.history;
+            let out = ChatTranscript::new("lab-history", &entries)
+                .has_older(samples.older_left > 0)
+                .loading_older(samples.loading_since.is_some())
+                .first_unread(Some("h18"))
+                .highlighted(samples.highlight.as_deref())
+                .height(360.0)
+                .show(ui, |ui, row| {
+                    draw_row(ui, row, &items[row.index], history, &mut events);
+                });
+            if out.load_older && samples.loading_since.is_none() {
+                samples.loading_since = Some(now);
+                ui.ctx().request_repaint();
+            }
+        },
+    );
+    section(
+        ui,
+        "Message states",
+        "Streaming with a caret, an error with Retry, a stopped reply, delivery from sending to failed, deleted, edited, a plain reply, and the time in the footer or a tooltip.",
+        |ui| {
+            ui.set_max_width(560.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            let _ = ChatMessage::new("m1")
+                .author(ChatAuthor::new("Helper").status(rusty_components::PresenceStatus::Active))
+                .time(minutes_ago(2))
+                .now(NOW)
+                .status(ChatStatus::Streaming)
+                .streaming_caret(true)
+                .show_text(ui, "Checking the oven temperatures for you");
+            let failed = ChatMessage::new("m2")
+                .author(ChatAuthor::new("Helper"))
+                .time(minutes_ago(3))
+                .now(NOW)
+                .status(ChatStatus::Error)
+                .error(Some("The reply could not be finished."))
+                .retry(true)
+                .show_text(ui, "The first rise usually takes");
+            if failed.retry {
+                samples.retried = true;
+            }
+            let _ = ChatMessage::new("m3")
+                .author(ChatAuthor::new("Helper"))
+                .time(minutes_ago(4))
+                .now(NOW)
+                .status(ChatStatus::Cancelled)
+                .show_text(ui, "Here are five shaping methods: the first");
+            for (n, delivery) in [
+                ChatDelivery::Sending,
+                ChatDelivery::Sent,
+                ChatDelivery::Delivered,
+                ChatDelivery::Read,
+                ChatDelivery::Failed,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let out = ChatMessage::new(format!("d{n}"))
+                    .origin(ChatOrigin::Sent)
+                    .author(ChatAuthor::new(ME))
+                    .show_avatar(false)
+                    .show_author_name(false)
+                    .time(minutes_ago(5))
+                    .now(NOW)
+                    .delivery(delivery)
+                    .retry(true)
+                    .time_placement(TimePlacement::None)
+                    .show_text(ui, delivery.label());
+                if out.retry {
+                    samples.retried = true;
+                }
+            }
+            let _ = ChatMessage::new("m4")
+                .origin(ChatOrigin::Sent)
+                .delivery(ChatDelivery::Sending)
+                .delivery_presentation(DeliveryPresentation::Fade)
+                .show_text(ui, "Faded while sending");
+            let _ = ChatMessage::new("m5")
+                .author(ChatAuthor::new("Ben Okafor"))
+                .time(minutes_ago(9))
+                .now(NOW)
+                .deleted(true)
+                .show_text(ui, "gone");
+            let _ = ChatMessage::new("m6")
+                .author(ChatAuthor::new("Chloe Martin"))
+                .time(minutes_ago(11))
+                .now(NOW)
+                .edited(true)
+                .time_placement(TimePlacement::Footer)
+                .show_text(ui, "Edited, with the time in the footer: hover to see it.");
+            let _ = ChatMessage::new("m7")
+                .author(ChatAuthor::new("Helper"))
+                .variant(ChatVariant::Plain)
+                .time(minutes_ago(12))
+                .now(NOW)
+                .time_placement(TimePlacement::Tooltip)
+                .show_text(ui, "A plain reply is text on the page and takes the whole width, as an assistant's answer does. Its time shows in a tooltip.");
+            caption(
+                ui,
+                if samples.retried {
+                    "Retry pressed."
+                } else {
+                    "Press Retry on a failed message."
+                },
+            );
+        },
+    );
+    section(
+        ui,
+        "Conversation parts",
+        "Date separators, the unread divider, typing indicators for one, two, three or more people and nobody, read receipts and quotes.",
+        |ui| {
+            ui.set_max_width(560.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.add(ChatDateSeparator::new(minutes_ago(0), NOW));
+            ui.add(ChatDateSeparator::new(minutes_ago(24 * 60), NOW));
+            ui.add(ChatDateSeparator::new("2025-11-29", NOW));
+            ui.add(ChatUnreadDivider);
+            ui.add(ChatTypingIndicator::new(["Ben"]));
+            ui.add(ChatTypingIndicator::new(["Ben", "Chloe"]));
+            ui.add(ChatTypingIndicator::new(["Ben", "Chloe", "Dev", "Eve"]));
+            ui.add(ChatTypingIndicator::new(Vec::<String>::new()));
+            ui.add(ChatReadReceipts::new(
+                [
+                    "Ben Okafor",
+                    "Chloe Martin",
+                    "Dev Patel",
+                    "Eve Moreau",
+                    "Finn Ito",
+                ]
+                .map(rusty_components::Avatar::new),
+            ));
+            let _ = ChatQuote::new("Ben Okafor", "Then shape it now and bake at noon.").show(ui);
+            if ChatQuote::new("Chloe Martin", "Saving me a slice?")
+                .pressable(true)
+                .show(ui)
+                .clicked()
+            {
+                events.push("Quote pressed.".to_owned());
+            }
+        },
+    );
+    section(
+        ui,
+        "Virtualized and embedded",
+        "Five thousand messages with only those near the view drawn, and an empty, embedded transcript on a panel showing suggested questions.",
+        |ui| {
+            let items = sequence(&samples.long, None);
+            let long = &mut samples.long;
+            let entries = &samples.long_entries;
+            let _ = ChatTranscript::new("lab-virtual", entries)
+                .virtualized(true)
+                .height(320.0)
+                .show(ui, |ui, row| {
+                    draw_row(ui, row, &items[row.index], long, &mut events);
+                });
+            ui.add_space(12.0);
+            egui::Frame::new()
+                .fill(rusty_theme::Theme::of(ui).surface())
+                .corner_radius(8)
+                .inner_margin(8)
+                .show(ui, |ui| {
+                    let none: Vec<TranscriptEntry> = Vec::new();
+                    let _ = ChatTranscript::new("lab-empty", &none)
+                        .presentation(TranscriptPresentation::Embedded)
+                        .height(140.0)
+                        .empty_state(|ui| {
+                            caption(ui, "Ask anything. Try one of these:");
+                            let _ =
+                                ui.add(rusty_components::Button::new("How long does dough rise?"));
+                            let _ =
+                                ui.add(rusty_components::Button::new("What flour should I use?"));
+                        })
+                        .show(ui, |_, _| {});
+                });
+        },
+    );
+    if let Some(event) = events.pop() {
+        state.chat_event = Some(event);
+    }
+    if let Some(event) = &state.chat_event {
+        caption(ui, event);
+    }
+}
+
+/// The message scroller samples' conversation and the reply being streamed.
+#[derive(Debug)]
+struct ScrollerSamples {
+    /// (id, sent by the reader, text, streaming).
+    rows: Vec<(String, bool, String, bool)>,
+    next: usize,
+    older: usize,
+    jumped: Option<String>,
+}
+
+impl ScrollerSamples {
+    fn new() -> Self {
+        let rows = (0..6)
+            .map(|n| {
+                (
+                    format!("m{n}"),
+                    n % 2 == 0,
+                    if n % 2 == 0 {
+                        format!("Question {n}: what should the next step be?")
+                    } else {
+                        format!(
+                            "Answer {n}: fold the dough, rest it twenty minutes, then shape it."
+                        )
+                    },
+                    false,
+                )
+            })
+            .collect();
+        Self {
+            rows,
+            next: 6,
+            older: 0,
+            jumped: None,
+        }
+    }
+
+    fn items(&self) -> Vec<ScrollerItem> {
+        self.rows
+            .iter()
+            .map(|(id, mine, _, streaming)| {
+                ScrollerItem::message(id.clone())
+                    .scroll_anchor(*mine)
+                    .streaming(*streaming)
+            })
+            .collect()
+    }
+}
+
+/// One scroller row: a chat bubble, the reader's on the end side.
+fn scroller_row(ui: &mut Ui, id: &str, mine: bool, text: &str, streaming: bool) {
+    let mut message = ChatMessage::new(id)
+        .origin(if mine {
+            ChatOrigin::Sent
+        } else {
+            ChatOrigin::Received
+        })
+        .streaming_caret(true)
+        .status(if streaming {
+            ChatStatus::Streaming
+        } else {
+            ChatStatus::Complete
+        });
+    if !mine {
+        message = message.author(ChatAuthor::new("Assistant"));
+    }
+    message.show_text(ui, text);
+}
+
+/// The message scroller lab.
+pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.scrollers.get_or_insert_with(ScrollerSamples::new);
+    section(
+        ui,
+        "Prompt, streamed reply and history",
+        "Anchor mode: Add prompt places the new prompt at the top of the view and the reply grows below it. Prepend history keeps the messages in view where they are. Scroll away and the jump buttons appear.",
+        |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Prepend history"))
+                    .clicked()
+                {
+                    samples.older += 1;
+                    let batch = samples.older;
+                    let older = (0..4).map(|n| {
+                        (
+                            format!("h{batch}-{n}"),
+                            n % 2 == 0,
+                            format!("Earlier message {n} of batch {batch}."),
+                            false,
+                        )
+                    });
+                    samples.rows.splice(0..0, older);
+                }
+                if ui
+                    .add(rusty_components::Button::new("Add prompt"))
+                    .clicked()
+                {
+                    let n = samples.next;
+                    samples.next += 2;
+                    samples.rows.push((
+                        format!("m{n}"),
+                        true,
+                        format!("Question {n}: how long should it bake?"),
+                        false,
+                    ));
+                    samples
+                        .rows
+                        .push((format!("m{}", n + 1), false, "Bake it".to_owned(), true));
+                }
+                if ui
+                    .add(rusty_components::Button::new("Grow reply"))
+                    .clicked()
+                    && let Some(last) = samples.rows.last_mut()
+                    && last.3
+                {
+                    last.2.push_str(
+                        " for about forty minutes, with steam for the first twenty, then let the crust darken.",
+                    );
+                }
+                if ui
+                    .add(rusty_components::Button::new("Complete reply"))
+                    .clicked()
+                    && let Some(last) = samples.rows.last_mut()
+                {
+                    last.3 = false;
+                }
+            });
+            ui.add_space(8.0);
+            let items = samples.items();
+            let rows = &samples.rows;
+            let out = MessageScroller::new("lab-scroller", &items)
+                .scroll_mode(ScrollerMode::Anchor)
+                .label("Conversation")
+                .height(360.0)
+                .jump_button(ScrollerEdge::Start, None)
+                .jump_button(ScrollerEdge::End, None)
+                .show(ui, |ui, index| {
+                    let (id, mine, text, streaming) = &rows[index];
+                    scroller_row(ui, id, *mine, text, *streaming);
+                });
+            if let Some(edge) = out.jumped {
+                samples.jumped = Some(format!("Jumped to the {edge:?}."));
+            }
+            caption(
+                ui,
+                samples.jumped.as_deref().unwrap_or(
+                    "Tab into the scroller: arrows, Page Up/Down, Home and End scroll it.",
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Opening position and scroll mode",
+        "Each scroller opens at its default position (end, start or the last anchor) with no scroll mode, follow or anchor.",
+        |ui| {
+            let items = samples.items();
+            let rows = &samples.rows;
+            for (opening, name) in [
+                (ScrollerOpening::End, "End"),
+                (ScrollerOpening::Start, "Start"),
+                (ScrollerOpening::LastAnchor, "Last anchor"),
+            ] {
+                ui.horizontal_top(|ui| {
+                    for (mode, mode_name) in [
+                        (ScrollerMode::None, "none"),
+                        (ScrollerMode::Follow, "follow"),
+                        (ScrollerMode::Anchor, "anchor"),
+                    ] {
+                        ui.vertical(|ui| {
+                            ui.set_width(220.0);
+                            caption(ui, &format!("{name}, {mode_name}"));
+                            MessageScroller::new(("lab-matrix", name, mode_name), &items)
+                                .scroll_mode(mode)
+                                .default_position(opening)
+                                .label(format!("{name}, {mode_name}"))
+                                .height(144.0)
+                                .show(ui, |ui, index| {
+                                    let (id, mine, text, streaming) = &rows[index];
+                                    scroller_row(ui, id, *mine, text, *streaming);
+                                });
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        },
+    );
+}
+
+/// The message composer samples' drafts, modes and what they sent.
+#[derive(Debug)]
+struct ComposerSamples {
+    sent: Vec<String>,
+    pending_until: Option<f64>,
+    queued: Vec<String>,
+    approval: String,
+    search: bool,
+    plan: bool,
+    attachments: Vec<AttachmentData>,
+    files: usize,
+    editing: Option<usize>,
+    history: Vec<ComposerMessage>,
+    event: Option<String>,
+    disabled_draft: ComposerMessage,
+    narrow_mode: String,
+}
+
+impl ComposerSamples {
+    fn new() -> Self {
+        Self {
+            sent: Vec::new(),
+            pending_until: None,
+            queued: Vec::new(),
+            approval: "ask".to_owned(),
+            search: false,
+            plan: false,
+            attachments: vec![AttachmentData::new(
+                "a1",
+                "Starter notes.pdf",
+                "application/pdf",
+            )],
+            files: 1,
+            editing: None,
+            history: vec![
+                "Proof the dough overnight in the fridge.".into(),
+                "Feed the starter twice before baking.".into(),
+                "Shape it tight, seam side up.".into(),
+            ],
+            event: None,
+            disabled_draft: "Waiting for the room to open".into(),
+            narrow_mode: "fast".to_owned(),
+        }
+    }
+}
+
+fn approval_options() -> Vec<ComposerOption> {
+    vec![
+        ComposerOption::new("ask", "Ask first")
+            .glyph(rusty_components::Glyph::HandRaised)
+            .description("Ask before every change."),
+        ComposerOption::new("auto", "Auto edit")
+            .glyph(rusty_components::Glyph::PencilSquare)
+            .description("Make changes, then report."),
+        ComposerOption::new("locked", "Read only")
+            .glyph(rusty_components::Glyph::LockClosed)
+            .disabled(Some("Not allowed in this room.")),
+    ]
+}
+
+fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
+    vec![
+        ComposerMenuSection::new(
+            "add",
+            "Add",
+            vec![
+                ComposerMenuItem::new("files", "Files")
+                    .glyph(rusty_components::Glyph::PaperClip)
+                    .description("From this device")
+                    .action(ComposerAction::AttachFiles),
+                ComposerMenuItem::new("snippet", "Recipe card")
+                    .glyph(rusty_components::Glyph::Document)
+                    .action(ComposerAction::InsertText(
+                        "Recipe: country loaf, 75% hydration".to_owned(),
+                    )),
+                ComposerMenuItem::new("chef", "Mention the head baker")
+                    .glyph(rusty_components::Glyph::Users)
+                    .action(ComposerAction::InsertPill(MessageToken::new(
+                        TokenKind::Mention,
+                        "u1",
+                        "Ben Okafor",
+                    ))),
+                ComposerMenuItem::new("more", "More sources")
+                    .glyph(rusty_components::Glyph::Folder)
+                    .items(vec![
+                        ComposerMenuItem::new("notes", "Notebook"),
+                        ComposerMenuItem::new("archive", "Archive")
+                            .disabled(Some("Sign in to use the archive.")),
+                    ]),
+            ],
+        ),
+        ComposerMenuSection::new(
+            "modes",
+            "Modes",
+            vec![
+                ComposerMenuItem::new("plan", "Plan first")
+                    .glyph(rusty_components::Glyph::ListBullet)
+                    .description("Outline before answering")
+                    .selected(plan),
+            ],
+        ),
+    ]
+}
+
+/// The message composer lab.
+#[allow(clippy::too_many_lines)]
+pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
+    let now = ui.input(|input| input.time);
+    let samples = state.composers.get_or_insert_with(ComposerSamples::new);
+    if samples.pending_until.is_some_and(|until| now >= until) {
+        samples.pending_until = None;
+        if !samples.queued.is_empty() {
+            let next = samples.queued.remove(0);
+            samples.sent.push(next);
+            samples.pending_until = Some(now + 4.0);
+        }
+    }
+    if samples.pending_until.is_some() {
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Assistant chat",
+        "Enter sends and Shift+Enter breaks the line. Type @ or / for people and commands, which go in as pills; Backspace removes a pill whole, Ctrl+B and Ctrl+I wrap the selection in Markdown. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle.",
+        |ui| {
+            let options = approval_options();
+            let sections = composer_sections(samples.plan);
+            let pending = samples.pending_until.is_some();
+            let attachments = samples.attachments.clone();
+            let mut removed = None;
+            let mut search = samples.search;
+            let mut approval = samples.approval.clone();
+            let mentions = lab_mentions();
+            let commands = lab_commands();
+            let out = MessageComposer::new("lab-chat")
+                .placeholder("Ask about the bake, @ a person or / a command")
+                .mentions(&mentions)
+                .commands(&commands)
+                .persist_key("lab-chat")
+                .pending(pending)
+                .stoppable(true)
+                .allows_pending_submit(true)
+                .submit_now(true)
+                .accepts_files(true)
+                .width(560.0)
+                .attachments(|ui| {
+                    for data in &attachments {
+                        let shown = Attachment::new(data).removes(true).show(ui);
+                        if shown.events.removed {
+                            removed = Some(data.id.clone());
+                        }
+                    }
+                })
+                .start_controls(|ui, controls| {
+                    controls.menu(ui, &sections);
+                    controls.attach(ui);
+                    controls.emoji(ui);
+                })
+                .end_controls(|ui, controls| {
+                    controls.select(ui, ComposerSelect::new("Approval", &options, &mut approval));
+                    controls.toggle(
+                        ui,
+                        ComposerToggle::new("Search", &mut search)
+                            .glyph(rusty_components::Glyph::GlobeAlt),
+                    );
+                })
+                .show(ui);
+            samples.search = search;
+            samples.approval = approval;
+            if let Some(id) = removed {
+                samples.attachments.retain(|a| a.id != id);
+            }
+            if let Some(message) = out.submitted {
+                let text = describe_message(&message);
+                if pending {
+                    samples.queued.push(text.clone());
+                    samples.event = Some(format!("Queued: {text}"));
+                } else {
+                    samples.sent.push(text);
+                    samples.pending_until = Some(now + 4.0);
+                    samples.event = Some("Sent; the reply runs for 4 s.".to_owned());
+                }
+                samples.attachments.clear();
+            }
+            if let Some(message) = out.submitted_now {
+                samples.sent.push(describe_message(&message));
+                samples.pending_until = Some(now + 4.0);
+                samples.event = Some("Stopped the reply and sent at once.".to_owned());
+            }
+            if out.stopped {
+                samples.pending_until = None;
+                samples.event = Some("Stopped the reply.".to_owned());
+            }
+            if out.attach || !out.dropped.is_empty() {
+                samples.files += 1;
+                samples.attachments.push(AttachmentData::new(
+                    format!("a{}", samples.files),
+                    format!("Photo {}.jpg", samples.files),
+                    "image/jpeg",
+                ));
+                samples.event = Some("Attached a file.".to_owned());
+            }
+            match out.menu {
+                Some(ComposerMenuEvent::Toggled(id, on)) if id == "plan" => {
+                    samples.plan = on;
+                    samples.event = Some(format!("Plan first {}.", if on { "on" } else { "off" }));
+                }
+                Some(ComposerMenuEvent::Chosen(id)) => {
+                    samples.event = Some(format!("Chose {id}."));
+                }
+                _ => {}
+            }
+            caption(
+                ui,
+                &format!(
+                    "Sent {} \u{b7} queued {} \u{b7} approval {} \u{b7} search {} \u{b7} {}",
+                    samples.sent.len(),
+                    samples.queued.len(),
+                    samples.approval,
+                    if samples.search { "on" } else { "off" },
+                    samples.event.as_deref().unwrap_or("Type a message.")
+                ),
+            );
+            if let Some(last) = samples.sent.last() {
+                caption(ui, &format!("Last sent: {last}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "Edit, recall and states",
+        "Up in the empty first composer recalls earlier messages and Down walks forward. In the second, Up edits the last message: Save or Enter keeps it, Cancel or Escape leaves. Below, a disabled composer and a pending one without Stop.",
+        |ui| {
+            let history = samples.history.clone();
+            let out = MessageComposer::new("lab-recall")
+                .placeholder("Press Up to recall")
+                .history(&history)
+                .width(560.0)
+                .show(ui);
+            if let Some(message) = out.submitted {
+                samples.history.push(message);
+            }
+            ui.add_space(8.0);
+            let editing = samples.editing;
+            let mut composer = MessageComposer::new("lab-edit")
+                .placeholder("Press Up to edit your last message")
+                .edit_last(true)
+                .width(560.0);
+            if let Some(index) = editing {
+                let text = samples.history[index].clone();
+                composer = composer.edit(index, text).banner(|ui| {
+                    ui.label("Editing your message");
+                });
+            }
+            let out = composer.show(ui);
+            if out.edit_last && !samples.history.is_empty() {
+                samples.editing = Some(samples.history.len() - 1);
+            }
+            if let Some(message) = out.saved
+                && let Some(index) = samples.editing.take()
+            {
+                samples.history[index] = message;
+            }
+            if out.cancelled {
+                samples.editing = None;
+            }
+            caption(
+                ui,
+                &format!(
+                    "Last message: {}",
+                    samples.history.last().map_or("none", |m| m.text.as_str())
+                ),
+            );
+            ui.add_space(8.0);
+            let _ = MessageComposer::new("lab-disabled")
+                .value(&mut samples.disabled_draft)
+                .enabled(false)
+                .accepts_files(true)
+                .width(560.0)
+                .start_controls(|ui, controls| {
+                    controls.attach(ui);
+                    controls.emoji(ui);
+                })
+                .show(ui);
+            ui.add_space(8.0);
+            let _ = MessageComposer::new("lab-spinner")
+                .placeholder("A reply is on its way")
+                .pending(true)
+                .width(560.0)
+                .banner(|ui| {
+                    ui.label("Replying to Ben Okafor: Photo please!");
+                })
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Compact row",
+        "When the row cannot hold its controls, the select and the toggle show their icons alone. This one is 260 points wide.",
+        |ui| {
+            let options = vec![
+                ComposerOption::new("fast", "Fast answers")
+                    .glyph(rusty_components::Glyph::Sparkles),
+                ComposerOption::new("deep", "Deep answers")
+                    .glyph(rusty_components::Glyph::BookOpen),
+            ];
+            let mut mode = samples.narrow_mode.clone();
+            let mut plan = samples.plan;
+            let out = MessageComposer::new("lab-narrow")
+                .placeholder("Narrow")
+                .width(260.0)
+                .menu_sections(composer_sections(plan))
+                .end_controls(|ui, controls| {
+                    controls.select(ui, ComposerSelect::new("Mode", &options, &mut mode));
+                    controls.toggle(
+                        ui,
+                        ComposerToggle::new("Plan first", &mut plan)
+                            .glyph(rusty_components::Glyph::ListBullet),
+                    );
+                })
+                .show(ui);
+            samples.narrow_mode = mode;
+            samples.plan = plan;
+            if let Some(ComposerMenuEvent::Toggled(_, on)) = out.menu {
+                samples.plan = on;
+            }
+            caption(
+                ui,
+                if out.compact {
+                    "Compact: icons only."
+                } else {
+                    "Not compact."
+                },
+            );
+        },
+    );
+}
+
+fn lab_mentions() -> Vec<ComposerSuggestion> {
+    vec![
+        ComposerSuggestion::new("u1", "Ben Okafor").description("Head baker"),
+        ComposerSuggestion::new("u2", "Chloe Martin").description("Pastry"),
+        ComposerSuggestion::new("u3", "Maria Santos").description("Front of house"),
+    ]
+}
+
+fn lab_commands() -> Vec<ComposerSuggestion> {
+    vec![
+        ComposerSuggestion::new("summarize", "summarize").description("Sum up the thread"),
+        ComposerSuggestion::new("schedule", "schedule").description("Plan the next bake"),
+    ]
+}
+
+/// A sent message in words: its text and its pills.
+fn describe_message(message: &ComposerMessage) -> String {
+    if message.tokens.is_empty() {
+        return message.text.clone();
+    }
+    let pills: Vec<String> = message
+        .tokens
+        .iter()
+        .map(|t| format!("{:?} {}", t.kind, t.id))
+        .collect();
+    format!("{} [{}]", message.text, pills.join(", "))
+}
+
+/// The chat activity samples' progress.
+#[derive(Debug)]
+struct ActivitySamples {
+    /// How far the simulated reply got: 0 reasoning, 1 running a command, 2 done.
+    stage: u8,
+    reasoning_choice: Option<bool>,
+    plan: Vec<ChatPlanStep>,
+    status: usize,
+    writing: bool,
+}
+
+impl ActivitySamples {
+    fn new() -> Self {
+        Self {
+            stage: 0,
+            reasoning_choice: None,
+            plan: vec![
+                ChatPlanStep::new("p1", "Weigh the flour and water", PlanStepStatus::Done),
+                ChatPlanStep::new("p2", "Mix and rest for an hour", PlanStepStatus::Done),
+                ChatPlanStep::new("p3", "Fold the dough", PlanStepStatus::InProgress),
+                ChatPlanStep::new("p4", "Shape the loaves", PlanStepStatus::Pending),
+                ChatPlanStep::new("p5", "Dust with rye flour", PlanStepStatus::Skipped),
+                ChatPlanStep::new("p6", "Bake with steam", PlanStepStatus::Pending),
+            ],
+            status: 0,
+            writing: false,
+        }
+    }
+
+    /// Moves the first unfinished plan step on: in progress to done, the next pending one in
+    /// progress.
+    fn advance_plan(&mut self) {
+        if let Some(step) = self
+            .plan
+            .iter_mut()
+            .find(|step| step.status == PlanStepStatus::InProgress)
+        {
+            step.status = PlanStepStatus::Done;
+        }
+        if let Some(step) = self
+            .plan
+            .iter_mut()
+            .find(|step| step.status == PlanStepStatus::Pending)
+        {
+            step.status = PlanStepStatus::InProgress;
+        }
+    }
+}
+
+const REASONING: &str = "The reader wants a **crisper crust**. Two levers matter most:\n\n1. Steam in the first twenty minutes keeps the surface soft so it can expand.\n2. A longer bake without steam afterwards dries and darkens the crust.\n\nI should check the oven's top temperature before suggesting times.";
+
+const STATUS_TEXTS: [&str; 3] = [
+    "Searching recipes\u{2026}",
+    "Comparing baking times\u{2026}",
+    "Checking oven temperatures\u{2026}",
+];
+
+/// Reasoning, groups of steps, a plan and the status line.
+pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.activity.get_or_insert_with(ActivitySamples::new);
+    section(
+        ui,
+        "Reasoning",
+        "Streaming reasoning is open, labelled by its title and shimmering; complete reasoning collapses to how long it took. Simulate moves the reply on; press the trigger to choose for yourself.",
+        |ui| {
+            ui.horizontal(|ui| {
+                if ui.add(rusty_components::Button::new("Simulate")).clicked() {
+                    samples.stage = (samples.stage + 1) % 3;
+                }
+                if ui
+                    .add(rusty_components::Button::new("Forget choice"))
+                    .clicked()
+                {
+                    samples.reasoning_choice = None;
+                }
+            });
+            ui.add_space(8.0);
+            let streaming = samples.stage == 0;
+            ChatReasoning::new("live", REASONING)
+                .status(if streaming {
+                    ReasoningStatus::Streaming
+                } else {
+                    ReasoningStatus::Complete
+                })
+                .title(Some("Weighing steam against bake time"))
+                .duration_ms(Some(4_200))
+                .expanded(&mut samples.reasoning_choice)
+                .show(ui);
+            ui.add_space(8.0);
+            ChatReasoning::new("long", REASONING)
+                .status(ReasoningStatus::Complete)
+                .duration_ms(Some(65_000))
+                .show(ui);
+            ui.add_space(8.0);
+            ChatReasoning::new("plain", "Plain text keeps **these stars** as written.")
+                .status(ReasoningStatus::Complete)
+                .format(ReasoningFormat::Plain)
+                .default_expanded(true)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Groups of steps",
+        "A running group is open, labelled by what it does now; once the run ends it sums up its tool calls by kind, led by the first kind's glyph.",
+        |ui| {
+            let running = samples.stage < 2;
+            let actions = [
+                StepsAction {
+                    kind: ChatToolKind::Read,
+                    count: 2,
+                },
+                StepsAction {
+                    kind: ChatToolKind::Command,
+                    count: 1,
+                },
+            ];
+            ChatSteps::new("live")
+                .running(running)
+                .title((samples.stage == 1).then_some("Running the oven check"))
+                .actions(&actions)
+                .show(ui, |ui| {
+                    ui.label("Read recipes/sourdough.md");
+                    ui.label("Read notes/oven.txt");
+                    if samples.stage >= 1 {
+                        ui.label("Ran oven --max-temperature");
+                    }
+                });
+            ui.add_space(8.0);
+            let edits = [StepsAction {
+                kind: ChatToolKind::Edit,
+                count: 3,
+            }];
+            ChatSteps::new("edits").actions(&edits).show(ui, |ui| {
+                ui.label("Edited three recipe cards.");
+            });
+            ui.add_space(8.0);
+            ChatSteps::new("timed")
+                .duration_ms(Some(12_400))
+                .show(ui, |ui| {
+                    ui.label("Reasoned without calling a tool.");
+                });
+        },
+    );
+    section(
+        ui,
+        "Plan",
+        "Each step shows its status; the current one has a spinner. Advance moves the plan on, and the changes are announced together at most every two seconds.",
+        |ui| {
+            if ui.add(rusty_components::Button::new("Advance")).clicked() {
+                samples.advance_plan();
+            }
+            ui.add_space(8.0);
+            ChatPlan::new("bake", &samples.plan)
+                .title(Some("Bake a sourdough loaf"))
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Status line",
+        "What the assistant does now, shimmering. While it writes, only the busy indicator shows.",
+        |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add(rusty_components::Button::new("Next status"))
+                    .clicked()
+                {
+                    samples.status = (samples.status + 1) % STATUS_TEXTS.len();
+                }
+                ui.add(Switch::new(&mut samples.writing, "Writing"));
+            });
+            ui.add_space(8.0);
+            ChatStatusLine::new("live")
+                .text(Some(STATUS_TEXTS[samples.status]))
+                .activity(if samples.writing {
+                    StatusLineActivity::Writing
+                } else {
+                    StatusLineActivity::Thinking
+                })
+                .show(ui);
+            ui.add_space(8.0);
+            ChatStatusLine::new("icon")
+                .icon(StatusLineIcon::Glyph(rusty_components::Glyph::Sparkles))
+                .show(ui);
+        },
+    );
+}
+
+/// The tool call samples' calls.
+#[derive(Debug)]
+struct ToolSamples {
+    calls: Vec<ToolCallData>,
+    rows: Vec<ToolCallData>,
+    events: Vec<String>,
+}
+
+fn tool_call(
+    id: &str,
+    name: &str,
+    kind: ChatToolKind,
+    status: ToolCallStatus,
+    target: Option<&str>,
+) -> ToolCallData {
+    ToolCallData {
+        kind,
+        status,
+        target: target.map(str::to_owned),
+        ..ToolCallData::new(id, name)
+    }
+}
+
+impl ToolSamples {
+    fn new() -> Self {
+        let mut search = tool_call(
+            "c1",
+            "search_recipes",
+            ChatToolKind::Search,
+            ToolCallStatus::Succeeded,
+            None,
+        );
+        search.args = Some(r#"{"query":"sourdough","limit":3,"ratio":1.0}"#.to_owned());
+        search.result = Some(
+            r#"[{"title":"Country loaf","minutes":45},{"title":"Rye loaf","minutes":50}]"#
+                .to_owned(),
+        );
+        search.duration_ms = Some(1_240);
+        search.approval = Some(ToolApproval {
+            auto_approved: true,
+            ..ToolApproval::default()
+        });
+        let mut ask = tool_call(
+            "c2",
+            "set_oven_temperature",
+            ChatToolKind::Other,
+            ToolCallStatus::ApprovalRequested,
+            None,
+        );
+        ask.args = Some(r#"{"celsius":250,"steam":true}"#.to_owned());
+        ask.approval = Some(ToolApproval {
+            scope_label: Some("this conversation".to_owned()),
+            ..ToolApproval::default()
+        });
+        let mut running = tool_call(
+            "c3",
+            "fetchPage",
+            ChatToolKind::Fetch,
+            ToolCallStatus::Running,
+            Some("example.org/bread"),
+        );
+        running.duration_ms = Some(350);
+        let mut failed = tool_call(
+            "c4",
+            "read_file",
+            ChatToolKind::Read,
+            ToolCallStatus::Failed,
+            Some("notes/oven.txt"),
+        );
+        failed.error = Some("The file does not exist.".to_owned());
+        failed.duration_ms = Some(80);
+        let mut denied = tool_call(
+            "c5",
+            "delete_recipe",
+            ChatToolKind::Other,
+            ToolCallStatus::Denied,
+            None,
+        );
+        denied.approval = Some(ToolApproval {
+            decision: Some(ApprovalDecision::Denied),
+            reason: Some("Keep it for now".to_owned()),
+            ..ToolApproval::default()
+        });
+        let mut weather = tool_call(
+            "c6",
+            "get_forecast",
+            ChatToolKind::Other,
+            ToolCallStatus::Succeeded,
+            None,
+        );
+        weather.source = Some("Weather".to_owned());
+        let rows = vec![
+            {
+                let mut call = tool_call(
+                    "r1",
+                    "read_file",
+                    ChatToolKind::Read,
+                    ToolCallStatus::Succeeded,
+                    Some("recipes/sourdough.md"),
+                );
+                call.args = Some(r#"{"path":"recipes/sourdough.md"}"#.to_owned());
+                call.result = Some("Mix, rest, fold, shape, bake.".to_owned());
+                call.duration_ms = Some(120);
+                call
+            },
+            tool_call(
+                "r2",
+                "run_command",
+                ChatToolKind::Command,
+                ToolCallStatus::Running,
+                Some("oven --max-temperature"),
+            ),
+            tool_call(
+                "r3",
+                "edit_file",
+                ChatToolKind::Edit,
+                ToolCallStatus::Pending,
+                Some("recipes/rye.md"),
+            ),
+        ];
+        Self {
+            calls: vec![search, ask, running, failed, denied, weather],
+            rows,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// Tool calls: each status, approvals, a custom body and rows among steps.
+pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.tools.get_or_insert_with(ToolSamples::new);
+    section(
+        ui,
+        "Cards",
+        "A finished call opens to its arguments and result; a call that asks for approval is open with Approve, Deny (with a reason) and Always allow. Ctrl+Enter approves and Escape moves to Deny while focus is in the card.",
+        |ui| {
+            if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                let events = std::mem::take(&mut samples.events);
+                *samples = ToolSamples::new();
+                samples.events = events;
+            }
+            ui.add_space(8.0);
+            for index in 0..samples.calls.len() {
+                let call = samples.calls[index].clone();
+                let mut tool = ChatToolCall::new(&call)
+                    .approvable(true)
+                    .deniable(true)
+                    .always_allowable(true);
+                if call.id == "c6" {
+                    tool = tool.default_expanded(true).body(|ui| {
+                        ui.label("Tomorrow: 18\u{b0}, light rain in the afternoon.");
+                    });
+                }
+                let response = tool.show(ui);
+                let decision = if response.approved {
+                    Some((ApprovalDecision::Approved, None, ToolCallStatus::Running))
+                } else if let Some(denial) = response.denied {
+                    Some((
+                        ApprovalDecision::Denied,
+                        denial.reason,
+                        ToolCallStatus::Denied,
+                    ))
+                } else if response.always_allowed {
+                    Some((ApprovalDecision::Always, None, ToolCallStatus::Running))
+                } else {
+                    None
+                };
+                if let Some((decision, reason, status)) = decision {
+                    samples.events.push(format!("{}: {decision:?}", call.id));
+                    let call = &mut samples.calls[index];
+                    call.status = status;
+                    if let Some(approval) = call.approval.as_mut() {
+                        approval.decision = Some(decision);
+                        approval.reason = reason;
+                    }
+                }
+                ui.add_space(8.0);
+            }
+            caption(
+                ui,
+                &format!(
+                    "Decisions: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Rows",
+        "Among the steps of a reply each call is a quiet line: its kind's glyph, label and target, and a chevron. A finished call keeps its status for screen readers only.",
+        |ui| {
+            for call in &samples.rows {
+                ChatToolCall::new(call)
+                    .variant(ToolCallVariant::Row)
+                    .show(ui);
+                ui.add_space(2.0);
+            }
+        },
+    );
+}
+
+/// The chat parts samples' messages and what the reader did.
+#[derive(Debug)]
+struct PartsSamples {
+    answer: Vec<rusty_components::ChatPart>,
+    reply: Vec<rusty_components::ChatPart>,
+    work: Vec<rusty_components::ChatPart>,
+    streaming: bool,
+    expansion: rusty_components::ChatPartsExpansion,
+    events: Vec<String>,
+}
+
+fn sample_source(
+    title: &str,
+    site: &str,
+    url: Option<&str>,
+    snippet: &str,
+) -> rusty_components::ChatSource {
+    let source = rusty_components::ChatSource::new(title)
+        .site_name(site)
+        .snippet(snippet);
+    match url {
+        Some(url) => source.url(url),
+        None => source,
+    }
+}
+
+fn steps_call(
+    id: &str,
+    name: &str,
+    kind: ChatToolKind,
+    status: ToolCallStatus,
+    target: &str,
+) -> rusty_components::ChatPart {
+    rusty_components::ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+        call: tool_call(id, name, kind, status, Some(target)),
+        grouping: rusty_components::ToolGrouping::Auto,
+        default_expanded: None,
+    })
+}
+
+impl PartsSamples {
+    fn new() -> Self {
+        use rusty_components::{
+            ChatCodePart, ChatDiffPart, ChatFilesPart, ChatPart, ChatReasoningPart,
+            ChatSourcesPart, ChatTextFormat, ChatTextPart,
+        };
+        let answer = vec![
+            ChatPart::Text(ChatTextPart {
+                text: "A rye starter wants a **warmer** spot than wheat [1], and feeding it twice a day keeps it lively [2, 3]. Ask @Ana before moving the jars.".to_owned(),
+                tokens: vec![{
+                    let mut token = MessageToken::new(TokenKind::Mention, "ana", "Ana Ruiz");
+                    token.range = 109..113;
+                    token
+                }],
+                ..ChatTextPart::default()
+            }),
+            ChatPart::Sources(ChatSourcesPart {
+                id: Some("s1".to_owned()),
+                sources: vec![
+                    sample_source("Keeping a rye starter", "Bakers' notes", Some("https://example.com/rye-starter"), "Rye ferments fastest between 26 and 28 degrees, so keep the jar somewhere warm."),
+                    sample_source("Feeding schedules", "Kitchen almanac", Some("https://example.org/feeding"), "Two feeds a day, twelve hours apart, keep most starters at their peak."),
+                ],
+            }),
+            ChatPart::Sources(ChatSourcesPart {
+                id: None,
+                sources: vec![sample_source("Field journal, week 12", "Shared notebook", None, "Fed at 8 and 20; doubled by morning.")],
+            }),
+        ];
+        let reply = vec![
+            ChatPart::Reasoning(ChatReasoningPart {
+                id: "r1".to_owned(),
+                text: "The recipe lives in two files; read both before editing.".to_owned(),
+                title: None,
+                status: ReasoningStatus::Complete,
+                duration_ms: Some(3_000),
+                format: ReasoningFormat::Markdown,
+            }),
+            steps_call(
+                "p1",
+                "read_file",
+                ChatToolKind::Read,
+                ToolCallStatus::Succeeded,
+                "recipes/rye.md",
+            ),
+            steps_call(
+                "p2",
+                "edit_file",
+                ChatToolKind::Edit,
+                ToolCallStatus::Succeeded,
+                "recipes/rye.md",
+            ),
+            ChatPart::text("I lowered the hydration to 75%:"),
+            ChatPart::Diff(ChatDiffPart {
+                id: Some("d1".to_owned()),
+                title: Some("recipes/rye.md".to_owned()),
+                old_text: "Flour 500 g\nWater 400 g\nSalt 10 g\n".to_owned(),
+                new_text: "Flour 500 g\nWater 375 g\nSalt 10 g\n".to_owned(),
+            }),
+            ChatPart::text("Preheat with this, then bake:\n\n```sh\noven --preheat 250\n```"),
+            ChatPart::Code(ChatCodePart {
+                id: Some("k1".to_owned()),
+                code: "$ oven --status\nPreheating: 180 of 250 degrees".to_owned(),
+                title: Some("Oven".to_owned()),
+                variant: rusty_components::CodeBlockVariant::Terminal,
+                ..ChatCodePart::default()
+            }),
+            ChatPart::Files(ChatFilesPart {
+                id: Some("f1".to_owned()),
+                attachments: vec![
+                    AttachmentData {
+                        id: "a1".to_owned(),
+                        name: "rye-loaf.pdf".to_owned(),
+                        media_type: "application/pdf".to_owned(),
+                        size: Some(182_000),
+                        ..AttachmentData::default()
+                    },
+                    AttachmentData {
+                        id: "a2".to_owned(),
+                        name: "crumb.png".to_owned(),
+                        media_type: "image/png".to_owned(),
+                        error: Some("Upload failed".to_owned()),
+                        ..AttachmentData::default()
+                    },
+                ],
+            }),
+            ChatPart::Text(ChatTextPart {
+                text: "Plain text keeps its breaks:\nrun /bake when ready.".to_owned(),
+                format: Some(ChatTextFormat::Plain),
+                tokens: vec![{
+                    let mut token = MessageToken::new(TokenKind::Command, "bake", "bake");
+                    token.range = 33..38;
+                    token
+                }],
+                ..ChatTextPart::default()
+            }),
+        ];
+        let mut ask = tool_call(
+            "w2",
+            "delete_recipe",
+            ChatToolKind::Other,
+            ToolCallStatus::ApprovalRequested,
+            Some("recipes/old-rye.md"),
+        );
+        ask.approval = Some(ToolApproval {
+            scope_label: Some("this conversation".to_owned()),
+            ..ToolApproval::default()
+        });
+        let work = vec![
+            steps_call(
+                "w1",
+                "search_recipes",
+                ChatToolKind::Search,
+                ToolCallStatus::Succeeded,
+                "rye",
+            ),
+            ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+                call: ask,
+                grouping: rusty_components::ToolGrouping::Auto,
+                default_expanded: None,
+            }),
+            ChatPart::text("Waiting for your go-ahead before I delete the old recipe."),
+            ChatPart::Reasoning(ChatReasoningPart {
+                id: "w3".to_owned(),
+                text: "Next, check the oven schedule.".to_owned(),
+                title: Some("Checking the oven".to_owned()),
+                status: ReasoningStatus::Streaming,
+                duration_ms: None,
+                format: ReasoningFormat::Markdown,
+            }),
+            steps_call(
+                "w4",
+                "run_command",
+                ChatToolKind::Command,
+                ToolCallStatus::Running,
+                "oven --schedule",
+            ),
+        ];
+        Self {
+            answer,
+            reply,
+            work,
+            streaming: true,
+            expansion: rusty_components::ChatPartsExpansion::default(),
+            events: Vec::new(),
+        }
+    }
+}
+
+/// Records what a message's parts reported.
+fn record_parts(
+    events: &mut Vec<String>,
+    message: &str,
+    response: &rusty_components::ChatPartsResponse,
+) {
+    if let Some(target) = &response.approved {
+        events.push(format!("{message}: approved {}", target.part_id));
+    }
+    if let Some((target, denial)) = &response.denied {
+        events.push(format!(
+            "{message}: denied {} ({:?})",
+            target.part_id, denial.reason
+        ));
+    }
+    if let Some(target) = &response.always_allowed {
+        events.push(format!("{message}: always allowed {}", target.part_id));
+    }
+    if let Some(id) = &response.retried_attachment {
+        events.push(format!("{message}: retry {id}"));
+    }
+    if let Some(applied) = &response.applied_code {
+        events.push(format!("{message}: apply {:?}", applied.code));
+    }
+}
+
+/// A message's parts: text with citations, pills and code, groups of steps, sources, files,
+/// code, diffs and approvals.
+pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.parts.get_or_insert_with(PartsSamples::new);
+    section(
+        ui,
+        "Answer with sources",
+        "Markers cite the message's sources in order across its sources parts; rest on one or reach it with Tab to preview it. A source without an address opens its card on a press. Mentions draw as pills.",
+        |ui| {
+            let parts = samples.answer.clone();
+            let response = rusty_components::ChatParts::new("answer", &parts).show(ui);
+            record_parts(&mut samples.events, "answer", &response);
+        },
+    );
+    section(
+        ui,
+        "Finished reply",
+        "Reasoning and tool calls fold into a group summed up by its calls; text, a diff, code with Apply, terminal output, files with Retry and plain text with a command pill follow.",
+        |ui| {
+            let parts = samples.reply.clone();
+            let response = rusty_components::ChatParts::new("reply", &parts)
+                .apply_code(None)
+                .retries_attachments(true)
+                .show(ui);
+            record_parts(&mut samples.events, "reply", &response);
+        },
+    );
+    section(
+        ui,
+        "Reply at work",
+        "A group whose call asks for approval opens; the group at the end of a streaming reply runs. Decisions go to the host, which updates the parts.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(Switch::new(&mut samples.streaming, "Streaming"));
+                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                    let events = std::mem::take(&mut samples.events);
+                    *samples = PartsSamples::new();
+                    samples.events = events;
+                }
+            });
+            ui.add_space(8.0);
+            let parts = samples.work.clone();
+            let response = rusty_components::ChatParts::new("work", &parts)
+                .streaming(samples.streaming)
+                .approvable(true)
+                .deniable(true)
+                .always_allowable(true)
+                .expansion(&mut samples.expansion)
+                .show(ui);
+            record_parts(&mut samples.events, "work", &response);
+            let decision = if response.approved.is_some() {
+                Some((ApprovalDecision::Approved, ToolCallStatus::Running))
+            } else if response.denied.is_some() {
+                Some((ApprovalDecision::Denied, ToolCallStatus::Denied))
+            } else if response.always_allowed.is_some() {
+                Some((ApprovalDecision::Always, ToolCallStatus::Running))
+            } else {
+                None
+            };
+            if let Some((decision, status)) = decision {
+                for part in &mut samples.work {
+                    if let rusty_components::ChatPart::ToolCall(call) = part
+                        && call.call.id == "w2"
+                    {
+                        call.call.status = status;
+                        if let Some(approval) = call.call.approval.as_mut() {
+                            approval.decision = Some(decision);
+                        }
+                    }
+                }
+            }
+            caption(
+                ui,
+                &format!(
+                    "Events: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+}
+
+/// The question samples' cards and the host's handling of them.
+#[derive(Debug)]
+struct QuestionSamples {
+    cards: Vec<rusty_components::ChatQuestionData>,
+    /// A card's answers being "sent": its index, the answers and when they arrive.
+    sending: Option<(usize, Vec<rusty_components::ChatQuestionAnswer>, f64)>,
+    fail_next: bool,
+    failed: Option<usize>,
+    events: Vec<String>,
+}
+
+impl QuestionSamples {
+    fn new() -> Self {
+        use rusty_components::{
+            ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem, ChatQuestionOption,
+            ChatQuestionStatus, QuestionSelection,
+        };
+        let plan = ChatQuestionData {
+            id: "plan".to_owned(),
+            questions: vec![
+                ChatQuestionItem {
+                    header: Some("Flour".to_owned()),
+                    options: vec![
+                        ChatQuestionOption::new("rye", "Rye")
+                            .description("Dense crumb, *tangy* flavour.")
+                            .preview("**Rye loaf**\n\n- 500 g rye flour\n- 400 g water\n- Bake 50 min"),
+                        ChatQuestionOption::new("wheat", "Wheat")
+                            .description("Open crumb and a crisp crust.")
+                            .recommended(true)
+                            .preview("**Wheat loaf**\n\n- 500 g bread flour\n- 350 g water\n- Bake 40 min"),
+                        ChatQuestionOption::new("spelt", "Spelt"),
+                    ],
+                    allows_other: true,
+                    ..ChatQuestionItem::new(
+                        "flour",
+                        "Which flour should the loaf use?\n\nThe starter is fed with rye, so either works.",
+                        QuestionSelection::Single,
+                    )
+                },
+                ChatQuestionItem {
+                    header: Some("Extras".to_owned()),
+                    options: vec![
+                        ChatQuestionOption::new("seeds", "Seeds"),
+                        ChatQuestionOption::new("olives", "Olives"),
+                        ChatQuestionOption::new("herbs", "Herbs"),
+                    ],
+                    ..ChatQuestionItem::new("extras", "Add anything to the dough?", QuestionSelection::Multiple)
+                },
+                ChatQuestionItem::new("when", "When should it be ready?", QuestionSelection::None),
+            ],
+            status: ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        };
+        let answered = ChatQuestionData {
+            id: "answered".to_owned(),
+            status: ChatQuestionStatus::Answered,
+            answers: vec![
+                ChatQuestionAnswer {
+                    question_id: "flour".to_owned(),
+                    option_ids: vec!["wheat".to_owned()],
+                    other_text: None,
+                },
+                ChatQuestionAnswer {
+                    question_id: "extras".to_owned(),
+                    option_ids: vec!["seeds".to_owned(), "herbs".to_owned()],
+                    other_text: None,
+                },
+            ],
+            ..plan.clone()
+        };
+        let dismissed = ChatQuestionData {
+            id: "dismissed".to_owned(),
+            status: ChatQuestionStatus::Dismissed,
+            ..plan.clone()
+        };
+        Self {
+            cards: vec![plan, answered, dismissed],
+            sending: None,
+            fail_next: false,
+            failed: None,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// Cards of questions: choices with previews and Other, checkboxes, free text, tabs, and the
+/// answered and dismissed summaries.
+pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.questions.get_or_insert_with(QuestionSamples::new);
+    let now = ui.input(|input| input.time);
+    if let Some((index, answers, at)) = samples.sending.clone() {
+        if now >= at {
+            samples.sending = None;
+            if std::mem::take(&mut samples.fail_next) {
+                samples.failed = Some(index);
+            } else {
+                samples.cards[index].status = rusty_components::ChatQuestionStatus::Answered;
+                samples.cards[index].answers = answers;
+            }
+        } else {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+        }
+    }
+    section(
+        ui,
+        "Asking",
+        "One question at a time under tabs. Arrow keys walk the options of a single choice; a focused or chosen option shows its preview; Other takes your own words; Enter in a field goes on. Submit waits a moment as a host would.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(Switch::new(
+                    &mut samples.fail_next,
+                    "Refuse the next request",
+                ));
+                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                    let events = std::mem::take(&mut samples.events);
+                    *samples = QuestionSamples::new();
+                    samples.events = events;
+                }
+            });
+            ui.add_space(8.0);
+            let card = samples.cards[0].clone();
+            let request = if samples
+                .sending
+                .as_ref()
+                .is_some_and(|(index, _, _)| *index == 0)
+            {
+                rusty_components::QuestionRequest::Pending
+            } else if samples.failed == Some(0) {
+                rusty_components::QuestionRequest::Failed(None)
+            } else {
+                rusty_components::QuestionRequest::Idle
+            };
+            let response = rusty_components::ChatQuestion::new(&card)
+                .answerable(true)
+                .dismissible(true)
+                .request(request)
+                .show(ui);
+            if let Some(answers) = response.submitted {
+                samples
+                    .events
+                    .push(format!("submitted {} answers", answers.len()));
+                samples.failed = None;
+                samples.sending = Some((0, answers, now + 1.2));
+            }
+            if response.dismissed {
+                samples.events.push("dismissed".to_owned());
+                samples.cards[0].status = rusty_components::ChatQuestionStatus::Dismissed;
+            }
+            caption(
+                ui,
+                &format!(
+                    "Events: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+    section(
+        ui,
+        "Answered and dismissed",
+        "An answered card sums up each question's answer; a dismissed card keeps its first question and says so.",
+        |ui| {
+            for card in &samples.cards[1..] {
+                let _ = rusty_components::ChatQuestion::new(card).show(ui);
+                ui.add_space(12.0);
+            }
+        },
+    );
+}
+
+/// One message of the message actions lab.
+#[derive(Debug, Clone)]
+struct ActionMessage {
+    id: &'static str,
+    author: Option<&'static str>,
+    sent: bool,
+    text: String,
+    reactions: Vec<rusty_components::ChatReaction>,
+    edited: bool,
+}
+
+/// The message actions lab's messages and what happened.
+#[derive(Debug)]
+struct ActionSamples {
+    assistant: Vec<ActionMessage>,
+    people: Vec<ActionMessage>,
+    events: Vec<String>,
+    slow_delete: bool,
+    deleting: Option<(String, f64)>,
+    rating: Option<rusty_components::ChatFeedbackRating>,
+}
+
+impl ActionSamples {
+    fn new() -> Self {
+        use rusty_components::ChatReaction;
+        let message = |id, author, sent, text: &str| ActionMessage {
+            id,
+            author,
+            sent,
+            text: text.to_owned(),
+            reactions: Vec::new(),
+            edited: false,
+        };
+        let mut people = vec![
+            message(
+                "p1",
+                Some("Ben Okafor"),
+                false,
+                "The starter doubled overnight. Shall we bake tomorrow morning?",
+            ),
+            message(
+                "p2",
+                Some("You"),
+                true,
+                "Yes, let's shape at eight and bake by ten.",
+            ),
+        ];
+        people[0].reactions = vec![
+            ChatReaction::by("\u{1F44D}", ["chloe", "me"]),
+            ChatReaction::by("\u{1F389}", ["chloe"]),
+        ];
+        Self {
+            assistant: vec![
+                message("a1", Some("You"), true, "How long should the dough rest?"),
+                message(
+                    "a2",
+                    Some("Assistant"),
+                    false,
+                    "Give it about four hours at room temperature, or overnight in the fridge for a deeper flavor.",
+                ),
+            ],
+            people,
+            events: Vec::new(),
+            slow_delete: true,
+            deleting: None,
+            rating: None,
+        }
+    }
+}
+
+/// A participant's name in the lab.
+fn participant_name(id: &str) -> Option<String> {
+    match id {
+        "me" => Some("You".to_owned()),
+        "chloe" => Some("Chloe Martin".to_owned()),
+        "ben" => Some("Ben Okafor".to_owned()),
+        _ => None,
+    }
+}
+
+/// Draws one lab message with its actions bar, context menu and reactions.
+fn action_message(
+    ui: &mut Ui,
+    message: &mut ActionMessage,
+    assistant_chat: bool,
+    delete_request: Submission,
+    events: &mut Vec<String>,
+) -> rusty_components::ChatMessageActionsResponse {
+    use rusty_components::{ChatMessageActions, chat_reaction_entries, set_chat_reaction};
+    let own = message.sent;
+    let mut actions = ChatMessageActions::new(("lab-actions", message.id))
+        .copy_text(&message.text)
+        .reply(true)
+        .size(rusty_components::Size::Xs);
+    if assistant_chat {
+        if !own {
+            actions = actions.ratings(true).feedback_reasons([
+                "Accurate",
+                "Clear",
+                "Too long",
+                "Not what I asked",
+            ]);
+        }
+    } else {
+        actions = actions
+            .react(true)
+            .edit(own)
+            .delete(own)
+            .delete_request(delete_request);
+    }
+    let entries = chat_reaction_entries(&message.reactions, participant_name, "me");
+    let mut toggled = None;
+    let mut bar_out = None;
+    let held = actions.is_open(ui.ctx());
+    let origin = if own {
+        ChatOrigin::Sent
+    } else {
+        ChatOrigin::Received
+    };
+    let mut chat_message = ChatMessage::new(message.id)
+        .origin(origin)
+        .time("2025-12-15T11:40:00Z")
+        .now(NOW)
+        .edited(message.edited)
+        .actions_held(held)
+        .actions(|ui| bar_out = Some(actions.bar(ui)));
+    if assistant_chat && !own {
+        chat_message = chat_message.variant(ChatVariant::Plain);
+    }
+    if let Some(author) = message.author {
+        chat_message = chat_message.author(ChatAuthor::new(author));
+    }
+    if !entries.is_empty() {
+        let list: &[Reaction] = &entries;
+        chat_message = chat_message.reactions(|ui| {
+            toggled = ReactionBar::new(list).toggles(true).show(ui).toggled;
+        });
+    }
+    let text = message.text.clone();
+    let shown = chat_message.show_text(ui, &text);
+    let mut out = actions.menu(&shown.response);
+    if let Some(bar) = bar_out {
+        out.merge(bar);
+    }
+    let mut reacted = out.reacted.clone().map(|emoji| (emoji, true));
+    if toggled.is_some() {
+        reacted = toggled;
+    }
+    if let Some((emoji, on)) = reacted {
+        let change = rusty_components::ChatReactionChange {
+            emoji: emoji.clone(),
+            participant_id: "me".to_owned(),
+            reacted: on,
+        };
+        if let Some(next) = set_chat_reaction(&message.reactions, &change) {
+            message.reactions = next;
+        }
+        events.push(format!(
+            "{} {emoji} on {}",
+            if on { "reacted" } else { "took back" },
+            message.id
+        ));
+    }
+    if out.copied {
+        events.push(format!("copied {}", message.id));
+    }
+    if out.replied {
+        events.push(format!("reply to {}", message.id));
+    }
+    if out.edited {
+        events.push(format!("edit {}", message.id));
+    }
+    if let Some(feedback) = &out.feedback {
+        let rating = match feedback.rating {
+            Some(rusty_components::ChatFeedbackRating::Up) => "good",
+            Some(rusty_components::ChatFeedbackRating::Down) => "bad",
+            None => "cleared",
+        };
+        let mut text = format!("rated {} {rating}", message.id);
+        if !feedback.reasons.is_empty() {
+            text = format!("{text} ({})", feedback.reasons.join(", "));
+        }
+        if let Some(comment) = &feedback.comment {
+            text = format!("{text}: \"{comment}\"");
+        }
+        events.push(text);
+    }
+    out
+}
+
+/// The chat message actions lab.
+pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
+    use rusty_components::{ChatFeedbackRating, ChatMessageActions};
+    let samples = state.actions.get_or_insert_with(ActionSamples::new);
+    let now = ui.input(|input| input.time);
+    if let Some((id, at)) = samples.deleting.clone() {
+        if now >= at {
+            samples.deleting = None;
+            samples.people.retain(|m| m.id != id);
+            samples.events.push(format!("deleted {id}"));
+        } else {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+        }
+    }
+    section(
+        ui,
+        "Action bar",
+        "The commands a message offers, as small icon buttons. A rating with reasons opens its details; choosing the same rating again clears it.",
+        |ui| {
+            let out = ChatMessageActions::new("lab-bar")
+                .copy_text("Give it about four hours at room temperature.")
+                .ratings(true)
+                .feedback(samples.rating)
+                .feedback_reasons(["Accurate", "Clear", "Too long"])
+                .reply(true)
+                .react(true)
+                .edit(true)
+                .delete(true)
+                .show(ui);
+            if let Some(feedback) = out.feedback {
+                samples.rating = feedback.rating;
+                samples.events.push(format!(
+                    "bar rated {}",
+                    match feedback.rating {
+                        Some(ChatFeedbackRating::Up) => "good",
+                        Some(ChatFeedbackRating::Down) => "bad",
+                        None => "cleared",
+                    }
+                ));
+            }
+            for (fired, name) in [
+                (out.copied, "copy"),
+                (out.replied, "reply"),
+                (out.edited, "edit"),
+                (out.deleted, "delete"),
+            ] {
+                if fired {
+                    samples.events.push(format!("bar {name}"));
+                }
+            }
+            if let Some(emoji) = out.reacted {
+                samples.events.push(format!("bar reacted {emoji}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "An assistant chat",
+        "Hover or focus a message for its bar; right-click it, or press Shift+F10 on it, for the same commands in a menu. Replies offer Copy, the ratings and Reply.",
+        |ui| {
+            ui.set_max_width(620.0);
+            for message in &mut samples.assistant {
+                action_message(ui, message, true, Submission::Idle, &mut samples.events);
+                ui.add_space(16.0);
+            }
+        },
+    );
+    section(
+        ui,
+        "A chat between people",
+        "Reply and React on every message; Edit and Delete on yours. Reactions name who reacted; Delete asks first and waits for the host.",
+        |ui| {
+            ui.set_max_width(620.0);
+            ui.add(Switch::new(&mut samples.slow_delete, "Slow delete"));
+            ui.add_space(8.0);
+            let deleting = samples.deleting.as_ref().map(|(id, _)| id.clone());
+            let mut confirmed = None;
+            for message in &mut samples.people {
+                let request = if deleting.as_deref() == Some(message.id) {
+                    Submission::Pending
+                } else {
+                    Submission::Idle
+                };
+                let out = action_message(ui, message, false, request, &mut samples.events);
+                if out.deleted {
+                    confirmed = Some(message.id.to_owned());
+                }
+                ui.add_space(16.0);
+            }
+            if let Some(id) = confirmed {
+                if samples.slow_delete {
+                    samples.deleting = Some((id, now + 1.5));
+                } else {
+                    samples.people.retain(|m| m.id != id);
+                    samples.events.push(format!("deleted {id}"));
+                }
+            }
+            if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                let events = std::mem::take(&mut samples.events);
+                *samples = ActionSamples::new();
+                samples.events = events;
+            }
+        },
+    );
+    caption(
+        ui,
+        &format!(
+            "Events: {}",
+            if samples.events.is_empty() {
+                "none yet".to_owned()
+            } else {
+                samples.events.join("; ")
+            }
+        ),
+    );
+}
+
+/// The model picker lab's choices.
+#[derive(Debug, Default)]
+struct PickerSamples {
+    controlled: Option<String>,
+    controlled_effort: Option<String>,
+    events: Vec<String>,
+    disabled: bool,
+}
+
+fn lab_models() -> Vec<rusty_components::ChatModelOption> {
+    use rusty_components::{ChatModelOption, Glyph};
+    vec![
+        ChatModelOption::new("swift", "Swift")
+            .description("Quick answers to short questions")
+            .glyph(Glyph::Play)
+            .efforts(Vec::<String>::new()),
+        ChatModelOption::new("balanced", "Balanced")
+            .description("Everyday writing and analysis")
+            .glyph(Glyph::Sparkles)
+            .default_effort("medium"),
+        ChatModelOption::new("deep", "Deep")
+            .description("Long, careful problems")
+            .glyph(Glyph::BookOpen)
+            .badge("New")
+            .efforts(["medium", "high"])
+            .default_effort("high"),
+        ChatModelOption::new("classic", "Classic")
+            .glyph(Glyph::Clock)
+            .disabled(Some("Retired last month")),
+    ]
+}
+
+fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
+    use rusty_components::ChatEffortOption;
+    vec![
+        ChatEffortOption::new("low", "Low").description("Fastest replies"),
+        ChatEffortOption::new("medium", "Medium").description("A balance of speed and depth"),
+        ChatEffortOption::new("high", "High").description("Most thorough"),
+    ]
+}
+
+/// The chat model picker lab.
+pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
+    use rusty_components::ChatModelPicker;
+    let samples = state.pickers.get_or_insert_with(|| PickerSamples {
+        controlled: Some("deep".to_owned()),
+        controlled_effort: Some("high".to_owned()),
+        ..PickerSamples::default()
+    });
+    let models = lab_models();
+    let efforts = lab_efforts();
+    section(
+        ui,
+        "In a composer",
+        "The picker sits among the composer's controls. Its menu lists the models with their descriptions, a badge and an unavailable model's reason, then the efforts the chosen model takes. Choosing a model that does not take the effort moves it to the model's default.",
+        |ui| {
+            let mut changes = Vec::new();
+            let disabled = samples.disabled;
+            let _ = MessageComposer::new("lab-model-composer")
+                .placeholder("Ask anything")
+                .width(560.0)
+                .enabled(!disabled)
+                .end_controls(|ui, controls| {
+                    let out = controls.model_picker(
+                        ui,
+                        ChatModelPicker::new("lab-composer-picker", &models)
+                            .efforts(&efforts)
+                            .default_model("balanced"),
+                    );
+                    changes.extend(out.model_changed.map(|m| format!("model {m}")));
+                    changes.extend(out.effort_changed.map(|e| format!("effort {e}")));
+                })
+                .show(ui);
+            ui.add(Switch::new(&mut samples.disabled, "Disable the composer"));
+            samples.events.extend(changes);
+        },
+    );
+    section(
+        ui,
+        "Narrow composer",
+        "While the composer row is compact, the picker shows the model's icon alone.",
+        |ui| {
+            let _ = MessageComposer::new("lab-model-narrow")
+                .placeholder("Narrow")
+                .width(150.0)
+                .end_controls(|ui, controls| {
+                    let _ = controls.model_picker(
+                        ui,
+                        ChatModelPicker::new("lab-narrow-picker", &models)
+                            .efforts(&efforts)
+                            .default_model("deep"),
+                    );
+                })
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Controlled",
+        "The host holds the model and effort and passes them back; a model switch moves the effort once the host commits the model.",
+        |ui| {
+            let out = ChatModelPicker::new("lab-controlled", &models)
+                .efforts(&efforts)
+                .model(samples.controlled.as_deref())
+                .effort(samples.controlled_effort.as_deref())
+                .show(ui);
+            if let Some(model) = out.model_changed {
+                samples.events.push(format!("host model {model}"));
+                samples.controlled = Some(model);
+            }
+            if let Some(effort) = out.effort_changed {
+                samples.events.push(format!("host effort {effort}"));
+                samples.controlled_effort = Some(effort);
+            }
+            caption(
+                ui,
+                &format!(
+                    "Host holds: {} / {}",
+                    samples.controlled.as_deref().unwrap_or("none"),
+                    samples.controlled_effort.as_deref().unwrap_or("none")
+                ),
+            );
+        },
+    );
+    caption(
+        ui,
+        &format!(
+            "Events: {}",
+            if samples.events.is_empty() {
+                "none yet".to_owned()
+            } else {
+                samples.events.join(", ")
+            }
+        ),
+    );
+}
+
+/// The streamed reply sample: a scripted stream folded one event at a time.
+#[derive(Debug)]
+pub(crate) struct StreamSamples {
+    script: Vec<rusty_components::ChatStreamEvent>,
+    at: usize,
+    reply: rusty_components::ChatMessageData,
+    finished: rusty_components::ChatMessageData,
+    playing: bool,
+    next_at: f64,
+    expansion: rusty_components::ChatPartsExpansion,
+    refused: Option<String>,
+}
+
+/// The id of the call in the script that asks for approval.
+const STREAM_APPROVAL: &str = "save";
+
+impl StreamSamples {
+    fn new() -> Self {
+        let script = stream_script();
+        let mut finished = stream_reply();
+        for event in &script {
+            let _ = rusty_components::reduce_chat_stream(&mut finished, event, &stream_context());
+        }
+        // The finished sample's reader approved the call, which then succeeded.
+        approve_stream_call(
+            &mut finished,
+            ApprovalDecision::Approved,
+            ToolCallStatus::Succeeded,
+        );
+        let mut samples = Self {
+            script,
+            at: 0,
+            reply: stream_reply(),
+            finished,
+            playing: false,
+            next_at: 0.0,
+            expansion: rusty_components::ChatPartsExpansion::default(),
+            refused: None,
+        };
+        // Starts paused at the approval request, so the page opens on a reply at work.
+        while samples.at < samples.script.len() && !samples.waits() {
+            samples.step();
+        }
+        samples
+    }
+
+    /// Whether the reply waits for the reader's decision.
+    fn waits(&self) -> bool {
+        self.reply.parts.iter().any(|part| {
+            matches!(part, rusty_components::ChatPart::ToolCall(call)
+                if call.call.status == ToolCallStatus::ApprovalRequested)
+        })
+    }
+
+    /// Folds the next event.
+    fn step(&mut self) {
+        let Some(event) = self.script.get(self.at) else {
+            return;
+        };
+        if let Err(error) =
+            rusty_components::reduce_chat_stream(&mut self.reply, event, &stream_context())
+        {
+            self.refused = Some(error.to_string());
+        }
+        self.at += 1;
+    }
+}
+
+fn stream_reply() -> rusty_components::ChatMessageData {
+    rusty_components::ChatMessageData::streaming_reply("reply", "assistant", "2026-03-02T10:00:00Z")
+}
+
+fn stream_context() -> rusty_components::ChatStreamContext<'static> {
+    rusty_components::ChatStreamContext::default()
+}
+
+fn approve_stream_call(
+    reply: &mut rusty_components::ChatMessageData,
+    decision: ApprovalDecision,
+    status: ToolCallStatus,
+) {
+    for part in &mut reply.parts {
+        if let rusty_components::ChatPart::ToolCall(call) = part
+            && call.call.id == STREAM_APPROVAL
+        {
+            call.call.status = status;
+            if let Some(approval) = call.call.approval.as_mut() {
+                approval.decision = Some(decision);
+            }
+        }
+    }
+}
+
+/// A reply that reads a file, answers with a source, and asks to save a summary.
+fn stream_script() -> Vec<rusty_components::ChatStreamEvent> {
+    use rusty_components::{ChatSource, ChatStreamEvent as E, ToolCallEvent};
+    let call = |id: &str, name: &str, target: &str, kind: ChatToolKind, args: &str| {
+        E::ToolCall(ToolCallEvent {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            target: Some(target.to_owned()),
+            kind: Some(kind),
+            args: Some(args.to_owned()),
+            ..ToolCallEvent::default()
+        })
+    };
+    let think = |text: &str| E::ReasoningDelta {
+        id: "think".to_owned(),
+        text: text.to_owned(),
+    };
+    let mut script = vec![
+        E::Status("Reading the trip notes…".to_owned()),
+        think("The reader wants the trip notes summed up. "),
+        think("I should read the file, then write a short summary."),
+        call(
+            "read",
+            "read_file",
+            "notes/trip.md",
+            ChatToolKind::Read,
+            "{\"path\": \"notes/trip.md\"}",
+        ),
+        E::ToolResult {
+            id: "read".to_owned(),
+            result: Some("Day 1: harbour walk. Day 2: museum. Day 3: hills.".to_owned()),
+            error: None,
+            duration_ms: Some(320),
+        },
+        E::Status(String::new()),
+    ];
+    let words = "The notes cover three days [1]: a walk along the harbour, a morning at the museum and a climb into the hills. ";
+    script.extend(
+        words
+            .split_inclusive(' ')
+            .map(|word| E::TextDelta(word.to_owned())),
+    );
+    script.push(E::Source(
+        ChatSource::new("Trip notes")
+            .id("notes")
+            .url("https://example.com/notes/trip"),
+    ));
+    script.extend(
+        "I can save this as a summary next to them."
+            .split_inclusive(' ')
+            .map(|w| E::TextDelta(w.to_owned())),
+    );
+    script.push(call(
+        STREAM_APPROVAL,
+        "write_file",
+        "notes/summary.md",
+        ChatToolKind::Edit,
+        "{\"path\": \"notes/summary.md\"}",
+    ));
+    script.push(E::ApprovalRequest {
+        id: STREAM_APPROVAL.to_owned(),
+        scope_label: Some("Writing files".to_owned()),
+    });
+    script.push(E::ToolResult {
+        id: STREAM_APPROVAL.to_owned(),
+        result: Some("Saved".to_owned()),
+        error: None,
+        duration_ms: Some(140),
+    });
+    script.extend(
+        "Saved the summary to notes/summary.md."
+            .split_inclusive(' ')
+            .map(|w| E::TextDelta(w.to_owned())),
+    );
+    script.push(E::Finish);
+    script
+}
+
+/// A streamed reply folded one event at a time by `reduce_chat_stream`.
+pub fn chat_stream(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.stream.get_or_insert_with(StreamSamples::new);
+    section(
+        ui,
+        "Reply at work",
+        "A scripted stream folds into the reply event by event. Play runs it; it waits while the call asks for approval. Step folds one event; Reset starts over.",
+        |ui| stream_controls(ui, samples),
+    );
+    section(
+        ui,
+        "Finished reply",
+        "The whole script folded: the reasoning and calls fold into a group, the text keeps its citation and the source list follows.",
+        |ui| {
+            let parts = samples.finished.parts.clone();
+            rusty_components::ChatParts::new("stream-finished", &parts).show(ui);
+        },
+    );
+}
+
+fn stream_controls(ui: &mut Ui, samples: &mut StreamSamples) {
+    let now = ui.input(|input| input.time);
+    ui.horizontal(|ui| {
+        let play = if samples.playing { "Pause" } else { "Play" };
+        if ui.add(rusty_components::Button::new(play)).clicked() {
+            samples.playing = !samples.playing;
+            samples.next_at = now;
+        }
+        if ui.add(rusty_components::Button::new("Step")).clicked() {
+            samples.step();
+        }
+        if ui.add(rusty_components::Button::new("Reset")).clicked() {
+            *samples = StreamSamples {
+                at: 0,
+                reply: stream_reply(),
+                playing: false,
+                refused: None,
+                ..StreamSamples::new()
+            };
+        }
+    });
+    if samples.playing && !samples.waits() {
+        if now >= samples.next_at {
+            samples.step();
+            samples.next_at = now + 0.12;
+        }
+        if samples.at >= samples.script.len() {
+            samples.playing = false;
+        }
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(8.0);
+    let streaming = samples.reply.status == ChatStatus::Streaming;
+    if let Some(text) = samples.reply.status_text.as_deref() {
+        ChatStatusLine::new("stream-status")
+            .text(Some(text))
+            .show(ui);
+    }
+    let parts = samples.reply.parts.clone();
+    let response = rusty_components::ChatParts::new("stream", &parts)
+        .streaming(streaming)
+        .approvable(true)
+        .deniable(true)
+        .expansion(&mut samples.expansion)
+        .show(ui);
+    if response.approved.is_some() {
+        approve_stream_call(
+            &mut samples.reply,
+            ApprovalDecision::Approved,
+            ToolCallStatus::Running,
+        );
+    } else if response.denied.is_some() {
+        approve_stream_call(
+            &mut samples.reply,
+            ApprovalDecision::Denied,
+            ToolCallStatus::Denied,
+        );
+    }
+    caption(
+        ui,
+        &format!(
+            "Event {} of {} · reply {:?}{}",
+            samples.at,
+            samples.script.len(),
+            samples.reply.status,
+            samples
+                .refused
+                .as_deref()
+                .map(|error| format!(" · refused: {error}"))
+                .unwrap_or_default()
+        ),
+    );
+}
+
+/// The chat samples: an assistant chat and a chat between people, each owned by the lab as a
+/// host owns its conversation.
+#[derive(Debug)]
+pub(crate) struct ChatSamples {
+    assistant: Vec<rusty_components::ChatMessageData>,
+    people: Vec<rusty_components::ChatMessageData>,
+    /// The assistant's reply streaming in: its events and the next one's time.
+    streaming: Option<(Vec<rusty_components::ChatStreamEvent>, f64)>,
+    /// The reply holds still, so the queue can be tried.
+    hold: bool,
+    queue: Vec<rusty_components::ChatQueuedMessage>,
+    sent: usize,
+    events: Vec<String>,
+}
+
+/// "Now" for the chat samples: 2026-03-02 10:05 UTC.
+const CHAT_NOW: f64 = 1_772_445_900.0;
+
+fn chat_text(text: &str) -> rusty_components::ChatPart {
+    rusty_components::ChatPart::Text(rusty_components::ChatTextPart {
+        text: text.to_owned(),
+        ..rusty_components::ChatTextPart::default()
+    })
+}
+
+fn chat_message(
+    id: &str,
+    author: Option<&str>,
+    at: &str,
+    text: &str,
+) -> rusty_components::ChatMessageData {
+    rusty_components::ChatMessageData::new(id, author, at, vec![chat_text(text)])
+}
+
+impl ChatSamples {
+    fn new() -> Self {
+        use rusty_components::{ChatDelivery, ChatReaction};
+        let mut question = chat_message(
+            "a1",
+            Some("me"),
+            "2026-03-02T09:58:00Z",
+            "Plan a three-day walking trip along the coast.",
+        );
+        question.delivery = Some(ChatDelivery::Read);
+        let mut answer = rusty_components::ChatMessageData::streaming_reply(
+            "a2",
+            "assistant",
+            "2026-03-02T09:58:30Z",
+        );
+        for event in stream_script() {
+            let _ = rusty_components::reduce_chat_stream(&mut answer, &event, &stream_context());
+        }
+        approve_stream_call(
+            &mut answer,
+            ApprovalDecision::Approved,
+            ToolCallStatus::Succeeded,
+        );
+        let mut people = vec![
+            chat_message(
+                "p1",
+                Some("ana"),
+                "2026-03-02T09:40:00Z",
+                "Who is bringing the map for Saturday?",
+            ),
+            chat_message(
+                "p2",
+                Some("ben"),
+                "2026-03-02T09:41:00Z",
+                "I have the paper one. The trail app works offline too.",
+            ),
+            chat_message(
+                "p3",
+                Some("me"),
+                "2026-03-02T09:52:00Z",
+                "Great, I'll pack the first-aid kit and snacks.",
+            ),
+            chat_message(
+                "p4",
+                Some("ana"),
+                "2026-03-02T09:53:00Z",
+                "Perfect. Meet at the station at eight?",
+            ),
+        ];
+        people[1].reactions = vec![ChatReaction::by("👍", ["ana", "me"])];
+        people[2].delivery = Some(ChatDelivery::Read);
+        people[3].reply_to = Some("p3".to_owned());
+        let mut samples = Self {
+            assistant: vec![question, answer],
+            people,
+            streaming: None,
+            hold: true,
+            queue: vec![
+                rusty_components::ChatQueuedMessage::new(
+                    "queued-1",
+                    "Which day has the best views?",
+                ),
+                rusty_components::ChatQueuedMessage::new(
+                    "queued-2",
+                    "And where can we stay near the second cove?",
+                ),
+            ],
+            sent: 0,
+            events: Vec::new(),
+        };
+        // A reply runs, held partway, so the queue waits for it.
+        samples.start_turn("How long is each day's walk?", None, 0.0);
+        if let Some((script, _)) = samples.streaming.as_mut() {
+            let partial: Vec<_> = script.drain(..12).collect();
+            if let Some(reply) = samples.assistant.last_mut() {
+                for event in &partial {
+                    let _ = rusty_components::reduce_chat_stream(reply, event, &stream_context());
+                }
+            }
+        }
+        samples
+    }
+
+    /// Sends the reader's message as the next turn and starts the assistant's reply.
+    fn start_turn(&mut self, text: &str, reply_to: Option<String>, now: f64) {
+        self.sent += 1;
+        let mut question = chat_message(
+            &format!("q{}", self.sent),
+            Some("me"),
+            "2026-03-02T10:05:00Z",
+            text,
+        );
+        question.reply_to = reply_to;
+        self.assistant.push(question);
+        self.assistant
+            .push(rusty_components::ChatMessageData::streaming_reply(
+                format!("r{}", self.sent),
+                "assistant",
+                "2026-03-02T10:05:00Z",
+            ));
+        self.streaming = Some((chat_reply_script(text), now + 0.4));
+    }
+
+    /// Stops the running reply, keeping what it streamed.
+    fn stop(&mut self) {
+        if self.streaming.take().is_some()
+            && let Some(reply) = self.assistant.last_mut()
+        {
+            rusty_components::end_chat_reply(
+                reply,
+                &rusty_components::ChatReplyOutcome::Cancelled,
+                &stream_context(),
+            );
+        }
+    }
+}
+
+fn chat_participants() -> Vec<rusty_components::ChatParticipant> {
+    use rusty_components::{ChatParticipant, PresenceStatus};
+    vec![
+        ChatParticipant::new("me", "Sam Rivera"),
+        ChatParticipant::new("ana", "Ana Lopez").status(PresenceStatus::Active),
+        ChatParticipant::new("ben", "Ben Okafor").status(PresenceStatus::Away),
+        ChatParticipant::assistant("assistant", "Trip planner"),
+    ]
+}
+
+/// The reply the lab's assistant streams to each question.
+fn chat_reply_script(question: &str) -> Vec<rusty_components::ChatStreamEvent> {
+    use rusty_components::{ChatStreamEvent as E, ToolCallEvent};
+    let mut script = vec![
+        E::Status("Looking at the trail notes…".to_owned()),
+        E::ToolCall(ToolCallEvent {
+            id: format!("search-{}", question.len()),
+            name: "search_notes".to_owned(),
+            target: Some(question.chars().take(32).collect()),
+            kind: Some(ChatToolKind::Search),
+            ..ToolCallEvent::default()
+        }),
+        E::ToolResult {
+            id: format!("search-{}", question.len()),
+            result: Some("3 notes".to_owned()),
+            error: None,
+            duration_ms: Some(260),
+        },
+        E::Status(String::new()),
+    ];
+    let answer = "Here is what I found: the coastal path is about twelve kilometres a day, with \
+        a café at each end. Start early to catch the low tide at the second cove.";
+    script.extend(
+        answer
+            .split_inclusive(' ')
+            .map(|word| E::TextDelta(word.to_owned())),
+    );
+    script.push(E::Finish);
+    script
+}
+
+/// The chat lab.
+pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.chat.get_or_insert_with(ChatSamples::new);
+    let participants = chat_participants();
+    let now = ui.input(|input| input.time);
+    // Streams the assistant's reply, one event every 60 ms.
+    if let Some((script, next)) = samples.streaming.as_mut()
+        && !samples.hold
+    {
+        if now >= *next {
+            if let Some(reply) = samples.assistant.last_mut()
+                && !script.is_empty()
+            {
+                let event = script.remove(0);
+                let _ = rusty_components::reduce_chat_stream(reply, &event, &stream_context());
+            }
+            *next = now + 0.06;
+        }
+        if script.is_empty() {
+            samples.streaming = None;
+            // The next queued message goes out once the reply finishes.
+            if !samples.queue.is_empty() {
+                let next = samples.queue.remove(0);
+                samples.start_turn(&next.text, next.reply_to, now);
+            }
+        }
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Assistant chat",
+        "The assistant preset: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it. Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The search button finds words in the conversation.",
+        |ui| {
+            let pending = samples.streaming.is_some();
+            let commands = [
+                rusty_components::ComposerSuggestion::new("summarize", "summarize")
+                    .description("Sum up the conversation"),
+                rusty_components::ComposerSuggestion::new("plan", "plan")
+                    .description("Draft a day-by-day plan"),
+            ];
+            let pair = [participants[0].clone(), participants[3].clone()];
+            let out =
+                rusty_components::Chat::new("lab-chat-assistant", &samples.assistant, &pair, "me")
+                    .conversation("trip")
+                    .preset(rusty_components::ChatPreset::Assistant)
+                    .variants(ChatVariant::Bubble, ChatVariant::Plain)
+                    .now(CHAT_NOW)
+                    .height(560.0)
+                    .composer(true)
+                    .placeholder("Ask about the trip")
+                    .pending(pending)
+                    .replies(true)
+                    .feedback(["Accurate", "Clear", "Too long"])
+                    .approvals(true, true, false)
+                    .searchable(true)
+                    .title("Trip planner")
+                    .queue(&samples.queue)
+                    .queue_changes(true)
+                    .queue_steers(true)
+                    .sends_now(true)
+                    .commands(&commands)
+                    .disclaimer("Answers can be wrong. Check opening times before you go.")
+                    .show(ui);
+            if let Some(message) = out.sent.clone() {
+                if pending {
+                    samples.sent += 1;
+                    samples.queue.push(rusty_components::ChatQueuedMessage {
+                        id: format!("queued-{}", samples.sent + 2),
+                        text: message.text,
+                        tokens: message.tokens,
+                        reply_to: message.reply_to,
+                    });
+                } else {
+                    samples.start_turn(&message.text, message.reply_to, now);
+                }
+            }
+            if let Some(message) = out.sent_now.clone() {
+                samples.stop();
+                samples.start_turn(&message.text, message.reply_to, now);
+            }
+            if let Some(id) = &out.steered
+                && let Some(at) = samples.queue.iter().position(|m| &m.id == id)
+            {
+                let steered = samples.queue.remove(at);
+                samples.stop();
+                samples.start_turn(&steered.text, steered.reply_to, now);
+            }
+            if let Some((queue, _)) = &out.queue_change {
+                samples.queue.clone_from(queue);
+            }
+            if out.stopped {
+                samples.stop();
+            }
+            ui.add(Switch::new(&mut samples.hold, "Hold the reply"));
+            record_chat(&mut samples.events, &out);
+        },
+    );
+    section(
+        ui,
+        "Chat between people",
+        "The standard preset: a header with the people and who is typing, grouped messages with avatars, a quote, reactions that toggle and read receipts. Reply, React, Edit (or Up in the empty composer) and Delete act on the host's messages.",
+        |ui| {
+            let typing = vec!["ben".to_owned()];
+            let read = vec![
+                ("ana".to_owned(), "p3".to_owned()),
+                ("ben".to_owned(), "p3".to_owned()),
+            ];
+            let out = rusty_components::Chat::new(
+                "lab-chat-people",
+                &samples.people,
+                &participants[..3],
+                "me",
+            )
+            .conversation("walk")
+            .preset(rusty_components::ChatPreset::Standard)
+            .title("Saturday walk")
+            .searchable(true)
+            .typing(&typing)
+            .read_positions(&read)
+            .now(CHAT_NOW)
+            .height(520.0)
+            .composer(true)
+            .placeholder("Message the group")
+            .replies(true)
+            .reacts(true)
+            .edits(true)
+            .deletes(true)
+            .show(ui);
+            if let Some(message) = out.sent.clone() {
+                samples.sent += 1;
+                let mut mine = chat_message(
+                    &format!("m{}", samples.sent),
+                    Some("me"),
+                    "2026-03-02T10:05:00Z",
+                    &message.text,
+                );
+                mine.reply_to = message.reply_to;
+                mine.delivery = Some(rusty_components::ChatDelivery::Sent);
+                samples.people.push(mine);
+            }
+            if let Some((id, message)) = &out.edited
+                && let Some(edited) = samples.people.iter_mut().find(|m| &m.id == id)
+            {
+                edited.parts = vec![chat_text(&message.text)];
+                edited.edited = true;
+            }
+            if let Some(id) = &out.deleted
+                && let Some(deleted) = samples.people.iter_mut().find(|m| &m.id == id)
+            {
+                deleted.deleted = true;
+            }
+            if let Some((id, change)) = &out.reacted {
+                rusty_components::set_message_reaction(&mut samples.people, id, change);
+            }
+            record_chat(&mut samples.events, &out);
+            caption(
+                ui,
+                &format!(
+                    "Events: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+}
+
+fn record_chat(events: &mut Vec<String>, out: &rusty_components::ChatResponse) {
+    if let Some(message) = &out.sent {
+        events.push(format!("sent \"{}\"", message.text));
+    }
+    if let Some(id) = &out.copied {
+        events.push(format!("copied {id}"));
+    }
+    if let Some((id, feedback)) = &out.feedback {
+        events.push(format!("rated {id} {:?}", feedback.rating));
+    }
+    if let Some((id, change)) = &out.reacted {
+        events.push(format!("reacted {} on {id}", change.emoji));
+    }
+    if let Some((id, _)) = &out.edited {
+        events.push(format!("edited {id}"));
+    }
+    if let Some(id) = &out.deleted {
+        events.push(format!("deleted {id}"));
+    }
+    if out.stopped {
+        events.push("stopped".to_owned());
+    }
+}
+
+/// The chat list lab's conversations, selection and events.
+#[derive(Debug)]
+struct ChatListSamples {
+    history: Vec<ChatConversation>,
+    people: Vec<ChatConversation>,
+    pages: usize,
+    loading_until: Option<f64>,
+    events: Vec<String>,
+}
+
+/// Untitled chats of an assistant, newest first: titles alone.
+fn history_page(page: usize) -> Vec<ChatConversation> {
+    let titles = [
+        [
+            "Trip planner",
+            "Packing list for three days",
+            "Coastal path timings",
+            "Ferry times",
+        ],
+        [
+            "Museum opening hours",
+            "Rainy day ideas",
+            "Budget for the week",
+            "Bakeries near the harbour",
+        ],
+        [
+            "Train back on Sunday",
+            "Picnic spots",
+            "Map of the hill trails",
+            "Hostel check-in",
+        ],
+    ];
+    titles[page % titles.len()]
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let id = format!("h{page}-{index}");
+            let conversation = ChatConversation::new(id, *title).glyph(Glyph::ChatBubbleLeft);
+            if page == 0 && index == 1 {
+                conversation.status(Glyph::History, "Has earlier versions")
+            } else {
+                conversation
+            }
+        })
+        .collect()
+}
+
+fn people_conversations() -> Vec<ChatConversation> {
+    vec![
+        ChatConversation::new("ana", "Ana Lopez")
+            .participants([
+                ChatListParticipant::new("ana", "Ana Lopez").presence(PresenceStatus::Active)
+            ])
+            .last_message("Who brings the map?")
+            .time("2025-12-15T11:48:00Z")
+            .unread(2),
+        ChatConversation::new("walk", "Saturday walk")
+            .participants([
+                ChatListParticipant::new("ben", "Ben Okafor"),
+                ChatListParticipant::new("sam", "Sam Rivera"),
+                ChatListParticipant::new("ana", "Ana Lopez"),
+            ])
+            .last_message("Ben: I have the paper one. The trail app works offline too.")
+            .time("2025-12-15T10:05:00Z")
+            .activity("Typing"),
+        ChatConversation::new("ben", "Ben Okafor")
+            .participants([
+                ChatListParticipant::new("ben", "Ben Okafor").presence(PresenceStatus::Away)
+            ])
+            .last_message("Thanks, see you at eight.")
+            .time("2025-12-14T18:20:00Z"),
+        ChatConversation::new("club", "Hiking club")
+            .avatar(Avatar::new("Hiking club"))
+            .last_message("Sam: The spring schedule is up.")
+            .time("2025-12-12T09:00:00Z")
+            .unread(124)
+            .muted(true),
+        ChatConversation::new("sam", "Sam Rivera")
+            .participants([
+                ChatListParticipant::new("sam", "Sam Rivera").presence(PresenceStatus::Busy)
+            ])
+            .last_message("Great, I'll pack the first-aid kit and snacks.")
+            .time("2025-12-01T16:40:00Z"),
+    ]
+}
+
+impl ChatListSamples {
+    fn new() -> Self {
+        Self {
+            history: history_page(0),
+            people: people_conversations(),
+            pages: 1,
+            loading_until: None,
+            events: Vec::new(),
+        }
+    }
+}
+
+/// A bordered box `width` by `height` holding a list.
+fn list_box(ui: &mut Ui, width: f32, height: f32, content: impl FnOnce(&mut Ui)) {
+    let theme = rusty_theme::Theme::of(ui);
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, theme.border()))
+        .corner_radius(rusty_theme::radius(theme.tokens.radius_lg))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.set_height(height);
+                content(ui);
+            });
+        });
+}
+
+pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.chat_lists.get_or_insert_with(ChatListSamples::new);
+    let now = ui.input(|input| input.time);
+    // The next page arrives a second after it was asked for.
+    if let Some(until) = samples.loading_until {
+        if now >= until {
+            samples.history.extend(history_page(samples.pages));
+            samples.pages += 1;
+            samples.loading_until = None;
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    section(
+        ui,
+        "Chat history and people's conversations",
+        "Left, an assistant's history: titles alone under a heading, a New chat row, search (try \"map\"), a status mark and Load more. Right, conversations between people: avatars with presence, last messages, unread counts (capped at 99), a muted group and someone typing. Arrow keys move through the rows, typed letters jump to a title, Enter opens; a secondary click or Shift+F10 opens a row's menu.",
+        |ui| {
+            let mut events = Vec::new();
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 24.0;
+                let history = &mut samples.history;
+                let loading = samples.loading_until.is_some();
+                let more = samples.pages < 3;
+                list_box(ui, 300.0, 460.0, |ui| {
+                    let mut deleted = None;
+                    let out = ChatList::new("history", history)
+                        .heading("Recents")
+                        .new_chat(true)
+                        .show_search(true)
+                        .load_more(more)
+                        .loading(loading.then_some(ListLoading::LoadingMore))
+                        .now(NOW)
+                        .context_menu(|menu, conversation| {
+                            if menu
+                                .add(MenuItem::new("Rename").glyph(Glyph::PencilSquare))
+                                .clicked()
+                            {
+                                events.push(format!("Rename {}", conversation.title));
+                            }
+                            if menu
+                                .add(
+                                    MenuItem::new("Delete")
+                                        .glyph(Glyph::Trash)
+                                        .tone(Tone::Danger),
+                                )
+                                .clicked()
+                            {
+                                deleted = Some(conversation.id.clone());
+                            }
+                        })
+                        .show(ui);
+                    if let Some(id) = out.selected {
+                        events.push(format!("Opened {id}"));
+                    }
+                    if out.new_chat {
+                        events.push("New chat".to_owned());
+                    }
+                    if out.load_more {
+                        events.push("Load more".to_owned());
+                        samples.loading_until = Some(now + 1.0);
+                        ui.ctx().request_repaint();
+                    }
+                    if let Some(id) = deleted {
+                        history.retain(|conversation| conversation.id != id);
+                        events.push(format!("Deleted {id}"));
+                    }
+                });
+                let people = &samples.people;
+                list_box(ui, 340.0, 460.0, |ui| {
+                    let out = ChatList::new("people", people)
+                        .label("Messages")
+                        .show_search(true)
+                        .now(NOW)
+                        .show(ui);
+                    if let Some(id) = out.selected {
+                        events.push(format!("Opened {id}"));
+                    }
+                });
+                list_box(ui, 260.0, 460.0, |ui| {
+                    ChatList::new("loading", &[])
+                        .heading("Loading")
+                        .loading(Some(ListLoading::Loading))
+                        .loading_rows(ChatListLoadingRows::Avatars)
+                        .show(ui);
+                });
+            });
+            samples.events.extend(events);
+            let last = samples.events.last().map_or("none yet", String::as_str);
+            ui.add_space(8.0);
+            ui.label(format!("Events: {last}"));
+        },
+    );
+}

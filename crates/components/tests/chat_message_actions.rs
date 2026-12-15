@@ -1,0 +1,355 @@
+//! Behaviour of a message's actions, driven by role and label as a user would.
+
+use egui::{
+    Key, Modifiers, PointerButton,
+    accesskit::{Role, Toggled},
+};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, Submission,
+};
+
+#[derive(Default)]
+struct Host {
+    reasons: Option<Vec<&'static str>>,
+    controlled: bool,
+    rating: Option<ChatFeedbackRating>,
+    delete_request: Submission,
+    react: bool,
+    menu: bool,
+    events: Vec<String>,
+    feedback: Vec<ChatFeedback>,
+    open: bool,
+}
+
+fn record(host: &mut Host, out: ChatMessageActionsResponse) {
+    if out.copied {
+        host.events.push("copied".to_owned());
+    }
+    if let Some(feedback) = out.feedback {
+        host.feedback.push(feedback);
+    }
+    if out.replied {
+        host.events.push("reply".to_owned());
+    }
+    if out.edited {
+        host.events.push("edit".to_owned());
+    }
+    if let Some(emoji) = out.reacted {
+        host.events.push(format!("react {emoji}"));
+    }
+    if out.deleted {
+        host.events.push("delete".to_owned());
+    }
+    host.open = out.open;
+}
+
+fn harness(host: Host) -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let mut actions = ChatMessageActions::new("m1")
+                    .copy_text("Proof the dough overnight.")
+                    .ratings(true)
+                    .reply(true)
+                    .react(host.react)
+                    .quick_emoji(["\u{1F44D}", "\u{1F389}"])
+                    .edit(true)
+                    .delete(true)
+                    .delete_request(host.delete_request);
+                if let Some(reasons) = &host.reasons {
+                    actions = actions.feedback_reasons(reasons.iter().copied());
+                }
+                if host.controlled {
+                    actions = actions.feedback(host.rating);
+                }
+                let mut out = if host.menu {
+                    actions.bar(ui)
+                } else {
+                    actions.show(ui)
+                };
+                ui.add_space(40.0);
+                let target = ui.add(
+                    egui::Label::new("A message to act on")
+                        .sense(egui::Sense::click() | egui::Sense::FOCUSABLE),
+                );
+                if host.menu {
+                    out.merge(actions.menu(&target));
+                }
+                record(host, out);
+            },
+            host,
+        )
+}
+
+fn toggled(harness: &Harness<'_, Host>, label: &str) -> Option<Toggled> {
+    harness
+        .get_by_role_and_label(Role::Button, label)
+        .accesskit_node()
+        .data()
+        .toggled()
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-1.1, RC-CHAT-MESSAGE-ACTIONS-2.1, RC-CHAT-MESSAGE-ACTIONS-2.3
+#[test]
+fn bar_offers_commands_and_copies() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness.get_by_role_and_label(Role::Toolbar, "Message actions");
+    for label in ["Good response", "Bad response", "Reply", "Edit", "Delete"] {
+        harness.get_by_role_and_label(Role::Button, label);
+    }
+    assert!(harness.query_by_label("Add reaction").is_none());
+    harness.get_by_role_and_label(Role::Button, "Copy").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["copied"]);
+    harness.get_by_role_and_label(Role::Status, "Copied\u{200B}");
+    harness.get_by_role_and_label(Role::Button, "Reply").click();
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Edit").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["copied", "reply", "edit"]);
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-2.2
+#[test]
+fn ratings_report_at_once_and_clear() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Good response")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
+    harness
+        .get_by_role_and_label(Role::Button, "Good response")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::False));
+    let ratings: Vec<_> = harness.state().feedback.iter().map(|f| f.rating).collect();
+    assert_eq!(ratings, [Some(ChatFeedbackRating::Up), None]);
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-2.2: a controlled rating shows what the host passes.
+#[test]
+fn controlled_rating_follows_the_host() {
+    let mut harness = harness(Host {
+        controlled: true,
+        rating: Some(ChatFeedbackRating::Down),
+        ..Host::default()
+    });
+    harness.run();
+    assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
+    harness
+        .get_by_role_and_label(Role::Button, "Good response")
+        .click();
+    harness.run_steps(2);
+    // The host has not passed the new rating back yet.
+    assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
+    harness.state_mut().rating = Some(ChatFeedbackRating::Up);
+    harness.run_steps(2);
+    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-3.1
+#[test]
+fn feedback_details_send_reasons_and_comment() {
+    let mut harness = harness(Host {
+        reasons: Some(vec!["Accurate", "Clear", "Too long"]),
+        ..Host::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Bad response")
+        .click();
+    harness.run_steps(4);
+    assert_eq!(harness.state().feedback.len(), 0);
+    assert!(harness.state().open);
+    harness.get_by_role_and_label(Role::Dialog, "What went wrong?");
+    assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
+    harness
+        .get_by_role_and_label(Role::Button, "Too long")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Comment (optional)")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Comment (optional)")
+        .type_text("  Skip the history. ");
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Submit")
+        .click();
+    harness.run_steps(4);
+    assert_eq!(
+        harness.state().feedback,
+        [ChatFeedback {
+            rating: Some(ChatFeedbackRating::Down),
+            reasons: vec!["Clear".to_owned(), "Too long".to_owned()],
+            comment: Some("Skip the history.".to_owned()),
+        }]
+    );
+    assert!(harness.query_by_label("What went wrong?").is_none());
+    assert!(!harness.state().open);
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-3.1: Skip and Escape report the rating alone.
+#[test]
+fn skipping_details_reports_the_rating() {
+    let mut harness = harness(Host {
+        reasons: Some(vec!["Accurate"]),
+        ..Host::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Good response")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "Skip").click();
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::Button, "Bad response")
+        .click();
+    harness.run_steps(4);
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    let ratings: Vec<_> = harness
+        .state()
+        .feedback
+        .iter()
+        .map(|f| (f.rating, f.reasons.len()))
+        .collect();
+    assert_eq!(
+        ratings,
+        [
+            (Some(ChatFeedbackRating::Up), 0),
+            (Some(ChatFeedbackRating::Down), 0)
+        ]
+    );
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-3.2
+#[test]
+fn react_offers_emoji() {
+    let mut harness = harness(Host {
+        react: true,
+        ..Host::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Add reaction")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Dialog, "Add reaction");
+    harness
+        .get_by_role_and_label(Role::Button, "\u{1F389}")
+        .click();
+    harness.run_steps(4);
+    assert_eq!(harness.state().events, ["react \u{1F389}"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Add reaction")
+            .is_none()
+    );
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-3.3
+#[test]
+fn delete_asks_then_waits_for_the_host() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Delete")
+        .click();
+    harness.run_steps(6);
+    harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run_steps(6);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::AlertDialog, "Delete message?")
+            .is_none()
+    );
+    assert_eq!(harness.state().events.len(), 0);
+
+    harness
+        .get_by_role_and_label(Role::Button, "Delete")
+        .click();
+    harness.run_steps(6);
+    harness.state_mut().delete_request = Submission::Pending;
+    harness
+        .get_all_by_role_and_label(Role::Button, "Delete")
+        .last()
+        .unwrap()
+        .click();
+    harness.run_steps(6);
+    assert_eq!(harness.state().events, ["delete"]);
+    harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
+    harness.state_mut().delete_request = Submission::Idle;
+    harness.run_steps(6);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::AlertDialog, "Delete message?")
+            .is_none()
+    );
+}
+
+/// RC-CHAT-MESSAGE-ACTIONS-4.1, RC-CHAT-MESSAGE-ACTIONS-4.2
+#[test]
+fn context_menu_shares_the_bar_state() {
+    let mut harness = harness(Host {
+        menu: true,
+        ..Host::default()
+    });
+    harness.run();
+    let target = harness.get_by_label("A message to act on").rect().center();
+    harness.hover_at(target);
+    harness.event(egui::Event::PointerButton {
+        pos: target,
+        button: PointerButton::Secondary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.event(egui::Event::PointerButton {
+        pos: target,
+        button: PointerButton::Secondary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(3);
+    for label in ["Copy", "Reply", "Edit", "Delete"] {
+        harness.get_by_role_and_label(Role::MenuItem, label);
+    }
+    harness
+        .get_by_role_and_label(Role::MenuItemCheckBox, "Good response")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().feedback[0].rating,
+        Some(ChatFeedbackRating::Up)
+    );
+    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
+
+    // Shift+F10 with focus on the message opens it too.
+    harness.get_by_label("A message to act on").focus();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Delete")
+        .click();
+    harness.run_steps(6);
+    harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
+}

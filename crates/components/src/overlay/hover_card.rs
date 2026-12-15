@@ -19,6 +19,8 @@ enum Phase {
     Opening(f64),
     Open,
     Closing(f64),
+    /// Closed by Escape: stays closed until the pointer and focus leave the trigger.
+    Dismissed,
 }
 
 /// The cards' shared state: the open one, and until when a neighbour opens without the delay.
@@ -56,6 +58,7 @@ pub struct HoverCard {
     offset: f32,
     arrow: bool,
     enabled: bool,
+    held: bool,
     label: Option<String>,
 }
 
@@ -70,8 +73,17 @@ impl HoverCard {
             offset: super::popover::POPOVER_OFFSET,
             arrow: false,
             enabled: true,
+            held: false,
             label: None,
         }
+    }
+
+    /// Keeps the card open, without the delay, whatever the pointer does, as a press on a trigger
+    /// with nothing else to do holds it (ui-components' controlled `isOpen`); Escape still closes
+    /// it, which the response's `open` reports (RC-HOVER-CARD-1.5).
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
     }
 
     /// Milliseconds the pointer rests or focus stays before the card opens (600 by default).
@@ -149,7 +161,7 @@ impl HoverCard {
                 ctx.read_response(focused)
                     .is_some_and(|response| response.layer_id.id == id.with("card"))
             });
-        let interested = on_trigger || on_card || focus_in_card;
+        let interested = on_trigger || on_card || focus_in_card || self.held;
         let delay = self.delay as f64 / 1000.0;
         let close_delay = self.close_delay as f64 / 1000.0;
         // Another card opened since: this one gives way, as one card is open at a time.
@@ -158,6 +170,9 @@ impl HoverCard {
         }
         phase = match phase {
             _ if !self.enabled => Phase::Closed,
+            Phase::Closed | Phase::Opening(_) | Phase::Closing(_) if self.held => Phase::Open,
+            Phase::Dismissed if on_trigger => Phase::Dismissed,
+            Phase::Dismissed => Phase::Closed,
             Phase::Closed if on_trigger => {
                 if now < shared.warm_until {
                     Phase::Open
@@ -210,7 +225,7 @@ impl HoverCard {
             inner = Some(result);
             placement = side;
             if take_escape(&ctx, id) {
-                phase = Phase::Closed;
+                phase = Phase::Dismissed;
                 open = false;
                 // Escape from inside the card returns focus to the trigger.
                 if focus_in_card {

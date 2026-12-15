@@ -16,6 +16,7 @@ use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
 use crate::code_labs::{self, CodeState};
 use crate::collection_labs::{self, CollectionState};
+use crate::conversation_labs::{self, ConversationState};
 use crate::data_view_labs;
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
@@ -184,6 +185,36 @@ pub enum Lab {
     MergeView,
     /// Two rich documents compared block by block.
     RedlineCompare,
+    /// Markdown drawn as prose.
+    Markdown,
+    /// A comment box with submit, cancel and mentions.
+    CommentComposer,
+    /// A comment thread with replies, resolve, reactions and activity.
+    CommentThread,
+    /// A chat transcript with messages, grouping and conversation parts.
+    ChatTranscript,
+    /// A message scroller with anchor and follow modes and jump buttons.
+    MessageScroller,
+    /// A message composer with controls, editing, recall and a pending state.
+    MessageComposer,
+    /// Chat activity.
+    ChatActivity,
+    /// Chat tool call.
+    ChatToolCall,
+    /// Chat parts.
+    ChatParts,
+    /// Chat question.
+    ChatQuestion,
+    /// Chat message actions.
+    ChatMessageActions,
+    /// Chat model picker.
+    ChatModelPicker,
+    /// Chat stream.
+    ChatStream,
+    /// The chat.
+    Chat,
+    /// The chat list.
+    ChatList,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -408,6 +439,21 @@ impl Lab {
         Self::TreeCompare,
         Self::MergeView,
         Self::RedlineCompare,
+        Self::Markdown,
+        Self::CommentComposer,
+        Self::CommentThread,
+        Self::ChatTranscript,
+        Self::MessageScroller,
+        Self::MessageComposer,
+        Self::ChatActivity,
+        Self::ChatToolCall,
+        Self::ChatParts,
+        Self::ChatQuestion,
+        Self::ChatMessageActions,
+        Self::ChatModelPicker,
+        Self::ChatStream,
+        Self::Chat,
+        Self::ChatList,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -559,6 +605,21 @@ impl Lab {
             Self::TreeCompare => "tree-compare",
             Self::MergeView => "merge-view",
             Self::RedlineCompare => "redline-compare",
+            Self::Markdown => "markdown",
+            Self::CommentComposer => "comment-composer",
+            Self::CommentThread => "comment-thread",
+            Self::ChatTranscript => "chat-transcript",
+            Self::MessageScroller => "message-scroller",
+            Self::MessageComposer => "message-composer",
+            Self::ChatActivity => "chat-activity",
+            Self::ChatToolCall => "chat-tool-call",
+            Self::ChatParts => "chat-parts",
+            Self::ChatQuestion => "chat-question",
+            Self::ChatMessageActions => "chat-message-actions",
+            Self::ChatModelPicker => "chat-model-picker",
+            Self::ChatStream => "chat-stream",
+            Self::Chat => "chat",
+            Self::ChatList => "chat-list",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -716,6 +777,21 @@ impl Lab {
             Self::TreeCompare => "Tree compare",
             Self::MergeView => "Merge view",
             Self::RedlineCompare => "Redline compare",
+            Self::Markdown => "Markdown",
+            Self::CommentComposer => "Comment composer",
+            Self::CommentThread => "Comment thread",
+            Self::ChatTranscript => "Chat transcript",
+            Self::MessageScroller => "Message scroller",
+            Self::MessageComposer => "Message composer",
+            Self::ChatActivity => "Chat activity",
+            Self::ChatToolCall => "Chat tool call",
+            Self::ChatParts => "Chat parts",
+            Self::ChatQuestion => "Chat question",
+            Self::ChatMessageActions => "Chat message actions",
+            Self::ChatModelPicker => "Chat model picker",
+            Self::ChatStream => "Chat stream",
+            Self::Chat => "Chat",
+            Self::ChatList => "Chat list",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -973,6 +1049,49 @@ impl Lab {
             }
             Self::RedlineCompare => {
                 "Two documents compared block by block: words, kinds, formatting and moves, with decisions."
+            }
+            Self::Markdown => {
+                "Markdown as prose: headings, lists, tasks, quotes, code, tables, links and images."
+            }
+            Self::CommentComposer => {
+                "A comment box: post with Ctrl+Enter, cancel, pending and failed saves, compact states and @ mentions."
+            }
+            Self::CommentThread => {
+                "Comments on an anchor: replies, resolve, edit and delete, reactions, activity rows and a reply box."
+            }
+            Self::ChatTranscript => {
+                "A conversation that follows or anchors, loads history in place, jumps to the latest, the unread and a highlight, with message states and parts."
+            }
+            Self::MessageScroller => {
+                "A scrolling message list that opens at an end or the last prompt, follows or anchors new prompts, keeps its place when history is prepended and offers jump buttons."
+            }
+            Self::MessageComposer => {
+                "A message box that grows, sends on Enter, queues or sends at once while a reply runs, edits and recalls messages, with a row of menu, attach, emoji, select and toggle controls."
+            }
+            Self::ChatActivity => {
+                "An assistant's reasoning, groups of steps, plan and status line, opening while the work goes on and collapsing once it ends."
+            }
+            Self::ChatToolCall => {
+                "A call of a tool by an assistant: its status, label and duration over its arguments and result, with the reader's approval when it asks."
+            }
+            Self::ChatParts => {
+                "The parts of one message: text with citations and pills, groups of steps, sources, files, code, diffs and approvals."
+            }
+            Self::ChatQuestion => {
+                "A card of questions from an assistant: options with previews, Other, free text and tabs, then a summary of the answers."
+            }
+            Self::ChatMessageActions => {
+                "A message's commands as a bar and a context menu: copy, ratings with feedback details, reply, react, edit and delete."
+            }
+            Self::ChatModelPicker => {
+                "Choosing the model and its reasoning effort from a composer control."
+            }
+            Self::ChatStream => "A streamed reply folded event by event into a message's parts.",
+            Self::Chat => {
+                "A conversation in one widget: header, transcript, thinking line, composer and disclaimer."
+            }
+            Self::ChatList => {
+                "The conversations to open: New chat, search, rows with avatars, last messages and unread counts, and Load more."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1262,6 +1381,35 @@ impl Lab {
             Self::TreeCompare => text_labs::tree_compare(ui, &mut state.text),
             Self::MergeView => text_labs::merge_view(ui, &mut state.text),
             Self::RedlineCompare => text_labs::redline_compare(ui, &mut state.text),
+            Self::Markdown => text_labs::markdown(ui, &mut state.text),
+            Self::CommentComposer => {
+                conversation_labs::comment_composer(ui, &mut state.conversation);
+            }
+            Self::CommentThread => {
+                conversation_labs::comment_thread(ui, &mut state.conversation);
+            }
+            Self::ChatTranscript => {
+                conversation_labs::chat_transcript(ui, &mut state.conversation);
+            }
+            Self::MessageScroller => {
+                conversation_labs::message_scroller(ui, &mut state.conversation);
+            }
+            Self::MessageComposer => {
+                conversation_labs::message_composer(ui, &mut state.conversation);
+            }
+            Self::ChatActivity => conversation_labs::chat_activity(ui, &mut state.conversation),
+            Self::ChatToolCall => conversation_labs::chat_tool_call(ui, &mut state.conversation),
+            Self::ChatParts => conversation_labs::chat_parts(ui, &mut state.conversation),
+            Self::ChatQuestion => conversation_labs::chat_question(ui, &mut state.conversation),
+            Self::ChatMessageActions => {
+                conversation_labs::chat_message_actions(ui, &mut state.conversation);
+            }
+            Self::ChatModelPicker => {
+                conversation_labs::chat_model_picker(ui, &mut state.conversation);
+            }
+            Self::ChatStream => conversation_labs::chat_stream(ui, &mut state.conversation),
+            Self::Chat => conversation_labs::chat(ui, &mut state.conversation),
+            Self::ChatList => conversation_labs::chat_list(ui, &mut state.conversation),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
@@ -1397,6 +1545,7 @@ pub struct State {
     arrange: ArrangeState,
     codes: CodeState,
     text: TextState,
+    conversation: ConversationState,
     characters: CharacterState,
     overlay: OverlayState,
     pending_until: f64,
@@ -1443,6 +1592,7 @@ impl Default for State {
             arrange: ArrangeState::default(),
             codes: CodeState::default(),
             text: TextState::default(),
+            conversation: ConversationState::default(),
             characters: CharacterState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,

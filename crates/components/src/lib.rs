@@ -37,6 +37,20 @@ mod carousel;
 mod cascader_field;
 mod character_grid;
 mod chart;
+mod chat;
+mod chat_activity;
+mod chat_conversation;
+mod chat_list;
+mod chat_message_actions;
+mod chat_model_picker;
+mod chat_parts;
+mod chat_question;
+mod chat_reactions;
+mod chat_sources;
+mod chat_stream;
+mod chat_text_tokens;
+mod chat_tool_call;
+mod chat_transcript;
 mod choice;
 mod choice_group;
 mod code_block;
@@ -45,6 +59,10 @@ mod color_field;
 mod color_swatch;
 mod combobox;
 mod command_palette;
+mod comment_composer;
+mod comment_mentions;
+mod comment_text;
+mod comment_thread;
 mod common;
 mod compare_blocks;
 mod compare_trees;
@@ -77,18 +95,22 @@ pub mod heading;
 mod image;
 mod image_hotspots;
 mod inline_edit;
+mod inline_links;
 mod inline_text_field;
 mod input_group;
 mod layout;
 mod list_row;
 mod list_view;
 mod load_more;
+mod markdown;
 mod masked_text_field;
 mod math_preview;
 mod media_viewer;
 mod menu;
 mod menu_entries;
 mod merge_view;
+mod message_composer;
+mod message_scroller;
 mod navigation_menu;
 mod navigation_rail;
 mod number_field;
@@ -141,6 +163,7 @@ mod textarea;
 mod three_way_merge;
 mod time_zone_field;
 mod timeline;
+mod token_text;
 mod tooltip;
 mod trace;
 mod transfer_list;
@@ -199,6 +222,58 @@ pub use chart::{
     ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
     ValueRef, ViewResponse, XValue, series_color,
 };
+pub use chat::{
+    Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction,
+    ChatQueueOperation, ChatQueuedMessage, ChatResponse, ParticipantKind, ThinkingUntil,
+};
+pub use chat_activity::{
+    ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,
+    ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
+    StatusLineIcon, StepsAction,
+};
+pub use chat_conversation::{ChatMessageData, set_message_reaction};
+pub use chat_list::{
+    ChatConversation, ChatConversationStatus, ChatList, ChatListLoadingRows, ChatListParticipant,
+    ChatListResponse,
+};
+pub use chat_message_actions::{
+    ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
+};
+pub use chat_model_picker::{
+    ChatEffortOption, ChatModelOption, ChatModelPicker, ChatModelPickerResponse,
+};
+pub use chat_parts::{
+    AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
+    ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
+    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, RenderPartFn, TextStatus,
+    ToolDecision, ToolGrouping, ToolRenderFn, ToolReplaces,
+};
+pub use chat_question::{
+    AnsweredMark, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
+    ChatQuestionOption, ChatQuestionResponse, ChatQuestionStatus, QuestionRequest,
+    QuestionSelection,
+};
+pub use chat_reactions::{
+    ChatReaction, ChatReactionChange, chat_reaction_entries, is_reader_reaction, set_chat_reaction,
+};
+pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
+pub use chat_stream::{
+    ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ElapsedFn,
+    ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
+};
+pub use chat_tool_call::{
+    ApprovalDecision, ChatToolCall, Denial, ToolApproval, ToolCallData, ToolCallResponse,
+    ToolCallStatus, ToolCallVariant, duration_long, duration_short, format_tool_name,
+    format_tool_value,
+};
+pub use chat_transcript::{
+    ChatAuthor, ChatDateSeparator, ChatDelivery, ChatMessage, ChatMessageResponse, ChatOrigin,
+    ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
+    ChatTypingIndicator, ChatUnreadDivider, ChatVariant, ChatWidth, DeliveryPresentation,
+    EntryKind, GroupOptions, GroupPosition, GroupableMessage, ScrollMode, TimePlacement,
+    TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptResponse, TranscriptRow,
+    chat_day_label, group_chat_messages,
+};
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
@@ -217,6 +292,18 @@ pub use combobox::{
 };
 pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
+};
+pub use comment_composer::{
+    CommentComposer, CommentComposerResponse, MentionSearch, MentionSource, Submission,
+};
+pub use comment_mentions::{
+    CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
+    parse_mentions, serialize_mention,
+};
+pub use comment_text::{CommentFormat, CommentText};
+pub use comment_thread::{
+    ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
+    ThreadActivity, ThreadComment,
 };
 pub use common::{Tone, focus_visible};
 pub use compare_blocks::{
@@ -318,6 +405,11 @@ pub use list_view::{
     ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
+pub use markdown::{
+    Markdown, MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList,
+    MarkdownListItem, MarkdownRenderBlock, MarkdownResponse, MarkdownSource, MarkdownTable,
+    MarkupImagePolicy, list_markdown_headings, markdown_plain_text, parse_markdown,
+};
 pub use masked_text_field::{MaskedTextField, MaskedTextFieldResponse};
 pub use math_preview::{
     DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathField, MathFieldResponse, MathNode,
@@ -330,6 +422,14 @@ pub use menu_entries::{MenuEntry, MenuEntryItem};
 pub use merge_view::{
     ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
     merge_view_result,
+};
+pub use message_composer::{
+    ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
+    ComposerMessage, ComposerOption, ComposerSelect, ComposerShortcuts, ComposerSuggestion,
+    ComposerToggle, MessageComposer, MessageComposerResponse, MessageToken, TokenKind,
+};
+pub use message_scroller::{
+    MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, ScrollerResponse,
 };
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,

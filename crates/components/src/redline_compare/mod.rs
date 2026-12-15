@@ -11,10 +11,9 @@ use std::{
 };
 
 use egui::{
-    Align, CornerRadius, CursorIcon, Id, IdSalt, Layout, Margin, OpenUrl, Rect, Response, RichText,
-    Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo,
+    Align, CornerRadius, Id, IdSalt, Layout, Margin, OpenUrl, Rect, Response, RichText, Sense,
+    Shape, Stroke, Ui, UiBuilder,
     accesskit::Role,
-    epaint::text::cursor::CCursor,
     pos2,
     text::{LayoutJob, TextFormat},
     vec2,
@@ -28,6 +27,7 @@ use crate::{
         BlockChange, BlockChangeCounts, BlockComparison, BlockMove, ComparedBlockRow,
         DocumentBlock, DocumentBlockType, DocumentMarkType, compare_blocks,
     },
+    inline_links::{InlineLink, interact_links},
     safe_url::{DEFAULT_URL_SCHEMES, is_safe_url},
     strings,
     text_diff::{Step, change_navigation, paint_filler, step_keys},
@@ -768,13 +768,6 @@ fn block_style(theme: &Theme, block: &DocumentBlock) -> BlockStyle {
     style
 }
 
-/// A link's text range in the laid-out text, by character, and its destination.
-struct LinkRange {
-    chars: std::ops::Range<usize>,
-    href: String,
-    text: String,
-}
-
 /// Lays a block's words out: kept words plain, added words tinted and underlined, removed words
 /// tinted and struck through, under their marks (RC-REDLINE-COMPARE-2.1, 2.3).
 fn block_job(
@@ -782,7 +775,7 @@ fn block_job(
     block: &DocumentBlock,
     words: &[RedlineWords],
     wrap: f32,
-) -> (LayoutJob, Vec<LinkRange>) {
+) -> (LayoutJob, Vec<InlineLink>) {
     let tokens = theme.tokens;
     let style = block_style(theme, block);
     let mut job = LayoutJob::default();
@@ -840,7 +833,7 @@ fn block_job(
             }
             let count = run.text.chars().count();
             if let Some(href) = link.and_then(|mark| mark.href.as_ref()) {
-                links.push(LinkRange {
+                links.push(InlineLink {
                     chars: chars..chars + count,
                     href: href.clone(),
                     text: run.text.clone(),
@@ -914,43 +907,10 @@ fn paint_block(
         DocumentBlockType::Paragraph | DocumentBlockType::Heading => {}
     }
     let origin = pos2(text_left, top + pad_y);
-    for (index, link) in links.iter().enumerate() {
-        if !is_safe_url(&link.href, &DEFAULT_URL_SCHEMES) {
-            continue;
-        }
-        for (part, rect) in link_rects(&galley, &link.chars).into_iter().enumerate() {
-            let rect = rect.translate(origin.to_vec2());
-            let response = ui
-                .interact(rect, id.with(("link", index, part)), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            let text = link.text.clone();
-            response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &text));
-            if response.clicked() {
-                ui.ctx().open_url(OpenUrl::new_tab(&link.href));
-            }
-            if focus_visible(&response) {
-                paint_focus_inset(&painter, rect, CornerRadius::ZERO, theme);
-            }
-        }
+    let safe = |link: &InlineLink| is_safe_url(&link.href, &DEFAULT_URL_SCHEMES);
+    if let Some(index) = interact_links(ui, theme, &galley, origin, &links, id, safe) {
+        ui.ctx().open_url(OpenUrl::new_tab(&links[index].href));
     }
     painter.galley(origin, galley, theme.text());
     height
-}
-
-/// The rectangles a range of characters covers in a galley, one per row.
-fn link_rects(galley: &egui::Galley, chars: &std::ops::Range<usize>) -> Vec<Rect> {
-    let mut rects: Vec<Rect> = Vec::new();
-    for index in chars.clone() {
-        let start = galley.pos_from_cursor(CCursor::new(index));
-        let end = galley.pos_from_cursor(CCursor::new(index + 1));
-        if (start.top() - end.top()).abs() > 0.5 {
-            continue;
-        }
-        let rect = Rect::from_min_max(start.min, pos2(end.max.x, start.max.y));
-        match rects.last_mut() {
-            Some(last) if (last.top() - rect.top()).abs() < 0.5 => *last = last.union(rect),
-            _ => rects.push(rect),
-        }
-    }
-    rects
 }

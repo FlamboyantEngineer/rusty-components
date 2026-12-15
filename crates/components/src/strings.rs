@@ -1400,3 +1400,608 @@ pub fn redline_row(change: &str, block_type: &str) -> String {
 pub fn redline_type_change(old_type: &str, new_type: &str) -> String {
     format!("{old_type} became {new_type}")
 }
+
+/// `addComment`: names a comment composer's text box.
+pub const ADD_COMMENT: &str = "Add a comment";
+/// `comment`: a comment composer's submit button.
+pub const COMMENT: &str = "Comment";
+/// `suggestions`: names a composer's list of suggestions.
+pub const SUGGESTIONS: &str = "Suggestions";
+
+/// `mentionGroupCount`: how many members a group a mention names holds.
+pub fn mention_group_count(count: u64) -> String {
+    if count == 1 {
+        "1 member".to_owned()
+    } else {
+        format!("{count} members")
+    }
+}
+
+/// `removedFromMessage`: announces a pill removed from a composer.
+pub fn removed_from_message(label: &str) -> String {
+    format!("{label} removed")
+}
+
+/// `resolved`: a resolved thread's status.
+pub const RESOLVED: &str = "Resolved";
+/// `resolve`: resolves a thread.
+pub const RESOLVE: &str = "Resolve";
+/// `reopen`: reopens a resolved thread.
+pub const REOPEN: &str = "Reopen";
+/// `reply`: names a thread's reply box and its submit button.
+pub const REPLY: &str = "Reply";
+/// `editComment`: names a comment's editor.
+pub const EDIT_COMMENT: &str = "Edit comment";
+/// `deleteComment`: titles the confirmation before a comment is deleted.
+pub const DELETE_COMMENT: &str = "Delete comment";
+/// `deleteCommentMessage`: what deleting a comment does.
+pub const DELETE_COMMENT_MESSAGE: &str = "The comment will be removed from the thread.";
+/// `commentActions`: names a comment's menu.
+pub const COMMENT_ACTIONS: &str = "Comment actions";
+/// `moreActions`: names a menu of further actions.
+pub const MORE_ACTIONS: &str = "More actions";
+/// `commentThread`: names a comment thread.
+pub const COMMENT_THREAD: &str = "Comment thread";
+/// `edited`: marks an edited comment.
+pub const EDITED: &str = "Edited";
+
+/// `showMoreReplies`: reveals a long thread's hidden replies.
+pub fn show_more_replies(count: usize) -> String {
+    if count == 1 {
+        "Show 1 more reply".to_owned()
+    } else {
+        format!("Show {count} more replies")
+    }
+}
+
+/// `itemList` with the `and` type: "A, B, and C", as `Intl.ListFormat` joins a conjunction.
+#[must_use]
+pub fn item_list_and(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+/// `conversation`: names a chat transcript's feed.
+pub const CONVERSATION: &str = "Conversation";
+/// `jumpToLatest`: scrolls a conversation to its latest message.
+pub const JUMP_TO_LATEST: &str = "Jump to latest";
+/// The jump button that scrolls a message scroller back to its start.
+pub const SCROLL_BACKWARD: &str = "Scroll backward";
+/// A message composer's text box.
+pub const MESSAGE: &str = "Message";
+/// A message composer's send button.
+pub const SEND: &str = "Send";
+/// The send button while a sent message waits for the host.
+pub const SENDING: &str = "Sending";
+/// The send button while a reply runs and can be stopped.
+pub const STOP: &str = "Stop";
+/// A message composer's attach button.
+pub const ATTACH_FILES: &str = "Attach files";
+/// A message composer's emoji button.
+pub const INSERT_EMOJI: &str = "Insert emoji";
+/// A message composer's "+" menu button.
+pub const COMPOSER_MENU: &str = "Add and more";
+
+/// A composer select's name: its label and the current option ("Approval: Ask first").
+pub fn composer_select_trigger(label: &str, value: &str) -> String {
+    format!("{label}: {value}")
+}
+/// `jumpToUnread`: jumps to the first unread message.
+pub const JUMP_TO_UNREAD: &str = "Jump";
+/// `loadingOlderMessages`: names the indicator, and is announced, while older messages load.
+pub const LOADING_OLDER_MESSAGES: &str = "Loading older messages";
+/// `chatMessageDeleted`: replaces the content of a deleted message.
+pub const CHAT_MESSAGE_DELETED: &str = "Message deleted";
+/// `chatStopped`: marks a reply the reader stopped before it finished.
+pub const CHAT_STOPPED: &str = "Stopped";
+/// `chatNewMessages`: marks where the messages the reader has not seen begin.
+pub const CHAT_NEW_MESSAGES: &str = "New messages";
+
+/// `chatMessageLabel`: names a message from its author and its absolute time.
+#[must_use]
+pub fn chat_message_label(author: Option<&str>, time: Option<&str>) -> String {
+    match (author, time) {
+        (Some(author), Some(time)) => format!("{author}, {time}"),
+        (Some(one), None) | (None, Some(one)) => one.to_owned(),
+        (None, None) => String::new(),
+    }
+}
+
+/// `chatQuoteLabel`: names a quote that jumps to the quoted message.
+#[must_use]
+pub fn chat_quote_label(author: &str, excerpt: &str) -> String {
+    format!("Quote from {author}: {excerpt}")
+}
+
+/// `chatTyping`: says who is typing (`Ana and 2 others are typing…`); empty for nobody.
+#[must_use]
+pub fn chat_typing(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => format!("{one} is typing\u{2026}"),
+        [first, second] => format!("{first} and {second} are typing\u{2026}"),
+        [first, rest @ ..] => format!("{first} and {} others are typing\u{2026}", rest.len()),
+    }
+}
+
+/// `chatSeenBy`: says who has seen a message (`Seen by Ana, Ben and 3 others`).
+#[must_use]
+pub fn chat_seen_by(names: &[&str]) -> String {
+    if names.len() > 3 {
+        format!(
+            "Seen by {}, {} and {} others",
+            names[0],
+            names[1],
+            names.len() - 2
+        )
+    } else {
+        format!("Seen by {}", item_list_and(names))
+    }
+}
+
+/// `newMessageAnnouncement`: announces a message from its author (none for a notice) and text.
+#[must_use]
+pub fn new_message_announcement(author: Option<&str>, text: &str) -> String {
+    match author {
+        Some(author) => format!("New message from {author}: {text}"),
+        None => format!("New message: {text}"),
+    }
+}
+
+/// `newMessageCount`: counts new messages, on the jump button and in announcements.
+#[must_use]
+pub fn new_message_count(count: usize) -> String {
+    if count == 1 {
+        "1 new message".to_owned()
+    } else {
+        format!("{count} new messages")
+    }
+}
+
+/// `unreadMessageCount`: counts the unread messages in the unread bar.
+#[must_use]
+pub fn unread_message_count(count: usize) -> String {
+    format!("{count} unread")
+}
+
+/// `olderMessagesLoaded`: announces how many older messages were added above.
+#[must_use]
+pub fn older_messages_loaded(count: usize) -> String {
+    if count == 1 {
+        "1 older message loaded".to_owned()
+    } else {
+        format!("{count} older messages loaded")
+    }
+}
+
+/// `chatReasoningStreaming`: labels reasoning while it streams in.
+pub const CHAT_REASONING_STREAMING: &str = "Thinking\u{2026}";
+/// `chatStepsRunning`: labels a group of steps while its run goes on.
+pub const CHAT_STEPS_RUNNING: &str = "Working\u{2026}";
+/// `chatThinking`: the status line's text while the assistant thinks.
+pub const CHAT_THINKING: &str = "Thinking\u{2026}";
+/// `chatSearch`: names the chat's search.
+pub const CHAT_SEARCH: &str = "Search this conversation";
+/// `chatReplyingTo`: leads the banner above the composer while the reader writes a reply.
+pub const CHAT_REPLYING_TO: &str = "Replying to";
+/// `chatCancelReply`: names the button that stops replying.
+pub const CHAT_CANCEL_REPLY: &str = "Cancel reply";
+/// `chatEditingMessage`: the banner above the composer while the reader edits a message.
+pub const CHAT_EDITING_MESSAGE: &str = "Editing your message";
+/// `chatEditingQueued`: the banner above the composer while the reader edits a queued message.
+pub const CHAT_EDITING_QUEUED: &str = "Editing a queued message";
+/// `chatSendOptions`: heads the composer menu's sending options.
+pub const CHAT_SEND_OPTIONS: &str = "Sending";
+/// `chatCommands`: heads the composer menu's commands.
+pub const CHAT_COMMANDS: &str = "Commands";
+/// `chatSteerWhilePending`: the option that sends during a reply instead of queuing.
+pub const CHAT_STEER_WHILE_PENDING: &str = "Steer automatically";
+/// `chatSteerWhilePendingNote`: what steering automatically does.
+pub const CHAT_STEER_WHILE_PENDING_NOTE: &str = "Send during a reply instead of queuing";
+/// `chatSendWith`: leads the option that sends with a chord.
+pub const CHAT_SEND_WITH: &str = "Send with";
+/// `move up`: moves a queued message one place earlier.
+pub const CHAT_MOVE_UP: &str = "Move up";
+/// `move down`: moves a queued message one place later.
+pub const CHAT_MOVE_DOWN: &str = "Move down";
+
+/// `chatQueuedMessages`: counts the messages waiting for the running reply to end.
+pub fn chat_queued_messages(count: usize) -> String {
+    if count == 1 {
+        "1 queued message".to_owned()
+    } else {
+        format!("{count} queued messages")
+    }
+}
+
+/// `chatSteerQueued`: names the Steer button of the queued message at `position` (from 1).
+pub fn chat_steer_queued(position: usize) -> String {
+    format!("Steer with queued message {position}")
+}
+
+/// `chatEditQueued`: names the Edit item of the queued message at `position` (from 1).
+pub fn chat_edit_queued(position: usize) -> String {
+    format!("Edit queued message {position}")
+}
+
+/// `chatRemoveQueued`: names the Remove button of the queued message at `position` (from 1).
+pub fn chat_remove_queued(position: usize) -> String {
+    format!("Remove queued message {position}")
+}
+
+/// `chatQueueActions`: names the menu button of the queued message at `position` (from 1).
+pub fn chat_queue_actions(position: usize) -> String {
+    format!("Actions for queued message {position}")
+}
+
+/// `chatProgress`: what the chat waits for.
+pub fn chat_progress(action: crate::ChatProgressAction) -> &'static str {
+    use crate::ChatProgressAction;
+    match action {
+        ChatProgressAction::Send => "Sending\u{2026}",
+        ChatProgressAction::Queue => "Queuing\u{2026}",
+        ChatProgressAction::Steer => "Steering\u{2026}",
+        ChatProgressAction::Save => "Saving\u{2026}",
+        ChatProgressAction::Remove => "Removing\u{2026}",
+    }
+}
+/// `chatPlan`: names a plan without a title.
+pub const CHAT_PLAN: &str = "Plan";
+
+/// A duration in whole seconds as `4 s`, `1 min 5 s` or `2 min`; `None` for no time at all.
+fn whole_duration(seconds: Option<u64>) -> Option<String> {
+    let seconds = seconds.filter(|seconds| *seconds > 0)?;
+    let (minutes, seconds) = (seconds / 60, seconds % 60);
+    Some(match (minutes, seconds) {
+        (0, seconds) => format!("{seconds} s"),
+        (minutes, 0) => format!("{minutes} min"),
+        (minutes, seconds) => format!("{minutes} min {seconds} s"),
+    })
+}
+
+/// `chatReasoningComplete`: labels finished reasoning by how long it took in whole seconds.
+#[must_use]
+pub fn chat_reasoning_complete(seconds: Option<u64>) -> String {
+    whole_duration(seconds).map_or_else(
+        || "Thought for a moment".to_owned(),
+        |duration| format!("Thought for {duration}"),
+    )
+}
+
+/// `chatStepsComplete`: sums up a group of steps from its action phrases, the first capitalized
+/// (`Edited files, ran a command`); without any, by how long it took.
+#[must_use]
+pub fn chat_steps_complete(actions: &[String], seconds: Option<u64>) -> String {
+    if actions.is_empty() {
+        return whole_duration(seconds).map_or_else(
+            || "Worked for a moment".to_owned(),
+            |duration| format!("Worked for {duration}"),
+        );
+    }
+    let joined = actions.join(", ");
+    let mut chars = joined.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// `chatStepsAction`: one kind of tool call a group made, by how many (`edited files`). `kind` is
+/// `read`, `edit`, `command`, `search`, `fetch` or anything else for `other`.
+#[must_use]
+pub fn chat_steps_action(kind: &str, count: usize) -> &'static str {
+    let one = count == 1;
+    match (kind, one) {
+        ("read", true) => "read a file",
+        ("read", false) => "read files",
+        ("edit", true) => "edited a file",
+        ("edit", false) => "edited files",
+        ("command", true) => "ran a command",
+        ("command", false) => "ran commands",
+        ("search", true) => "ran a search",
+        ("search", false) => "ran searches",
+        ("fetch", true) => "fetched a page",
+        ("fetch", false) => "fetched pages",
+        (_, true) => "used a tool",
+        (_, false) => "used tools",
+    }
+}
+
+/// `chatPlanProgress`: how many of a plan's steps are done.
+#[must_use]
+pub fn chat_plan_progress(done: usize, total: usize) -> String {
+    format!("{done} of {total} done")
+}
+
+/// `chatPlanStepStatus`: the status words of a plan step. `status` is `pending`, `in-progress`,
+/// `done`, `failed` or `skipped`.
+#[must_use]
+pub fn chat_plan_step_status(status: &str) -> &'static str {
+    match status {
+        "pending" => "Pending",
+        "in-progress" => "In progress",
+        "done" => "Done",
+        "failed" => "Failed",
+        _ => "Skipped",
+    }
+}
+
+/// `chatPlanChange`: one plan step whose status changed (`Book the hotel: done`).
+#[must_use]
+pub fn chat_plan_change(label: &str, status: &str) -> String {
+    format!("{label}: {}", chat_plan_step_status(status).to_lowercase())
+}
+
+/// `chatPlanChanged`: announces the plan steps whose status changed.
+#[must_use]
+pub fn chat_plan_changed(changes: &[String]) -> String {
+    changes.join(", ")
+}
+
+/// `toolCallAutoApproved`: marks a call that ran without asking.
+pub const TOOL_CALL_AUTO_APPROVED: &str = "Auto-approved";
+/// `toolCallArguments`: titles a tool call's arguments.
+pub const TOOL_CALL_ARGUMENTS: &str = "Arguments";
+/// `toolCallResult`: titles a tool call's result.
+pub const TOOL_CALL_RESULT: &str = "Result";
+/// `copyToolCallPart` for the arguments.
+pub const COPY_TOOL_CALL_ARGUMENTS: &str = "Copy arguments";
+/// `copyToolCallPart` for the result.
+pub const COPY_TOOL_CALL_RESULT: &str = "Copy result";
+/// `toolCallNoDetails`: a call with neither arguments nor a result.
+pub const TOOL_CALL_NO_DETAILS: &str = "No details";
+/// `approve`: lets a tool run.
+pub const APPROVE: &str = "Approve";
+/// `toolCallDeny`: refuses to let a tool run.
+pub const TOOL_CALL_DENY: &str = "Deny";
+/// `toolCallDenyReason`: names the optional reason field that Deny opens.
+pub const TOOL_CALL_DENY_REASON: &str = "Reason (optional)";
+/// `send`: sends a form.
+pub const SEND_FORM: &str = "Send";
+
+/// `toolCallStatus`: a tool call's status words. `status` is `pending`, `running`,
+/// `approval-requested`, `succeeded`, `failed`, `denied` or anything else for cancelled.
+#[must_use]
+pub fn tool_call_status(status: &str) -> &'static str {
+    match status {
+        "pending" => "Pending",
+        "running" => "Running",
+        "approval-requested" => "Needs approval",
+        "succeeded" => "Done",
+        "failed" => "Failed",
+        "denied" => "Denied",
+        _ => "Cancelled",
+    }
+}
+
+/// `toolCallApprovalPrompt`: asks the reader to let a tool run.
+#[must_use]
+pub fn tool_call_approval_prompt(label: &str) -> String {
+    format!("Allow \u{201c}{label}\u{201d}?")
+}
+
+/// `toolCallAlwaysAllow`: lets a tool run from now on, within the host's scope.
+#[must_use]
+pub fn tool_call_always_allow(scope: Option<&str>) -> String {
+    match scope.filter(|scope| !scope.is_empty()) {
+        Some(scope) => format!("Always allow in {scope}"),
+        None => "Always allow".to_owned(),
+    }
+}
+
+/// `toolCallDecision`: the decision on a resolved approval. `decision` is `approved`, `always` or
+/// anything else for denied.
+#[must_use]
+pub fn tool_call_decision(decision: &str, reason: Option<&str>) -> String {
+    match (decision, reason.filter(|reason| !reason.is_empty())) {
+        ("approved", _) => "Approved".to_owned(),
+        ("always", _) => "Always allowed".to_owned(),
+        (_, Some(reason)) => format!("Denied: {reason}"),
+        (_, None) => "Denied".to_owned(),
+    }
+}
+
+/// `chatSourcesLabel`: the sources disclosure's label (`Sources (3)`).
+#[must_use]
+pub fn chat_sources_label(count: usize) -> String {
+    format!("Sources ({count})")
+}
+
+/// `chatCitationLabel`: names a citation marker (`Source 1: Lisbon weather`).
+#[must_use]
+pub fn chat_citation_label(index: usize, title: &str) -> String {
+    format!("Source {index}: {title}")
+}
+
+/// `questionOther`: names the option for the reader's own answer.
+pub const QUESTION_OTHER: &str = "Other";
+
+/// `questionOtherAnswer`: names the field for the Other answer.
+pub const QUESTION_OTHER_ANSWER: &str = "Other answer";
+
+/// `questionAnswerPlaceholder`: the hint of a question's answer field.
+pub const QUESTION_ANSWER_PLACEHOLDER: &str = "Type your answer";
+
+/// `questionRecommended`: the badge of an option the agent recommends.
+pub const QUESTION_RECOMMENDED: &str = "Recommended";
+
+/// `questionAnsweredTab`: describes the tab of an answered question.
+pub const QUESTION_ANSWERED_TAB: &str = "Answered";
+
+/// `questionAnswerAllToSubmit`: why Submit is unavailable.
+pub const QUESTION_ANSWER_ALL_TO_SUBMIT: &str = "Answer every question to submit.";
+
+/// `questionSubmitFailed`: the answers could not be sent.
+pub const QUESTION_SUBMIT_FAILED: &str = "The answers could not be sent. Try again.";
+
+/// `questionNoAnswer`: a summed-up question the reader left without an answer.
+pub const QUESTION_NO_ANSWER: &str = "No answer";
+
+/// `questionDismissed`: the status of a dismissed card of questions.
+pub const QUESTION_DISMISSED: &str = "Dismissed";
+
+/// `dismiss`: names a button that dismisses something.
+pub const DISMISS: &str = "Dismiss";
+
+/// `questionStep`: labels a question's tab when it has no header ("Question 2").
+#[must_use]
+pub fn question_step(position: usize) -> String {
+    format!("Question {position}")
+}
+
+/// `questionCounter`: the visible position among the questions ("2/3").
+#[must_use]
+pub fn question_counter(position: usize, count: usize) -> String {
+    format!("{position}/{count}")
+}
+
+/// `questionPreview`: names an option's preview.
+#[must_use]
+pub fn question_preview(label: &str) -> String {
+    format!("Preview of {label}")
+}
+
+/// `questionAsked`: names a card of questions by its first question and how many it holds.
+#[must_use]
+pub fn question_asked(question: &str, count: usize) -> String {
+    if count == 1 {
+        format!("Question: {question}")
+    } else {
+        format!("{count} questions: {question}")
+    }
+}
+
+/// `messageActions`: names a message's action bar and its context menu.
+pub const MESSAGE_ACTIONS: &str = "Message actions";
+/// `copy`: names a command that copies something.
+pub const COPY: &str = "Copy";
+/// `copied`: announces that a copy reached the clipboard.
+pub const COPIED: &str = "Copied";
+/// `goodResponse`: rates a reply as good (thumbs up).
+pub const GOOD_RESPONSE: &str = "Good response";
+/// `badResponse`: rates a reply as bad (thumbs down).
+pub const BAD_RESPONSE: &str = "Bad response";
+/// `messageFeedback`: names the ratings in a message's context menu.
+pub const MESSAGE_FEEDBACK: &str = "Feedback";
+/// `feedbackReasons`: names the reasons a reader can pick in the feedback details.
+pub const FEEDBACK_REASONS: &str = "Reasons";
+/// `feedbackComment`: labels the optional comment in the feedback details.
+pub const FEEDBACK_COMMENT: &str = "Comment (optional)";
+/// `submitFeedback`: sends the feedback details with the rating.
+pub const SUBMIT_FEEDBACK: &str = "Submit";
+/// `addReaction`: opens the emoji to react with.
+pub const ADD_REACTION: &str = "Add reaction";
+/// `deleteMessage`: titles the confirmation before a message is deleted.
+pub const DELETE_MESSAGE: &str = "Delete message?";
+/// `deleteMessageDescription`: describes what deleting a message does.
+pub const DELETE_MESSAGE_DESCRIPTION: &str = "The message will be removed from the conversation.";
+
+/// `feedbackDetails`: titles the feedback details that follow a rating.
+#[must_use]
+pub fn feedback_details(good: bool) -> &'static str {
+    if good {
+        "What went well?"
+    } else {
+        "What went wrong?"
+    }
+}
+
+/// `chatModel`: titles the model picker's section of models.
+pub const CHAT_MODEL: &str = "Model";
+/// `chatEffort`: titles the model picker's section of reasoning efforts.
+pub const CHAT_EFFORT: &str = "Effort";
+
+/// `chatModelTrigger`: names the model picker's trigger by the model and, when it takes one,
+/// its effort ("Model: Balanced, High effort").
+#[must_use]
+pub fn chat_model_trigger(model: &str, effort: Option<&str>) -> String {
+    match effort {
+        Some(effort) => format!("Model: {model}, {effort} effort"),
+        None => format!("Model: {model}"),
+    }
+}
+
+/// `loadMore`: asks a list for its next items.
+pub const LOAD_MORE: &str = "Load more";
+
+/// `conversations`: the default name of a list of conversations.
+pub const CONVERSATIONS: &str = "Conversations";
+/// `searchConversations`: names and hints the search field of a list of conversations.
+pub const SEARCH_CONVERSATIONS: &str = "Search conversations";
+/// `newChat`: starts a new conversation.
+pub const NEW_CHAT: &str = "New chat";
+/// `noConversations`: fills a list that has no conversations.
+pub const NO_CONVERSATIONS: &str = "No conversations yet";
+/// `noMatchingConversations`: fills a list whose search matches no conversation.
+pub const NO_MATCHING_CONVERSATIONS: &str = "No matching conversations";
+/// `loadingConversations`: announces that the conversations are loading.
+pub const LOADING_CONVERSATIONS: &str = "Loading conversations";
+/// `loadingMoreConversations`: announces that more conversations are loading.
+pub const LOADING_MORE_CONVERSATIONS: &str = "Loading more conversations";
+/// `conversationMuted`: marks a conversation whose notifications are off.
+pub const CONVERSATION_MUTED: &str = "Muted";
+
+/// `unreadMessages`: reads a conversation's unread count.
+#[must_use]
+pub fn unread_messages(count: u32) -> String {
+    if count == 1 {
+        "1 unread message".to_owned()
+    } else {
+        format!("{count} unread messages")
+    }
+}
+
+/// What a conversation row says about its conversation, in reading order
+/// (`ChatConversationLabelParts`).
+#[derive(Clone, Debug, Default)]
+pub struct ConversationLabelParts<'a> {
+    /// The conversation's title.
+    pub title: &'a str,
+    /// The other person's presence, in a one-to-one conversation.
+    pub presence: Option<&'a str>,
+    /// How many messages the reader has not read.
+    pub unread_count: u32,
+    /// The reader turned the conversation's notifications off.
+    pub muted: bool,
+    /// The host's mark on the conversation, in words.
+    pub status: Option<&'a str>,
+    /// What a participant is doing right now.
+    pub activity: Option<&'a str>,
+    /// When the last message arrived, as the row shows it.
+    pub time: Option<&'a str>,
+}
+
+/// `conversationLabel`: names a conversation row from what it shows.
+#[must_use]
+pub fn conversation_label(parts: &ConversationLabelParts<'_>) -> String {
+    let mut label = parts.title.to_owned();
+    let mut add = |part: &str| {
+        label.push_str(", ");
+        label.push_str(part);
+    };
+    if let Some(presence) = parts.presence {
+        add(presence);
+    }
+    if parts.unread_count > 0 {
+        add(&unread_messages(parts.unread_count));
+    }
+    if parts.muted {
+        add("muted");
+    }
+    for part in [parts.status, parts.activity, parts.time]
+        .into_iter()
+        .flatten()
+    {
+        add(part);
+    }
+    label
+}
+
+/// `conversationMenu`: names a conversation's context menu.
+#[must_use]
+pub fn conversation_menu(title: &str) -> String {
+    format!("Actions for {title}")
+}

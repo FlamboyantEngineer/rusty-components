@@ -7,8 +7,11 @@
   the card. The pointer may move into the card.
 - **1.2** Moving from one trigger to another within the warm-up window (the longer of 500 ms and
   the close delay) shows the new card at once. One card is open at a time.
-- **1.3** Escape closes it; focus inside it returns to the trigger.
+- **1.3** Escape closes it, and it stays closed until the pointer and focus leave the trigger;
+  focus inside it returns to the trigger.
 - **1.4** A disabled hover card never opens.
+- **1.5** A held card (the caller's `isOpen`) opens at once and stays open whatever the
+  pointer does, until Escape closes it.
 
 ## RC-HOVER-CARD-2 Panel
 

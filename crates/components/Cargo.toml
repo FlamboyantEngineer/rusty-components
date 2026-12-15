@@ -26,6 +26,8 @@ serde = { version = "1", features = ["derive"], optional = true }
 regex-automata = "0.4"
 # A math preview typesets LaTeX to MathML, as ui-components does with KaTeX.
 pulldown-latex = "0.8"
+# Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [features]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.

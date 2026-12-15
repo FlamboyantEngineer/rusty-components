@@ -136,6 +136,7 @@ impl Widget for Textarea<'_> {
             ring_on_focus: false,
             highlight: None,
             mono: self.mono,
+            tokens: None,
             frame: FrameState {
                 status: if self.invalid {
                     ValidationStatus::Invalid
