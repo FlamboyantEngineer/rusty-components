@@ -106,9 +106,11 @@ if edit.entered && !edit.validation.is_invalid() { /* submit self.level */ }
 ```
 
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
-memory, which eframe saves between runs. The `color-emoji` feature, on by default, bundles the
-color Twemoji images (about 4 MB) the emoji picker draws; turn default features off to draw
-emoji in the font's monochrome glyphs instead.
+memory, which eframe saves between runs. The emoji picker draws emoji in the system's color
+emoji font, as ui-components does (the `system-emoji` feature: fontdb and swash natively, a
+canvas on the web), and falls back to the color Twemoji images that the `color-emoji` feature
+bundles (about 4 MB). Both are on by default; turn default features off to draw emoji in the
+font's monochrome glyphs instead.
 
 egui's own widgets (labels, text edits, sliders, windows, scroll bars) pick up the theme too.
 Only the theme, without the widgets: depend on `rusty-theme` alone.
