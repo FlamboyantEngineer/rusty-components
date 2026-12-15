@@ -30,6 +30,8 @@ pub(crate) struct RenderKey {
     pub page: usize,
     pub width: u32,
     pub height: u32,
+    /// A sidebar thumbnail rather than a page in the column.
+    pub thumbnail: bool,
 }
 
 /// Work for the engine, tagged with the document lifetime it belongs to.

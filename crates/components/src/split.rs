@@ -268,11 +268,16 @@ impl egui::Widget for ResizeHandle<'_> {
             next = Some(start + sign * travel * self.units_per_pixel);
         }
         if response.has_focus() {
-            match key_step(ui, response.id, axis, self.extent, 0.05, 0.01) {
+            let step = key_step(ui, response.id, axis, self.extent, 0.05, 0.01);
+            match step {
                 Some(KeyStep::By(step)) => next = Some(*self.value + sign * step),
                 Some(KeyStep::ToMin) => next = Some(min),
                 Some(KeyStep::ToMax) => next = Some(max),
                 Some(KeyStep::Toggle) | None => {}
+            }
+            if step.is_some() {
+                // The arrow keys resize: egui's own directional focus move must not take them.
+                ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
         }
         if let Some(next) = next {
