@@ -11,9 +11,10 @@ selection and the widths the reader set. Every change lands in the state and is 
 
 Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
 and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
-moving, pinning and groups), column filters, row reordering and nested and detail rows. Not ported
-yet: the layout persisted by key (the owner keeps `TableState`, serializable with the `persistence`
-feature), time zones for date filters (days are read as written), editing, the drag preview, the
+moving, pinning and groups), column filters, row reordering, nested and detail rows and cell
+editing. Not ported yet: the layout persisted by key (the owner keeps `TableState`, serializable
+with the `persistence` feature), time zones for date filters (days are read as written), input
+method composition in the cell editor, the drag preview, the
 summary row and loading more, row groups, cell ranges and the clipboard, the selection bar and bulk
 edit, CSV, the edit history, pinned rows and reveal handles. Also not ported: locale collation
 (text orders by folded Unicode code points, naturally for digits), right-to-left mirroring,
@@ -218,3 +219,32 @@ measured custom cells (a custom cell is a row tall), and the reuse of derivation
 - **10.2** With `row_count`, `rows` is the current page of that many rows: the table counts pages
   from it and does not slice the rows.
 - **10.3** A sort or a search through the table's controls returns to the first page.
+
+## RC-TABLE-11 Editing
+
+- **11.1** A cell of an `editable` column in an enabled row opens its editor on F2 or Enter while
+  the cell has focus, or on a double click on the cell outside its controls. One cell is edited
+  at a time; while the editor holds focus the grid's arrow keys are the editor's.
+- **11.2** The default editor is an input filling the cell less 4 points each side
+  (`.ui-table__cell[data-editing] { padding: 0 4px }`), named by the column's header, holding the
+  cell's text (`true` or `false` for a yes or no, the ISO day for a date, nothing for an empty
+  cell) and focused. Until the reader types, it follows the cell's latest value. Enter commits,
+  leaving it commits, Escape cancels. A commit reads the text with the column's `parse`, else
+  `read_cell_text`: a number when the cell held a number and the text is plain decimal text
+  (sign, digits and a fraction) no larger than the largest safe integer, else the text. Text
+  still at its start, or a value the cell already holds, closes as a cancel does and reports
+  nothing. The column's `validate` may refuse the value: on Enter the editor stays open, marked
+  invalid, with the message under it on the danger fill (`.ui-table__editor-message`); on leaving
+  it closes without an edit. An accepted value is reported in `TableResponse::cells_changed` as a
+  `CellChange`; the table never changes its rows. After Enter or Escape focus returns to the cell.
+- **11.3** A `custom_editor` column draws its editor through `TableSlot::Editor` in `show_with`,
+  given a `CellEditor` with the cell's value, the column's label, whether it opened this pass, and
+  `commit` and `cancel`. `commit` checks the value with `validate`: a message keeps editing open
+  and is returned; otherwise the edit ends as the default editor's commit does. An Escape the
+  editor's own control did not consume cancels. Focus returns to the cell when the edit ends,
+  unless it moved outside the editor.
+- **11.4** A disabled row never edits: F2, Enter and a double click open nothing on its cells. A
+  row that becomes disabled while one of its cells is edited closes the editor without an edit.
+- **11.5** An editor whose row leaves the drawn rows, or whose column hides or stops being
+  editable, closes the same way; focus it held goes back to the grid, and the row or column coming
+  back does not reopen it.

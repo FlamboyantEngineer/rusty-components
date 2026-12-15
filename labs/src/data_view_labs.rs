@@ -7,7 +7,7 @@ use egui::Ui;
 use rusty_components::{
     Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
-    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
+    CalendarViewState, Card, CellValue, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
     ColumnLabels, ColumnPin, ColumnWidth, DashboardGrid, DashboardItem, DashboardTile,
     DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, DragTrigger,
     DropPosition, Glyph, MatrixItem, MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup,
@@ -1054,6 +1054,9 @@ struct TableLab {
     marks: TableState,
     layout: TableState,
     filters: TableState,
+    edited: Vec<Fruit>,
+    editing: TableState,
+    last_edit: Option<String>,
     nested: TableState,
     ordered: Vec<Fruit>,
     ordering: TableState,
@@ -1150,6 +1153,9 @@ impl Default for TableLab {
             marks: TableState::default(),
             layout: TableState::default(),
             filters: TableState::default(),
+            edited: Vec::new(),
+            editing: TableState::default(),
+            last_edit: None,
             nested: TableState {
                 expanded: ["frame".to_owned()].into(),
                 ..TableState::default()
@@ -1166,6 +1172,7 @@ impl Default for TableLab {
             last_move: None,
         };
         lab.ordered = lab.fruit.iter().take(6).cloned().collect();
+        lab.edited = lab.fruit.iter().take(5).cloned().collect();
         lab
     }
 }
@@ -1387,6 +1394,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
     reordering(ui, lab);
     nested_rows(ui, lab);
     column_filters(ui, lab);
+    cell_editing(ui, lab);
     let stock_columns = stock_columns();
     section(
         ui,
@@ -1529,6 +1537,98 @@ fn column_filters(ui: &mut Ui, lab: &mut TableLab) {
                         filtered.join(", ")
                     }
                 ),
+            );
+        },
+    );
+}
+
+/// The colors the color editor offers.
+const COLORS: [&str; 5] = ["Red", "Yellow", "Green", "Brown", "Purple"];
+
+fn cell_editing(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Editing",
+        "Name, Color and Weight edit in place: focus a cell and press F2 or Enter, or double click it. Enter commits and Escape cancels; leaving the field commits. Color opens its own editor of buttons, and Weight refuses anything but a whole number from 1 to 999, keeping the editor open with the message. Date's row is disabled and never edits.",
+        |ui| {
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .editable(true)
+                    .validate(|value, _| {
+                        value
+                            .text()
+                            .is_none_or(|text| text.trim().is_empty())
+                            .then(|| "Enter a name.".to_owned())
+                    }),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .editable(true)
+                    .custom_editor(true),
+                TableColumn::new("origin", "Origin", |row: &Fruit| row.origin.into()),
+                TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End)
+                    .editable(true)
+                    .validate(|value, _| match value {
+                        CellValue::Number(number)
+                            if number.fract() == 0.0 && (1.0..=999.0).contains(number) =>
+                        {
+                            None
+                        }
+                        _ => Some("Enter a whole number from 1 to 999.".to_owned()),
+                    }),
+            ];
+            let response = Table::new("Editable fruit", &lab.edited, &columns, |row| {
+                row.id.clone()
+            })
+            .disabled_keys(&["date"])
+            .show_with(ui, &mut lab.editing, |ui, _, slot| {
+                if let TableSlot::Editor(editor) = slot {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for color in COLORS {
+                        let current = editor.value().text().as_deref() == Some(color);
+                        let variant = if current {
+                            Variant::Primary
+                        } else {
+                            Variant::Ghost
+                        };
+                        let button = ui.add(Button::new(color).size(Size::Sm).variant(variant));
+                        if editor.opening() && current {
+                            button.request_focus();
+                        }
+                        if button.clicked() {
+                            let _ = editor.commit(color.into());
+                        }
+                    }
+                }
+            });
+            for change in response.cells_changed {
+                let Some(row) = lab.edited.iter_mut().find(|row| row.id == change.row) else {
+                    continue;
+                };
+                match (change.column.as_str(), &change.value) {
+                    ("name", CellValue::Text(text)) => row.name.clone_from(text),
+                    ("color", CellValue::Text(text)) => {
+                        if let Some(color) = COLORS.iter().find(|color| **color == text.as_str()) {
+                            row.color = color;
+                        }
+                    }
+                    ("weight", CellValue::Number(number)) => {
+                        // Validated as a whole number from 1 to 999.
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let weight = *number as u32;
+                        row.weight = weight;
+                    }
+                    _ => {}
+                }
+                lab.last_edit = Some(format!(
+                    "{} of {} to {}",
+                    change.column,
+                    change.row,
+                    change.value.text().unwrap_or_default()
+                ));
+            }
+            caption(
+                ui,
+                &format!("Last edit: {}.", lab.last_edit.as_deref().unwrap_or("none")),
             );
         },
     );
