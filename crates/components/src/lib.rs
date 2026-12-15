@@ -367,8 +367,8 @@ pub use merge_view::{
 };
 pub use message_composer::{
     ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
-    ComposerOption, ComposerSelect, ComposerShortcuts, ComposerToggle, MessageComposer,
-    MessageComposerResponse,
+    ComposerMessage, ComposerOption, ComposerSelect, ComposerShortcuts, ComposerSuggestion,
+    ComposerToggle, MessageComposer, MessageComposerResponse, MessageToken, TokenKind,
 };
 pub use message_scroller::{
     MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, ScrollerResponse,

@@ -7,12 +7,13 @@ use rusty_components::{
     ChatMessage, ChatOrigin, ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem,
     ChatStatus, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider, ChatVariant, CommentAuthor,
     CommentComposer, CommentFormat, CommentThread, ComposerAction, ComposerMenuEvent,
-    ComposerMenuItem, ComposerMenuSection, ComposerOption, ComposerSelect, ComposerToggle,
-    DeliveryPresentation, GroupOptions, GroupableMessage, MentionCandidate, MentionSearch,
-    MenuEntry, MessageComposer, MessageScroller, Reaction, ReactionBar, ReplyOptions, ScrollMode,
-    ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, Submission, Switch, ThreadActivity,
-    ThreadComment, TimePlacement, TranscriptEntry, TranscriptMessage, TranscriptPresentation,
-    TranscriptRow, group_chat_messages, parse_mentions,
+    ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
+    ComposerSuggestion, ComposerToggle, DeliveryPresentation, GroupOptions, GroupableMessage,
+    MentionCandidate, MentionSearch, MenuEntry, MessageComposer, MessageScroller, MessageToken,
+    Reaction, ReactionBar, ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode,
+    ScrollerOpening, Submission, Switch, ThreadActivity, ThreadComment, TimePlacement, TokenKind,
+    TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages,
+    parse_mentions,
 };
 
 use crate::section::{caption, section};
@@ -1386,9 +1387,9 @@ struct ComposerSamples {
     attachments: Vec<AttachmentData>,
     files: usize,
     editing: Option<usize>,
-    history: Vec<String>,
+    history: Vec<ComposerMessage>,
     event: Option<String>,
-    disabled_draft: String,
+    disabled_draft: ComposerMessage,
     narrow_mode: String,
 }
 
@@ -1409,12 +1410,12 @@ impl ComposerSamples {
             files: 1,
             editing: None,
             history: vec![
-                "Proof the dough overnight in the fridge.".to_owned(),
-                "Feed the starter twice before baking.".to_owned(),
-                "Shape it tight, seam side up.".to_owned(),
+                "Proof the dough overnight in the fridge.".into(),
+                "Feed the starter twice before baking.".into(),
+                "Shape it tight, seam side up.".into(),
             ],
             event: None,
-            disabled_draft: "Waiting for the room to open".to_owned(),
+            disabled_draft: "Waiting for the room to open".into(),
             narrow_mode: "fast".to_owned(),
         }
     }
@@ -1449,6 +1450,13 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
                     .action(ComposerAction::InsertText(
                         "Recipe: country loaf, 75% hydration".to_owned(),
                     )),
+                ComposerMenuItem::new("chef", "Mention the head baker")
+                    .glyph(rusty_components::Glyph::Users)
+                    .action(ComposerAction::InsertPill(MessageToken::new(
+                        TokenKind::Mention,
+                        "u1",
+                        "Ben Okafor",
+                    ))),
                 ComposerMenuItem::new("more", "More sources")
                     .glyph(rusty_components::Glyph::Folder)
                     .items(vec![
@@ -1490,7 +1498,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Assistant chat",
-        "Enter sends and Shift+Enter breaks the line. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle.",
+        "Enter sends and Shift+Enter breaks the line. Type @ or / for people and commands, which go in as pills; Backspace removes a pill whole, Ctrl+B and Ctrl+I wrap the selection in Markdown. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle.",
         |ui| {
             let options = approval_options();
             let sections = composer_sections(samples.plan);
@@ -1499,8 +1507,12 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             let mut removed = None;
             let mut search = samples.search;
             let mut approval = samples.approval.clone();
+            let mentions = lab_mentions();
+            let commands = lab_commands();
             let out = MessageComposer::new("lab-chat")
-                .placeholder("Ask about the bake")
+                .placeholder("Ask about the bake, @ a person or / a command")
+                .mentions(&mentions)
+                .commands(&commands)
                 .persist_key("lab-chat")
                 .pending(pending)
                 .stoppable(true)
@@ -1535,7 +1547,8 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             if let Some(id) = removed {
                 samples.attachments.retain(|a| a.id != id);
             }
-            if let Some(text) = out.submitted {
+            if let Some(message) = out.submitted {
+                let text = describe_message(&message);
                 if pending {
                     samples.queued.push(text.clone());
                     samples.event = Some(format!("Queued: {text}"));
@@ -1546,8 +1559,8 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                 }
                 samples.attachments.clear();
             }
-            if let Some(text) = out.submitted_now {
-                samples.sent.push(text);
+            if let Some(message) = out.submitted_now {
+                samples.sent.push(describe_message(&message));
                 samples.pending_until = Some(now + 4.0);
                 samples.event = Some("Stopped the reply and sent at once.".to_owned());
             }
@@ -1601,8 +1614,8 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                 .history(&history)
                 .width(560.0)
                 .show(ui);
-            if let Some(text) = out.submitted {
-                samples.history.push(text);
+            if let Some(message) = out.submitted {
+                samples.history.push(message);
             }
             ui.add_space(8.0);
             let editing = samples.editing;
@@ -1620,10 +1633,10 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             if out.edit_last && !samples.history.is_empty() {
                 samples.editing = Some(samples.history.len() - 1);
             }
-            if let Some(text) = out.saved
+            if let Some(message) = out.saved
                 && let Some(index) = samples.editing.take()
             {
-                samples.history[index] = text;
+                samples.history[index] = message;
             }
             if out.cancelled {
                 samples.editing = None;
@@ -1632,7 +1645,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                 ui,
                 &format!(
                     "Last message: {}",
-                    samples.history.last().map_or("none", String::as_str)
+                    samples.history.last().map_or("none", |m| m.text.as_str())
                 ),
             );
             ui.add_space(8.0);
@@ -1698,4 +1711,32 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             );
         },
     );
+}
+
+fn lab_mentions() -> Vec<ComposerSuggestion> {
+    vec![
+        ComposerSuggestion::new("u1", "Ben Okafor").description("Head baker"),
+        ComposerSuggestion::new("u2", "Chloe Martin").description("Pastry"),
+        ComposerSuggestion::new("u3", "Maria Santos").description("Front of house"),
+    ]
+}
+
+fn lab_commands() -> Vec<ComposerSuggestion> {
+    vec![
+        ComposerSuggestion::new("summarize", "summarize").description("Sum up the thread"),
+        ComposerSuggestion::new("schedule", "schedule").description("Plan the next bake"),
+    ]
+}
+
+/// A sent message in words: its text and its pills.
+fn describe_message(message: &ComposerMessage) -> String {
+    if message.tokens.is_empty() {
+        return message.text.clone();
+    }
+    let pills: Vec<String> = message
+        .tokens
+        .iter()
+        .map(|t| format!("{:?} {}", t.kind, t.id))
+        .collect();
+    format!("{} [{}]", message.text, pills.join(", "))
 }
