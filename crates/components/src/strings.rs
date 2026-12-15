@@ -567,6 +567,68 @@ pub const LINK_LEFT_AND_RIGHT: &str = "Link left and right";
 /// `linkSides` for the inline pair.
 pub const LINK_START_AND_END: &str = "Link start and end";
 
+/// `filters`: names a filter bar.
+pub const FILTERS: &str = "Filters";
+
+/// `addFilter`: names a filter bar's add menu.
+pub const ADD_FILTER: &str = "Add filter";
+
+/// `clearAllFilters`: a filter bar's clear button.
+pub const CLEAR_ALL_FILTERS: &str = "Clear all";
+
+/// `removeFilter`: names a filter chip's remove button.
+#[must_use]
+pub fn remove_filter(filter: &str) -> String {
+    format!("Remove filter {filter}")
+}
+
+/// `filterField`: names a condition's field select.
+pub const FILTER_FIELD: &str = "Field";
+
+/// `filterCondition`: names a condition's operator select.
+pub const FILTER_CONDITION: &str = "Condition";
+
+/// `filterValue`: names a condition's value control.
+pub const FILTER_VALUE: &str = "Value";
+
+/// `rangeFrom`: names a range's first field.
+pub const RANGE_FROM: &str = "From";
+
+/// `rangeTo`: names a range's second field.
+pub const RANGE_TO: &str = "To";
+
+/// `filterRange`: a range of numbers in a condition, "2 and 5".
+#[must_use]
+pub fn filter_range(start: &str, end: &str) -> String {
+    format!("{start} and {end}")
+}
+
+/// `valueRange`: a range of values, "Mar 1, 2024 – Mar 5, 2024".
+#[must_use]
+pub fn value_range(start: &str, end: &str) -> String {
+    format!("{start} – {end}")
+}
+
+/// `itemList` with the `or` type: "A, B, or C", as `Intl.ListFormat` joins a disjunction.
+#[must_use]
+pub fn item_list_or(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first, second] => format!("{first} or {second}"),
+        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+    }
+}
+
+/// `conditionIncomplete`: a rule missing its value.
+pub const CONDITION_INCOMPLETE: &str = "Enter a value.";
+
+/// `conditionFieldUnavailable`: a condition whose field the host no longer lists.
+#[must_use]
+pub fn condition_field_unavailable(field: &str) -> String {
+    format!("{field} is no longer available")
+}
+
 /// `actionFailed`: the fallback message of a failure that gave none.
 pub const ACTION_FAILED: &str = "The action could not be completed.";
 
