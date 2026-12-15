@@ -481,7 +481,19 @@ pub(crate) fn show_menu_closing<R>(
         .gap(4.0)
         .show(|ui| {
             ui.set_min_width(min_width);
-            content(&mut Menu::new(ui, size))
+            // The popover scrolls a menu taller than the room left in the viewport
+            // (`.ui-menu-popover { overflow: auto }`), keeping 8 px clear of its edge and the
+            // frame's 4 px padding and border.
+            let room = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 8.0 - 5.0)
+                .max(ui.spacing().interact_size.y * 3.0);
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                .auto_shrink([true, true])
+                .show(ui, |ui| {
+                    ui.set_min_width(min_width);
+                    content(&mut Menu::new(ui, size))
+                })
+                .inner
         })
 }
 

@@ -7,6 +7,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 
 - **1.1** Menus draw in a raised frame with the border, `--ref-radius`, the token shadow and 4 px
   padding; rows sit 1 px apart and stretch to the menu's width.
+- **1.2** A menu taller than the room left below it in the window scrolls (`.ui-menu-popover
+  { overflow: auto }`), keeping 8 px clear of the window's edge, so every row can be reached.
 
 ## RC-MENU-2 Rows
 
