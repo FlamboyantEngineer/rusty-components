@@ -2,9 +2,10 @@
 
 use egui::Ui;
 use rusty_components::{
-    ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Glyph, LabelLayout, MenuTrigger,
-    PickerEntry, PickerOption, PickerSection, SelectField, Size, Switch, TreeNode, ValidationMode,
-    ValueDisplay,
+    ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
+    DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger,
+    MultiDateField, PickerEntry, PickerOption, PickerSection, PresetValue, RelativeDateField,
+    RelativePreset, SelectField, Size, Switch, TreeNode, ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -46,6 +47,11 @@ pub struct PickerState {
     select_many: [Vec<String>; 4],
     tree_one: [Option<String>; 2],
     tree_many: [Vec<String>; 2],
+    dates: [Option<String>; 14],
+    ranges: [Option<DateRange>; 2],
+    date_sets: [Vec<String>; 8],
+    relative: [Option<String>; 10],
+    relative_ranges: [Option<DateRange>; 2],
 }
 
 impl Default for PickerState {
@@ -83,6 +89,44 @@ impl Default for PickerState {
                 Vec::new(),
             ],
             tree_one: [Some("oslo".to_owned()), Some("nordics".to_owned())],
+            relative: {
+                let mut values: [Option<String>; 10] = Default::default();
+                values[0] = Some("2026-03-06".to_owned());
+                values[1] = Some("2026-03-05T07:10".to_owned());
+                values[3] = Some("2026-03-27".to_owned());
+                values[6] = Some("2026-13-01".to_owned());
+                values[7] = Some("2026-03-02".to_owned());
+                values[8] = Some("2026-03-04".to_owned());
+                values[9] = Some("2026-03-12".to_owned());
+                values
+            },
+            relative_ranges: [Some(DateRange::new("2026-02-27", "2026-03-05")), None],
+            date_sets: {
+                let mut sets: [Vec<String>; 8] = Default::default();
+                sets[0] = vec![
+                    "2026-03-20".to_owned(),
+                    "2026-03-09".to_owned(),
+                    "2026-03-09".to_owned(),
+                ];
+                sets[1] = vec!["2026-03-10".to_owned(), "2026-03-11".to_owned()];
+                sets[2] = vec!["2026-04-06".to_owned(), "2026-04-13".to_owned()];
+                sets[4] = vec!["2026-03-12".to_owned(), "next week".to_owned()];
+                sets[5] = vec!["2026-03-03".to_owned(), "2026-03-04".to_owned()];
+                sets[6] = vec!["2026-03-16".to_owned(), "2026-03-17".to_owned()];
+                sets
+            },
+            dates: {
+                let mut dates: [Option<String>; 14] = Default::default();
+                dates[1] = Some("09:30".to_owned());
+                dates[2] = Some("2026-03-12T14:45".to_owned());
+                dates[5] = Some("2026-03-02".to_owned());
+                dates[7] = Some("2026-02-30".to_owned());
+                dates[8] = Some("2026-03-20".to_owned());
+                dates[9] = Some("2026-03-20".to_owned());
+                dates[11] = Some("21:15:40".to_owned());
+                dates
+            },
+            ranges: [Some(DateRange::new("2026-03-09", "2026-03-13")), None],
             tree_many: [
                 vec!["bergen".to_owned(), "oslo".to_owned(), "lyon".to_owned()],
                 vec!["norway".to_owned()],
@@ -534,4 +578,290 @@ pub fn select_tree_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
+}
+
+/// The lab's clock: 5 March 2026, 9:30, so shots stay the same.
+fn lab_now() -> f64 {
+    let day = Date::new(2026, 3, 5).map_or(0, Date::days);
+    (day * 86_400 + 9 * 3_600 + 30 * 60) as f64
+}
+
+fn weekend(date: Date) -> bool {
+    date.weekday() == 0 || date.weekday() == 6
+}
+
+/// The date time field lab.
+pub fn date_time_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Modes",
+        "A date, a time, a date and time and a range of dates. Type digits into a segment, step it with the arrow keys or the wheel (times), or open the calendar.",
+        |ui| {
+            row(ui, |ui| {
+                let response = DateTimeField::date("Due date", &mut state.dates[0])
+                    .description("Type it or pick it in the calendar.")
+                    .now(now)
+                    .show(ui);
+                if response.committed {
+                    state.log(format!("due date: commit {:?}", state.dates[0]));
+                }
+                DateTimeField::time("Start time", &mut state.dates[1])
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date_time("Meeting", &mut state.dates[2])
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date_range("Trip", &mut state.ranges[0])
+                    .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Calendar rules",
+        "Presets before the calendar, weekends refused, and bounds: days outside them cannot be picked, and a typed value outside them shows why.",
+        |ui| {
+            row(ui, |ui| {
+                DateTimeField::date("Delivery", &mut state.dates[3])
+                    .now(now)
+                    .unavailable(weekend)
+                    .presets([
+                        DatePreset::new("Today", "2026-03-05"),
+                        DatePreset::new("Next Monday", "2026-03-09"),
+                        DatePreset::new("Saturday", "2026-03-07"),
+                    ])
+                    .show(ui);
+                DateTimeField::date("In March", &mut state.dates[4])
+                    .now(now)
+                    .min_value("2026-03-01")
+                    .max_value("2026-03-31")
+                    .description("Between March 1 and March 31.")
+                    .show(ui);
+                DateTimeField::date("Too early", &mut state.dates[5])
+                    .now(now)
+                    .min_value("2026-03-05")
+                    .show(ui);
+                DateTimeField::date_range("Work week", &mut state.ranges[1])
+                    .now(now)
+                    .unavailable(weekend)
+                    .presets([DatePreset::range("This week", "2026-03-02", "2026-03-06")])
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, unreadable, an error, read only and disabled, a 24 hour clock with seconds, and the small and large sizes.",
+        |ui| {
+            row(ui, |ui| {
+                DateTimeField::date("Required", &mut state.dates[6])
+                    .required(true)
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("Unreadable", &mut state.dates[7])
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("With error", &mut state.dates[8])
+                    .error(Some("This day is already booked."))
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("Read only", &mut state.dates[9])
+                    .read_only(true)
+                    .show(ui);
+                DateTimeField::date("Disabled", &mut state.dates[10])
+                    .enabled(false)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                DateTimeField::time("24 hour", &mut state.dates[11])
+                    .hour_cycle(HourCycle::H24)
+                    .granularity(Granularity::Second)
+                    .show(ui);
+                DateTimeField::date("Small", &mut state.dates[12])
+                    .size(Size::Sm)
+                    .now(now)
+                    .show(ui);
+                DateTimeField::date("Large", &mut state.dates[13])
+                    .size(Size::Lg)
+                    .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The multi date field lab.
+pub fn multi_date_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Picking",
+        "Press days to add or remove them, or remove a date from its tag. The repeated March 9 shows once.",
+        |ui| {
+            row(ui, |ui| {
+                let response = MultiDateField::new("Team days", &mut state.date_sets[0])
+                    .now(now)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("team days: {:?}", state.date_sets[0]));
+                }
+                MultiDateField::new("Office days", &mut state.date_sets[1])
+                    .now(now)
+                    .min_value("2026-03-02")
+                    .max_value("2026-04-30")
+                    .max_values(3)
+                    .unavailable(weekend)
+                    .description("Weekdays from March 2 to April 30, at most three.")
+                    .show(ui);
+                MultiDateField::new("Review dates", &mut state.date_sets[2])
+                    .now(now)
+                    .hide_tags(true)
+                    .description("No tags: the calendar alone.")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, unreadable, an error, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                MultiDateField::new("Required", &mut state.date_sets[3])
+                    .required(true)
+                    .now(now)
+                    .show(ui);
+                MultiDateField::new("Unreadable", &mut state.date_sets[4])
+                    .now(now)
+                    .show(ui);
+                MultiDateField::new("With error", &mut state.date_sets[5])
+                    .error(Some("These days are already booked."))
+                    .now(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                MultiDateField::new("Read only", &mut state.date_sets[6])
+                    .read_only(true)
+                    .now(now)
+                    .show(ui);
+                MultiDateField::new("Disabled", &mut state.date_sets[7])
+                    .enabled(false)
+                    .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The last day of the month of a wall clock reading.
+fn end_of_month(now: f64) -> PresetValue {
+    let today = Date::from_days((now.floor() as i64).div_euclid(86_400));
+    PresetValue::Single(today.month_start(1).add_days(-1).to_string())
+}
+
+/// The relative date field lab.
+pub fn relative_date_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Modes",
+        "A date, a date and time and a range of dates, read relative to now (5 March 2026, 9:30), with the date after the trigger. The last two put a calendar beside the presets.",
+        |ui| {
+            row(ui, |ui| {
+                let response = RelativeDateField::date("Follow up", &mut state.relative[0])
+                    .now(now)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("follow up: {:?}", state.relative[0]));
+                }
+                RelativeDateField::date_time("Reminder", &mut state.relative[1])
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date_range("Period", &mut state.relative_ranges[0])
+                    .now(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                RelativeDateField::date("Due", &mut state.relative[2])
+                    .now(now)
+                    .show_calendar(true)
+                    .show(ui);
+                RelativeDateField::date_range("Report window", &mut state.relative_ranges[1])
+                    .now(now)
+                    .show_calendar(true)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Presets and bounds",
+        "Own presets with a label and one computed from the clock; bounds disable the presets they refuse.",
+        |ui| {
+            row(ui, |ui| {
+                RelativeDateField::date("Review", &mut state.relative[3])
+                    .now(now)
+                    .presets([
+                        RelativePreset::new(3, DateUnit::Day),
+                        RelativePreset::new(2, DateUnit::Week).label("In a fortnight"),
+                        RelativePreset::new(1, DateUnit::Month),
+                        RelativePreset::computed("End of the month", |now| Some(end_of_month(now))),
+                    ])
+                    .show(ui);
+                RelativeDateField::date("This week only", &mut state.relative[4])
+                    .now(now)
+                    .min_value("2026-03-02")
+                    .max_value("2026-03-08")
+                    .description("Monday March 2 to Sunday March 8.")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, unreadable, out of bounds, an error, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                RelativeDateField::date("Required", &mut state.relative[5])
+                    .required(true)
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date("Unreadable", &mut state.relative[6])
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date("Too early", &mut state.relative[7])
+                    .min_value("2026-03-05")
+                    .now(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                RelativeDateField::date("With error", &mut state.relative[8])
+                    .error(Some("This day is already booked."))
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date("Read only", &mut state.relative[9])
+                    .read_only(true)
+                    .now(now)
+                    .show(ui);
+                let mut disabled = Some("2026-03-01".to_owned());
+                RelativeDateField::date("Disabled", &mut disabled)
+                    .enabled(false)
+                    .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
 }

@@ -1,0 +1,1194 @@
+//! Date time field: a date, a time, a date and time or a range of dates, typed into segments or
+//! picked in a calendar, held as ISO 8601 texts (`specs/DATE-TIME-FIELD.md`).
+
+mod calendar;
+mod multi;
+mod relative;
+mod segments;
+mod value;
+
+use egui::{
+    Event, FocusDirection, Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Shape, Ui, Vec2,
+    WidgetInfo, accesskit::Role, pos2, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+pub use multi::{MultiDateField, MultiDateFieldResponse};
+pub use relative::{DateUnit, RelativeDateField, RelativeDateFieldResponse, RelativePreset};
+pub use value::{DateRange, DateTimeMode, Granularity, HourCycle};
+
+use self::{
+    segments::{Fill, Kind, Part, Piece, kinds, pieces},
+    value::{Moment, Time, display, parse, parse_bound, write},
+};
+use crate::{
+    Date, Field, FieldReport, Glyph, Issue, LabelLayout, Validation, ValidationMode,
+    common::{focus_visible, galley, paint_focus_halo},
+    field::{FrameState, control_frame_shapes},
+    strings,
+};
+
+/// A preset the calendar offers: a label and a value in the field's form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DatePreset {
+    /// The button's text.
+    pub label: String,
+    /// The value it sets: one text, or a range's two.
+    pub value: PresetValue,
+}
+
+/// A preset's value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PresetValue {
+    /// A value of a single mode.
+    Single(String),
+    /// A value of a range mode.
+    Range(DateRange),
+}
+
+impl DatePreset {
+    /// A preset of a single value.
+    pub fn new(label: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            value: PresetValue::Single(value.into()),
+        }
+    }
+
+    /// A preset of a range.
+    pub fn range(
+        label: impl Into<String>,
+        start: impl Into<String>,
+        end: impl Into<String>,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            value: PresetValue::Range(DateRange::new(start, end)),
+        }
+    }
+}
+
+/// What a date time field holds.
+#[derive(Debug)]
+enum Value<'a> {
+    Single(&'a mut Option<String>),
+    Range(&'a mut Option<DateRange>),
+}
+
+impl Value<'_> {
+    /// The value as one text, for comparing and remembering; empty for no value.
+    fn key(&self) -> String {
+        match self {
+            Self::Single(value) => (*value).clone().unwrap_or_default(),
+            Self::Range(value) => value
+                .as_ref()
+                .map(|range| format!("{}\u{0}{}", range.start, range.end))
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// What a date time field reports.
+#[derive(Debug)]
+pub struct DateTimeFieldResponse {
+    /// The first segment.
+    pub response: Response,
+    /// Whether the value changed this pass.
+    pub changed: bool,
+    /// Whether the value was committed this pass: Enter, focus leaving the field, or a pick.
+    pub committed: bool,
+    /// Whether the calendar opened (`Some(true)`) or closed this pass.
+    pub open_changed: Option<bool>,
+    /// Whether the calendar is open after this pass.
+    pub open: bool,
+    /// The field's validation, as its message line shows it.
+    pub validation: Validation,
+}
+
+/// What a date time field keeps between passes.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    parts: [Part; 2],
+    /// The digits typed into a segment so far: part, segment, digits.
+    typed: Option<(usize, Kind, String)>,
+    /// The value the segments show.
+    synced: Option<String>,
+    unreadable: bool,
+    committed: Option<String>,
+    shown: bool,
+    had_focus: bool,
+    /// The time segment focused last, which the step buttons step.
+    last_time: Option<(usize, Kind)>,
+    /// A segment to focus next pass.
+    focus_segment: Option<(usize, Kind)>,
+    open: bool,
+    view: Option<Date>,
+    focus_day: Option<Date>,
+    focus_day_now: bool,
+    /// A range's first picked day while the second is chosen.
+    anchor: Option<Date>,
+    hovered: Option<Date>,
+}
+
+type Unavailable<'a> = Box<dyn Fn(Date) -> bool + 'a>;
+
+/// A field that edits a date, a time, a date and time or a range of dates (RC-DATE-TIME-FIELD-1
+/// to RC-DATE-TIME-FIELD-5).
+#[must_use = "show it with `.show(ui)`"]
+pub struct DateTimeField<'a> {
+    id_salt: IdSalt,
+    label: String,
+    value: Value<'a>,
+    mode: DateTimeMode,
+    granularity: Granularity,
+    hour_cycle: HourCycle,
+    description: Option<String>,
+    layout: LabelLayout,
+    required: bool,
+    size: Size,
+    width: Option<f32>,
+    enabled: bool,
+    read_only: bool,
+    min: Option<String>,
+    max: Option<String>,
+    unavailable: Option<Unavailable<'a>>,
+    presets: Vec<DatePreset>,
+    now: Option<f64>,
+    committed: Option<String>,
+    error: Option<String>,
+    validation_mode: ValidationMode,
+}
+
+impl<'a> DateTimeField<'a> {
+    fn new(label: impl Into<String>, value: Value<'a>, mode: DateTimeMode) -> Self {
+        let label = label.into();
+        Self {
+            id_salt: IdSalt::new(&label),
+            label,
+            value,
+            mode,
+            granularity: Granularity::Minute,
+            hour_cycle: HourCycle::H12,
+            description: None,
+            layout: LabelLayout::default(),
+            required: false,
+            size: Size::Md,
+            width: None,
+            enabled: true,
+            read_only: false,
+            min: None,
+            max: None,
+            unavailable: None,
+            presets: Vec::new(),
+            now: None,
+            committed: None,
+            error: None,
+            validation_mode: ValidationMode::Immediate,
+        }
+    }
+
+    /// A field named `label` editing a `YYYY-MM-DD` date in `value`.
+    pub fn date(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
+        Self::new(label, Value::Single(value), DateTimeMode::Date)
+    }
+
+    /// A field editing an `HH:mm` time.
+    pub fn time(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
+        Self::new(label, Value::Single(value), DateTimeMode::Time)
+    }
+
+    /// A field editing a floating `YYYY-MM-DDTHH:mm` date and time.
+    pub fn date_time(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
+        Self::new(label, Value::Single(value), DateTimeMode::DateTime)
+    }
+
+    /// A field editing a range of dates.
+    pub fn date_range(label: impl Into<String>, value: &'a mut Option<DateRange>) -> Self {
+        Self::new(label, Value::Range(value), DateTimeMode::DateRange)
+    }
+
+    /// Sets the id salt, for fields that share a label.
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id_salt = IdSalt::new(id_salt);
+        self
+    }
+
+    /// Sets the smallest time segment (RC-DATE-TIME-FIELD-4.1).
+    pub fn granularity(mut self, granularity: Granularity) -> Self {
+        self.granularity = granularity;
+        self
+    }
+
+    /// Sets how the hours read (RC-DATE-TIME-FIELD-4.1).
+    pub fn hour_cycle(mut self, cycle: HourCycle) -> Self {
+        self.hour_cycle = cycle;
+        self
+    }
+
+    /// Sets the description under the control.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Sets where the label sits.
+    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// Requires a value.
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    /// Sets the control size.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Sets the field's width.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Enables or disables the field.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Makes the field read only: its value shows but cannot change.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Sets the earliest value, read by its meaning (RC-DATE-TIME-FIELD-1.4).
+    pub fn min_value(mut self, min: impl Into<String>) -> Self {
+        self.min = Some(min.into());
+        self
+    }
+
+    /// Sets the latest value, read by its meaning (RC-DATE-TIME-FIELD-1.4).
+    pub fn max_value(mut self, max: impl Into<String>) -> Self {
+        self.max = Some(max.into());
+        self
+    }
+
+    /// Refuses the dates `unavailable` reports, such as weekends (RC-DATE-TIME-FIELD-3.1).
+    pub fn unavailable(mut self, unavailable: impl Fn(Date) -> bool + 'a) -> Self {
+        self.unavailable = Some(Box::new(unavailable));
+        self
+    }
+
+    /// Offers `presets` before the calendar (RC-DATE-TIME-FIELD-3.2).
+    pub fn presets(mut self, presets: impl IntoIterator<Item = DatePreset>) -> Self {
+        self.presets = presets.into_iter().collect();
+        self
+    }
+
+    /// The clock, in seconds since 1970 on the local wall clock: marks today in the calendar and
+    /// enables the Today and Now actions (RC-DATE-TIME-FIELD-2.2).
+    pub fn now(mut self, now: f64) -> Self {
+        self.now = Some(now);
+        self
+    }
+
+    /// The committed value, which marks the field dirty while the value differs.
+    pub fn committed(mut self, committed: Option<String>) -> Self {
+        self.committed = Some(committed.unwrap_or_default());
+        self
+    }
+
+    /// Adds a caller's error message.
+    pub fn error(mut self, message: Option<&str>) -> Self {
+        self.error = message.map(str::to_owned);
+        self
+    }
+
+    /// Sets when validation shows.
+    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
+        self.validation_mode = mode;
+        self
+    }
+}
+
+/// What the control decided, for the field's response.
+struct Outcome {
+    response: Response,
+    changed: bool,
+    committed: bool,
+    open_changed: Option<bool>,
+    open: bool,
+    empty: bool,
+}
+
+/// The moment the clock reads, at the field's granularity.
+/// The day of a wall clock reading in seconds since 1970.
+fn clock_date(now: f64) -> Date {
+    Date::from_days((now.floor() as i64).div_euclid(86_400))
+}
+
+fn clock(now: f64, granularity: Granularity) -> Moment {
+    let seconds = now.floor() as i64;
+    let date = Date::from_days(seconds.div_euclid(86_400));
+    let of_day = seconds.rem_euclid(86_400) as u32;
+    Moment {
+        date: Some(date),
+        time: Some(Time {
+            hour: of_day / 3600,
+            minute: of_day / 60 % 60,
+            second: if granularity == Granularity::Second {
+                of_day % 60
+            } else {
+                0
+            },
+        }),
+    }
+}
+
+impl DateTimeField<'_> {
+    /// Draws the field.
+    pub fn show(self, ui: &mut Ui) -> DateTimeFieldResponse {
+        let mut field = Field::new(self.label.clone())
+            .label_layout(self.layout)
+            .required(self.required)
+            .size(self.size);
+        if let Some(description) = &self.description {
+            field = field.description(description.clone());
+        }
+        if let Some(width) = self.width {
+            field = field.width(width);
+        }
+        let salt = self.id_salt;
+        let response = field.show(ui, salt, |ui, context| {
+            let read_only = self.read_only;
+            let (outcome, validation) = self.control(ui, context.id, context.control_id);
+            let report = FieldReport {
+                validation,
+                note: None,
+                // Each segment is named and described by the control itself.
+                control_id: None,
+                read_only,
+            };
+            (outcome, report)
+        });
+        let outcome = response.inner;
+        let _ = outcome.empty;
+        DateTimeFieldResponse {
+            response: outcome.response,
+            changed: outcome.changed,
+            committed: outcome.committed,
+            open_changed: outcome.open_changed,
+            open: outcome.open,
+            validation: response.validation,
+        }
+    }
+
+    fn bound(&self, maximum: bool) -> Option<Moment> {
+        let text = if maximum { &self.max } else { &self.min };
+        text.as_deref()
+            .and_then(|text| parse_bound(text, self.mode, maximum))
+    }
+
+    /// Whether a day can be picked: within the bounds' days and available.
+    fn day_allowed(&self, date: Date) -> bool {
+        let min = self.bound(false).and_then(|bound| bound.date);
+        let max = self.bound(true).and_then(|bound| bound.date);
+        min.is_none_or(|min| date >= min)
+            && max.is_none_or(|max| date <= max)
+            && self.unavailable.as_ref().is_none_or(|refuse| !refuse(date))
+    }
+
+    /// The field's own issue with `moments` (one value or a range's ends), if any
+    /// (RC-DATE-TIME-FIELD-1.4, RC-DATE-TIME-FIELD-3.1).
+    fn refusal(&self, moments: &[Moment]) -> Option<String> {
+        let show = |moment: Moment| display(moment, self.granularity, self.hour_cycle);
+        for moment in moments {
+            if let Some(min) = self.bound(false)
+                && *moment < min
+            {
+                return Some(strings::date_too_early(&show(min)));
+            }
+            if let Some(max) = self.bound(true)
+                && *moment > max
+            {
+                return Some(strings::date_too_late(&show(max)));
+            }
+        }
+        if let [start, end] = moments
+            && end < start
+        {
+            return Some(strings::date_too_early(&show(*start)));
+        }
+        if let Some(refuse) = &self.unavailable {
+            let days: Vec<Date> = match moments {
+                [start, end] => match (start.date, end.date) {
+                    (Some(start), Some(end)) => (0..=(end.days() - start.days()).clamp(0, 3660))
+                        .map(|offset| start.add_days(offset))
+                        .collect(),
+                    _ => Vec::new(),
+                },
+                _ => moments.iter().filter_map(|moment| moment.date).collect(),
+            };
+            if days.into_iter().any(refuse) {
+                return Some(strings::DATE_UNAVAILABLE.to_owned());
+            }
+        }
+        None
+    }
+
+    /// The moments of a value text of this field.
+    fn moments_of(&self, key: &str) -> Option<Vec<Moment>> {
+        if key.is_empty() {
+            return None;
+        }
+        match self.value {
+            Value::Single(_) => parse(key, self.mode).map(|moment| vec![moment]),
+            Value::Range(_) => {
+                let (start, end) = key.split_once('\u{0}')?;
+                Some(vec![parse(start, self.mode)?, parse(end, self.mode)?])
+            }
+        }
+    }
+
+    /// Writes `moments` into the value; returns whether it changed.
+    fn set_value(&mut self, moments: Option<&[Moment]>) -> bool {
+        let before = self.value.key();
+        let (mode, granularity) = (self.mode, self.granularity);
+        match (&mut self.value, moments) {
+            (Value::Single(value), Some([moment])) => {
+                **value = Some(write(*moment, mode, granularity));
+            }
+            (Value::Range(value), Some([start, end])) => {
+                **value = Some(DateRange::new(
+                    write(*start, mode, granularity),
+                    write(*end, mode, granularity),
+                ));
+            }
+            (Value::Single(value), _) => **value = None,
+            (Value::Range(value), _) => **value = None,
+        }
+        self.value.key() != before
+    }
+
+    /// The segments, step buttons or calendar button, and the open calendar.
+    #[allow(clippy::too_many_lines)]
+    fn control(mut self, ui: &mut Ui, id: Id, first_id: Id) -> (Outcome, Validation) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let memory_id = id.with("date-time");
+        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let editable = self.enabled && !self.read_only && ui.is_enabled();
+        let disabled = !self.enabled || !ui.is_enabled();
+        let cycle = self.hour_cycle;
+        let pieces = pieces(self.mode, self.granularity, cycle);
+        let kinds = kinds(&pieces);
+        let range = matches!(self.value, Value::Range(_));
+        let part_count = if range { 2 } else { 1 };
+        let now = self.now.map(|now| clock(now, self.granularity));
+
+        // The segments follow the value whenever it changes outside them (RC-DATE-TIME-FIELD-1.2).
+        let key = self.value.key();
+        if memory.synced.as_ref() != Some(&key) {
+            let moments = self.moments_of(&key);
+            memory.unreadable = !key.is_empty() && moments.is_none();
+            memory.parts = Default::default();
+            for (at, moment) in moments.iter().flatten().enumerate().take(2) {
+                memory.parts[at] = Part::of(*moment, cycle);
+            }
+            memory.typed = None;
+            memory.synced = Some(key.clone());
+        }
+        let committed = self
+            .committed
+            .clone()
+            .or_else(|| memory.committed.clone())
+            .unwrap_or_else(|| key.clone());
+        memory.committed.get_or_insert_with(|| key.clone());
+        if !editable && memory.open {
+            memory.open = false;
+        }
+
+        let height = self.size.control_height(tokens);
+        let font = theme.control_font(self.size, Weight::Regular);
+        let top_left = ui.cursor().min;
+        let frame_shape = ui.painter().add(Shape::Noop);
+        let center = top_left.y + height / 2.0;
+        // `.ui-date-time-field__group { padding: 0 4px 0 8px; column-gap: 4px }`.
+        let mut x = top_left.x + 8.0;
+        let mut edited = false;
+        let mut enter = false;
+        let mut field_focus = false;
+        let mut first_response = None;
+        let order: Vec<(usize, Kind)> = (0..part_count)
+            .flat_map(|part| kinds.iter().map(move |kind| (part, *kind)))
+            .collect();
+        let mut move_to: Option<(usize, Kind)> = None;
+        let mut segment_ids: Vec<Id> = Vec::new();
+        for part in 0..part_count {
+            if part == 1 {
+                // `.ui-date-time-field__separator { padding: 0 4px }`, hidden from assistive
+                // technology.
+                let text = galley(ui, "–", font.clone());
+                ui.painter().galley(
+                    pos2(x + 4.0, center - text.size().y / 2.0),
+                    text.clone(),
+                    theme.muted(),
+                );
+                x += text.size().x + 8.0;
+            }
+            for piece in &pieces {
+                let kind = match piece {
+                    Piece::Literal(text) => {
+                        let text = galley(ui, *text, font.clone());
+                        let color = if disabled {
+                            theme.muted()
+                        } else {
+                            theme.text()
+                        };
+                        ui.painter().galley(
+                            pos2(x, center - text.size().y / 2.0),
+                            text.clone(),
+                            color,
+                        );
+                        x += text.size().x;
+                        continue;
+                    }
+                    Piece::Segment(kind) => *kind,
+                };
+                let segment_id = if part == 0 && Some(kind) == kinds.first().copied() {
+                    first_id
+                } else {
+                    id.with(("segment", part, kind.name()))
+                };
+                segment_ids.push(segment_id);
+                let typed = memory
+                    .typed
+                    .as_ref()
+                    .filter(|(at, typed_kind, _)| *at == part && *typed_kind == kind)
+                    .map(|(_, _, digits)| digits.as_str());
+                let (text, placeholder) = memory.parts[part].text(kind, typed, cycle);
+                let shown = galley(ui, text.as_str(), font.clone());
+                // `.ui-date-time-field__segment { padding: 0 1px }`.
+                let rect = Rect::from_min_size(
+                    pos2(x, center - shown.size().y / 2.0 - 1.0),
+                    vec2(shown.size().x + 2.0, shown.size().y + 2.0),
+                );
+                x = rect.right();
+                let sense = if self.enabled && ui.is_enabled() {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                };
+                let response = ui.interact(rect, segment_id, sense);
+                let mut name = format!("{}, ", kind.name());
+                if range {
+                    name.push_str(if part == 0 {
+                        strings::START_DATE
+                    } else {
+                        strings::END_DATE
+                    });
+                    name.push_str(", ");
+                }
+                name.push_str(&self.label);
+                let value_text = if placeholder {
+                    String::new()
+                } else {
+                    text.clone()
+                };
+                response.widget_info(|| {
+                    let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);
+                    info.current_text_value = Some(value_text.clone());
+                    info
+                });
+                if memory.focus_segment == Some((part, kind)) {
+                    response.request_focus();
+                }
+                if response.clicked() {
+                    response.request_focus();
+                }
+                let focused = response.has_focus();
+                field_focus |= focused;
+                if focused && kind.is_time() {
+                    memory.last_time = Some((part, kind));
+                }
+                if focused && editable {
+                    let mut digits = memory
+                        .typed
+                        .take()
+                        .filter(|(at, typed_kind, _)| *at == part && *typed_kind == kind)
+                        .map(|(_, _, digits)| digits)
+                        .unwrap_or_default();
+                    let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
+                    let events = ui.input(|input| input.events.clone());
+                    for event in events {
+                        match event {
+                            Event::Text(text) => {
+                                for character in text.chars() {
+                                    if character.is_ascii_digit() && kind != Kind::Period {
+                                        let done = memory.parts[part].type_digit(
+                                            kind,
+                                            &mut digits,
+                                            character,
+                                            cycle,
+                                        );
+                                        edited = true;
+                                        if done {
+                                            move_to = next_of(&order, (part, kind), 1);
+                                        }
+                                    } else if kind == Kind::Period
+                                        && memory.parts[part].type_period(character)
+                                    {
+                                        edited = true;
+                                        move_to = next_of(&order, (part, kind), 1);
+                                    }
+                                }
+                            }
+                            Event::Key {
+                                key,
+                                pressed: true,
+                                modifiers,
+                                ..
+                            } if modifiers.is_none() => match key {
+                                Key::ArrowUp | Key::ArrowDown => {
+                                    let delta = if key == Key::ArrowUp { 1 } else { -1 };
+                                    memory.parts[part].step(kind, delta, cycle, fallback);
+                                    digits.clear();
+                                    edited = true;
+                                }
+                                Key::Backspace | Key::Delete => {
+                                    memory.parts[part].backspace(kind, &mut digits, cycle);
+                                    edited = true;
+                                }
+                                Key::ArrowLeft => move_to = next_of(&order, (part, kind), -1),
+                                Key::ArrowRight => move_to = next_of(&order, (part, kind), 1),
+                                Key::Enter => enter = true,
+                                _ => {}
+                            },
+                            _ => {}
+                        }
+                    }
+                    ui.input_mut(|input| {
+                        for key in [
+                            Key::ArrowUp,
+                            Key::ArrowDown,
+                            Key::ArrowLeft,
+                            Key::ArrowRight,
+                            Key::Backspace,
+                            Key::Delete,
+                            Key::Enter,
+                        ] {
+                            input.consume_key(Modifiers::NONE, key);
+                        }
+                    });
+                    ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+                    if !digits.is_empty() && move_to.is_none() {
+                        memory.typed = Some((part, kind, digits));
+                    }
+                }
+                // The wheel over a time segment steps it, one step a notch
+                // (RC-DATE-TIME-FIELD-4.6).
+                if editable && kind.is_time() && response.hovered() {
+                    let notches: i64 = ui.input(|input| {
+                        input
+                            .events
+                            .iter()
+                            .filter_map(|event| match event {
+                                Event::MouseWheel { delta, .. }
+                                    if delta.y.abs() > delta.x.abs() =>
+                                {
+                                    Some(if delta.y > 0.0 { 1 } else { -1 })
+                                }
+                                _ => None,
+                            })
+                            .sum()
+                    });
+                    if notches != 0 {
+                        let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
+                        memory.parts[part].step(kind, notches, cycle, fallback);
+                        ui.input_mut(|input| {
+                            input.smooth_scroll_delta = Vec2::ZERO;
+                        });
+                        response.request_focus();
+                        edited = true;
+                    }
+                }
+                if ui.is_rect_visible(rect) {
+                    let painter = ui.painter();
+                    let keyed = focused && editable;
+                    if keyed {
+                        // `[data-focused] { background: var(--ref-accent) }`.
+                        painter.rect_filled(
+                            rect,
+                            rusty_theme::radius(tokens.radius_xs),
+                            theme.accent(),
+                        );
+                    }
+                    let color = if keyed {
+                        theme.on_fill()
+                    } else if placeholder || disabled {
+                        theme.muted()
+                    } else {
+                        theme.text()
+                    };
+                    painter.galley(rect.min + vec2(1.0, 1.0), shown, color);
+                }
+                if first_response.is_none() {
+                    first_response = Some(response);
+                }
+            }
+        }
+        memory.focus_segment = move_to;
+        if move_to.is_some() {
+            ui.ctx().request_repaint();
+        }
+
+        // The step buttons of a time, or the calendar button of a date.
+        x += 4.0;
+        let mut toggle_open = false;
+        let mut button_rect = None;
+        if self.mode == DateTimeMode::Time {
+            // `.ui-date-time-field__steps { margin-inline-start: 4px; padding-block: 1px }`,
+            // 16 px wide steps, out of the tab order.
+            let steps = Rect::from_min_size(pos2(x, top_left.y + 2.0), vec2(16.0, height - 4.0));
+            for (later, glyph, name) in [
+                (true, Glyph::ChevronUp, strings::TIME_LATER),
+                (false, Glyph::ChevronDown, strings::TIME_EARLIER),
+            ] {
+                let rect = if later {
+                    Rect::from_min_max(steps.min, pos2(steps.right(), steps.center().y))
+                } else {
+                    Rect::from_min_max(pos2(steps.left(), steps.center().y), steps.max)
+                };
+                let response = ui.interact(
+                    rect,
+                    id.with(("step", later)),
+                    if editable {
+                        Sense::CLICK
+                    } else {
+                        Sense::hover()
+                    },
+                );
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, editable, name));
+                if response.clicked() {
+                    let (part, kind) = memory.last_time.unwrap_or((0, Kind::Hour));
+                    let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
+                    memory.parts[part].step(kind, if later { 1 } else { -1 }, cycle, fallback);
+                    edited = true;
+                    memory.focus_segment = memory.last_time;
+                }
+                if response.hovered() && editable {
+                    ui.painter().rect_filled(
+                        rect,
+                        rusty_theme::radius(tokens.radius_xs),
+                        theme.hover(),
+                    );
+                }
+                let color = if editable {
+                    theme.muted()
+                } else {
+                    theme.disabled(theme.muted())
+                };
+                glyph.paint(
+                    ui.painter(),
+                    Rect::from_center_size(rect.center(), Vec2::splat(tokens.icon_size_sm)),
+                    color,
+                );
+            }
+            x = steps.right() + 1.0;
+        } else {
+            // `.ui-date-time-field__button`: a control height less 6 px, square.
+            let side = height - 6.0;
+            let rect = Rect::from_min_size(pos2(x, center - side / 2.0), Vec2::splat(side));
+            let response = ui.interact(
+                rect,
+                id.with("calendar-button"),
+                if self.enabled && ui.is_enabled() {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                },
+            );
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, editable, strings::CALENDAR));
+            field_focus |= response.has_focus();
+            if response.clicked() && editable {
+                toggle_open = true;
+            }
+            if (response.hovered() || memory.open) && editable {
+                ui.painter().rect_filled(
+                    rect,
+                    rusty_theme::radius(tokens.radius_sm),
+                    theme.hover(),
+                );
+            }
+            let color = if disabled {
+                theme.muted()
+            } else {
+                theme.text()
+            };
+            Glyph::Calendar.paint(
+                ui.painter(),
+                Rect::from_center_size(rect.center(), Vec2::splat(tokens.icon_size_lg)),
+                color,
+            );
+            if focus_visible(&response) {
+                paint_focus_halo(
+                    ui.painter(),
+                    rect,
+                    rusty_theme::radius(tokens.radius_sm),
+                    &theme,
+                );
+            }
+            button_rect = Some(rect);
+            x = rect.right() + 4.0;
+        }
+        let frame_rect = Rect::from_min_max(top_left, pos2(x, top_left.y + height));
+
+        // The value the segments make (RC-DATE-TIME-FIELD-1.3, RC-DATE-TIME-FIELD-5).
+        let mut changed = false;
+        let fills: Vec<Fill> = (0..part_count)
+            .map(|part| memory.parts[part].fill(&kinds, cycle))
+            .collect();
+        let complete: Option<Vec<Moment>> = fills
+            .iter()
+            .map(|fill| match fill {
+                Fill::Complete(moment) => Some(*moment),
+                _ => None,
+            })
+            .collect();
+        let all_empty = fills.iter().all(|fill| *fill == Fill::Empty);
+        let incomplete = !all_empty && complete.is_none();
+        if edited {
+            if let Some(moments) = &complete {
+                changed = self.set_value(Some(moments));
+            } else if all_empty {
+                changed = self.set_value(None);
+            }
+            if changed || complete.is_some() || all_empty {
+                memory.unreadable = false;
+            }
+            memory.synced = Some(self.value.key());
+        }
+
+        // The calendar.
+        let mut open_changed = None;
+        let mut commit_now = false;
+        let mut pressed_inside = false;
+        let set_open = |memory: &mut Memory, open: bool, open_changed: &mut Option<bool>| {
+            if memory.open != open {
+                memory.open = open;
+                *open_changed = Some(open);
+                memory.anchor = None;
+            }
+        };
+        if toggle_open {
+            let open = !memory.open;
+            set_open(&mut memory, open, &mut open_changed);
+            if open {
+                let chosen = memory.parts[0]
+                    .fill(&kinds, cycle)
+                    .moment()
+                    .and_then(|moment| moment.date);
+                let start = chosen
+                    .or_else(|| now.and_then(|now| now.date))
+                    .or_else(|| self.bound(false).and_then(|bound| bound.date))
+                    .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)));
+                memory.view = Some(start.month_start(0));
+                memory.focus_day = Some(start);
+                memory.focus_day_now = true;
+            }
+        }
+        if memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
+            set_open(&mut memory, false, &mut open_changed);
+            ui.memory_mut(|m| m.request_focus(id.with("calendar-button")));
+        }
+        if memory.open
+            && let Some(anchor_rect) = button_rect
+        {
+            let group = frame_rect.union(anchor_rect);
+            let today = now.and_then(|now| now.date);
+            let selected = match (&self.value, &complete) {
+                (Value::Single(_), Some(moments)) => moments[0].date.map(|date| (date, date)),
+                (Value::Range(_), Some(moments)) => moments[0]
+                    .date
+                    .zip(moments[1].date)
+                    .map(|(start, end)| (start.min(end), start.max(end))),
+                _ => None,
+            };
+            let picking = memory.anchor.map(|anchor| {
+                let reach = |step: i64| {
+                    let mut edge = anchor;
+                    for _ in 0..3660 {
+                        let next = edge.add_days(step);
+                        if !self.day_allowed(next) {
+                            break;
+                        }
+                        edge = next;
+                    }
+                    edge
+                };
+                (anchor, reach(-1), reach(1))
+            });
+            let preset_rows: Vec<(String, bool)> = self
+                .presets
+                .iter()
+                .map(|preset| {
+                    let accepted = self
+                        .preset_moments(preset)
+                        .is_some_and(|moments| self.refusal(&moments).is_none());
+                    (preset.label.clone(), accepted)
+                })
+                .collect();
+            let mut actions: Vec<(String, bool)> = Vec::new();
+            let quick = match self.mode {
+                DateTimeMode::Date => Some(strings::TODAY),
+                DateTimeMode::DateTime => Some(strings::NOW),
+                _ => None,
+            };
+            let quick_moment = now.map(|now| match self.mode {
+                DateTimeMode::Date => Moment {
+                    date: now.date,
+                    time: None,
+                },
+                _ => now,
+            });
+            if let (Some(label), Some(moment)) = (quick, quick_moment) {
+                actions.push((label.to_owned(), self.refusal(&[moment]).is_none()));
+            }
+            if !self.required {
+                actions.push((strings::CLEAR.to_owned(), !key.is_empty()));
+            }
+            let allowed = |date: Date| self.day_allowed(date);
+            let shown = calendar::Calendar {
+                id,
+                anchor: group,
+                placement: crate::Placement::BOTTOM.align(crate::PlacementAlign::Start),
+                label: &self.label,
+                view: memory.view.unwrap_or(Date::from_days(0)),
+                focus: memory.focus_day.unwrap_or(Date::from_days(0)),
+                focus_now: std::mem::take(&mut memory.focus_day_now),
+                selected,
+                range,
+                today,
+                allowed: &allowed,
+                picking,
+                set: &[],
+                presets: &preset_rows,
+                actions: &actions,
+            }
+            .show(ui.ctx());
+            memory.view = Some(shown.view);
+            memory.focus_day = Some(shown.focus);
+            memory.focus_day_now = shown.focus_next;
+            memory.hovered = shown.hovered;
+            pressed_inside = shown.pressed_inside;
+            field_focus |= shown.has_focus;
+            if shown.focus_next {
+                ui.ctx().request_repaint();
+            }
+            let mut picked: Option<Vec<Moment>> = None;
+            if let Some(day) = shown.picked {
+                match (&self.value, memory.anchor) {
+                    (Value::Range(_), None) => memory.anchor = Some(day),
+                    (Value::Range(_), Some(anchor)) => {
+                        let at = |date: Date| Moment {
+                            date: Some(date),
+                            time: None,
+                        };
+                        picked = Some(vec![at(anchor.min(day)), at(anchor.max(day))]);
+                        memory.anchor = None;
+                    }
+                    (Value::Single(_), _) => {
+                        let time = self
+                            .mode
+                            .has_time()
+                            .then(|| memory.parts[0].time_or_midnight(cycle));
+                        picked = Some(vec![Moment {
+                            date: Some(day),
+                            time,
+                        }]);
+                    }
+                }
+            }
+            if let Some(at) = shown.preset {
+                picked = self.preset_moments(&self.presets[at]);
+            }
+            let mut clear = false;
+            if let Some(at) = shown.action {
+                if actions[at].0 == strings::CLEAR {
+                    clear = true;
+                } else {
+                    picked = quick_moment.map(|moment| vec![moment]);
+                }
+            }
+            if let Some(moments) = picked.filter(|moments| self.refusal(moments).is_none()) {
+                for (part, moment) in moments.iter().enumerate() {
+                    memory.parts[part] = Part::of(*moment, cycle);
+                }
+                changed |= self.set_value(Some(&moments));
+                commit_now = true;
+            }
+            if clear {
+                memory.parts = Default::default();
+                changed |= self.set_value(None);
+                commit_now = true;
+            }
+            if commit_now {
+                memory.synced = Some(self.value.key());
+                memory.typed = None;
+                memory.unreadable = false;
+                set_open(&mut memory, false, &mut open_changed);
+                ui.memory_mut(|m| m.request_focus(id.with("calendar-button")));
+            }
+        }
+        let pressed_outside = ui.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !frame_rect.contains(pos))
+        });
+        if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
+            set_open(&mut memory, false, &mut open_changed);
+        }
+
+        // Issues and commit: Enter, focus leaving the field, or a pick (RC-DATE-TIME-FIELD-1.3).
+        let key = self.value.key();
+        let mut own: Option<String> = None;
+        if memory.unreadable {
+            own = Some(strings::DATE_UNREADABLE.to_owned());
+        } else if incomplete && !commit_now {
+            own = Some(strings::DATE_INCOMPLETE.to_owned());
+        } else if let Some(moments) = self.moments_of(&key) {
+            own = self.refusal(&moments);
+        }
+        let left = memory.had_focus && !field_focus && !memory.open;
+        memory.had_focus = field_focus || memory.open;
+        let mut did_commit = false;
+        if (enter || left || commit_now) && own.is_none() && memory.committed.as_ref() != Some(&key)
+        {
+            memory.committed = Some(key.clone());
+            did_commit = true;
+        }
+        if (changed && self.validation_mode == ValidationMode::Change) || left {
+            memory.shown = true;
+        }
+        let mut issues: Vec<Issue> = own.iter().map(Issue::error).collect();
+        issues.extend(self.error.iter().map(Issue::error));
+        let empty = key.is_empty() && !incomplete;
+        let validation = if self.validation_mode == ValidationMode::Immediate || memory.shown {
+            Validation::decide(self.required, empty, issues, false)
+        } else {
+            Validation::hidden()
+        };
+
+        // Every segment is described by the description and the message (RC-DATE-TIME-FIELD-1.1).
+        let described: Vec<String> = self
+            .description
+            .iter()
+            .chain(validation.message.as_ref())
+            .cloned()
+            .collect();
+        let invalid = validation.is_invalid();
+        for segment in segment_ids {
+            let described = described.join(" ");
+            let (required, read_only) = (self.required, self.read_only);
+            ui.ctx().accesskit_node_builder(segment, |node| {
+                if !described.is_empty() {
+                    node.set_description(described);
+                }
+                if required {
+                    node.set_required();
+                }
+                if invalid {
+                    node.set_invalid(egui::accesskit::Invalid::True);
+                }
+                if read_only {
+                    node.set_read_only();
+                }
+            });
+        }
+        let dirty = key != committed;
+        ui.painter().set(
+            frame_shape,
+            Shape::Vec(control_frame_shapes(
+                frame_rect,
+                &theme,
+                FrameState {
+                    focused: field_focus || memory.open,
+                    dirty,
+                    status: validation.status,
+                    read_only: self.read_only,
+                    disabled,
+                },
+            )),
+        );
+        ui.allocate_rect(frame_rect, Sense::hover());
+        let open = memory.open;
+        if let Some(first) = &first_response {
+            let expanded = open;
+            ui.ctx()
+                .accesskit_node_builder(first.id, |node| node.set_expanded(expanded));
+        }
+        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        let response =
+            first_response.unwrap_or_else(|| ui.interact(frame_rect, id, Sense::hover()));
+        (
+            Outcome {
+                response,
+                changed,
+                committed: did_commit,
+                open_changed,
+                open,
+                empty,
+            },
+            validation,
+        )
+    }
+
+    /// The moments a preset sets, written as a pick would be.
+    fn preset_moments(&self, preset: &DatePreset) -> Option<Vec<Moment>> {
+        match (&preset.value, &self.value) {
+            (PresetValue::Single(text), Value::Single(_)) => {
+                parse(text, self.mode).map(|moment| vec![moment])
+            }
+            (PresetValue::Range(range), Value::Range(_)) => Some(vec![
+                parse(&range.start, self.mode)?,
+                parse(&range.end, self.mode)?,
+            ]),
+            _ => None,
+        }
+    }
+}
+
+impl Fill {
+    fn moment(self) -> Option<Moment> {
+        match self {
+            Self::Complete(moment) => Some(moment),
+            _ => None,
+        }
+    }
+}
+
+/// What an empty segment steps to first: the clock's part.
+fn start_of(kind: Kind, now: Moment, cycle: HourCycle) -> u32 {
+    let mut part = Part::default();
+    if let Some(date) = now.date {
+        part.set_date(date);
+    }
+    if let Some(time) = now.time {
+        part.set_time(time, cycle);
+    }
+    part.get(kind).unwrap_or(0)
+}
+
+/// The segment `step` places after `at` in `order`, not wrapping.
+fn next_of(order: &[(usize, Kind)], at: (usize, Kind), step: isize) -> Option<(usize, Kind)> {
+    let index = order.iter().position(|entry| *entry == at)?;
+    order.get(index.checked_add_signed(step)?).copied()
+}

@@ -5,11 +5,15 @@ const positions = {
     combobox: { click: [170, 654], type: 'a' },
     'select-field': { click: [700, 258] },
     'select-tree-field': { click: [700, 275] },
+    'date-time-field': { click: [148, 555] },
+    'relative-date-field': { click: [108, 343] },
   },
   shadcn: {
     combobox: { click: [170, 672], type: 'a' },
     'select-field': { click: [700, 262] },
     'select-tree-field': { click: [700, 291] },
+    'date-time-field': { click: [156, 614] },
+    'relative-date-field': { click: [112, 395] },
   },
 };
 

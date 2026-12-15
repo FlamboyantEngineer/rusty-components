@@ -78,6 +78,12 @@ pub enum Lab {
     SelectField,
     /// Tree select fields.
     SelectTreeField,
+    /// Date time fields.
+    DateTimeField,
+    /// Sets of dates.
+    MultiDateField,
+    /// Dates from relative presets.
+    RelativeDateField,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -270,6 +276,9 @@ impl Lab {
         Self::ComboboxField,
         Self::SelectField,
         Self::SelectTreeField,
+        Self::DateTimeField,
+        Self::MultiDateField,
+        Self::RelativeDateField,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -380,6 +389,9 @@ impl Lab {
             Self::ComboboxField => "combobox-field",
             Self::SelectField => "select-field",
             Self::SelectTreeField => "select-tree-field",
+            Self::DateTimeField => "date-time-field",
+            Self::MultiDateField => "multi-date-field",
+            Self::RelativeDateField => "relative-date-field",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -496,6 +508,9 @@ impl Lab {
             Self::ComboboxField => "Combobox field",
             Self::SelectField => "Select field",
             Self::SelectTreeField => "Tree select field",
+            Self::DateTimeField => "Date time field",
+            Self::MultiDateField => "Multi date field",
+            Self::RelativeDateField => "Relative date field",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -634,6 +649,15 @@ impl Lab {
             }
             Self::SelectTreeField => {
                 "A select field that chooses among nested nodes, with search, paths and propagation through branches."
+            }
+            Self::DateTimeField => {
+                "Dates, times, dates and times and ranges of dates, typed into segments or picked in a calendar."
+            }
+            Self::MultiDateField => {
+                "A set of independent dates picked in an inline calendar, shown as removable tags."
+            }
+            Self::RelativeDateField => {
+                "Dates set from presets that read relative to now, such as Tomorrow or Last 7 days, with an optional calendar."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -880,6 +904,9 @@ impl Lab {
             Self::ComboboxField => picker_labs::combobox_field(ui, &mut state.pickers),
             Self::SelectField => picker_labs::select_field(ui, &mut state.pickers),
             Self::SelectTreeField => picker_labs::select_tree_field(ui, &mut state.pickers),
+            Self::DateTimeField => picker_labs::date_time_field(ui, &mut state.pickers),
+            Self::MultiDateField => picker_labs::multi_date_field(ui, &mut state.pickers),
+            Self::RelativeDateField => picker_labs::relative_date_field(ui, &mut state.pickers),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
