@@ -48,6 +48,22 @@ pub(crate) fn interact_links(
     id: Id,
     keep: impl Fn(&InlineLink) -> bool,
 ) -> Option<usize> {
+    interact_links_with(ui, theme, galley, origin, links, id, keep, |_, _, _| {})
+}
+
+/// [`interact_links`], handing each link's response to `each` with its index, so a caller can
+/// name it or attach a card to it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn interact_links_with(
+    ui: &mut Ui,
+    theme: &Theme,
+    galley: &Galley,
+    origin: Pos2,
+    links: &[InlineLink],
+    id: Id,
+    keep: impl Fn(&InlineLink) -> bool,
+    mut each: impl FnMut(&mut Ui, usize, &egui::Response),
+) -> Option<usize> {
     let mut clicked = None;
     for (index, link) in links.iter().enumerate() {
         if !keep(link) {
@@ -66,6 +82,7 @@ pub(crate) fn interact_links(
             if focus_visible(&response) {
                 paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, theme);
             }
+            each(ui, index, &response);
         }
     }
     clicked

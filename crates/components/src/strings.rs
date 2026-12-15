@@ -1716,3 +1716,15 @@ pub fn tool_call_decision(decision: &str, reason: Option<&str>) -> String {
         (_, None) => "Denied".to_owned(),
     }
 }
+
+/// `chatSourcesLabel`: the sources disclosure's label (`Sources (3)`).
+#[must_use]
+pub fn chat_sources_label(count: usize) -> String {
+    format!("Sources ({count})")
+}
+
+/// `chatCitationLabel`: names a citation marker (`Source 1: Lisbon weather`).
+#[must_use]
+pub fn chat_citation_label(index: usize, title: &str) -> String {
+    format!("Source {index}: {title}")
+}

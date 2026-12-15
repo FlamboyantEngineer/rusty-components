@@ -80,6 +80,8 @@ same pull request.
 | [MESSAGE-COMPOSER.md](MESSAGE-COMPOSER.md) | Chat message box: sending, pending, editing, recall, controls row |
 | [CHAT-ACTIVITY.md](CHAT-ACTIVITY.md) | Assistant reasoning, groups of steps, plans and the status line |
 | [CHAT-TOOL-CALL.md](CHAT-TOOL-CALL.md) | Tool call cards and rows: status, JSON body, approvals |
+| [CHAT-SOURCES.md](CHAT-SOURCES.md) | Cited sources, citation markers and their previews |
+| [CHAT-PARTS.md](CHAT-PARTS.md) | A message's parts: text, agent steps, sources, files, code, diffs |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

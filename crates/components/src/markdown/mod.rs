@@ -26,8 +26,14 @@ pub use parse::{
 };
 
 use crate::{
-    Checkbox, ColumnAlign, Image, ProseColumn, ProseRow, ProseTable, Separator,
-    inline_links::{InlineLink, interact_links},
+    ChatSource, Checkbox, ColumnAlign, Image, MessageToken, ProseColumn, ProseRow, ProseTable,
+    Separator, TokenKind,
+    chat_sources::{CitationPiece, citation_card, split_citation_markers},
+    chat_text_tokens::{
+        TokenPiece, list_text_tokens, restore_token_labels, split_token_markers, token_format,
+        token_label, write_token_source,
+    },
+    inline_links::{InlineLink, interact_links_with},
     safe_url::is_safe_url,
 };
 
@@ -93,6 +99,8 @@ pub struct Markdown<'a> {
     heading_id_prefix: Option<String>,
     images: MarkupImagePolicy,
     render_block: Option<MarkdownRenderBlock<'a>>,
+    citations: &'a [ChatSource],
+    tokens: &'a [MessageToken],
 }
 
 /// What a Markdown widget keeps between frames, in temp memory.
@@ -125,6 +133,9 @@ struct Context<'c, 'r> {
     render_block: Option<&'c mut MarkdownRenderBlock<'r>>,
     scroll_to: Option<String>,
     clicked: Option<String>,
+    citations: &'c [ChatSource],
+    /// The pills of the source's token markers: their text and kind, by position.
+    pills: Vec<(String, TokenKind)>,
     /// A counter that keys the links, images and tables in drawing order.
     next: usize,
 }
@@ -148,7 +159,15 @@ impl<'a> Markdown<'a> {
             heading_id_prefix: None,
             images: MarkupImagePolicy::Show,
             render_block: None,
+            citations: &[],
+            tokens: &[],
         }
+    }
+
+    /// Draws `tokens`, byte ranges of a text source, as pills (RC-CHAT-PARTS-2.3).
+    pub(crate) fn tokens(mut self, tokens: &'a [MessageToken]) -> Self {
+        self.tokens = tokens;
+        self
     }
 
     /// Prefixes the headings' ids, which `#slug` links of the document scroll to
@@ -164,6 +183,14 @@ impl<'a> Markdown<'a> {
         self
     }
 
+    /// Draws the `[n]` markers in its text as citations of `sources`, the first source being
+    /// `[1]`, as ui-components' `createCitationOverride` (RC-CHAT-SOURCES-3). Markers of unknown
+    /// numbers, in code or in a link stay text.
+    pub fn citations(mut self, sources: &'a [ChatSource]) -> Self {
+        self.citations = sources;
+        self
+    }
+
     /// Draws blocks in place of the widget's own drawing (RC-MARKDOWN-2.8).
     pub fn render_block(mut self, render: MarkdownRenderBlock<'a>) -> Self {
         self.render_block = Some(render);
@@ -176,6 +203,7 @@ impl<'a> Markdown<'a> {
         let id = ui.make_persistent_id(("rusty-markdown", &self.id_salt));
         let mut state = self.load(ui, id);
         let document = Arc::clone(&state.document);
+        let pills = self.pills();
         let mut context = Context {
             theme: &theme,
             id,
@@ -184,6 +212,8 @@ impl<'a> Markdown<'a> {
             render_block: self.render_block.as_mut(),
             scroll_to: state.scroll_to.take(),
             clicked: None,
+            citations: self.citations,
+            pills,
             next: 0,
         };
         let inner = ui.scope_builder(
@@ -219,11 +249,22 @@ impl<'a> Markdown<'a> {
         }
     }
 
+    /// The tokens' pills, in the order their markers number them.
+    fn pills(&self) -> Vec<(String, TokenKind)> {
+        match self.source {
+            MarkdownSource::Text(text) => list_text_tokens(text, self.tokens)
+                .into_iter()
+                .map(|token| (token_label(token), token.kind))
+                .collect(),
+            MarkdownSource::Document(_) => Vec::new(),
+        }
+    }
+
     /// The parsed document: last frame's while the text is the same.
     fn load(&self, ui: &Ui, id: Id) -> State {
         let mut hasher = DefaultHasher::new();
         match self.source {
-            MarkdownSource::Text(text) => (0, text).hash(&mut hasher),
+            MarkdownSource::Text(text) => (0, text, self.tokens).hash(&mut hasher),
             MarkdownSource::Document(document) => (1, document).hash(&mut hasher),
         }
         let key = hasher.finish();
@@ -233,6 +274,9 @@ impl<'a> Markdown<'a> {
             previous => State {
                 key,
                 document: Arc::new(match self.source {
+                    MarkdownSource::Text(text) if !self.tokens.is_empty() => parse_markdown(
+                        &write_token_source(text, &list_text_tokens(text, self.tokens)),
+                    ),
                     MarkdownSource::Text(text) => parse_markdown(text),
                     MarkdownSource::Document(document) => document.clone(),
                 }),
@@ -351,7 +395,7 @@ fn draw_block(
                 ..InlineStyle::default()
             };
             let response = draw_inlines(ui, context, children, size, 1.25, base);
-            let label = markdown_plain_text(children);
+            let label = restore_pill_text(&markdown_plain_text(children), &context.pills);
             response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &label));
             let level = usize::from(*level);
             ui.ctx()
@@ -371,7 +415,8 @@ fn draw_block(
                 1.6,
                 InlineStyle::default(),
             );
-            let label = markdown_plain_text(children).replace('\n', " ");
+            let label = restore_pill_text(&markdown_plain_text(children), &context.pills)
+                .replace('\n', " ");
             response.widget_info(|| WidgetInfo::labeled(Role::Paragraph, true, &label));
         }
         MarkdownBlock::CodeBlock { text, .. } => draw_code_block(ui, context, text),
@@ -416,7 +461,8 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
     let tokens = theme.tokens;
     let key = context.key();
     let font = theme.mono(tokens.font_size * 0.9);
-    let code = text.strip_suffix('\n').unwrap_or(text);
+    let restored = restore_pill_text(text, &context.pills);
+    let code = restored.strip_suffix('\n').unwrap_or(&restored);
     egui::Frame::new()
         .fill(theme.surface())
         .stroke(Stroke::new(1.0, theme.border()))
@@ -491,7 +537,8 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             let label = match blocks.first() {
                 Some(MarkdownBlock::Paragraph(children)) => {
                     blocks = &blocks[1..];
-                    markdown_plain_text(children).replace('\n', " ")
+                    restore_pill_text(&markdown_plain_text(children), &context.pills)
+                        .replace('\n', " ")
                 }
                 _ => String::new(),
             };
@@ -538,13 +585,16 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
             Some(MarkdownAlign::End) => ColumnAlign::End,
             Some(MarkdownAlign::Start) | None => ColumnAlign::Start,
         };
-        ProseColumn::new(markdown_plain_text(cell)).align(align)
+        ProseColumn::new(restore_pill_text(
+            &markdown_plain_text(cell),
+            &context.pills,
+        ))
+        .align(align)
     });
     let rows = table.rows.iter().map(|row| {
-        ProseRow::new(
-            row.iter()
-                .map(|cell| markdown_plain_text(cell).replace('\n', " ")),
-        )
+        ProseRow::new(row.iter().map(|cell| {
+            restore_pill_text(&markdown_plain_text(cell), &context.pills).replace('\n', " ")
+        }))
     });
     let prose = ProseTable::new(columns).rows(rows);
     egui::ScrollArea::horizontal()
@@ -585,8 +635,23 @@ fn draw_inlines(
                     Sense::hover(),
                 );
                 let key = context.key();
-                if let Some(index) =
-                    interact_links(ui, context.theme, &galley, rect.min, &links, key, |_| true)
+                let citations = context.citations;
+                let clicked = interact_links_with(
+                    ui,
+                    context.theme,
+                    &galley,
+                    rect.min,
+                    &links,
+                    key,
+                    |_| true,
+                    |ui, index, response| {
+                        if let Some(number) = citation_number(&links[index].href) {
+                            citation_card(ui, number, &citations[number - 1], response);
+                        }
+                    },
+                );
+                if let Some(index) = clicked
+                    && citation_number(&links[index].href).is_none()
                 {
                     context.clicked = Some(links[index].href.clone());
                 }
@@ -606,6 +671,23 @@ fn draw_inlines(
         let _ = top;
         empty
     })
+}
+
+/// Code with its token markers written back as the pills' text.
+fn restore_pill_text(code: &str, pills: &[(String, TokenKind)]) -> String {
+    if pills.is_empty() {
+        return code.to_owned();
+    }
+    let labels: Vec<String> = pills.iter().map(|(label, _)| label.clone()).collect();
+    restore_token_labels(code, &labels)
+}
+
+/// The href that marks a citation link, which only this widget makes: `cite:` and the number.
+const CITATION_HREF: &str = "\u{0}cite:";
+
+/// The source number of a citation link's href.
+fn citation_number(href: &str) -> Option<usize> {
+    href.strip_prefix(CITATION_HREF)?.parse().ok()
 }
 
 /// The inline nodes as pieces: a layout job per run of text, with its links, broken at images
@@ -696,17 +778,69 @@ fn layout_inlines(
         match node {
             MarkdownInline::Text(text) => {
                 let text = text.replace('\n', " ");
-                append(
-                    &mut job,
-                    &mut links,
-                    &mut chars,
-                    &open_link,
-                    &text,
-                    format(style, false),
-                );
+                let in_link = open_link.iter().any(Option::is_some);
+                let count = if in_link { 0 } else { context.citations.len() };
+                let runs = split_token_markers(&text, context.pills.len());
+                for run in runs {
+                    let text = match run {
+                        TokenPiece::Text(text) => text,
+                        TokenPiece::Token(index) => {
+                            let (label, kind) = &context.pills[index];
+                            append(
+                                &mut job,
+                                &mut links,
+                                &mut chars,
+                                &open_link,
+                                label,
+                                token_format(theme, *kind, format(style, false)),
+                            );
+                            continue;
+                        }
+                    };
+                    for piece in split_citation_markers(text, count) {
+                        match piece {
+                            CitationPiece::Text(text) => append(
+                                &mut job,
+                                &mut links,
+                                &mut chars,
+                                &open_link,
+                                text,
+                                format(style, false),
+                            ),
+                            CitationPiece::Marker(numbers) => {
+                                for number in numbers {
+                                    // .ui-chat-citation { font-size: 0.75em; vertical-align: super;
+                                    //   margin-inline-start: 1px }
+                                    let marker = format!("[{number}]");
+                                    links.push(InlineLink {
+                                        chars: chars..chars,
+                                        href: format!("{CITATION_HREF}{number}"),
+                                        text: String::new(),
+                                    });
+                                    let index = links.len() - 1;
+                                    let mut cited = format(style, false);
+                                    cited.font_id = theme.font(size * 0.75, Weight::Medium);
+                                    cited.color = theme.accent_ink();
+                                    cited.valign = Align::TOP;
+                                    cited.underline = Stroke::NONE;
+                                    job.append("", 1.0, cited.clone());
+                                    append(
+                                        &mut job,
+                                        &mut links,
+                                        &mut chars,
+                                        &[Some(index)],
+                                        &marker,
+                                        cited,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
             }
             MarkdownInline::InlineCode(code) => {
                 // `.ui-markdown__code { padding: 0.1em 0.35em }`, as thin spaces either side.
+                let code = restore_pill_text(code, &context.pills);
                 let padded = format!("\u{2009}{code}\u{2009}");
                 append(
                     &mut job,
