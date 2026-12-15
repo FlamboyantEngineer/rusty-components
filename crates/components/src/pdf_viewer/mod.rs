@@ -9,6 +9,7 @@ mod links;
 mod navigation;
 mod reading;
 mod search;
+mod sidebar;
 mod text;
 mod zoom;
 
@@ -74,6 +75,9 @@ mod strings {
     pub const IGNORE_ACCENTS: &str = "Ignore accents";
     pub const WHOLE_WORDS: &str = "Whole words";
     pub const COPY: &str = "Copy";
+    pub const SIDEBAR: &str = "Sidebar";
+    pub const PAGES: &str = "Pages";
+    pub const OUTLINE: &str = "Outline";
 
     pub fn of_total(total: usize) -> String {
         format!("of {total}")
@@ -132,6 +136,8 @@ pub struct PdfViewerResponse {
     pub visible_position: Option<PdfPosition>,
     /// Pages near the view are still being drawn.
     pub drawing: bool,
+    /// The sidebar shows (RC-PDF-VIEWER-10.1).
+    pub sidebar_open: bool,
     /// The find: its query, options, status, count and current match (RC-PDF-VIEWER-5).
     pub search: PdfSearch,
     /// The query typed or cleared this frame (`onSearchQueryChange`, RC-PDF-VIEWER-5.4).
@@ -224,6 +230,7 @@ struct Inner {
     outline: Arc<[PdfOutlineItem]>,
     destination_seen: Option<String>,
     revealed: Option<PdfRevealRect>,
+    sidebar: sidebar::SidebarState,
 }
 
 impl Inner {
@@ -263,6 +270,7 @@ impl Inner {
             outline: Arc::from(Vec::new()),
             destination_seen: None,
             revealed: None,
+            sidebar: sidebar::SidebarState::default(),
         }
     }
 
@@ -293,6 +301,7 @@ impl Inner {
         self.outline = Arc::from(Vec::new());
         self.destination_seen = None;
         self.revealed = None;
+        self.sidebar.reset();
         match source {
             Some(bytes) => self.engine.open(self.lifetime, Arc::clone(bytes), None),
             None => self.engine.close(self.lifetime),
@@ -333,6 +342,7 @@ pub struct PdfViewer<'a> {
     zoom_levels: Option<Vec<f64>>,
     page: Option<&'a mut usize>,
     default_page: usize,
+    default_sidebar_open: bool,
     search_query: Option<&'a mut String>,
     search_options: Option<&'a mut PdfSearchOptions>,
     match_index: Option<&'a mut usize>,
@@ -359,6 +369,7 @@ impl<'a> PdfViewer<'a> {
             zoom_levels: None,
             page: None,
             default_page: 0,
+            default_sidebar_open: false,
             search_query: None,
             search_options: None,
             match_index: None,
@@ -472,6 +483,12 @@ impl<'a> PdfViewer<'a> {
         self
     }
 
+    /// Opens the sidebar with the viewer (`defaultSidebarOpen`, RC-PDF-VIEWER-10.1).
+    pub fn default_sidebar_open(mut self, open: bool) -> Self {
+        self.default_sidebar_open = open;
+        self
+    }
+
     /// The caller's content over each page drawn, laid out in the page's rectangle on screen
     /// (`renderPageOverlay`, RC-PDF-VIEWER-7.1).
     pub fn page_overlay(mut self, overlay: impl FnMut(&mut Ui, PdfPageViewport) + 'a) -> Self {
@@ -488,6 +505,10 @@ impl<'a> PdfViewer<'a> {
         });
         let mut inner = shared.lock().unwrap_or_else(PoisonError::into_inner);
         let mut out = Report::default();
+        if !inner.sidebar.seeded {
+            inner.sidebar.seeded = true;
+            inner.sidebar.open = self.default_sidebar_open;
+        }
         let same_source = match (&inner.source, self.source) {
             (Some(held), Some(given)) => Arc::ptr_eq(held, given),
             (None, None) => inner.lifetime > 0,
@@ -568,7 +589,8 @@ impl<'a> PdfViewer<'a> {
             error: out.error,
             page_error: out.page_error,
             visible_position: out.visible_position,
-            drawing: ready && !inner.requested.is_empty(),
+            drawing: ready && inner.requested.iter().any(|key| !key.thumbnail),
+            sidebar_open: ready && inner.sidebar.open,
             search,
             query_changed: out.query_changed,
             options_changed: out.options_changed,
@@ -637,6 +659,21 @@ impl<'a> PdfViewer<'a> {
                     if !inner.requested.remove(&key) {
                         continue;
                     }
+                    if key.thumbnail {
+                        // A thumbnail that fails to draw stays white paper.
+                        if let Ok(image) = result {
+                            let texture = ui.ctx().load_texture(
+                                format!("{id:?}-thumbnail-{}", key.page),
+                                image,
+                                TextureOptions::LINEAR,
+                            );
+                            inner
+                                .sidebar
+                                .thumbs
+                                .insert(key.page, PageTexture { key, texture });
+                        }
+                        continue;
+                    }
                     match result {
                         Ok(image) => {
                             let texture = ui.ctx().load_texture(
@@ -703,6 +740,14 @@ impl<'a> PdfViewer<'a> {
                             |ui| {
                                 // `.ui-toolbar-row { gap: 8px }`
                                 ui.spacing_mut().item_spacing.x = 8.0;
+                                let toggle = Button::icon(Glyph::ViewColumns, strings::SIDEBAR)
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm)
+                                    .selected(ready && inner.sidebar.open)
+                                    .enabled(ready);
+                                if ui.add(toggle).clicked() {
+                                    inner.sidebar.open = !inner.sidebar.open;
+                                }
                                 self.zoom_group(ui, inner, levels, ready, out);
                                 group_start(ui);
                                 Self::page_group(ui, inner, ready);
@@ -844,16 +889,22 @@ impl<'a> PdfViewer<'a> {
     fn stage(&mut self, ui: &mut Ui, id: Id, inner: &mut Inner, levels: &[f64], out: &mut Report) {
         let stage = ui.available_rect_before_wrap();
         let loading = inner.phase == Phase::Loading;
+        let mut pages = stage;
+        if inner.phase == Phase::Open && inner.sidebar.open {
+            pages.min.x = Self::sidebar(ui, id, inner, stage, out).min(stage.right());
+        } else {
+            Self::drop_thumbnails(inner);
+        }
         let mut child = ui.new_child(
             UiBuilder::new()
                 .id_salt(id.with("stage"))
-                .max_rect(stage)
+                .max_rect(pages)
                 .layout(Layout::top_down(Align::Min)),
         );
         let ((), _) = LoadingRegion::new(id.with("loading"))
             .loading(loading)
             .show(&mut child, |ui| {
-                ui.set_min_size(stage.size());
+                ui.set_min_size(pages.size());
                 self.scroller(ui, id, inner, levels, out);
             });
         ui.allocate_rect(stage, Sense::hover());
@@ -1070,7 +1121,9 @@ impl<'a> PdfViewer<'a> {
         let (near, origin) = output.inner;
         // Pages away from the view give back their bitmaps and drawings in flight.
         inner.textures.retain(|page, _| near.contains(page));
-        inner.requested.retain(|key| near.contains(&key.page));
+        inner
+            .requested
+            .retain(|key| key.thumbnail || near.contains(&key.page));
         let requested = inner.requested.clone();
         inner.engine.retain(|key| requested.contains(key));
         let viewport = Rect::from_min_size(
@@ -1144,6 +1197,7 @@ impl<'a> PdfViewer<'a> {
             page: index,
             width: pixels.x.round().max(1.0) as u32,
             height: pixels.y.round().max(1.0) as u32,
+            thumbnail: false,
         };
         if let Some(shown) = inner.textures.get(&index) {
             ui.painter().image(
@@ -1178,7 +1232,7 @@ impl<'a> PdfViewer<'a> {
         if inner.requested.insert(key) {
             inner
                 .requested
-                .retain(|other| other.page != index || *other == key);
+                .retain(|other| other.thumbnail || other.page != index || *other == key);
             inner.engine.render(inner.lifetime, key);
         }
     }

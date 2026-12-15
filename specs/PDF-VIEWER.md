@@ -6,8 +6,8 @@ The engine is hayro (pure Rust, MIT or Apache-2.0) instead of pdf.js: the librar
 behind the default `pdf` feature, so there is no engine to inject, no worker script and no loader
 options. The text layer is not a layer of transparent text but each page's glyphs read by
 hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects.
-Not ported yet: keyboard selection and Select all; the sidebar with thumbnails and outline, and
-the commands menu (rotation, printing, saving); links to other files and JavaScript actions;
+Not ported yet: keyboard selection and Select all; the commands menu (rotation, printing,
+saving); Escape cancelling a sidebar drag; links to other files and JavaScript actions;
 pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and caller attributes.
 
 ## RC-PDF-VIEWER-1 Document
@@ -145,7 +145,7 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 ## RC-PDF-VIEWER-6 Toolbar
 
 - **6.1** The controls sit above the pages in a horizontally scrolling toolbar named
-  "{label} controls": zoom, the fit modes, then page navigation and the find row, each after a
+  "{label} controls": the sidebar toggle, zoom, the fit modes, then page navigation and the find row, each after a
   separator.
 
 ## RC-PDF-VIEWER-7 Overlays
@@ -174,11 +174,32 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   pages, opens no menu. `menu_action` reports the chosen entry's key with what the menu was
   opened for.
 
-## RC-PDF-VIEWER-10 Outline
+## RC-PDF-VIEWER-10 Sidebar
 
+- **10.1** A "Sidebar" toggle button (the view-columns glyph) starts the toolbar; it shows and
+  hides a panel at the stage's start, before the pages, is selected while the panel shows and is
+  disabled until the document opens. `.default_sidebar_open(true)` opens it with the viewer;
+  `sidebar_open` reports whether it shows. The panel (canvas fill, a 1 px border at its end)
+  holds small tabs: "Pages", and "Outline" when the document has an outline, which it then
+  opens on. A new document opens on its own default tab.
+- **10.2** The "Pages" tab is a list box named "Pages" with an option "Page {n}" for each page:
+  the page drawn as white paper with a 1 px border at the option's content width (12 px list
+  padding, 8 px between options, 6 px option padding) and its number below, muted. The reader's
+  page is selected (selected fill, hover fill on the others) and is the list's one Tab stop.
+  Choosing an option goes to its page; Down, Up, Home and End in the focused list go to the
+  next, previous, first and last page and move focus to its option, scrolling it into view.
+  Thumbnails draw at the screen's pixels while within a sidebar's height of the list's view and
+  give back their bitmaps and drawings in flight when they leave it or the sidebar closes or
+  shows the outline; one that fails to draw stays blank paper.
 - **10.3** `outline` reports the document's outline as `PdfOutlineItem`s (title, target, whether
   the document opens it, children), read up to 32 levels and 10 000 entries; empty while no
-  document is open. Drawing it in a sidebar is not ported yet.
+  document is open. The "Outline" tab shows it as a [tree](TREE.md) named "Outline" (padded 8 px
+  by 4 px), nested as the document nests it, with the entries the document opens expanded;
+  choosing an entry follows it as a link does (RC-PDF-VIEWER-2.4) and reports `link_followed`.
+- **10.4** A vertical resize handle named "Sidebar" follows the open panel. Dragging it, its
+  arrow keys (5% of the stage, 1% with Shift), Home and End resize the panel between 120 and
+  480 px, and to at most half the stage when that leaves at least 120 px; it opens at 200 px and
+  keeps its width while closed and across documents. Its keys never move focus or the pages.
 
 ## RC-PDF-VIEWER-11 Reading gestures and position
 

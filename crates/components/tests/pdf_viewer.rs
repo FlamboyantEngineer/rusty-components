@@ -99,6 +99,8 @@ struct Host {
     followed: Vec<PdfLinkTarget>,
     viewports: Vec<PdfPageViewport>,
     document: Option<PdfDocument>,
+    default_sidebar_open: bool,
+    sidebar_open: bool,
 }
 
 impl Host {
@@ -136,6 +138,8 @@ impl Host {
             followed: Vec::new(),
             viewports: Vec::new(),
             document: None,
+            default_sidebar_open: false,
+            sidebar_open: false,
         }
     }
 }
@@ -149,7 +153,8 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
                 .default_page(host.default_page)
                 .find_controls(host.find_controls)
                 .destination(host.destination.as_deref())
-                .reveal_rect(host.reveal);
+                .reveal_rect(host.reveal)
+                .default_sidebar_open(host.default_sidebar_open);
             if host.overlay {
                 viewer = viewer.page_overlay(|ui, viewport| {
                     ui.label(format!("Stamp on page {}", viewport.page + 1));
@@ -197,6 +202,7 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             host.followed.extend(response.link_followed);
             host.viewports = response.page_viewports;
             host.document = response.document;
+            host.sidebar_open = response.sidebar_open;
         },
         host,
     )
@@ -869,4 +875,121 @@ fn rc_pdf_viewer_10_3_11_1_reads_the_outline_and_page_text() {
     harness.state_mut().source = Some(report());
     harness.run_steps(2);
     assert_eq!(document.page_text(0), PdfPageTextRead::Closed);
+}
+
+/// Opens the report wide enough for the sidebar beside the whole toolbar.
+fn open_with_room(host: Host) -> Harness<'static, Host> {
+    open_sized(host, vec2(1200.0, 700.0))
+}
+
+fn is_selected(harness: &Harness<'static, Host>, role: Role, label: &str) -> bool {
+    harness
+        .get_by_role_and_label(role, label)
+        .accesskit_node()
+        .toggled()
+        == Some(egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn rc_pdf_viewer_10_1_10_3_the_sidebar_opens_on_the_outline() {
+    let mut harness = open_with_room(Host::new(Some(report())));
+    assert!(!harness.state().sidebar_open);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Tab, "Pages")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Sidebar")
+        .click();
+    harness.run_steps(2);
+    assert!(harness.state().sidebar_open);
+    // A document with an outline opens the sidebar on it.
+    assert!(is_selected(&harness, Role::Tab, "Outline"));
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Markets")
+        .click();
+    wait(&mut harness, |host| host.page == 2);
+    harness.get_by_role_and_label(Role::Tab, "Pages").click();
+    harness.run_steps(2);
+    assert!(is_selected(&harness, Role::ListBoxOption, "Page 3"));
+    assert!(!is_selected(&harness, Role::ListBoxOption, "Page 1"));
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Page 1")
+        .click();
+    wait(&mut harness, |host| host.page == 0);
+    harness.run_steps(2);
+    assert!(is_selected(&harness, Role::ListBoxOption, "Page 1"));
+    // Closing the sidebar gives the pages its room back.
+    harness
+        .get_by_role_and_label(Role::Button, "Sidebar")
+        .click();
+    harness.run_steps(2);
+    assert!(!harness.state().sidebar_open);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Pages")
+            .is_none()
+    );
+}
+
+#[test]
+fn rc_pdf_viewer_10_2_thumbnails_follow_the_arrow_keys() {
+    let mut host = Host::new(Some(long_pdf(12)));
+    host.default_sidebar_open = true;
+    let mut harness = open_with_room(host);
+    assert!(harness.state().sidebar_open);
+    // Without an outline the sidebar shows the pages alone.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Tab, "Outline")
+            .is_none()
+    );
+    assert!(is_selected(&harness, Role::ListBoxOption, "Page 1"));
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Page 1")
+        .focus();
+    harness.run_steps(1);
+    harness.key_press(Key::ArrowDown);
+    wait(&mut harness, |host| host.page == 1);
+    harness.run_steps(2);
+    let focused = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Page 2")
+        .accesskit_node()
+        .is_focused();
+    assert!(focused);
+    harness.key_press(Key::End);
+    wait(&mut harness, |host| host.page == 11);
+    harness.run_steps(2);
+    assert!(is_selected(&harness, Role::ListBoxOption, "Page 12"));
+}
+
+#[test]
+fn rc_pdf_viewer_10_4_the_sidebar_resizes_between_its_limits() {
+    let mut host = Host::new(Some(report()));
+    host.default_sidebar_open = true;
+    let mut harness = open_with_room(host);
+    let width = |harness: &Harness<'static, Host>| {
+        harness
+            .get_by_role_and_label(Role::Splitter, "Sidebar")
+            .accesskit_node()
+            .numeric_value()
+            .unwrap_or_default()
+    };
+    assert!((width(&harness) - 200.0).abs() < 0.5);
+    harness
+        .get_by_role_and_label(Role::Splitter, "Sidebar")
+        .focus();
+    harness.run_steps(1);
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    assert!(width(&harness) > 200.0);
+    // The keys resize without moving the pages.
+    assert_eq!(harness.state().page, 0);
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    assert!((width(&harness) - 480.0).abs() < 0.5);
+    harness.key_press(Key::Home);
+    harness.run_steps(2);
+    assert!((width(&harness) - 120.0).abs() < 0.5);
 }

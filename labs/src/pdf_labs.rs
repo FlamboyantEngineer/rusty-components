@@ -162,17 +162,18 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
     section(
         ui,
         "Links, destinations and overlays",
-        "The report's links go to pages and to a web address; the buttons go to its named destinations and reveal a rectangle; the caller draws a note over page 2.",
+        "The report's links go to pages and to a web address; the buttons go to its named destinations and reveal a rectangle; the caller draws a note over page 2. The sidebar opens on the outline.",
         |ui| moves(ui, state),
     );
     section(
         ui,
         "Long report",
-        "250 pages: only the pages near the view draw. It opens on page 248.",
+        "250 pages: only the pages near the view draw. It opens on page 248, with the page thumbnails in the sidebar.",
         |ui| {
             stage(ui, 520.0, |ui| {
                 let response = PdfViewer::new("lab-long", Some(&state.long))
                     .label("Long report")
+                    .default_sidebar_open(true)
                     .default_page(LONG_MARKED_PAGE - 1)
                     .default_zoom(PdfZoom::Percent(75.0))
                     .show(ui);
@@ -391,6 +392,7 @@ fn moves(ui: &mut Ui, state: &mut PdfState) {
     stage(ui, 460.0, |ui| {
         let mut viewer = PdfViewer::new("lab-moves", Some(&state.report))
             .label("Report with links")
+            .default_sidebar_open(true)
             .destination(state.going.destination)
             .reveal_rect(state.going.reveal);
         if show_note {
