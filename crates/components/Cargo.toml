@@ -15,6 +15,8 @@ rusty-theme.workspace = true
 unicode-normalization = "0.1"
 # A pin input and a masked field read decimal digits of every script as ASCII digits.
 unicode-general-category = "1"
+# A search pane cuts its snippets at word and grapheme boundaries.
+unicode-segmentation = "1"
 serde = { version = "1", features = ["derive"], optional = true }
 
 [features]

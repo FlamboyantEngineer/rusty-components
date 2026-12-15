@@ -25,6 +25,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   draws selected while the menu is open.
 - **3.2** Choosing a row reports its click and closes the menu, as do a click outside and Escape.
 - **3.3** A submenu row ends in a chevron and opens its menu beside it while hovered.
+- **3.4** `close_on_select(false)` keeps the menu open as rows are chosen (`shouldCloseOnSelect`),
+  for options turned on and off one after another; a click outside and Escape still close it.
 
 ## RC-MENU-4 Context menu
 
