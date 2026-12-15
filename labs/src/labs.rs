@@ -116,6 +116,8 @@ pub enum Lab {
     Board,
     /// Tiles on a grid of columns and rows.
     DashboardGrid,
+    /// Two sets of items against each other, with coverage counts.
+    RelationMatrix,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -368,6 +370,7 @@ impl Lab {
         Self::CalendarView,
         Self::Board,
         Self::DashboardGrid,
+        Self::RelationMatrix,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -516,6 +519,7 @@ impl Lab {
             Self::CalendarView => "calendar-view",
             Self::Board => "board",
             Self::DashboardGrid => "dashboard-grid",
+            Self::RelationMatrix => "relation-matrix",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -670,6 +674,7 @@ impl Lab {
             Self::CalendarView => "Calendar view",
             Self::Board => "Board",
             Self::DashboardGrid => "Dashboard grid",
+            Self::RelationMatrix => "Relation matrix",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -874,6 +879,9 @@ impl Lab {
             }
             Self::DashboardGrid => {
                 "Tiles on a column grid, moved and resized by drag and keys, reflowed when narrow."
+            }
+            Self::RelationMatrix => {
+                "Rows against columns with a mark per relation, coverage counts and cell actions."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -1198,6 +1206,7 @@ impl Lab {
             Self::CalendarView => data_view_labs::calendar_view(ui, &mut state.data_views),
             Self::Board => data_view_labs::board(ui, &mut state.data_views),
             Self::DashboardGrid => data_view_labs::dashboard_grid(ui, &mut state.data_views),
+            Self::RelationMatrix => data_view_labs::relation_matrix(ui, &mut state.data_views),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),

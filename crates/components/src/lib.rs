@@ -109,6 +109,7 @@ mod questionnaire;
 mod rating_field;
 mod reaction_bar;
 mod relation_columns;
+mod relation_matrix;
 mod relative_time;
 mod scroll_region;
 mod search_field;
@@ -389,6 +390,11 @@ pub use relation_columns::{
     RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
     RelationPath, choose_relation, related_count_text, relation_column_title,
     resolve_relation_columns,
+};
+pub use relation_matrix::{
+    ColumnLabels, MatrixItem, MatrixRelation, RelationAxis, RelationAxisAction, RelationAxisGroup,
+    RelationAxisOperation, RelationCell, RelationKind, RelationMatrix, RelationMatrixResponse,
+    set_relation, toggle_relation,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};

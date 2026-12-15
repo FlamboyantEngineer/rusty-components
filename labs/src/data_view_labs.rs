@@ -1,5 +1,5 @@
-//! The data view labs: timeline, calendar view, board and dashboard grid. The labs own their items and apply each
-//! change, as an owner does.
+//! The data view labs: timeline, calendar view, board, dashboard grid and relation matrix. The
+//! labs own their items and apply each change, as an owner does.
 
 use std::collections::BTreeSet;
 
@@ -7,10 +7,12 @@ use egui::Ui;
 use rusty_components::{
     Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
-    CalendarViewState, Card, Checkbox, DashboardGrid, DashboardItem, DashboardTile,
-    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MenuEntry,
-    SegmentedChoice, SelectionMode, Size, Timeline, TimelineDependency, TimelineItem, TimelineRow,
-    TimelineScale, Tone, Variant, apply_board_move, apply_column_move,
+    CalendarViewState, Card, Checkbox, ColumnLabels, DashboardGrid, DashboardItem, DashboardTile,
+    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem,
+    MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation,
+    RelationKind, RelationMatrix, SegmentedChoice, SelectionMode, Size, Timeline,
+    TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone, Variant, apply_board_move,
+    apply_column_move, set_relation, toggle_relation,
 };
 
 use crate::section::{caption, section};
@@ -26,6 +28,7 @@ pub struct DataViewState {
     calendar: CalendarLab,
     board: BoardLab,
     dashboard: DashboardLab,
+    matrix: MatrixLab,
 }
 
 /// The timeline lab's plan.
@@ -791,6 +794,174 @@ pub fn dashboard_grid(ui: &mut Ui, state: &mut DataViewState) {
                 });
                 ui.add_space(16.0);
             }
+        },
+    );
+}
+
+/// The relation matrix lab's items and relations.
+#[derive(Debug)]
+struct MatrixLab {
+    rows: Vec<MatrixItem>,
+    columns: Vec<MatrixItem>,
+    relations: Vec<MatrixRelation>,
+    added: usize,
+    log: Vec<String>,
+    large_rows: Vec<MatrixItem>,
+    large_columns: Vec<MatrixItem>,
+    large_relations: Vec<MatrixRelation>,
+}
+
+impl Default for MatrixLab {
+    fn default() -> Self {
+        let item = |id: &str, label: &str| MatrixItem::new(id, label);
+        let large_rows: Vec<MatrixItem> = (1..=150)
+            .map(|n| MatrixItem::new(format!("r{n}"), format!("Feature {n}")))
+            .collect();
+        let large_columns: Vec<MatrixItem> = (1..=120)
+            .map(|n| MatrixItem::new(format!("c{n}"), format!("Check {n}")))
+            .collect();
+        let large_relations = (1..=150_usize)
+            .filter(|n| n % 7 != 0)
+            .map(|n| MatrixRelation::new(format!("r{n}"), format!("c{}", (n * 13) % 120 + 1)))
+            .collect();
+        Self {
+            rows: vec![
+                item("f1", "Feature 1: Sign in with a passkey"),
+                item("f2", "Feature 2: Reset a forgotten password"),
+                item("f3", "Feature 3: Lock after five failures"),
+                item("f4", "Feature 4: Show the last sign-in time"),
+                item("f5", "Feature 5: Export the activity log"),
+            ],
+            columns: vec![
+                item("c1", "Check 1: Passkey happy path"),
+                item("c2", "Check 2: Expired reset link"),
+                item("c3", "Check 3: Five wrong passwords"),
+                item("c4", "Check 4: Sign-in banner"),
+                item("c5", "Check 5: Load test of the sign-in page"),
+            ],
+            relations: vec![
+                MatrixRelation::new("f1", "c1").kind("covers"),
+                MatrixRelation::new("f1", "c5").kind("partial"),
+                MatrixRelation::new("f2", "c2").kind("covers"),
+                MatrixRelation::new("f3", "c3").kind("blocked"),
+                MatrixRelation::new("f4", "c4").kind("covers"),
+            ],
+            added: 0,
+            log: Vec::new(),
+            large_rows,
+            large_columns,
+            large_relations,
+        }
+    }
+}
+
+/// Applies a header menu action to one axis's items, as an owner does.
+fn apply_axis(lab: &mut MatrixLab, axis: RelationAxis, key: &str, action: RelationAxisOperation) {
+    lab.added += 1;
+    let added = lab.added;
+    let (items, name) = match axis {
+        RelationAxis::Row => (&mut lab.rows, "Feature"),
+        RelationAxis::Column => (&mut lab.columns, "Check"),
+    };
+    let Some(at) = items.iter().position(|item| item.id == key) else {
+        return;
+    };
+    let new = || MatrixItem::new(format!("new-{added}"), format!("New {name} {added}"));
+    match action {
+        RelationAxisOperation::MoveBefore if at > 0 => items.swap(at, at - 1),
+        RelationAxisOperation::MoveAfter if at + 1 < items.len() => items.swap(at, at + 1),
+        RelationAxisOperation::InsertBefore => items.insert(at, new()),
+        RelationAxisOperation::InsertAfter => items.insert(at + 1, new()),
+        RelationAxisOperation::Remove => {
+            items.remove(at);
+            // Its relations go too, so they cannot come back with an item of the same id.
+            lab.relations.retain(|relation| match axis {
+                RelationAxis::Row => relation.row != key,
+                RelationAxis::Column => relation.column != key,
+            });
+        }
+        _ => {}
+    }
+}
+
+/// The relation matrix: marks, counts, keyboard, actions and menus, and a large windowed matrix.
+pub fn relation_matrix(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.matrix;
+    let kinds = [
+        RelationKind::new("covers", "Covers").tone(Tone::Success),
+        RelationKind::new("partial", "Partly covers").tone(Tone::Warning),
+        RelationKind::new("blocked", "Blocked")
+            .tone(Tone::Danger)
+            .glyph(Glyph::XMark),
+    ];
+    section(
+        ui,
+        "Coverage",
+        "Rows and columns without relations stand out in red. Tab into the grid and move with the arrows, Page Up and Down, Home and End (with Control to the corners). Press a cell or Enter to toggle a relation; right-click a cell, or press Shift+F10, to pick its kind or remove it; right-click a header to move, insert or remove its item.",
+        |ui| {
+            let response = RelationMatrix::new("Coverage", &lab.rows, &lab.columns, &lab.relations)
+                .rows_label("Features")
+                .kinds(&kinds)
+                .cell_actions(true)
+                .relation_menu(true)
+                .axis_menu(&[
+                    RelationAxisGroup::Move,
+                    RelationAxisGroup::Insert,
+                    RelationAxisGroup::Remove,
+                ])
+                .show(ui);
+            if let Some(cell) = response.cell_action {
+                lab.log
+                    .push(format!("toggled {} and {}", cell.row, cell.column));
+                lab.relations =
+                    toggle_relation(&lab.relations, &cell.row, &cell.column, Some("covers"));
+            }
+            if let Some(cell) = response.relation_change {
+                lab.log
+                    .push(format!("set {} and {}", cell.row, cell.column));
+                lab.relations =
+                    set_relation(&lab.relations, &cell.row, &cell.column, cell.relation);
+            }
+            if let Some(action) = response.axis_action {
+                lab.log.push(format!("{:?} {}", action.action, action.key));
+                apply_axis(lab, action.axis, &action.key, action.action);
+            }
+            ui.add_space(8.0);
+            caption(
+                ui,
+                &format!("Last: {}.", lab.log.last().map_or("none", String::as_str)),
+            );
+        },
+    );
+    section(
+        ui,
+        "Truncated labels",
+        "Column labels cut to the column's width; hover or focus a header for the whole label.",
+        |ui| {
+            let _ = RelationMatrix::new(
+                "Truncated coverage",
+                &lab.rows[..lab.rows.len().min(3)],
+                &lab.columns[..lab.columns.len().min(4)],
+                &lab.relations,
+            )
+            .kinds(&kinds)
+            .column_labels(ColumnLabels::Truncated)
+            .column_width(72.0)
+            .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Large matrix",
+        "150 rows by 120 columns: only the cells in view draw, and the headers stay pinned while it scrolls.",
+        |ui| {
+            let _ = RelationMatrix::new(
+                "Large coverage",
+                &lab.large_rows,
+                &lab.large_columns,
+                &lab.large_relations,
+            )
+            .show(ui);
         },
     );
 }
