@@ -187,7 +187,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   padding, 8 px between options, 6 px option padding) and its number below, muted. The reader's
   page is selected (selected fill, hover fill on the others) and is the list's one Tab stop.
   Choosing an option goes to its page; Down, Up, Home and End in the focused list go to the
-  next, previous, first and last page and move focus to its option, scrolling it into view.
+  next, previous, first and last page and move focus to its option, scrolling it into view;
+  the list also scrolls the reader's page into view each time it changes or the list shows.
   Thumbnails draw at the screen's pixels while within a sidebar's height of the list's view and
   give back their bitmaps and drawings in flight when they leave it or the sidebar closes or
   shows the outline; one that fails to draw stays blank paper.

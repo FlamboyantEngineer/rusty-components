@@ -52,6 +52,10 @@ pub(super) struct SidebarState {
     pub(super) thumbs: HashMap<usize, PageTexture>,
     /// The thumbnail the arrow keys moved to, which takes focus once it is the reader's page.
     focus_thumb: Option<usize>,
+    /// The reader's page the list last brought into view.
+    followed: Option<usize>,
+    /// The list's scroll offset to apply on the next pass.
+    scroll_to: Option<f32>,
     /// The caller's opening state has been applied.
     pub(super) seeded: bool,
 }
@@ -68,6 +72,8 @@ impl Default for SidebarState {
             tree: TreeState::default(),
             thumbs: HashMap::new(),
             focus_thumb: None,
+            followed: None,
+            scroll_to: None,
             seeded: false,
         }
     }
@@ -80,6 +86,7 @@ impl SidebarState {
         self.tab = None;
         self.thumbs.clear();
         self.focus_thumb = None;
+        self.followed = None;
         self.nodes.clear();
         self.targets.clear();
         self.tree = TreeState::default();
@@ -203,6 +210,7 @@ impl PdfViewer<'_> {
     /// Gives back the thumbnails and their drawings in flight, when they are not shown.
     pub(super) fn drop_thumbnails(inner: &mut Inner) {
         inner.sidebar.thumbs.clear();
+        inner.sidebar.followed = None;
         inner.requested.retain(|key| !key.thumbnail);
     }
 
@@ -219,59 +227,73 @@ impl PdfViewer<'_> {
         list.widget_info(|| WidgetInfo::labeled(egui::Role::ListBox, true, strings::PAGES));
         let count = inner.sizes.len();
         let current = inner.current_page;
-        let output = ScrollArea::vertical()
+        let mut scroll = ScrollArea::vertical()
             .id_salt(id.with("thumbnails-scroll"))
-            .auto_shrink([false, false])
-            .show_viewport(ui, |ui, viewport| {
-                let width = ui.available_width();
-                let canvas_width = (width - 2.0 * (LIST_PADDING + THUMB_PADDING)).max(8.0);
-                let mut rects = Vec::with_capacity(count);
-                let mut y = LIST_PADDING;
-                for size in &inner.sizes {
-                    let canvas_height = size.y * canvas_width / size.x.max(1.0);
-                    let height = 2.0 * THUMB_PADDING + canvas_height + THUMB_GAP + label_height;
-                    rects.push((
-                        Rect::from_min_size(
-                            pos2(LIST_PADDING, y),
-                            vec2(width - 2.0 * LIST_PADDING, height),
-                        ),
-                        canvas_height,
-                    ));
-                    y += height + LIST_GAP;
+            .auto_shrink([false, false]);
+        if let Some(offset) = inner.sidebar.scroll_to.take() {
+            scroll = scroll.vertical_scroll_offset(offset.max(0.0));
+        }
+        let output = scroll.show_viewport(ui, |ui, viewport| {
+            let width = ui.available_width();
+            let canvas_width = (width - 2.0 * (LIST_PADDING + THUMB_PADDING)).max(8.0);
+            let mut rects = Vec::with_capacity(count);
+            let mut y = LIST_PADDING;
+            for size in &inner.sizes {
+                let canvas_height = size.y * canvas_width / size.x.max(1.0);
+                let height = 2.0 * THUMB_PADDING + canvas_height + THUMB_GAP + label_height;
+                rects.push((
+                    Rect::from_min_size(
+                        pos2(LIST_PADDING, y),
+                        vec2(width - 2.0 * LIST_PADDING, height),
+                    ),
+                    canvas_height,
+                ));
+                y += height + LIST_GAP;
+            }
+            let total = (y - LIST_GAP + LIST_PADDING).max(0.0);
+            ui.set_min_size(vec2(width, total));
+            let origin = ui.min_rect().min.to_vec2();
+            let near_range = viewport.expand2(vec2(0.0, viewport.height()));
+            let mut near = Vec::new();
+            for (index, (rect, canvas_height)) in rects.iter().enumerate() {
+                // The option the keys moved to comes into view to take focus, and the
+                // reader's page comes into view each time it changes.
+                let follow = inner.sidebar.focus_thumb == Some(index)
+                    || (index == current && inner.sidebar.followed != Some(current));
+                if !near_range.intersects(*rect) && !follow {
+                    continue;
                 }
-                let total = (y - LIST_GAP + LIST_PADDING).max(0.0);
-                ui.set_min_size(vec2(width, total));
-                let origin = ui.min_rect().min.to_vec2();
-                let near_range = viewport.expand2(vec2(0.0, viewport.height()));
-                let mut near = Vec::new();
-                for (index, (rect, canvas_height)) in rects.iter().enumerate() {
-                    let moving_here = inner.sidebar.focus_thumb == Some(index);
-                    if !near_range.intersects(*rect) && !moving_here {
-                        continue;
+                near.push(index);
+                let rect = rect.translate(origin);
+                if follow {
+                    // Into view: the least scroll that shows the whole option.
+                    let content = rect.translate(-origin);
+                    if content.top() < viewport.top() {
+                        inner.sidebar.scroll_to = Some(content.top());
+                    } else if content.bottom() > viewport.bottom() {
+                        inner.sidebar.scroll_to = Some(content.bottom() - viewport.height());
                     }
-                    near.push(index);
-                    let rect = rect.translate(origin);
-                    if moving_here {
-                        // The option the keys moved to comes into view to take focus.
-                        ui.scroll_to_rect(rect, None);
+                    if index == current {
+                        inner.sidebar.followed = Some(current);
                     }
-                    let canvas = Rect::from_min_size(
-                        rect.min + Vec2::splat(THUMB_PADDING),
-                        vec2(canvas_width, *canvas_height),
-                    );
-                    Self::thumbnail(
-                        ui,
-                        id,
-                        inner,
-                        index,
-                        (rect, canvas),
-                        current,
-                        pixels_per_point,
-                        &label_font,
-                    );
                 }
-                near
-            });
+                let canvas = Rect::from_min_size(
+                    rect.min + Vec2::splat(THUMB_PADDING),
+                    vec2(canvas_width, *canvas_height),
+                );
+                Self::thumbnail(
+                    ui,
+                    id,
+                    inner,
+                    index,
+                    (rect, canvas),
+                    current,
+                    pixels_per_point,
+                    &label_font,
+                );
+            }
+            near
+        });
         let near = output.inner;
         inner.sidebar.thumbs.retain(|page, _| near.contains(page));
         inner

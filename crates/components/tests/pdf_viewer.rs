@@ -913,13 +913,14 @@ fn rc_pdf_viewer_10_1_10_3_the_sidebar_opens_on_the_outline() {
     harness.get_by_role_and_label(Role::Tab, "Pages").click();
     harness.run_steps(2);
     assert!(is_selected(&harness, Role::ListBoxOption, "Page 3"));
-    assert!(!is_selected(&harness, Role::ListBoxOption, "Page 1"));
+    assert!(!is_selected(&harness, Role::ListBoxOption, "Page 2"));
+    // The list scrolled the reader's page into view; the one above it shows too.
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Page 1")
+        .get_by_role_and_label(Role::ListBoxOption, "Page 2")
         .click();
-    wait(&mut harness, |host| host.page == 0);
+    wait(&mut harness, |host| host.page == 1);
     harness.run_steps(2);
-    assert!(is_selected(&harness, Role::ListBoxOption, "Page 1"));
+    assert!(is_selected(&harness, Role::ListBoxOption, "Page 2"));
     // Closing the sidebar gives the pages its room back.
     harness
         .get_by_role_and_label(Role::Button, "Sidebar")
@@ -962,6 +963,14 @@ fn rc_pdf_viewer_10_2_thumbnails_follow_the_arrow_keys() {
     wait(&mut harness, |host| host.page == 11);
     harness.run_steps(2);
     assert!(is_selected(&harness, Role::ListBoxOption, "Page 12"));
+    // A document opening deep in shows its page's thumbnail.
+    let mut host = Host::new(Some(long_pdf(40)));
+    host.default_sidebar_open = true;
+    host.default_page = 30;
+    host.controls_page = false;
+    let mut harness = open_with_room(host);
+    harness.run_steps(2);
+    assert!(is_selected(&harness, Role::ListBoxOption, "Page 31"));
 }
 
 #[test]
