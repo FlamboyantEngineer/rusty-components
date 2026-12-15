@@ -3,6 +3,7 @@
 
 mod calendar;
 mod multi;
+mod relative;
 mod segments;
 mod value;
 
@@ -13,6 +14,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 pub use multi::{MultiDateField, MultiDateFieldResponse};
+pub use relative::{DateUnit, RelativeDateField, RelativeDateFieldResponse, RelativePreset};
 pub use value::{DateRange, DateTimeMode, Granularity, HourCycle};
 
 use self::{
@@ -965,6 +967,7 @@ impl DateTimeField<'_> {
             let shown = calendar::Calendar {
                 id,
                 anchor: group,
+                placement: crate::Placement::BOTTOM.align(crate::PlacementAlign::Start),
                 label: &self.label,
                 view: memory.view.unwrap_or(Date::from_days(0)),
                 focus: memory.focus_day.unwrap_or(Date::from_days(0)),

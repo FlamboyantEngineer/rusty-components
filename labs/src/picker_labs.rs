@@ -3,9 +3,9 @@
 use egui::Ui;
 use rusty_components::{
     ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
-    DateTimeField, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger, MultiDateField,
-    PickerEntry, PickerOption, PickerSection, SelectField, Size, Switch, TreeNode, ValidationMode,
-    ValueDisplay,
+    DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger,
+    MultiDateField, PickerEntry, PickerOption, PickerSection, PresetValue, RelativeDateField,
+    RelativePreset, SelectField, Size, Switch, TreeNode, ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -50,6 +50,8 @@ pub struct PickerState {
     dates: [Option<String>; 14],
     ranges: [Option<DateRange>; 2],
     date_sets: [Vec<String>; 8],
+    relative: [Option<String>; 10],
+    relative_ranges: [Option<DateRange>; 2],
 }
 
 impl Default for PickerState {
@@ -87,6 +89,18 @@ impl Default for PickerState {
                 Vec::new(),
             ],
             tree_one: [Some("oslo".to_owned()), Some("nordics".to_owned())],
+            relative: {
+                let mut values: [Option<String>; 10] = Default::default();
+                values[0] = Some("2026-03-06".to_owned());
+                values[1] = Some("2026-03-05T07:10".to_owned());
+                values[3] = Some("2026-03-27".to_owned());
+                values[6] = Some("2026-13-01".to_owned());
+                values[7] = Some("2026-03-02".to_owned());
+                values[8] = Some("2026-03-04".to_owned());
+                values[9] = Some("2026-03-12".to_owned());
+                values
+            },
+            relative_ranges: [Some(DateRange::new("2026-02-27", "2026-03-05")), None],
             date_sets: {
                 let mut sets: [Vec<String>; 8] = Default::default();
                 sets[0] = vec![
@@ -737,6 +751,110 @@ pub fn multi_date_field(ui: &mut Ui, state: &mut PickerState) {
                     .now(now)
                     .show(ui);
                 MultiDateField::new("Disabled", &mut state.date_sets[7])
+                    .enabled(false)
+                    .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The last day of the month of a wall clock reading.
+fn end_of_month(now: f64) -> PresetValue {
+    let today = Date::from_days((now.floor() as i64).div_euclid(86_400));
+    PresetValue::Single(today.month_start(1).add_days(-1).to_string())
+}
+
+/// The relative date field lab.
+pub fn relative_date_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Modes",
+        "A date, a date and time and a range of dates, read relative to now (5 March 2026, 9:30), with the date after the trigger. The last two put a calendar beside the presets.",
+        |ui| {
+            row(ui, |ui| {
+                let response = RelativeDateField::date("Follow up", &mut state.relative[0])
+                    .now(now)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("follow up: {:?}", state.relative[0]));
+                }
+                RelativeDateField::date_time("Reminder", &mut state.relative[1])
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date_range("Period", &mut state.relative_ranges[0])
+                    .now(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                RelativeDateField::date("Due", &mut state.relative[2])
+                    .now(now)
+                    .show_calendar(true)
+                    .show(ui);
+                RelativeDateField::date_range("Report window", &mut state.relative_ranges[1])
+                    .now(now)
+                    .show_calendar(true)
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Presets and bounds",
+        "Own presets with a label and one computed from the clock; bounds disable the presets they refuse.",
+        |ui| {
+            row(ui, |ui| {
+                RelativeDateField::date("Review", &mut state.relative[3])
+                    .now(now)
+                    .presets([
+                        RelativePreset::new(3, DateUnit::Day),
+                        RelativePreset::new(2, DateUnit::Week).label("In a fortnight"),
+                        RelativePreset::new(1, DateUnit::Month),
+                        RelativePreset::computed("End of the month", |now| Some(end_of_month(now))),
+                    ])
+                    .show(ui);
+                RelativeDateField::date("This week only", &mut state.relative[4])
+                    .now(now)
+                    .min_value("2026-03-02")
+                    .max_value("2026-03-08")
+                    .description("Monday March 2 to Sunday March 8.")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, unreadable, out of bounds, an error, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                RelativeDateField::date("Required", &mut state.relative[5])
+                    .required(true)
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date("Unreadable", &mut state.relative[6])
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date("Too early", &mut state.relative[7])
+                    .min_value("2026-03-05")
+                    .now(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                RelativeDateField::date("With error", &mut state.relative[8])
+                    .error(Some("This day is already booked."))
+                    .now(now)
+                    .show(ui);
+                RelativeDateField::date("Read only", &mut state.relative[9])
+                    .read_only(true)
+                    .now(now)
+                    .show(ui);
+                let mut disabled = Some("2026-03-01".to_owned());
+                RelativeDateField::date("Disabled", &mut disabled)
                     .enabled(false)
                     .now(now)
                     .show(ui);

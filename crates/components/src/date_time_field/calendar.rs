@@ -8,7 +8,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Button, Date, Glyph, Placement, PlacementAlign, Variant,
+    Button, Date, Glyph, Placement, Variant,
     common::{focus_visible, galley, paint_focus_halo},
     overlay::Float,
     picker::popup_frame,
@@ -59,6 +59,8 @@ pub(crate) fn day_name(date: Date) -> String {
 pub(crate) struct Calendar<'a> {
     pub id: Id,
     pub anchor: Rect,
+    /// The side of the anchor the popover opens on.
+    pub placement: Placement,
     pub label: &'a str,
     /// The first day of the month shown.
     pub view: Date,
@@ -101,7 +103,7 @@ impl Calendar<'_> {
         let theme = Theme::of_ctx(ctx);
         let float = Float {
             anchor: Some(self.anchor),
-            placement: Placement::BOTTOM.align(PlacementAlign::Start),
+            placement: self.placement,
             offset: 4.0,
             cross_offset: 0.0,
             flip: true,
