@@ -1,63 +1,14 @@
-//! Hierarchical options for the tree select (RC-SELECT-FIELD-9, RC-SELECT-FIELD-10): the nodes a
-//! caller gives, an index of their parents and leaves, the rows an open tree shows and the
+//! Hierarchical options for the tree select (RC-SELECT-FIELD-9, RC-SELECT-FIELD-10): the tree's
+//! nodes a caller gives, an index of their parents and leaves, the rows an open tree shows and the
 //! propagation of a multiple choice through branches.
 
 use std::collections::{HashMap, HashSet};
 
 use super::PickerOption;
 use crate::{
-    Glyph,
+    TreeNode,
     text_match::{MatchOptions, normalize_match_text},
 };
-
-/// One node of a tree select: an option with children, which make it a branch.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TreeNode {
-    /// The id the value holds.
-    pub id: String,
-    /// The text shown and searched (`getTextValue`).
-    pub label: String,
-    /// A glyph before the label.
-    pub icon: Option<Glyph>,
-    /// Cannot be chosen.
-    pub disabled: bool,
-    /// The nodes under this one.
-    pub children: Vec<TreeNode>,
-}
-
-impl TreeNode {
-    /// A leaf with an id and a label.
-    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            icon: None,
-            disabled: false,
-            children: Vec::new(),
-        }
-    }
-
-    /// Sets the children, which make the node a branch.
-    #[must_use]
-    pub fn children(mut self, children: impl IntoIterator<Item = TreeNode>) -> Self {
-        self.children = children.into_iter().collect();
-        self
-    }
-
-    /// Sets a glyph before the label.
-    #[must_use]
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Marks the node as not choosable.
-    #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
 
 /// How a tree select reads a chosen node (`valueDisplay`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

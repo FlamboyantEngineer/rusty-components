@@ -210,7 +210,7 @@ pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
     UserIdentity, color_index, initials,
 };
-pub use picker::tree::{TreeNode, ValueDisplay};
+pub use picker::tree::ValueDisplay;
 pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use progress::{ProgressBar, Spinner};

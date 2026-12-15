@@ -327,14 +327,14 @@ fn groups_list_their_options() {
 
 fn places() -> Vec<TreeNode> {
     vec![
-        TreeNode::new("europe", "Europe").children([
-            TreeNode::new("norway", "Norway").children([
+        TreeNode::new("europe", "Europe").children(vec![
+            TreeNode::new("norway", "Norway").children(vec![
                 TreeNode::new("oslo", "Oslo"),
                 TreeNode::new("bergen", "Bergen"),
             ]),
-            TreeNode::new("france", "France").children([TreeNode::new("paris", "Paris")]),
+            TreeNode::new("france", "France").children(vec![TreeNode::new("paris", "Paris")]),
         ]),
-        TreeNode::new("asia", "Asia").children([TreeNode::new("tokyo", "Tokyo")]),
+        TreeNode::new("asia", "Asia").children(vec![TreeNode::new("tokyo", "Tokyo")]),
     ]
 }
 

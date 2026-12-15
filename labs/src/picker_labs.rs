@@ -380,29 +380,29 @@ pub fn combobox_field(ui: &mut Ui, state: &mut PickerState) {
 
 fn places() -> Vec<TreeNode> {
     vec![
-        TreeNode::new("europe", "Europe").children([
-            TreeNode::new("nordics", "Nordics").children([
-                TreeNode::new("norway", "Norway").children([
+        TreeNode::new("europe", "Europe").children(vec![
+            TreeNode::new("nordics", "Nordics").children(vec![
+                TreeNode::new("norway", "Norway").children(vec![
                     TreeNode::new("oslo", "Oslo"),
                     TreeNode::new("bergen", "Bergen"),
                 ]),
-                TreeNode::new("sweden", "Sweden").children([
+                TreeNode::new("sweden", "Sweden").children(vec![
                     TreeNode::new("stockholm", "Stockholm"),
                     TreeNode::new("malmo", "Malmö"),
                 ]),
             ]),
-            TreeNode::new("france", "France").children([
+            TreeNode::new("france", "France").children(vec![
                 TreeNode::new("paris", "Paris"),
                 TreeNode::new("lyon", "Lyon"),
                 TreeNode::new("nice", "Nice").disabled(true),
             ]),
         ]),
-        TreeNode::new("asia", "Asia").children([
-            TreeNode::new("japan", "Japan").children([
+        TreeNode::new("asia", "Asia").children(vec![
+            TreeNode::new("japan", "Japan").children(vec![
                 TreeNode::new("tokyo", "Tokyo"),
                 TreeNode::new("osaka", "Osaka"),
             ]),
-            TreeNode::new("vietnam", "Vietnam").children([TreeNode::new("hanoi", "Hanoi")]),
+            TreeNode::new("vietnam", "Vietnam").children(vec![TreeNode::new("hanoi", "Hanoi")]),
         ]),
     ]
 }

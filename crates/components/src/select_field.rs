@@ -9,12 +9,12 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Field, FieldReport, Glyph, Issue, LabelLayout, PickerEntry, PickerOption, PickerSection,
-    Validation, ValidationMode,
+    TreeNode, Validation, ValidationMode,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     picker::{
         Row, RowKey, chips, entry_rows, list, picker_options, step_key,
-        tree::{TreeIndex, TreeNode, ValueDisplay},
+        tree::{TreeIndex, ValueDisplay},
     },
     strings,
     text_match::{MatchOptions, normalize_match_text},

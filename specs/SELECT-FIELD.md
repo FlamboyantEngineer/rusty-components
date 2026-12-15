@@ -72,8 +72,9 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 
 ## RC-SELECT-FIELD-9 Tree: trigger and list
 
-- **9.1** `tree(nodes)` chooses among `TreeNode`s (id, label, icon, disabled, children) instead of
-  options; the field, trigger, clear button and validation stay as above.
+- **9.1** `tree(nodes)` chooses among the tree's `TreeNode`s (`specs/TREE.md`: id, label, icon,
+  disabled and children are read) instead of options; the field, trigger, clear button and
+  validation stay as above.
 - **9.2** The list is a tree named by the label, led by the search box, and at least as wide as its
   deepest row. Rows indent 20 px a level and lead with a 20 px expand button (a spacer on leaves);
   each is a tree item reporting its level, whether it is chosen and, for branches, whether it is
