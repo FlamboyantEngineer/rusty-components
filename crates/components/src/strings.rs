@@ -1555,3 +1555,101 @@ pub fn older_messages_loaded(count: usize) -> String {
         format!("{count} older messages loaded")
     }
 }
+
+/// `chatReasoningStreaming`: labels reasoning while it streams in.
+pub const CHAT_REASONING_STREAMING: &str = "Thinking\u{2026}";
+/// `chatStepsRunning`: labels a group of steps while its run goes on.
+pub const CHAT_STEPS_RUNNING: &str = "Working\u{2026}";
+/// `chatThinking`: the status line's text while the assistant thinks.
+pub const CHAT_THINKING: &str = "Thinking\u{2026}";
+/// `chatPlan`: names a plan without a title.
+pub const CHAT_PLAN: &str = "Plan";
+
+/// A duration in whole seconds as `4 s`, `1 min 5 s` or `2 min`; `None` for no time at all.
+fn whole_duration(seconds: Option<u64>) -> Option<String> {
+    let seconds = seconds.filter(|seconds| *seconds > 0)?;
+    let (minutes, seconds) = (seconds / 60, seconds % 60);
+    Some(match (minutes, seconds) {
+        (0, seconds) => format!("{seconds} s"),
+        (minutes, 0) => format!("{minutes} min"),
+        (minutes, seconds) => format!("{minutes} min {seconds} s"),
+    })
+}
+
+/// `chatReasoningComplete`: labels finished reasoning by how long it took in whole seconds.
+#[must_use]
+pub fn chat_reasoning_complete(seconds: Option<u64>) -> String {
+    whole_duration(seconds).map_or_else(
+        || "Thought for a moment".to_owned(),
+        |duration| format!("Thought for {duration}"),
+    )
+}
+
+/// `chatStepsComplete`: sums up a group of steps from its action phrases, the first capitalized
+/// (`Edited files, ran a command`); without any, by how long it took.
+#[must_use]
+pub fn chat_steps_complete(actions: &[String], seconds: Option<u64>) -> String {
+    if actions.is_empty() {
+        return whole_duration(seconds).map_or_else(
+            || "Worked for a moment".to_owned(),
+            |duration| format!("Worked for {duration}"),
+        );
+    }
+    let joined = actions.join(", ");
+    let mut chars = joined.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// `chatStepsAction`: one kind of tool call a group made, by how many (`edited files`). `kind` is
+/// `read`, `edit`, `command`, `search`, `fetch` or anything else for `other`.
+#[must_use]
+pub fn chat_steps_action(kind: &str, count: usize) -> &'static str {
+    let one = count == 1;
+    match (kind, one) {
+        ("read", true) => "read a file",
+        ("read", false) => "read files",
+        ("edit", true) => "edited a file",
+        ("edit", false) => "edited files",
+        ("command", true) => "ran a command",
+        ("command", false) => "ran commands",
+        ("search", true) => "ran a search",
+        ("search", false) => "ran searches",
+        ("fetch", true) => "fetched a page",
+        ("fetch", false) => "fetched pages",
+        (_, true) => "used a tool",
+        (_, false) => "used tools",
+    }
+}
+
+/// `chatPlanProgress`: how many of a plan's steps are done.
+#[must_use]
+pub fn chat_plan_progress(done: usize, total: usize) -> String {
+    format!("{done} of {total} done")
+}
+
+/// `chatPlanStepStatus`: the status words of a plan step. `status` is `pending`, `in-progress`,
+/// `done`, `failed` or `skipped`.
+#[must_use]
+pub fn chat_plan_step_status(status: &str) -> &'static str {
+    match status {
+        "pending" => "Pending",
+        "in-progress" => "In progress",
+        "done" => "Done",
+        "failed" => "Failed",
+        _ => "Skipped",
+    }
+}
+
+/// `chatPlanChange`: one plan step whose status changed (`Book the hotel: done`).
+#[must_use]
+pub fn chat_plan_change(label: &str, status: &str) -> String {
+    format!("{label}: {}", chat_plan_step_status(status).to_lowercase())
+}
+
+/// `chatPlanChanged`: announces the plan steps whose status changed.
+#[must_use]
+pub fn chat_plan_changed(changes: &[String]) -> String {
+    changes.join(", ")
+}

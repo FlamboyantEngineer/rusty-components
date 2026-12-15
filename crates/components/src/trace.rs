@@ -1,7 +1,7 @@
 //! Trace: what an agent did, one line per step, with collapsible details (`specs/TRACE.md`).
 
 use egui::{
-    Align, Id, Layout, Margin, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2,
+    Align, Color32, Id, Layout, Margin, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2,
     WidgetInfo, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -40,6 +40,12 @@ pub struct TraceLine {
     description: Option<String>,
     icon: Option<TraceIcon>,
     status: TraceStatus,
+    /// A busy indicator after the title, for chat activity.
+    trailing: Option<TraceIcon>,
+    /// The title shimmers: a brighter band sweeps across it, as work in progress.
+    shimmer: bool,
+    /// The text size, the trace's own by default.
+    font_size: Option<f32>,
 }
 
 impl TraceLine {
@@ -50,7 +56,28 @@ impl TraceLine {
             description: None,
             icon: None,
             status: TraceStatus::Done,
+            trailing: None,
+            shimmer: false,
+            font_size: None,
         }
+    }
+
+    /// A busy indicator after the title (`ui-chat-steps__spinner`).
+    pub(crate) fn trailing(mut self, icon: Option<TraceIcon>) -> Self {
+        self.trailing = icon;
+        self
+    }
+
+    /// Sweeps a brighter band of color across the title, as work in progress.
+    pub(crate) fn shimmer(mut self, shimmer: bool) -> Self {
+        self.shimmer = shimmer;
+        self
+    }
+
+    /// Draws the line at `size` rather than the trace's own text size.
+    pub(crate) fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size);
+        self
     }
 
     /// A detail after the title, such as `2.1s`.
@@ -90,7 +117,10 @@ impl TraceLine {
     fn paint(&self, ui: &Ui, min: egui::Pos2, max_width: f32, hovered: bool) -> Vec2 {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let font = theme.font(tokens.font_size_md, Weight::Regular);
+        let font = theme.font(
+            self.font_size.unwrap_or(tokens.font_size_md),
+            Weight::Regular,
+        );
         let base = match self.status {
             TraceStatus::Error => tokens.danger.color(),
             _ if hovered => theme.text(),
@@ -127,10 +157,16 @@ impl TraceLine {
             .description
             .as_ref()
             .map(|text| crate::common::galley(ui, text.as_str(), font.clone()));
+        let trailing_size = tokens.icon_size_sm;
         let reserved = description
             .as_ref()
-            .map_or(0.0, |galley| galley.size().x + gap);
-        let (title, _) = one_line(
+            .map_or(0.0, |galley| galley.size().x + gap)
+            + if self.trailing.is_some() {
+                trailing_size + gap
+            } else {
+                0.0
+            };
+        let (mut title, _) = one_line(
             ui,
             &self.title,
             font.clone(),
@@ -139,8 +175,26 @@ impl TraceLine {
         );
         let text_y = min.y + (height - title.size().y) / 2.0;
         let title_width = title.size().x;
+        if self.shimmer {
+            shimmer(ui, &mut title, theme.muted(), theme.text());
+        }
         painter.galley(egui::pos2(x, text_y), title, title_color);
         x += title_width;
+        if let Some(icon) = self.trailing {
+            x += gap;
+            let rect = Rect::from_min_size(
+                egui::pos2(x, min.y + (height - trailing_size) / 2.0),
+                Vec2::splat(trailing_size),
+            );
+            match icon {
+                TraceIcon::Glyph(glyph) => glyph.paint(painter, rect, base),
+                TraceIcon::Spinner => Spinner::new()
+                    .size(trailing_size)
+                    .color(base)
+                    .paint(ui, rect),
+            }
+            x += trailing_size;
+        }
         if let Some(description) = description {
             x += gap;
             let width = description.size().x;
@@ -148,6 +202,38 @@ impl TraceLine {
             x += width;
         }
         vec2(x - min.x, height)
+    }
+}
+
+/// Recolors `galley` as a band of `bright` sweeping across `muted` text, from the start to the end
+/// once every two loop durations (`ref-chat-status-shimmer`), and keeps the frames coming.
+pub(crate) fn shimmer(
+    ui: &Ui,
+    galley: &mut std::sync::Arc<egui::Galley>,
+    muted: Color32,
+    bright: Color32,
+) {
+    let tokens = Theme::of(ui).tokens;
+    let period = f64::from(tokens.duration_loop * 2.0);
+    let time = ui.input(|input| input.time);
+    ui.ctx().request_repaint();
+    let width = galley.size().x.max(1.0);
+    // background: linear-gradient(muted 35%, text 50%, muted 65%) 0 0 / 300% 100%, its position
+    // moving from 100% to 0: the band's centre (1.5 widths into the gradient, 0.45 wide on each
+    // side) crosses from half a width before the start to half a width past the end.
+    #[expect(clippy::cast_possible_truncation, reason = "a fraction of one period")]
+    let progress = ((time % period) / period) as f32;
+    let centre = width * (2.0f32.mul_add(progress, -0.5));
+    let half = width * 0.45;
+    let galley = std::sync::Arc::make_mut(galley);
+    for placed in &mut galley.rows {
+        let x0 = placed.pos.x;
+        let row = std::sync::Arc::make_mut(&mut placed.row);
+        for vertex in &mut row.visuals.mesh.vertices {
+            let distance = ((vertex.pos.x + x0) - centre).abs();
+            let t = (1.0 - distance / half).clamp(0.0, 1.0);
+            vertex.color = muted.lerp_to_gamma(bright, t);
+        }
     }
 }
 
