@@ -14,13 +14,14 @@
 //! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
 //! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
 //! columns and step list editors;
-//! character grids, QR codes and barcodes.
+//! character grids, QR codes and barcodes; and annotation layers with their margins.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
 //! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
 
 mod action_row;
+mod annotation_layer;
 mod ascii_digits;
 mod asset_picker;
 mod attachment;
@@ -174,6 +175,11 @@ mod zoom_control;
 mod zoom_view;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+pub use annotation_layer::{
+    AnchoredAnnotation, Annotation, AnnotationCardState, AnnotationLayer, AnnotationLayerResponse,
+    AnnotationMargin, AnnotationMarkerState, AnnotationPresentation, AnnotationTargets,
+    CardCrowding, CardInput, CardPlacement, find_annotation_at, stack_annotation_cards,
+};
 pub use asset_picker::{
     AssetPicker, AssetPickerItem, AssetPickerResponse, AssetSearchState, DEFAULT_SEARCH_DELAY,
 };

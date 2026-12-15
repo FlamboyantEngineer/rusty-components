@@ -1,0 +1,395 @@
+//! Behaviour of the annotation layer and its margin, driven through the accessibility tree by
+//! role and label, with keys and pointer presses as a user would. The harness state owns the
+//! current annotation, as an owner does.
+
+use std::collections::BTreeSet;
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    Annotation, AnnotationLayer, AnnotationMargin, AnnotationPresentation, CardCrowding, CardInput,
+    CardPlacement, stack_annotation_cards,
+};
+
+const TEXT: &str = "Alpha beta gamma delta epsilon zeta eta theta.";
+
+struct Review {
+    annotations: Vec<Annotation>,
+    current: Option<String>,
+    presentation: AnnotationPresentation,
+    open: BTreeSet<String>,
+    clears: bool,
+    /// The anchors' top edges, by annotation, as the layer reported them.
+    tops: Vec<(String, Option<f32>)>,
+    marks: usize,
+}
+
+fn review() -> Review {
+    Review {
+        annotations: vec![
+            Annotation::target("b", "gamma"),
+            Annotation::rects(
+                "a",
+                [Rect::from_min_size(pos2(0.0, 100.0), vec2(30.0, 14.0))],
+            ),
+            Annotation::target("c", "theta"),
+            Annotation::unanchored("lost"),
+        ],
+        current: None,
+        presentation: AnnotationPresentation::Cards,
+        open: BTreeSet::new(),
+        clears: false,
+        tops: Vec::new(),
+        marks: 0,
+    }
+}
+
+fn layer(review: Review) -> Harness<'static, Review> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .build_ui_state(
+            |ui, review: &mut Review| {
+                let margin = AnnotationMargin::new()
+                    .presentation(review.presentation)
+                    .open(&mut review.open)
+                    .clears_current_on_blur(review.clears);
+                let response = AnnotationLayer::new("review", &review.annotations)
+                    .current(&mut review.current)
+                    .show_with_margin(
+                        ui,
+                        margin,
+                        |ui, targets| {
+                            let galley = ui.painter().layout(
+                                TEXT.to_owned(),
+                                egui::FontId::proportional(14.0),
+                                ui.visuals().text_color(),
+                                120.0,
+                            );
+                            let (rect, _) =
+                                ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                            for word in ["gamma", "theta"] {
+                                let start = TEXT.find(word).unwrap_or(0);
+                                targets.mark_text(
+                                    ui,
+                                    word,
+                                    rect.min,
+                                    &galley,
+                                    start..start + word.len(),
+                                );
+                            }
+                            ui.painter()
+                                .galley(rect.min, galley, ui.visuals().text_color());
+                            ui.add_space(200.0);
+                        },
+                        |ui, annotation, state| {
+                            ui.label(format!(
+                                "Note {}{}",
+                                annotation.id,
+                                if state.orphaned { " (orphaned)" } else { "" }
+                            ));
+                            let _ = ui.button(format!("Reply {}", annotation.id));
+                        },
+                    );
+                review.tops = response
+                    .anchors
+                    .iter()
+                    .map(|anchor| (anchor.annotation.id.clone(), anchor.top))
+                    .collect();
+                review.marks = response
+                    .anchors
+                    .iter()
+                    .map(|anchor| anchor.rects.len())
+                    .sum();
+            },
+            review,
+        )
+}
+
+fn press(harness: &mut Harness<'_, Review>, at: Pos2, pressed: bool) {
+    harness.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+}
+
+fn click_at(harness: &mut Harness<'_, Review>, at: Pos2) {
+    harness.event(Event::PointerMoved(at));
+    harness.run();
+    press(harness, at, true);
+    press(harness, at, false);
+}
+
+fn input(id: &str, top: f32, height: f32) -> CardInput {
+    CardInput {
+        id: id.to_owned(),
+        anchor_top: Some(top),
+        height,
+    }
+}
+
+fn placed(id: &str, top: f32) -> CardPlacement {
+    CardPlacement {
+        id: id.to_owned(),
+        top,
+        orphaned: false,
+    }
+}
+
+#[test]
+fn rc_annotation_layer_2_2_stacks_cards_in_anchor_order_keeping_the_current_level() {
+    let cards = [
+        input("c", 120.0, 40.0),
+        input("a", 0.0, 50.0),
+        input("b", 20.0, 30.0),
+        input("d", 300.0, 20.0),
+    ];
+    let none = stack_annotation_cards(&cards, None, 10.0, CardCrowding::Push);
+    assert_eq!(
+        none,
+        vec![
+            placed("a", 0.0),
+            placed("b", 60.0),
+            placed("c", 120.0),
+            placed("d", 300.0)
+        ]
+    );
+    let crowded = [
+        input("x", 100.0, 40.0),
+        input("y", 110.0, 40.0),
+        input("z", 120.0, 40.0),
+    ];
+    assert_eq!(
+        stack_annotation_cards(&crowded, Some("z"), 8.0, CardCrowding::Push),
+        vec![placed("x", 24.0), placed("y", 72.0), placed("z", 120.0)]
+    );
+    assert_eq!(
+        stack_annotation_cards(&crowded, Some("y"), 8.0, CardCrowding::Push),
+        vec![placed("x", 62.0), placed("y", 110.0), placed("z", 158.0)]
+    );
+    let lost = stack_annotation_cards(
+        &[
+            CardInput {
+                id: "gone".to_owned(),
+                anchor_top: None,
+                height: 30.0,
+            },
+            input("a", 40.0, 20.0),
+        ],
+        Some("gone"),
+        8.0,
+        CardCrowding::Push,
+    );
+    assert_eq!(
+        lost[1],
+        CardPlacement {
+            id: "gone".to_owned(),
+            top: 68.0,
+            orphaned: true,
+        }
+    );
+}
+
+#[test]
+fn rc_annotation_layer_2_8_overflow_and_overlap_keep_the_current_card_level() {
+    let cards = [
+        input("c", 120.0, 40.0),
+        input("a", 0.0, 50.0),
+        input("b", 20.0, 30.0),
+        input("d", 300.0, 20.0),
+    ];
+    assert_eq!(
+        stack_annotation_cards(&cards, Some("b"), 10.0, CardCrowding::Overflow),
+        vec![
+            placed("a", -40.0),
+            placed("b", 20.0),
+            placed("c", 120.0),
+            placed("d", 300.0)
+        ]
+    );
+    let crowded = [
+        input("w", 10.0, 100.0),
+        input("x", 10.0, 100.0),
+        input("y", 10.0, 100.0),
+        input("z", 98.0, 100.0),
+        input("after", 120.0, 40.0),
+    ];
+    let tops: Vec<f32> = stack_annotation_cards(&crowded, Some("z"), 8.0, CardCrowding::Overlap)
+        .iter()
+        .map(|placement| placement.top)
+        .collect();
+    assert_eq!(tops, vec![0.0, 10.0, 10.0, 98.0, 206.0]);
+}
+
+#[test]
+fn rc_annotation_layer_1_2_anchors_by_rects_and_reported_targets() {
+    let mut harness = layer(review());
+    harness.run();
+    let review = harness.state();
+    let top = |id: &str| {
+        review
+            .tops
+            .iter()
+            .find(|(key, _)| key == id)
+            .and_then(|(_, top)| *top)
+    };
+    assert_eq!(top("a"), Some(100.0));
+    assert_eq!(top("b"), Some(0.0));
+    assert!(top("c") > top("b"), "theta wraps below gamma");
+    assert_eq!(top("lost"), None);
+    // One mark for the owner's rect, one per line of each target word.
+    assert_eq!(review.marks, 3);
+}
+
+#[test]
+fn rc_annotation_layer_2_1_lists_a_card_per_annotation_in_anchor_order() {
+    let mut harness = layer(review());
+    harness.run();
+    let list = harness.get_by_role_and_label(Role::List, "Annotations");
+    let items: Vec<_> = list.query_all_by_role(Role::ListItem).collect();
+    assert_eq!(items.len(), 4);
+    let order: Vec<f32> = ["Reply b", "Reply c", "Reply a", "Reply lost"]
+        .iter()
+        .map(|label| harness.get_by_label(label).rect().top())
+        .collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+}
+
+#[test]
+fn rc_annotation_layer_1_3_pressing_a_mark_makes_its_annotation_current() {
+    let mut harness = layer(review());
+    harness.run();
+    // The owner's rect "a" lies 100 points down the content, which starts at the panel margin.
+    click_at(&mut harness, pos2(8.0 + 15.0, 8.0 + 107.0));
+    assert_eq!(harness.state().current.as_deref(), Some("a"));
+    // Pressing text outside every mark keeps it.
+    click_at(&mut harness, pos2(100.0, 180.0));
+    assert_eq!(harness.state().current.as_deref(), Some("a"));
+}
+
+#[test]
+fn rc_annotation_layer_2_4_cards_are_one_tab_stop_moved_by_arrows_that_make_current() {
+    let mut harness = layer(review());
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    let focused = |harness: &Harness<'_, Review>| {
+        harness
+            .get_all_by_role(Role::ListItem)
+            .position(|node| node.is_focused())
+    };
+    assert_eq!(focused(&harness), Some(0));
+    assert_eq!(harness.state().current.as_deref(), Some("b"));
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused(&harness), Some(1));
+    assert_eq!(harness.state().current.as_deref(), Some("c"));
+    harness.key_press(Key::End);
+    harness.run();
+    assert_eq!(focused(&harness), Some(3));
+    assert_eq!(harness.state().current.as_deref(), Some("lost"));
+    harness.key_press(Key::Home);
+    harness.run();
+    assert_eq!(focused(&harness), Some(0));
+    // Tab leaves the card for its own controls, not for the next card.
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label("Reply b").is_focused());
+}
+
+#[test]
+fn rc_annotation_layer_2_11_a_press_on_a_card_control_makes_it_current_on_release() {
+    let mut harness = layer(review());
+    harness.run();
+    let reply = harness.get_by_label("Reply c").rect().center();
+    harness.event(Event::PointerMoved(reply));
+    harness.run();
+    press(&mut harness, reply, true);
+    harness.run();
+    assert_eq!(harness.state().current, None, "not while the press is held");
+    press(&mut harness, reply, false);
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("c"));
+}
+
+#[test]
+fn rc_annotation_layer_2_9_focus_leaving_the_margin_clears_the_current_annotation() {
+    let mut state = review();
+    state.clears = true;
+    let mut harness = layer(state);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().current.as_deref(), Some("b"));
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().current, None);
+}
+
+#[test]
+fn rc_annotation_layer_2_5_markers_toggle_cards_and_escape_closes_back_to_the_marker() {
+    let mut state = review();
+    state.presentation = AnnotationPresentation::Icons;
+    let mut harness = layer(state);
+    harness.run();
+    assert!(harness.query_by_label("Reply b").is_none());
+    harness.get_by_label("Annotation 1 of 4").click();
+    harness.run();
+    harness.run();
+    assert!(harness.state().open.contains("b"));
+    assert!(harness.query_by_label("Reply b").is_some());
+    harness.get_by_label("Reply b").focus();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().open.contains("b"));
+    assert!(harness.get_by_label("Annotation 1 of 4").is_focused());
+    assert_eq!(harness.state().current.as_deref(), Some("b"));
+}
+
+#[test]
+fn rc_annotation_layer_1_5_an_anchor_clipped_out_of_view_draws_no_mark_but_keeps_its_card() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 300.0))
+        .build_ui_state(
+            |ui, review: &mut Review| {
+                let response = AnnotationLayer::new("clipped", &review.annotations)
+                    .current(&mut review.current)
+                    .show_with_margin(
+                        ui,
+                        AnnotationMargin::new(),
+                        |ui, targets| {
+                            egui::ScrollArea::vertical()
+                                .max_height(60.0)
+                                .show(ui, |ui| {
+                                    ui.add_space(200.0);
+                                    let response = ui.label("hidden words");
+                                    targets.mark(ui, "hidden", response.rect);
+                                });
+                        },
+                        |ui, annotation, state| {
+                            let _ = ui.button(format!(
+                                "Note {}{}",
+                                annotation.id,
+                                if state.orphaned { " (orphaned)" } else { "" }
+                            ));
+                        },
+                    );
+                review.marks = response
+                    .anchors
+                    .iter()
+                    .map(|anchor| anchor.rects.len())
+                    .sum();
+            },
+            Review {
+                annotations: vec![Annotation::target("h", "hidden")],
+                ..review()
+            },
+        );
+    harness.run();
+    assert_eq!(harness.state().marks, 0);
+    assert!(harness.query_by_label("Note h").is_some());
+}

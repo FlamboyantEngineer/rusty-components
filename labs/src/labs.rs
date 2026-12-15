@@ -11,6 +11,7 @@ use rusty_components::{
 use crate::arrange_labs::{self, ArrangeState};
 use crate::asset_lab;
 use crate::attribution_lab::{self, AttributionState};
+use crate::canvas_labs::{self, CanvasState};
 use crate::card_labs::{self, CardState};
 use crate::character_labs::{self, CharacterState};
 use crate::chart_labs::{self, ChartState};
@@ -121,6 +122,8 @@ pub enum Lab {
     RelationMatrix,
     /// Records in sortable, searchable, selectable columns.
     Table,
+    /// Highlight marks over anchored content with comment cards stacked in a margin.
+    AnnotationLayer,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -407,6 +410,7 @@ impl Lab {
         Self::DashboardGrid,
         Self::RelationMatrix,
         Self::Table,
+        Self::AnnotationLayer,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -573,6 +577,7 @@ impl Lab {
             Self::DashboardGrid => "dashboard-grid",
             Self::RelationMatrix => "relation-matrix",
             Self::Table => "table",
+            Self::AnnotationLayer => "annotation-layer",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -745,6 +750,7 @@ impl Lab {
             Self::DashboardGrid => "Dashboard grid",
             Self::RelationMatrix => "Relation matrix",
             Self::Table => "Table",
+            Self::AnnotationLayer => "Annotation layer",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -971,6 +977,9 @@ impl Lab {
             }
             Self::Table => {
                 "Records in columns, sorted, searched, selected, resized, paged and windowed."
+            }
+            Self::AnnotationLayer => {
+                "Highlight marks over anchored content with comment cards stacked in a margin."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -1343,6 +1352,7 @@ impl Lab {
             Self::DashboardGrid => data_view_labs::dashboard_grid(ui, &mut state.data_views),
             Self::RelationMatrix => data_view_labs::relation_matrix(ui, &mut state.data_views),
             Self::Table => data_view_labs::table(ui, &mut state.data_views),
+            Self::AnnotationLayer => canvas_labs::annotation_layer(ui, &mut state.canvas),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
@@ -1532,6 +1542,7 @@ pub struct State {
     files: FileState,
     assets: asset_lab::AssetState,
     data_views: data_view_labs::DataViewState,
+    canvas: CanvasState,
     number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
@@ -1579,6 +1590,7 @@ impl Default for State {
             files: FileState::default(),
             assets: asset_lab::AssetState::default(),
             data_views: data_view_labs::DataViewState::default(),
+            canvas: CanvasState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
