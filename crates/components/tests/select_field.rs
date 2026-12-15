@@ -6,7 +6,9 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{PickerEntry, PickerOption, PickerSection, SelectField, ValidationStatus};
+use rusty_components::{
+    PickerEntry, PickerOption, PickerSection, SelectField, TreeNode, ValidationStatus, ValueDisplay,
+};
 
 fn fruits() -> Vec<PickerOption> {
     ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
@@ -321,4 +323,176 @@ fn groups_list_their_options() {
         .click();
     harness.run();
     assert_eq!(harness.state().value.as_deref(), Some("mint"));
+}
+
+fn places() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("europe", "Europe").children(vec![
+            TreeNode::new("norway", "Norway").children(vec![
+                TreeNode::new("oslo", "Oslo"),
+                TreeNode::new("bergen", "Bergen"),
+            ]),
+            TreeNode::new("france", "France").children(vec![TreeNode::new("paris", "Paris")]),
+        ]),
+        TreeNode::new("asia", "Asia").children(vec![TreeNode::new("tokyo", "Tokyo")]),
+    ]
+}
+
+fn tree_single(
+    build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static,
+) -> Harness<'static, Picks> {
+    Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response =
+                build(SelectField::single("Fruit", &mut picks.value).tree(places())).show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    )
+}
+
+fn tree_multiple(
+    build: impl Fn(SelectField<'_>) -> SelectField<'_> + 'static,
+) -> Harness<'static, Picks> {
+    Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let response =
+                build(SelectField::multiple("Fruit", &mut picks.values).tree(places())).show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    )
+}
+
+fn tree_rows(harness: &Harness<'_, Picks>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::TreeItem)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+fn press_row(harness: &mut Harness<'_, Picks>, label: &str) {
+    harness.get_by_role_and_label(Role::TreeItem, label).click();
+    harness.run();
+}
+
+// RC-SELECT-FIELD-9.2, RC-SELECT-FIELD-9.6: the open tree shows its roots; pressing a branch row
+// expands and collapses it without choosing.
+#[test]
+fn tree_branches_expand_and_collapse() {
+    let mut harness = tree_single(|select| select);
+    open(&mut harness);
+    assert_eq!(tree_rows(&harness), ["Europe", "Asia"]);
+    press_row(&mut harness, "Europe");
+    assert_eq!(tree_rows(&harness), ["Europe", "Norway", "France", "Asia"]);
+    assert_eq!(harness.state().value, None);
+    assert!(harness.state().open);
+    let europe = harness.get_by_role_and_label(Role::TreeItem, "Europe");
+    assert_eq!(europe.accesskit_node().data().is_expanded(), Some(true));
+    press_row(&mut harness, "Europe");
+    assert_eq!(tree_rows(&harness), ["Europe", "Asia"]);
+}
+
+// RC-SELECT-FIELD-9.3, RC-SELECT-FIELD-9.4: pressing a leaf chooses it and closes the tree; the
+// path display reads its ancestors; the next opening expands them.
+#[test]
+fn tree_leaf_choice_reads_as_a_path() {
+    let mut harness = tree_single(|select| select.value_display(ValueDisplay::Path));
+    open(&mut harness);
+    press_row(&mut harness, "Europe");
+    press_row(&mut harness, "Norway");
+    press_row(&mut harness, "Bergen");
+    assert_eq!(harness.state().value.as_deref(), Some("bergen"));
+    assert!(!harness.state().open);
+    assert_eq!(trigger_text(&harness), "Europe/Norway/Bergen");
+    open(&mut harness);
+    assert_eq!(
+        tree_rows(&harness),
+        ["Europe", "Norway", "Oslo", "Bergen", "France", "Asia"]
+    );
+}
+
+// RC-SELECT-FIELD-9.6: with selectable branches, a press on an expanded branch chooses it.
+#[test]
+fn tree_selectable_branches_choose_expanded_branches() {
+    let mut harness = tree_single(|select| select.selectable_branches(true));
+    open(&mut harness);
+    press_row(&mut harness, "Asia");
+    assert_eq!(harness.state().value, None);
+    press_row(&mut harness, "Asia");
+    assert_eq!(harness.state().value.as_deref(), Some("asia"));
+    assert_eq!(trigger_text(&harness), "Asia");
+}
+
+// RC-SELECT-FIELD-9.6: Right expands the highlighted branch and steps into it; Left steps back
+// to the parent and collapses it.
+#[test]
+fn tree_arrow_keys_expand_and_collapse() {
+    let mut harness = tree_single(|select| select);
+    open(&mut harness);
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(tree_rows(&harness), ["Europe", "Norway", "France", "Asia"]);
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("oslo"));
+    open(&mut harness);
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(tree_rows(&harness), ["Europe", "Norway", "France", "Asia"]);
+}
+
+// RC-SELECT-FIELD-10.1: the search shows the matching rows with their ancestors and descendants.
+#[test]
+fn tree_search_shows_matches_in_place() {
+    let mut harness = tree_single(|select| select);
+    open(&mut harness);
+    harness.get_by_label("Filter Fruit").type_text("nor");
+    harness.run();
+    assert_eq!(tree_rows(&harness), ["Europe", "Norway", "Oslo", "Bergen"]);
+}
+
+// RC-SELECT-FIELD-10.2, RC-SELECT-FIELD-10.3: with propagation, choosing a branch chooses its
+// leaves, the branch shows as one chip, and removing that chip removes them all.
+#[test]
+fn tree_multiple_propagates_through_branches() {
+    let mut harness = tree_multiple(|select| select);
+    open(&mut harness);
+    press_row(&mut harness, "Europe");
+    press_row(&mut harness, "Norway");
+    press_row(&mut harness, "Oslo");
+    press_row(&mut harness, "Bergen");
+    assert_eq!(harness.state().values, ["oslo", "bergen"]);
+    assert_eq!(trigger_text(&harness), "1 selected");
+    let norway = harness.get_by_role_and_label(Role::TreeItem, "Norway");
+    assert_eq!(norway.accesskit_node().is_selected(), Some(true));
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.get_by_label("Remove Norway").click();
+    harness.run();
+    assert_eq!(harness.state().values, Vec::<String>::new());
+}
+
+// RC-SELECT-FIELD-10.2: without propagation, each node is chosen on its own.
+#[test]
+fn tree_multiple_without_propagation() {
+    let mut harness = tree_multiple(|select| {
+        select
+            .selection_propagation(false)
+            .selectable_branches(true)
+    });
+    open(&mut harness);
+    press_row(&mut harness, "Asia");
+    press_row(&mut harness, "Asia");
+    press_row(&mut harness, "Tokyo");
+    assert_eq!(harness.state().values, ["asia", "tokyo"]);
+    assert_eq!(trigger_text(&harness), "2 selected");
 }

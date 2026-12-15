@@ -1,10 +1,14 @@
 //! The open list of a picker: a floating listbox of options, headings, the add row and status
 //! lines (RC-COMBOBOX-2.6, RC-COMBOBOX-2.7, RC-SELECT-FIELD-3).
 
+use std::collections::HashMap;
+
 use egui::{Context, Id, Order, Rect, Sense, accesskit::Role, vec2};
 use rusty_theme::{Size, Theme};
 
-use super::{Row, RowKey, RowLook, option_row, popup_frame, section_header, text_row};
+use super::{
+    Row, RowKey, RowLook, option_row, popup_frame, section_header, text_row, tree::TreeLook,
+};
 use crate::{Placement, PlacementAlign, TextMatchQuery, overlay::Float, strings};
 
 /// Content drawn above the list, such as filters or a search box.
@@ -25,12 +29,18 @@ pub(crate) struct List<'r, 'h> {
     pub checkboxes: bool,
     /// Ids of options that cannot be picked now (a full multiple select).
     pub blocked: &'r [String],
+    /// Draws the rows as a tree: depth, expand buttons and partial checks by option id.
+    pub tree: Option<&'r HashMap<String, TreeLook>>,
 }
 
 /// What the list reports.
 pub(crate) struct Shown {
     pub rect: Rect,
     pub activated: Option<RowKey>,
+    /// The tree branch whose expand button was pressed.
+    pub expand: Option<String>,
+    /// The tree row whose checkbox was pressed.
+    pub check: Option<String>,
     pub pressed_inside: bool,
 }
 
@@ -60,6 +70,8 @@ impl List<'_, '_> {
             frame: popup_frame(&theme),
         };
         let mut activated = None;
+        let mut expand = None;
+        let mut check = None;
         let List {
             id,
             rows,
@@ -71,6 +83,7 @@ impl List<'_, '_> {
             header,
             checkboxes,
             blocked,
+            tree,
             ..
         } = self;
         let ((), rect, _, _) = float.show(ctx, id.with("popup"), Order::Foreground, |ui| {
@@ -130,7 +143,7 @@ impl List<'_, '_> {
                                         } else {
                                             *option
                                         };
-                                        option_row(
+                                        let parts = option_row(
                                             ui,
                                             id.with(("option", option.id.as_str())),
                                             option,
@@ -140,8 +153,18 @@ impl List<'_, '_> {
                                                 selected,
                                                 checkbox: checkboxes.then_some(selected),
                                                 query,
+                                                tree: tree
+                                                    .and_then(|looks| looks.get(&option.id))
+                                                    .copied(),
                                             },
-                                        )
+                                        );
+                                        if parts.expand.is_some_and(|part| part.clicked()) {
+                                            expand = Some(option.id.clone());
+                                        }
+                                        if parts.check.is_some_and(|part| part.clicked()) {
+                                            check = Some(option.id.clone());
+                                        }
+                                        parts.row
                                     }
                                 };
                                 if response.hovered()
@@ -160,8 +183,9 @@ impl List<'_, '_> {
                 });
             let list_rect = list.inner_rect;
             let label = label.to_owned();
+            let is_tree = tree.is_some();
             ui.ctx().accesskit_node_builder(id, |node| {
-                node.set_role(Role::ListBox);
+                node.set_role(if is_tree { Role::Tree } else { Role::ListBox });
                 if !label.is_empty() {
                     node.set_label(label.clone());
                 }
@@ -181,6 +205,8 @@ impl List<'_, '_> {
         Shown {
             rect,
             activated,
+            expand,
+            check,
             pressed_inside,
         }
     }
