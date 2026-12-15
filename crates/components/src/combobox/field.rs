@@ -36,7 +36,7 @@ pub struct ComboboxField<'a> {
     width: Option<f32>,
     error: Option<String>,
     committed: Option<Vec<String>>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> ComboboxField<'a> {
@@ -52,7 +52,7 @@ impl<'a> ComboboxField<'a> {
             width: None,
             error: None,
             committed: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
         }
     }
 
@@ -101,7 +101,7 @@ impl<'a> ComboboxField<'a> {
 
     /// When the field shows its validation.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 
@@ -131,7 +131,8 @@ impl<'a> ComboboxField<'a> {
         let label = self.label.clone();
         let required = self.required;
         let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
-        let mode = self.validation_mode;
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let was_shown = crate::form::shows(ui, mode, memory.shown);
         let size = self.size;
         let read_only = self.combobox.read_only;
         let combobox = self.combobox;
@@ -140,8 +141,7 @@ impl<'a> ComboboxField<'a> {
             let decide = |ids: &[String]| {
                 Validation::decide(required, ids.is_empty(), issues.clone(), false)
             };
-            let invalid_shown =
-                (mode == ValidationMode::Immediate || memory.shown) && decide(&ids).is_invalid();
+            let invalid_shown = was_shown && decide(&ids).is_invalid();
             let response = combobox
                 .label(label)
                 .size(size)
@@ -152,19 +152,20 @@ impl<'a> ComboboxField<'a> {
                 .show(ui);
             let left = response.open_changed.is_some_and(|(open, _)| !open)
                 || response.response.lost_focus();
-            if (response.changed.is_some() && mode == ValidationMode::Change) || left {
+            if crate::form::starts_showing(mode, response.changed.is_some(), left) {
                 memory.shown = true;
             }
-            let validation = if mode == ValidationMode::Immediate || memory.shown {
-                decide(&response.value)
-            } else {
-                Validation::hidden()
-            };
+            let (validation, actual) = crate::form::split(
+                crate::form::shows(ui, mode, memory.shown),
+                decide(&response.value),
+            );
             let report = FieldReport {
                 validation,
                 note: None,
                 control_id: Some(context.control_id),
                 read_only,
+                actual,
+                focus_id: None,
             };
             (response, report)
         });

@@ -156,7 +156,7 @@ pub struct DateTimeField<'a> {
     now: Option<f64>,
     committed: Option<String>,
     error: Option<String>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> DateTimeField<'a> {
@@ -183,7 +183,7 @@ impl<'a> DateTimeField<'a> {
             now: None,
             committed: None,
             error: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
         }
     }
 
@@ -312,7 +312,7 @@ impl<'a> DateTimeField<'a> {
 
     /// Sets when validation shows.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 }
@@ -367,13 +367,16 @@ impl DateTimeField<'_> {
         let salt = self.id_salt;
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.read_only;
-            let (outcome, validation) = self.control(ui, context.id, context.control_id);
+            let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
                 validation,
                 note: None,
                 // Each segment is named and described by the control itself.
                 control_id: None,
                 read_only,
+                actual,
+                // A form focuses the first segment.
+                focus_id: Some(context.control_id),
             };
             (outcome, report)
         });
@@ -478,7 +481,12 @@ impl DateTimeField<'_> {
 
     /// The segments, step buttons or calendar button, and the open calendar.
     #[allow(clippy::too_many_lines)]
-    fn control(mut self, ui: &mut Ui, id: Id, first_id: Id) -> (Outcome, Validation) {
+    fn control(
+        mut self,
+        ui: &mut Ui,
+        id: Id,
+        first_id: Id,
+    ) -> (Outcome, Validation, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("date-time");
@@ -1075,17 +1083,17 @@ impl DateTimeField<'_> {
             memory.committed = Some(key.clone());
             did_commit = true;
         }
-        if (changed && self.validation_mode == ValidationMode::Change) || left {
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
         let mut issues: Vec<Issue> = own.iter().map(Issue::error).collect();
         issues.extend(self.error.iter().map(Issue::error));
         let empty = key.is_empty() && !incomplete;
-        let validation = if self.validation_mode == ValidationMode::Immediate || memory.shown {
-            Validation::decide(self.required, empty, issues, false)
-        } else {
-            Validation::hidden()
-        };
+        let (validation, actual) = crate::form::split(
+            crate::form::shows(ui, mode, memory.shown),
+            Validation::decide(self.required, empty, issues, false),
+        );
 
         // Every segment is described by the description and the message (RC-DATE-TIME-FIELD-1.1).
         let described: Vec<String> = self
@@ -1148,6 +1156,7 @@ impl DateTimeField<'_> {
                 empty,
             },
             validation,
+            actual,
         )
     }
 

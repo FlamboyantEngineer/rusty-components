@@ -1,0 +1,36 @@
+# Form
+
+Reference: ui-components `specs/FORM.md`, `labs/reference/form.css`.
+
+Not ported: native validation and the validation behavior (egui has no browser constraint
+validation; every form validates as the `aria` behavior does), external errors by field name (a
+caller passes a field's `error` itself), drafts that block (UIC-FORM-2.1), the form element ref
+and subscriptions (the response carries the verdict every frame).
+
+## RC-FORM-1 Contract
+
+- **1.1** `Form::new(id_salt).show(ui, |ui, form| …)` draws its content in a scope that the
+  fields inside read: every `Field`-based control drawn inside registers with the form as it
+  draws (its label, its control, the validation it shows and the validation its value has), in
+  drawing order. The content calls `form.submit()` (a submit button) or `form.validate()`.
+- **1.2** On a submit the form shows every field's validation from then on (`revealed`). While
+  any enabled, editable field's value has an error or a check running (invalid or pending,
+  shown or not), it blocks: `blocked` is set, `submitted` is not, and focus moves to the first
+  such field's control. A disabled or read-only field never blocks and never takes focus; a
+  read-only field still shows its validation and lists its problems.
+- **1.3** A submit that no field blocks reports `submitted` (`onSubmit`).
+- **1.4** `validation_mode` sets when the fields inside show their validation (RC-FIELD-3.3),
+  `Submit` by default: nothing until the first submit or check, then following the value. A
+  field's own `validation_mode` wins; outside a form a field shows its validation from the start.
+- **1.5** `form.validate()` does what a submit does before it goes through: shows every field's
+  validation and focuses the first blocking field, reporting `blocked`. It never submits.
+- **1.6** `blockers` lists, every frame, the fields a submit would block on now, in order, each a
+  `FormBlocker` with its label, status, message and control id. Reading it reveals nothing and
+  moves no focus.
+- **1.7** `problems` lists the issues the fields show, in order, each labelled by its field and
+  targeting its control; on the frame of a submit or check, the issues they show from then on. A
+  `ProblemList` inside the form lists them (RC-PROBLEM-LIST-1.4).
+- **1.8** A form's fields end at an overlay opened inside it (popover, dialog, drawer, menu):
+  an overlay draws in a ui of its own, so its fields belong to a form inside it or to none.
+- **1.9** Enter in a text field (`TextField` and the fields built on it) commits the value and
+  submits the form around it, as Enter in a browser form does.

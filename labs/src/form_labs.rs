@@ -5,8 +5,10 @@ use std::ops::Range;
 
 use egui::{Ui, text::LayoutJob};
 use rusty_components::{
-    EmptyNavigation, FindBar, FindBarResponse, FindOption, ReplaceMode, SearchPane,
-    SearchPaneResponse, SearchResult, SearchStatus, Theme, theme::Weight,
+    BooleanField, Button, EmptyNavigation, FindBar, FindBarResponse, FindOption, Form,
+    PickerOption, Problem, ProblemList, ReplaceMode, SearchPane, SearchPaneResponse, SearchResult,
+    SearchStatus, SelectField, Severity, TextField, TextFieldType, Theme, ValidationMode, Variant,
+    theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -89,6 +91,12 @@ pub struct FormState {
     long_current: Option<String>,
     state_queries: [String; 4],
     state_current: [Option<String>; 4],
+    name: String,
+    email: String,
+    plan: Option<String>,
+    terms: Option<bool>,
+    account: String,
+    live: [String; 2],
 }
 
 impl Default for FormState {
@@ -125,6 +133,12 @@ impl Default for FormState {
                 "soil".to_owned(),
             ],
             state_current: [None, None, None, None],
+            name: String::new(),
+            email: "sam@".to_owned(),
+            plan: None,
+            terms: Some(false),
+            account: "ACC-0042".to_owned(),
+            live: [String::new(), "ab".to_owned()],
         }
     }
 }
@@ -443,6 +457,138 @@ pub fn search_pane(ui: &mut Ui, state: &mut FormState) {
                 }
                 let _ = pane.show(ui);
             }
+        },
+    );
+}
+
+/// The plans the form offers.
+fn plans() -> Vec<PickerOption> {
+    vec![
+        PickerOption::new("basic", "Basic"),
+        PickerOption::new("team", "Team"),
+        PickerOption::new("business", "Business"),
+    ]
+}
+
+/// The form lab.
+pub fn form(ui: &mut Ui, state: &mut FormState) {
+    section(
+        ui,
+        "Validate on submit",
+        "Fields show nothing until the first submit; a submit with errors focuses the first \
+         one, and the problem list follows the fields as they are fixed. Enter in a text field \
+         submits too; the read-only field never blocks.",
+        |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            let form = Form::new("signup").show(ui, |ui, form| {
+                ProblemList::new().show(ui);
+                TextField::new("Name", &mut state.name)
+                    .required(true)
+                    .show(ui);
+                TextField::new("Email", &mut state.email)
+                    .kind(TextFieldType::Email)
+                    .required(true)
+                    .show(ui);
+                SelectField::single("Plan", &mut state.plan)
+                    .options(plans())
+                    .required(true)
+                    .show(ui);
+                BooleanField::new("Accept the terms", &mut state.terms)
+                    .validate(|value| {
+                        if value == Some(true) {
+                            Vec::new()
+                        } else {
+                            vec![rusty_components::Issue::error("Accept the terms to go on.")]
+                        }
+                    })
+                    .show(ui);
+                TextField::new("Account", &mut state.account)
+                    .read_only(true)
+                    .validate(|_| vec![rusty_components::Issue::warning("Assigned by the system.")])
+                    .show(ui);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(Button::new("Create account").variant(Variant::Primary))
+                        .clicked()
+                    {
+                        form.submit();
+                    }
+                    if ui.add(Button::new("Check")).clicked() {
+                        form.validate();
+                    }
+                });
+            });
+            if form.submitted {
+                state.log("Sign-up: submitted".to_owned());
+            }
+            if form.blocked {
+                state.log(format!("Sign-up: blocked by {}", form.blockers.len()));
+            }
+        },
+    );
+    section(
+        ui,
+        "Validate as you go",
+        "A form in change mode: each field shows its validation once its value changes.",
+        |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            let [code, short] = &mut state.live;
+            let _ = Form::new("live")
+                .validation_mode(ValidationMode::Change)
+                .show(ui, |ui, _| {
+                    TextField::new("Code", code)
+                        .required(true)
+                        .description("Type and clear it to see the message.")
+                        .show(ui);
+                    TextField::new("Short name", short)
+                        .validate(|text| {
+                            if text.chars().count() < 3 {
+                                vec![rusty_components::Issue::error("Use 3 characters or more.")]
+                            } else {
+                                Vec::new()
+                            }
+                        })
+                        .show(ui);
+                });
+        },
+    );
+}
+
+/// The problem list lab.
+pub fn problem_list(ui: &mut Ui, state: &mut FormState) {
+    let checks = [
+        Problem::new("title", "The title is empty.").label("Title"),
+        Problem::new("date", "The review date is in the past.")
+            .label("Review date")
+            .severity(Severity::Warning),
+        Problem::new("links", "Two links lead nowhere."),
+    ];
+    section(
+        ui,
+        "A document's checks",
+        "Problems a caller gives, errors and warnings; choosing one reports it.",
+        |ui| {
+            let list = ProblemList::new()
+                .title("Checks")
+                .problems(&checks)
+                .actions(true)
+                .id_salt("checks")
+                .show(ui);
+            if let Some(id) = list.action {
+                state.log(format!("Checks: open {id}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "Warnings only, and none",
+        "The tone follows the worst severity; with nothing to list it reads No problems.",
+        |ui| {
+            let _ = ProblemList::new()
+                .problems(&checks[1..2])
+                .id_salt("warnings")
+                .show(ui);
+            let _ = ProblemList::new().problems(&[]).id_salt("none").show(ui);
         },
     );
 }

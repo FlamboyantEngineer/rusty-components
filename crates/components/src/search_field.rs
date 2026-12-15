@@ -445,6 +445,8 @@ impl<'a> SearchField<'a> {
             note: None,
             control_id: Some(control_id),
             read_only: self.read_only,
+            actual: None,
+            focus_id: None,
         };
         (
             SearchFieldResponse {

@@ -150,7 +150,6 @@ impl<'a> MaskedTextField<'a> {
             .enabled(options.enabled)
             .size(options.size)
             .density(options.density)
-            .validation_mode(options.validation_mode)
             .show_restore_button(options.show_restore_button)
             .id_salt(salt)
             .validate(move |text| {
@@ -165,6 +164,9 @@ impl<'a> MaskedTextField<'a> {
                     .as_ref()
                     .map_or_else(Vec::new, |validate| validate(&characters))
             });
+        if let Some(mode) = options.validation_mode {
+            field = field.validation_mode(mode);
+        }
         if let Some(width) = options.width {
             field = field.width(width);
         }

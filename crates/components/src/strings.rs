@@ -315,6 +315,36 @@ pub fn show_later_results(count: usize) -> String {
     }
 }
 
+/// `problems`: a problem list's heading.
+pub const PROBLEMS: &str = "Problems";
+
+/// `problemCount`: how many errors and warnings a problem list holds.
+pub fn problem_count(errors: usize, warnings: usize) -> String {
+    let count = |n: usize, one: &str, many: &str| {
+        if n == 1 {
+            format!("1 {one}")
+        } else {
+            format!("{n} {many}")
+        }
+    };
+    match (errors, warnings) {
+        (0, 0) => "No problems".to_owned(),
+        (0, warnings) => count(warnings, "warning", "warnings"),
+        (errors, 0) => count(errors, "error", "errors"),
+        (errors, warnings) => format!(
+            "{}, {}",
+            count(errors, "error", "errors"),
+            count(warnings, "warning", "warnings")
+        ),
+    }
+}
+
+/// `problemSeverityLead` for an error.
+pub const ERROR_LEAD: &str = "Error:";
+
+/// `problemSeverityLead` for a warning.
+pub const WARNING_LEAD: &str = "Warning:";
+
 /// `previous`: names a previous-page button.
 pub const PREVIOUS: &str = "Previous";
 
