@@ -319,6 +319,7 @@ impl<'a> MultiDateField<'a> {
                     Calendar {
                         id,
                         anchor: egui::Rect::NOTHING,
+                        placement: crate::Placement::BOTTOM,
                         label: &self.label,
                         view,
                         focus,
