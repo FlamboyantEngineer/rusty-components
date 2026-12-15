@@ -32,6 +32,7 @@ use crate::{
 };
 
 mod editing;
+mod footer;
 
 /// The selection column: `width: 44px`.
 const SELECTION_WIDTH: f32 = 44.0;
@@ -72,6 +73,8 @@ enum RowRef {
     Header,
     Body(String),
     Notice,
+    /// The summary row (RC-TABLE-12.1).
+    Footer,
 }
 
 /// The grid's one tab stop.
@@ -137,6 +140,10 @@ struct Memory {
     /// The column a header drag moves, and where it would land.
     column_drag: Option<String>,
     column_drop: Option<(String, ColumnPosition)>,
+    /// The loader row's measured height (RC-TABLE-12.2).
+    loader_height: f32,
+    /// The presented row count more rows were last asked for at, while the end stays in view.
+    load_asked: Option<usize>,
     /// The cell being edited (RC-TABLE-11).
     editing: Option<editing::Editing>,
 }
@@ -154,6 +161,7 @@ struct Outcome {
     expanded_changed: bool,
     row_move: Option<super::TableMove>,
     cells_changed: Vec<super::CellChange>,
+    load_more: bool,
     retry: bool,
 }
 
@@ -214,9 +222,19 @@ pub(super) fn show<T>(
             });
         }
 
-        let (page_rows, presented, page_count) = present(&table, state);
-        let mut run = Run::new(&mut table, state, &mut memory, theme, ui, id, page_rows);
-        run.presented = presented;
+        let presented = present(&table, state);
+        let page_count = presented.pages;
+        let mut run = Run::new(
+            &mut table,
+            state,
+            &mut memory,
+            theme,
+            ui,
+            id,
+            presented.page,
+        );
+        run.presented = presented.keys;
+        run.footer_rows = presented.top;
         run.out.sort_changed = dropped;
         let response = run.grid(ui, &mut cell);
         let mut out = std::mem::take(&mut run.out);
@@ -270,6 +288,7 @@ pub(super) fn show<T>(
         expanded_changed: done.expanded_changed,
         row_move: done.row_move,
         cells_changed: done.cells_changed,
+        load_more: done.load_more,
         retry: done.retry,
     }
 }
@@ -319,12 +338,10 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
 /// The rows the table presents: searched while the table owns the filter and draws the search
 /// box, kept by the column filters while it owns the filter, sorted while it owns the sort, each
 /// level among its siblings (RC-TABLE-2.2, RC-TABLE-2.5, RC-TABLE-2.8, RC-TABLE-9.3). Returns the
-/// current page's drawn rows, the keys of every presented row on any page, and the page count
+/// current page's drawn rows, the keys of every presented row on any page, the top-level
+/// presented rows on every page (for the summary row, RC-TABLE-12.1), and the page count
 /// when the table pages (RC-TABLE-10.1, RC-TABLE-10.2); a page past the last shows the last.
-fn present<'a, T>(
-    table: &Table<'a, T>,
-    state: &mut TableState,
-) -> (Vec<Node<'a, T>>, Vec<String>, Option<usize>) {
+fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a, T> {
     let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
     if table.filterable && !table.owner_filters {
         let query = TextMatchQuery::with_options(
@@ -398,7 +415,21 @@ fn present<'a, T>(
         .into_iter()
         .map(|(at, _)| key(forest.rows[at]))
         .collect();
-    (page, presented, pages)
+    let top = roots.iter().map(|at| forest.rows[*at]).collect();
+    Presented {
+        page,
+        keys: presented,
+        top,
+        pages,
+    }
+}
+
+/// What [`present`] gives a pass.
+struct Presented<'a, T> {
+    page: Vec<Node<'a, T>>,
+    keys: Vec<String>,
+    top: Vec<&'a T>,
+    pages: Option<usize>,
 }
 
 struct Run<'r, 'a, T> {
@@ -444,6 +475,8 @@ struct Run<'r, 'a, T> {
     order: Vec<String>,
     /// Where the body starts on screen while the grid draws.
     body_top: f32,
+    /// The top-level rows the table presents on every page, for the summary row.
+    footer_rows: Vec<&'a T>,
 }
 
 impl<'r, 'a, T> Run<'r, 'a, T> {
@@ -494,6 +527,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .clone()
                     .unwrap_or_else(|| strings::LOADING.to_owned()),
             ))
+        } else if page.is_empty() && table.loading_more {
+            // The loader row stands alone in place of the empty notice (RC-TABLE-12.2).
+            None
         } else if page.is_empty() {
             Some(Notice::Empty(
                 table
@@ -539,6 +575,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             handle_lane: None,
             order: Vec::new(),
             body_top: 0.0,
+            footer_rows: Vec::new(),
         };
         // A sort the table owns suspends reordering: it would sort a moved row straight back.
         run.reorders = run.table.reorder.is_some()
@@ -824,6 +861,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
         let row = match &remembered.row {
             RowRef::Header => 0,
+            RowRef::Footer if self.has_footer() => self.footer_spot_row(),
+            RowRef::Footer => rows,
             RowRef::Notice if self.notice.is_some() => 1,
             RowRef::Notice => rows.min(1),
             RowRef::Body(key) => {
@@ -944,7 +983,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             0.0
         };
-        let content = vec2(self.content_width(), header + body + trailing);
+        let content = vec2(
+            self.content_width(),
+            header + body + self.loader_height() + trailing + self.footer_height(),
+        );
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
         let inner = frame.show(ui, |ui| {
             ScrollArea::both()
@@ -959,7 +1001,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
         let response = inner.response;
         let label = self.table.label.clone();
-        let rows = self.body_count() + 1;
+        let rows = self.body_count() + 1 + usize::from(self.has_footer());
         let columns = self.lanes.len();
         let role = if self.tree_lane.is_some() {
             accesskit::Role::TreeGrid
@@ -990,6 +1032,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let row = match spot.row {
             0 => RowRef::Header,
+            at if at > rows && self.has_footer() => RowRef::Footer,
+            _ if self.page.is_empty() => RowRef::Header,
             _ if self.notice.is_some() => RowRef::Notice,
             at => RowRef::Body(self.page[(at - 1).min(rows.saturating_sub(1))].key.clone()),
         };
@@ -1045,6 +1089,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             // The focused row always draws, so focus never leaves the tree.
             if let Some(Spot { row, .. }) = self.current
                 && row > 0
+                && row <= self.page.len()
                 && !drawn.contains(&(row - 1))
             {
                 drawn.push(row - 1);
@@ -1061,10 +1106,29 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.drag_feedback(ui, body_end);
             }
         }
+        let loader = self.loader_height();
+        if loader > 0.0 {
+            let rect = Rect::from_min_size(pos2(origin.x, body_end), vec2(width, loader));
+            self.loader_row(ui, rect);
+        }
+        self.ask_for_more(body_end);
+        let mut end = body_end + loader;
         if self.table.trailing.is_some() {
             let height = self.memory.trailing_height.max(self.row_height);
-            let rect = Rect::from_min_size(pos2(origin.x, body_end), vec2(width, height));
+            let rect = Rect::from_min_size(pos2(origin.x, end), vec2(width, height));
             self.trailing_row(ui, rect);
+            end += height;
+        }
+        if self.has_footer() {
+            // A sticky header's table keeps the summary row at the view's bottom too.
+            let height = self.row_height;
+            let top = if self.table.sticky_header {
+                end.min(origin.y + viewport.max.y - height)
+            } else {
+                end
+            };
+            let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
+            self.footer_row(ui, rect);
         }
         // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
         let rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
@@ -2974,6 +3038,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let body = |row: usize, lane: Option<usize>| Spot {
             row,
             lane: if notice
+                || row > rows
                 || self
                     .page
                     .get(row.wrapping_sub(1))
@@ -3020,7 +3085,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 _ => at,
             };
         }
-        let last = rows.max(1);
+        let last = if self.has_footer() {
+            self.footer_spot_row()
+        } else {
+            rows.max(1)
+        };
+        if at.row > rows {
+            // The summary row: whole-row focus only.
+            return match step {
+                Move::Up => body(rows, at.lane),
+                Move::PageUp => body(at.row.saturating_sub(page).max(1), None),
+                Move::Top | Move::Home => body(1, None),
+                _ => at,
+            };
+        }
         match (step, at.lane) {
             (Move::Up, lane) if at.row == 1 => Spot {
                 row: 0,

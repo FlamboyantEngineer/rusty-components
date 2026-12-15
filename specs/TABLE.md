@@ -11,15 +11,14 @@ selection and the widths the reader set. Every change lands in the state and is 
 
 Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
 and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
-moving, pinning and groups), column filters, row reordering, nested and detail rows and cell
-editing. Not ported yet: the layout persisted by key (the owner keeps `TableState`, serializable
-with the `persistence` feature), time zones for date filters (days are read as written), input
-method composition in the cell editor, the drag preview, the
-summary row and loading more, row groups, cell ranges and the clipboard, the selection bar and bulk
-edit, CSV, the edit history, pinned rows and reveal handles. Also not ported: locale collation
-(text orders by folded Unicode code points, naturally for digits), right-to-left mirroring,
-measured custom cells (a custom cell is a row tall), and the reuse of derivations across passes
-(the rows are searched and sorted each pass).
+moving, pinning and groups), column filters, row reordering, nested and detail rows, cell editing,
+the summary row and loading more. Not ported yet: the layout persisted by key (the owner keeps
+`TableState`, serializable with the `persistence` feature), time zones for date filters (days are
+read as written), input method composition in the cell editor, the drag preview, row groups, cell
+ranges and the clipboard, the selection bar and bulk edit, CSV, the edit history, pinned rows and
+reveal handles. Also not ported: locale collation (text orders by folded Unicode code points,
+naturally for digits), right-to-left mirroring, measured custom cells (a custom cell is a row tall),
+and the reuse of derivations across passes (the rows are searched and sorted each pass).
 
 ## RC-TABLE-1 Columns and rows
 
@@ -248,3 +247,19 @@ measured custom cells (a custom cell is a row tall), and the reuse of derivation
 - **11.5** An editor whose row leaves the drawn rows, or whose column hides or stops being
   editable, closes the same way; focus it held goes back to the grid, and the row or column coming
   back does not reopen it.
+
+## RC-TABLE-12 Summary and loading more
+
+- **12.1** When a drawn column has a `footer`, a summary row follows the rows (after the loader
+  and the trailing row): a cell per column on the surface under a 1 point border, in the strong
+  weight, aligned as its column, holding the footer's text from every top-level row the table
+  presents across pages, and empty under the other columns. Pinned cells keep the surface. The
+  row is named `Summary`, is the grid's last row, takes focus (Down from the last row, Up back)
+  but is never selected or activated, and a notice hides it. A table with a sticky header keeps
+  it at the view's bottom.
+- **12.2** With `load_more`, `TableResponse::load_more` asks for more rows when the end of the
+  rows scrolls into view while nothing loads (no loading notice, no error, no `loading_more`):
+  once while the end stays in view, and again after the rows changed. While `loading_more`, a
+  loader row after the rows shows the loading `EmptyState` reading the loading message
+  (`.ui-table__loader > * { padding: 4px 8px }`); with no rows it stands alone in place of the
+  empty notice.

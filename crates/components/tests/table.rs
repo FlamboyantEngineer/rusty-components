@@ -1498,3 +1498,142 @@ fn a_custom_editor_commits_and_cancels_through_its_handle() {
             .is_none()
     );
 }
+
+#[derive(Default)]
+struct Tally {
+    rows: Vec<Fruit>,
+    state: TableState,
+    page_size: Option<usize>,
+    loading_more: bool,
+    asks: usize,
+}
+
+fn tally_table(tally: Tally) -> Harness<'static, Tally> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, tally: &mut Tally| {
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .footer(|rows| format!("{} fruit", rows.len())),
+                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into()),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .align(ColumnAlign::End)
+                        .footer(|rows| {
+                            rows.iter()
+                                .filter_map(|row| row.weight)
+                                .sum::<u32>()
+                                .to_string()
+                        }),
+                ];
+                let mut table = Table::new("Fruit", &tally.rows, &columns, |row| row.id.clone())
+                    .selection_mode(SelectionMode::Multiple)
+                    .load_more(true)
+                    .loading_more(tally.loading_more)
+                    .loading_message("Loading more fruit");
+                if let Some(size) = tally.page_size {
+                    table = table.page_size(size);
+                }
+                let response = table.show(ui, &mut tally.state);
+                tally.asks += usize::from(response.load_more);
+            },
+            tally,
+        )
+}
+
+#[test]
+fn the_summary_row_sums_every_presented_row_and_takes_focus() {
+    // RC-TABLE-12.1
+    let mut harness = tally_table(Tally {
+        rows: fruit(),
+        page_size: Some(2),
+        ..Tally::default()
+    });
+    harness.run();
+    // Every row on every page counts, not just the page's two.
+    harness.get_by_label("5 fruit");
+    harness.get_by_label("398");
+    harness.key_press(Key::Tab);
+    harness.run();
+    for _ in 0..3 {
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        harness.run();
+    }
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Summary")
+            .is_focused()
+    );
+    // Space selects nothing on the summary row.
+    harness.key_press(Key::Space);
+    harness.run();
+    assert_eq!(harness.state().state.selected, BTreeSet::new());
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Banana")
+            .is_focused()
+    );
+}
+
+#[test]
+fn the_end_of_the_rows_asks_for_more_once_and_the_loader_follows_them() {
+    // RC-TABLE-12.2
+    let mut harness = tally_table(Tally {
+        rows: fruit(),
+        ..Tally::default()
+    });
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness.state().asks,
+        1,
+        "asked once while the end stays in view"
+    );
+    harness.state_mut().loading_more = true;
+    // The loader's spinner keeps repainting.
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_all_by_label("Loading more fruit")
+            .next()
+            .is_some()
+    );
+    harness.get_by_role_and_label(Role::Row, "Apple");
+    // New rows arrive: the end is in view again, so it asks again.
+    harness.state_mut().loading_more = false;
+    let mut more = fruit();
+    for row in &mut more {
+        row.id.push('2');
+    }
+    harness.state_mut().rows.extend(more);
+    harness.run();
+    assert_eq!(harness.state().asks, 2);
+    assert!(
+        harness
+            .query_all_by_label("Loading more fruit")
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn an_empty_table_loading_more_shows_only_the_loader() {
+    // RC-TABLE-12.2
+    let mut harness = tally_table(Tally {
+        loading_more: true,
+        ..Tally::default()
+    });
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_all_by_label("Loading more fruit")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label("No results").is_none());
+    assert_eq!(harness.state().asks, 0);
+}
