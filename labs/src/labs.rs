@@ -126,6 +126,10 @@ pub enum Lab {
     ProblemList,
     /// A nested form layout and its designer.
     FormLayout,
+    /// The property panel: sections, groups, cards, rows and a filter.
+    PropertyPanel,
+    /// The four-side property strip.
+    FourSidePropertyStrip,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -323,6 +327,8 @@ impl Lab {
         Self::Form,
         Self::ProblemList,
         Self::FormLayout,
+        Self::PropertyPanel,
+        Self::FourSidePropertyStrip,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -447,6 +453,8 @@ impl Lab {
             Self::Form => "form",
             Self::ProblemList => "problem-list",
             Self::FormLayout => "form-layout",
+            Self::PropertyPanel => "property-panel",
+            Self::FourSidePropertyStrip => "four-side-property-strip",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -577,6 +585,8 @@ impl Lab {
             Self::Form => "Form",
             Self::ProblemList => "Problem list",
             Self::FormLayout => "Form layout",
+            Self::PropertyPanel => "Property panel",
+            Self::FourSidePropertyStrip => "Four-side property strip",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -756,6 +766,12 @@ impl Lab {
             Self::SearchPane => "A find row over a document with its results as one-line snippets.",
             Self::Form => "Fields validated together when the form is submitted.",
             Self::ProblemList => "A summary of problems, each leading to its field.",
+            Self::PropertyPanel => {
+                "The labelled settings of one subject in sections, groups and cards, filtered by a query."
+            }
+            Self::FourSidePropertyStrip => {
+                "A value for each side of a box, with sides linked by pair or all four."
+            }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
             }
@@ -1015,6 +1031,10 @@ impl Lab {
             Self::Form => form_labs::form(ui, &mut state.forms),
             Self::ProblemList => form_labs::problem_list(ui, &mut state.forms),
             Self::FormLayout => form_labs::form_layout(ui, &mut state.forms),
+            Self::PropertyPanel => form_labs::property_panel(ui, &mut state.forms),
+            Self::FourSidePropertyStrip => {
+                form_labs::four_side_property_strip(ui, &mut state.forms);
+            }
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

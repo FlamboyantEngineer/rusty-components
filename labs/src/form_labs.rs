@@ -1,4 +1,5 @@
-//! The form and command labs: find bar, search pane, form, problem list and form layout.
+//! The form and command labs: find bar, search pane, form, problem list, form layout, property
+//! panel and four-side property strip.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -9,9 +10,12 @@ use egui::{Ui, text::LayoutJob};
 use rusty_components::{
     Arrangement, BooleanField, Button, Checkbox, EmptyNavigation, FindBar, FindBarResponse,
     FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode,
-    FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, PickerOption, Problem, ProblemList,
-    ReplaceMode, SearchPane, SearchPaneResponse, SearchResult, SearchStatus, SelectField, Severity,
-    TextField, TextFieldType, Theme, ValidationMode, Variant, theme::Weight,
+    FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, FourSideLink, FourSidePropertyStrip,
+    FourSideValueAlign, FourSides, Glyph, Input, PickerOption, Problem, ProblemList, PropertyCard,
+    PropertyGroup, PropertyIconGroup, PropertyIconGroupVariant, PropertyInheritance, PropertyPanel,
+    PropertyRow, PropertySection, PropertyStrip, PropertyStripCell, ReplaceMode, SearchPane,
+    SearchPaneResponse, SearchResult, SearchStatus, SelectField, Severity, Size, Switch, TextField,
+    TextFieldType, Theme, ValidationMode, Variant, theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -106,6 +110,7 @@ pub struct FormState {
     layout_next: Arc<AtomicUsize>,
     locked_layout: Vec<FormLayoutNode<bool>>,
     locked_selected: Option<String>,
+    property: PropertyLabState,
 }
 
 impl Default for FormState {
@@ -154,6 +159,7 @@ impl Default for FormState {
             layout_next: Arc::new(AtomicUsize::new(1)),
             locked_layout: locked_layout(),
             locked_selected: Some("street".to_owned()),
+            property: PropertyLabState::default(),
         }
     }
 }
@@ -816,4 +822,413 @@ pub fn form_layout(ui: &mut Ui, state: &mut FormState) {
             });
         },
     );
+}
+
+/// The values the property labs edit.
+#[derive(Debug)]
+struct PropertyLabState {
+    query: String,
+    width: String,
+    height: String,
+    font_size: String,
+    size_overridden: bool,
+    line_height: String,
+    align: usize,
+    wrap: bool,
+    border: String,
+    shadow: String,
+    offset: [String; 2],
+    narrow_query: String,
+    filtered_query: String,
+    margin: [String; 4],
+    margin_linked: [bool; 2],
+    padding: [String; 4],
+    padding_linked: [bool; 2],
+    inset: [String; 4],
+    wrong: [String; 4],
+}
+
+impl Default for PropertyLabState {
+    fn default() -> Self {
+        let text = |value: &str| value.to_owned();
+        Self {
+            query: String::new(),
+            width: text("320"),
+            height: text("auto"),
+            font_size: text("18"),
+            size_overridden: true,
+            line_height: text("1.5"),
+            align: 0,
+            wrap: true,
+            border: text("1"),
+            shadow: text("4"),
+            offset: [text("0"), text("2")],
+            narrow_query: String::new(),
+            filtered_query: text("size"),
+            margin: [text("8"), text("8"), text("16"), text("16")],
+            margin_linked: [true, false],
+            padding: [text("4"), text("4"), text("4"), text("4")],
+            padding_linked: [true, true],
+            inset: [text("0"), text("0"), text("12"), text("12")],
+            wrong: [text("8"), text("-4"), text("abc"), text("8")],
+        }
+    }
+}
+
+/// Draws `content` in a column `width` pixels wide, as a panel in a side bar.
+fn at_width(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 0.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            content(ui);
+        },
+    );
+}
+
+/// A text input filling its property row.
+fn property_input(ui: &mut Ui, label: &str, value: &mut String) {
+    ui.add(
+        Input::new(value)
+            .label(label)
+            .size(Size::Sm)
+            .width(ui.available_width()),
+    );
+}
+
+/// The sample panel's sections, shared by the wide and the narrow panel.
+fn property_sections(ui: &mut Ui, state: &mut PropertyState<'_>) {
+    let values = &mut *state.values;
+    let log = &mut *state.log;
+    let _ = PropertySection::new("Layout").key("layout").show(ui, |ui| {
+        let _ = PropertyRow::new("Width")
+            .unit("px")
+            .show(ui, |ui| property_input(ui, "Width", &mut values.width));
+        let _ = PropertyRow::new("Height")
+            .hint("auto follows the content.")
+            .show(ui, |ui| property_input(ui, "Height", &mut values.height));
+        let _ = PropertyRow::new("Offset")
+            .keywords(["X", "Y"])
+            .show(ui, |ui| {
+                PropertyStrip::new().show(ui, |ui| {
+                    for (index, axis) in ["X", "Y"].iter().enumerate() {
+                        PropertyStripCell::new(*axis, format!("Offset {axis}")).show(ui, |ui| {
+                            ui.add(
+                                Input::new(&mut values.offset[index])
+                                    .label(format!("Offset {axis}"))
+                                    .size(Size::Sm)
+                                    .width(56.0),
+                            );
+                        });
+                    }
+                });
+            });
+    });
+    let reset = std::cell::Cell::new(false);
+    let _ = PropertySection::new("Typography")
+        .key("typography")
+        .actions(|ui| {
+            if ui
+                .add(
+                    Button::icon(Glyph::ArrowPath, "Reset typography")
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm),
+                )
+                .clicked()
+            {
+                reset.set(true);
+            }
+        })
+        .show(ui, |ui| {
+            PropertyGroup::new().title("Font").show(ui, |ui| {
+                let size = PropertyRow::new("Size")
+                    .unit("px")
+                    .overridden(values.size_overridden)
+                    .inherited(PropertyInheritance::new("16 px").source("Body text"))
+                    .resettable(true)
+                    .show(ui, |ui| property_input(ui, "Size", &mut values.font_size));
+                if size.reset {
+                    values.size_overridden = false;
+                    "16".clone_into(&mut values.font_size);
+                    log.push("Size: reset to inherited".to_owned());
+                }
+                let _ = PropertyRow::new("Line height")
+                    .required(true)
+                    .show(ui, |ui| {
+                        property_input(ui, "Line height", &mut values.line_height);
+                    });
+            });
+            PropertyGroup::new().title("Paragraph").show(ui, |ui| {
+                let _ = PropertyRow::new("Alignment").show(ui, |ui| {
+                    let glyphs = [
+                        (Glyph::Bars3BottomLeft, "Align start"),
+                        (Glyph::Bars3CenterMiddle, "Align center"),
+                        (Glyph::Bars3, "Justify"),
+                    ];
+                    let mut group = PropertyIconGroup::new("Alignment")
+                        .variant(PropertyIconGroupVariant::Segmented);
+                    for (index, (glyph, name)) in glyphs.iter().enumerate() {
+                        group = group.button(
+                            Button::icon(*glyph, *name)
+                                .variant(Variant::Ghost)
+                                .size(Size::Sm)
+                                .selected(values.align == index),
+                        );
+                    }
+                    for (index, response) in group.show(ui).iter().enumerate() {
+                        if response.clicked() {
+                            values.align = index;
+                        }
+                    }
+                });
+                let _ = PropertyRow::new("Wrap text")
+                    .description("Long words break at the edge of the box.")
+                    .show(ui, |ui| ui.add(Switch::new(&mut values.wrap, "Wrap text")));
+            });
+        });
+    if reset.get() {
+        log.push("Typography: reset".to_owned());
+    }
+    let _ = PropertySection::new("Appearance")
+        .key("appearance")
+        .meta("2 effects")
+        .show(ui, |ui| {
+            let _ = PropertyCard::new("Border")
+                .summary(format!("{} px solid", values.border))
+                .default_expanded(true)
+                .show(ui, |ui| {
+                    let _ = PropertyRow::new("Border width").unit("px").show(ui, |ui| {
+                        property_input(ui, "Border width", &mut values.border);
+                    });
+                });
+            let _ = PropertyCard::new("Shadow")
+                .summary(format!("{} px blur", values.shadow))
+                .overridden(true)
+                .show(ui, |ui| {
+                    let _ = PropertyRow::new("Blur")
+                        .unit("px")
+                        .show(ui, |ui| property_input(ui, "Blur", &mut values.shadow));
+                });
+        });
+    let _ = PropertySection::new("Advanced")
+        .key("advanced")
+        .default_expanded(false)
+        .description("Settings most boxes leave alone.")
+        .show(ui, |ui| {
+            let _ = PropertyRow::new("Layer")
+                .keywords(["z-index", "stacking"])
+                .show(ui, |ui| ui.label("Auto"));
+        });
+}
+
+/// What the sample panel edits and where it logs.
+struct PropertyState<'s> {
+    values: &'s mut PropertyLabState,
+    log: &'s mut Vec<String>,
+}
+
+/// The property panel lab.
+pub fn property_panel(ui: &mut Ui, state: &mut FormState) {
+    let mut log = Vec::new();
+    section(
+        ui,
+        "A searchable panel",
+        "Sections with counts, groups, cards, inherited values and a filter; try “size” or “x”.",
+        |ui| {
+            at_width(ui, 560.0, |ui| {
+                let mut query = std::mem::take(&mut state.property.query);
+                let panel = PropertyPanel::new("text-box")
+                    .label("Text box properties")
+                    .searchable(true)
+                    .placeholder("Filter properties")
+                    .query(&mut query)
+                    .show(ui, |ui| {
+                        property_sections(
+                            ui,
+                            &mut PropertyState {
+                                values: &mut state.property,
+                                log: &mut log,
+                            },
+                        );
+                    });
+                if panel.query_changed {
+                    log.push(format!("Filter: “{query}”"));
+                }
+                state.property.query = query;
+            });
+        },
+    );
+    section(
+        ui,
+        "A filtered panel",
+        "The query “size” keeps the rows that match, opens their sections and marks the terms.",
+        |ui| {
+            at_width(ui, 560.0, |ui| {
+                let mut query = std::mem::take(&mut state.property.filtered_query);
+                let _ = PropertyPanel::new("filtered")
+                    .label("Filtered properties")
+                    .searchable(true)
+                    .query(&mut query)
+                    .show(ui, |ui| {
+                        property_sections(
+                            ui,
+                            &mut PropertyState {
+                                values: &mut state.property,
+                                log: &mut log,
+                            },
+                        );
+                    });
+                state.property.filtered_query = query;
+            });
+        },
+    );
+    section(
+        ui,
+        "A narrow panel",
+        "Below 360 pixels the labels stack over their controls.",
+        |ui| {
+            at_width(ui, 300.0, |ui| {
+                let mut query = std::mem::take(&mut state.property.narrow_query);
+                let _ = PropertyPanel::new("narrow")
+                    .label("Narrow properties")
+                    .query(&mut query)
+                    .show(ui, |ui| {
+                        property_sections(
+                            ui,
+                            &mut PropertyState {
+                                values: &mut state.property,
+                                log: &mut log,
+                            },
+                        );
+                    });
+                state.property.narrow_query = query;
+            });
+        },
+    );
+    section(
+        ui,
+        "An accordion, disabled",
+        "One section open at a time; a disabled panel keeps its triggers.",
+        |ui| {
+            at_width(ui, 420.0, |ui| {
+                let values = &mut state.property;
+                let panel = PropertyPanel::new("accordion")
+                    .label("Box settings")
+                    .accordion(true)
+                    .enabled(false)
+                    .show(ui, |ui| {
+                        for (title, label) in
+                            [("Size", "Width"), ("Spacing", "Gap"), ("Color", "Fill")]
+                        {
+                            let _ = PropertySection::new(title)
+                                .default_expanded(title == "Size")
+                                .show(ui, |ui| {
+                                    let _ = PropertyRow::new(label).show(ui, |ui| {
+                                        property_input(ui, label, &mut values.width);
+                                    });
+                                });
+                        }
+                    });
+                if panel.expanded_changed {
+                    log.push("Box settings: a section opened or closed".to_owned());
+                }
+            });
+        },
+    );
+    for event in log {
+        state.log(event);
+    }
+}
+
+/// The four-side property strip lab.
+pub fn four_side_property_strip(ui: &mut Ui, state: &mut FormState) {
+    let mut log = Vec::new();
+    let values = &mut state.property;
+    section(
+        ui,
+        "Linked sides",
+        "One toggle for all sides, or one per pair; linked boxes take a dashed border.",
+        |ui| {
+            at_width(ui, 560.0, |ui| {
+                let _ = PropertyPanel::new("spacing")
+                    .label("Spacing")
+                    .show(ui, |ui| {
+                        let margin = FourSidePropertyStrip::new("Margin", &mut values.margin)
+                            .link(FourSideLink::Pairs)
+                            .linked(&mut values.margin_linked)
+                            .unit("px")
+                            .show(ui);
+                        if margin.changed {
+                            log.push(format!("Margin: {:?}", values.margin));
+                        }
+                        if margin.linked_changed {
+                            log.push(format!("Margin linked: {:?}", values.margin_linked));
+                        }
+                        let padding = FourSidePropertyStrip::new("Padding", &mut values.padding)
+                            .link(FourSideLink::All)
+                            .linked(&mut values.padding_linked)
+                            .value_align(FourSideValueAlign::Center)
+                            .unit("px")
+                            .show(ui);
+                        if padding.changed {
+                            log.push(format!("Padding: {:?}", values.padding));
+                        }
+                    });
+            });
+        },
+    );
+    section(
+        ui,
+        "Logical sides, and wrong values",
+        "Flow-relative sides read Top, Bottom, Start and End; messages show once across the strip.",
+        |ui| {
+            at_width(ui, 560.0, |ui| {
+                let _ = PropertyPanel::new("logical")
+                    .label("Logical spacing")
+                    .show(ui, |ui| {
+                        let _ = FourSidePropertyStrip::new("Inset", &mut values.inset)
+                            .sides(FourSides::Logical)
+                            .link(FourSideLink::Pairs)
+                            .unit("px")
+                            .row(|row| row.hint("Start and end follow the reading direction."))
+                            .show(ui);
+                        let errors = values
+                            .wrong
+                            .clone()
+                            .map(|value| match value.parse::<f64>() {
+                                Ok(number) if number < 0.0 => {
+                                    Some("Use a value of 0 or more.".to_owned())
+                                }
+                                Ok(_) => None,
+                                Err(_) => Some("Enter a number.".to_owned()),
+                            });
+                        let _ = FourSidePropertyStrip::new("Border", &mut values.wrong)
+                            .errors(errors)
+                            .unit("px")
+                            .show(ui);
+                    });
+            });
+        },
+    );
+    section(
+        ui,
+        "A narrow panel",
+        "The strip tightens its gaps and boxes below 360 pixels.",
+        |ui| {
+            at_width(ui, 300.0, |ui| {
+                let _ = PropertyPanel::new("narrow-spacing")
+                    .label("Narrow spacing")
+                    .show(ui, |ui| {
+                        let _ = FourSidePropertyStrip::new("Margin", &mut values.margin)
+                            .link(FourSideLink::Pairs)
+                            .linked(&mut values.margin_linked)
+                            .show(ui);
+                    });
+            });
+        },
+    );
+    for event in log {
+        state.log(event);
+    }
 }
