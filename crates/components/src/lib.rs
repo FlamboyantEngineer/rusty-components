@@ -34,6 +34,7 @@ mod character_grid;
 mod chart;
 mod choice;
 mod choice_group;
+mod color_field;
 mod color_swatch;
 mod combobox;
 mod common;
@@ -145,6 +146,7 @@ pub use chart::{
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
+pub use color_field::{ColorField, ColorFieldResponse, ColorFormat};
 pub use color_swatch::{
     ColorSwatch, ColorSwatchButton, ColorSwatchPicker, SwatchItem, SwatchLayout,
     SwatchPickResponse, SwatchSize, is_swatch_color, swatch_name,

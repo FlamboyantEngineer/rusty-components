@@ -149,6 +149,23 @@ pub const MASK_TOO_LONG: &str = "Too long for this format. Nothing was pasted.";
 /// `noColor`: names an empty color swatch.
 pub const NO_COLOR: &str = "No color";
 
+/// `colorUnreadable`: a color text that is no color.
+pub const COLOR_UNREADABLE: &str = "Enter a color, such as #3366ff.";
+
+/// `hexColor`: names a color picker's hex input.
+pub const HEX_COLOR: &str = "Hex color";
+
+/// `colorFormat`: names a color picker's format choice.
+pub const COLOR_FORMAT: &str = "Color format";
+
+/// Names a color picker's saturation and brightness area.
+pub const SATURATION_BRIGHTNESS: &str = "Saturation and brightness";
+
+/// `colorPicker`: names a typing color field's picker button, such as `Accent picker`.
+pub fn color_picker(label: &str) -> String {
+    format!("{label} picker")
+}
+
 /// `colorSwatches`: names a color swatch picker.
 pub const COLOR_SWATCHES: &str = "Color swatches";
 

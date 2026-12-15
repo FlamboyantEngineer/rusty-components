@@ -90,6 +90,8 @@ pub enum Lab {
     PeriodField,
     /// IANA time zones.
     TimeZoneField,
+    /// Colors picked or typed.
+    ColorField,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -299,6 +301,7 @@ impl Lab {
         Self::RelativeDateField,
         Self::PeriodField,
         Self::TimeZoneField,
+        Self::ColorField,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -420,6 +423,7 @@ impl Lab {
             Self::RelativeDateField => "relative-date-field",
             Self::PeriodField => "period-field",
             Self::TimeZoneField => "time-zone-field",
+            Self::ColorField => "color-field",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -547,6 +551,7 @@ impl Lab {
             Self::RelativeDateField => "Relative date field",
             Self::PeriodField => "Period field",
             Self::TimeZoneField => "Time zone field",
+            Self::ColorField => "Color field",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -704,6 +709,9 @@ impl Lab {
             Self::PeriodField => "A calendar month or a year chosen from a page of twelve.",
             Self::TimeZoneField => {
                 "An IANA time zone chosen from a searchable list, each zone with its offset from UTC."
+            }
+            Self::ColorField => {
+                "A color picked from an area, sliders, inputs and swatches, or typed in any CSS form."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -969,6 +977,7 @@ impl Lab {
             Self::RelativeDateField => picker_labs::relative_date_field(ui, &mut state.pickers),
             Self::PeriodField => picker_labs::period_field(ui, &mut state.pickers),
             Self::TimeZoneField => picker_labs::time_zone_field(ui, &mut state.pickers),
+            Self::ColorField => picker_labs::color_field(ui, &mut state.pickers),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),

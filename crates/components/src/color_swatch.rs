@@ -71,7 +71,13 @@ fn faded(ui: &Ui, disabled: bool, theme: &Theme) -> Painter {
 /// Paints a checkerboard of `tile` squares in `rect` (`repeating-conic-gradient(border 0 25%,
 /// canvas 0 50%)`): the top right and bottom left quarter of each tile in the border color, the
 /// rest in the canvas color, rounded with the box at its corners.
-fn paint_checkerboard(painter: &Painter, rect: Rect, corner: f32, tile: f32, theme: &Theme) {
+pub(crate) fn paint_checkerboard(
+    painter: &Painter,
+    rect: Rect,
+    corner: f32,
+    tile: f32,
+    theme: &Theme,
+) {
     let rounding = CornerRadius::same(corner.round() as u8);
     painter.rect_filled(rect, rounding, theme.canvas());
     let half = tile / 2.0;
@@ -107,7 +113,7 @@ fn paint_checkerboard(painter: &Painter, rect: Rect, corner: f32, tile: f32, the
 
 /// Paints a swatch of `color` (none: empty) in `rect`: the color over a checkerboard, and an inset
 /// strong border (`box-shadow: inset 0 0 0 1px var(--ref-border-strong)`).
-fn paint_swatch(
+pub(crate) fn paint_swatch(
     painter: &Painter,
     rect: Rect,
     color: Option<Color32>,
