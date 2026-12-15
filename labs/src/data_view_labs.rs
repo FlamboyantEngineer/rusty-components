@@ -14,8 +14,8 @@ use rusty_components::{
     RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
     SegmentedChoice, SelectionMode, Size, SortDescriptor, Table, TableColumn, TableSlot,
     TableState, Theme, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale,
-    Tone, Variant, apply_board_move, apply_column_move, apply_table_move, format_table_csv,
-    set_relation, toggle_relation,
+    TimelineView, Tone, Variant, apply_board_move, apply_column_move, apply_table_move,
+    format_table_csv, set_relation, toggle_relation,
 };
 use rusty_theme::Weight;
 
@@ -191,6 +191,17 @@ pub fn timeline(ui: &mut Ui, state: &mut DataViewState) {
                     state.events.last().map_or("none", String::as_str)
                 ),
             );
+        },
+    );
+    section(
+        ui,
+        "Table view",
+        "The same items as a table: Item, Row, Start, End and Progress, in row order and then by first day. Item, Row, Start and End sort; selecting rows here selects the items in the chart above.",
+        |ui| {
+            let _ = Timeline::new("Product plan items", &state.rows, &state.items)
+                .selection(SelectionMode::Multiple, &mut state.selection)
+                .view(TimelineView::Table)
+                .show(ui);
         },
     );
 }

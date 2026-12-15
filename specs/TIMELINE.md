@@ -9,7 +9,7 @@ grouped and collapsed; items move and resize by pointer and keyboard, and the ow
 change (`TimelineResponse::change`). Days are `Date`s, so no time zone moves them; egui has no
 clock that knows the reader's zone, so the owner passes `today`.
 
-Not ported: the table view (it follows the table port), row property columns, assignees, item
+Not ported: row property columns (duration, dependencies), assignees and their table column, item
 links and menus, chunked drawing of long timelines (egui draws only what the viewport shows),
 right-to-left axes.
 
@@ -66,6 +66,19 @@ right-to-left axes.
 - **2.4** With a `selection` mode, pressing an item (a click, Enter or Space) toggles it: `Single`
   replaces the selection or empties it, `Multiple` adds or removes the item. A selected item has a
   2 px accent border.
+
+## RC-TIMELINE-3 Table view
+
+- **3.1** `view(TimelineView::Table)` shows a `Table` named like the timeline in place of the chart,
+  with one row per item whose row the timeline has, in row order (groups and their rows alike) and
+  then by first day, and the columns Item (the row header), Row, Start, End (empty for milestones)
+  and Progress (a bar's progress as RC-TIMELINE-1.5 reads it, as a whole percentage, empty without
+  one), headed `Item`, `Row`, `Start`, `End` and `Progress`; days read in the medium style
+  (`Mar 2, 2026`). Item, Row, Start and End sort. The table shares the timeline's selection mode
+  and selection, kept to current items; the table's own sort lives in egui memory under the
+  timeline's id.
+- **3.2** The table view builds none of the chart's range, visible rows, axis, placements and
+  connectors.
 
 ## RC-TIMELINE-4 Accessibility
 

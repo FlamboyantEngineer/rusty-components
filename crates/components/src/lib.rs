@@ -638,7 +638,7 @@ pub use three_way_merge::{MergeChunk, MergeChunkKind, merge_three_way};
 pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
 pub use timeline::{
     Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
-    TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale,
+    TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale, TimelineView,
 };
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};

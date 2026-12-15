@@ -893,6 +893,21 @@ pub const INSERT: &str = "Insert";
 /// `timeline`: names a timeline without a label.
 pub const TIMELINE: &str = "Timeline";
 
+/// `timelineItemColumn`: the table view's item column.
+pub const TIMELINE_ITEM_COLUMN: &str = "Item";
+
+/// `timelineRowColumn`: the table view's row column.
+pub const TIMELINE_ROW_COLUMN: &str = "Row";
+
+/// `timelineStartColumn`: the table view's first day column.
+pub const TIMELINE_START_COLUMN: &str = "Start";
+
+/// `timelineEndColumn`: the table view's last day column.
+pub const TIMELINE_END_COLUMN: &str = "End";
+
+/// `timelineProgressColumn`: the table view's progress column.
+pub const TIMELINE_PROGRESS_COLUMN: &str = "Progress";
+
 /// `timelineDates`: a bar's days.
 pub fn timeline_dates(start: &str, end: &str) -> String {
     format!("{start} to {end}")
