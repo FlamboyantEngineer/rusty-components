@@ -31,8 +31,8 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - name: System libraries for the native labs
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
+      - name: System libraries for the native labs and a color emoji font for the emoji tests
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev fonts-noto-color-emoji
       - name: Format
         run: cargo fmt --all --check
       - name: Lint

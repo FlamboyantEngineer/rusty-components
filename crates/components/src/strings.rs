@@ -645,6 +645,18 @@ pub const RANGE_TO: &str = "To";
 /// `contains`: names a text column filter's field.
 pub const CONTAINS: &str = "Contains";
 
+/// `emptyValue`: a group heading's value for rows without one.
+pub const EMPTY_VALUE: &str = "Empty";
+
+/// `groupHeading`: a group header row's heading, "Color: Red".
+#[must_use]
+pub fn group_heading(grouping: &str, value: &str) -> String {
+    format!("{grouping}: {value}")
+}
+
+/// `summary`: names a table's summary row.
+pub const SUMMARY: &str = "Summary";
+
 /// `filterRange`: a range of numbers in a condition, "2 and 5".
 #[must_use]
 pub fn filter_range(start: &str, end: &str) -> String {

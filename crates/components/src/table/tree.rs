@@ -103,6 +103,8 @@ pub(super) enum NodeKind {
     Data,
     /// The full-width detail row under an expanded row (RC-TABLE-9.2).
     Detail,
+    /// A group header row (RC-TABLE-13.2); its `row` is the group's first row.
+    Group,
 }
 
 /// A drawn body row.
@@ -116,8 +118,10 @@ pub(super) struct Node<'a, T> {
     /// Whether it expands: it has nested rows or detail.
     pub expandable: bool,
     pub expanded: bool,
-    /// The key of the row it is nested under.
+    /// The key of the row or group it is nested under.
     pub parent: Option<String>,
+    /// A group header row's group, by its place among the pass's groups (RC-TABLE-13.2).
+    pub group: Option<usize>,
 }
 
 /// A detail row's key.
@@ -160,6 +164,7 @@ pub(super) fn lay_out<'a, T>(
             expandable: with_detail || !forest.children[at].is_empty(),
             expanded: open,
             parent,
+            group: None,
         });
         if open && with_detail {
             nodes.push(Node {
@@ -170,6 +175,7 @@ pub(super) fn lay_out<'a, T>(
                 expandable: false,
                 expanded: false,
                 parent: Some(row_key),
+                group: None,
             });
         }
     }

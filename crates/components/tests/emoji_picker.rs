@@ -8,10 +8,11 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, CustomEmoji, EMOJI_SEARCH_LIMIT, EmojiCategory, EmojiEntry, EmojiFilter, EmojiPicker,
-    EmojiSelection, NativeEmoji, Placement, RECENT_EMOJI_LIMIT, SkinTone, add_recent_emoji,
-    apply_skin_tone, bundled_emoji, filter_native_emoji, is_country_flag, parse_emoji_data,
-    plain_glyph, resolve_emoji_keys, search_emoji, to_emoji_selection, to_hexcode,
+    Button, CustomEmoji, EMOJI_SEARCH_LIMIT, EmojiArt, EmojiCategory, EmojiEntry, EmojiFilter,
+    EmojiPicker, EmojiSelection, NativeEmoji, Placement, RECENT_EMOJI_LIMIT, SkinTone,
+    add_recent_emoji, apply_skin_tone, bundled_emoji, filter_native_emoji, is_country_flag,
+    parse_emoji_data, plain_glyph, resolve_emoji_keys, search_emoji, to_emoji_selection,
+    to_hexcode,
 };
 
 const SAMPLE: &str = "smileys\n\
@@ -204,11 +205,16 @@ struct Lab {
 }
 
 fn harness(recent: &[&str], custom: bool) -> Harness<'static, Lab> {
+    harness_drawn(recent, custom, EmojiArt::default())
+}
+
+fn harness_drawn(recent: &[&str], custom: bool, art: EmojiArt) -> Harness<'static, Lab> {
     Harness::builder()
         .with_size(egui::vec2(360.0, 420.0))
         .build_ui_state(
             move |ui, lab: &mut Lab| {
                 let mut picker = EmojiPicker::new("emoji")
+                    .art(art)
                     .recent(&mut lab.recent)
                     .skin_tone(&mut lab.tone);
                 if custom {
@@ -389,12 +395,8 @@ fn custom_emoji_have_a_tab() {
     assert_eq!(harness.state().recent, [":orbit:"]);
 }
 
-// RC-EMOJI-PICKER-5.1, RC-EMOJI-PICKER-2.4: drawn from the color images, every bundled emoji
-// with an image is offered, sequences included, and a tone applies to the grid and the choice.
-#[test]
-#[cfg(feature = "color-emoji")]
-fn color_images_offer_sequences_and_tones() {
-    let mut harness = harness(&[], false);
+/// Chooses the dark waving hand and finds a joined sequence, as a picker that draws tones does.
+fn choose_toned_hand_and_find_a_sequence(mut harness: Harness<'_, Lab>) {
     harness.run();
     harness.get_by_role_and_label(Role::RadioGroup, "Skin tone");
     harness
@@ -424,6 +426,36 @@ fn color_images_offer_sequences_and_tones() {
     harness.get_by_role_and_label(Role::Row, "man student");
 }
 
+// RC-EMOJI-PICKER-5.1, RC-EMOJI-PICKER-2.4: drawn from the color images, every bundled emoji
+// with an image is offered, sequences included, and a tone applies to the grid and the choice.
+#[test]
+#[cfg(feature = "color-emoji")]
+fn color_images_offer_sequences_and_tones() {
+    assert_eq!(EmojiArt::Twemoji.available(), EmojiArt::Twemoji);
+    choose_toned_hand_and_find_a_sequence(harness_drawn(&[], false, EmojiArt::Twemoji));
+}
+
+// RC-EMOJI-PICKER-5.1: by default the picker draws in the system's color emoji font, as
+// ui-components does, offering what it draws as one glyph, sequences and tones included. CI
+// installs Noto Color Emoji; elsewhere install a color emoji font to run this test.
+#[test]
+#[cfg(feature = "system-emoji")]
+fn system_font_draws_sequences_and_tones() {
+    assert!(
+        rusty_components::system_emoji_font().is_some(),
+        "no color emoji font is installed (install Noto Color Emoji)"
+    );
+    assert_eq!(EmojiArt::default(), EmojiArt::System);
+    assert_eq!(EmojiArt::System.available(), EmojiArt::System);
+    choose_toned_hand_and_find_a_sequence(harness_drawn(&[], false, EmojiArt::System));
+}
+
+// RC-EMOJI-PICKER-5.1: the font's glyphs need no feature or font.
+#[test]
+fn font_art_is_always_available() {
+    assert_eq!(EmojiArt::Font.available(), EmojiArt::Font);
+}
+
 // RC-EMOJI-PICKER-5.1, RC-EMOJI-PICKER-2.4: in monochrome, egui's built-in fonts draw no tone
 // modifiers, so the tone choice is hidden; only emoji drawn as one glyph are offered.
 #[test]
@@ -431,7 +463,7 @@ fn monochrome_leaves_out_undrawable_emoji_and_tones() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(360.0, 420.0))
         .build_ui(|ui| {
-            let _ = EmojiPicker::new("mono").monochrome(true).show(ui);
+            let _ = EmojiPicker::new("mono").art(EmojiArt::Font).show(ui);
         });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::RadioGroup).count(), 0);

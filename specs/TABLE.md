@@ -11,15 +11,15 @@ selection and the widths the reader set. Every change lands in the state and is 
 
 Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
 and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
-moving, pinning and groups), column filters, row reordering, nested and detail rows and cell
-editing. Not ported yet: the layout persisted by key (the owner keeps `TableState`, serializable
-with the `persistence` feature), time zones for date filters (days are read as written), input
-method composition in the cell editor, the drag preview, the
-summary row and loading more, row groups, cell ranges and the clipboard, the selection bar and bulk
-edit, CSV, the edit history, pinned rows and reveal handles. Also not ported: locale collation
-(text orders by folded Unicode code points, naturally for digits), right-to-left mirroring,
-measured custom cells (a custom cell is a row tall), and the reuse of derivations across passes
-(the rows are searched and sorted each pass).
+moving, pinning and groups), column filters, row reordering, nested and detail rows, cell editing,
+the summary row, loading more and row groups. Not ported yet: the layout persisted by key (the owner
+keeps `TableState`, serializable with the `persistence` feature), time zones for date filters (days
+are read as written), input method composition in the cell editor, the drag preview, the date
+grouping's time zone, groups' own value order (`compareValues`), reordering inside groups, cell
+ranges and the clipboard, the selection bar and bulk edit, CSV, the edit history, pinned rows and
+reveal handles. Also not ported: locale collation (text orders by folded Unicode code points,
+naturally for digits), right-to-left mirroring, measured custom cells (a custom cell is a row tall),
+and the reuse of derivations across passes (the rows are searched and sorted each pass).
 
 ## RC-TABLE-1 Columns and rows
 
@@ -248,3 +248,47 @@ measured custom cells (a custom cell is a row tall), and the reuse of derivation
 - **11.5** An editor whose row leaves the drawn rows, or whose column hides or stops being
   editable, closes the same way; focus it held goes back to the grid, and the row or column coming
   back does not reopen it.
+
+## RC-TABLE-12 Summary and loading more
+
+- **12.1** When a drawn column has a `footer`, a summary row follows the rows (after the loader
+  and the trailing row): a cell per column on the surface under a 1 point border, in the strong
+  weight, aligned as its column, holding the footer's text from every top-level row the table
+  presents across pages, and empty under the other columns. Pinned cells keep the surface. The
+  row is named `Summary`, is the grid's last row, takes focus (Down from the last row, Up back)
+  but is never selected or activated, and a notice hides it. A table with a sticky header keeps
+  it at the view's bottom.
+- **12.2** With `load_more`, `TableResponse::load_more` asks for more rows when the end of the
+  rows scrolls into view while nothing loads (no loading notice, no error, no `loading_more`):
+  once while the end stays in view, and again after the rows changed. While `loading_more`, a
+  loader row after the rows shows the loading `EmptyState` reading the loading message
+  (`.ui-table__loader > * { padding: 4px 8px }`); with no rows it stands alone in place of the
+  empty notice.
+
+## RC-TABLE-13 Row groups
+
+- **13.1** `group_by` draws the current page's rows, once filtered and sorted, under group header
+  rows: one per value of its first `GroupBy`, holding the groups of the next, and so on. A
+  `GroupBy::column` groups by a column's values (hidden or not; an unknown id is skipped), a
+  `GroupBy::computed` by its own value. Rows keep their order inside a group. Values group by kind
+  as well as value, so `1`, `"1"`, `true` and `"true"` make four groups; all empty values make one
+  group. Groups order as the sort orders values (text first, then numbers, yes or no and days), the
+  same kinds' equal values by kind, descending while the table sorts their column descending, the
+  empty group last. Each group's key is the path of grouping ids and values under
+  `ui-table-group:`, `%`, `/`, `=` and `:` escaped, numbers, yes or no and days marked `:number`,
+  `:boolean` and `:date`, a nested group's path starting with its group's key; a key equal to a row
+  key or another group's takes the first free `:<n>` suffix. The grid reads as a tree grid; group
+  rows and rows carry their level, nested rows under their row.
+- **13.2** A group header row is 36 points tall (32 small) on the surface: under the first data
+  column, indented by its level, the expand button, the strong heading `<grouping>: <value>`
+  (`Empty` for empty values, a day in the medium style, numbers as cells show them) and the row
+  count in a round pill on the hover fill. It is named by its heading and the count's words
+  (`Color: Red 2 items`), takes focus, and is never selected, dragged or activated. Grouping
+  suspends row reordering.
+- **13.3** A later column's `aggregate` fills its cell in each group row in the strong weight:
+  `Count` counts the values that are not empty, `Sum`, `Min` and `Max` take the finite numbers and
+  show nothing without any, `Custom` gives the text from the group's rows.
+- **13.4** Groups are expanded until collapsed: the expand button, or Left and Right on a focused
+  group row, collapses and expands it; Left on an expanded nested group row moves to the group it
+  is in once it is collapsed. The collapsed keys are `TableState::collapsed_groups`, reported in
+  `groups_changed`, keeping the keys of groups not drawn now. Groups work in windowed tables.

@@ -5,16 +5,17 @@ use std::collections::BTreeSet;
 
 use egui::Ui;
 use rusty_components::{
-    Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
+    Aggregate, Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
     CalendarViewState, Card, CellValue, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
     ColumnLabels, ColumnPin, ColumnWidth, DashboardGrid, DashboardItem, DashboardTile,
     DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, DragTrigger,
-    DropPosition, Glyph, MatrixItem, MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup,
-    RelationAxisOperation, RelationKind, RelationMatrix, RowMark, SegmentedChoice, SelectionMode,
-    Size, SortDescriptor, Table, TableColumn, TableSlot, TableState, Theme, Timeline,
-    TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone, Variant, apply_board_move,
-    apply_column_move, apply_table_move, set_relation, toggle_relation,
+    DropPosition, Glyph, GroupBy, MatrixItem, MatrixRelation, MenuEntry, RelationAxis,
+    RelationAxisGroup, RelationAxisOperation, RelationKind, RelationMatrix, RowMark,
+    SegmentedChoice, SelectionMode, Size, SortDescriptor, Table, TableColumn, TableSlot,
+    TableState, Theme, Timeline, TimelineDependency, TimelineItem, TimelineRow, TimelineScale,
+    Tone, Variant, apply_board_move, apply_column_move, apply_table_move, set_relation,
+    toggle_relation,
 };
 use rusty_theme::Weight;
 
@@ -1064,6 +1065,10 @@ struct TableLab {
     assemblies: Vec<Assembly>,
     pages: TableState,
     large: TableState,
+    more: TableState,
+    grouped: TableState,
+    more_rows: Vec<Stock>,
+    more_since: Option<f64>,
     paged_rows: Vec<Stock>,
     large_rows: Vec<Stock>,
     added: usize,
@@ -1163,6 +1168,10 @@ impl Default for TableLab {
             assemblies: assemblies(),
             pages: TableState::default(),
             large: TableState::default(),
+            more: TableState::default(),
+            grouped: TableState::default(),
+            more_rows: stock(20),
+            more_since: None,
             paged_rows: stock(240),
             large_rows: stock(10_000),
             added: 0,
@@ -1186,6 +1195,43 @@ fn fruit_columns<'a>() -> Vec<TableColumn<'a, Fruit>> {
             .align(ColumnAlign::End)
             .sortable(true),
     ]
+}
+
+/// The loading more section: rows arrive 20 at a time, three seconds after the end comes into
+/// view.
+fn loading_more(ui: &mut Ui, lab: &mut TableLab, columns: &[TableColumn<'_, Stock>]) {
+    section(
+        ui,
+        "Loading more",
+        "Scroll to the end: the table asks for more rows, shows a loader while they arrive, and asks again once they did, up to 100 rows.",
+        |ui| {
+            let now = ui.input(|input| input.time);
+            let loading = lab.more_since.is_some_and(|since| now - since < 3.0);
+            if lab.more_since.is_some() && !loading {
+                lab.more_since = None;
+                let start = lab.more_rows.len();
+                lab.more_rows
+                    .extend(stock(100).into_iter().skip(start).take(20));
+            }
+            if loading {
+                ui.ctx().request_repaint();
+            }
+            let response = Table::new("Arriving stock", &lab.more_rows, columns, |row| {
+                row.id.clone()
+            })
+            .max_height(300.0)
+            .sticky_header(true)
+            .load_more(lab.more_rows.len() < 100)
+            .loading_more(loading)
+            .loading_message("Loading more stock")
+            .size(Size::Sm)
+            .show(ui, &mut lab.more);
+            if response.load_more && lab.more_since.is_none() {
+                lab.more_since = Some(now);
+            }
+            caption(ui, &format!("{} rows loaded.", lab.more_rows.len()));
+        },
+    );
 }
 
 fn stock_columns<'a>() -> Vec<TableColumn<'a, Stock>> {
@@ -1395,21 +1441,28 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
     nested_rows(ui, lab);
     column_filters(ui, lab);
     cell_editing(ui, lab);
+    let mut summed = stock_columns();
     let stock_columns = stock_columns();
+    summed[0] = TableColumn::new("name", "Name", |row: &Stock| row.name.as_str().into())
+        .sortable(true)
+        .footer(|rows| format!("{} items", rows.len()));
+    summed[2] = TableColumn::new("amount", "Amount", |row: &Stock| row.amount.into())
+        .align(ColumnAlign::End)
+        .sortable(true)
+        .footer(|rows| rows.iter().map(|row| row.amount).sum::<u32>().to_string());
     section(
         ui,
         "Pages",
-        "240 rows, 10 at a time; sorting or searching returns to the first page.",
+        "240 rows, 10 at a time; sorting or searching returns to the first page. The summary row counts and totals every row the search keeps, on every page.",
         |ui| {
-            let _ = Table::new("Stock", &lab.paged_rows, &stock_columns, |row| {
-                row.id.clone()
-            })
-            .filterable(true)
-            .page_size(10)
-            .size(Size::Sm)
-            .show(ui, &mut lab.pages);
+            let _ = Table::new("Stock", &lab.paged_rows, &summed, |row| row.id.clone())
+                .filterable(true)
+                .page_size(10)
+                .size(Size::Sm)
+                .show(ui, &mut lab.pages);
         },
     );
+    loading_more(ui, lab, &stock_columns);
     section(
         ui,
         "Many rows",
@@ -1422,6 +1475,43 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             .max_height(360.0)
             .selection_mode(SelectionMode::Multiple)
             .show(ui, &mut lab.large);
+        },
+    );
+    row_groups(ui, lab);
+}
+
+fn row_groups(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Row groups",
+        "Rows group by Color, then by weight class. Each heading counts its rows; Origin counts the origins and Weight sums the group. Collapse a group with its chevron, or focus its row and press Left; sort Color to reverse the groups.",
+        |ui| {
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into()).sortable(true),
+                TableColumn::new("origin", "Origin", |row: &Fruit| row.origin.into())
+                    .aggregate(Aggregate::Count),
+                TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End)
+                    .sortable(true)
+                    .aggregate(Aggregate::Sum),
+            ];
+            let response = Table::new("Grouped fruit", &lab.fruit, &columns, |row| row.id.clone())
+                .group_by(vec![
+                    GroupBy::column("color"),
+                    GroupBy::computed("class", "Class", |row: &Fruit| {
+                        if row.weight >= 60 { "Heavy" } else { "Light" }.into()
+                    }),
+                ])
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &mut lab.grouped);
+            if response.groups_changed {
+                lab.log.push("groups changed".to_owned());
+            }
+            caption(
+                ui,
+                &format!("Collapsed groups: {}.", lab.grouped.collapsed_groups.len()),
+            );
         },
     );
 }

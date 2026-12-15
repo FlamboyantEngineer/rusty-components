@@ -1,7 +1,104 @@
-//! How the picker draws a standard emoji: a color Twemoji image when the `color-emoji` feature
-//! bundles them, else the font's monochrome glyph (RC-EMOJI-PICKER-5.1).
+//! How the picker draws a standard emoji (RC-EMOJI-PICKER-5.1): in the system's color emoji font
+//! (`system-emoji`), else as a bundled color Twemoji image (`color-emoji`), else as the font's
+//! monochrome glyph.
 
 use egui::{Align2, Color32, FontId, Rect, Ui, vec2};
+
+#[cfg(feature = "system-emoji")]
+use super::system;
+
+/// How an emoji picker draws the standard emoji.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EmojiArt {
+    /// The system's color emoji font, as ui-components draws them: Apple Color Emoji, Segoe UI
+    /// Emoji, Noto Color Emoji or another installed one natively, the browser's emoji fonts on
+    /// the web. An emoji the font lacks falls back to [`EmojiArt::Twemoji`]. Needs the
+    /// `system-emoji` feature; without it, or without such a font, it is `Twemoji`.
+    System,
+    /// The bundled Twemoji images. Needs the `color-emoji` feature; without it, it is `Font`.
+    Twemoji,
+    /// The picker font's monochrome glyphs, offering only the emoji and skin tones it draws.
+    Font,
+}
+
+impl Default for EmojiArt {
+    /// `System` when the `system-emoji` feature is on, else `Twemoji` when `color-emoji` is,
+    /// else `Font`.
+    fn default() -> Self {
+        if cfg!(feature = "system-emoji") {
+            Self::System
+        } else if COLOR_IMAGES {
+            Self::Twemoji
+        } else {
+            Self::Font
+        }
+    }
+}
+
+impl EmojiArt {
+    /// What this build and platform can draw: `System` without the feature or a system font
+    /// falls back to `Twemoji`, and `Twemoji` without its feature to `Font`.
+    #[must_use]
+    pub fn available(self) -> Self {
+        match self {
+            Self::System if has_system_font() => Self::System,
+            Self::System | Self::Twemoji if COLOR_IMAGES => Self::Twemoji,
+            _ => Self::Font,
+        }
+    }
+
+    /// Whether it draws in color images rather than the font.
+    pub(super) fn is_color(self) -> bool {
+        self != Self::Font
+    }
+}
+
+/// Whether there is a system color emoji font to draw with.
+fn has_system_font() -> bool {
+    #[cfg(feature = "system-emoji")]
+    {
+        system::family().is_some()
+    }
+    #[cfg(not(feature = "system-emoji"))]
+    {
+        false
+    }
+}
+
+/// The system's color emoji font family (`Noto Color Emoji`), or "the browser's color emoji
+/// font" on the web; `None` without one or without the `system-emoji` feature.
+pub fn system_emoji_font() -> Option<String> {
+    #[cfg(feature = "system-emoji")]
+    {
+        system::family()
+    }
+    #[cfg(not(feature = "system-emoji"))]
+    {
+        None
+    }
+}
+
+/// Whether the system font draws `glyph` as one color emoji.
+fn system_draws(glyph: &str) -> bool {
+    #[cfg(feature = "system-emoji")]
+    {
+        system::draws(&drawn_text(glyph))
+    }
+    #[cfg(not(feature = "system-emoji"))]
+    {
+        let _ = glyph;
+        false
+    }
+}
+
+/// Whether `art` (as [`EmojiArt::available`] gives it) draws `glyph` as a color image.
+pub(super) fn draws_image(glyph: &str, art: EmojiArt) -> bool {
+    match art {
+        EmojiArt::System => system_draws(glyph) || has_image(glyph),
+        EmojiArt::Twemoji => has_image(glyph),
+        EmojiArt::Font => false,
+    }
+}
 
 /// The text a font draws for a glyph: without variation selectors, which have no glyph.
 pub(super) fn drawn_text(unicode: &str) -> String {
@@ -11,22 +108,59 @@ pub(super) fn drawn_text(unicode: &str) -> String {
 /// Whether the bundled color images are in this build.
 pub(super) const COLOR_IMAGES: bool = cfg!(feature = "color-emoji");
 
-#[cfg(feature = "color-emoji")]
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
 mod images {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
     use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
     use egui::{ColorImage, Context};
+    #[cfg(feature = "color-emoji")]
     use twemoji_assets::png::PngTwemojiAsset;
 
     /// The URI scheme of the bundled images.
     pub const SCHEME: &str = "rusty-emoji://";
 
+    /// The URI scheme of the system font's images (`rusty-emoji://system/😀`).
+    pub const SYSTEM_SCHEME: &str = "rusty-emoji://system/";
+
     /// The bundled Twemoji image of a glyph, matched as is or without variation selectors.
-    pub fn asset(glyph: &str) -> Option<&'static PngTwemojiAsset> {
+    #[cfg(feature = "color-emoji")]
+    pub fn asset(glyph: &str) -> Option<&'static [u8]> {
         PngTwemojiAsset::from_emoji(glyph)
             .or_else(|| PngTwemojiAsset::from_emoji(&super::drawn_text(glyph)))
+            .map(|asset| asset.data.0)
+    }
+
+    #[cfg(not(feature = "color-emoji"))]
+    pub fn asset(_glyph: &str) -> Option<&'static [u8]> {
+        None
+    }
+
+    /// The system font's image of `text`.
+    #[cfg(feature = "system-emoji")]
+    fn system_image(text: &str) -> Option<Arc<ColorImage>> {
+        super::super::system::image(text)
+    }
+
+    #[cfg(not(feature = "system-emoji"))]
+    fn system_image(_text: &str) -> Option<Arc<ColorImage>> {
+        None
+    }
+
+    /// Decodes a bundled PNG.
+    #[cfg(feature = "color-emoji")]
+    fn decode(bytes: &[u8]) -> Result<ColorImage, LoadError> {
+        let rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+            .map_err(|error| LoadError::Loading(error.to_string()))?
+            .to_rgba8();
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        Ok(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
+    }
+
+    #[cfg(not(feature = "color-emoji"))]
+    fn decode(_bytes: &[u8]) -> Result<ColorImage, LoadError> {
+        Err(LoadError::NotSupported)
     }
 
     /// Decodes the bundled images on demand, keeping each once decoded.
@@ -41,6 +175,11 @@ mod images {
         }
 
         fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+            if let Some(text) = uri.strip_prefix(SYSTEM_SCHEME) {
+                return system_image(text)
+                    .map(|image| ImagePoll::Ready { image })
+                    .ok_or_else(|| LoadError::Loading(format!("the system font lacks {text}")));
+            }
             let Some(glyph) = uri.strip_prefix(SCHEME) else {
                 return Err(LoadError::NotSupported);
             };
@@ -55,16 +194,15 @@ mod images {
             }
             let bytes = asset(glyph)
                 .ok_or_else(|| LoadError::Loading(format!("no bundled image for {glyph}")))?;
-            let rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-                .map_err(|error| LoadError::Loading(error.to_string()))?
-                .to_rgba8();
-            let size = [rgba.width() as usize, rgba.height() as usize];
-            let image = Arc::new(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()));
+            let image = Arc::new(decode(bytes)?);
             decoded.insert(glyph.to_owned(), image.clone());
             Ok(ImagePoll::Ready { image })
         }
 
         fn forget(&self, uri: &str) {
+            if uri.starts_with(SYSTEM_SCHEME) {
+                return;
+            }
             if let (Some(glyph), Ok(mut decoded)) = (uri.strip_prefix(SCHEME), self.decoded.lock())
             {
                 decoded.remove(glyph);
@@ -107,12 +245,9 @@ pub(super) fn has_image(glyph: &str) -> bool {
     }
 }
 
-/// Makes the bundled images loadable in `ui`'s context.
+/// Makes the color images loadable in `ui`'s context.
 pub(super) fn install(ui: &Ui) {
-    #[cfg(feature = "color-emoji")]
-    images::install(ui.ctx());
-    #[cfg(not(feature = "color-emoji"))]
-    let _ = ui;
+    install_emoji_images(ui.ctx());
 }
 
 /// The image URI of a glyph's bundled color image (`rusty-emoji://😀`), if there is one. The
@@ -130,26 +265,37 @@ pub fn emoji_image_uri(glyph: &str) -> Option<String> {
     }
 }
 
-/// Lets egui load [`emoji_image_uri`]s in `ctx`; does nothing without the `color-emoji`
-/// feature.
+/// Lets egui load [`emoji_image_uri`]s in `ctx`; does nothing without the `color-emoji` and
+/// `system-emoji` features.
 pub fn install_emoji_images(ctx: &egui::Context) {
-    #[cfg(feature = "color-emoji")]
+    #[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
     images::install(ctx);
-    #[cfg(not(feature = "color-emoji"))]
+    #[cfg(not(any(feature = "color-emoji", feature = "system-emoji")))]
     let _ = ctx;
 }
 
-/// Draws `glyph` centred at `center`, one em of `font` square: its color image when `color`
-/// and one is bundled, else the font's glyph in `ink`.
+/// Draws `glyph` centred at `center`, one em of `font` across, in `art` (as
+/// [`EmojiArt::available`] gives it): the system font's image, else the bundled image, else the
+/// font's glyph in `ink`.
 pub(super) fn paint_glyph(
     ui: &Ui,
     center: egui::Pos2,
     glyph: &str,
     font: &FontId,
     ink: Color32,
-    color: bool,
+    art: EmojiArt,
 ) {
-    if color && let Some(uri) = emoji_image_uri(glyph) {
+    #[cfg(feature = "system-emoji")]
+    if art == EmojiArt::System && system_draws(glyph) {
+        // The system image holds the em box with room around it (`system::BOX`).
+        let side = font.size * system::BOX;
+        let uri = format!("{}{}", images::SYSTEM_SCHEME, drawn_text(glyph));
+        egui::Image::new(uri).paint_at(ui, Rect::from_center_size(center, vec2(side, side)));
+        return;
+    }
+    if art.is_color()
+        && let Some(uri) = emoji_image_uri(glyph)
+    {
         let side = font.size;
         egui::Image::new(uri).paint_at(ui, Rect::from_center_size(center, vec2(side, side)));
         return;

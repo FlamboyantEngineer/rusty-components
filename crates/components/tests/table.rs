@@ -9,9 +9,10 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnPin,
-    ColumnWidth, Decimal, DragTrigger, DropPosition, NumberBounds, SelectionMode, SortDescriptor,
-    Table, TableColumn, TableMove, TableSlot, TableState, apply_table_move,
+    Aggregate, CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup,
+    ColumnPin, ColumnWidth, Decimal, DragTrigger, DropPosition, GroupBy, NumberBounds,
+    SelectionMode, SortDescriptor, Table, TableColumn, TableMove, TableSlot, TableState,
+    apply_table_move,
 };
 
 #[derive(Clone)]
@@ -1497,4 +1498,281 @@ fn a_custom_editor_commits_and_cancels_through_its_handle() {
             .query_by_role_and_label(Role::Button, "Keep")
             .is_none()
     );
+}
+
+#[derive(Default)]
+struct Tally {
+    rows: Vec<Fruit>,
+    state: TableState,
+    page_size: Option<usize>,
+    loading_more: bool,
+    asks: usize,
+}
+
+fn tally_table(tally: Tally) -> Harness<'static, Tally> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, tally: &mut Tally| {
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .footer(|rows| format!("{} fruit", rows.len())),
+                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into()),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .align(ColumnAlign::End)
+                        .footer(|rows| {
+                            rows.iter()
+                                .filter_map(|row| row.weight)
+                                .sum::<u32>()
+                                .to_string()
+                        }),
+                ];
+                let mut table = Table::new("Fruit", &tally.rows, &columns, |row| row.id.clone())
+                    .selection_mode(SelectionMode::Multiple)
+                    .load_more(true)
+                    .loading_more(tally.loading_more)
+                    .loading_message("Loading more fruit");
+                if let Some(size) = tally.page_size {
+                    table = table.page_size(size);
+                }
+                let response = table.show(ui, &mut tally.state);
+                tally.asks += usize::from(response.load_more);
+            },
+            tally,
+        )
+}
+
+#[test]
+fn the_summary_row_sums_every_presented_row_and_takes_focus() {
+    // RC-TABLE-12.1
+    let mut harness = tally_table(Tally {
+        rows: fruit(),
+        page_size: Some(2),
+        ..Tally::default()
+    });
+    harness.run();
+    // Every row on every page counts, not just the page's two.
+    harness.get_by_label("5 fruit");
+    harness.get_by_label("398");
+    harness.key_press(Key::Tab);
+    harness.run();
+    for _ in 0..3 {
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        harness.run();
+    }
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Summary")
+            .is_focused()
+    );
+    // Space selects nothing on the summary row.
+    harness.key_press(Key::Space);
+    harness.run();
+    assert_eq!(harness.state().state.selected, BTreeSet::new());
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Banana")
+            .is_focused()
+    );
+}
+
+#[test]
+fn the_end_of_the_rows_asks_for_more_once_and_the_loader_follows_them() {
+    // RC-TABLE-12.2
+    let mut harness = tally_table(Tally {
+        rows: fruit(),
+        ..Tally::default()
+    });
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness.state().asks,
+        1,
+        "asked once while the end stays in view"
+    );
+    harness.state_mut().loading_more = true;
+    // The loader's spinner keeps repainting.
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_all_by_label("Loading more fruit")
+            .next()
+            .is_some()
+    );
+    harness.get_by_role_and_label(Role::Row, "Apple");
+    // New rows arrive: the end is in view again, so it asks again.
+    harness.state_mut().loading_more = false;
+    let mut more = fruit();
+    for row in &mut more {
+        row.id.push('2');
+    }
+    harness.state_mut().rows.extend(more);
+    harness.run();
+    assert_eq!(harness.state().asks, 2);
+    assert!(
+        harness
+            .query_all_by_label("Loading more fruit")
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn an_empty_table_loading_more_shows_only_the_loader() {
+    // RC-TABLE-12.2
+    let mut harness = tally_table(Tally {
+        loading_more: true,
+        ..Tally::default()
+    });
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_all_by_label("Loading more fruit")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label("No results").is_none());
+    assert_eq!(harness.state().asks, 0);
+}
+
+#[derive(Default)]
+struct Sorter {
+    rows: Vec<Fruit>,
+    state: TableState,
+    changes: usize,
+}
+
+fn grouped_table(sorter: Sorter) -> Harness<'static, Sorter> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, sorter: &mut Sorter| {
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into()),
+                    TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                        .sortable(true)
+                        .aggregate(Aggregate::Count),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .align(ColumnAlign::End)
+                        .aggregate(Aggregate::Sum),
+                ];
+                let response = Table::new("Fruit", &sorter.rows, &columns, |row| row.id.clone())
+                    .selection_mode(SelectionMode::Multiple)
+                    .group_by(vec![GroupBy::column("color")])
+                    .show(ui, &mut sorter.state);
+                sorter.changes += usize::from(response.groups_changed);
+            },
+            sorter,
+        )
+}
+
+fn group_order(harness: &Harness<'_, Sorter>) -> Vec<String> {
+    let mut found: Vec<(f32, String)> = harness
+        .query_all_by_role(Role::Row)
+        .filter_map(|node| {
+            let label = node.accesskit_node().label()?;
+            label
+                .starts_with("Color: ")
+                .then(|| (node.rect().min.y, label))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, label)| label).collect()
+}
+
+#[test]
+fn rows_group_under_header_rows_with_counts_and_aggregates() {
+    // RC-TABLE-13.1, RC-TABLE-13.2, RC-TABLE-13.3
+    let mut harness = grouped_table(Sorter {
+        rows: fruit(),
+        ..Sorter::default()
+    });
+    harness.run();
+    assert_eq!(
+        group_order(&harness),
+        [
+            "Color: Brown 2 items",
+            "Color: Red 2 items",
+            "Color: Yellow 1 item"
+        ]
+    );
+    // Each group's rows follow it, a level deeper.
+    let red = row_top_of(&harness, "Color: Red 2 items");
+    let apple = row_top_of(&harness, "Apple");
+    let banana = row_top_of(&harness, "Banana");
+    assert!(red < apple && apple < banana);
+    // Weight sums the group's numbers; Brown's empty weight counts nothing.
+    harness.get_by_label("188");
+    assert_eq!(
+        harness.query_all_by_label("90").count(),
+        2,
+        "Éclair's 90 and Brown's sum"
+    );
+    // Sorting the grouping's column descending reverses the groups.
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Color")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ColumnHeader, "Color")
+        .click();
+    harness.run();
+    assert_eq!(
+        group_order(&harness),
+        [
+            "Color: Yellow 1 item",
+            "Color: Red 2 items",
+            "Color: Brown 2 items"
+        ]
+    );
+}
+
+fn row_top_of(harness: &Harness<'_, Sorter>, name: &str) -> f32 {
+    harness.get_by_role_and_label(Role::Row, name).rect().min.y
+}
+
+#[test]
+fn groups_collapse_by_their_button_and_the_arrows_and_are_never_selected() {
+    // RC-TABLE-13.2, RC-TABLE-13.4
+    let mut harness = grouped_table(Sorter {
+        rows: fruit(),
+        ..Sorter::default()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Color: Red")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Apple")
+            .is_none()
+    );
+    assert_eq!(
+        harness.state().state.collapsed_groups,
+        BTreeSet::from(["ui-table-group:color=Red".to_owned()])
+    );
+    assert_eq!(harness.state().changes, 1);
+    // The first group row holds focus first: Left collapses it, Right expands it again.
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Color: Brown 2 items")
+            .is_focused()
+    );
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert!(harness.query_by_role_and_label(Role::Row, "Date").is_none());
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Date");
+    // Space on a group row selects nothing.
+    harness.key_press(Key::Space);
+    harness.run();
+    assert_eq!(harness.state().state.selected, BTreeSet::new());
 }

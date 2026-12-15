@@ -364,7 +364,7 @@ pub use diff::{
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
 pub use emoji_picker::{
-    EmojiPicker, EmojiPickerResponse, EmojiPopoverResponse,
+    EmojiArt, EmojiPicker, EmojiPickerResponse, EmojiPopoverResponse,
     catalog::{
         CustomEmoji, EmojiCategory, EmojiEntry, EmojiFilter, EmojiKeep, EmojiSelection,
         NativeEmoji, RECENT_EMOJI_LIMIT, SkinTone, add_recent_emoji, apply_skin_tone,
@@ -373,6 +373,7 @@ pub use emoji_picker::{
     },
     emoji_image_uri, install_emoji_images,
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
+    system_emoji_font,
 };
 pub use facet_list::{
     FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
@@ -583,11 +584,12 @@ pub use step_list_editor::{
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use table::{
-    CellChange, CellEditor, CellValue, CellWrap, ColumnFilter, ColumnFilterValue, ColumnGroup,
-    ColumnLayout, ColumnPin, ColumnPosition, ColumnWidth, RowMark, SortDescriptor, SortDirection,
-    Table, TableColumn, TableMove, TableResponse, TableSlot, TableState, apply_table_move,
-    arrange_columns, column_filter_matches, compare_cell_values, filter_order, filter_set_text,
-    move_column, next_sort, ordered_columns, read_cell_text, sort_order, step_column,
+    Aggregate, AggregateOf, CellChange, CellEditor, CellValue, CellWrap, ColumnFilter,
+    ColumnFilterValue, ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition, ColumnWidth, GroupBy,
+    RowMark, SortDescriptor, SortDirection, Table, TableColumn, TableMove, TableResponse,
+    TableSlot, TableState, apply_table_move, arrange_columns, column_filter_matches,
+    compare_cell_values, filter_order, filter_set_text, move_column, next_sort, ordered_columns,
+    read_cell_text, sort_order, step_column,
 };
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
