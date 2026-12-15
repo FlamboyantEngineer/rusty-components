@@ -12,8 +12,12 @@ conversation: the response reports what to send, save, stop or attach, and the h
 sent message with `submission` (`Submission::Pending`, `Failed`, else accepted) from the next
 frame on, as `onSubmit`'s promise does.
 
-Not ported yet: the rich mode (mentions and commands as pills, record references, code blocks,
-Markdown keys, the insertion handle; RC-MESSAGE-COMPOSER-4) and completions. Not ported: the
+With `mentions` or `commands` it is the rich composer (`RichMessageComposer`): its value is a
+`ComposerMessage`, Markdown text with its pills (`MessageToken`: byte range, kind, id, label).
+
+Not ported: code blocks and their keys, record reference chips (a reference is a pill of its
+label), the insertion handle (a "+" menu item inserts a pill instead), host triggers, a separate
+pill look for commands (all pills share the mention look), the
 system file chooser (the host opens its own on `attach`), pasted files (egui hands over no
 clipboard files), the emoji picker (the emoji button offers the quick emoji until the library
 has a picker), the "+" menu's search field, the compact row wrapping its controls, IME key code
@@ -84,6 +88,30 @@ has a picker), the "+" menu's search field, the compact row wrapping its control
   (Ctrl+Enter) report `submitted_now` with `submit_now`, for a host that stops the reply and sends
   at once; without `submit_now` they act as `queue`.
 
+## RC-MESSAGE-COMPOSER-4 Rich mode
+
+- **4.2** Message: the value, `submitted`, `saved`, `history`, `edit` and the stored draft are
+  `ComposerMessage`s: the text with pills as their text (`@Maria Santos`, `/summarize`) and each
+  pill's range, `TokenKind` (`Mention`, `Command`, `Reference`), id and label. A message whose
+  pills no longer hold their text drops them.
+- **4.3** Pills: a pill draws as one atomic pill (the accent tinted subtly, medium weight), the
+  caret steps over it whole, and an edit that cuts into it (Backspace right after it, Delete
+  right before it) removes it whole and announces "Maria Santos removed" politely. Pills move
+  with edits before them.
+- **4.4** Mention and command completions: with `mentions` or `commands`
+  (`ComposerSuggestion`: id, label, description, initials, color key), typing `@` or `/` at a
+  line's start or after a space opens a list ("Suggestions") of the suggestions whose label the
+  query typed after it matches (each word of the query starts a word of the label); people show
+  their avatar, commands `/label` and their description. It opens only while the text box has
+  focus. While it is open its keys come first: the arrows move the active option, wrapping;
+  Enter or Tab insert it as a pill followed by a space in place of the trigger and query; Escape
+  closes it until the next edit or caret move. The text box reports the list as its popup,
+  expanded state and active descendant.
+- **4.6** Markdown shortcuts: Ctrl+B (Cmd+B) wraps the selection in `**` and Ctrl+I in `_`,
+  keeping the wrapped text selected, or puts a pair around the caret.
+- **4.8** Sending: the message goes out with its pills; a message of references alone is not
+  blank.
+
 ## RC-MESSAGE-COMPOSER-5 Menu
 
 - **5.1** Menu button: `ComposerControls::menu(ui, sections)` draws a ghost "+" button named "Add
@@ -94,8 +122,9 @@ has a picker), the "+" menu's search field, the compact row wrapping its control
   description.
 - **5.3** Actions: choosing an item reports `menu` (`ComposerMenuEvent::Chosen`) and closes the
   menu, then does its `ComposerAction`: `InsertText` inserts at the caret in place of the
-  selection and focuses the text box, `AttachFiles` reports `attach`, `FocusInput` focuses the
-  text box.
+  selection and focuses the text box, `InsertPill` inserts a pill after the caret (a space
+  before it after a word; its text in the plain composer), `AttachFiles` reports `attach`,
+  `FocusInput` focuses the text box.
 - **5.4** Toggles: an item with `selected` is a check item; choosing it reports
   `ComposerMenuEvent::Toggled` with the new state and keeps the menu open.
 - **5.6** The composer's own sections: `menu_sections` are added to every "+" menu among the

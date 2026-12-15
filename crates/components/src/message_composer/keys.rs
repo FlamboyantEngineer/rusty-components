@@ -2,6 +2,8 @@
 
 use egui::{Key, KeyboardShortcut, Modifiers};
 
+use super::ComposerMessage;
+
 /// The chords that send, as ui-components' `shortcuts` (RC-MESSAGE-COMPOSER-1.2, 3.10). Each
 /// action takes one or more chords; a key press matches a chord exactly, with no other modifier
 /// held. `Modifiers::COMMAND` is Command on macOS and Ctrl elsewhere.
@@ -95,15 +97,20 @@ impl ComposerShortcuts {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Recall {
     /// The entry shown, counted from the newest (0), and the text it showed.
-    pub shown: Option<(usize, String)>,
+    pub shown: Option<(usize, ComposerMessage)>,
 }
 
 impl Recall {
     /// The text Up or Down shows, if recall answers it: only while the draft is empty or shows
     /// the recalled entry unchanged.
-    pub(crate) fn step(&mut self, history: &[String], draft: &str, up: bool) -> Option<String> {
+    pub(crate) fn step(
+        &mut self,
+        history: &[ComposerMessage],
+        draft: &ComposerMessage,
+        up: bool,
+    ) -> Option<ComposerMessage> {
         let unchanged = match &self.shown {
-            Some((_, text)) => text == draft,
+            Some((_, shown)) => shown == draft,
             None => draft.is_empty(),
         };
         if !unchanged || history.is_empty() {
@@ -119,21 +126,21 @@ impl Recall {
             (Some(i), true) => Some(self.show(history, (i + 1).min(newest))),
             (Some(0), false) => {
                 self.shown = None;
-                Some(String::new())
+                Some(ComposerMessage::default())
             }
             (Some(i), false) => Some(self.show(history, i - 1)),
         }
     }
 
-    fn show(&mut self, history: &[String], back: usize) -> String {
+    fn show(&mut self, history: &[ComposerMessage], back: usize) -> ComposerMessage {
         let text = history[history.len() - 1 - back].clone();
         self.shown = Some((back, text.clone()));
         text
     }
 
     /// Forgets the recalled entry once the reader changed it.
-    pub(crate) fn edited(&mut self, draft: &str) {
-        if self.shown.as_ref().is_some_and(|(_, text)| text != draft) {
+    pub(crate) fn edited(&mut self, draft: &ComposerMessage) {
+        if self.shown.as_ref().is_some_and(|(_, shown)| shown != draft) {
             self.shown = None;
         }
     }
@@ -185,16 +192,36 @@ mod tests {
     // empties; a change ends recall.
     #[test]
     fn recalls_earlier_messages() {
-        let history = ["one".to_owned(), "two".to_owned()];
+        let m = ComposerMessage::plain;
+        let text = |found: Option<ComposerMessage>| found.map(|m| m.text);
+        let history = [m("one"), m("two")];
         let mut recall = Recall::default();
-        assert_eq!(recall.step(&history, "", true).as_deref(), Some("two"));
-        assert_eq!(recall.step(&history, "two", true).as_deref(), Some("one"));
-        assert_eq!(recall.step(&history, "one", true).as_deref(), Some("one"));
-        assert_eq!(recall.step(&history, "one", false).as_deref(), Some("two"));
-        assert_eq!(recall.step(&history, "two", false).as_deref(), Some(""));
-        assert_eq!(recall.step(&history, "", false), None);
-        assert_eq!(recall.step(&history, "", true).as_deref(), Some("two"));
-        recall.edited("two!");
-        assert_eq!(recall.step(&history, "two!", true), None);
+        assert_eq!(
+            text(recall.step(&history, &m(""), true)).as_deref(),
+            Some("two")
+        );
+        assert_eq!(
+            text(recall.step(&history, &m("two"), true)).as_deref(),
+            Some("one")
+        );
+        assert_eq!(
+            text(recall.step(&history, &m("one"), true)).as_deref(),
+            Some("one")
+        );
+        assert_eq!(
+            text(recall.step(&history, &m("one"), false)).as_deref(),
+            Some("two")
+        );
+        assert_eq!(
+            text(recall.step(&history, &m("two"), false)).as_deref(),
+            Some("")
+        );
+        assert_eq!(recall.step(&history, &m(""), false), None);
+        assert_eq!(
+            text(recall.step(&history, &m(""), true)).as_deref(),
+            Some("two")
+        );
+        recall.edited(&m("two!"));
+        assert_eq!(recall.step(&history, &m("two!"), true), None);
     }
 }

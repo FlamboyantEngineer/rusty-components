@@ -4,12 +4,14 @@
 
 mod controls;
 mod keys;
+mod message;
 
 use std::hash::Hash;
 
 use egui::{
-    Event, Id, IdSalt, ImeEvent, Key, Layout, Margin, Rect, Response, Sense, Shape, Stroke,
-    TextEdit, Ui, UiBuilder,
+    Event, Id, IdSalt, ImeEvent, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape,
+    Stroke, TextEdit, Ui, UiBuilder,
+    accesskit::HasPopup,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
@@ -21,14 +23,56 @@ pub use controls::{
     ComposerOption, ComposerSelect, ComposerToggle,
 };
 pub use keys::ComposerShortcuts;
+pub use message::{ComposerMessage, MessageToken, TokenKind};
 
 use crate::{
-    Submission,
+    Announcer, Politeness, Submission,
     field::{FrameState, ValidationStatus, control_frame_shapes},
+    picker::{PickerAvatar, PickerOption, Row, RowKey, list},
     strings,
+    token_text::{
+        Token, TokenLook, byte_index, char_index, pill_shapes, repair_edit, snap_range, token_job,
+    },
 };
 use controls::{ActionState, ControlEvents};
 use keys::{Chord, Recall};
+use message::{label_matches, trigger_query};
+
+/// A person or a command the rich composer completes (`mentions`, `commands`,
+/// RC-MESSAGE-COMPOSER-4.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+pub struct ComposerSuggestion {
+    /// The host's id, carried by the pill.
+    pub id: String,
+    /// The label the typed query matches, and the pill's text after its trigger.
+    pub label: String,
+    /// A note under the label.
+    pub description: Option<String>,
+    /// A person's initials, for their avatar.
+    pub initials: Option<String>,
+    /// The key that picks a person's avatar color.
+    pub color_key: Option<String>,
+}
+
+impl ComposerSuggestion {
+    /// A suggestion with an id and a label.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            description: None,
+            initials: None,
+            color_key: None,
+        }
+    }
+
+    /// A note under the label.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+}
 
 /// A closure drawing a slot of the composer: its banner or its attachments.
 type Slot<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
@@ -54,7 +98,7 @@ enum Sent {
 /// A sent message waiting for the host's answer.
 #[derive(Clone, Debug)]
 struct Awaiting {
-    text: String,
+    text: ComposerMessage,
     owner: Option<String>,
     sent: Sent,
     since: f64,
@@ -65,11 +109,11 @@ struct Awaiting {
 struct Memory {
     started: bool,
     /// The uncontrolled draft and the key it belongs to.
-    draft: Option<String>,
+    draft: Option<ComposerMessage>,
     owner: Option<String>,
-    /// The edit session: the host's key and the text being edited.
+    /// The edit session: the host's key and the message being edited.
     edit_key: Option<u64>,
-    edit_text: String,
+    edit_text: ComposerMessage,
     awaiting: Option<Awaiting>,
     text_focused: bool,
     composing: bool,
@@ -82,6 +126,12 @@ struct Memory {
     root: Rect,
     /// The host placed a "+" menu last frame.
     host_menu: bool,
+    /// The selection last frame, to step the caret over pills in the direction it moved.
+    selection: Option<CCursorRange>,
+    /// The completion list's active suggestion, while it is open.
+    active: Option<String>,
+    /// Escape closed the list at this text and caret, until the next edit or caret move.
+    dismissed: Option<(String, usize)>,
 }
 
 impl Default for Memory {
@@ -91,7 +141,7 @@ impl Default for Memory {
             draft: None,
             owner: None,
             edit_key: None,
-            edit_text: String::new(),
+            edit_text: ComposerMessage::default(),
             awaiting: None,
             text_focused: false,
             composing: false,
@@ -101,6 +151,9 @@ impl Default for Memory {
             end_width: 0.0,
             root: Rect::NOTHING,
             host_menu: false,
+            selection: None,
+            active: None,
+            dismissed: None,
         }
     }
 }
@@ -108,7 +161,9 @@ impl Default for Memory {
 /// A message composer (RC-MESSAGE-COMPOSER-1): a text box that grows from
 /// [`MessageComposer::min_rows`] to [`MessageComposer::max_rows`] rows, sent by Enter or Ctrl+Enter
 /// (Shift+Enter breaks the line) or the send button, with a banner and attachments above it and a
-/// row of controls below it.
+/// row of controls below it. With [`MessageComposer::mentions`] or [`MessageComposer::commands`]
+/// it is the rich composer: `@` and `/` complete people and commands into pills
+/// (RC-MESSAGE-COMPOSER-4).
 ///
 /// The host owns the conversation: [`MessageComposerResponse::submitted`] carries a message to
 /// send, and the host reports a send still running or refused with
@@ -119,16 +174,16 @@ impl Default for Memory {
 /// # egui::__run_test_ui(|ui| {
 /// use rusty_components::MessageComposer;
 /// let composer = MessageComposer::new("chat").show(ui);
-/// if let Some(text) = composer.submitted {
-///     println!("sending {text}");
+/// if let Some(message) = composer.submitted {
+///     println!("sending {}", message.text);
 /// }
 /// # });
 /// ```
 #[must_use = "show it with `.show(ui)`"]
 pub struct MessageComposer<'a> {
     id_salt: IdSalt,
-    value: Option<&'a mut String>,
-    default_value: String,
+    value: Option<&'a mut ComposerMessage>,
+    default_value: ComposerMessage,
     persist_key: Option<String>,
     label: Option<String>,
     placeholder: Option<String>,
@@ -143,9 +198,11 @@ pub struct MessageComposer<'a> {
     submit_now: bool,
     submission: Submission,
     enabled: bool,
-    edit: Option<(u64, String)>,
+    edit: Option<(u64, ComposerMessage)>,
     edit_last: bool,
-    history: &'a [String],
+    history: &'a [ComposerMessage],
+    mentions: &'a [ComposerSuggestion],
+    commands: &'a [ComposerSuggestion],
     accepts_files: bool,
     banner: Option<Slot<'a>>,
     attachments: Option<Slot<'a>>,
@@ -162,12 +219,12 @@ pub struct MessageComposerResponse {
     /// The text box.
     pub response: Response,
     /// A message to send (`onSubmit`); the host answers with [`MessageComposer::submission`].
-    pub submitted: Option<String>,
+    pub submitted: Option<ComposerMessage>,
     /// A message to send at once, ahead of the host's queue (`onSubmitNow`,
     /// RC-MESSAGE-COMPOSER-3.10).
-    pub submitted_now: Option<String>,
+    pub submitted_now: Option<ComposerMessage>,
     /// The edited message to save (RC-MESSAGE-COMPOSER-3.3).
-    pub saved: Option<String>,
+    pub saved: Option<ComposerMessage>,
     /// The edit was cancelled, by Cancel or Escape.
     pub cancelled: bool,
     /// Stop was pressed while a reply ran (`onStop`).
@@ -183,7 +240,7 @@ pub struct MessageComposerResponse {
     /// The draft changed this frame.
     pub changed: bool,
     /// The draft after this frame.
-    pub draft: String,
+    pub draft: ComposerMessage,
     /// The row of controls is compact.
     pub compact: bool,
 }
@@ -194,7 +251,7 @@ impl<'a> MessageComposer<'a> {
         Self {
             id_salt: IdSalt::new(id_salt),
             value: None,
-            default_value: String::new(),
+            default_value: ComposerMessage::default(),
             persist_key: None,
             label: None,
             placeholder: None,
@@ -212,6 +269,8 @@ impl<'a> MessageComposer<'a> {
             edit: None,
             edit_last: false,
             history: &[],
+            mentions: &[],
+            commands: &[],
             accepts_files: false,
             banner: None,
             attachments: None,
@@ -224,13 +283,13 @@ impl<'a> MessageComposer<'a> {
     }
 
     /// Controls the draft: the composer edits `value` and empties it once a message is sent.
-    pub fn value(mut self, value: &'a mut String) -> Self {
+    pub fn value(mut self, value: &'a mut ComposerMessage) -> Self {
         self.value = Some(value);
         self
     }
 
     /// The draft an uncontrolled composer starts with when nothing is stored.
-    pub fn default_value(mut self, value: impl Into<String>) -> Self {
+    pub fn default_value(mut self, value: impl Into<ComposerMessage>) -> Self {
         self.default_value = value.into();
         self
     }
@@ -328,7 +387,7 @@ impl<'a> MessageComposer<'a> {
 
     /// Edits a message (RC-MESSAGE-COMPOSER-3.3): the box shows `text` in place of the draft,
     /// with Save and Cancel; a new `key` starts again from its text.
-    pub fn edit(mut self, key: impl Hash, text: impl Into<String>) -> Self {
+    pub fn edit(mut self, key: impl Hash, text: impl Into<ComposerMessage>) -> Self {
         use std::hash::Hasher as _;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         key.hash(&mut hasher);
@@ -345,8 +404,21 @@ impl<'a> MessageComposer<'a> {
 
     /// The reader's earlier messages, oldest first, which Up and Down recall
     /// (RC-MESSAGE-COMPOSER-3.5).
-    pub fn history(mut self, history: &'a [String]) -> Self {
+    pub fn history(mut self, history: &'a [ComposerMessage]) -> Self {
         self.history = history;
+        self
+    }
+
+    /// People `@` completes into mention pills (RC-MESSAGE-COMPOSER-4.4).
+    pub fn mentions(mut self, mentions: &'a [ComposerSuggestion]) -> Self {
+        self.mentions = mentions;
+        self
+    }
+
+    /// Commands `/` completes into command pills, sent for the host to act on
+    /// (RC-MESSAGE-COMPOSER-4.4).
+    pub fn commands(mut self, commands: &'a [ComposerSuggestion]) -> Self {
+        self.commands = commands;
         self
     }
 
@@ -414,6 +486,7 @@ impl<'a> MessageComposer<'a> {
     pub fn show(mut self, ui: &mut Ui) -> MessageComposerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let control_id = id.with("text");
+        let list_id = id.with("list");
         let memory_id = id.with("memory");
         let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
@@ -425,6 +498,14 @@ impl<'a> MessageComposer<'a> {
                 egui::os::OperatingSystem::Android | egui::os::OperatingSystem::IOS
             )
         });
+        let mut kinds = Vec::new();
+        if !self.mentions.is_empty() {
+            kinds.push(TokenKind::Mention);
+        }
+        if !self.commands.is_empty() {
+            kinds.push(TokenKind::Command);
+        }
+        let announcer = Announcer::new(id.with("status"));
 
         // The draft and its owner (RC-MESSAGE-COMPOSER-3.6).
         if memory.owner != self.persist_key || !memory.started {
@@ -433,20 +514,21 @@ impl<'a> MessageComposer<'a> {
             memory.owner.clone_from(&self.persist_key);
         }
         let mut draft = match self.value.as_deref() {
-            Some(value) => value.clone(),
+            Some(value) => value.clone().sanitized(),
             None => memory.draft.take().unwrap_or_else(|| {
                 load_draft(ui, id, self.persist_key.as_deref())
                     .unwrap_or_else(|| self.default_value.clone())
+                    .sanitized()
             }),
         };
         memory.started = true;
 
         // The edit session (RC-MESSAGE-COMPOSER-3.3).
         match &self.edit {
-            Some((key, text)) if memory.edit_key != Some(*key) => {
+            Some((key, message)) if memory.edit_key != Some(*key) => {
                 memory.edit_key = Some(*key);
-                memory.edit_text.clone_from(text);
-                set_caret(ui, control_id, text, text.len());
+                memory.edit_text = message.clone().sanitized();
+                set_caret(ui, control_id, &message.text, message.text.len());
             }
             Some(_) => {}
             None => memory.edit_key = None,
@@ -466,10 +548,15 @@ impl<'a> MessageComposer<'a> {
                                 draft.clear();
                             }
                         } else if self.value.is_none()
-                            && load_draft(ui, id, awaiting.owner.as_deref()).as_deref()
-                                == Some(awaiting.text.as_str())
+                            && load_draft(ui, id, awaiting.owner.as_deref()).as_ref()
+                                == Some(&awaiting.text)
                         {
-                            store_draft(ui, id, awaiting.owner.as_deref(), "");
+                            store_draft(
+                                ui,
+                                id,
+                                awaiting.owner.as_deref(),
+                                &ComposerMessage::default(),
+                            );
                         }
                     }
                 }
@@ -486,20 +573,28 @@ impl<'a> MessageComposer<'a> {
         let draft_before = draft.clone();
         let edit_before = memory.edit_text.clone();
         let replying = self.pending && !editing;
+        // What the box shows: the message being edited, else the draft.
+        let mut message = if editing {
+            memory.edit_text.clone()
+        } else {
+            draft.clone()
+        };
+        let list_open = memory.active.is_some();
 
         // Keys, read against last frame's focus: egui drops focus on Escape before the frame.
         let mut chord = None;
         let mut escape = false;
         let mut arrow = None;
+        let mut list_keys = ListKeys::default();
+        let mut wrap = None;
         if memory.text_focused && enabled {
-            let shown_text = if editing { &memory.edit_text } else { &draft };
             let recalling = memory
                 .recall
                 .shown
                 .as_ref()
-                .is_some_and(|(_, t)| t == shown_text);
+                .is_some_and(|(_, shown)| *shown == message);
             let arrows_free = !editing
-                && (shown_text.is_empty() || recalling)
+                && (message.is_empty() || recalling)
                 && (self.edit_last || !self.history.is_empty());
             let mut taken = Vec::new();
             ui.input(|input| {
@@ -515,22 +610,38 @@ impl<'a> MessageComposer<'a> {
                             modifiers,
                             ..
                         } if !memory.composing => {
-                            if let Some(hit) =
+                            let bare = modifiers.is_none();
+                            // The open list's keys come first (RC-MESSAGE-COMPOSER-1.6, 4.4).
+                            if list_open && bare && matches!(key, Key::Enter | Key::Tab) {
+                                list_keys.choose = true;
+                            } else if list_open && bare && *key == Key::ArrowDown {
+                                list_keys.step = 1;
+                            } else if list_open && bare && *key == Key::ArrowUp {
+                                list_keys.step = -1;
+                            } else if list_open && *key == Key::Escape {
+                                list_keys.dismiss = true;
+                            } else if let Some(hit) =
                                 self.shortcuts.chord(*key, *modifiers, replying, touch)
                             {
                                 let hit = if editing { Chord::Send } else { hit };
                                 chord.get_or_insert(hit);
-                                taken.push((*key, *modifiers));
                             } else if *key == Key::Escape && editing {
                                 escape = true;
-                                taken.push((*key, *modifiers));
                             } else if matches!(key, Key::ArrowUp | Key::ArrowDown)
-                                && modifiers.is_none()
+                                && bare
                                 && arrows_free
                             {
                                 arrow = Some(*key == Key::ArrowUp);
-                                taken.push((*key, *modifiers));
+                            } else if !kinds.is_empty()
+                                && modifiers.matches_exact(Modifiers::COMMAND)
+                                && matches!(key, Key::B | Key::I)
+                            {
+                                // Markdown as typed (RC-MESSAGE-COMPOSER-4.6).
+                                wrap = Some(if *key == Key::B { "**" } else { "_" });
+                            } else {
+                                continue;
                             }
+                            taken.push((*key, *modifiers));
                         }
                         _ => {}
                     }
@@ -544,20 +655,23 @@ impl<'a> MessageComposer<'a> {
                     });
                 });
             }
-            if escape {
+            if escape || list_keys.dismiss {
                 ui.memory_mut(|m| m.request_focus(control_id));
             }
         }
         let mut edit_last = false;
         if let Some(up) = arrow {
-            if up && self.edit_last && draft.is_empty() {
+            if up && self.edit_last && message.is_empty() {
                 edit_last = true;
             } else if !self.edit_last
-                && let Some(text) = memory.recall.step(self.history, &draft, up)
+                && let Some(recalled) = memory.recall.step(self.history, &message, up)
             {
-                draft = text;
-                set_caret(ui, control_id, &draft, draft.len());
+                message = recalled.sanitized();
+                set_caret(ui, control_id, &message.text, message.text.len());
             }
+        }
+        if let Some(marker) = wrap {
+            wrap_selection(ui, control_id, &mut message, marker);
         }
 
         // The frame and what it holds.
@@ -584,36 +698,47 @@ impl<'a> MessageComposer<'a> {
             });
         }
 
-        // The text box (RC-MESSAGE-COMPOSER-1.1).
+        // The text box (RC-MESSAGE-COMPOSER-1.1, 4.2): pills laid out by `token_text`.
         let font = theme.control_font(Size::Md, Weight::Regular);
+        let color = if enabled { theme.text() } else { theme.muted() };
+        let look = TokenLook::new(&theme, &font, color);
         let label = self
             .label
             .clone()
             .unwrap_or_else(|| strings::MESSAGE.to_owned());
         let placeholder = self.placeholder.clone().unwrap_or_default();
+        let text_before = message.text.clone();
+        let pills = pill_tokens(&message);
+        let mut text = message.text.clone();
         let input = {
-            let text: &mut String = if editing {
-                &mut memory.edit_text
-            } else {
-                &mut draft
-            };
             let max_height = LINE * self.max_rows as f32 + INPUT_PAD.sum().y;
             let min_rows = self.min_rows;
             let max_length = self.max_length;
+            let pills = &pills;
+            let look = &look;
             inner
                 .add_enabled_ui(enabled, |ui| {
-                    ui.style_mut().spacing.text_edit_width = inner_rect.width();
                     egui::ScrollArea::vertical()
                         .id_salt(control_id.with("scroll"))
                         .auto_shrink([false, true])
                         .max_height(max_height)
                         .show(ui, |ui| {
-                            let mut edit = TextEdit::multiline(text)
+                            let mut layouter =
+                                |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+                                    let measure = |font: &egui::FontId, c: char| {
+                                        ui.fonts_mut(|fonts| fonts.glyph_width(font, c))
+                                    };
+                                    let mut job = token_job(buffer.as_str(), pills, look, &measure);
+                                    job.wrap.max_width = wrap_width;
+                                    ui.fonts_mut(|fonts| fonts.layout_job(job))
+                                };
+                            let behind = ui.painter().add(Shape::Noop);
+                            let mut edit = TextEdit::multiline(&mut text)
                                 .id(control_id)
                                 .frame(egui::Frame::NONE)
                                 .margin(INPUT_PAD)
                                 .font(font.clone())
-                                .text_color(if enabled { theme.text() } else { theme.muted() })
+                                .text_color(color)
                                 .desired_rows(min_rows)
                                 .desired_width(f32::INFINITY)
                                 .hint_text(
@@ -621,20 +746,183 @@ impl<'a> MessageComposer<'a> {
                                         .font(font.clone())
                                         .color(theme.muted()),
                                 );
+                            if !pills.is_empty() {
+                                edit = edit.layouter(&mut layouter);
+                            }
+                            if list_open {
+                                // Tab chooses from the open list rather than leaving.
+                                edit = edit.lock_focus(true);
+                            }
                             if let Some(limit) = max_length {
                                 edit = edit.char_limit(limit);
                             }
-                            edit.show(ui).response.response
+                            let output = edit.show(ui);
+                            if !pills.is_empty() {
+                                let shapes = pill_shapes(
+                                    &output.galley,
+                                    output.galley_pos,
+                                    output.galley.job.text.as_str(),
+                                    pills,
+                                    look,
+                                );
+                                ui.painter().set(behind, Shape::Vec(shapes));
+                            }
+                            output.response.response
                         })
                         .inner
                 })
                 .inner
         };
         let text_focused = input.has_focus();
+
+        // An edit that cut into a pill takes the whole pill, announced (RC-MESSAGE-COMPOSER-4.3);
+        // the pills follow the edit.
+        if text != text_before {
+            if let Some((repaired, caret, removed)) = repair_edit(&text_before, &text, &pills) {
+                text = repaired;
+                set_caret(ui, control_id, &text, caret);
+                for name in removed {
+                    announcer.announce(
+                        ui.ctx(),
+                        strings::removed_from_message(&name),
+                        Politeness::Polite,
+                    );
+                }
+            }
+            message.follow_edit(&text);
+        }
+        let pills = pill_tokens(&message);
+        let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
+        if let Some(range) = state.cursor.char_range() {
+            let snapped = snap_range(&message.text, &pills, range, memory.selection);
+            if snapped != range {
+                state.cursor.set_char_range(Some(snapped));
+                state.clone().store(ui.ctx(), control_id);
+            }
+        }
+        let selection = state.cursor.char_range();
+        memory.selection = selection;
+        let caret = selection
+            .filter(|range| range.primary.index == range.secondary.index)
+            .map(|range| byte_index(&message.text, range.primary.index.0));
+
+        // Mention and command completions (RC-MESSAGE-COMPOSER-4.4).
+        if list_keys.dismiss {
+            memory.dismissed = caret.map(|at| (message.text.clone(), at));
+        }
+        if memory
+            .dismissed
+            .as_ref()
+            .is_some_and(|(shown, at)| Some(*at) != caret || *shown != message.text)
+        {
+            memory.dismissed = None;
+        }
+        let query = caret
+            .filter(|_| text_focused && enabled && memory.dismissed.is_none() && !kinds.is_empty())
+            .and_then(|caret| trigger_query(&message, caret, &kinds).map(|q| (q, caret)));
+        let mut list_shown = false;
+        let mut active_row = None;
+        let mut chosen = None;
+        if let Some(((at, kind, query), caret)) = query {
+            let source = match kind {
+                TokenKind::Command => self.commands,
+                _ => self.mentions,
+            };
+            let found: Vec<&ComposerSuggestion> = source
+                .iter()
+                .filter(|s| label_matches(&s.label, &query))
+                .collect();
+            if !found.is_empty() {
+                list_shown = true;
+                let options: Vec<PickerOption> =
+                    found.iter().map(|s| suggestion_option(s, kind)).collect();
+                let keys: Vec<String> = found.iter().map(|s| s.id.clone()).collect();
+                let mut active = memory
+                    .active
+                    .clone()
+                    .filter(|key| keys.contains(key))
+                    .or_else(|| keys.first().cloned());
+                if list_keys.step != 0 {
+                    let now = active
+                        .as_ref()
+                        .and_then(|key| keys.iter().position(|k| k == key))
+                        .unwrap_or(0);
+                    let len = keys.len().cast_signed();
+                    let next = (now.cast_signed() + list_keys.step).rem_euclid(len);
+                    active = keys.get(next.cast_unsigned()).cloned();
+                }
+                let rows: Vec<Row<'_>> = options.iter().map(Row::Option).collect();
+                let mut highlight = active.clone().map(RowKey::Option);
+                let anchor = if memory.root.is_finite() {
+                    memory.root
+                } else {
+                    input.rect
+                };
+                let shown = list::List {
+                    id: list_id,
+                    anchor,
+                    rows: &rows,
+                    size: Size::Md,
+                    selected: &[],
+                    multiple: false,
+                    label: strings::SUGGESTIONS,
+                    query: None,
+                    header: None,
+                    checkboxes: false,
+                    blocked: &[],
+                    tree: None,
+                }
+                .show(ui.ctx(), &mut highlight, list_keys.step != 0);
+                if let Some(RowKey::Option(key)) = highlight {
+                    active = Some(key);
+                }
+                let picked = match shown.activated {
+                    Some(RowKey::Option(key)) => Some(key),
+                    _ if list_keys.choose => active.clone(),
+                    _ => None,
+                };
+                if shown.pressed_inside {
+                    ui.memory_mut(|m| m.request_focus(control_id));
+                }
+                if let Some(key) = picked
+                    && let Some(found) = found.iter().find(|s| s.id == key)
+                {
+                    chosen = Some((at, caret, MessageToken::new(kind, &found.id, &found.label)));
+                }
+                active_row = active
+                    .clone()
+                    .map(|key| list::row_id(list_id, &RowKey::Option(key)));
+                memory.active = active;
+            }
+        }
+        if !list_shown {
+            memory.active = None;
+            if list_keys.choose {
+                // The list closed before its key arrived: the Enter breaks the line.
+                let at = caret.unwrap_or(message.text.len());
+                message.replace(at, at, "\n");
+                set_caret(ui, control_id, &message.text, at + 1);
+            }
+        }
+        if let Some((at, caret, token)) = chosen {
+            let after = message.insert_token(at, caret, token);
+            set_caret(ui, control_id, &message.text, after);
+            memory.active = None;
+            memory.selection = None;
+            ui.memory_mut(|m| m.request_focus(control_id));
+        }
         {
             let label = label.clone();
+            let rich = !kinds.is_empty();
             ui.ctx().accesskit_node_builder(control_id, |node| {
                 node.set_label(label);
+                if rich {
+                    node.set_has_popup(HasPopup::Listbox);
+                    node.set_expanded(list_shown);
+                    if let Some(row) = active_row.filter(|_| list_shown) {
+                        node.set_active_descendant(row.accesskit_id());
+                    }
+                }
                 if !enabled {
                     node.set_disabled();
                 }
@@ -642,10 +930,7 @@ impl<'a> MessageComposer<'a> {
         }
 
         // The row of controls (RC-MESSAGE-COMPOSER-1.5, 6).
-        let has_text = {
-            let shown = if editing { &memory.edit_text } else { &draft };
-            !shown.trim().is_empty()
-        };
+        let has_text = !message.is_blank();
         let can_send = enabled
             && !submitting
             && (has_text || self.allows_empty_submit)
@@ -723,6 +1008,7 @@ impl<'a> MessageComposer<'a> {
             ui.ctx().request_discard("message composer leaves compact");
         }
         let events = controls.events;
+        announcer.show(&mut inner);
 
         // Files dragged over and dropped on the composer (RC-MESSAGE-COMPOSER-3.2).
         let root = Rect::from_min_max(
@@ -782,18 +1068,25 @@ impl<'a> MessageComposer<'a> {
 
         // Insertions from the controls (RC-MESSAGE-COMPOSER-3.7, 5.3).
         let mut attach = events.attach;
-        let insert = events.emoji.clone().or(match &events.action {
-            Some(ComposerAction::InsertText(text)) => Some(text.clone()),
-            _ => None,
-        });
-        if let Some(text) = insert.filter(|_| enabled) {
-            let target = if editing {
-                &mut memory.edit_text
-            } else {
-                &mut draft
-            };
-            insert_text(ui, control_id, target, &text, self.max_length);
-            ui.memory_mut(|m| m.request_focus(control_id));
+        if enabled {
+            let text = events.emoji.clone().or(match &events.action {
+                Some(ComposerAction::InsertText(text)) => Some(text.clone()),
+                _ => None,
+            });
+            if let Some(text) = text {
+                insert_text(ui, control_id, &mut message, &text, self.max_length);
+                ui.memory_mut(|m| m.request_focus(control_id));
+            }
+            if let Some(ComposerAction::InsertPill(token)) = &events.action {
+                insert_pill(
+                    ui,
+                    control_id,
+                    &mut message,
+                    token.clone(),
+                    !kinds.is_empty(),
+                );
+                ui.memory_mut(|m| m.request_focus(control_id));
+            }
         }
         match &events.action {
             Some(ComposerAction::AttachFiles) => attach = true,
@@ -801,11 +1094,11 @@ impl<'a> MessageComposer<'a> {
             _ => {}
         }
 
-        // Sending (RC-MESSAGE-COMPOSER-1.2, 3.8 to 3.10).
+        // Sending (RC-MESSAGE-COMPOSER-1.2, 3.8 to 3.10, 4.8).
         let mut submitted = None;
         let mut submitted_now = None;
         let mut saved = None;
-        let mut cancelled = escape || events.cancel;
+        let cancelled = editing && (escape || events.cancel);
         let pressed = events.send;
         let send = match chord {
             Some(Chord::Send) => true,
@@ -813,52 +1106,41 @@ impl<'a> MessageComposer<'a> {
             Some(Chord::SendNow) => !self.submit_now && self.allows_pending_submit,
             None => pressed,
         };
-        let has_text = {
-            let shown = if editing { &memory.edit_text } else { &draft };
-            !shown.trim().is_empty()
+        let sendable = enabled && !submitting && (!message.is_blank() || self.allows_empty_submit);
+        let awaiting = |message: &ComposerMessage, sent| Awaiting {
+            text: message.clone(),
+            owner: self.persist_key.clone(),
+            sent,
+            since: now,
         };
-        let sendable = enabled && !submitting && (has_text || self.allows_empty_submit);
         if chord == Some(Chord::SendNow) && self.submit_now && sendable && !editing {
-            submitted_now = Some(draft.clone());
-            memory.awaiting = Some(Awaiting {
-                text: draft.clone(),
-                owner: self.persist_key.clone(),
-                sent: Sent::Message,
-                since: now,
-            });
+            submitted_now = Some(message.clone());
+            memory.awaiting = Some(awaiting(&message, Sent::Message));
         } else if send && sendable {
             if editing {
-                saved = Some(memory.edit_text.clone());
-                memory.awaiting = Some(Awaiting {
-                    text: memory.edit_text.clone(),
-                    owner: self.persist_key.clone(),
-                    sent: Sent::Edit,
-                    since: now,
-                });
+                saved = Some(message.clone());
+                memory.awaiting = Some(awaiting(&message, Sent::Edit));
             } else if !self.pending || self.allows_pending_submit {
-                submitted = Some(draft.clone());
-                memory.awaiting = Some(Awaiting {
-                    text: draft.clone(),
-                    owner: self.persist_key.clone(),
-                    sent: Sent::Message,
-                    since: now,
-                });
+                submitted = Some(message.clone());
+                memory.awaiting = Some(awaiting(&message, Sent::Message));
                 memory.recall = Recall::default();
             }
         }
         if pressed {
             ui.memory_mut(|m| m.request_focus(control_id));
         }
-        if cancelled && !editing {
-            cancelled = false;
-        }
 
-        // Recall ends at the reader's first change.
-        if draft != draft_before {
-            memory.recall.edited(&draft);
-        }
-        if memory.edit_text != edit_before {
-            memory.recall = Recall::default();
+        // Back to the draft or the edit; recall ends at the reader's first change.
+        if editing {
+            memory.edit_text = message;
+            if memory.edit_text != edit_before {
+                memory.recall = Recall::default();
+            }
+        } else {
+            draft = message;
+            if draft != draft_before {
+                memory.recall.edited(&draft);
+            }
         }
         memory.text_focused = ui.memory(|m| m.has_focus(control_id));
 
@@ -871,7 +1153,7 @@ impl<'a> MessageComposer<'a> {
             }
             memory.draft = Some(draft.clone());
         }
-        if changed {
+        if changed || memory.edit_text != edit_before {
             ui.ctx().request_repaint();
         }
         ui.data_mut(|d| d.insert_temp(memory_id, memory.clone()));
@@ -924,59 +1206,156 @@ fn rect_outline(rect: Rect) -> Vec<egui::Pos2> {
     ]
 }
 
+/// Keys the open completion list takes.
+#[derive(Default)]
+struct ListKeys {
+    step: isize,
+    choose: bool,
+    dismiss: bool,
+}
+
+/// The pills of a message as `token_text` draws them: their whole text shown.
+fn pill_tokens(message: &ComposerMessage) -> Vec<Token> {
+    message
+        .tokens
+        .iter()
+        .map(|t| Token {
+            range: t.range.clone(),
+            shown: vec![t.range.clone()],
+            label: t.label.clone(),
+        })
+        .collect()
+}
+
+/// A suggestion's row in the completion list: a person with their avatar, a command as `/label`.
+fn suggestion_option(suggestion: &ComposerSuggestion, kind: TokenKind) -> PickerOption {
+    let label = match kind {
+        TokenKind::Command => format!("/{}", suggestion.label),
+        _ => suggestion.label.clone(),
+    };
+    let mut option = PickerOption::new(suggestion.id.clone(), label);
+    if let Some(description) = &suggestion.description {
+        option = option.description(description.clone());
+    }
+    if kind == TokenKind::Mention {
+        option.avatar = Some(PickerAvatar {
+            name: suggestion.label.clone(),
+            initials: suggestion.initials.clone(),
+            color_key: suggestion.color_key.clone(),
+            group: false,
+        });
+    }
+    option
+}
+
+/// The selection as byte offsets, sorted; the end of the text without one.
+fn selection_bytes(ui: &Ui, control_id: Id, text: &str) -> (usize, usize) {
+    let state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
+    state
+        .cursor
+        .char_range()
+        .map_or((text.len(), text.len()), |range| {
+            let [a, b] = range.sorted_cursors();
+            (byte_index(text, a.index.0), byte_index(text, b.index.0))
+        })
+}
+
 /// Places the caret at byte `at`.
 fn set_caret(ui: &Ui, control_id: Id, text: &str, at: usize) {
     let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    let index = text[..at.min(text.len())].chars().count();
     state
         .cursor
-        .set_char_range(Some(CCursorRange::one(CCursor::new(index))));
+        .set_char_range(Some(CCursorRange::one(CCursor::new(char_index(text, at)))));
+    state.store(ui.ctx(), control_id);
+}
+
+/// Selects bytes `from..to`.
+fn set_selection(ui: &Ui, control_id: Id, text: &str, from: usize, to: usize) {
+    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
+    state.cursor.set_char_range(Some(CCursorRange::two(
+        CCursor::new(char_index(text, from)),
+        CCursor::new(char_index(text, to)),
+    )));
     state.store(ui.ctx(), control_id);
 }
 
 /// Inserts `insert` in place of the selection (at the end without one), as far as the length
 /// limit allows in whole characters, and puts the caret after it.
-fn insert_text(ui: &Ui, control_id: Id, text: &mut String, insert: &str, limit: Option<usize>) {
-    let state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    let count = text.chars().count();
-    let (from, to) = state.cursor.char_range().map_or((count, count), |range| {
-        let [a, b] = range.sorted_cursors();
-        (a.index.0.min(count), b.index.0.min(count))
-    });
-    let room = limit.map_or(usize::MAX, |limit| {
-        limit.saturating_sub(count - (to - from))
-    });
+fn insert_text(
+    ui: &Ui,
+    control_id: Id,
+    message: &mut ComposerMessage,
+    insert: &str,
+    limit: Option<usize>,
+) {
+    let (from, to) = selection_bytes(ui, control_id, &message.text);
+    let count = message.text.chars().count();
+    let selected = message.text[from..to].chars().count();
+    let room = limit.map_or(usize::MAX, |limit| limit.saturating_sub(count - selected));
     let insert: String = insert.chars().take(room).collect();
-    let byte = |index: usize| {
-        text.char_indices()
-            .nth(index)
-            .map_or(text.len(), |(i, _)| i)
+    message.replace(from, to, &insert);
+    set_caret(ui, control_id, &message.text, from + insert.len());
+}
+
+/// Inserts a pill after the selection (or the caret), a space before it after a word; in the
+/// plain composer, its text (RC-MESSAGE-COMPOSER-4.10, 5.3).
+fn insert_pill(
+    ui: &Ui,
+    control_id: Id,
+    message: &mut ComposerMessage,
+    token: MessageToken,
+    rich: bool,
+) {
+    let (_, mut at) = selection_bytes(ui, control_id, &message.text);
+    if message.text[..at].ends_with(|c: char| !c.is_whitespace()) {
+        message.replace(at, at, " ");
+        at += 1;
+    }
+    let after = if rich {
+        message.insert_token(at, at, token)
+    } else {
+        let text = format!("{} ", token.text());
+        message.replace(at, at, &text);
+        at + text.len()
     };
-    let (start, end) = (byte(from), byte(to));
-    text.replace_range(start..end, &insert);
-    set_caret(ui, control_id, text, start + insert.len());
+    set_caret(ui, control_id, &message.text, after.min(message.text.len()));
+}
+
+/// Wraps the selection in `marker` (`**`, `_`), keeping it selected, or puts a pair around the
+/// caret (RC-MESSAGE-COMPOSER-4.6).
+fn wrap_selection(ui: &Ui, control_id: Id, message: &mut ComposerMessage, marker: &str) {
+    let (from, to) = selection_bytes(ui, control_id, &message.text);
+    message.replace(to, to, marker);
+    message.replace(from, from, marker);
+    set_selection(
+        ui,
+        control_id,
+        &message.text,
+        from + marker.len(),
+        to + marker.len(),
+    );
 }
 
 /// The stored draft under `key`.
-fn load_draft(ui: &Ui, id: Id, key: Option<&str>) -> Option<String> {
+fn load_draft(ui: &Ui, id: Id, key: Option<&str>) -> Option<ComposerMessage> {
     let key = id.with(("draft", key));
     #[cfg(feature = "persistence")]
-    return ui.data_mut(|d| d.get_persisted::<String>(key));
+    return ui.data_mut(|d| d.get_persisted::<ComposerMessage>(key));
     #[cfg(not(feature = "persistence"))]
-    ui.data(|d| d.get_temp::<String>(key))
+    ui.data(|d| d.get_temp::<ComposerMessage>(key))
 }
 
 /// Stores the draft under `key`; an empty draft removes it.
-fn store_draft(ui: &Ui, id: Id, key: Option<&str>, draft: &str) {
+fn store_draft(ui: &Ui, id: Id, key: Option<&str>, draft: &ComposerMessage) {
     let key = id.with(("draft", key));
     ui.data_mut(|d| {
         if draft.is_empty() {
-            d.remove::<String>(key);
+            d.remove::<ComposerMessage>(key);
         } else {
             #[cfg(feature = "persistence")]
-            d.insert_persisted(key, draft.to_owned());
+            d.insert_persisted(key, draft.clone());
             #[cfg(not(feature = "persistence"))]
-            d.insert_temp(key, draft.to_owned());
+            d.insert_temp(key, draft.clone());
         }
     });
 }

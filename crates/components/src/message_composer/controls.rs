@@ -17,6 +17,9 @@ pub enum ComposerAction {
     Report,
     /// Inserts the text at the caret in place of the selection, then focuses the input.
     InsertText(String),
+    /// Inserts a mention, command or record reference after the caret, followed by a space: a
+    /// pill in the rich composer, its text in the plain one.
+    InsertPill(crate::MessageToken),
     /// Asks the host to open its file chooser
     /// ([`MessageComposerResponse::attach`](crate::MessageComposerResponse)).
     AttachFiles,
