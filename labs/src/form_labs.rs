@@ -1,14 +1,17 @@
-//! The form and command labs: find bar and search pane.
+//! The form and command labs: find bar, search pane, form, problem list and form layout.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use egui::{Ui, text::LayoutJob};
 use rusty_components::{
-    BooleanField, Button, EmptyNavigation, FindBar, FindBarResponse, FindOption, Form,
-    PickerOption, Problem, ProblemList, ReplaceMode, SearchPane, SearchPaneResponse, SearchResult,
-    SearchStatus, SelectField, Severity, TextField, TextFieldType, Theme, ValidationMode, Variant,
-    theme::Weight,
+    Arrangement, BooleanField, Button, Checkbox, EmptyNavigation, FindBar, FindBarResponse,
+    FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode,
+    FormLayoutPaletteEntry, FormLayoutType, FormLayoutTypes, PickerOption, Problem, ProblemList,
+    ReplaceMode, SearchPane, SearchPaneResponse, SearchResult, SearchStatus, SelectField, Severity,
+    TextField, TextFieldType, Theme, ValidationMode, Variant, theme::Weight,
 };
 
 use crate::section::{caption, section};
@@ -97,6 +100,12 @@ pub struct FormState {
     terms: Option<bool>,
     account: String,
     live: [String; 2],
+    layout: Vec<FormLayoutNode<bool>>,
+    layout_selected: Option<String>,
+    layout_values: BTreeMap<String, String>,
+    layout_next: Arc<AtomicUsize>,
+    locked_layout: Vec<FormLayoutNode<bool>>,
+    locked_selected: Option<String>,
 }
 
 impl Default for FormState {
@@ -139,6 +148,12 @@ impl Default for FormState {
             terms: Some(false),
             account: "ACC-0042".to_owned(),
             live: [String::new(), "ab".to_owned()],
+            layout: sample_layout(),
+            layout_selected: None,
+            layout_values: BTreeMap::new(),
+            layout_next: Arc::new(AtomicUsize::new(1)),
+            locked_layout: locked_layout(),
+            locked_selected: Some("street".to_owned()),
         }
     }
 }
@@ -589,6 +604,216 @@ pub fn problem_list(ui: &mut Ui, state: &mut FormState) {
                 .id_salt("warnings")
                 .show(ui);
             let _ = ProblemList::new().problems(&[]).id_salt("none").show(ui);
+        },
+    );
+}
+
+/// The types of the form layout labs: sections nest anything, rows and grids take fields.
+fn layout_types() -> FormLayoutTypes {
+    FormLayoutTypes::new()
+        .with(
+            "section",
+            FormLayoutType::container("Section", Arrangement::Stack),
+        )
+        .with(
+            "row",
+            FormLayoutType::container("Row", Arrangement::Row).accepts(|kind| kind == "text"),
+        )
+        .with(
+            "grid",
+            FormLayoutType::container("Grid", Arrangement::Grid).accepts(|kind| kind == "text"),
+        )
+        .with("text", FormLayoutType::leaf("Text field"))
+        .root_accepts(|kind| kind == "section")
+}
+
+/// A text node; `data` says whether the field is required.
+fn text_node(id: &str, label: &str, required: bool) -> FormLayoutNode<bool> {
+    FormLayoutNode::new(id, "text").label(label).data(required)
+}
+
+fn sample_layout() -> Vec<FormLayoutNode<bool>> {
+    vec![
+        FormLayoutNode::new("contact", "section")
+            .label("Contact")
+            .children([
+                FormLayoutNode::new("names", "row")
+                    .label("Names")
+                    .children([
+                        text_node("first", "First name", true),
+                        text_node("last", "Last name", true),
+                    ]),
+                text_node("email", "Email", false),
+            ]),
+        FormLayoutNode::new("visit", "section")
+            .label("Visit")
+            .children([FormLayoutNode::new("times", "grid")
+                .label("Times")
+                .columns(2)
+                .children([
+                    text_node("arrive", "Arrives", false),
+                    text_node("leave", "Leaves", false),
+                ])]),
+    ]
+}
+
+fn locked_layout() -> Vec<FormLayoutNode<bool>> {
+    vec![
+        FormLayoutNode::new("address", "section")
+            .label("Address")
+            .locked(true)
+            .children([
+                text_node("street", "Street", true).locked(true),
+                text_node("town", "Town", false),
+            ]),
+    ]
+}
+
+/// The palette: each entry makes a node with a fresh id.
+fn layout_palette(next: &Arc<AtomicUsize>) -> Vec<FormLayoutPaletteEntry<bool>> {
+    let fresh = |prefix: &'static str| {
+        let next = Arc::clone(next);
+        move || format!("{prefix}-{}", next.fetch_add(1, Ordering::Relaxed))
+    };
+    let text = fresh("text");
+    let row = fresh("row");
+    let section = fresh("section");
+    vec![
+        FormLayoutPaletteEntry::new("text", "Text field", "text", move || {
+            FormLayoutNode::new(text(), "text")
+                .label("New field")
+                .data(false)
+        }),
+        FormLayoutPaletteEntry::new("row", "Row", "row", move || {
+            FormLayoutNode::new(row(), "row")
+                .label("New row")
+                .children([])
+        }),
+        FormLayoutPaletteEntry::new("section", "Section", "section", move || {
+            FormLayoutNode::new(section(), "section")
+                .label("New section")
+                .children([])
+        }),
+    ]
+}
+
+/// A leaf of the labs: a text field, read-only in the designer's preview.
+fn layout_field(
+    ui: &mut Ui,
+    node: &FormLayoutNode<bool>,
+    mode: FormLayoutMode,
+    values: &mut BTreeMap<String, String>,
+) {
+    let label = node.label.clone().unwrap_or_else(|| "Text".to_owned());
+    let required = node.data == Some(true);
+    match mode {
+        FormLayoutMode::Render => {
+            // A field drawn in a node fills the node's width (RC-FORM-LAYOUT-2.1).
+            let width = ui.available_width();
+            let value = values.entry(node.id.clone()).or_default();
+            TextField::new(label, value)
+                .required(required)
+                .width(width)
+                .show(ui);
+        }
+        FormLayoutMode::Design => {
+            let mut preview = String::new();
+            // A preview shows no validation.
+            let width = ui.available_width();
+            TextField::new(label, &mut preview)
+                .required(required)
+                .read_only(true)
+                .validation_mode(ValidationMode::Submit)
+                .width(width)
+                .show(ui);
+        }
+    }
+}
+
+/// The form layout lab.
+pub fn form_layout(ui: &mut Ui, state: &mut FormState) {
+    let types = layout_types();
+    let palette = layout_palette(&state.layout_next);
+    section(
+        ui,
+        "Designer",
+        "Add from the palette, drag a node by its handle, or move it with Alt+Arrow keys; the \
+         inspector edits the selected node. Rows and grids take only fields.",
+        |ui| {
+            let mut values = BTreeMap::new();
+            let designer =
+                FormLayoutDesigner::new(&mut state.layout, &mut state.layout_selected, &types)
+                    .palette(&palette)
+                    .label("Visit request layout")
+                    .inspector(|ui, node| {
+                        let mut changed = false;
+                        let mut label = node.label.clone().unwrap_or_default();
+                        if TextField::new("Label", &mut label)
+                            .show(ui)
+                            .committed
+                            .is_some()
+                        {
+                            node.label = Some(label);
+                            changed = true;
+                        }
+                        if node.kind == "text" {
+                            let mut required = node.data == Some(true);
+                            if ui.add(Checkbox::new(&mut required, "Required")).changed() {
+                                node.data = Some(required);
+                                changed = true;
+                            }
+                        }
+                        changed
+                    })
+                    .id_salt("designer")
+                    .show(ui, |ui, node, mode| {
+                        layout_field(ui, node, mode, &mut values);
+                    });
+            if let Some(change) = designer.change {
+                state.log(format!("Layout: {change:?}"));
+            }
+        },
+    );
+    section(
+        ui,
+        "The same layout as a form",
+        "The host draws each field; the form around the layout validates them on submit.",
+        |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            let values = &mut state.layout_values;
+            let form = Form::new("layout-form").show(ui, |ui, form| {
+                let _ = FormLayout::new(&state.layout, &types)
+                    .show(ui, |ui, node, mode| layout_field(ui, node, mode, values));
+                if ui
+                    .add(Button::new("Send").variant(Variant::Primary))
+                    .clicked()
+                {
+                    form.submit();
+                }
+            });
+            if form.submitted {
+                state.log("Layout form: submitted".to_owned());
+            }
+        },
+    );
+    section(
+        ui,
+        "Locked nodes, read-only",
+        "A locked node has no handle or Remove button; a read-only designer edits nothing but \
+         still selects.",
+        |ui| {
+            let mut values = BTreeMap::new();
+            let _ = FormLayoutDesigner::new(
+                &mut state.locked_layout,
+                &mut state.locked_selected,
+                &types,
+            )
+            .read_only(true)
+            .label("Read-only layout")
+            .id_salt("read-only")
+            .show(ui, |ui, node, mode| {
+                layout_field(ui, node, mode, &mut values);
+            });
         },
     );
 }

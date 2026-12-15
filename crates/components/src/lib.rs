@@ -50,6 +50,7 @@ mod field_value;
 mod find_bar;
 mod fit;
 mod form;
+mod form_layout;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
@@ -185,6 +186,14 @@ pub use field_value::PickResponse;
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
 pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};
+pub use form_layout::{
+    Arrangement, FormLayout, FormLayoutChange, FormLayoutDesigner, FormLayoutDesignerResponse,
+    FormLayoutDirection, FormLayoutIssue, FormLayoutIssueReason, FormLayoutLocation,
+    FormLayoutMode, FormLayoutNode, FormLayoutPaletteEntry, FormLayoutPlace, FormLayoutType,
+    FormLayoutTypes, can_place_form_layout_node, find_form_layout_node, flatten_form_layout,
+    insert_form_layout_node, list_form_layout_places, move_form_layout_node,
+    next_form_layout_place, remove_form_layout_node, update_form_layout_node, validate_form_layout,
+};
 pub use glyph::Glyph;
 pub use grid_size_picker::{
     GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
