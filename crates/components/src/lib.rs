@@ -133,6 +133,7 @@ mod people_picker;
 mod period_field;
 mod picker;
 mod pin_input;
+mod pivot_table;
 mod problem_list;
 mod progress;
 mod property_panel;
@@ -533,6 +534,11 @@ pub use period_field::{PeriodField, PeriodFieldResponse, PeriodGranularity};
 pub use picker::tree::ValueDisplay;
 pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
+pub use pivot_table::{
+    PivotAggregate, PivotAggregateFn, PivotAggregates, PivotColumn, PivotField, PivotKey,
+    PivotLayout, PivotResult, PivotRow, PivotSort, PivotSortTarget, PivotTable, PivotTableResponse,
+    PivotTableState, PivotValue, compare_pivot_keys, pivot, pivot_path_key,
+};
 pub use problem_list::{ProblemList, ProblemListResponse};
 pub use progress::{ProgressBar, Spinner};
 pub use property_panel::{

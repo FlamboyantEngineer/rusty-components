@@ -128,6 +128,8 @@ pub enum Lab {
     Table,
     /// A table's rows grouped, pinned and revealed by key.
     TableRows,
+    /// Records summarized by row and column fields, with totals.
+    PivotTable,
     /// Highlight marks over anchored content with comment cards stacked in a margin.
     AnnotationLayer,
     /// Nodes joined by edges on a pannable, zoomable surface, editable, with an outline view.
@@ -431,6 +433,7 @@ impl Lab {
         Self::RelationMatrix,
         Self::Table,
         Self::TableRows,
+        Self::PivotTable,
         Self::AnnotationLayer,
         Self::DiagramCanvas,
         Self::StateMachineView,
@@ -606,6 +609,7 @@ impl Lab {
             Self::RelationMatrix => "relation-matrix",
             Self::Table => "table",
             Self::TableRows => "table-rows",
+            Self::PivotTable => "pivot-table",
             Self::AnnotationLayer => "annotation-layer",
             Self::DiagramCanvas => "diagram-canvas",
             Self::StateMachineView => "state-machine-view",
@@ -787,6 +791,7 @@ impl Lab {
             Self::RelationMatrix => "Relation matrix",
             Self::Table => "Table",
             Self::TableRows => "Table rows",
+            Self::PivotTable => "Pivot table",
             Self::AnnotationLayer => "Annotation layer",
             Self::DiagramCanvas => "Diagram canvas",
             Self::StateMachineView => "State machine view",
@@ -1024,6 +1029,9 @@ impl Lab {
             }
             Self::TableRows => {
                 "A table's rows grouped under headings, pinned to its edges and revealed by key."
+            }
+            Self::PivotTable => {
+                "Records summarized by row and column fields, with totals, nested groups and sorts."
             }
             Self::AnnotationLayer => {
                 "Highlight marks over anchored content with comment cards stacked in a margin."
@@ -1421,6 +1429,7 @@ impl Lab {
             Self::RelationMatrix => data_view_labs::relation_matrix(ui, &mut state.data_views),
             Self::Table => data_view_labs::table(ui, &mut state.data_views),
             Self::TableRows => data_view_labs::table_rows(ui, &mut state.data_views),
+            Self::PivotTable => data_view_labs::pivot_table(ui, &mut state.data_views),
             Self::AnnotationLayer => canvas_labs::annotation_layer(ui, &mut state.canvas),
             Self::DiagramCanvas => canvas_labs::diagram_canvas(ui, &mut state.canvas),
             Self::StateMachineView => canvas_labs::state_machine_view(ui, &mut state.canvas),
