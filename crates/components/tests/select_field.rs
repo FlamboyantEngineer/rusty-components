@@ -96,7 +96,7 @@ fn the_trigger_shows_the_placeholder() {
 #[test]
 fn picking_an_option_sets_the_value() {
     let mut harness = single(|select| select);
-    assert!(options(&harness).is_empty(), "closed at first");
+    assert_eq!(options(&harness), Vec::<String>::new(), "closed at first");
     open(&mut harness);
     assert!(harness.state().open);
     assert_eq!(
@@ -283,7 +283,7 @@ fn read_only_and_disabled_do_not_open() {
         harness.run();
         open(&mut harness);
         assert!(!harness.state().open);
-        assert!(options(&harness).is_empty());
+        assert_eq!(options(&harness), Vec::<String>::new());
     }
 }
 
