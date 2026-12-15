@@ -77,12 +77,14 @@ pub mod heading;
 mod image;
 mod image_hotspots;
 mod inline_edit;
+mod inline_links;
 mod inline_text_field;
 mod input_group;
 mod layout;
 mod list_row;
 mod list_view;
 mod load_more;
+mod markdown;
 mod masked_text_field;
 mod math_preview;
 mod media_viewer;
@@ -317,6 +319,11 @@ pub use list_view::{
     ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
+pub use markdown::{
+    Markdown, MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList,
+    MarkdownListItem, MarkdownRenderBlock, MarkdownResponse, MarkdownSource, MarkdownTable,
+    MarkupImagePolicy, list_markdown_headings, markdown_plain_text, parse_markdown,
+};
 pub use masked_text_field::{MaskedTextField, MaskedTextFieldResponse};
 pub use math_preview::{
     DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathField, MathFieldResponse, MathNode,
