@@ -22,6 +22,7 @@
 
 mod action_row;
 mod ascii_digits;
+mod asset_picker;
 mod attribution;
 mod barcode;
 mod boolean_field;
@@ -127,6 +128,9 @@ mod wizard;
 mod zoom_control;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+pub use asset_picker::{
+    AssetPicker, AssetPickerItem, AssetPickerResponse, AssetSearchState, DEFAULT_SEARCH_DELAY,
+};
 pub use attribution::{
     Attribution, AttributionResponse, AttributionSegment, CardTrigger, parse_attribution_template,
 };
