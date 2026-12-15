@@ -46,6 +46,7 @@ mod color_swatch;
 mod combobox;
 mod command_palette;
 mod common;
+mod compare_blocks;
 mod compare_trees;
 mod condition_builder;
 mod content;
@@ -108,9 +109,11 @@ mod qr_code;
 mod questionnaire;
 mod rating_field;
 mod reaction_bar;
+mod redline_compare;
 mod relation_columns;
 mod relation_matrix;
 mod relative_time;
+mod safe_url;
 mod scroll_region;
 mod search_field;
 mod search_pane;
@@ -216,6 +219,10 @@ pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
 };
 pub use common::{Tone, focus_visible};
+pub use compare_blocks::{
+    BlockChange, BlockChangeCounts, BlockComparison, BlockId, BlockMove, ComparedBlockRow,
+    DocumentBlock, DocumentBlockType, DocumentMark, DocumentMarkType, compare_blocks,
+};
 pub use compare_trees::{
     CompareTreeNode, ComparedTreeRow, TreeChange, TreeChangeCounts, TreeComparison, compare_trees,
     compare_trees_with,
@@ -387,6 +394,10 @@ pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
 };
+pub use redline_compare::{
+    RedlineCompare, RedlineCompareLayout, RedlineCompareResponse, RedlineDecision,
+    RedlineDecisions, RedlineResolution,
+};
 pub use relation_columns::{
     RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
     RelationPath, choose_relation, related_count_text, relation_column_title,
@@ -399,6 +410,7 @@ pub use relation_matrix::{
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
+pub use safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 pub use scroll_region::{
     EDGE_DISTANCE_CAP, EdgeDistances, OverviewMarker, ScrollAxis, ScrollRegion,
     ScrollRegionResponse, ScrollbarMode, ScrollbarVisibility, overview_segments, scroll_spy,

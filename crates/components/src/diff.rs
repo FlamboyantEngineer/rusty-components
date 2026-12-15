@@ -382,7 +382,7 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> Vec<LineDiffHunk> {
         .collect()
 }
 
-fn is_word_char(character: char) -> bool {
+pub(crate) fn is_word_char(character: char) -> bool {
     character == '_'
         || matches!(
             get_general_category(character),

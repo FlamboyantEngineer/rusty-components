@@ -1331,3 +1331,72 @@ pub fn merge_view_line(change: &str, number: usize) -> String {
         _ => format!("Line {number}"),
     }
 }
+
+/// `redlineComparison`: names a redline compare.
+pub const REDLINE_COMPARISON: &str = "Document comparison";
+/// `redlineFormatChange`: notes a block whose formatting alone changed.
+pub const REDLINE_FORMAT_CHANGE: &str = "Formatting changed";
+/// `redlineGoToNewPosition`: a moved block's button at its old position.
+pub const REDLINE_GO_TO_NEW_POSITION: &str = "Go to new position";
+/// `redlineGoToOldPosition`: a moved block's button at its new position.
+pub const REDLINE_GO_TO_OLD_POSITION: &str = "Go to old position";
+/// `redlinePreviousChange`.
+pub const REDLINE_PREVIOUS_CHANGE: &str = "Previous change";
+/// `redlineNextChange`.
+pub const REDLINE_NEXT_CHANGE: &str = "Next change";
+/// `redlineAccept`.
+pub const REDLINE_ACCEPT: &str = "Accept";
+/// `redlineReject`.
+pub const REDLINE_REJECT: &str = "Reject";
+
+/// `redlineSummary`: the counts of changed blocks, those that are not zero.
+pub fn redline_summary(added: usize, removed: usize, changed: usize, moved: usize) -> String {
+    let parts: Vec<String> = [
+        (added, "added"),
+        (removed, "removed"),
+        (changed, "changed"),
+        (moved, "moved"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, kind)| format!("{count} {kind}"))
+    .collect();
+    if parts.is_empty() {
+        "No differences".to_owned()
+    } else {
+        parts.join(", ")
+    }
+}
+
+/// `redlineBlockType`: a block's kind (`heading`, `listItem`, `paragraph`, `quote`, else a code
+/// block), with its level where the kind has one.
+pub fn redline_block_type(kind: &str, level: Option<u32>) -> String {
+    match (kind, level.unwrap_or(0)) {
+        ("heading", 0) => "Heading".to_owned(),
+        ("heading", level) => format!("Heading {level}"),
+        ("listItem", 0 | 1) => "List item".to_owned(),
+        ("listItem", level) => format!("List item, level {level}"),
+        ("paragraph", _) => "Paragraph".to_owned(),
+        ("quote", _) => "Quote".to_owned(),
+        _ => "Code block".to_owned(),
+    }
+}
+
+/// `redlineRow`: how a row's block changed (`unchanged`, `changed`, `added`, `removed`,
+/// `movedFrom`, else moved here) and its kind.
+pub fn redline_row(change: &str, block_type: &str) -> String {
+    let change = match change {
+        "unchanged" => "Unchanged",
+        "changed" => "Changed",
+        "added" => "Added",
+        "removed" => "Removed",
+        "movedFrom" => "Moved away",
+        _ => "Moved here",
+    };
+    format!("{change}: {block_type}")
+}
+
+/// `redlineTypeChange`: a block's kind changed.
+pub fn redline_type_change(old_type: &str, new_type: &str) -> String {
+    format!("{old_type} became {new_type}")
+}

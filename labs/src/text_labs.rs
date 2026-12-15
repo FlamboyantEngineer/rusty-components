@@ -33,6 +33,9 @@ pub struct TextState {
     merge_show_base: bool,
     merge_resolutions: Vec<rusty_components::MergeConflictResolution>,
     merge_event: Option<String>,
+    redline_split: bool,
+    redline_decisions: rusty_components::RedlineDecisions,
+    redline_event: Option<String>,
 }
 
 impl Default for TextState {
@@ -57,6 +60,9 @@ impl Default for TextState {
             merge_show_base: true,
             merge_resolutions: Vec::new(),
             merge_event: None,
+            redline_split: false,
+            redline_decisions: rusty_components::RedlineDecisions::new(),
+            redline_event: None,
         }
     }
 }
@@ -887,6 +893,94 @@ pub fn merge_view(ui: &mut Ui, state: &mut TextState) {
                     .merge_event
                     .as_deref()
                     .unwrap_or("Resolve a conflict to see the result reported."),
+            );
+        },
+    );
+}
+
+/// The handbook before the edit, for the redline compare lab.
+fn redline_old() -> Vec<rusty_components::DocumentBlock> {
+    use rusty_components::{DocumentBlock as B, DocumentMark as M, DocumentMarkType as T};
+    vec![
+        B::heading(1, "Garden club handbook").id("title"),
+        B::paragraph("Members meet on the first Saturday of each month at the north gate.")
+            .id("meet"),
+        B::heading(2, "Tools").id("tools"),
+        B::paragraph("Return every tool to the shed before you leave.")
+            .id("return")
+            .mark(M::new(T::Bold, 0, 19)),
+        B::list_item(1, "Gloves hang on the left wall.").id("gloves"),
+        B::list_item(1, "Spades stand in the rack.").id("spades"),
+        B::paragraph("Water the seedlings before noon in summer.").id("water"),
+        B::quote("A garden is a friend you can visit any time.").id("quote"),
+        B::code("rota: weekly\nlead: rotating").id("rota"),
+        B::paragraph("Questions go to the club desk.").id("questions"),
+    ]
+}
+
+/// The handbook after the edit.
+fn redline_new() -> Vec<rusty_components::DocumentBlock> {
+    use rusty_components::{DocumentBlock as B, DocumentMark as M, DocumentMarkType as T};
+    vec![
+        B::heading(1, "Garden club handbook").id("title"),
+        B::paragraph("Water the seedlings before noon in summer.").id("water"),
+        B::paragraph("Members meet on the second Saturday of each month at the south gate.")
+            .id("meet"),
+        B::heading(3, "Tools").id("tools"),
+        B::paragraph("Return every tool to the shed before you leave.")
+            .id("return")
+            .mark(M::new(T::Italic, 0, 19)),
+        B::list_item(1, "Gloves hang on the left wall.").id("gloves"),
+        B::list_item(2, "Spare gloves are in the blue box.").id("spare"),
+        B::paragraph("A garden is a friend you can visit any time.").id("quote"),
+        B::code("rota: weekly\nlead: Sam").id("rota"),
+        B::paragraph("Questions go to the club desk or the guide.")
+            .id("questions")
+            .mark(M::link(34, 43, "https://example.com/guide")),
+    ]
+}
+
+/// The redline compare lab.
+pub fn redline_compare(ui: &mut Ui, state: &mut TextState) {
+    section(
+        ui,
+        "Redline compare",
+        "Two versions of a handbook compared block by block: press n and p to step between changes, accept or reject each.",
+        |ui| {
+            ui.add(rusty_components::Switch::new(
+                &mut state.redline_split,
+                "Side by side",
+            ));
+            ui.add_space(8.0);
+            let layout = if state.redline_split {
+                rusty_components::RedlineCompareLayout::Split
+            } else {
+                rusty_components::RedlineCompareLayout::Inline
+            };
+            let (old, new) = (redline_old(), redline_new());
+            let response = rusty_components::RedlineCompare::new("lab-redline", &old, &new)
+                .layout(layout)
+                .label("Handbook changes")
+                .decisions(&mut state.redline_decisions)
+                .show(ui);
+            if let Some(resolution) = response.resolved {
+                let decision = match resolution.decision {
+                    rusty_components::RedlineDecision::Accepted => "Accepted",
+                    rusty_components::RedlineDecision::Rejected => "Rejected",
+                };
+                state.redline_event = Some(format!(
+                    "{decision} the change to \"{}\"; {} of {} decided.",
+                    resolution.row.block().text,
+                    state.redline_decisions.len(),
+                    response.counts.total()
+                ));
+            }
+            caption(
+                ui,
+                state
+                    .redline_event
+                    .as_deref()
+                    .unwrap_or("Accept or reject a change to see the decision reported."),
             );
         },
     );
