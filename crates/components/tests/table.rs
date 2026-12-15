@@ -11,8 +11,8 @@ use egui_kittest::{
 use rusty_components::{
     Aggregate, CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup,
     ColumnPin, ColumnWidth, CsvOptions, Decimal, DragTrigger, DropPosition, EditHistory, GroupBy,
-    NumberBounds, SelectionMode, SortDescriptor, Table, TableColumn, TableMove, TableSlot,
-    TableState, apply_table_move, format_table_csv,
+    NumberBounds, SelectionMode, SortDescriptor, Table, TableColumn, TableMove, TableRevealMiss,
+    TableSlot, TableState, apply_table_move, format_table_csv,
 };
 
 #[derive(Clone)]
@@ -1860,4 +1860,218 @@ fn groups_collapse_by_their_button_and_the_arrows_and_are_never_selected() {
     harness.key_press(Key::Space);
     harness.run();
     assert_eq!(harness.state().state.selected, BTreeSet::new());
+}
+
+#[derive(Default)]
+struct Pinboard {
+    rows: Vec<Fruit>,
+    state: TableState,
+    top: Vec<&'static str>,
+    bottom: Vec<&'static str>,
+    page_size: Option<usize>,
+    max_height: Option<f32>,
+    reveal: Option<(String, Option<&'static str>, bool)>,
+    answers: Vec<Result<(), TableRevealMiss>>,
+}
+
+fn many_fruit(count: u32) -> Vec<Fruit> {
+    (1..=count)
+        .map(|n| Fruit {
+            id: format!("item-{n}"),
+            name: format!("Item {n}"),
+            color: "Red",
+            weight: Some(n),
+        })
+        .collect()
+}
+
+fn pinboard(board: Pinboard) -> Harness<'static, Pinboard> {
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 700.0))
+        .build_ui_state(
+            |ui, board: &mut Pinboard| {
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                        .sortable(true)
+                        .footer(|rows| format!("{} rows", rows.len())),
+                    TableColumn::new("weight", "Weight", |row: &Fruit| row.weight.into())
+                        .align(ColumnAlign::End),
+                ];
+                let mut table = Table::new("Fruit", &board.rows, &columns, |row| row.id.clone())
+                    .filterable(true)
+                    .sticky_header(true)
+                    .pinned_rows(&board.top, &board.bottom);
+                if let Some(size) = board.page_size {
+                    table = table.page_size(size);
+                }
+                if let Some(height) = board.max_height {
+                    table = table.max_height(height);
+                }
+                if let Some((key, column, focus)) = board.reveal.take() {
+                    table = table.reveal(key, column, focus);
+                }
+                let response = table.show(ui, &mut board.state);
+                board.answers.extend(response.reveal);
+            },
+            board,
+        )
+}
+
+fn top_of(harness: &Harness<'_, Pinboard>, label: &str) -> f32 {
+    harness
+        .get_by_role_and_label(Role::RowHeader, label)
+        .rect()
+        .top()
+}
+
+#[test]
+fn pinned_rows_stand_outside_the_sort_search_and_pages() {
+    // RC-TABLE-18.1, RC-TABLE-18.2
+    let mut harness = pinboard(Pinboard {
+        rows: fruit(),
+        top: vec!["cherry", "nothing", "cherry"],
+        bottom: vec!["apple", "cherry"],
+        page_size: Some(2),
+        state: TableState {
+            sort: vec![SortDescriptor::descending("name")],
+            ..TableState::default()
+        },
+        ..Pinboard::default()
+    });
+    harness.run();
+    // Sorted descending, the page holds Éclair and Date; Cherry tops it and Apple ends it.
+    let order = ["Cherry", "Éclair", "Date", "Apple"].map(|name| top_of(&harness, name));
+    assert!(order.is_sorted(), "{order:?}");
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::RowHeader, "Cherry")
+            .count(),
+        1,
+        "a row pinned at both edges stays at the top, once"
+    );
+    // Three unpinned rows make two pages; the summary counts the pinned rows too.
+    harness.get_by_label("Next page");
+    harness.get_by_label("5 rows");
+    harness.state_mut().state.query = "date".to_owned();
+    harness.run();
+    harness.run();
+    for name in ["Cherry", "Date", "Apple"] {
+        harness.get_by_role_and_label(Role::RowHeader, name);
+    }
+    assert!(
+        harness
+            .query_by_role_and_label(Role::RowHeader, "Banana")
+            .is_none()
+    );
+}
+
+#[test]
+fn pinned_rows_stick_to_the_edges_of_a_bounded_table() {
+    // RC-TABLE-18.4, RC-TABLE-19.1
+    let mut harness = pinboard(Pinboard {
+        rows: many_fruit(40),
+        top: vec!["item-20"],
+        bottom: vec!["item-30"],
+        max_height: Some(300.0),
+        ..Pinboard::default()
+    });
+    harness.run();
+    harness.run();
+    let header = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Name")
+        .rect();
+    // The scroll area is 300 points tall from the header's top.
+    let view_bottom = header.top() + 300.0;
+    let top = harness
+        .get_by_role_and_label(Role::RowHeader, "Item 20")
+        .rect();
+    let bottom = harness
+        .get_by_role_and_label(Role::RowHeader, "Item 30")
+        .rect();
+    assert!(
+        (top.top() - header.bottom()).abs() < 2.0,
+        "first, under the header"
+    );
+    assert!(
+        bottom.bottom() <= view_bottom + 1.0,
+        "the bottom pin stays in view"
+    );
+    assert!(bottom.top() > top.bottom());
+    // A revealed row stops clear of the pinned rows (RC-TABLE-19.1).
+    harness.state_mut().reveal = Some(("item-35".to_owned(), None, false));
+    for _ in 0..3 {
+        harness.run();
+    }
+    let revealed = harness
+        .get_by_role_and_label(Role::RowHeader, "Item 35")
+        .rect();
+    let bottom = harness
+        .get_by_role_and_label(Role::RowHeader, "Item 30")
+        .rect();
+    assert!(
+        revealed.bottom() <= bottom.top() + 1.0,
+        "{revealed:?} {bottom:?}"
+    );
+}
+
+#[test]
+fn reveal_scrolls_or_focuses_a_row_and_says_why_it_cannot() {
+    // RC-TABLE-19.1, RC-TABLE-19.2
+    let mut harness = pinboard(Pinboard {
+        rows: many_fruit(40),
+        max_height: Some(300.0),
+        ..Pinboard::default()
+    });
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::RowHeader, "Item 35")
+            .is_none(),
+        "a far row is not drawn"
+    );
+    harness.state_mut().reveal = Some(("item-35".to_owned(), None, false));
+    harness.run();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().answers, [Ok(())]);
+    let header = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Name")
+        .rect();
+    let row = harness.get_by_role_and_label(Role::RowHeader, "Item 35");
+    assert!(
+        row.rect().top() >= header.bottom() - 1.0 && row.rect().bottom() <= header.top() + 301.0,
+        "scrolled into view below the header"
+    );
+    assert!(!row.is_focused(), "focus stays where it was");
+
+    harness.state_mut().reveal = Some(("item-2".to_owned(), Some("weight"), true));
+    harness.run();
+    harness.run();
+    harness.run();
+    assert!(
+        harness.get_by_role_and_label(Role::Cell, "2").is_focused(),
+        "focuses the column's cell"
+    );
+
+    let ask = |harness: &mut Harness<'_, Pinboard>, key: &str| {
+        harness.state_mut().reveal = Some((key.to_owned(), None, false));
+        harness.run();
+        harness.state().answers.last().copied()
+    };
+    assert_eq!(
+        ask(&mut harness, "plum"),
+        Some(Err(TableRevealMiss::Missing))
+    );
+    harness.state_mut().page_size = Some(10);
+    harness.run();
+    assert_eq!(
+        ask(&mut harness, "item-15"),
+        Some(Err(TableRevealMiss::Paged))
+    );
+    harness.state_mut().state.query = "Item 3".to_owned();
+    harness.run();
+    assert_eq!(
+        ask(&mut harness, "item-15"),
+        Some(Err(TableRevealMiss::Filtered))
+    );
 }

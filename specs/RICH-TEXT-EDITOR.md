@@ -10,12 +10,13 @@ mark names and shortcuts ui-components uses. canvist's layout breaks lines, stac
 answers hit tests and caret motion; this crate measures its text with egui's fonts and paints its
 display list with egui. Every use of canvist goes through `rich_text/engine/`.
 
-Ported so far: the editor and its field, the commands and controller, the format toolbar and the
-selection toolbar. Not ported yet: the `insert` command and block commands (5.1, 5.5), the insert
-menu (8), the block handle (9), HTML and text export (10), block markers (12.2), caller schemas
-and extensions (2.2, 13), engines and views outside the field (14), form submission (4.3, egui has
-no forms), the move-block keys (3.1, Alt+Shift+Up and Down) and the block type select's `preview`
-labels (6.2: a host's styles cannot reach egui's options, so options show a glyph and a name).
+Ported so far: the editor and its field, the commands and controller (block commands
+included), the format toolbar, the selection toolbar, the insert menus and the block handle. Not
+ported yet: HTML and text export (10), block markers (12.2), caller schemas and extensions (2.2,
+13), engines and views outside the field (14), form submission (4.3, egui has no forms) and the
+block type select's `preview` labels (6.2: a host's styles cannot reach egui's options, so
+options show a glyph and a name). The slash menu's caret placement under a scaled ancestor (8.1)
+has no egui counterpart: the menu opens at the slash's box on screen.
 The browser-specific parts (styles the engine needs, the browser selection, structural sharing
 of reported documents) have no egui counterpart: each edit reports the whole document.
 
@@ -67,7 +68,7 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   Cmd on Apple platforms): Mod+B bold, Mod+I italic, Mod+U underline, Mod+Shift+S strike, Mod+E
   inline code; Mod+Alt+0 paragraph, Mod+Alt+1 to 3 headings, Mod+Alt+C code block; Mod+Shift+7
   numbered list, Mod+Shift+8 bullet list, Mod+Shift+9 task list, Mod+Shift+B quote; Mod+Z undo,
-  Mod+Shift+Z and Mod+Y redo; with the base keys: arrows, Home, End, word and line motion and
+  Mod+Shift+Z and Mod+Y redo; Alt+Shift+Up and Down move the block (5.5); with the base keys: arrows, Home, End, word and line motion and
   deletion, Shift to extend, and Mod+A select all.
 - **3.2** Typed at the start of a text block, `# ` to `### ` make headings, `- `, `* ` or `+ ` a
   bullet list, `1. ` a numbered list from that number, `[ ] ` or `[x] ` a task, `> ` a quote,
@@ -102,8 +103,12 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
 - **5.1** `RichTextCommand` is plain data naming schema types: `ToggleMark` (at a caret it
   applies to what is typed next), `SetBlock` (with JSON attributes), `ToggleWrap` (wraps in a list
   or quote, turns a list into another kind, task lists converting their items, or lifts out of
-  it), `InsertText`, `SetLink`, `Undo` and `Redo`. canvist runs them: its mark, block, wrap and
-  list commands, as its StarterKit binds them to keys.
+  it), `Insert` (a text block type by turning the block into it; another block, such as
+  `horizontalRule`, in place of an empty text block or after the current one, the caret going
+  into the text block after it, added when none follows), `InsertText`, `SetLink`, `Undo`,
+  `Redo`, `MoveBlock`, `DuplicateBlock` and `DeleteBlock` (5.5). canvist runs them: its mark,
+  block, wrap and list commands, as its StarterKit binds them to keys, and block moves, inserts
+  and removals in one transaction each.
 - **5.2** The `RichTextController` that `toolbar` and `chrome` receive answers `is_editable`,
   `is_selection_empty`, `link` (the address of the link at the selection), `supports` (the schema
   has its types), `can` (it would change the document or the selection now, worked out once per
@@ -118,6 +123,13 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   caret (every adjacent run carrying the same link, whatever its other marks), or at a caret
   outside a link inserts the address as linked text; with `None` it removes the link from the
   selection or around the caret. An empty or unsafe address (`javascript:`) is refused.
+- **5.5** The block commands act on the top-level blocks the selection touches, one or several (a
+  select-all touches them all): `MoveBlock` swaps them with the block before (`Up`) or after
+  (`Down`) and keeps the selection in them (refused when there is no such block),
+  `DuplicateBlock` inserts a copy of them (fresh block ids) after them and moves the selection
+  into the copy, and `DeleteBlock` removes them, the caret going to the start of the block after
+  them or the end of the one before, leaving an empty paragraph when they were the whole
+  document. Alt+Shift+Up and Down in the document run `MoveBlock`.
 
 ## RC-RICH-TEXT-EDITOR-6 Format toolbar
 
@@ -131,7 +143,8 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
 - **6.2** The block type select ("Block type", no visible label) lists the text block types the
   schema supports (paragraph as "Text", headings 1 to 3, code block) with their glyphs, shows the
   type of the selected blocks, or its placeholder when they differ, and choosing one turns the
-  selected blocks into it.
+  selected blocks into it. `show_with` draws a caller's controls after the toolbar's own, such
+  as `InsertMenuButton` (ui-components' `children`).
 - **6.3** The link button (pressed on a link; disabled where a link could not go, unless the
   selection has one) opens a popover with a "Link address" field holding the current address and
   focused, an Apply button (disabled for an empty or unsafe address) that Enter also presses, and
@@ -150,6 +163,61 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
 - **7.2** Alt+F10 in the document moves focus to the toolbar's first enabled button; Escape in
   the toolbar returns focus to the document and hides the toolbar until the selection changes.
   Escape in the document keeps focus there.
+
+## RC-RICH-TEXT-EDITOR-8 Insert menu
+
+- **8.1** `InsertMenu::new().show(ui, controller)` in `chrome` opens a `CompletionList` (named
+  "Insert commands" or its `label`) at the slash while the focused, editable document has a `/`
+  at the start of a text block or after white space, followed by a query up to the caret (no
+  white space; not in a code block or inline code). It lists the built-in entries the schema
+  supports (`insert_items`: paragraph, headings 1 to 3, code block, bullet, numbered and task
+  lists, quote, divider) then the caller's `items` (`InsertMenuItem`: `id`, `label`,
+  `description`, `glyph`, `keywords`, `command`), matched by label or keyword as completions
+  match (`match_insert_items`, best first, ties in order, stopping at a prefix match), and keeps
+  those that can run at the block once the query is removed (a block type already in effect
+  counts). It closes when none match or apply.
+- **8.2** While the menu is open, ArrowDown and ArrowUp move the active entry (wrapping), Enter
+  or Tab replace the slash and query with the active entry's command, and Escape closes the menu
+  until that slash query ends; the document leaves these keys to the menu. Pressing an entry
+  inserts it. Removing the query and running the command are one edit with an undo step of its
+  own, so undo restores the query; a refused command leaves the query in place. Keys pressed
+  while an input method composes are left alone. Focus stays in the document, which
+  autocompletes from a list (`AutoComplete::List`, `HasPopup::Listbox`) and, while open, names
+  the list as controlled and the active entry as its active descendant.
+- **8.3** `InsertMenuButton::new().show(ui, controller)` draws an icon-only menu button ("Insert",
+  the `Plus` glyph, `margin-inline-start: 4px`) listing the same entries with their glyphs;
+  choosing one runs its command at the selection and returns focus to the document. It is
+  disabled while the editor is not editable.
+
+## RC-RICH-TEXT-EDITOR-9 Block handle
+
+- **9.1** `BlockHandle::new().show(ui, controller)` in `chrome` draws the handle 2 px from the
+  surface's start at the top of the top-level block level with the pointer (over its text or the
+  gutter beside it; in a gap between blocks the nearer one; over the handle itself the block
+  stays), or else of the first top-level block the selection touches while the document, the
+  handle or its menu has focus. It draws nothing otherwise, or while the editor is not editable.
+  Hovering never selects, focuses or changes the document; the handle follows its block as the
+  document changes and scrolls.
+- **9.2** The grip (the `GripVertical` glyph, 14 px wide, muted, no accessibility name and no
+  focus) drags its block between the top-level blocks: while the pointer is over the surface a
+  2 px accent drop indicator (inset 4 px) marks the gap before the first block whose middle lies
+  below the pointer, or after the last block. Dropping there moves the block into that gap as one
+  edit with its own undo step, never into a list or quote, and selects it. A drop that would leave
+  it in place, a drop outside the surface and a drag cancelled with Escape change nothing and show
+  no indicator. The handle stays on the dragged block at the dragging opacity until the drag
+  ends. A drag belongs to the document it started in: once the document changes, it shows no
+  indicator and its drop changes nothing. The block menu and Alt+Shift+Up and Down are the
+  keyboard alternative.
+- **9.3** The menu button (an extra-small icon button "Block actions", `EllipsisVertical`)
+  selects the block when it opens (a selection over several blocks including it stays, so the
+  menu acts on all of them) and offers a "Turn into" submenu of the block types and wrappers the
+  schema supports, then "Move up", "Move down", "Duplicate" and "Delete" (disabled when they
+  cannot run). Choosing an entry runs it and returns focus to the document.
+- **9.4** `grip(false)` leaves out the grip and dragging, `menu(false)` the menu button (so the
+  handle holds no focus target); with both off the handle draws nothing. While a handle with
+  either control is shown, the surface keeps a gutter before the document for the controls it
+  is drawn with (`data-gutter`: 36 px for both, 22 px for the grip, 24 px for the menu); without
+  one it keeps its 12 px padding.
 
 ## RC-RICH-TEXT-EDITOR-12 Long documents
 

@@ -6,6 +6,7 @@ mod brackets;
 mod complete;
 mod diagnostics;
 mod edit;
+mod field;
 mod keys;
 mod paint;
 mod search;
@@ -35,6 +36,7 @@ use crate::{
 pub use complete::{CodeCompletionSource, CompletionAnswer, CompletionRequest};
 pub use diagnostics::CodeDiagnostic;
 pub(crate) use edit::{byte_to_char, char_to_byte};
+pub use field::{CodeField, CodeFieldResponse};
 
 /// How long lines show (`wrap`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -112,6 +114,8 @@ pub struct CodeEditor<'a> {
     allows_search: bool,
     completions: complete::Completions<'a>,
     flip_completions: bool,
+    /// The editor's id and its text area's, as a field gives them.
+    ids: Option<(Id, Id)>,
 }
 
 impl std::fmt::Debug for CodeEditor<'_> {
@@ -157,7 +161,14 @@ impl<'a> CodeEditor<'a> {
             allows_search: false,
             completions: complete::Completions::None,
             flip_completions: true,
+            ids: None,
         }
+    }
+
+    /// Gives the editor `id` and its text area `text_id`, as a field that names the control.
+    pub(crate) fn ids(mut self, id: Id, text_id: Id) -> Self {
+        self.ids = Some((id, text_id));
+        self
     }
 
     /// Names the editor's kept state (caret, scroll, size); its label, else its place, by default.
@@ -346,12 +357,14 @@ impl<'a> CodeEditor<'a> {
 
     fn show_inner(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
         let theme = Theme::of(ui);
-        let id = match (&self.id_salt, &self.label) {
-            (Some(salt), _) => ui.make_persistent_id(salt),
-            (None, Some(label)) => ui.make_persistent_id(("code-editor", label)),
-            (None, None) => ui.next_auto_id(),
-        };
-        let text_id = id.with("input");
+        let (id, text_id) = self.ids.unwrap_or_else(|| {
+            let id = match (&self.id_salt, &self.label) {
+                (Some(salt), _) => ui.make_persistent_id(salt),
+                (None, Some(label)) => ui.make_persistent_id(("code-editor", label)),
+                (None, None) => ui.next_auto_id(),
+            };
+            (id, id.with("input"))
+        });
         let metrics = Metrics::of(&theme, self.size);
         let editable = enabled && !self.read_only;
 
