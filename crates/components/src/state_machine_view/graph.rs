@@ -166,7 +166,7 @@ impl<'a> StateMachineGraph<'a> {
                 let mut node =
                     DiagramNode::new(&id, &state.label, at.0, at.1).size(STATE_WIDTH, STATE_HEIGHT);
                 let description =
-                    describe_state(state, initial.as_deref(), self.current.as_deref());
+                    describe_state(state, initial.as_deref(), self.current.as_deref(), false);
                 if !description.is_empty() {
                     node = node.description(description);
                 }

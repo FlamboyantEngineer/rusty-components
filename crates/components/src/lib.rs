@@ -557,7 +557,9 @@ pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
 pub use state_machine_view::{
-    StateMachineGraph, StateMachineGraphResponse, StateMachineState, StateMachineTransition,
+    SequenceContextMenu, SequenceDensity, SequenceGeometry, SequenceMenuTarget, SequenceSize,
+    StateMachineGraph, StateMachineGraphResponse, StateMachineSequence,
+    StateMachineSequenceResponse, StateMachineState, StateMachineTransition,
     StateMachineTransitionRequest,
 };
 pub use step_list_editor::{

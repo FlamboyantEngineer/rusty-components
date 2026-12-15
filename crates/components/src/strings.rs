@@ -2118,3 +2118,12 @@ pub const STATE_MACHINE_ADD_TRANSITION: &str = "new transition";
 
 /// `stateMachineEmpty`: names the note a sequence shows while it has no states.
 pub const STATE_MACHINE_EMPTY: &str = "No states";
+
+/// `itemCount`: how many items a count stands for.
+pub fn item_count(count: u32) -> String {
+    if count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{count} items")
+    }
+}
