@@ -900,6 +900,54 @@ pub fn code_block_copy_commands(count: usize) -> String {
     }
 }
 
+/// `mathPending`: says a math preview is typesetting its source.
+pub const MATH_PENDING: &str = "Typesetting\u{2026}";
+
+/// `mathInvalid`: says a math source does not typeset, before the typesetter's own reason.
+pub const MATH_INVALID: &str = "Invalid math";
+
+/// `mathPreview`: names a math field's preview of its source.
+pub const MATH_PREVIEW: &str = "Preview";
+
+/// `mathTooLong`: says a math source is too long to preview, from the longest length previewed.
+pub fn math_too_long(max_length: usize) -> String {
+    format!(
+        "Longer than {} characters, so not previewed.",
+        grouped(max_length)
+    )
+}
+
+/// A count with its thousands grouped, as `Intl.NumberFormat('en')` writes it: 10,000.
+fn grouped(count: usize) -> String {
+    let digits = count.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// `attachmentList`: names a list of attachments.
+pub const ATTACHMENT_LIST: &str = "Attachments";
+
+/// `viewAttachment`: names an image attachment's preview button.
+pub fn view_attachment(name: &str) -> String {
+    format!("View {name}")
+}
+
+/// `attachmentUploading`: names an attachment's upload progress.
+pub fn attachment_uploading(name: &str) -> String {
+    format!("Uploading {name}")
+}
+
+/// `attachmentFailed`: says an attachment's upload failed.
+pub fn attachment_failed(name: &str) -> String {
+    format!("{name} could not be uploaded.")
+}
+
 /// `edit`: the built-in action that asks the owner to edit an item.
 pub const EDIT: &str = "Edit";
 

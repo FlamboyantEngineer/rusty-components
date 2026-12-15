@@ -457,11 +457,7 @@ impl<'a> CodeBlock<'a> {
         let view = Rect::from_min_max(pos2(area.left() + gutter, area.top()), area.max);
         let scroll_id = id.with("scroll");
         let overflowing = !self.wrap && content_width > view.width() + 0.5;
-        let mut offset: f32 = if overflowing {
-            ui.data(|data| data.get_temp(scroll_id)).unwrap_or(0.0)
-        } else {
-            0.0
-        };
+        let mut offset = 0.0;
         let max_offset = (content_width - view.width()).max(0.0);
         // RC-CODE-BLOCK-1.3: scrolling code joins the tab order and scrolls with the arrows, the
         // pointer's wheel or a drag.
@@ -472,39 +468,7 @@ impl<'a> CodeBlock<'a> {
         };
         let scroller = ui.interact(view, scroll_id, sense);
         if overflowing {
-            if scroller.has_focus() {
-                let step = ui.input_mut(|input| {
-                    let mut step = 0.0;
-                    if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
-                        step += 40.0;
-                    }
-                    if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
-                        step -= 40.0;
-                    }
-                    if input.consume_key(Modifiers::NONE, Key::Home) {
-                        step = -f32::INFINITY;
-                    }
-                    if input.consume_key(Modifiers::NONE, Key::End) {
-                        step = f32::INFINITY;
-                    }
-                    step
-                });
-                offset += step;
-            }
-            offset -= scroller.drag_delta().x;
-            if scroller.hovered() {
-                let delta = ui.input(|input| input.smooth_scroll_delta);
-                let sideways = if delta.x.abs() > 0.0 {
-                    delta.x
-                } else if ui.input(|input| input.modifiers.shift) {
-                    delta.y
-                } else {
-                    0.0
-                };
-                offset -= sideways;
-            }
-            offset = offset.clamp(0.0, max_offset);
-            ui.data_mut(|data| data.insert_temp(scroll_id, offset));
+            offset = scroll_sideways(ui, &scroller, scroll_id, max_offset);
         }
         let code_text = self.code.to_owned();
         scroller.widget_info(|| WidgetInfo::labeled(Role::Label, true, &code_text));
@@ -664,4 +628,45 @@ impl<'a> CodeBlock<'a> {
         }
         job
     }
+}
+
+/// Scrolls overflowing content sideways (RC-CODE-BLOCK-1.3, RC-MATH-PREVIEW-1.1): the arrows,
+/// Home and End while `scroller` has focus, a drag, and the wheel over it. Answers the offset,
+/// kept in temp memory under `scroll_id`.
+pub(crate) fn scroll_sideways(ui: &Ui, scroller: &Response, scroll_id: Id, max_offset: f32) -> f32 {
+    let mut offset: f32 = ui.data(|data| data.get_temp(scroll_id)).unwrap_or(0.0);
+    if scroller.has_focus() {
+        let step = ui.input_mut(|input| {
+            let mut step = 0.0;
+            if input.consume_key(Modifiers::NONE, Key::ArrowRight) {
+                step += 40.0;
+            }
+            if input.consume_key(Modifiers::NONE, Key::ArrowLeft) {
+                step -= 40.0;
+            }
+            if input.consume_key(Modifiers::NONE, Key::Home) {
+                step = -f32::INFINITY;
+            }
+            if input.consume_key(Modifiers::NONE, Key::End) {
+                step = f32::INFINITY;
+            }
+            step
+        });
+        offset += step;
+    }
+    offset -= scroller.drag_delta().x;
+    if scroller.hovered() {
+        let delta = ui.input(|input| input.smooth_scroll_delta);
+        let sideways = if delta.x.abs() > 0.0 {
+            delta.x
+        } else if ui.input(|input| input.modifiers.shift) {
+            delta.y
+        } else {
+            0.0
+        };
+        offset -= sideways;
+    }
+    offset = offset.clamp(0.0, max_offset);
+    ui.data_mut(|data| data.insert_temp(scroll_id, offset));
+    offset
 }

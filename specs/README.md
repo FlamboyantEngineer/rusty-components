@@ -61,6 +61,8 @@ same pull request.
 | [FLOATING-TOOLBAR.md](FLOATING-TOOLBAR.md) | Floating toolbar over a selection |
 | [COMMAND-PALETTE.md](COMMAND-PALETTE.md) | Command palette, its ranking and pages |
 | [CODE-BLOCK.md](CODE-BLOCK.md) | Code block, syntax presets and terminals |
+| [MATH-PREVIEW.md](MATH-PREVIEW.md) | Math preview, math field and the MathML allow-list |
+| [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
