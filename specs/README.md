@@ -62,7 +62,6 @@ same pull request.
 | [ATTRIBUTION.md](ATTRIBUTION.md) | Attribution |
 | [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |
 | [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
-| [FACET-LIST.md](FACET-LIST.md) | Facet list |
 | [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |
 | [SECTION.md](SECTION.md) | Section header, section, headings, expand toggle |
 | [PEOPLE.md](PEOPLE.md) | Avatar, avatar group, user identity |
@@ -75,6 +74,8 @@ same pull request.
 | [CAROUSEL.md](CAROUSEL.md) | Carousel |
 | [TRANSFER-LIST.md](TRANSFER-LIST.md) | Transfer list |
 | [TREE.md](TREE.md) | Tree |
+| [FACET-LIST.md](FACET-LIST.md) | Facet list |
+| [RELATION-COLUMNS.md](RELATION-COLUMNS.md) | Relation columns |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there

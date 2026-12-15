@@ -2,7 +2,10 @@
 //! editors.
 
 use egui::Ui;
-use rusty_components::{FacetList, FacetOption, Glyph, TransferItem, TransferList};
+use rusty_components::{
+    FacetList, FacetOption, Glyph, RelationColumns, RelationDirection, RelationItem, RelationPath,
+    TransferItem, TransferList,
+};
 
 use crate::section::{caption, section};
 
@@ -17,6 +20,8 @@ pub struct ArrangeState {
     status: Vec<String>,
     cities: Vec<String>,
     colors: Vec<String>,
+    relation_start: String,
+    relation_path: RelationPath,
 }
 
 impl Default for ArrangeState {
@@ -30,6 +35,11 @@ impl Default for ArrangeState {
             status: vec!["open".to_owned()],
             cities: vec!["city-3".to_owned()],
             colors: Vec::new(),
+            relation_start: "part-2".to_owned(),
+            relation_path: RelationPath {
+                upstream: vec!["need-2".to_owned()],
+                downstream: vec!["check-3".to_owned()],
+            },
         }
     }
 }
@@ -163,6 +173,15 @@ fn city_options() -> Vec<FacetOption> {
         .collect()
 }
 
+/// Keeps a facet sample as narrow as a side panel.
+fn narrow(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let width = ui.available_width().min(260.0);
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        content(ui);
+    });
+}
+
 /// Facet lists: counts, a fold past the limit, search past ten values, selected first.
 pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
     let events = &mut state.events;
@@ -171,19 +190,21 @@ pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
         "Values with counts",
         "Each checkbox is named with its count; Archived is disabled.",
         |ui| {
-            ui.set_width(ui.available_width().min(260.0));
-            let options = vec![
-                FacetOption::new("open", "Open").count(1284),
-                FacetOption::new("review", "In review").count(96),
-                FacetOption::new("done", "Done").count(5402),
-                FacetOption::new("archived", "Archived")
-                    .count(0)
-                    .disabled(true),
-            ];
-            let response = FacetList::new("status", "Status", &options).show(ui, &mut state.status);
-            if response.changed {
-                events.push(format!("Status: {}", state.status.join(", ")));
-            }
+            narrow(ui, |ui| {
+                let options = vec![
+                    FacetOption::new("open", "Open").count(1284),
+                    FacetOption::new("review", "In review").count(96),
+                    FacetOption::new("done", "Done").count(5402),
+                    FacetOption::new("archived", "Archived")
+                        .count(0)
+                        .disabled(true),
+                ];
+                let response =
+                    FacetList::new("status", "Status", &options).show(ui, &mut state.status);
+                if response.changed {
+                    events.push(format!("Status: {}", state.status.join(", ")));
+                }
+            });
         },
     );
     section(
@@ -191,14 +212,15 @@ pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
         "Search, fold and selected first",
         "240 cities: a search field (try \"gote\" or \"evora\"), five shown, Show more reveals a page at a time, ticked values first while focus stays in the list.",
         |ui| {
-            ui.set_width(ui.available_width().min(260.0));
-            let options = city_options();
-            let response = FacetList::new("cities", "City", &options)
-                .selected_first(true)
-                .show(ui, &mut state.cities);
-            if response.changed {
-                events.push(format!("Cities: {}", state.cities.join(", ")));
-            }
+            narrow(ui, |ui| {
+                let options = city_options();
+                let response = FacetList::new("cities", "City", &options)
+                    .selected_first(true)
+                    .show(ui, &mut state.cities);
+                if response.changed {
+                    events.push(format!("Cities: {}", state.cities.join(", ")));
+                }
+            });
         },
     );
     section(
@@ -206,17 +228,86 @@ pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
         "Without counts",
         "Seven colors, folded at three.",
         |ui| {
-            ui.set_width(ui.available_width().min(260.0));
-            let options: Vec<FacetOption> = [
-                "Red", "Orange", "Yellow", "Green", "Blue", "Indigo", "Violet",
-            ]
-            .into_iter()
-            .map(|label| FacetOption::new(label.to_lowercase(), label))
-            .collect();
-            let _ = FacetList::new("colors", "Color", &options)
-                .limit(3)
-                .show(ui, &mut state.colors);
-            caption(ui, &format!("Ticked: {}", state.colors.join(", ")));
+            narrow(ui, |ui| {
+                let options: Vec<FacetOption> = [
+                    "Red", "Orange", "Yellow", "Green", "Blue", "Indigo", "Violet",
+                ]
+                .into_iter()
+                .map(|label| FacetOption::new(label.to_lowercase(), label))
+                .collect();
+                let _ = FacetList::new("colors", "Color", &options)
+                    .limit(3)
+                    .show(ui, &mut state.colors);
+                caption(ui, &format!("Ticked: {}", state.colors.join(", ")));
+            });
+        },
+    );
+}
+
+/// A small walk of plain steps: goals lead to needs, needs to parts, parts to checks.
+const RELATIONS: [(&str, &str); 14] = [
+    ("goal-1", "need-1"),
+    ("goal-1", "need-2"),
+    ("goal-2", "need-2"),
+    ("goal-2", "need-3"),
+    ("need-1", "part-1"),
+    ("need-2", "part-2"),
+    ("need-2", "part-3"),
+    ("need-3", "part-3"),
+    ("part-1", "check-1"),
+    ("part-2", "check-2"),
+    ("part-2", "check-3"),
+    ("part-3", "check-4"),
+    ("check-3", "report-1"),
+    ("check-4", "report-1"),
+];
+
+fn relation_item(id: &str) -> RelationItem {
+    let (kind, number) = id.split_once('-').unwrap_or((id, ""));
+    let mut text = kind.to_owned();
+    if let Some(first) = text.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    RelationItem::new(id, format!("{text} {number}"))
+}
+
+fn related(item: &RelationItem, direction: RelationDirection) -> Vec<RelationItem> {
+    RELATIONS
+        .iter()
+        .filter_map(|(from, to)| match direction {
+            RelationDirection::Upstream if *to == item.id => Some(relation_item(from)),
+            RelationDirection::Downstream if *from == item.id => Some(relation_item(to)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Relation columns: walk upstream and downstream from an item.
+pub fn relation_columns(ui: &mut Ui, state: &mut ArrangeState) {
+    let events = &mut state.events;
+    section(
+        ui,
+        "Walk relations",
+        "Choose an item in a side column to open its own related items further along; arrow keys move within and between columns, Enter starts the walk again from an item, and the trail cuts the chain back.",
+        |ui| {
+            let item = relation_item(&state.relation_start);
+            let response = RelationColumns::new("walk", "Relations", &item).show(
+                ui,
+                &mut state.relation_path,
+                related,
+            );
+            if response.path_changed {
+                events.push(format!(
+                    "Path: up {} / down {}",
+                    state.relation_path.upstream.join(", "),
+                    state.relation_path.downstream.join(", ")
+                ));
+            }
+            if let Some(key) = response.action {
+                events.push(format!("Start from {key}"));
+                state.relation_start = key;
+                state.relation_path = RelationPath::default();
+            }
         },
     );
 }

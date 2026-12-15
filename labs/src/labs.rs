@@ -211,6 +211,8 @@ pub enum Lab {
     TransferList,
     /// Facet lists.
     FacetList,
+    /// Relation columns.
+    RelationColumns,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -326,6 +328,7 @@ impl Lab {
         Self::Tree,
         Self::TransferList,
         Self::FacetList,
+        Self::RelationColumns,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -431,6 +434,7 @@ impl Lab {
             Self::Tree => "tree",
             Self::TransferList => "transfer-list",
             Self::FacetList => "facet-list",
+            Self::RelationColumns => "relation-columns",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -542,6 +546,7 @@ impl Lab {
             Self::Tree => "Tree",
             Self::TransferList => "Transfer list",
             Self::FacetList => "Facet list",
+            Self::RelationColumns => "Relation columns",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -775,6 +780,9 @@ impl Lab {
             Self::Carousel => {
                 "Slides a page at a time with previous and next, dots or thumbnails, arrow keys, swiping and rotation."
             }
+            Self::RelationColumns => {
+                "Walk an item's relations in columns: upstream before it, downstream after it, a trail of the chosen chain."
+            }
             Self::FacetList => {
                 "The values of one facet as checkboxes with counts: search, a fold past the limit and ticked values first."
             }
@@ -912,6 +920,7 @@ impl Lab {
             Self::Tree => scroll_labs::tree(ui, &mut state.scroll),
             Self::TransferList => arrange_labs::transfer_list(ui, &mut state.arrange),
             Self::FacetList => arrange_labs::facet_list(ui, &mut state.arrange),
+            Self::RelationColumns => arrange_labs::relation_columns(ui, &mut state.arrange),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),

@@ -38,7 +38,9 @@ acts on, reorders, searches by typing or scrolls through at length.
   draws the text with no control.
 - **2.4** A row draws its title (strong) and its meta line (sm, muted) below it, each on one
   line, cut with an ellipsis. A `glyph` sized to the text draws beside both lines and takes
-  precedence over `leading` media, which is decorative.
+  precedence over `leading` media, which is decorative. A row is named by its title and meta
+  (`Title, meta`); `spoken_meta` replaces the meta in the name, as a count drawn as digits is
+  read as words.
 - **2.5** `current` fills the row with the selected color and reports it selected.
 - **2.6** A disabled row draws muted, opens no link, ignores presses and leaves the tab
   sequence and arrow navigation.
@@ -57,6 +59,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   focusable row named by its title and meta, with `trailing` controls after its text. The list is
   one tab stop: Arrow Down and Arrow Up move between enabled rows, Home and End to the ends, and
   Enter or a press acts: it follows the row's `url` or, with `actions(true)`, reports `action`.
+  `focused` reports the row holding focus; `focus_row` moves focus to a row when the list draws.
 - **3.2** Typing printable characters moves focus to the next row whose text value (its title
   unless `text_value` is set) starts with the typed text; characters within a second of each
   other join one search.

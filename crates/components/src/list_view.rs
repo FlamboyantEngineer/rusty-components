@@ -104,6 +104,12 @@ impl ListViewItem {
         self
     }
 
+    /// What assistive technology reads for the meta line in place of its drawn text.
+    pub fn spoken_meta(mut self, spoken: impl Into<String>) -> Self {
+        self.content = self.content.spoken_meta(spoken);
+        self
+    }
+
     /// A glyph beside the title and meta.
     pub fn glyph(mut self, glyph: Glyph) -> Self {
         self.content = self.content.glyph(glyph);
@@ -211,6 +217,8 @@ pub struct ListViewResponse {
     pub moved: Option<ListMove>,
     /// The end of the rows scrolled into view while nothing loads (`onLoadMore`).
     pub load_more: bool,
+    /// The key of the row holding focus, its drag handle included.
+    pub focused: Option<String>,
 }
 
 /// A keyboard drag in progress: the rows moved and the drop spot, `0..=rows` (before row `n`,
@@ -262,6 +270,7 @@ pub struct ListView {
     actions: bool,
     loads_more: bool,
     max_height: Option<f32>,
+    focus_row: Option<String>,
 }
 
 /// One frame's work, shared by the rows as they draw.
@@ -301,6 +310,7 @@ impl ListView {
             actions: false,
             loads_more: false,
             max_height: None,
+            focus_row: None,
         }
     }
 
@@ -400,6 +410,12 @@ impl ListView {
         self
     }
 
+    /// Moves focus to the row `key` when the list draws, making it the tab stop (RC-LIST-ROW-3.1).
+    pub fn focus_row(mut self, key: impl Into<String>) -> Self {
+        self.focus_row = Some(key.into());
+        self
+    }
+
     /// Whether the list draws only the rows in view, given how many rows it has.
     pub fn virtualizes(&self, rows: usize) -> bool {
         self.virtualized
@@ -430,6 +446,14 @@ impl ListView {
                 .iter()
                 .find(|item| !self.is_disabled(&item.key))
                 .map(|item| item.key.clone());
+        }
+        if let Some(key) = &self.focus_row
+            && items
+                .iter()
+                .any(|item| &item.key == key && !self.is_disabled(key))
+        {
+            memory.stop = Some(key.clone());
+            memory.pending_focus = Some(key.clone());
         }
         let virtualized = self.virtualizes(items.len());
         let mut pass = Pass {
@@ -579,6 +603,7 @@ impl ListView {
             selection_changed,
             action,
             moved,
+            focused,
             ..
         } = pass;
         ui.data_mut(|data| data.insert_temp(id, memory));
@@ -588,6 +613,7 @@ impl ListView {
             action,
             moved,
             load_more,
+            focused,
         }
     }
 

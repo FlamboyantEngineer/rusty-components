@@ -71,6 +71,7 @@ mod progress;
 mod prose_table;
 mod rating_field;
 mod reaction_bar;
+mod relation_columns;
 mod relative_time;
 mod scroll_region;
 mod search_field;
@@ -224,6 +225,11 @@ pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick}
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
+};
+pub use relation_columns::{
+    RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
+    RelationPath, choose_relation, related_count_text, relation_column_title,
+    resolve_relation_columns,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
