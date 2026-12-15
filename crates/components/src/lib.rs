@@ -1,5 +1,5 @@
 //! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
-//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; and the layouts that hold
+//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their labelled field; textareas, input groups, inline text fields, search fields, boolean fields, choice groups and rating fields; and the layouts that hold
 //! them: stacks, clusters, grids, toolbar rows, status bars, split views and dock panels; and
 //! charts: bar, line, donut and scatter charts, calendar heatmaps and sparklines; and navigation:
 //! breadcrumbs, overflow lists, navigation menus, action rows, zoom controls, drag handles,
@@ -14,10 +14,12 @@
 //! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
 
 mod action_row;
+mod boolean_field;
 mod breadcrumb;
 mod button;
 mod chart;
 mod choice;
+mod choice_group;
 mod common;
 mod content;
 mod conversation;
@@ -25,9 +27,12 @@ mod dock;
 mod drag_handle;
 mod feedback;
 mod field;
+mod field_value;
 mod fit;
 pub mod glyph;
 pub mod heading;
+mod inline_text_field;
+mod input_group;
 mod layout;
 mod list_row;
 mod list_view;
@@ -37,18 +42,22 @@ mod navigation_menu;
 mod overflow_list;
 mod overlay;
 mod progress;
+mod rating_field;
 mod reaction_bar;
+mod search_field;
 mod section;
 mod skeleton;
 mod split;
 pub mod strings;
 mod text;
 mod text_field;
+mod textarea;
 mod tooltip;
 mod trace;
 mod zoom_control;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
 pub use chart::{
@@ -59,6 +68,7 @@ pub use chart::{
     ValueRef, ViewResponse, XValue, series_color,
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
+pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use common::{Tone, focus_visible};
 pub use content::{
     Label, META_SEPARATOR, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_line,
@@ -77,9 +87,12 @@ pub use field::{
     Severity, Validation, ValidationMode, ValidationStatus, Validity, control_frame_shapes,
     paint_control_frame,
 };
+pub use field_value::PickResponse;
 pub use fit::resolve_overflow_count;
 pub use glyph::Glyph;
 pub use heading::Heading;
+pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
+pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
 pub use layout::{
     BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
 };
@@ -117,11 +130,13 @@ pub use overlay::{
     unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
 };
 pub use progress::{ProgressBar, Spinner};
+pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
 };
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
+pub use search_field::{SearchField, SearchFieldResponse, SearchLabelLayout};
 pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
@@ -129,6 +144,7 @@ pub use split::{
 };
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
 pub use text_field::{Input, TextField, TextFieldResponse, TextFieldType};
+pub use textarea::Textarea;
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use zoom_control::{

@@ -1,0 +1,361 @@
+//! What the fields that commit on every pick share: when their validation shows, their restore
+//! button and their accessibility node (RC-FIELD-3.3, after ui-components' `useFieldControl`).
+
+use egui::{Id, Response, Ui};
+use rusty_theme::Size;
+
+use crate::{Button, Glyph, Variant, field::ValidationMode, strings};
+
+/// Whether a field's validation shows yet, by its mode: from the start, once a pick changed the
+/// value, or once focus left the field. Keeps what it needs under `id`.
+pub(crate) fn validation_shown(
+    ui: &Ui,
+    id: Id,
+    mode: ValidationMode,
+    changed: bool,
+    focus_within: bool,
+) -> bool {
+    let (mut shown, was_within): (bool, bool) = ui
+        .data(|data| data.get_temp(id.with("shown")))
+        .unwrap_or((false, false));
+    match mode {
+        ValidationMode::Immediate => shown = true,
+        ValidationMode::Change => shown |= changed || (was_within && !focus_within),
+        ValidationMode::Blur => shown |= was_within && !focus_within,
+    }
+    ui.data_mut(|data| data.insert_temp(id.with("shown"), (shown, focus_within)));
+    shown
+}
+
+/// The size one step below a field's, which its buttons take (`xs` stays `xs`).
+pub(crate) fn smaller(size: Size) -> Size {
+    match size {
+        Size::Xs | Size::Sm => Size::Xs,
+        Size::Md => Size::Sm,
+        Size::Lg => Size::Md,
+    }
+}
+
+/// The ghost button after a dirty control that puts the committed value back, named
+/// `Restore <label>` (`showRestoreButton`).
+pub(crate) fn restore_button(ui: &mut Ui, id: Id, label: &str, size: Size) -> Response {
+    ui.push_id(id.with("restore"), |ui| {
+        ui.add(
+            Button::icon(Glyph::ArrowPath, strings::restore_value(label))
+                .variant(Variant::Ghost)
+                .size(smaller(size)),
+        )
+    })
+    .inner
+}
+
+/// A caller's check of a field's value.
+pub(crate) type Check<'a, T> = Box<dyn Fn(T) -> Vec<crate::Issue> + 'a>;
+
+/// The value a caller saved, which a field shows dirty against and restores.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Saved<T>(pub T);
+
+/// The field props every commit-on-pick field takes (`FieldInputProps`).
+#[derive(Clone, Debug)]
+pub(crate) struct FieldOptions {
+    pub label: String,
+    pub description: Option<String>,
+    pub layout: crate::LabelLayout,
+    pub required: bool,
+    pub read_only: bool,
+    pub enabled: bool,
+    pub size: Size,
+    pub density: crate::Density,
+    pub width: Option<f32>,
+    pub show_restore_button: bool,
+    pub validation_mode: ValidationMode,
+    pub id_salt: Option<egui::IdSalt>,
+}
+
+impl FieldOptions {
+    pub fn new(label: String) -> Self {
+        Self {
+            label,
+            description: None,
+            layout: crate::LabelLayout::default(),
+            required: false,
+            read_only: false,
+            enabled: true,
+            size: Size::Md,
+            density: crate::Density::default(),
+            width: None,
+            show_restore_button: false,
+            validation_mode: ValidationMode::default(),
+            id_salt: None,
+        }
+    }
+
+    /// The field around the control, and the salt its ids derive from.
+    pub fn field(&self) -> (crate::Field, egui::IdSalt) {
+        let mut field = crate::Field::new(self.label.clone())
+            .label_layout(self.layout)
+            .required(self.required)
+            .size(self.size)
+            .density(self.density);
+        if let Some(description) = &self.description {
+            field = field.description(description.clone());
+        }
+        if let Some(width) = self.width {
+            field = field.width(width);
+        }
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| egui::IdSalt::new(&self.label));
+        (field, salt)
+    }
+}
+
+/// The setters of [`FieldOptions`] on a field that keeps them in `options`.
+macro_rules! field_option_setters {
+    () => {
+        /// Help text under the control, which describes it.
+        pub fn description(mut self, description: impl Into<String>) -> Self {
+            self.options.description = Some(description.into());
+            self
+        }
+
+        /// Where the label sits.
+        pub fn label_layout(mut self, layout: $crate::LabelLayout) -> Self {
+            self.options.layout = layout;
+            self
+        }
+
+        /// Marks the field required.
+        pub fn required(mut self, required: bool) -> Self {
+            self.options.required = required;
+            self
+        }
+
+        /// Shows the value and keeps the control focusable, but refuses every pick.
+        pub fn read_only(mut self, read_only: bool) -> Self {
+            self.options.read_only = read_only;
+            self
+        }
+
+        /// Disables the field.
+        pub fn enabled(mut self, enabled: bool) -> Self {
+            self.options.enabled = enabled;
+            self
+        }
+
+        /// The control size, which also sets the field's type.
+        pub fn size(mut self, size: $crate::Size) -> Self {
+            self.options.size = size;
+            self
+        }
+
+        /// How much room the field keeps for its message.
+        pub fn density(mut self, density: $crate::Density) -> Self {
+            self.options.density = density;
+            self
+        }
+
+        /// The field's width; 280 pixels by default.
+        pub fn width(mut self, width: f32) -> Self {
+            self.options.width = Some(width);
+            self
+        }
+
+        /// Shows a button that puts the committed value back while the value differs from it.
+        pub fn show_restore_button(mut self, show: bool) -> Self {
+            self.options.show_restore_button = show;
+            self
+        }
+
+        /// When the validation shows.
+        pub fn validation_mode(mut self, mode: $crate::ValidationMode) -> Self {
+            self.options.validation_mode = mode;
+            self
+        }
+
+        /// Names the field's kept state; its label by default.
+        pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+            self.options.id_salt = Some(egui::IdSalt::new(id_salt));
+            self
+        }
+    };
+}
+
+pub(crate) use field_option_setters;
+
+/// What a field that commits on every pick reports (a boolean field, a choice group, a rating
+/// field).
+pub struct PickResponse<T> {
+    /// The control's response; for a group, the group's.
+    pub response: Response,
+    /// The value changed this frame: picked or restored.
+    pub changed: bool,
+    /// The value a pick committed this frame (`onCommit`); a restore commits nothing.
+    pub committed: Option<T>,
+    /// The restore button put the committed value back this frame.
+    pub restored: bool,
+    /// The value differs from the committed value the caller gave.
+    pub dirty: bool,
+    /// The validation the field shows.
+    pub validation: crate::Validation,
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for PickResponse<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PickResponse")
+            .field("changed", &self.changed)
+            .field("committed", &self.committed)
+            .field("restored", &self.restored)
+            .field("dirty", &self.dirty)
+            .field("validation", &self.validation)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a pick field's control drew.
+pub(crate) struct Control<T> {
+    /// The control's response; its id is what the field names.
+    pub response: Response,
+    /// The value the reader picked this frame, if any.
+    pub pick: Option<T>,
+    /// Focus is somewhere in the control.
+    pub focus_within: bool,
+    /// The control's own accessible name, when it is not the field's label alone (a toggle
+    /// button is named by its caption, then the label).
+    pub name: Option<String>,
+}
+
+/// What a pick field's control is told while it draws.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ControlState {
+    /// Read-only or disabled: picks are refused.
+    pub locked: bool,
+    /// The field shows an error.
+    pub invalid: bool,
+    pub enabled: bool,
+}
+
+/// How a pick field checks its value.
+pub(crate) struct PickRules<'r, T> {
+    /// The value counts as empty for the required check.
+    pub empty: &'r dyn Fn(&T) -> bool,
+    /// The caller's and the control's own issues.
+    pub issues: &'r dyn Fn(&T) -> Vec<crate::Issue>,
+}
+
+/// Draws a field around a control that commits every pick, with the restore button after the
+/// control while it is dirty: the flow ui-components' `useFieldControl` gives a boolean field, a
+/// choice group and a rating field.
+pub(crate) fn show_pick_field<T: Clone + PartialEq>(
+    ui: &mut Ui,
+    options: &FieldOptions,
+    value: &mut T,
+    committed: Option<&T>,
+    rules: &PickRules<'_, T>,
+    draw: impl FnOnce(&mut Ui, &crate::FieldContext, &T, ControlState) -> Control<T>,
+) -> PickResponse<T> {
+    let (field, salt) = options.field();
+    let enabled = options.enabled && ui.is_enabled();
+    let mut own_name = None;
+    let response = ui
+        .add_enabled_ui(enabled, |ui| {
+            field
+                .show(ui, salt, |ui, context| {
+                    let decide = |value: &T, shown: bool| {
+                        if shown {
+                            crate::Validation::decide(
+                                options.required,
+                                (rules.empty)(value),
+                                (rules.issues)(value),
+                                false,
+                            )
+                        } else {
+                            crate::Validation::hidden()
+                        }
+                    };
+                    let was_shown = options.validation_mode == ValidationMode::Immediate
+                        || ui
+                            .data(|data| data.get_temp::<(bool, bool)>(context.id.with("shown")))
+                            .is_some_and(|(shown, _)| shown);
+                    let state = ControlState {
+                        locked: options.read_only || !enabled,
+                        invalid: decide(value, was_shown).is_invalid(),
+                        enabled,
+                    };
+                    let dirty_before = committed.is_some_and(|committed| committed != value);
+                    let (control, restore) = ui
+                        .horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let control = draw(ui, context, value, state);
+                            let restore = (options.show_restore_button && dirty_before && enabled)
+                                .then(|| {
+                                    restore_button(ui, context.id, &options.label, options.size)
+                                });
+                            (control, restore)
+                        })
+                        .inner;
+                    let mut changed = false;
+                    let mut picked = None;
+                    let mut restored = false;
+                    if let Some(pick) = control.pick
+                        && !state.locked
+                        && pick != *value
+                    {
+                        *value = pick.clone();
+                        changed = true;
+                        picked = Some(pick);
+                    }
+                    if let Some(restore) = &restore
+                        && restore.clicked()
+                        && let Some(committed) = committed
+                    {
+                        *value = committed.clone();
+                        changed = true;
+                        restored = true;
+                    }
+                    let focus_within =
+                        control.focus_within || restore.as_ref().is_some_and(Response::has_focus);
+                    let shown = validation_shown(
+                        ui,
+                        context.id,
+                        options.validation_mode,
+                        changed,
+                        focus_within,
+                    );
+                    let validation = decide(value, shown);
+                    let name = control.name;
+                    let mut response = control.response;
+                    if changed {
+                        response.mark_changed();
+                        ui.ctx().request_repaint();
+                    }
+                    let report = crate::FieldReport {
+                        validation: validation.clone(),
+                        note: None,
+                        control_id: Some(response.id),
+                        read_only: options.read_only,
+                    };
+                    own_name = name;
+                    (
+                        PickResponse {
+                            response,
+                            changed,
+                            committed: picked,
+                            restored,
+                            dirty: committed.is_some_and(|committed| committed != value),
+                            validation,
+                        },
+                        report,
+                    )
+                })
+                .inner
+        })
+        .inner;
+    // The field names its control by the label; a control with a name of its own keeps it.
+    if let Some(name) = own_name {
+        ui.ctx()
+            .accesskit_node_builder(response.response.id, |node| node.set_label(name));
+    }
+    response
+}

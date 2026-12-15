@@ -565,8 +565,17 @@ pub fn paint_control_frame(painter: &Painter, rect: Rect, theme: &Theme, state: 
 /// The shapes [`paint_control_frame`] paints, for a control that reserves a slot behind its
 /// content (`Painter::add(Shape::Noop)`) and fills it once it knows its state.
 pub fn control_frame_shapes(rect: Rect, theme: &Theme, state: FrameState) -> Vec<Shape> {
+    frame_shapes(rect, rusty_theme::radius(theme.tokens.radius), theme, state)
+}
+
+/// [`control_frame_shapes`] with another corner, such as a search box's full round.
+pub(crate) fn frame_shapes(
+    rect: Rect,
+    corner: CornerRadius,
+    theme: &Theme,
+    state: FrameState,
+) -> Vec<Shape> {
     let tokens = theme.tokens;
-    let corner = rusty_theme::radius(tokens.radius);
     let inactive = state.read_only || state.disabled;
     let fill = if inactive {
         tokens.field_fill_inactive.color()

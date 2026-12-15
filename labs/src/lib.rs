@@ -15,6 +15,7 @@ mod list_labs;
 mod navigation_labs;
 mod overlay_labs;
 mod section;
+mod simple_field_labs;
 
 pub use app::{LabApp, Options};
 pub use labs::Lab;

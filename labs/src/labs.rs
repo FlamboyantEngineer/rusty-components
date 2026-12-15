@@ -16,6 +16,7 @@ use crate::list_labs::{self, ListState};
 use crate::navigation_labs::{self, NavigationState};
 use crate::overlay_labs::{self, OverlayState};
 use crate::section::{caption, row, section};
+use crate::simple_field_labs::{self, SimpleFieldState};
 
 /// One lab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -51,6 +52,20 @@ pub enum Lab {
     Input,
     /// Text fields.
     TextField,
+    /// Plain multiline inputs.
+    Textarea,
+    /// Inputs with addons.
+    InputGroup,
+    /// Text edited in place.
+    InlineTextField,
+    /// Search boxes.
+    SearchField,
+    /// True, false or unset values.
+    BooleanField,
+    /// Radio and checkbox groups.
+    ChoiceGroup,
+    /// Ratings with glyphs.
+    RatingField,
     /// Spinners and progress bars.
     Progress,
     /// Keyboard shortcuts.
@@ -145,7 +160,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 67] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -161,6 +176,13 @@ impl Lab {
         Self::Select,
         Self::Input,
         Self::TextField,
+        Self::Textarea,
+        Self::InputGroup,
+        Self::InlineTextField,
+        Self::SearchField,
+        Self::BooleanField,
+        Self::ChoiceGroup,
+        Self::RatingField,
         Self::Progress,
         Self::Shortcut,
         Self::Separator,
@@ -226,6 +248,13 @@ impl Lab {
             Self::Select => "select",
             Self::Input => "input",
             Self::TextField => "text-field",
+            Self::Textarea => "textarea",
+            Self::InputGroup => "input-group",
+            Self::InlineTextField => "inline-text-field",
+            Self::SearchField => "search-field",
+            Self::BooleanField => "boolean-field",
+            Self::ChoiceGroup => "choice-group",
+            Self::RatingField => "rating-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
             Self::Separator => "separator",
@@ -297,6 +326,13 @@ impl Lab {
             Self::Select => "Select",
             Self::Input => "Input",
             Self::TextField => "Text field",
+            Self::Textarea => "Textarea",
+            Self::InputGroup => "Input group",
+            Self::InlineTextField => "Inline text field",
+            Self::SearchField => "Search field",
+            Self::BooleanField => "Boolean field",
+            Self::ChoiceGroup => "Choice group",
+            Self::RatingField => "Rating field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
             Self::Separator => "Separator",
@@ -376,6 +412,25 @@ impl Lab {
             Self::Input => "A plain framed text input: states and sizes.",
             Self::TextField => {
                 "Labelled free text: commit on Enter or leaving, Escape to revert, rules, masked text, adornments and layouts."
+            }
+            Self::Textarea => "A framed multiline input: states, rows and scrolling.",
+            Self::InputGroup => {
+                "Text and buttons along an input's or a textarea's edges, framed as one control."
+            }
+            Self::InlineTextField => {
+                "Short text edited where it is read: Enter and leaving commit, Escape cancels."
+            }
+            Self::SearchField => {
+                "Query boxes with a search glyph, a busy indicator and a clear button, in four sizes."
+            }
+            Self::BooleanField => {
+                "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
+            }
+            Self::ChoiceGroup => {
+                "Radios picking one value and checkboxes picking several, with descriptions and select all."
+            }
+            Self::RatingField => {
+                "Rating with stars in whole or half steps, and scores shown as filled glyphs."
             }
             Self::Progress => {
                 "The library spinner and determinate and indeterminate progress bars."
@@ -511,6 +566,15 @@ impl Lab {
             Self::Select => select(ui, state),
             Self::Input => field_labs::input(ui, &mut state.fields),
             Self::TextField => field_labs::text_field(ui, &mut state.fields),
+            Self::Textarea => simple_field_labs::textarea(ui, &mut state.simple_fields),
+            Self::InputGroup => simple_field_labs::input_group(ui, &mut state.simple_fields),
+            Self::InlineTextField => {
+                simple_field_labs::inline_text_field(ui, &mut state.simple_fields);
+            }
+            Self::SearchField => simple_field_labs::search_field(ui, &mut state.simple_fields),
+            Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
+            Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
+            Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
             Self::Separator => separator(ui),
@@ -562,6 +626,7 @@ impl Lab {
             .iter()
             .chain(state.layout.events())
             .chain(state.fields.events())
+            .chain(state.simple_fields.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
             .chain(state.chart.events())
@@ -589,6 +654,7 @@ pub struct State {
     events: Vec<String>,
     layout: LayoutState,
     fields: FieldState,
+    simple_fields: SimpleFieldState,
     navigation: NavigationState,
     list: ListState,
     chart: ChartState,
@@ -618,6 +684,7 @@ impl Default for State {
             events: Vec::new(),
             layout: LayoutState::default(),
             fields: FieldState::default(),
+            simple_fields: SimpleFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
             chart: ChartState::default(),

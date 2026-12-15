@@ -51,3 +51,27 @@ pub fn character_count(count: usize, max_length: Option<usize>) -> String {
         None => count.to_string(),
     }
 }
+
+/// `clearSearch`: names a search box's clear button.
+pub const CLEAR_SEARCH: &str = "Clear search";
+
+/// `loading`: names a busy indicator.
+pub const LOADING: &str = "Loading";
+
+/// `valueTrue`: the true value of a boolean field.
+pub const VALUE_TRUE: &str = "True";
+
+/// `valueFalse`: the false value of a boolean field.
+pub const VALUE_FALSE: &str = "False";
+
+/// `valueUnset`: a boolean field's unset value.
+pub const VALUE_UNSET: &str = "Unset";
+
+/// `ratingNone`: a rating without a score.
+pub const RATING_NONE: &str = "No rating";
+
+/// `ratingValue`: a rating out of its maximum (`3 out of 5`, `2.5 out of 5`).
+pub fn rating_value(value: f64, max: u32) -> String {
+    let value = (value * 10.0).round() / 10.0;
+    format!("{value} out of {max}")
+}
