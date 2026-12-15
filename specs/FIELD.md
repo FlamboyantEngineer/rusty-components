@@ -45,9 +45,10 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **3.2** An `Issue` has a severity (error or warning), a message and the validity state it
   matches (`ValueMissing`, `TooShort`, `TooLong`, `PatternMismatch`, `TypeMismatch`, `BadInput`,
   `RangeUnderflow`, `RangeOverflow`, `StepMismatch`, `CustomError`).
-- **3.3** `ValidationMode`: `Immediate` shows validation from the start (the default),
-  `Change` once the value changes through the field or focus leaves it, `Blur` once focus leaves
-  it. Until then the field is valid with no message.
+- **3.3** `ValidationMode`: `Immediate` shows validation from the start (the default outside a
+  form), `Change` once the value changes through the field or focus leaves it, `Blur` once focus
+  leaves it, `Submit` once its [form](FORM.md) is submitted or checked. Until then the field is valid
+  with no message. A field without a mode of its own takes its form's (RC-FORM-1.4).
 - **3.4** The message shows under the control in the danger color while invalid, the warning
   color while warning, muted italic while pending; it describes the control, which is marked
   invalid while the field is.

@@ -12,7 +12,8 @@
 //! unsaved changes guard, drawers, toasts, a live-region announcer, loading overlays and tours; and
 //! avatars, avatar groups, user identities, steps, description lists and relative times; and prose
 //! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
-//! regions, outlines, navigation rails, carousels and trees.
+//! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
+//! columns and step list editors.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -39,11 +40,13 @@ mod date_time_field;
 mod description_list;
 mod dock;
 mod drag_handle;
+mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
 mod find_bar;
 mod fit;
+mod form;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
@@ -69,10 +72,12 @@ mod people;
 mod period_field;
 mod picker;
 mod pin_input;
+mod problem_list;
 mod progress;
 mod prose_table;
 mod rating_field;
 mod reaction_bar;
+mod relation_columns;
 mod relative_time;
 mod scroll_region;
 mod search_field;
@@ -83,6 +88,7 @@ mod segmented_bar;
 mod select_field;
 mod skeleton;
 mod split;
+mod step_list_editor;
 mod steps;
 pub mod strings;
 mod swatch_color;
@@ -96,6 +102,7 @@ mod textarea;
 mod time_zone_field;
 mod tooltip;
 mod trace;
+mod transfer_list;
 mod tree;
 mod zoom_control;
 
@@ -147,6 +154,10 @@ pub use date_time_field::{
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
+pub use facet_list::{
+    FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
+    list_facet_options, order_ticked, show_more_values_text,
+};
 pub use feedback::{
     Banner, CopyButton, CopyResponse, EmptyState, EmptyVariant, FeedbackAction, FeedbackResponse,
     InlineError, SavePhase, SaveStatus,
@@ -159,6 +170,7 @@ pub use field::{
 pub use field_value::PickResponse;
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
+pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};
 pub use glyph::Glyph;
 pub use grid_size_picker::{
     GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
@@ -226,12 +238,18 @@ pub use period_field::{PeriodField, PeriodFieldResponse, PeriodGranularity};
 pub use picker::tree::ValueDisplay;
 pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
+pub use problem_list::{ProblemList, ProblemListResponse};
 pub use progress::{ProgressBar, Spinner};
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
 pub use rating_field::{RATING_MAX, Rating, RatingField, RatingStep, rating_pick};
 pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
+};
+pub use relation_columns::{
+    RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
+    RelationPath, choose_relation, related_count_text, relation_column_title,
+    resolve_relation_columns,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
@@ -254,6 +272,10 @@ pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
+pub use step_list_editor::{
+    EditorStep, StepColumn, StepListEditor, StepListResponse, StepMove, is_step_dirty,
+    is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move, step_moved_text,
+};
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
@@ -268,6 +290,11 @@ pub use textarea::Textarea;
 pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+pub use transfer_list::{
+    TransferItem, TransferList, TransferListResponse, TransferSide, add_chosen_keys,
+    can_step_chosen_keys, drop_chosen_keys, items_moved_text, step_chosen_keys, step_shown_keys,
+    transfer_count_text,
+};
 pub use tree::{
     CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
     TreeNode, TreeResponse, TreeState,

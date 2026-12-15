@@ -15,6 +15,7 @@ use crate::{
     field::{FieldContext, FieldReport, FrameState, frame_shapes},
     field_value::{
         FieldOptions, TextCheck, field_option_setters, restore_button, validation_shown,
+        validation_was_shown,
     },
     strings,
 };
@@ -253,10 +254,8 @@ impl<'a> PinInput<'a> {
 
         let value_now = edit.value.clone();
         let dirty_before = !locked && *edit.value != committed;
-        let validation_was_shown = self.options.validation_mode == crate::ValidationMode::Immediate
-            || ui
-                .data(|data| data.get_temp::<(bool, bool)>(context.id.with("shown")))
-                .is_some_and(|(shown, _)| shown);
+        let validation_was_shown =
+            validation_was_shown(ui, context.id, self.options.validation_mode);
         let issues = |value: &str| {
             let mut issues: Vec<Issue> = check_code(value, shape.length, shape.kind)
                 .into_iter()
@@ -354,7 +353,7 @@ impl<'a> PinInput<'a> {
             edit.changed,
             focus_within,
         );
-        let validation = decide(edit.value, shown);
+        let (validation, actual) = crate::form::split(shown, decide(edit.value, true));
         memory.focus_within = focus_within;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
 
@@ -368,6 +367,8 @@ impl<'a> PinInput<'a> {
             note: None,
             control_id: Some(group_id),
             read_only: self.options.read_only,
+            actual,
+            focus_id: None,
         };
         (
             PinInputResponse {

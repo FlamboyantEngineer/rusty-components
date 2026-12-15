@@ -39,6 +39,8 @@ same pull request.
 | [TAGS-INPUT.md](TAGS-INPUT.md) | Tags input |
 | [FIND-BAR.md](FIND-BAR.md) | Find bar |
 | [SEARCH-PANE.md](SEARCH-PANE.md) | Search pane, search snippet |
+| [FORM.md](FORM.md) | Form |
+| [PROBLEM-LIST.md](PROBLEM-LIST.md) | Problem list |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
@@ -79,7 +81,11 @@ same pull request.
 | [OUTLINE.md](OUTLINE.md) | Outline, outline numbers |
 | [NAVIGATION-RAIL.md](NAVIGATION-RAIL.md) | Navigation rail |
 | [CAROUSEL.md](CAROUSEL.md) | Carousel |
+| [TRANSFER-LIST.md](TRANSFER-LIST.md) | Transfer list |
 | [TREE.md](TREE.md) | Tree |
+| [FACET-LIST.md](FACET-LIST.md) | Facet list |
+| [RELATION-COLUMNS.md](RELATION-COLUMNS.md) | Relation columns |
+| [STEP-LIST-EDITOR.md](STEP-LIST-EDITOR.md) | Step list editor |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there

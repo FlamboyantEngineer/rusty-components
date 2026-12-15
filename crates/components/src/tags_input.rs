@@ -797,16 +797,15 @@ impl<'a> TagsInput<'a> {
         if reveal {
             ui.data_mut(|data| data.insert_temp(context.id.with("shown"), (true, focus_within)));
         }
-        let validation = if shown {
+        let (validation, actual) = crate::form::split(
+            shown,
             Validation::decide(
                 self.options.required,
                 self.value.iter().all(|tag| tag.trim().is_empty()),
                 issue.into_iter().collect(),
                 false,
-            )
-        } else {
-            Validation::hidden()
-        };
+            ),
+        );
 
         let committed_value = if commit && !locked {
             if self.committed.is_none() {
@@ -868,6 +867,8 @@ impl<'a> TagsInput<'a> {
             note: None,
             control_id: Some(input_id),
             read_only: self.options.read_only,
+            actual,
+            focus_id: None,
         };
         (
             TagsInputResponse {

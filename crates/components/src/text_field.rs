@@ -46,6 +46,9 @@ pub(crate) struct TextBox<'b> {
     pub multiline: bool,
     pub min_rows: usize,
     pub max_rows: Option<usize>,
+    /// A multiline box takes its height from its rows, without the 64 px minimum
+    /// (`data-autosize`).
+    pub autosize: bool,
     pub read_only: bool,
     /// Draws the reference ring on any focus, as a field's input does, rather than only on
     /// keyboard focus, as a plain input does.
@@ -195,8 +198,9 @@ pub(crate) fn text_box(
             .response
     };
     let used_height = if options.multiline {
-        // `min-height: 64px`.
-        (child.min_rect().height() + vertical_pad * 2.0).max(64.0)
+        // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
+        let floor = if options.autosize { 0.0 } else { 64.0 };
+        (child.min_rect().height() + vertical_pad * 2.0).max(floor)
     } else {
         height
     };
@@ -360,6 +364,7 @@ impl Widget for Input<'_> {
             multiline: false,
             min_rows: 1,
             max_rows: None,
+            autosize: false,
             read_only: self.read_only,
             ring_on_focus: false,
             frame: FrameState {
@@ -443,6 +448,7 @@ pub struct TextField<'a> {
     multiline: bool,
     min_rows: usize,
     max_rows: Option<usize>,
+    autosize: bool,
     placeholder: Option<String>,
     description: Option<String>,
     layout: LabelLayout,
@@ -457,7 +463,7 @@ pub struct TextField<'a> {
     max_length: Option<usize>,
     trim: bool,
     validate: Option<Validator<'a>>,
-    validation_mode: ValidationMode,
+    validation_mode: Option<ValidationMode>,
     show_count: bool,
     show_restore_button: bool,
     allows_reveal: bool,
@@ -479,6 +485,7 @@ impl<'a> TextField<'a> {
             multiline: false,
             min_rows: 3,
             max_rows: None,
+            autosize: false,
             placeholder: None,
             description: None,
             layout: LabelLayout::LabelControl,
@@ -493,7 +500,7 @@ impl<'a> TextField<'a> {
             max_length: None,
             trim: false,
             validate: None,
-            validation_mode: ValidationMode::Immediate,
+            validation_mode: None,
             show_count: false,
             show_restore_button: false,
             allows_reveal: false,
@@ -525,8 +532,10 @@ impl<'a> TextField<'a> {
     }
 
     /// With [`Self::multiline`], the rows the text area shows at least (3 by default) and at most
-    /// before it scrolls (no limit by default).
+    /// before it scrolls (no limit by default). Rows given here size the area by its text alone,
+    /// without the 64 px minimum (`data-autosize`).
     pub fn rows(mut self, min_rows: usize, max_rows: Option<usize>) -> Self {
+        self.autosize = true;
         self.min_rows = min_rows.max(1);
         self.max_rows = max_rows.map(|max| max.max(self.min_rows));
         self
@@ -635,7 +644,7 @@ impl<'a> TextField<'a> {
     /// When the field shows its validation: immediately (the default), once changed, or once
     /// focus has left it.
     pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = mode;
+        self.validation_mode = Some(mode);
         self
     }
 
@@ -825,6 +834,7 @@ impl<'a> TextField<'a> {
             multiline: self.multiline,
             min_rows: self.min_rows,
             max_rows: self.max_rows,
+            autosize: self.autosize,
             read_only: locked,
             ring_on_focus: true,
             frame: FrameState {
@@ -887,6 +897,8 @@ impl<'a> TextField<'a> {
         // Enter on a single line commits; a multiline field takes it as a line break.
         if enter && (had_focus || response.has_focus()) && !self.multiline && !reverting {
             commit = true;
+            // Enter in a form's text field submits it, as a browser does (RC-FORM-1.9).
+            crate::form::request_submit(ui);
         }
 
         let control_focused = response.has_focus() || reverting;
@@ -916,10 +928,11 @@ impl<'a> TextField<'a> {
         let dirty = !locked && *self.value != committed_now;
 
         // Validation, as the mode lets it show.
-        if changed && self.validation_mode == ValidationMode::Change || left {
+        let mode = crate::form::field_mode(ui, self.validation_mode);
+        if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
-        let shown = self.validation_mode == ValidationMode::Immediate || memory.shown;
+        let shown = crate::form::shows(ui, mode, memory.shown);
         let checked = if self.trim {
             self.value.trim()
         } else {
@@ -934,11 +947,10 @@ impl<'a> TextField<'a> {
         if let Some(validate) = &self.validate {
             issues.extend(validate(self.value));
         }
-        let validation = if shown {
-            Validation::decide(self.required, checked.is_empty(), issues, self.pending)
-        } else {
-            Validation::hidden()
-        };
+        let (validation, actual) = crate::form::split(
+            shown,
+            Validation::decide(self.required, checked.is_empty(), issues, self.pending),
+        );
         let note = self
             .show_count
             .then(|| strings::character_count(checked.chars().count(), self.max_length));
@@ -955,6 +967,8 @@ impl<'a> TextField<'a> {
             note,
             control_id: Some(control_id),
             read_only: self.read_only,
+            actual,
+            focus_id: None,
         };
         (
             TextFieldResponse {

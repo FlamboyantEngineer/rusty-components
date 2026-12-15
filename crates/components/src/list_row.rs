@@ -65,6 +65,7 @@ pub enum ListLoading {
 pub struct ListRowContent {
     title: String,
     meta: String,
+    spoken_meta: Option<String>,
     glyph: Option<Glyph>,
     leading: Option<Leading>,
     leading_variant: LeadingVariant,
@@ -94,6 +95,7 @@ impl ListRowContent {
         Self {
             title: title.into(),
             meta: String::new(),
+            spoken_meta: None,
             glyph: None,
             leading: None,
             leading_variant: LeadingVariant::Default,
@@ -105,6 +107,13 @@ impl ListRowContent {
     /// The muted line under the title; an empty one draws nothing.
     pub fn meta(mut self, meta: impl Into<String>) -> Self {
         self.meta = meta.into();
+        self
+    }
+
+    /// What assistive technology reads for the meta line in place of its drawn text, as a count
+    /// drawn as digits is read as words (RC-LIST-ROW-2.4).
+    pub fn spoken_meta(mut self, spoken: impl Into<String>) -> Self {
+        self.spoken_meta = Some(spoken.into());
         self
     }
 
@@ -148,10 +157,11 @@ impl ListRowContent {
 
     /// The accessible name: the title and the meta line.
     pub(crate) fn name(&self) -> String {
-        if self.meta.is_empty() {
+        let meta = self.spoken_meta.as_deref().unwrap_or(&self.meta);
+        if meta.is_empty() {
             self.title.clone()
         } else {
-            format!("{}, {}", self.title, self.meta)
+            format!("{}, {meta}", self.title)
         }
     }
 
