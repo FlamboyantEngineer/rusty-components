@@ -889,6 +889,10 @@ impl ListView {
             if space && selectable {
                 self.toggle(pass, &item.key);
             }
+            let select_all = ui.input(|input| input.modifiers.command && input.key_pressed(Key::A));
+            if select_all && self.selection_mode == SelectionMode::Multiple {
+                self.select_all(pass);
+            }
             if right && self.reorder.is_some() {
                 pass.memory.handle_focus = Some(item.key.clone());
                 ui.memory_mut(|memory| {
@@ -1092,6 +1096,20 @@ impl ListView {
             pass.action = Some(item.key.clone());
         } else if self.actions {
             pass.action = Some(item.key.clone());
+        }
+    }
+
+    /// Ctrl+A or Cmd+A: every enabled row, drawn or not.
+    fn select_all(&self, pass: &mut Pass<'_>) {
+        let all: BTreeSet<String> = pass
+            .order
+            .iter()
+            .filter(|key| !self.is_disabled(key))
+            .cloned()
+            .collect();
+        if *pass.selection != all {
+            *pass.selection = all;
+            pass.selection_changed = true;
         }
     }
 

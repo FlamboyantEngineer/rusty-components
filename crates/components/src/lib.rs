@@ -89,6 +89,7 @@ mod text_match;
 mod textarea;
 mod tooltip;
 mod trace;
+mod transfer_list;
 mod tree;
 mod zoom_control;
 
@@ -246,6 +247,11 @@ pub use text_match::{
 pub use textarea::Textarea;
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+pub use transfer_list::{
+    TransferItem, TransferList, TransferListResponse, TransferSide, add_chosen_keys,
+    can_step_chosen_keys, drop_chosen_keys, items_moved_text, step_chosen_keys, step_shown_keys,
+    transfer_count_text,
+};
 pub use tree::{
     CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
     TreeNode, TreeResponse, TreeState,
