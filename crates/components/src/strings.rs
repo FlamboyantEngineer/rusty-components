@@ -1248,6 +1248,28 @@ pub fn tree_row_name(label: &str, kind: &str, previous: Option<&str>) -> String 
     }
 }
 
+/// `filterRows`: the table's search box.
+pub const FILTER_ROWS: &str = "Filter rows";
+
+/// `rowActions`: the table's actions column.
+pub const ROW_ACTIONS: &str = "Actions";
+
+/// React Aria's row checkbox name.
+pub const SELECT_ROW: &str = "Select";
+
+/// React Aria's select-all checkbox name.
+pub const SELECT_ALL: &str = "Select All";
+
+/// `resize`: a table column's resizer, named with the column.
+pub fn resize_column(column: &str) -> String {
+    format!("Resize {column}")
+}
+
+/// `paginationOf`: the pagination of a named table.
+pub fn pagination_of(name: &str) -> String {
+    format!("{name} pagination")
+}
+
 /// `mergeViewOurs`: titles our side of a merge.
 pub const MERGE_VIEW_OURS: &str = "Ours";
 

@@ -39,6 +39,7 @@ same pull request.
 | [BOARD.md](BOARD.md) | Board |
 | [DASHBOARD-GRID.md](DASHBOARD-GRID.md) | Dashboard grid |
 | [RELATION-MATRIX.md](RELATION-MATRIX.md) | Relation matrix |
+| [TABLE.md](TABLE.md) | Table |
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |
