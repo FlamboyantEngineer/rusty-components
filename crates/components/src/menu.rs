@@ -527,6 +527,31 @@ pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) 
         .map(|inner| inner.inner)
 }
 
+/// The context menu of `response` opened from the keyboard (Shift+F10): below it rather than at
+/// the pointer; `open` opens it this pass (RC-MENU-4).
+pub(crate) fn keyed_context_menu<R>(
+    response: &Response,
+    open: bool,
+    content: impl FnOnce(&mut Menu<'_>) -> R,
+) -> Option<R> {
+    let ctx = response.ctx.clone();
+    let theme = Theme::of_ctx(&ctx);
+    Popup::menu(response)
+        .id(response.id.with("keyed-menu"))
+        .open_memory(open.then_some(egui::containers::SetOpenCommand::Bool(true)))
+        .frame(overlay_frame(&theme))
+        .style(menu_style(theme))
+        .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
+            MenuConfig::MENU_CONFIG_TAG,
+            MenuConfig::new().style(menu_style(theme)),
+        ))
+        .show(|ui| {
+            ui.set_min_width(180.0);
+            content(&mut Menu::new(ui, Size::Md))
+        })
+        .map(|inner| inner.inner)
+}
+
 /// A row of menus, as at the top of a window: hovering another title while one menu is open
 /// switches to it (RC-MENU-5).
 #[derive(Default)]

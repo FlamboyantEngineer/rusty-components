@@ -1,0 +1,798 @@
+//! Calendar view: events on a month, week or day grid or in an agenda, with a toolbar that moves
+//! by the view's period; events are pressed, opened in a menu, and moved or resized by pointer
+//! and keyboard, the owner applying each change (`specs/CALENDAR-VIEW.md`).
+
+mod agenda;
+mod event;
+mod grid;
+mod layout;
+
+use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, accesskit::Live, vec2};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    Button, Date, Glyph, MenuEntry, SegmentedChoice, Tone, common::live_region,
+    date_time_field::day_name, strings,
+};
+use layout::{Part, Placed};
+
+/// The first day the calendar plans for (`UIC-CALENDAR-VIEW-1.6`).
+fn earliest() -> Date {
+    Date::new(2, 1, 1).unwrap_or_else(|| Date::from_days(0))
+}
+
+/// The last day the calendar plans for.
+fn latest() -> Date {
+    Date::new(9998, 12, 31).unwrap_or_else(|| Date::from_days(0))
+}
+
+/// A day and a time of day: wall-clock time in the owner's zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CalendarTime {
+    /// The day.
+    pub date: Date,
+    /// Minutes since the day's start, 0 to 1439.
+    pub minute: u32,
+}
+
+impl CalendarTime {
+    /// `hour`:`minute` on `date`.
+    pub fn new(date: Date, hour: u32, minute: u32) -> Self {
+        Self {
+            date,
+            minute: (hour * 60 + minute).min(1439),
+        }
+    }
+}
+
+/// When an event happens (RC-CALENDAR-VIEW-2.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CalendarWhen {
+    /// Whole days, `first` to `last` included; a `last` before `first` reads as `first`.
+    AllDay {
+        /// Its first day.
+        first: Date,
+        /// Its last day.
+        last: Date,
+    },
+    /// From `start` to `end`, excluded; an `end` before `start` reads as `start`.
+    Timed {
+        /// Its start.
+        start: CalendarTime,
+        /// Its end.
+        end: CalendarTime,
+    },
+}
+
+/// One event (`CalendarViewEvent`, RC-CALENDAR-VIEW-2.1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalendarEvent {
+    /// The event's key, which presses, menus and changes report.
+    pub id: String,
+    /// Its title.
+    pub title: String,
+    /// When it happens.
+    pub when: CalendarWhen,
+    /// Its emphasis.
+    pub tone: Tone,
+    /// Never changes by drag, key or the Edit entry.
+    pub read_only: bool,
+}
+
+impl CalendarEvent {
+    /// An all-day event from `first` to `last`.
+    pub fn all_day(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        first: Date,
+        last: Date,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            when: CalendarWhen::AllDay { first, last },
+            tone: Tone::Neutral,
+            read_only: false,
+        }
+    }
+
+    /// A timed event from `start` to `end`.
+    pub fn timed(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        start: CalendarTime,
+        end: CalendarTime,
+    ) -> Self {
+        Self {
+            when: CalendarWhen::Timed { start, end },
+            ..Self::all_day(id, title, start.date, start.date)
+        }
+    }
+
+    /// A timed event of an hour from `start`, as one given no end.
+    pub fn at(id: impl Into<String>, title: impl Into<String>, start: CalendarTime) -> Self {
+        let end = layout::time_of(layout::instant(start) + 60);
+        Self::timed(id, title, start, end)
+    }
+
+    /// The event's tone.
+    #[must_use]
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// Never changes.
+    #[must_use]
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+}
+
+/// The calendar's views (RC-CALENDAR-VIEW-1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CalendarViewKind {
+    /// A grid of the focused day's month: the default.
+    #[default]
+    Month,
+    /// The focused day's week, with a time grid.
+    Week,
+    /// The focused day alone, with a time grid.
+    Day,
+    /// The days of the focused day's week or month that hold events, listed.
+    Agenda,
+}
+
+impl CalendarViewKind {
+    /// Every view, in the toolbar's order.
+    pub const ALL: [Self; 4] = [Self::Month, Self::Week, Self::Day, Self::Agenda];
+
+    /// The view's name in the toolbar.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Month => strings::MONTH,
+            Self::Week => strings::WEEK,
+            Self::Day => strings::DAY,
+            Self::Agenda => strings::AGENDA,
+        }
+    }
+}
+
+/// The period an agenda lists (`agendaRange`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AgendaRange {
+    /// The focused day's week: the default.
+    #[default]
+    Week,
+    /// The focused day's month.
+    Month,
+}
+
+/// What dragging an event does (`eventDragMode`, RC-CALENDAR-VIEW-6.1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CalendarDragMode {
+    /// The event drags to move, and its end edge changes its end: the default.
+    #[default]
+    Move,
+    /// Its start edge changes its start and its end edge its end; the event does not move.
+    Resize,
+}
+
+/// A change the reader may make to an event (`canChangeEvent`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalendarChangeKind {
+    /// The built-in Edit entry.
+    Edit,
+    /// Moving the whole event.
+    Move,
+    /// Changing its start or end.
+    Resize,
+}
+
+/// One entry of an event's menu (`eventMenu`, RC-CALENDAR-VIEW-5.1).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CalendarMenuEntry {
+    /// The built-in Edit, shown while the event may be edited; reports `edit`.
+    Edit,
+    /// An entry of the owner's, shown as given.
+    Entry(MenuEntry),
+}
+
+/// A change to one event, which the owner applies to its events (`onEventChange`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalendarEventChange {
+    /// The event as changed.
+    pub next: CalendarEvent,
+    /// The event as it was.
+    pub previous: CalendarEvent,
+}
+
+/// A chosen menu entry (`onEventMenuAction`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CalendarMenuAction {
+    /// The event's key.
+    pub event: String,
+    /// The entry's key: `edit` for the built-in Edit.
+    pub action: String,
+}
+
+/// The view on show and the focused day, which the owner keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CalendarViewState {
+    /// The view chosen.
+    pub view: CalendarViewKind,
+    /// The focused day; the view shows the period around it.
+    pub date: Date,
+}
+
+impl CalendarViewState {
+    /// The month view around `date`.
+    pub fn new(date: Date) -> Self {
+        Self {
+            view: CalendarViewKind::Month,
+            date,
+        }
+    }
+}
+
+/// A day, as the owner's day notes see it (`renderDay`, RC-CALENDAR-VIEW-3.1).
+#[derive(Clone, Debug)]
+pub struct CalendarDay<'e> {
+    /// The day.
+    pub date: Date,
+    /// Whether it is today.
+    pub is_today: bool,
+    /// A day of a neighbouring month in the month view.
+    pub is_outside_month: bool,
+    /// The events covering it.
+    pub events: Vec<&'e CalendarEvent>,
+}
+
+/// What a calendar view reports.
+#[derive(Debug)]
+pub struct CalendarViewResponse {
+    /// The calendar's response.
+    pub response: Response,
+    /// The key of the event pressed this pass (`onEventAction`).
+    pub action: Option<String>,
+    /// A change to apply (`onEventChange`).
+    pub change: Option<CalendarEventChange>,
+    /// A chosen menu entry (`onEventMenuAction`).
+    pub menu_action: Option<CalendarMenuAction>,
+    /// The focused day changed (`onDateChange`).
+    pub date_changed: bool,
+    /// The view changed (`onViewChange`).
+    pub view_changed: bool,
+}
+
+type CanChangeFn<'a> = dyn Fn(&CalendarEvent, CalendarChangeKind) -> bool + 'a;
+type DayNoteFn<'a> = dyn Fn(&CalendarDay<'_>) -> Option<String> + 'a;
+type CanChange<'a> = Box<CanChangeFn<'a>>;
+type DayNote<'a> = Box<DayNoteFn<'a>>;
+
+/// A calendar of events (`CalendarView`, RC-CALENDAR-VIEW-1).
+#[must_use = "show it with `.show(ui)`"]
+pub struct CalendarView<'a> {
+    label: String,
+    events: &'a [CalendarEvent],
+    state: &'a mut CalendarViewState,
+    views: Vec<CalendarViewKind>,
+    today: Option<Date>,
+    first_day_of_week: u32,
+    max_events: usize,
+    min_event_minutes: u32,
+    agenda_range: AgendaRange,
+    agenda_empty_days: bool,
+    editable: bool,
+    drag_mode: CalendarDragMode,
+    can_change: Option<CanChange<'a>>,
+    menu: Vec<CalendarMenuEntry>,
+    day_note: Option<DayNote<'a>>,
+}
+
+impl<'a> CalendarView<'a> {
+    /// A calendar named `label` of `events`, showing the view and day of `state`.
+    pub fn new(
+        label: impl Into<String>,
+        events: &'a [CalendarEvent],
+        state: &'a mut CalendarViewState,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            events,
+            state,
+            views: CalendarViewKind::ALL.to_vec(),
+            today: None,
+            first_day_of_week: 0,
+            max_events: 3,
+            min_event_minutes: 30,
+            agenda_range: AgendaRange::Week,
+            agenda_empty_days: false,
+            editable: false,
+            drag_mode: CalendarDragMode::Move,
+            can_change: None,
+            menu: vec![CalendarMenuEntry::Edit],
+            day_note: None,
+        }
+    }
+
+    /// The views the reader may choose; repeats are ignored and an empty list allows every view.
+    pub fn views(mut self, views: &[CalendarViewKind]) -> Self {
+        let mut allowed = Vec::new();
+        for view in views {
+            if !allowed.contains(view) {
+                allowed.push(*view);
+            }
+        }
+        self.views = if allowed.is_empty() {
+            CalendarViewKind::ALL.to_vec()
+        } else {
+            allowed
+        };
+        self
+    }
+
+    /// Today, which the Today button moves to and the grid marks (`getNow`).
+    pub fn today(mut self, today: Date) -> Self {
+        self.today = Some(today);
+        self
+    }
+
+    /// The first day of the week, 0 for Sunday (the default, as in English) to 6.
+    pub fn first_day_of_week(mut self, day: u32) -> Self {
+        self.first_day_of_week = day % 7;
+        self
+    }
+
+    /// The most rows of events a month cell shows, the `+n more` row included (3 by default).
+    pub fn max_events(mut self, count: usize) -> Self {
+        self.max_events = count.max(1);
+        self
+    }
+
+    /// The fewest minutes a timed event is drawn over on the time grid (30 by default).
+    pub fn min_event_minutes(mut self, minutes: u32) -> Self {
+        self.min_event_minutes = minutes.min(1440);
+        self
+    }
+
+    /// The period an agenda lists.
+    pub fn agenda_range(mut self, range: AgendaRange) -> Self {
+        self.agenda_range = range;
+        self
+    }
+
+    /// Lists every day of the agenda's period, those without events under their heading
+    /// (`agendaEmptyDays="show"`).
+    pub fn agenda_empty_days(mut self, show: bool) -> Self {
+        self.agenda_empty_days = show;
+        self
+    }
+
+    /// Lets the reader change events by drag, key and the Edit entry (`onEventChange` given).
+    pub fn editable(mut self, editable: bool) -> Self {
+        self.editable = editable;
+        self
+    }
+
+    /// What dragging an event does.
+    pub fn drag_mode(mut self, mode: CalendarDragMode) -> Self {
+        self.drag_mode = mode;
+        self
+    }
+
+    /// Decides each change the reader may make (`canChangeEvent`).
+    pub fn can_change(
+        mut self,
+        can_change: impl Fn(&CalendarEvent, CalendarChangeKind) -> bool + 'a,
+    ) -> Self {
+        self.can_change = Some(Box::new(can_change));
+        self
+    }
+
+    /// The entries of every event's menu (`eventMenu`, `[Edit]` by default); none keeps no menu.
+    pub fn menu(mut self, entries: Vec<CalendarMenuEntry>) -> Self {
+        self.menu = entries;
+        self
+    }
+
+    /// A short note drawn in every day cell before its events (`renderDay`).
+    pub fn day_note(mut self, note: impl Fn(&CalendarDay<'_>) -> Option<String> + 'a) -> Self {
+        self.day_note = Some(Box::new(note));
+        self
+    }
+
+    /// Shows the calendar.
+    pub fn show(self, ui: &mut Ui) -> CalendarViewResponse {
+        let id = ui.make_persistent_id(("calendar-view", &self.label));
+        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        // A view that is not allowed draws the default view, else the first allowed one.
+        let view = if self.views.contains(&self.state.view) {
+            self.state.view
+        } else if self.views.contains(&CalendarViewKind::Month) {
+            CalendarViewKind::Month
+        } else {
+            self.views[0]
+        };
+        let focus = self.state.date.clamp(earliest(), latest());
+        let placed = layout::place_all(self.events);
+        // A drag belongs to the event as it was when it began (RC-CALENDAR-VIEW-6.2).
+        if let Some(drag) = &memory.drag {
+            let keep = self.events.iter().any(|event| {
+                event.id == drag.event
+                    && event.when == drag.source
+                    && !event.read_only
+                    && self.editable
+            }) && view != CalendarViewKind::Agenda;
+            if !keep {
+                memory.drag = None;
+            }
+        }
+        if memory.drag.is_some() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            memory.drag = None;
+            memory.abandoned = true;
+        }
+        let theme = Theme::of(ui);
+        let start = ui.cursor().min;
+        let mut run = Run {
+            id,
+            theme,
+            events: self.events,
+            placed,
+            today: self.today,
+            focus,
+            view,
+            agenda_range: self.agenda_range,
+            first_day: self.first_day_of_week,
+            editable: self.editable,
+            drag_mode: self.drag_mode,
+            can_change: self.can_change.as_deref(),
+            menu: &self.menu,
+            min_minutes: f32::from(u16::try_from(self.min_event_minutes).unwrap_or(1440)),
+            max_events: self.max_events,
+            day_note: self.day_note.as_deref(),
+            memory,
+            cells: Vec::new(),
+            out: Out::default(),
+            refocused: false,
+        };
+        // `.ui-calendar-view { gap: 8px }`.
+        let previous_spacing = ui.spacing().item_spacing;
+        ui.spacing_mut().item_spacing.y = 8.0;
+        let title = period_title(view, focus, self.first_day_of_week, self.agenda_range);
+        let mut chosen = view;
+        toolbar(ui, &mut run, &self.views, &title, &mut chosen);
+        ui.spacing_mut().item_spacing = previous_spacing;
+        match view {
+            CalendarViewKind::Month => grid::month(ui, &mut run, &title),
+            CalendarViewKind::Week | CalendarViewKind::Day => grid::week(ui, &mut run, &title),
+            CalendarViewKind::Agenda => agenda::show(
+                ui,
+                &mut run,
+                &title,
+                self.agenda_range,
+                self.agenda_empty_days,
+            ),
+        }
+        let rect = Rect::from_min_max(start, ui.min_rect().max);
+        let response = ui.interact(rect, id, Sense::hover());
+        let label = self.label.clone();
+        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        let Run {
+            mut memory,
+            cells,
+            out,
+            refocused,
+            ..
+        } = run;
+        memory.cells = cells;
+        if refocused {
+            memory.refocus = None;
+        }
+        if !ui.input(|input| input.pointer.any_down()) {
+            memory.abandoned = false;
+        }
+        let mut date_changed = false;
+        if let Some(next) = out.moved_to {
+            let next = next.clamp(earliest(), latest());
+            if next != self.state.date {
+                self.state.date = next;
+                date_changed = true;
+            }
+        }
+        let view_changed = chosen != view;
+        if view_changed {
+            self.state.view = chosen;
+        }
+        ui.data_mut(|data| data.insert_temp(id, memory));
+        if date_changed || view_changed || out.change.is_some() {
+            ui.ctx().request_repaint();
+        }
+        CalendarViewResponse {
+            response,
+            action: out.action,
+            change: out.change,
+            menu_action: out.menu_action,
+            date_changed,
+            view_changed,
+        }
+    }
+}
+
+/// The period on show: `March 2026`, `Mar 1 – 7, 2026` or `Monday, March 2, 2026`.
+fn period_title(view: CalendarViewKind, focus: Date, first_day: u32, range: AgendaRange) -> String {
+    let week = || {
+        let days = layout::week_days(focus, first_day);
+        layout::format_week(days[0], days[6])
+    };
+    match view {
+        CalendarViewKind::Month => crate::date_time_field::month_heading(focus),
+        CalendarViewKind::Week => week(),
+        CalendarViewKind::Day => day_name(focus),
+        CalendarViewKind::Agenda => match range {
+            AgendaRange::Week => week(),
+            AgendaRange::Month => crate::date_time_field::month_heading(focus),
+        },
+    }
+}
+
+/// The unit the toolbar moves by.
+fn unit(view: CalendarViewKind, range: AgendaRange) -> &'static str {
+    match (view, range) {
+        (CalendarViewKind::Month, _) | (CalendarViewKind::Agenda, AgendaRange::Month) => "month",
+        (CalendarViewKind::Day, _) => "day",
+        _ => "week",
+    }
+}
+
+/// Today, previous and next, the period on show and the choice of view (RC-CALENDAR-VIEW-1.3).
+fn toolbar(
+    ui: &mut Ui,
+    run: &mut Run<'_>,
+    views: &[CalendarViewKind],
+    title: &str,
+    chosen: &mut CalendarViewKind,
+) {
+    let theme = run.theme;
+    let period = unit(run.view, run.agenda_range);
+    let views_key = run.id.with("views-width");
+    ui.horizontal(|ui| {
+        // `.ui-calendar-view__toolbar { gap: 4px }`.
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if ui.add(Button::new(strings::TODAY).size(Size::Sm)).clicked()
+            && let Some(today) = run.today
+        {
+            run.out.moved_to = Some(today);
+        }
+        let back = ui
+            .add(Button::icon(Glyph::ChevronLeft, strings::previous_range(period)).size(Size::Sm));
+        let on =
+            ui.add(Button::icon(Glyph::ChevronRight, strings::next_range(period)).size(Size::Sm));
+        for (response, direction) in [(back, -1), (on, 1)] {
+            if response.clicked() {
+                run.out.moved_to = Some(run.step_period(direction));
+            }
+        }
+        // `.ui-calendar-view__title { margin-inline-start: 8px; flex: 1 }`.
+        ui.add_space(4.0);
+        let font = theme.font(theme.tokens.font_size_lg, Weight::Strong);
+        let galley = crate::common::galley(ui, title, font);
+        // The title takes the room the choice of view leaves, as measured last pass.
+        let views_width = if views.len() > 1 {
+            ui.data(|data| data.get_temp::<f32>(views_key))
+                .unwrap_or(220.0)
+                + 4.0
+        } else {
+            0.0
+        };
+        let width = (ui.available_width() - views_width).max(galley.size().x);
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(width, galley.size().y.max(28.0)), Sense::hover());
+        ui.painter().galley(
+            Pos2::new(rect.min.x, rect.center().y - galley.size().y / 2.0),
+            galley,
+            theme.text(),
+        );
+        let text = title.to_owned();
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        live_region(ui, response.id, Role::Status, Live::Polite);
+        if views.len() > 1 {
+            let mut current = *chosen;
+            let choice = ui.add(
+                SegmentedChoice::new(&mut current, views.iter().map(|view| (*view, view.label())))
+                    .size(Size::Sm),
+            );
+            choice.widget_info(|| {
+                WidgetInfo::labeled(Role::RadioGroup, true, strings::CALENDAR_VIEWS)
+            });
+            let measured = choice.rect.width();
+            ui.data_mut(|data| data.insert_temp(views_key, measured));
+            *chosen = current;
+        }
+    });
+}
+
+/// What the calendar keeps between passes.
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    /// The drag under way.
+    drag: Option<Drag>,
+    /// A drag Escape abandoned while the pointer is still held: its release is no press.
+    abandoned: bool,
+    /// Focus moves to the focused day's cell this pass.
+    focus_cell: bool,
+    /// Focus returns to this event's part, wherever it is drawn again.
+    refocus: Option<(String, Part)>,
+    /// Where each day was drawn last pass, for finding the day under the pointer.
+    cells: Vec<(Rect, Date)>,
+}
+
+/// A drag of an event's body or one of its edges (RC-CALENDAR-VIEW-6.2).
+#[derive(Clone, Debug)]
+struct Drag {
+    event: String,
+    part: Part,
+    /// When the event happened as the drag began.
+    source: CalendarWhen,
+    /// Where the press began, and the day under it.
+    origin: Pos2,
+    origin_day: Option<Date>,
+    /// Began on a time grid: moves by minutes too.
+    timed: bool,
+    /// Travelled far enough to be a drag.
+    moved: bool,
+    /// Where the event would land.
+    draft: CalendarWhen,
+}
+
+/// What a pass reports.
+#[derive(Debug, Default)]
+struct Out {
+    action: Option<String>,
+    change: Option<CalendarEventChange>,
+    menu_action: Option<CalendarMenuAction>,
+    moved_to: Option<Date>,
+}
+
+/// One pass of a calendar view: what every view draws with.
+struct Run<'a> {
+    id: Id,
+    theme: Theme,
+    events: &'a [CalendarEvent],
+    placed: Vec<Placed>,
+    today: Option<Date>,
+    focus: Date,
+    view: CalendarViewKind,
+    agenda_range: AgendaRange,
+    first_day: u32,
+    editable: bool,
+    drag_mode: CalendarDragMode,
+    can_change: Option<&'a CanChangeFn<'a>>,
+    menu: &'a [CalendarMenuEntry],
+    min_minutes: f32,
+    max_events: usize,
+    day_note: Option<&'a DayNoteFn<'a>>,
+    memory: Memory,
+    cells: Vec<(Rect, Date)>,
+    out: Out,
+    refocused: bool,
+}
+
+impl Run<'_> {
+    /// Whether the reader may make `change` to `event` (RC-CALENDAR-VIEW-6.1).
+    fn may(&self, event: &CalendarEvent, change: CalendarChangeKind) -> bool {
+        self.editable
+            && !event.read_only
+            && self
+                .can_change
+                .is_none_or(|can_change| can_change(event, change))
+    }
+
+    /// The focused day moved by the view's period.
+    fn step_period(&self, direction: i64) -> Date {
+        match self.view {
+            CalendarViewKind::Month => layout::shift_months(self.focus, direction),
+            CalendarViewKind::Agenda if self.agenda_range == AgendaRange::Month => {
+                layout::shift_months(self.focus, direction)
+            }
+            CalendarViewKind::Week | CalendarViewKind::Agenda => self.focus.add_days(7 * direction),
+            CalendarViewKind::Day => self.focus.add_days(direction),
+        }
+    }
+
+    /// The day under `pos` as drawn last pass.
+    fn day_at(&self, pos: Pos2) -> Option<Date> {
+        self.memory
+            .cells
+            .iter()
+            .find(|(rect, _)| rect.contains(pos))
+            .map(|(_, date)| *date)
+    }
+
+    /// The day `date`'s note, if the owner gives one.
+    fn note(&self, date: Date, outside: bool) -> Option<String> {
+        let note = self.day_note?;
+        let events = self
+            .placed
+            .iter()
+            .filter(|placed| placed.start_day <= date && date <= placed.end_day)
+            .map(|placed| &self.events[placed.index])
+            .collect();
+        note(&CalendarDay {
+            date,
+            is_today: self.today == Some(date),
+            is_outside_month: outside,
+            events,
+        })
+        .filter(|text| !text.is_empty())
+    }
+
+    /// The day keys on a focused day or event: the day they move to (RC-CALENDAR-VIEW-4.2).
+    fn day_key(&self, ui: &Ui) -> Option<Date> {
+        let from = self.focus;
+        let week = layout::week_days(from, self.first_day);
+        ui.input_mut(|input| {
+            let mut next = None;
+            for (key, days) in [
+                (egui::Key::ArrowLeft, -1),
+                (egui::Key::ArrowRight, 1),
+                (egui::Key::ArrowUp, -7),
+                (egui::Key::ArrowDown, 7),
+            ] {
+                if input.consume_key(egui::Modifiers::NONE, key) {
+                    next = Some(from.add_days(days));
+                }
+            }
+            if input.consume_key(egui::Modifiers::NONE, egui::Key::Home) {
+                next = Some(week[0]);
+            }
+            if input.consume_key(egui::Modifiers::NONE, egui::Key::End) {
+                next = Some(week[6]);
+            }
+            for (key, direction) in [(egui::Key::PageUp, -1), (egui::Key::PageDown, 1)] {
+                if input.consume_key(egui::Modifiers::NONE, key) {
+                    next = Some(self.step_period(direction));
+                }
+            }
+            next
+        })
+    }
+
+    /// Moves the focused day to `next` and focus to its cell.
+    fn move_focus(&mut self, ui: &Ui, next: Date) {
+        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+        let next = next.clamp(earliest(), latest());
+        if next != self.focus {
+            self.out.moved_to = Some(next);
+        }
+        self.memory.focus_cell = true;
+    }
+
+    /// The menu entries of `event`: Edit only while it may be edited.
+    fn menu_entries(&self, event: &CalendarEvent) -> Vec<MenuEntry> {
+        self.menu
+            .iter()
+            .filter_map(|entry| match entry {
+                CalendarMenuEntry::Edit => self
+                    .may(event, CalendarChangeKind::Edit)
+                    .then(|| MenuEntry::Item(MenuEntry::item("edit", strings::EDIT))),
+                CalendarMenuEntry::Entry(entry) => Some(entry.clone()),
+            })
+            .collect()
+    }
+
+    /// The draft of the drag under way, read as a placed event.
+    fn draft(&self) -> Option<Placed> {
+        let drag = self.memory.drag.as_ref().filter(|drag| drag.moved)?;
+        let index = self
+            .events
+            .iter()
+            .position(|event| event.id == drag.event)?;
+        let event = CalendarEvent {
+            when: drag.draft,
+            ..self.events[index].clone()
+        };
+        Some(layout::place(index, &event))
+    }
+}
