@@ -981,6 +981,58 @@ struct Fruit {
     note: &'static str,
 }
 
+/// A row of the nested table: a part and the parts it is made of.
+#[derive(Debug)]
+struct Assembly {
+    id: &'static str,
+    name: &'static str,
+    count: u32,
+    note: &'static str,
+    parts: Vec<Assembly>,
+}
+
+fn assemblies() -> Vec<Assembly> {
+    let part = |id, name, count, note, parts| Assembly {
+        id,
+        name,
+        count,
+        note,
+        parts,
+    };
+    vec![
+        part(
+            "frame",
+            "Frame",
+            1,
+            "Welded steel, powder coated.",
+            vec![
+                part("tube", "Tube set", 1, "", vec![]),
+                part(
+                    "fork",
+                    "Fork",
+                    1,
+                    "",
+                    vec![
+                        part("crown", "Crown", 1, "", vec![]),
+                        part("blade", "Blade", 2, "", vec![]),
+                    ],
+                ),
+            ],
+        ),
+        part(
+            "wheel",
+            "Wheel",
+            2,
+            "Laced by hand and trued twice.",
+            vec![
+                part("rim", "Rim", 1, "", vec![]),
+                part("spoke", "Spoke", 32, "", vec![]),
+            ],
+        ),
+        part("saddle", "Saddle", 1, "", vec![]),
+    ]
+}
+
 /// A row of the paged and windowed tables.
 #[derive(Clone, Debug)]
 struct Stock {
@@ -1002,6 +1054,8 @@ struct TableLab {
     marks: TableState,
     layout: TableState,
     filters: TableState,
+    nested: TableState,
+    assemblies: Vec<Assembly>,
     pages: TableState,
     large: TableState,
     paged_rows: Vec<Stock>,
@@ -1093,6 +1147,11 @@ impl Default for TableLab {
             marks: TableState::default(),
             layout: TableState::default(),
             filters: TableState::default(),
+            nested: TableState {
+                expanded: ["frame".to_owned()].into(),
+                ..TableState::default()
+            },
+            assemblies: assemblies(),
             pages: TableState::default(),
             large: TableState::default(),
             paged_rows: stock(240),
@@ -1317,6 +1376,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
         },
     );
     column_layout(ui, lab);
+    nested_rows(ui, lab);
     column_filters(ui, lab);
     let stock_columns = stock_columns();
     section(
@@ -1350,6 +1410,38 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
 }
 
 /// The table's column layout section: pins, groups, the columns menu and moves.
+fn nested_rows(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Nested and detail rows",
+        "Parts nest under the part they make up: the chevron, or Right and Left on a focused row, expands and collapses them, and Left on a nested row returns to its part. Frame and Wheel also carry a detail row, drawn under them while expanded. Sorting orders each level among its siblings.",
+        |ui| {
+            let columns = vec![
+                TableColumn::new("name", "Part", |row: &Assembly| row.name.into()).sortable(true),
+                TableColumn::new("count", "Count", |row: &Assembly| row.count.into())
+                    .align(ColumnAlign::End)
+                    .sortable(true),
+            ];
+            let response = Table::new("Parts", &lab.assemblies, &columns, |row| row.id.to_owned())
+                .child_rows(|row| row.parts.as_slice())
+                .row_details(|row| !row.note.is_empty())
+                .selection_mode(SelectionMode::Multiple)
+                .show_with(ui, &mut lab.nested, |ui, row, slot| {
+                    if slot == TableSlot::Detail {
+                        let theme = Theme::of(ui);
+                        let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
+                        ui.label(egui::RichText::new(row.note).font(font));
+                    }
+                });
+            if response.expanded_changed {
+                lab.log.push("expanded changed".to_owned());
+            }
+            let expanded: Vec<&str> = lab.nested.expanded.iter().map(String::as_str).collect();
+            caption(ui, &format!("Expanded: {}.", expanded.join(", ")));
+        },
+    );
+}
+
 fn column_filters(ui: &mut Ui, lab: &mut TableLab) {
     section(
         ui,

@@ -1,6 +1,8 @@
 //! Behaviour of the table, driven through its accessibility tree by role and label, with keys
 //! and presses as a user would. The harness state owns the rows and the table's state.
 
+use std::collections::BTreeSet;
+
 use egui::{Event, Key, Modifiers, PointerButton, Role, vec2};
 use egui_kittest::{
     Harness,
@@ -855,4 +857,193 @@ fn the_filter_button_is_reached_with_the_right_arrow_and_keeps_focus() {
     harness.run();
     harness.get_by_role_and_label(Role::Dialog, "Filter Name");
     assert_eq!(harness.state().0.sort, Vec::<SortDescriptor>::new());
+}
+
+struct Piece {
+    id: &'static str,
+    name: &'static str,
+    count: u32,
+    parts: Vec<Piece>,
+}
+
+fn piece(id: &'static str, name: &'static str, count: u32, parts: Vec<Piece>) -> Piece {
+    Piece {
+        id,
+        name,
+        count,
+        parts,
+    }
+}
+
+fn pieces() -> Vec<Piece> {
+    vec![
+        piece(
+            "frame",
+            "Frame",
+            1,
+            vec![
+                piece("plate", "Plate", 2, vec![]),
+                piece(
+                    "bolt",
+                    "Bolt",
+                    8,
+                    vec![piece("washer", "Washer", 8, vec![])],
+                ),
+            ],
+        ),
+        piece("wheel", "Wheel", 2, vec![]),
+    ]
+}
+
+#[derive(Default)]
+struct Shelf {
+    state: TableState,
+    filterable: bool,
+    expanded_changes: usize,
+    actions: Vec<String>,
+}
+
+fn nested_table(shelf: Shelf) -> Harness<'static, Shelf> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            |ui, shelf: &mut Shelf| {
+                let rows = pieces();
+                let columns = vec![
+                    TableColumn::new("name", "Name", |row: &Piece| row.name.into()).sortable(true),
+                    TableColumn::new("count", "Count", |row: &Piece| row.count.into()),
+                ];
+                let response = Table::new("Parts", &rows, &columns, |row| row.id.to_owned())
+                    .child_rows(|row| row.parts.as_slice())
+                    .row_details(|row| row.id == "wheel")
+                    .selection_mode(SelectionMode::Multiple)
+                    .row_actions(true)
+                    .filterable(shelf.filterable)
+                    .show_with(ui, &mut shelf.state, |ui, row, slot| {
+                        if slot == TableSlot::Detail {
+                            ui.label(format!("{} spokes each", row.count * 16));
+                        }
+                    });
+                shelf.expanded_changes += usize::from(response.expanded_changed);
+                shelf.actions.extend(response.row_action);
+            },
+            shelf,
+        )
+}
+
+fn shown_pieces(harness: &Harness<'_, Shelf>) -> Vec<String> {
+    let mut found: Vec<(f32, String)> = ["Frame", "Plate", "Bolt", "Washer", "Wheel"]
+        .into_iter()
+        .filter_map(|name| {
+            let node = harness.query_by_role_and_label(Role::Row, name)?;
+            Some((node.rect().min.y, name.to_owned()))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, name)| name).collect()
+}
+
+#[test]
+fn nested_rows_show_under_their_expanded_row() {
+    // RC-TABLE-9.1
+    let mut harness = nested_table(Shelf::default());
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeGrid, "Parts");
+    assert_eq!(shown_pieces(&harness), ["Frame", "Wheel"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Expand Frame")
+        .click();
+    harness.run();
+    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    assert!(harness.state().state.expanded.contains("frame"));
+    assert_eq!(harness.state().expanded_changes, 1);
+    harness.get_by_role_and_label(Role::Button, "Collapse Frame");
+    // The expand button neither selects nor acts on its row.
+    assert_eq!(harness.state().state.selected, BTreeSet::new());
+    assert_eq!(harness.state().actions, Vec::<String>::new());
+}
+
+#[test]
+fn the_arrows_expand_collapse_and_climb_to_the_parent_row() {
+    // RC-TABLE-9.1
+    let mut harness = nested_table(Shelf::default());
+    harness.run();
+    let press = |harness: &mut Harness<'_, Shelf>, key| {
+        harness.key_press(key);
+        harness.run();
+        harness.run();
+    };
+    press(&mut harness, Key::Tab);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Frame")
+            .is_focused()
+    );
+    press(&mut harness, Key::ArrowRight);
+    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::ArrowDown);
+    press(&mut harness, Key::ArrowRight);
+    assert_eq!(
+        shown_pieces(&harness),
+        ["Frame", "Plate", "Bolt", "Washer", "Wheel"]
+    );
+    press(&mut harness, Key::ArrowDown);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Washer")
+            .is_focused()
+    );
+    // A row with nothing to collapse moves to the row it is nested under.
+    press(&mut harness, Key::ArrowLeft);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Row, "Bolt")
+            .is_focused()
+    );
+    press(&mut harness, Key::ArrowLeft);
+    assert_eq!(shown_pieces(&harness), ["Frame", "Plate", "Bolt", "Wheel"]);
+}
+
+#[test]
+fn searching_and_sorting_reach_the_nested_rows() {
+    // RC-TABLE-9.3
+    let mut state = TableState::default();
+    state.expanded.insert("frame".to_owned());
+    state.sort = vec![SortDescriptor::descending("name")];
+    let mut harness = nested_table(Shelf {
+        state,
+        filterable: true,
+        ..Shelf::default()
+    });
+    harness.run();
+    assert_eq!(shown_pieces(&harness), ["Wheel", "Frame", "Plate", "Bolt"]);
+    harness.get_by_label("Filter rows").focus();
+    harness.run();
+    harness.get_by_label("Filter rows").type_text("bolt");
+    harness.run();
+    assert_eq!(shown_pieces(&harness), ["Frame", "Bolt"]);
+}
+
+#[test]
+fn detail_rows_draw_the_owner_content_and_are_never_selected() {
+    // RC-TABLE-9.2
+    let mut harness = nested_table(Shelf::default());
+    harness.run();
+    assert!(harness.query_by_label("32 spokes each").is_none());
+    harness
+        .get_by_role_and_label(Role::Button, "Expand Wheel")
+        .click();
+    harness.run();
+    harness.run();
+    let detail = harness.get_by_label("32 spokes each");
+    let wheel = harness
+        .query_all_by_role_and_label(Role::Row, "Wheel")
+        .map(|node| node.rect().min.y)
+        .fold(f32::INFINITY, f32::min);
+    assert!(detail.rect().min.y > wheel);
+    detail.click();
+    harness.run();
+    assert_eq!(harness.state().state.selected, BTreeSet::new());
+    assert_eq!(harness.state().actions, Vec::<String>::new());
 }

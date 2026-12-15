@@ -16,12 +16,14 @@ use super::{
     TableState,
     filter::{column_filter_matches, filter_fields, prune, set_options},
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
-    rows::{filter_order, next_sort, sort_order},
+    rows::{next_sort, sort_order},
     sizing::{ColumnWidth, Track, track_widths},
+    tree::{Forest, Node, NodeKind, lay_out},
 };
 use crate::{
-    ColumnAlign, DropdownMenu, EmptyState, EmptyVariant, Glyph, InlineError, Pagination, Placement,
-    PlacementAlign, Popover, SearchField, SelectionBehavior, SelectionMode,
+    ColumnAlign, DropdownMenu, EmptyState, EmptyVariant, Glyph, InlineError, MatchOptions,
+    Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior, SelectionMode,
+    TextMatchQuery,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset},
     fit::{hold_arrows, one_line},
@@ -120,6 +122,8 @@ struct Memory {
     anchor: Option<String>,
     /// The column whose filter dialog is open.
     filter_open: Option<String>,
+    /// Each detail row's measured height, by its key.
+    detail_heights: std::collections::BTreeMap<String, f32>,
     /// The column a header drag moves, and where it would land.
     column_drag: Option<String>,
     column_drop: Option<(String, ColumnPosition)>,
@@ -135,6 +139,7 @@ struct Outcome {
     widths_changed: bool,
     layout_changed: bool,
     filter_changed: bool,
+    expanded_changed: bool,
     retry: bool,
 }
 
@@ -195,8 +200,7 @@ pub(super) fn show<T>(
             });
         }
 
-        let presented = presented_rows(&table, state);
-        let (page_rows, page_count) = paginate(&table, state, &presented);
+        let (page_rows, presented, page_count) = present(&table, state);
         let mut run = Run::new(&mut table, state, &mut memory, theme, ui, id, page_rows);
         run.presented = presented;
         run.out.sort_changed = dropped;
@@ -249,6 +253,7 @@ pub(super) fn show<T>(
         widths_changed: done.widths_changed,
         layout_changed: done.layout_changed || layout_changed,
         filter_changed: done.filter_changed,
+        expanded_changed: done.expanded_changed,
         retry: done.retry,
     }
 }
@@ -295,27 +300,40 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
     changed
 }
 
-/// The rows the table presents, in order: searched while the table owns the filter and draws
-/// the search box, kept by the column filters while it owns the filter, sorted while it owns the
-/// sort (RC-TABLE-2.2, RC-TABLE-2.5, RC-TABLE-2.8).
-fn presented_rows<T>(table: &Table<'_, T>, state: &TableState) -> Vec<usize> {
-    let rows = table.rows;
-    let mut order: Vec<usize> = if table.filterable && !table.owner_filters {
-        filter_order(rows.len(), &state.query, |row| {
-            let parts: Vec<String> = table
-                .columns
-                .iter()
-                .filter_map(|column| (column.value)(&rows[row]).text())
-                .collect();
-            if parts.is_empty() {
-                (table.key)(&rows[row])
-            } else {
-                parts.join(" ")
-            }
-        })
-    } else {
-        (0..rows.len()).collect()
-    };
+/// The rows the table presents: searched while the table owns the filter and draws the search
+/// box, kept by the column filters while it owns the filter, sorted while it owns the sort, each
+/// level among its siblings (RC-TABLE-2.2, RC-TABLE-2.5, RC-TABLE-2.8, RC-TABLE-9.3). Returns the
+/// current page's drawn rows, the keys of every presented row on any page, and the page count
+/// when the table pages (RC-TABLE-10.1, RC-TABLE-10.2); a page past the last shows the last.
+fn present<'a, T>(
+    table: &Table<'a, T>,
+    state: &mut TableState,
+) -> (Vec<Node<'a, T>>, Vec<String>, Option<usize>) {
+    let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
+    if table.filterable && !table.owner_filters {
+        let query = TextMatchQuery::with_options(
+            &state.query,
+            MatchOptions {
+                match_words: false,
+                ignore_accents: true,
+            },
+        );
+        if !query.terms().is_empty() {
+            forest.retain(|row| {
+                let parts: Vec<String> = table
+                    .columns
+                    .iter()
+                    .filter_map(|column| (column.value)(row).text())
+                    .collect();
+                let text = if parts.is_empty() {
+                    (table.key)(row)
+                } else {
+                    parts.join(" ")
+                };
+                query.matches(&text)
+            });
+        }
+    }
     if !table.owner_filters && !state.filters.is_empty() {
         // Column filters apply while their column is in the table (RC-TABLE-2.8).
         let filters: Vec<(&TableColumn<'_, T>, &_)> = state
@@ -326,42 +344,45 @@ fn presented_rows<T>(table: &Table<'_, T>, state: &TableState) -> Vec<usize> {
                 column.filter.is_some().then_some((column, value))
             })
             .collect();
-        order.retain(|&row| {
+        forest.retain(|row| {
             filters
                 .iter()
-                .all(|(column, value)| column_filter_matches(&(column.value)(&rows[row]), value))
+                .all(|(column, value)| column_filter_matches(&(column.value)(row), value))
         });
     }
     if !table.owner_sorts && !state.sort.is_empty() {
-        let sorted = sort_order(order.len(), &state.sort, |at, column| {
-            let column = table.columns.iter().find(|known| known.id == column)?;
-            Some((column.value)(&rows[order[at]]))
+        forest.sort(|siblings| {
+            sort_order(siblings.len(), &state.sort, |at, column| {
+                let column = table.columns.iter().find(|known| known.id == column)?;
+                Some((column.value)(siblings[at]))
+            })
         });
-        order = sorted.into_iter().map(|at| order[at]).collect();
     }
-    order
-}
-
-/// The current page's rows and the page count, when the table pages (RC-TABLE-10.1,
-/// RC-TABLE-10.2); a page past the last shows the last.
-fn paginate<T>(
-    table: &Table<'_, T>,
-    state: &mut TableState,
-    presented: &[usize],
-) -> (Vec<usize>, Option<usize>) {
-    let Some(size) = table.page_size else {
-        return (presented.to_vec(), None);
+    let roots = forest.roots.clone();
+    let (page_roots, pages) = match table.page_size {
+        None => (roots.clone(), None),
+        Some(size) => {
+            let count = table.row_count.unwrap_or(roots.len());
+            let pages = count.div_ceil(size).max(1);
+            state.page = state.page.clamp(1, pages);
+            if table.row_count.is_some() {
+                (roots.clone(), Some(pages))
+            } else {
+                let start = (state.page - 1) * size;
+                let end = (start + size).min(roots.len());
+                (roots[start.min(end)..end].to_vec(), Some(pages))
+            }
+        }
     };
-    if let Some(count) = table.row_count {
-        let pages = count.div_ceil(size).max(1);
-        state.page = state.page.clamp(1, pages);
-        return (presented.to_vec(), Some(pages));
-    }
-    let pages = presented.len().div_ceil(size).max(1);
-    state.page = state.page.clamp(1, pages);
-    let start = (state.page - 1) * size;
-    let end = (start + size).min(presented.len());
-    (presented[start.min(end)..end].to_vec(), Some(pages))
+    let key: &dyn Fn(&T) -> String = &table.key;
+    let has_detail = table.has_detail.as_deref();
+    let page = lay_out(&forest, &page_roots, key, has_detail, &state.expanded);
+    let presented = forest
+        .walk(&roots, |at| state.expanded.contains(&key(forest.rows[at])))
+        .into_iter()
+        .map(|(at, _)| key(forest.rows[at]))
+        .collect();
+    (page, presented, pages)
 }
 
 struct Run<'r, 'a, T> {
@@ -382,10 +403,10 @@ struct Run<'r, 'a, T> {
     /// Each lane's width, and where it starts from the grid's left edge.
     widths: Vec<f32>,
     lefts: Vec<f32>,
-    /// The rows of the current page, as indices into the table's rows.
-    page: Vec<usize>,
-    /// Every row the table presents, on any page.
-    presented: Vec<usize>,
+    /// The drawn rows of the current page.
+    page: Vec<Node<'a, T>>,
+    /// The keys of every row the table presents, on any page, in order.
+    presented: Vec<String>,
     /// Each body row's top from the body's start, and the body's end last.
     tops: Vec<f32>,
     row_height: f32,
@@ -397,6 +418,8 @@ struct Run<'r, 'a, T> {
     view_rows: usize,
     out: Outcome,
     row_header: usize,
+    /// The lane holding the expand buttons and the nesting indent, while rows nest or expand.
+    tree_lane: Option<usize>,
 }
 
 impl<'r, 'a, T> Run<'r, 'a, T> {
@@ -407,7 +430,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         theme: Theme,
         ui: &Ui,
         id: Id,
-        page: Vec<usize>,
+        page: Vec<Node<'a, T>>,
     ) -> Self {
         let mut lanes = Vec::new();
         let mut pins = Vec::new();
@@ -487,7 +510,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             view_rows: 1,
             out: Outcome::default(),
             row_header,
+            tree_lane: None,
         };
+        if run.table.child_rows.is_some() || run.table.has_detail.is_some() {
+            let named = run.table.tree_column.as_ref().and_then(|id| {
+                run.lanes
+                    .iter()
+                    .position(|lane| matches!(lane, Lane::Data(at) if &run.columns()[*at].id == id))
+            });
+            run.tree_lane = named.or_else(|| {
+                run.lanes
+                    .iter()
+                    .position(|lane| matches!(lane, Lane::Data(_)))
+            });
+        }
         run.layout_columns(ui);
         run.layout_rows(ui);
         run.resolve_current(ui);
@@ -496,10 +532,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn columns(&self) -> &'a [TableColumn<'a, T>] {
         self.table.columns
-    }
-
-    fn key(&self, row: usize) -> String {
-        (self.table.key)(&self.table.rows[row])
     }
 
     fn lane_key(&self, lane: Lane) -> String {
@@ -560,8 +592,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if column.sortable {
             widest += SORT_GAP + tokens.icon_size_sm;
         }
-        for &row in &self.page {
-            if let Some(text) = (column.value)(&self.table.rows[row]).text() {
+        for node in &self.page {
+            if node.kind == NodeKind::Data
+                && let Some(text) = (column.value)(node.row).text()
+            {
                 widest = widest.max(measure(&text, font.clone()));
             }
         }
@@ -659,12 +693,22 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .collect();
         let mut tops = Vec::with_capacity(self.page.len() + 1);
         let mut top = 0.0;
-        for &row in &self.page {
+        for node in &self.page {
             tops.push(top);
             let mut height = self.row_height;
+            if node.kind == NodeKind::Detail {
+                height = self
+                    .memory
+                    .detail_heights
+                    .get(&node.key)
+                    .copied()
+                    .unwrap_or(self.row_height);
+                top += height.ceil();
+                continue;
+            }
             for &(lane, at) in &wrapping {
                 let column = &self.columns()[at];
-                if let Some(text) = (column.value)(&self.table.rows[row]).text() {
+                if let Some(text) = (column.value)(node.row).text() {
                     let galley = self.cell_galley(ui, &text, column, lane, Color32::WHITE);
                     height = height.max(galley.size().y + 2.0 * WRAP_PADDING);
                 }
@@ -717,7 +761,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             row: if self.notice.is_some() {
                 RowRef::Notice
             } else if rows > 0 {
-                RowRef::Body(self.key(self.page[0]))
+                RowRef::Body(self.page[0].key.clone())
             } else {
                 RowRef::Header
             },
@@ -737,7 +781,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             RowRef::Body(key) => {
                 if self.notice.is_some() {
                     1
-                } else if let Some(at) = self.page.iter().position(|&row| &self.key(row) == key) {
+                } else if let Some(at) = self.page.iter().position(|node| &node.key == key) {
                     at + 1
                 } else {
                     // The row went: the row now at its place takes focus.
@@ -862,8 +906,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let label = self.table.label.clone();
         let rows = self.body_count() + 1;
         let columns = self.lanes.len();
+        let role = if self.tree_lane.is_some() {
+            accesskit::Role::TreeGrid
+        } else {
+            accesskit::Role::Grid
+        };
         ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_role(accesskit::Role::Grid);
+            node.set_role(role);
             node.set_label(label);
             node.set_row_count(rows);
             node.set_column_count(columns);
@@ -887,7 +936,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let row = match spot.row {
             0 => RowRef::Header,
             _ if self.notice.is_some() => RowRef::Notice,
-            at => RowRef::Body(self.key(self.page[(at - 1).min(rows.saturating_sub(1))])),
+            at => RowRef::Body(self.page[(at - 1).min(rows.saturating_sub(1))].key.clone()),
         };
         self.memory.current = Some(Current {
             row,
@@ -961,6 +1010,139 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // The header draws last, so it covers the rows scrolled under it (RC-TABLE-7.2).
         let rect = Rect::from_min_size(pos2(origin.x, header_top), vec2(width, header));
         self.header_row(ui, rect);
+    }
+
+    /// A detail row: one full-width cell under its expanded row, on the surface, filled by the
+    /// owner; it takes focus but is never selected or activated (RC-TABLE-9.2).
+    fn detail_row(
+        &mut self,
+        ui: &mut Ui,
+        at: usize,
+        rect: Rect,
+        cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
+    ) {
+        let theme = self.theme;
+        let row: &'a T = self.page[at].row;
+        let key = self.page[at].key.clone();
+        let level = self.page[at].level;
+        let spot = Spot {
+            row: at + 1,
+            lane: None,
+            part: Part::Cell,
+        };
+        let is_current = self.current.is_some_and(|current| current.row == spot.row);
+        let id = self.row_id(&key);
+        let response = ui.interact(
+            rect,
+            id,
+            if is_current {
+                Sense::click()
+            } else {
+                Sense::CLICK
+            },
+        );
+        let name = self
+            .columns()
+            .get(self.row_header)
+            .and_then(|column| (column.value)(row).text())
+            .unwrap_or_default();
+        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(accesskit::Role::Row);
+            node.set_row_index(spot.row);
+            node.set_level(level);
+        });
+        // `.ui-table__detail-cell { padding: 12px 16px; background: var(--ref-surface) }`.
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::ZERO, theme.surface());
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, theme.border()),
+        );
+        // The content stays in view while the grid scrolls sideways.
+        let left = rect.left().max(self.origin.x + self.view.min.x);
+        let right = rect.right().min(self.origin.x + self.view.max.x);
+        let inner = Rect::from_x_y_ranges(left..=right, rect.y_range()).shrink2(vec2(16.0, 12.0));
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        cell(&mut child, row, TableSlot::Detail);
+        let height = (child.min_rect().height() + 24.0)
+            .ceil()
+            .max(self.row_height);
+        let known = self.memory.detail_heights.get(&key).copied().unwrap_or(0.0);
+        if (height - known).abs() > 0.5 {
+            self.memory.detail_heights.insert(key, height);
+            ui.ctx().request_repaint();
+        }
+        if is_current {
+            self.focus_spot(ui, &response, rect, spot);
+            if response.has_focus() {
+                self.keys(ui, spot);
+            }
+        }
+        if response.clicked() && self.current != Some(spot) {
+            self.next = Some(spot);
+        }
+    }
+
+    /// A row's expand button, at its level's indent in the tree column, or the spacer that keeps
+    /// its siblings' text in line; returns the room it takes (RC-TABLE-9.1).
+    fn expand_button(&mut self, ui: &Ui, at: usize, cell: Rect, name: &str) -> f32 {
+        let theme = self.theme;
+        let tokens = theme.tokens;
+        let node = &self.page[at];
+        // `padding-inline-start: calc(8px + (level - 1) * var(--ref-indent))`, then a 20px
+        // button or spacer and a 4px gap.
+        let indent = (node.level.saturating_sub(1)) as f32 * tokens.indent;
+        let size = 20.0;
+        if node.expandable {
+            let rect = Rect::from_min_size(
+                pos2(cell.left() + PADDING + indent, cell.center().y - size / 2.0),
+                egui::Vec2::splat(size),
+            );
+            let expanded = node.expanded;
+            let key = node.key.clone();
+            let id = self.row_id(&key).with("expand");
+            let response = ui.interact(rect, id, Sense::CLICK);
+            let label = if expanded {
+                strings::collapse_row(name)
+            } else {
+                strings::expand_row(name)
+            };
+            response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &label));
+            let hovered = response.hovered();
+            let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+            if hovered {
+                painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
+            }
+            let glyph = if expanded {
+                Glyph::ChevronDown
+            } else {
+                Glyph::ChevronRight
+            };
+            glyph.paint(
+                &painter,
+                Rect::from_center_size(rect.center(), egui::Vec2::splat(tokens.icon_size_sm)),
+                if hovered { theme.text() } else { theme.muted() },
+            );
+            if response.clicked() {
+                self.set_expanded(&key, !expanded);
+            }
+        }
+        indent + size + 4.0
+    }
+
+    fn set_expanded(&mut self, key: &str, expanded: bool) {
+        let changed = if expanded {
+            self.state.expanded.insert(key.to_owned())
+        } else {
+            self.state.expanded.remove(key)
+        };
+        self.out.expanded_changed |= changed;
     }
 
     fn notice_row(&mut self, ui: &mut Ui, notice: &Notice, rect: Rect) {
@@ -1042,11 +1224,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    fn row_mark(&self, row: usize) -> RowMark {
+    fn row_mark(&self, row: &T) -> RowMark {
         self.table
             .row_mark
             .as_ref()
-            .map(|mark| mark(&self.table.rows[row]))
+            .map(|mark| mark(row))
             .unwrap_or_default()
     }
 
@@ -1061,8 +1243,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let row = self.page[at];
-        let key = self.key(row);
+        if self.page[at].kind == NodeKind::Detail {
+            self.detail_row(ui, at, rect, cell);
+            return;
+        }
+        let row: &'a T = self.page[at].row;
+        let key = self.page[at].key.clone();
         let spot_row = at + 1;
         let selected = self.state.selected.contains(&key);
         let disabled = self.is_disabled(&key);
@@ -1086,12 +1272,23 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let name = self
             .columns()
             .get(self.row_header)
-            .and_then(|column| (column.value)(&self.table.rows[row]).text())
+            .and_then(|column| (column.value)(row).text())
             .unwrap_or_else(|| key.clone());
         row_response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
+        let (level, expandable, expanded) = {
+            let node = &self.page[at];
+            (node.level, node.expandable, node.expanded)
+        };
+        let nests = self.tree_lane.is_some();
         ui.ctx().accesskit_node_builder(row_id, |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot_row);
+            if nests {
+                node.set_level(level);
+                if expandable {
+                    node.set_expanded(expanded);
+                }
+            }
             if self.table.selection_mode != SelectionMode::None {
                 node.set_selected(selected);
             }
@@ -1187,8 +1384,23 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     theme.tint(last.color(&theme), tokens.tint),
                 );
             }
+            let content_rect = if self.tree_lane == Some(lane) {
+                let room = self.expand_button(ui, at, cell_rect, &name);
+                cell_rect.with_min_x(cell_rect.min.x + room)
+            } else {
+                cell_rect
+            };
             self.cell_content(
-                ui, kind, row, lane, cell_rect, mark, disabled, hovered, selected, cell,
+                ui,
+                kind,
+                row,
+                lane,
+                content_rect,
+                mark,
+                disabled,
+                hovered,
+                selected,
+                cell,
             );
             if is_current {
                 self.focus_spot(ui, &response, cell_rect, spot);
@@ -1245,7 +1457,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         ui: &Ui,
         response: &Response,
         kind: Lane,
-        row: usize,
+        row: &T,
         spot_row: usize,
         lane: usize,
         selected: bool,
@@ -1259,9 +1471,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             ),
             Lane::Actions => (accesskit::Role::Cell, String::new(), None),
             Lane::Data(at) => {
-                let text = (self.columns()[at].value)(&self.table.rows[row])
-                    .text()
-                    .unwrap_or_default();
+                let text = (self.columns()[at].value)(row).text().unwrap_or_default();
                 let role = if at == self.row_header {
                     accesskit::Role::RowHeader
                 } else {
@@ -1290,7 +1500,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         &self,
         ui: &mut Ui,
         kind: Lane,
-        row: usize,
+        row: &T,
         lane: usize,
         rect: Rect,
         mark: RowMark,
@@ -1327,7 +1537,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                             Layout::left_to_right(Align::Center).with_main_align(Align::Center),
                         ),
                 );
-                cell(&mut child, &self.table.rows[row], TableSlot::Actions);
+                cell(&mut child, row, TableSlot::Actions);
             }
             Lane::Data(at) => {
                 let column = &self.columns()[at];
@@ -1343,14 +1553,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                             .layout(Layout::left_to_right(Align::Center).with_main_align(align)),
                     );
                     child.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    cell(
-                        &mut child,
-                        &self.table.rows[row],
-                        TableSlot::Cell(&column.id),
-                    );
+                    cell(&mut child, row, TableSlot::Cell(&column.id));
                     return;
                 }
-                let Some(text) = (column.value)(&self.table.rows[row]).text() else {
+                let Some(text) = (column.value)(row).text() else {
                     return;
                 };
                 let color = if disabled || mark.muted {
@@ -1790,7 +1996,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let options = match &kind {
             ColumnFilter::Set(given) => {
-                set_options(given, self.table.rows.iter().map(|row| (column.value)(row)))
+                // Every row given, nested or not, filtered out or not, on any page.
+                let forest = Forest::build(self.table.rows, self.table.child_rows.as_ref());
+                set_options(given, forest.rows.iter().map(|row| (column.value)(row)))
             }
             _ => Vec::new(),
         };
@@ -2119,8 +2327,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let enabled: Vec<String> = self
             .presented
             .iter()
-            .map(|&row| self.key(row))
             .filter(|key| !self.is_disabled(key))
+            .cloned()
             .collect();
         let count = enabled
             .iter()
@@ -2148,8 +2356,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let keys: Vec<String> = self
             .presented
             .iter()
-            .map(|&row| self.key(row))
             .filter(|key| !self.is_disabled(key))
+            .cloned()
             .collect();
         self.out.selection_pressed = true;
         let before = self.state.selected.clone();
@@ -2194,7 +2402,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn select_range(&mut self, key: &str) {
-        let keys: Vec<String> = self.presented.iter().map(|&row| self.key(row)).collect();
+        let keys: Vec<String> = self.presented.clone();
         let to = keys.iter().position(|known| known == key);
         let from = self
             .memory
@@ -2288,6 +2496,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         };
         match pressed {
+            Press::Move(step) if self.tree_step(at, step) => {}
             Press::Move(step) => {
                 let next = self.moved(at, step);
                 if next != at {
@@ -2316,6 +2525,45 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     self.toggle_all_on();
                 }
             }
+        }
+    }
+
+    /// The right and left arrows on a focused row expand and collapse it, and the left arrow on
+    /// a collapsed nested row moves to its row (RC-TABLE-9.1). Says whether it took the key.
+    fn tree_step(&mut self, at: Spot, step: Move) -> bool {
+        if self.tree_lane.is_none() || at.row == 0 || at.lane.is_some() || self.notice.is_some() {
+            return false;
+        }
+        let Some(node) = self.page.get(at.row - 1) else {
+            return false;
+        };
+        if node.kind != NodeKind::Data {
+            return false;
+        }
+        let key = node.key.clone();
+        match step {
+            Move::Right if node.expandable && !node.expanded => {
+                self.set_expanded(&key, true);
+                true
+            }
+            Move::Left if node.expanded => {
+                self.set_expanded(&key, false);
+                true
+            }
+            Move::Left => {
+                let parent = node.parent.clone();
+                if let Some(row) =
+                    parent.and_then(|parent| self.page.iter().position(|node| node.key == parent))
+                {
+                    self.next = Some(Spot {
+                        row: row + 1,
+                        lane: None,
+                        part: Part::Cell,
+                    });
+                }
+                true
+            }
+            _ => false,
         }
     }
 
@@ -2350,7 +2598,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let notice = self.notice.is_some();
         let body = |row: usize, lane: Option<usize>| Spot {
             row,
-            lane: if notice { None } else { lane },
+            lane: if notice
+                || self
+                    .page
+                    .get(row.wrapping_sub(1))
+                    .is_some_and(|node| node.kind == NodeKind::Detail)
+            {
+                None
+            } else {
+                lane
+            },
             part: Part::Cell,
         };
         if at.row == 0 {

@@ -6,6 +6,7 @@ mod filter;
 mod layout;
 mod rows;
 mod sizing;
+mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -208,6 +209,8 @@ pub struct TableState {
     pub layout: ColumnLayout,
     /// The column filters' values by column id; only filtering values are kept (RC-TABLE-2.7).
     pub filters: BTreeMap<String, ColumnFilterValue>,
+    /// The expanded rows' keys (`expandedKeys`, RC-TABLE-9.1).
+    pub expanded: BTreeSet<String>,
 }
 
 /// What a custom cell draws, in [`Table::show_with`].
@@ -217,6 +220,8 @@ pub enum TableSlot<'c> {
     Cell(&'c str),
     /// The row's trailing actions cell (`renderRowActions`, RC-TABLE-3.3).
     Actions,
+    /// The row's detail row, under it while it is expanded (`renderRowDetail`, RC-TABLE-9.2).
+    Detail,
 }
 
 /// What [`Table::show`] reports. The state already holds every change.
@@ -242,12 +247,15 @@ pub struct TableResponse {
     pub layout_changed: bool,
     /// A column filter changed in [`TableState::filters`] (`onFilterChange`, RC-TABLE-2.8).
     pub filter_changed: bool,
+    /// A row expanded or collapsed in [`TableState::expanded`] (`onExpandedChange`).
+    pub expanded_changed: bool,
     /// The error notice's Retry was activated (`onRetry`, RC-TABLE-6.4).
     pub retry: bool,
 }
 
 type Trailing<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
 type MarkOf<'a, T> = Box<dyn Fn(&T) -> RowMark + 'a>;
+type RowTest<'a, T> = Box<dyn Fn(&T) -> bool + 'a>;
 
 /// A table of `rows` in `columns`, keyed by `key` (`Table`).
 #[must_use = "show it with `table.show(ui, &mut state)`"]
@@ -282,6 +290,9 @@ pub struct Table<'a, T> {
     trailing: Option<Trailing<'a>>,
     row_mark: Option<MarkOf<'a, T>>,
     groups: &'a [ColumnGroup],
+    child_rows: Option<tree::ChildRows<'a, T>>,
+    has_detail: Option<RowTest<'a, T>>,
+    tree_column: Option<String>,
 }
 
 impl<'a, T> Table<'a, T> {
@@ -323,6 +334,9 @@ impl<'a, T> Table<'a, T> {
             trailing: None,
             row_mark: None,
             groups: &[],
+            child_rows: None,
+            has_detail: None,
+            tree_column: None,
         }
     }
 
@@ -475,6 +489,28 @@ impl<'a, T> Table<'a, T> {
     /// columns of a group (`columnGroups`, RC-TABLE-8.7).
     pub fn column_groups(mut self, groups: &'a [ColumnGroup]) -> Self {
         self.groups = groups;
+        self
+    }
+
+    /// Nests the rows `children` returns under each row, drawn under it while it is expanded
+    /// (`getChildRows`, RC-TABLE-9.1).
+    pub fn child_rows(mut self, children: impl Fn(&'a T) -> &'a [T] + 'a) -> Self {
+        self.child_rows = Some(Box::new(children));
+        self
+    }
+
+    /// Makes the rows `has` accepts expandable, drawing a full-width detail row under each while
+    /// it is expanded, filled by [`TableSlot::Detail`] in [`Table::show_with`]
+    /// (`renderRowDetail`, RC-TABLE-9.2).
+    pub fn row_details(mut self, has: impl Fn(&T) -> bool + 'a) -> Self {
+        self.has_detail = Some(Box::new(has));
+        self
+    }
+
+    /// The column that holds the expand buttons and the nesting indent; the first drawn data
+    /// column by default (`treeColumn`, RC-TABLE-9.1).
+    pub fn tree_column(mut self, column: impl Into<String>) -> Self {
+        self.tree_column = Some(column.into());
         self
     }
 

@@ -9,14 +9,14 @@ const positions = {
     board: { drag: [[170, 600], [445, 428]] },
     'dashboard-grid': { drag: [[673, 674], [300, 300]] },
     'relation-matrix': { context: [441, 390] },
-    table: { clicks: [[331, 3771], [342, 3984]] },
+    table: { clicks: [[331, 4199], [342, 4412]] },
   },
   shadcn: {
     'calendar-view': { click: [478, 556] },
     board: { drag: [[180, 620], [445, 440]] },
     'dashboard-grid': { drag: [[673, 703], [300, 329]] },
     'relation-matrix': { context: [441, 413] },
-    table: { clicks: [[336, 3813], [345, 4052]] },
+    table: { clicks: [[336, 4244], [345, 4483]] },
   },
 };
 

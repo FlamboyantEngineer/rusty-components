@@ -11,9 +11,9 @@ selection and the widths the reader set. Every change lands in the state and is 
 
 Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
 and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
-moving, pinning and groups) and column filters. Not ported yet: the layout persisted by key (the
-owner keeps `TableState`, serializable with the `persistence` feature), time zones for date filters
-(days are read as written), row reordering, nested and detail rows, editing, the summary row and
+moving, pinning and groups), column filters and nested and detail rows. Not ported yet: the layout
+persisted by key (the owner keeps `TableState`, serializable with the `persistence` feature), time
+zones for date filters (days are read as written), row reordering, editing, the summary row and
 loading more, row groups, cell ranges and the clipboard, the selection bar and bulk edit, CSV, the
 edit history, pinned rows and reveal handles. Also not ported: locale collation (text orders by
 folded Unicode code points, naturally for digits), right-to-left mirroring, measured custom cells
@@ -167,6 +167,27 @@ and sorted each pass).
   column headers spanning their run.
 - **8.8** `ordered_columns`, `arrange_columns`, `move_column` and `step_column` compute the same
   layouts for owners that keep their own controls.
+
+## RC-TABLE-9 Nested and detail rows
+
+- **9.1** With `child_rows`, each row's nested rows are drawn under it while it is expanded; the
+  grid reads as a tree grid, rows carry their level from 1 and, when they expand, whether they
+  are expanded. The tree column (`tree_column`, else the first drawn data column) indents each
+  row's cell by `--ref-indent` per level and holds a 20 point expand button with a chevron,
+  named `Expand <row>` or `Collapse <row>`, for rows with nested rows or detail, and a spacer for
+  the others. The right and left arrows on a focused row expand and collapse it; the left arrow
+  on a row with nothing to collapse moves to the row it is nested under. The expanded keys are
+  `TableState::expanded`, reported in `expanded_changed`; the expand button neither selects nor
+  acts on its row.
+- **9.2** `row_details` makes the rows it accepts expandable, drawing a full-width detail row
+  under each while it is expanded, before its nested rows, on the surface with 12 by 16 points
+  of padding, filled by `TableSlot::Detail` in `show_with` and as tall as its content. Its
+  content stays in view while the grid scrolls sideways. It takes focus but is never selected or
+  activated.
+- **9.3** The table sorts nested rows among their siblings and keeps a row while it, or any row
+  nested under it, passes the search and the column filters, keeping only its nested rows that
+  do. Pages count top-level rows. Building, filtering and laying out nested rows keep their own
+  stacks, never the call stack.
 
 ## RC-TABLE-10 Pagination
 

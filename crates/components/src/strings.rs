@@ -1021,6 +1021,16 @@ pub fn collapse_panel(panel: &str) -> String {
     format!("Collapse {panel}")
 }
 
+/// React Aria's expand button of a table row named `row`.
+pub fn expand_row(row: &str) -> String {
+    format!("Expand {row}")
+}
+
+/// React Aria's collapse button of a table row named `row`.
+pub fn collapse_row(row: &str) -> String {
+    format!("Collapse {row}")
+}
+
 /// `expandPanel`: names a toggle that expands `panel`.
 pub fn expand_panel(panel: &str) -> String {
     format!("Expand {panel}")
