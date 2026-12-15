@@ -142,6 +142,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "alumina-code"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9752b339b3a1be740acedab001e2349d07863b2de6f0acda5936a4ff8ac8169"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2945,6 +2954,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 name = "rusty-components"
 version = "0.1.0"
 dependencies = [
+ "alumina-code",
  "canvist",
  "egui",
  "egui_kittest",
