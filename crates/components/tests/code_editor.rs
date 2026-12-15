@@ -205,7 +205,7 @@ fn read_only_refuses_edits() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     harness.run();
     assert_eq!(harness.state().text, "x");
-    assert!(harness.state().submitted.is_empty());
+    assert_eq!(harness.state().submitted, Vec::<String>::new());
     assert!(
         harness
             .get_by_role_and_label(Role::MultilineTextInput, "Source")
