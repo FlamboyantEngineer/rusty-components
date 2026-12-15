@@ -22,11 +22,14 @@ pub(crate) fn chip_height(size: Size) -> f32 {
     }
 }
 
-/// Draws the chips of `chosen` (id, label, icon); returns the id whose chip was removed.
+/// A chip: the chosen id, its label, and its icon or a person's avatar.
+pub(crate) type Chip = (String, String, Option<Glyph>, Option<super::PickerAvatar>);
+
+/// Draws the chips of `chosen`; returns the id whose chip was removed.
 pub(crate) fn chips(
     ui: &mut Ui,
     id: Id,
-    chosen: &[(String, String, Option<Glyph>)],
+    chosen: &[Chip],
     size: Size,
     editable: bool,
     input_id: Id,
@@ -41,9 +44,16 @@ pub(crate) fn chips(
     };
     let font = theme.font(font_size, Weight::Regular);
     let mut removed = None;
-    for (chosen_id, label, icon) in chosen {
+    for (chosen_id, label, icon, avatar) in chosen {
         let text = galley(ui, label.as_str(), font.clone());
-        let icon_room = if icon.is_some() { 14.0 + 4.0 } else { 0.0 };
+        // A person's avatar fills the 16 px chip icon box (`.ui-people-picker__avatar`).
+        let icon_room = if avatar.is_some() {
+            16.0 + 4.0
+        } else if icon.is_some() {
+            14.0 + 4.0
+        } else {
+            0.0
+        };
         // `[data-allows-removing] { padding-inline-end: 3px }`; the remove button is 16 px, 4 px
         // after the label.
         let end = if editable { 4.0 + 16.0 + 3.0 } else { pad };
@@ -67,7 +77,15 @@ pub(crate) fn chips(
             StrokeKind::Inside,
         );
         let mut x = rect.left() + pad;
-        if let Some(glyph) = icon {
+        if let Some(avatar) = avatar {
+            let avatar_rect =
+                Rect::from_min_size(pos2(x - 2.0, rect.center().y - 8.0), Vec2::splat(16.0));
+            // `.ui-people-picker__avatar { font-size: 0.4375rem }`.
+            avatar
+                .avatar(Size::Xs)
+                .paint_sized(ui, avatar_rect, Some(7.0));
+            x += icon_room - 2.0;
+        } else if let Some(glyph) = icon {
             let glyph_rect = Rect::from_min_size(pos2(x, rect.center().y - 7.0), Vec2::splat(14.0));
             glyph.paint(painter, glyph_rect, theme.muted());
             x += icon_room;

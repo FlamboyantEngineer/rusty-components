@@ -31,6 +31,39 @@ pub struct PickerOption {
     pub icon: Option<Glyph>,
     /// The option cannot be picked.
     pub disabled: bool,
+    /// A person's avatar before the label, on the row and on a chip (a people picker).
+    pub(crate) avatar: Option<PickerAvatar>,
+    /// Muted text after the label that its name includes, such as `(you)`.
+    pub(crate) suffix: Option<String>,
+}
+
+/// The avatar a people picker's option draws: a person's initials on their color slot, or a
+/// group's glyph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PickerAvatar {
+    pub name: String,
+    pub initials: Option<String>,
+    pub color_key: Option<String>,
+    pub group: bool,
+}
+
+impl PickerAvatar {
+    /// The decorative avatar of `size`.
+    pub fn avatar(&self, size: Size) -> crate::Avatar {
+        let mut avatar = crate::Avatar::new(self.name.clone())
+            .size(size)
+            .decorative(true);
+        if let Some(initials) = &self.initials {
+            avatar = avatar.initials(initials.clone());
+        }
+        if let Some(key) = &self.color_key {
+            avatar = avatar.color_key(key.clone());
+        }
+        if self.group {
+            avatar = avatar.kind(crate::AvatarKind::Group);
+        }
+        avatar
+    }
 }
 
 impl PickerOption {
@@ -42,6 +75,8 @@ impl PickerOption {
             description: None,
             icon: None,
             disabled: false,
+            avatar: None,
+            suffix: None,
         }
     }
 
@@ -271,7 +306,15 @@ pub(crate) fn option_row(
     let tree_lead = look
         .tree
         .map_or(0.0, |tree| tree.depth as f32 * 20.0 + 20.0);
+    // A person's identity: `.ui-user-identity { gap: 8px }`, the avatar a size below the row's.
+    let avatar_size = match look.size {
+        Size::Xs | Size::Sm => Size::Xs,
+        Size::Md => Size::Sm,
+        Size::Lg => Size::Md,
+    };
+    let person_side = crate::people::avatar_side(avatar_size);
     let lead = option.icon.map_or(0.0, |_| icon + 8.0)
+        + option.avatar.as_ref().map_or(0.0, |_| person_side + 8.0)
         + look.checkbox.map_or(0.0, |_| 16.0 + 8.0)
         + tree_lead;
     let text_width = (width - 16.0 - lead).max(20.0);
@@ -288,12 +331,24 @@ pub(crate) fn option_row(
         }
     };
     let label = {
-        let mut job = egui::text::LayoutJob::simple(
-            option.label.clone(),
-            font.clone(),
-            fade(label_color),
-            text_width,
+        let mut job = egui::text::LayoutJob::default();
+        // A group's name is set in italics (`.ui-people-picker__person[data-kind='group']`).
+        let italics = option.avatar.as_ref().is_some_and(|avatar| avatar.group);
+        job.append(
+            &option.label,
+            0.0,
+            egui::TextFormat {
+                italics,
+                ..egui::TextFormat::simple(font.clone(), fade(label_color))
+            },
         );
+        if let Some(suffix) = &option.suffix {
+            job.append(
+                &format!(" {suffix}"),
+                0.0,
+                egui::TextFormat::simple(font.clone(), fade(theme.muted())),
+            );
+        }
         job.wrap.max_width = text_width;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
@@ -323,6 +378,10 @@ pub(crate) fn option_row(
     let response = ui.interact(rect, id, sense);
     response.widget_info(|| {
         let mut name = option.label.clone();
+        if let Some(suffix) = &option.suffix {
+            name.push(' ');
+            name.push_str(suffix);
+        }
         if let Some(description) = &option.description {
             name.push(' ');
             name.push_str(description);
@@ -411,6 +470,14 @@ pub(crate) fn option_row(
                 .anchor_size(pos2(x, top + label.size().y / 2.0), Vec2::splat(icon));
             glyph.paint(&painter, glyph_rect, fade(theme.muted()));
             x += icon + 8.0;
+        }
+        if let Some(avatar) = &option.avatar {
+            let avatar_rect = Rect::from_min_size(
+                pos2(x, rect.center().y - person_side / 2.0),
+                Vec2::splat(person_side),
+            );
+            avatar.avatar(avatar_size).paint(ui, avatar_rect);
+            x += person_side + 8.0;
         }
         let label_pos = pos2(x, top);
         if let Some(query) = look.query.filter(|query| !query.terms().is_empty()) {

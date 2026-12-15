@@ -4,9 +4,9 @@ use egui::Ui;
 use rusty_components::{
     CascaderField, CascaderOption, ChipPlacement, ColorField, ColorFormat, Combobox, ComboboxField,
     ComboboxVariant, Date, DatePreset, DateRange, DateTimeField, DateUnit, Glyph, Granularity,
-    HourCycle, LabelLayout, MenuTrigger, MultiDateField, PeriodField, PickerEntry, PickerOption,
-    PickerSection, PresetValue, RelativeDateField, RelativePreset, SelectField, Size, Switch,
-    TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
+    HourCycle, LabelLayout, MenuTrigger, MultiDateField, PeoplePicker, PeriodField, PickerEntry,
+    PickerOption, PickerPerson, PickerSection, PresetValue, RelativeDateField, RelativePreset,
+    SelectField, Size, Switch, TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -62,6 +62,11 @@ pub struct PickerState {
     /// Loads the lab answers after a delay: the branch path and when it was asked.
     loads: Vec<(Vec<String>, f64)>,
     failed_once: bool,
+    owners: [Option<String>; 5],
+    reviewers: Vec<String>,
+    /// The lab's search: the query it answered, the query asked and when.
+    people_answer: (String, Vec<PickerPerson>),
+    people_asked: Option<(String, f64)>,
 }
 
 impl Default for PickerState {
@@ -140,6 +145,16 @@ impl Default for PickerState {
             places: cascader_places(),
             loads: Vec::new(),
             failed_once: false,
+            owners: [
+                None,
+                Some("u4".to_owned()),
+                None,
+                Some("u2".to_owned()),
+                Some("u3".to_owned()),
+            ],
+            reviewers: vec!["u2".to_owned(), "g1".to_owned()],
+            people_answer: (String::new(), Vec::new()),
+            people_asked: None,
             zones: {
                 let mut zones: [Option<String>; 7] = Default::default();
                 zones[0] = Some("Europe/Paris".to_owned());
@@ -1317,6 +1332,109 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
                 CascaderField::new("Disabled", &mut state.paths[5])
                     .options(&places)
                     .enabled(false)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The lab's directory of people and groups.
+fn directory() -> Vec<PickerPerson> {
+    vec![
+        PickerPerson::new("u1", "Ada Park").description("ada@example.com"),
+        PickerPerson::new("u2", "Ben Ortiz").description("Design"),
+        PickerPerson::new("u3", "Chloe Ng").description("Research"),
+        PickerPerson::new("u4", "Dev Raman").description("Support"),
+        PickerPerson::new("u5", "Eli Stone").disabled(true, Some("Account inactive")),
+        PickerPerson::new("u6", "Farah Haddad").description("Design"),
+        PickerPerson::new("u7", "Gus Lindqvist").description("Operations"),
+        PickerPerson::group("g1", "Design team").description("6 members"),
+        PickerPerson::group("g2", "Research guild").description("12 members"),
+    ]
+}
+
+pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
+    // The lab's search answers 0.4 s after the query changes.
+    let now = ui.input(|input| input.time);
+    if let Some((query, at)) = state.people_asked.clone() {
+        if now - at > 0.4 {
+            let needle = query.to_lowercase();
+            let found = directory()
+                .into_iter()
+                .filter(|person| person.name.to_lowercase().contains(&needle))
+                .collect();
+            state.people_answer = (query, found);
+            state.people_asked = None;
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    let me = directory()[0].clone();
+    let recent = vec![
+        directory()[2].clone(),
+        directory()[7].clone(),
+        directory()[0].clone(),
+    ];
+    let loading = state.people_asked.is_some();
+    let results = state.people_answer.1.clone();
+    section(
+        ui,
+        "Choosing people",
+        "Before a search the list starts with you, then recent people; typing searches the directory (after a short delay). A multiple picker shows chips with avatars.",
+        |ui| {
+            row(ui, |ui| {
+                let response = PeoplePicker::single("Owner", &mut state.owners[0])
+                    .current_user(me.clone())
+                    .recent(recent.clone())
+                    .results(results.clone())
+                    .loading(loading)
+                    .placeholder("Search people")
+                    .show(ui);
+                if response.query_changed {
+                    state.people_asked = Some((response.query.clone(), now));
+                }
+                if response.field.combobox.changed.is_some() {
+                    state.log(format!("owner: {:?}", state.owners[0]));
+                }
+                let response = PeoplePicker::multiple("Reviewers", &mut state.reviewers)
+                    .current_user(me.clone())
+                    .recent(recent.clone())
+                    .known_people([directory()[1].clone(), directory()[7].clone()])
+                    .results(results.clone())
+                    .loading(loading)
+                    .show(ui);
+                if response.query_changed {
+                    state.people_asked = Some((response.query.clone(), now));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Sizes and states",
+        "Small, required, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                PeoplePicker::single("Small", &mut state.owners[1])
+                    .size(Size::Sm)
+                    .known_people([directory()[3].clone()])
+                    .show(ui);
+                PeoplePicker::single("Required", &mut state.owners[2])
+                    .required(true)
+                    .current_user(me.clone())
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                PeoplePicker::single("Read only", &mut state.owners[3])
+                    .read_only(true)
+                    .known_people([directory()[1].clone()])
+                    .show(ui);
+                PeoplePicker::single("Disabled", &mut state.owners[4])
+                    .enabled(false)
+                    .known_people([directory()[2].clone()])
                     .show(ui);
             });
         },

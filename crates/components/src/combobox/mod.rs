@@ -616,7 +616,7 @@ impl Combobox<'_> {
         entry.set_row_height(line_height);
         let mut removed: Option<String> = None;
         if has_chips {
-            let named: Vec<(String, String, Option<Glyph>)> = ids
+            let named: Vec<crate::picker::chips::Chip> = ids
                 .iter()
                 .map(|chosen| {
                     let option = name_of(chosen, &all, &self.known_options, &memory.known);
@@ -624,6 +624,7 @@ impl Combobox<'_> {
                         chosen.clone(),
                         option.map_or_else(|| chosen.clone(), |option| option.label.clone()),
                         option.and_then(|option| option.icon),
+                        option.and_then(|option| option.avatar.clone()),
                     )
                 })
                 .collect();

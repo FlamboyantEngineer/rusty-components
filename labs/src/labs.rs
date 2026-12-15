@@ -94,6 +94,8 @@ pub enum Lab {
     ColorField,
     /// A leaf of a hierarchy chosen level by level.
     CascaderField,
+    /// People and groups found by searching.
+    PeoplePicker,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -305,6 +307,7 @@ impl Lab {
         Self::TimeZoneField,
         Self::ColorField,
         Self::CascaderField,
+        Self::PeoplePicker,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -428,6 +431,7 @@ impl Lab {
             Self::TimeZoneField => "time-zone-field",
             Self::ColorField => "color-field",
             Self::CascaderField => "cascader-field",
+            Self::PeoplePicker => "people-picker",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -557,6 +561,7 @@ impl Lab {
             Self::TimeZoneField => "Time zone field",
             Self::ColorField => "Color field",
             Self::CascaderField => "Cascader field",
+            Self::PeoplePicker => "People picker",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -720,6 +725,9 @@ impl Lab {
             }
             Self::CascaderField => {
                 "One leaf of a hierarchy chosen through adjacent panels, one per level."
+            }
+            Self::PeoplePicker => {
+                "One person or several, searched by name, with the current user and recent people first."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -987,6 +995,7 @@ impl Lab {
             Self::TimeZoneField => picker_labs::time_zone_field(ui, &mut state.pickers),
             Self::ColorField => picker_labs::color_field(ui, &mut state.pickers),
             Self::CascaderField => picker_labs::cascader_field(ui, &mut state.pickers),
+            Self::PeoplePicker => picker_labs::people_picker(ui, &mut state.pickers),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
