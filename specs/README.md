@@ -49,6 +49,7 @@ same pull request.
 | [FOUR-SIDE-PROPERTY-STRIP.md](FOUR-SIDE-PROPERTY-STRIP.md) | Four-side property strip |
 | [WIZARD.md](WIZARD.md) | Wizard |
 | [QUESTIONNAIRE.md](QUESTIONNAIRE.md) | Questionnaire |
+| [FILTER-BAR.md](FILTER-BAR.md) | Filter bar, the filter model and matching |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

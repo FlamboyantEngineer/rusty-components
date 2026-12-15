@@ -49,6 +49,8 @@ mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
+mod filter;
+mod filter_bar;
 mod find_bar;
 mod fit;
 mod form;
@@ -192,6 +194,12 @@ pub use field::{
     paint_control_frame,
 };
 pub use field_value::PickResponse;
+pub use filter::{
+    FilterCondition, FilterConditionText, FilterField, FilterFieldType, FilterMatcher,
+    FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds,
+    filter_condition_text, matches_filter_condition,
+};
+pub use filter_bar::{FilterBar, FilterBarResponse};
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
 pub use form::{Form, FormActions, FormBlocker, FormResponse, Problem};

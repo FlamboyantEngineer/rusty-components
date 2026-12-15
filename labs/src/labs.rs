@@ -134,6 +134,8 @@ pub enum Lab {
     Wizard,
     /// The questionnaire.
     Questionnaire,
+    /// The filter bar.
+    FilterBar,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -335,6 +337,7 @@ impl Lab {
         Self::FourSidePropertyStrip,
         Self::Wizard,
         Self::Questionnaire,
+        Self::FilterBar,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -463,6 +466,7 @@ impl Lab {
             Self::FourSidePropertyStrip => "four-side-property-strip",
             Self::Wizard => "wizard",
             Self::Questionnaire => "questionnaire",
+            Self::FilterBar => "filter-bar",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -597,6 +601,7 @@ impl Lab {
             Self::FourSidePropertyStrip => "Four-side property strip",
             Self::Wizard => "Wizard",
             Self::Questionnaire => "Questionnaire",
+            Self::FilterBar => "Filter bar",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -787,6 +792,9 @@ impl Lab {
             }
             Self::Questionnaire => {
                 "A few questions with choices or a line of text, one at a time or all at once."
+            }
+            Self::FilterBar => {
+                "Structured filters as chips that each open an editor, with an add menu."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1053,6 +1061,7 @@ impl Lab {
             }
             Self::Wizard => form_labs::wizard(ui, &mut state.forms),
             Self::Questionnaire => form_labs::questionnaire(ui, &mut state.forms),
+            Self::FilterBar => form_labs::filter_bar(ui, &mut state.forms),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
