@@ -640,6 +640,8 @@ struct ListMemory {
     ids: Vec<String>,
     focused_remove: Option<String>,
     focus_next: Option<String>,
+    /// The gallery's open viewer: the image it shows, and that image's place in the gallery.
+    gallery: Option<(String, usize)>,
 }
 
 /// The attachments of one message or of a composer, in order (RC-ATTACHMENT-2): a wrapping
@@ -748,6 +750,8 @@ impl<'a> AttachmentList<'a> {
         let in_row = self.attachments.len() > 1;
         let focus_next = memory.focus_next.take();
         let mut focused_remove = None;
+        let mut gallery: Vec<crate::MediaItem> = Vec::new();
+        let schemes = self.schemes;
         let inner = ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 0.0),
             egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
@@ -784,6 +788,9 @@ impl<'a> AttachmentList<'a> {
                         }
                     };
                     mark(events.previewed && shown.thumbnail, &mut out.previewed);
+                    if shown.thumbnail {
+                        gallery.push(gallery_item(data, schemes));
+                    }
                     mark(events.retried, &mut out.retried);
                     mark(events.removed, &mut out.removed);
                     mark(events.downloaded, &mut out.downloaded);
@@ -797,9 +804,78 @@ impl<'a> AttachmentList<'a> {
         list.widget_info(|| WidgetInfo::labeled(Role::List, true, &label));
         memory.ids = ids;
         memory.focused_remove = focused_remove;
+        if let Some(pressed) = &out.previewed {
+            let at = gallery
+                .iter()
+                .position(|item| item.id == *pressed)
+                .unwrap_or(0);
+            memory.gallery = Some((pressed.clone(), at));
+        }
+        if let Some(downloaded) = show_gallery(ui, id, &gallery, self.host_downloads, &mut memory) {
+            out.downloaded = Some(downloaded);
+        }
         ui.data_mut(|d| d.insert_temp(id, memory));
         out
     }
+}
+
+/// RC-ATTACHMENT-2.2: the media viewer over the listed images that show a thumbnail, while a
+/// preview opened it. It follows the list: a departed image gives way to the one now at its
+/// place, else the last; an empty gallery ends it. Returns a host download.
+fn show_gallery(
+    ui: &Ui,
+    id: Id,
+    gallery: &[crate::MediaItem],
+    host_downloads: bool,
+    memory: &mut ListMemory,
+) -> Option<String> {
+    let (mut shown, at) = memory.gallery.clone()?;
+    if gallery.is_empty() {
+        memory.gallery = None;
+        return None;
+    }
+    let at = if let Some(at) = gallery.iter().position(|item| item.id == shown) {
+        at
+    } else {
+        let at = at.min(gallery.len() - 1);
+        shown.clone_from(&gallery[at].id);
+        at
+    };
+    let mut open = true;
+    let response = crate::MediaViewer::new(id.with("gallery"), gallery)
+        .selected(&mut shown)
+        .host_downloads(host_downloads)
+        .show(ui.ctx(), &mut open);
+    let at = gallery
+        .iter()
+        .position(|item| item.id == shown)
+        .unwrap_or(at);
+    memory.gallery = open.then_some((shown, at));
+    response.downloaded
+}
+
+/// An image of the gallery: its safe address, else its thumbnail, and Download once complete.
+fn gallery_item(data: &AttachmentData, schemes: &[String]) -> crate::MediaItem {
+    let safe = |url: Option<&String>| url.filter(|url| is_safe_url(url, schemes)).cloned();
+    let thumbnail = safe(data.thumbnail_url.as_ref());
+    let url = safe(data.url.as_ref());
+    let mut item = crate::MediaItem::new(
+        data.id.clone(),
+        data.name.clone(),
+        url.clone()
+            .or_else(|| thumbnail.clone())
+            .unwrap_or_default(),
+    )
+    .media_type(data.media_type.clone());
+    if let Some(thumbnail) = thumbnail {
+        item = item.thumbnail(thumbnail);
+    }
+    if data.upload_status() == AttachmentStatus::Complete
+        && let Some(url) = url
+    {
+        item = item.download(url);
+    }
+    item
 }
 
 /// The size of a composed attachment: its media box and padding.

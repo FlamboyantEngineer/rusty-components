@@ -63,6 +63,7 @@ same pull request.
 | [MATH-PREVIEW.md](MATH-PREVIEW.md) | Math preview, math field and the MathML allow-list |
 | [ATTACHMENT.md](ATTACHMENT.md) | Attachments, attachment lists and composed attachments |
 | [IMAGE-HOTSPOTS.md](IMAGE-HOTSPOTS.md) | Image hotspots and the shared zoomable viewport |
+| [MEDIA-VIEWER.md](MEDIA-VIEWER.md) | The media viewer lightbox |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

@@ -1017,3 +1017,17 @@ pub fn change_event_end(title: &str) -> String {
 pub fn image_load_failed(name: &str) -> String {
     format!("\u{201c}{name}\u{201d} could not be loaded.")
 }
+
+/// `rotateClockwise`: names the button that turns an image a quarter turn.
+pub const ROTATE_CLOCKWISE: &str = "Rotate clockwise";
+
+/// `thumbnails`: names a media viewer's thumbnail strip.
+pub const THUMBNAILS: &str = "Thumbnails";
+
+/// `previewUnavailable`: a file the viewer cannot draw.
+pub const PREVIEW_UNAVAILABLE: &str = "No preview is available for this file.";
+
+/// `mediaStage`: names a media viewer's stage after the shown file.
+pub fn media_stage(name: &str) -> String {
+    format!("{name}, viewer")
+}

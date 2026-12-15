@@ -2,8 +2,7 @@
 
 Reference: ui-components `specs/ATTACHMENT.md`, `labs/reference/attachment.css`.
 
-Not ported yet: the gallery (2.2) waits for the media viewer, so a list reports the pressed
-image's id in `previewed` for now. Not ported: moving focus after Retry clears an error (egui's
+Not ported: moving focus after Retry clears an error (egui's
 Retry link has no handle to watch), the attachment itself taking script focus, same-origin
 downloads (Download opens the address in a new tab, or the host saves the file), lazy loading and
 referrer policy (egui's loaders fetch), caller attributes and hook classes.
@@ -49,7 +48,12 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
   8px apart, as a list named by `label` or `attachmentList`; every control stays in the Tab order
   in reading order. An empty list draws nothing.
 - **2.2** Each image that shows a thumbnail is a preview button; pressing it reports the
-  attachment's id in `previewed`.
+  attachment's id in `previewed` and opens a `MediaViewer` on that image, with every listed image
+  that shows a thumbnail, in order, to page through. The viewer shows an image's safe `url`, else
+  its thumbnail, uses the thumbnail in its strip and offers Download for a complete attachment
+  with a `url` (reported in `downloaded` with `host_downloads`). The viewer follows the list: when
+  its image leaves, it shows the image now at its place, else the last; an empty gallery ends it.
+  Closing it returns focus to the opener.
 - **2.3** `removes(true)`, `retries(true)` and `host_downloads(true)` apply to every attachment,
   and the list reports the id of the attachment whose control was pressed.
 - **2.4** When the owner drops an attachment whose remove button held focus, focus moves to the

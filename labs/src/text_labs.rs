@@ -4,7 +4,7 @@ use egui::Ui;
 use rusty_components::{
     AttachmentData, AttachmentList, AttachmentParts, AttachmentPartsSize, AttachmentStatus,
     CodeBlock, CodeBlockVariant, CodeLineMark, Glyph, Hotspot, ImageHotspots, MathDisplay,
-    MathField, MathPreview, Tone, attachment_group,
+    MathField, MathPreview, MediaItem, MediaViewer, Tone, attachment_group,
 };
 
 use crate::section::{caption, section};
@@ -21,6 +21,9 @@ pub struct TextState {
     picked_parts: Vec<String>,
     hotspot_zoom: f64,
     hotspot_event: Option<String>,
+    viewer_open: bool,
+    viewer_selected: String,
+    viewer_event: Option<String>,
 }
 
 impl Default for TextState {
@@ -35,6 +38,9 @@ impl Default for TextState {
             picked_parts: vec!["sun".to_owned()],
             hotspot_zoom: 100.0,
             hotspot_event: None,
+            viewer_open: true,
+            viewer_selected: String::new(),
+            viewer_event: None,
         }
     }
 }
@@ -507,6 +513,84 @@ pub fn image_hotspots(ui: &mut Ui, state: &mut TextState) {
                 .height(220.0)
                 .id_salt("failed")
                 .show(ui);
+        },
+    );
+}
+
+/// The media viewer's set: four pictures, a document the lab renders and a picture that fails.
+fn viewer_items() -> Vec<MediaItem> {
+    let scene = |n: u32, name: &str, caption: &str| {
+        MediaItem::new(format!("scene-{n}"), name, format!("lab://scene/{n}"))
+            .caption(caption)
+            .download(format!("https://example.com/{name}"))
+    };
+    vec![
+        scene(0, "evening-hills.png", "Hills under an evening sun"),
+        scene(1, "morning.png", "The same hills at sunrise"),
+        scene(3, "noon.png", "Noon over the valley"),
+        MediaItem::new("notes", "planting-notes.pdf", "lab://notes.pdf")
+            .media_type("application/pdf")
+            .caption("A document the lab renders itself"),
+        MediaItem::new("archive", "photos.zip", "lab://photos.zip").media_type("application/zip"),
+        MediaItem::new("lost", "lost-photo.png", "lab://missing"),
+        scene(5, "dusk.png", "Dusk"),
+    ]
+}
+
+/// Media viewer: a lightbox over a set of pictures and files.
+pub fn media_viewer(ui: &mut Ui, state: &mut TextState) {
+    crate::collection_labs::install_lab_images(ui.ctx());
+    let items = viewer_items();
+    section(
+        ui,
+        "Lightbox",
+        "Page with the buttons, thumbnails or arrow keys; zoom with the control, + and -, or the wheel; turn a picture.",
+        |ui| {
+            if ui
+                .add(rusty_components::Button::new("Open the viewer"))
+                .clicked()
+            {
+                state.viewer_open = true;
+            }
+            let mut render = |ui: &mut Ui, item: &MediaItem| {
+                if item.id != "notes" {
+                    return false;
+                }
+                ui.add_space(24.0);
+                ui.vertical_centered(|ui| {
+                    ui.heading("Planting notes");
+                    ui.label("Rows of beans along the east fence; squash by the gate.");
+                    ui.label("Water twice a week until the seedlings are 10 cm tall.");
+                });
+                true
+            };
+            let response = MediaViewer::new("lab-viewer", &items)
+                .selected(&mut state.viewer_selected)
+                .zooms_on_wheel(true)
+                .show_zoom_reset(true)
+                .host_downloads(true)
+                .render_item(&mut render)
+                .show(ui.ctx(), &mut state.viewer_open);
+            if let Some(id) = response.downloaded {
+                state.viewer_event = Some(format!("Download {id}"));
+            } else if let Some(id) = response.image_failed {
+                state.viewer_event = Some(format!("Image failed: {id}"));
+            }
+            caption(
+                ui,
+                &format!(
+                    "Shown: {}. {}",
+                    if state.viewer_selected.is_empty() {
+                        "the first item"
+                    } else {
+                        &state.viewer_selected
+                    },
+                    state
+                        .viewer_event
+                        .as_deref()
+                        .unwrap_or("Download reports here.")
+                ),
+            );
         },
     );
 }

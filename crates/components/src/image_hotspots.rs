@@ -272,6 +272,8 @@ impl<'a> ImageHotspots<'a> {
                 steps_on_wheel: zooms_on_wheel,
                 height,
                 label: &label,
+                border: true,
+                zoom_keys: true,
             }
             .show(ui, |ui, canvas| {
                 status = paint_image(ui, id, &source, &alt, canvas, &theme);
