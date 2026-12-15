@@ -642,6 +642,9 @@ pub const RANGE_FROM: &str = "From";
 /// `rangeTo`: names a range's second field.
 pub const RANGE_TO: &str = "To";
 
+/// `contains`: names a text column filter's field.
+pub const CONTAINS: &str = "Contains";
+
 /// `filterRange`: a range of numbers in a condition, "2 and 5".
 #[must_use]
 pub fn filter_range(start: &str, end: &str) -> String {
@@ -1061,6 +1064,16 @@ pub fn change_event_end(title: &str) -> String {
 /// `collapsePanel`: names a toggle that collapses `panel`.
 pub fn collapse_panel(panel: &str) -> String {
     format!("Collapse {panel}")
+}
+
+/// React Aria's expand button of a table row named `row`.
+pub fn expand_row(row: &str) -> String {
+    format!("Expand {row}")
+}
+
+/// React Aria's collapse button of a table row named `row`.
+pub fn collapse_row(row: &str) -> String {
+    format!("Collapse {row}")
 }
 
 /// `expandPanel`: names a toggle that expands `panel`.

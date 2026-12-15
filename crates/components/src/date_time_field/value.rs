@@ -53,6 +53,7 @@ pub enum HourCycle {
 
 /// A range of two values of a range mode, each in its single mode's form.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub struct DateRange {
     /// The first day.
     pub start: String,

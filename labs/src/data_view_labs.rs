@@ -7,15 +7,16 @@ use egui::Ui;
 use rusty_components::{
     Badge, BarChart, BarSeries, Board, BoardColumn, BoardLane, Button, CalendarDragMode,
     CalendarEvent, CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind,
-    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnGroup, ColumnLabels, ColumnPin,
-    ColumnWidth, DashboardGrid, DashboardItem, DashboardTile, DashboardTileAction,
-    DashboardTileMenuEntry, Date, DonutChart, DonutSegment, Glyph, MatrixItem, MatrixRelation,
-    MenuEntry, RelationAxis, RelationAxisGroup, RelationAxisOperation, RelationKind,
-    RelationMatrix, RowMark, SegmentedChoice, SelectionMode, Size, SortDescriptor, Table,
-    TableColumn, TableSlot, TableState, Timeline, TimelineDependency, TimelineItem, TimelineRow,
-    TimelineScale, Tone, Variant, apply_board_move, apply_column_move, set_relation,
-    toggle_relation,
+    CalendarViewState, Card, CellWrap, Checkbox, ColumnAlign, ColumnFilter, ColumnGroup,
+    ColumnLabels, ColumnPin, ColumnWidth, DashboardGrid, DashboardItem, DashboardTile,
+    DashboardTileAction, DashboardTileMenuEntry, Date, DonutChart, DonutSegment, DragTrigger,
+    DropPosition, Glyph, MatrixItem, MatrixRelation, MenuEntry, RelationAxis, RelationAxisGroup,
+    RelationAxisOperation, RelationKind, RelationMatrix, RowMark, SegmentedChoice, SelectionMode,
+    Size, SortDescriptor, Table, TableColumn, TableSlot, TableState, Theme, Timeline,
+    TimelineDependency, TimelineItem, TimelineRow, TimelineScale, Tone, Variant, apply_board_move,
+    apply_column_move, apply_table_move, set_relation, toggle_relation,
 };
+use rusty_theme::Weight;
 
 use crate::section::{caption, section};
 
@@ -980,6 +981,58 @@ struct Fruit {
     note: &'static str,
 }
 
+/// A row of the nested table: a part and the parts it is made of.
+#[derive(Debug)]
+struct Assembly {
+    id: &'static str,
+    name: &'static str,
+    count: u32,
+    note: &'static str,
+    parts: Vec<Assembly>,
+}
+
+fn assemblies() -> Vec<Assembly> {
+    let part = |id, name, count, note, parts| Assembly {
+        id,
+        name,
+        count,
+        note,
+        parts,
+    };
+    vec![
+        part(
+            "frame",
+            "Frame",
+            1,
+            "Welded steel, powder coated.",
+            vec![
+                part("tube", "Tube set", 1, "", vec![]),
+                part(
+                    "fork",
+                    "Fork",
+                    1,
+                    "",
+                    vec![
+                        part("crown", "Crown", 1, "", vec![]),
+                        part("blade", "Blade", 2, "", vec![]),
+                    ],
+                ),
+            ],
+        ),
+        part(
+            "wheel",
+            "Wheel",
+            2,
+            "Laced by hand and trued twice.",
+            vec![
+                part("rim", "Rim", 1, "", vec![]),
+                part("spoke", "Spoke", 32, "", vec![]),
+            ],
+        ),
+        part("saddle", "Saddle", 1, "", vec![]),
+    ]
+}
+
 /// A row of the paged and windowed tables.
 #[derive(Clone, Debug)]
 struct Stock {
@@ -1000,6 +1053,12 @@ struct TableLab {
     widths: TableState,
     marks: TableState,
     layout: TableState,
+    filters: TableState,
+    nested: TableState,
+    ordered: Vec<Fruit>,
+    ordering: TableState,
+    last_move: Option<String>,
+    assemblies: Vec<Assembly>,
     pages: TableState,
     large: TableState,
     paged_rows: Vec<Stock>,
@@ -1048,7 +1107,7 @@ impl Default for TableLab {
             selected: std::iter::once("banana".to_owned()).collect(),
             ..TableState::default()
         };
-        Self {
+        let mut lab = Self {
             fruit: vec![
                 fruit(
                     "apple",
@@ -1090,13 +1149,24 @@ impl Default for TableLab {
             widths: TableState::default(),
             marks: TableState::default(),
             layout: TableState::default(),
+            filters: TableState::default(),
+            nested: TableState {
+                expanded: ["frame".to_owned()].into(),
+                ..TableState::default()
+            },
+            assemblies: assemblies(),
             pages: TableState::default(),
             large: TableState::default(),
             paged_rows: stock(240),
             large_rows: stock(10_000),
             added: 0,
             log: Vec::new(),
-        }
+            ordered: Vec::new(),
+            ordering: TableState::default(),
+            last_move: None,
+        };
+        lab.ordered = lab.fruit.iter().take(6).cloned().collect();
+        lab
     }
 }
 
@@ -1314,6 +1384,9 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
         },
     );
     column_layout(ui, lab);
+    reordering(ui, lab);
+    nested_rows(ui, lab);
+    column_filters(ui, lab);
     let stock_columns = stock_columns();
     section(
         ui,
@@ -1346,6 +1419,126 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
 }
 
 /// The table's column layout section: pins, groups, the columns menu and moves.
+fn reordering(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Reordering",
+        "Drag a row, or focus one and press Alt with Up or Down, to move it; with Right from a row, the handle takes Enter, the arrows and Enter for a keyboard drag. Cherry is fixed. Moving a selected row moves the whole selection. A sort by a header suspends reordering.",
+        |ui| {
+            let columns = fruit_columns();
+            let response = Table::new("Ordered fruit", &lab.ordered, &columns, |row| {
+                row.id.clone()
+            })
+            .reorder(Some(DragTrigger::Row))
+            .can_move(|row| row.id != "cherry")
+            .selection_mode(SelectionMode::Multiple)
+            .show(ui, &mut lab.ordering);
+            if let Some(moved) = response.row_move {
+                lab.ordered = apply_table_move(&lab.ordered, |row| row.id.clone(), &moved);
+                lab.last_move = Some(format!(
+                    "{} {} {}",
+                    moved.keys.join(", "),
+                    match moved.position {
+                        DropPosition::Before => "before",
+                        DropPosition::After => "after",
+                    },
+                    moved.target
+                ));
+            }
+            caption(
+                ui,
+                &format!("Last move: {}.", lab.last_move.as_deref().unwrap_or("none")),
+            );
+        },
+    );
+}
+
+fn nested_rows(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Nested and detail rows",
+        "Parts nest under the part they make up: the chevron, or Right and Left on a focused row, expands and collapses them, and Left on a nested row returns to its part. Frame and Wheel also carry a detail row, drawn under them while expanded. Sorting orders each level among its siblings.",
+        |ui| {
+            let columns = vec![
+                TableColumn::new("name", "Part", |row: &Assembly| row.name.into()).sortable(true),
+                TableColumn::new("count", "Count", |row: &Assembly| row.count.into())
+                    .align(ColumnAlign::End)
+                    .sortable(true),
+            ];
+            let response = Table::new("Parts", &lab.assemblies, &columns, |row| row.id.to_owned())
+                .child_rows(|row| row.parts.as_slice())
+                .row_details(|row| !row.note.is_empty())
+                .selection_mode(SelectionMode::Multiple)
+                .show_with(ui, &mut lab.nested, |ui, row, slot| {
+                    if slot == TableSlot::Detail {
+                        let theme = Theme::of(ui);
+                        let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
+                        ui.label(egui::RichText::new(row.note).font(font));
+                    }
+                });
+            if response.expanded_changed {
+                lab.log.push("expanded changed".to_owned());
+            }
+            let expanded: Vec<&str> = lab.nested.expanded.iter().map(String::as_str).collect();
+            caption(ui, &format!("Expanded: {}.", expanded.join(", ")));
+        },
+    );
+}
+
+fn column_filters(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Column filters",
+        "Each header's funnel opens its filter: text that a name contains, the colors to keep, a weight range and a range of picking days. The funnel turns accent while it filters; Clear filter empties it. Focus a header and press Right to reach its funnel.",
+        |ui| {
+            let columns = vec![
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .sortable(true)
+                    .filter(ColumnFilter::Text),
+                TableColumn::new("color", "Color", |row: &Fruit| row.color.into())
+                    .filter(ColumnFilter::Set(Vec::new())),
+                TableColumn::new("weight", "Weight (g)", |row: &Fruit| row.weight.into())
+                    .align(ColumnAlign::End)
+                    .sortable(true)
+                    .filter(ColumnFilter::Number),
+                // Dates show through a custom cell, as `renderCell` shows them.
+                TableColumn::new("picked", "Picked", |row: &Fruit| picked(row).into())
+                    .sortable(true)
+                    .custom(true)
+                    .filter(ColumnFilter::Date),
+            ];
+            let response = Table::new("Filtered fruit", &lab.fruit, &columns, |row| row.id.clone())
+                .show_with(ui, &mut lab.filters, |ui, row, slot| {
+                    if slot == TableSlot::Cell("picked") {
+                        let theme = Theme::of(ui);
+                        let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
+                        ui.label(egui::RichText::new(picked(row).medium()).font(font));
+                    }
+                });
+            if response.filter_changed {
+                lab.log.push("filter changed".to_owned());
+            }
+            let filtered: Vec<&str> = lab.filters.filters.keys().map(String::as_str).collect();
+            caption(
+                ui,
+                &format!(
+                    "Filtered columns: {}.",
+                    if filtered.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        filtered.join(", ")
+                    }
+                ),
+            );
+        },
+    );
+}
+
+/// A sample picking day, spread over September 2024 by weight.
+fn picked(row: &Fruit) -> Date {
+    day("2024-09-01").add_days(i64::from(row.weight % 28))
+}
+
 fn column_layout(ui: &mut Ui, lab: &mut TableLab) {
     section(
         ui,

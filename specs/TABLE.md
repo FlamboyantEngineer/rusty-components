@@ -9,15 +9,16 @@ selection and the widths the reader set. Every change lands in the state and is 
 `TableResponse`. Custom cells and the trailing row actions are drawn by the closure of
 `show_with`; the trailing row by `trailing`.
 
-Ported so far: columns and rows, sorting, the search box, selection and row actions, column
-widths and resizing, notices, size, the sticky header, windowed rows, pages and the column layout
-(hiding, moving, pinning and groups). Not ported yet: the layout persisted by key (the owner keeps
-`TableState`, serializable with the `persistence` feature), column filters, row reordering, nested and detail rows, editing, the summary row and loading more, row
-groups, cell ranges and the clipboard, the selection bar and bulk edit, CSV, the edit history,
-pinned rows and reveal handles. Also not ported: locale collation (text orders by folded Unicode
-code points, naturally for digits), right-to-left mirroring, measured custom cells (a custom cell
-is a row tall), and the reuse of derivations across passes (the rows are searched and sorted each
-pass).
+Ported so far: columns and rows, sorting, the search box, selection and row actions, column widths
+and resizing, notices, size, the sticky header, windowed rows, pages, the column layout (hiding,
+moving, pinning and groups), column filters, row reordering and nested and detail rows. Not ported
+yet: the layout persisted by key (the owner keeps `TableState`, serializable with the `persistence`
+feature), time zones for date filters (days are read as written), editing, the drag preview, the
+summary row and loading more, row groups, cell ranges and the clipboard, the selection bar and bulk
+edit, CSV, the edit history, pinned rows and reveal handles. Also not ported: locale collation
+(text orders by folded Unicode code points, naturally for digits), right-to-left mirroring,
+measured custom cells (a custom cell is a row tall), and the reuse of derivations across passes
+(the rows are searched and sorted each pass).
 
 ## RC-TABLE-1 Columns and rows
 
@@ -61,6 +62,24 @@ pass).
   the column last or stepping it in place and removing it after descending (`next_sort`); a plain
   press sorts by that column alone. Each sorted header shows its place from 1 in extra-small
   accent ink beside its glyph; rows order by each column in turn.
+- **2.7** The search query and the column filters' values (`TableState::filters`, by column id)
+  form the table's filter. Unless `filtered_by_owner`, the table keeps the rows that pass the
+  query and every column filter of a column it shows; with it, the rows show as given and the
+  controls only edit the state. A change is reported in `query_changed` or `filter_changed`.
+- **2.8** A column with `filter(ColumnFilter)` draws a funnel button after its header label, named
+  `Filter <header>`, in accent ink while its column filters rows. It opens a dialog titled the
+  same under the button with the field of the filter's type: `Text` a `Contains` text field,
+  `Number` `From` and `To` number fields, `Date` a date range field, `Set` a checkbox group of its
+  options or, without any, the column's distinct values in the table's order; then a Clear filter
+  button. Each change filters the rows at once and an emptied filter is dropped. The button is
+  reached from its header with the right arrow while the header keeps Enter for sorting; closing
+  the dialog returns focus to the button.
+- **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
+  ignoring case and accents; `Number` keeps number cells within its bounds, either open; `Date`
+  keeps date cells, or text starting with a `YYYY-MM-DD` day, on or between its days, in years 1
+  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown, the
+  `YYYY-MM-DD` day, `true` or `false`) is one of its values. Empty text, an empty set and a range
+  with no bound filter nothing.
 
 ## RC-TABLE-3 Selection and row actions
 
@@ -101,6 +120,27 @@ pass).
   stay within the column's bounds.
 - **4.3** A kept width goes into `TableState::widths` and is reported once in `widths_changed`; a
   resize that changed nothing keeps nothing.
+
+## RC-TABLE-5 Reordering
+
+- **5.1** With `reorder(Some(trigger))`, the first data cell of each top-level row of the page
+  starts with a drag handle named `Drag <row>` (20 points, 6 before the cell's content). Dragging
+  a row by pointer (from anywhere on it with `DragTrigger::Row`, from its handle only with
+  `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
+  to drop, Escape to cancel) reports one `row_move` (`TableMove { keys, target, position }`)
+  while a 2 point accent line marks where the rows would land and the dragged rows fade. Drops
+  that would leave the order unchanged are refused. Dragging a selected row moves the selected
+  movable rows. The table never reorders its rows itself. A sort the table owns suspends
+  reordering: no handles, no drags, and Alt with the arrows is left alone. Nested and detail
+  rows never move and nothing lands among them.
+- **5.2** A row `can_move` refuses keeps its place: its handle is disabled, it does not drag, and
+  Alt with the arrows leaves it. Disabled rows never move. A drop moves only the dragged rows
+  still movable when it lands.
+- **5.3** Alt with the up or down arrow on a focused movable row, or a cell or handle of it,
+  reports a move before the previous top-level row or after the next; at either end nothing
+  moves. The handle sits between its row and its cell for the left and right arrows.
+- **5.4** `apply_table_move(rows, key, move)` returns a copy of the rows with the moved rows, in
+  their current order, placed before or after the target.
 
 ## RC-TABLE-6 Notices
 
@@ -148,6 +188,27 @@ pass).
   column headers spanning their run.
 - **8.8** `ordered_columns`, `arrange_columns`, `move_column` and `step_column` compute the same
   layouts for owners that keep their own controls.
+
+## RC-TABLE-9 Nested and detail rows
+
+- **9.1** With `child_rows`, each row's nested rows are drawn under it while it is expanded; the
+  grid reads as a tree grid, rows carry their level from 1 and, when they expand, whether they
+  are expanded. The tree column (`tree_column`, else the first drawn data column) indents each
+  row's cell by `--ref-indent` per level and holds a 20 point expand button with a chevron,
+  named `Expand <row>` or `Collapse <row>`, for rows with nested rows or detail, and a spacer for
+  the others. The right and left arrows on a focused row expand and collapse it; the left arrow
+  on a row with nothing to collapse moves to the row it is nested under. The expanded keys are
+  `TableState::expanded`, reported in `expanded_changed`; the expand button neither selects nor
+  acts on its row.
+- **9.2** `row_details` makes the rows it accepts expandable, drawing a full-width detail row
+  under each while it is expanded, before its nested rows, on the surface with 12 by 16 points
+  of padding, filled by `TableSlot::Detail` in `show_with` and as tall as its content. Its
+  content stays in view while the grid scrolls sideways. It takes focus but is never selected or
+  activated.
+- **9.3** The table sorts nested rows among their siblings and keeps a row while it, or any row
+  nested under it, passes the search and the column filters, keeping only its nested rows that
+  do. Pages count top-level rows. Building, filtering and laying out nested rows keep their own
+  stacks, never the call stack.
 
 ## RC-TABLE-10 Pagination
 
