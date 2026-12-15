@@ -13,10 +13,11 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
   dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
   on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors;
-  and display pieces: marker, skeleton, label, meta line, bubble, message, expand toggle, copy
-  button, save status, inline error, banner, empty state, section header and section;
-  and people and facts: avatar, avatar group, user identity, steps, description list and
-  relative time.
+  and navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag
+  handle, trace and reaction bar; and display pieces: marker, skeleton, label, meta line, bubble,
+  message, expand toggle, copy button, save status, inline error, banner, empty state, section
+  header and section; and people and facts: avatar, avatar group, user identity, steps,
+  description list and relative time.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use

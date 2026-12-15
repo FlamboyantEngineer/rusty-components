@@ -10,6 +10,7 @@ mod chart_labs;
 mod display_labs;
 mod labs;
 mod layout_labs;
+mod navigation_labs;
 mod people_labs;
 mod section;
 

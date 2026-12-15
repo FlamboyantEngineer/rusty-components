@@ -11,6 +11,7 @@ use rusty_components::{
 use crate::chart_labs::{self, ChartState};
 use crate::display_labs::{self, DisplayState};
 use crate::layout_labs::{self, LayoutState};
+use crate::navigation_labs::{self, NavigationState};
 use crate::people_labs::{self, PeopleState};
 use crate::section::{caption, row, section};
 
@@ -68,6 +69,22 @@ pub enum Lab {
     EventChart,
     /// Linked line charts with cursors.
     LinkedLineChart,
+    /// Location trails.
+    Breadcrumb,
+    /// Rows that keep what fits.
+    OverflowList,
+    /// Site navigation.
+    NavigationMenu,
+    /// Rows of actions.
+    ActionRow,
+    /// Zoom controls.
+    ZoomControl,
+    /// Drag handles.
+    DragHandle,
+    /// Agent steps.
+    Trace,
+    /// Reaction chips.
+    ReactionBar,
     /// Markers.
     Marker,
     /// Skeletons.
@@ -114,7 +131,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 54] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -140,6 +157,14 @@ impl Lab {
         Self::Sparkline,
         Self::EventChart,
         Self::LinkedLineChart,
+        Self::Breadcrumb,
+        Self::OverflowList,
+        Self::NavigationMenu,
+        Self::ActionRow,
+        Self::ZoomControl,
+        Self::DragHandle,
+        Self::Trace,
+        Self::ReactionBar,
         Self::Marker,
         Self::Skeleton,
         Self::Label,
@@ -191,6 +216,14 @@ impl Lab {
             Self::Sparkline => "sparkline",
             Self::EventChart => "event-chart",
             Self::LinkedLineChart => "linked-line-chart",
+            Self::Breadcrumb => "breadcrumb",
+            Self::OverflowList => "overflow-list",
+            Self::NavigationMenu => "navigation-menu",
+            Self::ActionRow => "action-row",
+            Self::ZoomControl => "zoom-control",
+            Self::DragHandle => "drag-handle",
+            Self::Trace => "trace",
+            Self::ReactionBar => "reaction-bar",
             Self::Marker => "marker",
             Self::Skeleton => "skeleton",
             Self::Label => "label",
@@ -248,6 +281,14 @@ impl Lab {
             Self::Sparkline => "Sparkline",
             Self::EventChart => "Event chart",
             Self::LinkedLineChart => "Linked line chart",
+            Self::Breadcrumb => "Breadcrumb",
+            Self::OverflowList => "Overflow list",
+            Self::NavigationMenu => "Navigation menu",
+            Self::ActionRow => "Action row",
+            Self::ZoomControl => "Zoom control",
+            Self::DragHandle => "Drag handle",
+            Self::Trace => "Trace",
+            Self::ReactionBar => "Reaction bar",
             Self::Marker => "Marker",
             Self::Skeleton => "Skeleton",
             Self::Label => "Label",
@@ -323,6 +364,26 @@ impl Lab {
             Self::EventChart => "Points and intervals on a numeric axis that pans and zooms.",
             Self::LinkedLineChart => {
                 "Channels on one shared axis with cursors, markers, placements and a readings table."
+            }
+            Self::Breadcrumb => {
+                "Location trails: links to each container, menus of nearby places and a menu of hidden crumbs."
+            }
+            Self::OverflowList => {
+                "One row that keeps as many items as fit, the rest counted at one end, with priorities."
+            }
+            Self::NavigationMenu => {
+                "Site navigation: top-level links and items whose panels open on press or a resting mouse."
+            }
+            Self::ActionRow => {
+                "Actions as data: icon buttons with tooltips, toggles, menus, a toolbar and a more menu."
+            }
+            Self::ZoomControl => {
+                "Zoom out and in, a slider over the levels, the percentage, presets and a reset."
+            }
+            Self::DragHandle => "The drag button of a row that reorders, out of the tab sequence.",
+            Self::Trace => "What an agent did, a line per step, with collapsible details.",
+            Self::ReactionBar => {
+                "Reaction chips that toggle the reader's reaction, read-only chips and a summary chip."
             }
             Self::Marker => {
                 "Muted lines that set apart a point in a list: plain, between rules or over a rule."
@@ -412,6 +473,14 @@ impl Lab {
             Self::Sparkline => chart_labs::sparkline(ui),
             Self::EventChart => chart_labs::event_chart(ui, &mut state.chart),
             Self::LinkedLineChart => chart_labs::linked_line_chart(ui, &mut state.chart),
+            Self::Breadcrumb => navigation_labs::breadcrumb(ui, &mut state.navigation),
+            Self::OverflowList => navigation_labs::overflow_list(ui, &mut state.navigation),
+            Self::NavigationMenu => navigation_labs::navigation_menu(ui, &mut state.navigation),
+            Self::ActionRow => navigation_labs::action_row(ui, &mut state.navigation),
+            Self::ZoomControl => navigation_labs::zoom_control(ui, &mut state.navigation),
+            Self::DragHandle => navigation_labs::drag_handle(ui, &mut state.navigation),
+            Self::Trace => navigation_labs::trace(ui, &mut state.navigation),
+            Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
             Self::Marker => display_labs::marker(ui),
             Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
             Self::Label => display_labs::label(ui),
@@ -438,6 +507,7 @@ impl Lab {
             .events
             .iter()
             .chain(state.layout.events())
+            .chain(state.navigation.events())
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.people.events())
@@ -462,6 +532,7 @@ impl Lab {
 pub struct State {
     events: Vec<String>,
     layout: LayoutState,
+    navigation: NavigationState,
     chart: ChartState,
     display: DisplayState,
     people: PeopleState,
@@ -488,6 +559,7 @@ impl Default for State {
         Self {
             events: Vec::new(),
             layout: LayoutState::default(),
+            navigation: NavigationState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
             people: PeopleState::default(),
