@@ -2050,3 +2050,98 @@ pub fn conversation_label(parts: &ConversationLabelParts<'_>) -> String {
 pub fn conversation_menu(title: &str) -> String {
     format!("Actions for {title}")
 }
+
+/// `annotations`: names the list of annotation cards in a margin.
+pub const ANNOTATIONS: &str = "Annotations";
+
+/// `annotationMarker`: names an annotation's marker in a margin of icons, by its place and the
+/// count.
+pub fn annotation_marker(index: usize, total: usize) -> String {
+    format!("Annotation {index} of {total}")
+}
+
+/// `diagram`: names a diagram canvas.
+pub const DIAGRAM: &str = "Diagram";
+
+/// `diagramView`: names the switch between the canvas and the outline.
+pub const DIAGRAM_VIEW: &str = "View";
+
+/// `diagramCanvasView`: the canvas view's option.
+pub const DIAGRAM_CANVAS_VIEW: &str = "Diagram";
+
+/// `diagramOutlineView`: the outline view's option, and the outline's name.
+pub const DIAGRAM_OUTLINE_VIEW: &str = "Outline";
+
+/// `diagramNode`: what a diagram node is (its role description).
+pub const DIAGRAM_NODE: &str = "node";
+
+/// `diagramFit`: names the button that fits every node in view.
+pub const DIAGRAM_FIT: &str = "Fit to view";
+
+/// `diagramPalette`: names the palette of node types.
+pub const DIAGRAM_PALETTE: &str = "Palette";
+
+/// `diagramEmpty`: a diagram without nodes.
+pub const DIAGRAM_EMPTY: &str = "No nodes";
+
+/// `diagramSelected`: read after a selected node.
+pub const DIAGRAM_SELECTED: &str = "Selected.";
+
+/// `diagramLeadsTo`: labels the outline's outgoing links.
+pub const DIAGRAM_LEADS_TO: &str = "Leads to";
+
+/// `diagramComesFrom`: labels the outline's incoming links.
+pub const DIAGRAM_COMES_FROM: &str = "Comes from";
+
+/// `diagramPortLabel`: names a port by its node and its own label.
+pub fn diagram_port_label(node: &str, port: &str) -> String {
+    format!("{node}, {port}")
+}
+
+/// `diagramOutgoing`: the nodes a node leads to.
+pub fn diagram_outgoing(labels: &str) -> String {
+    format!("Leads to {labels}.")
+}
+
+/// `diagramIncoming`: the nodes a node comes from.
+pub fn diagram_incoming(labels: &str) -> String {
+    format!("Comes from {labels}.")
+}
+
+/// `diagramMoved`: one node moved by its label, or the count.
+pub fn diagram_moved(count: usize, label: &str) -> String {
+    if count == 1 {
+        format!("{label} moved")
+    } else {
+        format!("{count} nodes moved")
+    }
+}
+
+/// `diagramConnecting`: a connection started from a port.
+pub fn diagram_connecting(port: &str) -> String {
+    format!(
+        "Connecting from {port}. Choose a node or port and press Enter, or press Escape to cancel."
+    )
+}
+
+/// `diagramConnected`: a connection made.
+pub fn diagram_connected(source: &str, target: &str) -> String {
+    format!("Connected {source} to {target}")
+}
+
+/// `diagramConnectCancelled`: a connection given up.
+pub const DIAGRAM_CONNECT_CANCELLED: &str = "Connection cancelled";
+
+/// `diagramRemoved`: how many nodes and edges a removal took out.
+pub fn diagram_removed(count: usize) -> String {
+    if count == 1 {
+        "1 item removed".to_owned()
+    } else {
+        format!("{count} items removed")
+    }
+}
+
+/// `diagramRemoveConnection`: names the outline button that removes an edge.
+pub fn diagram_remove_connection(source: &str, target: &str) -> String {
+    format!("Remove connection from {source} to {target}")
+}

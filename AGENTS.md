@@ -45,7 +45,8 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   views (timeline, calendar view, board, dashboard grid, relation matrix, table, pivot table) in
   `labs/src/data_view_labs.rs`, text and comparison in `labs/src/text_labs.rs`, comment
   composers and threads, chat transcripts, message scrollers, message composers and the chat in
-  `labs/src/conversation_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget change
+  `labs/src/conversation_labs.rs`, the annotation layer, diagram canvas and state machine view
+  in `labs/src/canvas_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget change
   updates its lab in the same pull request.
 - Keep the scope to basic widgets, layouts (stacks, rows, split views, dock panels), the chart
   family, overlays (popovers, dialogs, drawers, toasts, tours and the like) and the fields asked
@@ -59,7 +60,8 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   (code blocks, math previews, attachments, image hotspots, media viewers, text diffs, tree
   compares, merge views, redline compares and markdown) and the conversation components
   (comment composers, comment threads, chat transcripts, message scrollers, message composers
-  and the chat) unless asked: no other complex components (editors) without an explicit
+  and the chat) and the canvases (annotation layer, diagram canvas and state machine view)
+  unless asked: no other complex components (editors) without an explicit
   request.
 - Never name a host application or its domain terms anywhere in the repository, including
   commit messages and pull request text. Use neutral sample data in labs and tests.

@@ -1,0 +1,619 @@
+//! Behaviour of the diagram canvas: edge routes as ui-components draws them, and the canvas
+//! driven through the accessibility tree by role and label, with keys and pointer presses as a
+//! user would. The harness state owns the nodes, edges and selection, as an owner does.
+
+use std::collections::BTreeSet;
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    DiagramCanvas, DiagramConnection, DiagramDirection, DiagramEdge, DiagramEdgeEnd,
+    DiagramEdgeRouting, DiagramNode, DiagramNodeAddRequest, DiagramPaletteItem, DiagramPort,
+    DiagramPortSide, DiagramView, DiagramViewport, PortPlace, find_connected_node, node_links,
+    port_point, route_diagram_edge, spread_parallel_edges,
+};
+
+fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
+    Rect::from_min_size(pos2(x, y), vec2(width, height))
+}
+
+fn route(
+    source: &DiagramEdgeEnd,
+    target: &DiagramEdgeEnd,
+    routing: DiagramEdgeRouting,
+    offset: f32,
+) -> (String, String, Pos2) {
+    let route = route_diagram_edge(source, target, routing, offset);
+    (route.svg_path(), route.svg_arrow(), route.label)
+}
+
+fn port(rect: Rect, side: DiagramPortSide) -> DiagramEdgeEnd {
+    DiagramEdgeEnd::port(rect, side, 0.5)
+}
+
+const LEFT: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 40.0));
+const RIGHT: Rect = Rect::from_min_max(pos2(200.0, 0.0), pos2(300.0, 40.0));
+
+#[test]
+fn rc_diagram_canvas_2_1_routes_straight_bezier_and_orthogonal_edges() {
+    use DiagramEdgeRouting::{Bezier, Orthogonal, Straight};
+    let (path, arrow, label) = route(
+        &DiagramEdgeEnd::of(LEFT),
+        &DiagramEdgeEnd::of(RIGHT),
+        Straight,
+        0.0,
+    );
+    assert_eq!(path, "M 100 20 L 200 20");
+    assert_eq!(arrow, "M 200 20 L 192 24 L 192 16 Z");
+    assert_eq!(label, pos2(150.0, 20.0));
+    let diagonal = route(
+        &DiagramEdgeEnd::of(rect(0.0, 0.0, 40.0, 40.0)),
+        &DiagramEdgeEnd::of(rect(100.0, 100.0, 40.0, 40.0)),
+        Straight,
+        0.0,
+    );
+    assert_eq!(diagonal.0, "M 40 40 L 100 100");
+
+    let curve = route(
+        &DiagramEdgeEnd::of(LEFT),
+        &DiagramEdgeEnd::of(RIGHT),
+        Bezier,
+        0.0,
+    );
+    assert_eq!(curve.0, "M 100 20 C 140 20 160 20 200 20");
+    let down = route(
+        &DiagramEdgeEnd::of(LEFT),
+        &DiagramEdgeEnd::of(rect(0.0, 200.0, 100.0, 40.0)),
+        Bezier,
+        0.0,
+    );
+    assert_eq!(down.0, "M 50 40 C 50 104 50 136 50 200");
+
+    let mid = route(
+        &DiagramEdgeEnd::of(LEFT),
+        &DiagramEdgeEnd::of(rect(200.0, 60.0, 100.0, 40.0)),
+        Orthogonal,
+        0.0,
+    );
+    assert_eq!(mid.0, "M 100 20 L 150 20 L 150 80 L 200 80");
+    assert_eq!(mid.1, "M 200 80 L 192 84 L 192 76 Z");
+    assert_eq!(mid.2, pos2(150.0, 50.0));
+    let vertical = route(
+        &DiagramEdgeEnd::of(LEFT),
+        &DiagramEdgeEnd::of(rect(60.0, 200.0, 100.0, 40.0)),
+        Orthogonal,
+        0.0,
+    );
+    assert_eq!(vertical.0, "M 50 40 L 50 120 L 110 120 L 110 200");
+    let around = route(
+        &port(LEFT, DiagramPortSide::Right),
+        &port(rect(200.0, 100.0, 100.0, 40.0), DiagramPortSide::Right),
+        Orthogonal,
+        0.0,
+    );
+    assert_eq!(
+        around.0,
+        "M 100 20 L 120 20 L 120 70 L 320 70 L 320 120 L 300 120"
+    );
+    let corner = route(
+        &port(LEFT, DiagramPortSide::Right),
+        &port(rect(200.0, 200.0, 100.0, 40.0), DiagramPortSide::Top),
+        Orthogonal,
+        0.0,
+    );
+    assert_eq!(corner.0, "M 100 20 L 250 20 L 250 200");
+    assert_eq!(corner.1, "M 250 200 L 246 192 L 254 192 Z");
+    let preview = route(
+        &port(LEFT, DiagramPortSide::Right),
+        &DiagramEdgeEnd::of(rect(180.0, 20.0, 0.0, 0.0)),
+        Straight,
+        0.0,
+    );
+    assert_eq!(preview.0, "M 100 20 L 180 20");
+}
+
+#[test]
+fn rc_diagram_canvas_2_1_orthogonal_detours_clear_both_boxes() {
+    let a = rect(0.0, 0.0, 100.0, 50.0);
+    let b = rect(200.0, 0.0, 100.0, 50.0);
+    let same = route(
+        &port(a, DiagramPortSide::Right),
+        &port(b, DiagramPortSide::Right),
+        DiagramEdgeRouting::Orthogonal,
+        0.0,
+    );
+    assert_eq!(
+        same.0,
+        "M 100 25 L 120 25 L 120 -20 L 320 -20 L 320 25 L 300 25"
+    );
+    assert_eq!(same.1, "M 300 25 L 308 21 L 308 29 Z");
+    assert_eq!(same.2, pos2(220.0, -20.0));
+    let top = rect(0.0, 0.0, 50.0, 100.0);
+    let bottom = rect(0.0, 200.0, 50.0, 100.0);
+    let under = route(
+        &port(top, DiagramPortSide::Bottom),
+        &port(bottom, DiagramPortSide::Bottom),
+        DiagramEdgeRouting::Orthogonal,
+        0.0,
+    );
+    assert_eq!(
+        under.0,
+        "M 25 100 L 25 120 L -20 120 L -20 320 L 25 320 L 25 300"
+    );
+    let back = route(
+        &port(a, DiagramPortSide::Right),
+        &DiagramEdgeEnd::of(rect(-80.0, 25.0, 0.0, 0.0)),
+        DiagramEdgeRouting::Orthogonal,
+        0.0,
+    );
+    assert_eq!(
+        back.0,
+        "M 100 25 L 120 25 L 120 -20 L -60 -20 L -60 25 L -80 25"
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_2_2_ports_are_ends_that_leave_along_their_side() {
+    let place = |side, position| PortPlace { side, position };
+    assert_eq!(
+        port_point(LEFT, place(DiagramPortSide::Top, 0.25)),
+        pos2(25.0, 0.0)
+    );
+    assert_eq!(
+        port_point(LEFT, place(DiagramPortSide::Bottom, 0.5)),
+        pos2(50.0, 40.0)
+    );
+    assert_eq!(
+        port_point(LEFT, place(DiagramPortSide::Left, 0.5)),
+        pos2(0.0, 20.0)
+    );
+    assert_eq!(
+        port_point(LEFT, place(DiagramPortSide::Right, 1.0)),
+        pos2(100.0, 40.0)
+    );
+    let curve = route(
+        &port(LEFT, DiagramPortSide::Bottom),
+        &port(RIGHT, DiagramPortSide::Top),
+        DiagramEdgeRouting::Bezier,
+        0.0,
+    );
+    assert_eq!(curve.0, "M 50 40 C 50 121.58 250 -81.58 250 0");
+}
+
+#[test]
+fn rc_diagram_canvas_2_3_parallel_edges_and_loops_stay_apart() {
+    let of = DiagramEdgeEnd::of;
+    let forward = route(&of(LEFT), &of(RIGHT), DiagramEdgeRouting::Bezier, 6.0);
+    let back = route(&of(RIGHT), &of(LEFT), DiagramEdgeRouting::Bezier, 6.0);
+    assert_eq!(forward.0, "M 100 26 C 140 26 160 26 200 26");
+    assert_eq!(back.0, "M 200 14 C 160 14 140 14 100 14");
+    let a = rect(0.0, 0.0, 100.0, 48.0);
+    let b = rect(300.0, 0.0, 100.0, 48.0);
+    let [inside, outside] = [-12.0, 12.0].map(|offset| {
+        route(
+            &port(a, DiagramPortSide::Right),
+            &port(rect(300.0, 200.0, 100.0, 48.0), DiagramPortSide::Top),
+            DiagramEdgeRouting::Orthogonal,
+            offset,
+        )
+        .0
+    });
+    assert_eq!(inside, "M 100 24 L 338 24 L 338 36 L 350 36 L 350 200");
+    assert_eq!(outside, "M 100 24 L 362 24 L 362 36 L 350 36 L 350 200");
+    let [first, second] = [-12.0, 12.0].map(|offset| {
+        route(
+            &port(a, DiagramPortSide::Right),
+            &port(b, DiagramPortSide::Left),
+            DiagramEdgeRouting::Straight,
+            offset,
+        )
+    });
+    assert_eq!(first.0, "M 100 24 L 300 24");
+    assert_eq!(second.0, first.0);
+    assert_eq!((first.2, second.2), (pos2(200.0, 12.0), pos2(200.0, 36.0)));
+    let loops: Vec<_> = [0.0, 24.0, 48.0]
+        .map(|offset| route(&of(a), &of(a), DiagramEdgeRouting::Bezier, offset))
+        .into_iter()
+        .collect();
+    assert_eq!(loops[0].0, "M 34 0 C 10 -48 90 -48 66 0");
+    assert_eq!(
+        loops.iter().map(|one| one.2.y).collect::<Vec<_>>(),
+        vec![-36.0, -54.0, -72.0]
+    );
+    let spread = spread_parallel_edges(&[
+        DiagramEdge::new("forward", "a", "b"),
+        DiagramEdge::new("back", "b", "a"),
+        DiagramEdge::new("lone", "a", "c"),
+        DiagramEdge::new("loop", "a", "a"),
+        DiagramEdge::new("second-loop", "a", "a"),
+        DiagramEdge::new("third-loop", "a", "a"),
+    ]);
+    assert_eq!(
+        [
+            "forward",
+            "back",
+            "lone",
+            "loop",
+            "second-loop",
+            "third-loop"
+        ]
+        .map(|id| spread.get(id).copied().unwrap_or(f32::NAN).to_string()),
+        ["-12", "-12", "0", "0", "24", "48"]
+    );
+}
+
+fn flow() -> (Vec<DiagramNode>, Vec<DiagramEdge>) {
+    let nodes = vec![
+        DiagramNode::new("a", "Inlet", 0.0, 0.0)
+            .size(120.0, 40.0)
+            .ports(vec![DiagramPort::new("out", DiagramPortSide::Right, "out")]),
+        DiagramNode::new("b", "Filter", 200.0, 80.0)
+            .size(120.0, 40.0)
+            .description("Takes out the grit.")
+            .ports(vec![DiagramPort::new("in", DiagramPortSide::Left, "in")]),
+        DiagramNode::new("c", "Outlet", 200.0, -60.0).size(120.0, 40.0),
+    ];
+    let edges = vec![
+        DiagramEdge::new("ab", "a", "b")
+            .ports(Some("out"), Some("in"))
+            .label("feed"),
+        DiagramEdge::new("ac", "a", "c"),
+    ];
+    (nodes, edges)
+}
+
+#[test]
+fn rc_diagram_canvas_6_3_finds_the_connected_node_in_a_direction() {
+    let (nodes, edges) = flow();
+    // The filter and the outlet both lie right of the inlet; the outlet is nearer that way.
+    assert_eq!(
+        find_connected_node("a", DiagramDirection::Right, &nodes, &edges),
+        Some("c")
+    );
+    assert_eq!(
+        find_connected_node("a", DiagramDirection::Down, &nodes, &edges),
+        None,
+        "the filter is more than 45 degrees off straight down"
+    );
+    assert_eq!(
+        find_connected_node("a", DiagramDirection::Left, &nodes, &edges),
+        None
+    );
+    assert_eq!(
+        find_connected_node("b", DiagramDirection::Left, &nodes, &edges),
+        Some("a")
+    );
+    let (outgoing, incoming) = node_links("a", &nodes, &edges);
+    let texts: Vec<&str> = outgoing.iter().map(|link| link.text.as_str()).collect();
+    assert_eq!(texts, ["Filter (feed)", "Outlet"]);
+    assert!(incoming.is_empty(), "nothing leads into the inlet");
+}
+
+struct Owner {
+    nodes: Vec<DiagramNode>,
+    edges: Vec<DiagramEdge>,
+    selection: BTreeSet<String>,
+    editing: bool,
+    view: DiagramView,
+    viewport: DiagramViewport,
+    connected: Option<DiagramConnection>,
+    added: Option<DiagramNodeAddRequest>,
+}
+
+fn canvas(editing: bool) -> Harness<'static, Owner> {
+    let (nodes, edges) = flow();
+    Harness::builder()
+        .with_size(vec2(700.0, 520.0))
+        .build_ui_state(
+            |ui, owner: &mut Owner| {
+                let response = DiagramCanvas::new("Plant", &mut owner.nodes, &mut owner.edges)
+                    .editing(owner.editing)
+                    .selection(&mut owner.selection)
+                    .view(&mut owner.view)
+                    .viewport(&mut owner.viewport)
+                    .minimap(false)
+                    .palette(vec![DiagramPaletteItem::new("tank", "Tank")])
+                    .show(ui);
+                if let Some(connection) = response.connected {
+                    owner.connected = Some(connection);
+                }
+                if let Some(request) = response.node_add {
+                    owner.added = Some(request);
+                }
+            },
+            Owner {
+                nodes,
+                edges,
+                selection: BTreeSet::new(),
+                editing,
+                view: DiagramView::Canvas,
+                viewport: DiagramViewport {
+                    x: 100.0,
+                    y: 120.0,
+                    zoom: 100.0,
+                },
+                connected: None,
+                added: None,
+            },
+        )
+}
+
+fn focus_node(harness: &mut Harness<'_, Owner>, label: &str) {
+    harness.get_by_role_and_label(Role::Group, label).focus();
+    harness.run();
+}
+
+fn press_key(harness: &mut Harness<'_, Owner>, key: Key, modifiers: Modifiers) {
+    harness.key_press_modifiers(modifiers, key);
+    harness.run();
+}
+
+fn click(harness: &mut Harness<'_, Owner>, at: Pos2, modifiers: Modifiers) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    harness.event(Event::PointerMoved(at));
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        });
+    }
+    harness.run();
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+}
+
+#[test]
+fn rc_diagram_canvas_6_1_nodes_are_named_groups_described_by_their_links() {
+    let mut harness = canvas(false);
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Plant");
+    let filter = harness.get_by_role_and_label(Role::Group, "Filter");
+    let node = filter.accesskit_node();
+    let description = node.description().unwrap_or_default();
+    assert!(description.contains("Takes out the grit."), "{description}");
+    assert!(
+        description.contains("Comes from Inlet (feed)."),
+        "{description}"
+    );
+    assert_eq!(node.data().role_description(), Some("node"));
+}
+
+#[test]
+fn rc_diagram_canvas_4_1_a_press_selects_a_node_and_shift_adds() {
+    let mut harness = canvas(false);
+    harness.run();
+    let inlet = harness
+        .get_by_role_and_label(Role::Group, "Inlet")
+        .rect()
+        .center();
+    let outlet = harness
+        .get_by_role_and_label(Role::Group, "Outlet")
+        .rect()
+        .center();
+    click(&mut harness, inlet, Modifiers::NONE);
+    assert_eq!(harness.state().selection, BTreeSet::from(["a".to_owned()]));
+    click(&mut harness, outlet, Modifiers::SHIFT);
+    assert_eq!(
+        harness.state().selection,
+        BTreeSet::from(["a".to_owned(), "c".to_owned()])
+    );
+    let empty = harness
+        .get_by_role_and_label(Role::Group, "Inlet")
+        .rect()
+        .left_bottom()
+        + vec2(-30.0, 60.0);
+    click(&mut harness, empty, Modifiers::NONE);
+    assert!(
+        harness.state().selection.is_empty(),
+        "the background clears it"
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_4_4_arrow_keys_move_a_node_one_grid_step_in_edit_mode() {
+    let mut harness = canvas(true);
+    harness.run();
+    focus_node(&mut harness, "Filter");
+    press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
+    press_key(&mut harness, Key::ArrowDown, Modifiers::SHIFT);
+    let filter = &harness.state().nodes[1];
+    assert_eq!(pos2(filter.x, filter.y), pos2(210.0, 130.0));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Filter")
+            .is_focused()
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_6_3_arrow_keys_move_focus_to_connected_nodes_outside_edit_mode() {
+    let mut harness = canvas(false);
+    harness.run();
+    focus_node(&mut harness, "Filter");
+    press_key(&mut harness, Key::ArrowLeft, Modifiers::NONE);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Inlet")
+            .is_focused()
+    );
+    press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Outlet")
+            .is_focused()
+    );
+    press_key(&mut harness, Key::ArrowUp, Modifiers::NONE);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Outlet")
+            .is_focused(),
+        "no connected node lies above the outlet"
+    );
+    let inlet = &harness.state().nodes[0];
+    assert_eq!(pos2(inlet.x, inlet.y), Pos2::ZERO, "nothing moved");
+}
+
+#[test]
+fn rc_diagram_canvas_4_5_delete_removes_a_node_with_its_edges_and_moves_focus() {
+    let mut harness = canvas(true);
+    harness.run();
+    focus_node(&mut harness, "Inlet");
+    press_key(&mut harness, Key::Delete, Modifiers::NONE);
+    let owner = harness.state();
+    assert_eq!(
+        owner
+            .nodes
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect::<Vec<_>>(),
+        ["b", "c"]
+    );
+    assert!(owner.edges.is_empty(), "both edges touched the inlet");
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Filter")
+            .is_focused()
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_5_2_a_pressed_port_connects_to_the_node_enter_ends_on() {
+    let mut harness = canvas(true);
+    harness.run();
+    harness.get_by_label("Inlet, out").click();
+    harness.run();
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        harness.state().connected,
+        Some(DiagramConnection {
+            source: "a".to_owned(),
+            source_port: Some("out".to_owned()),
+            target: "c".to_owned(),
+            target_port: None,
+        })
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_5_2_escape_gives_up_a_started_connection() {
+    let mut harness = canvas(true);
+    harness.run();
+    harness.get_by_label("Inlet, out").click();
+    harness.run();
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Escape, Modifiers::NONE);
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Enter, Modifiers::NONE);
+    assert_eq!(harness.state().connected, None);
+}
+
+#[test]
+fn rc_diagram_canvas_3_2_the_zoom_stays_between_its_limits() {
+    let mut harness = canvas(false);
+    harness.run();
+    for _ in 0..12 {
+        harness.get_by_label("Zoom in").click();
+        harness.run();
+    }
+    let zoom = harness.state().viewport.zoom;
+    assert!(
+        (zoom - 400.0).abs() < 1e-3,
+        "the zoom stops at 400%: {zoom}"
+    );
+    harness.get_by_label("Fit to view").click();
+    harness.run();
+    let zoom = harness.state().viewport.zoom;
+    assert!(
+        (25.0..=100.0).contains(&zoom),
+        "fit zooms no higher than 100%: {zoom}"
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_6_4_the_outline_lists_nodes_with_links_that_focus_entries() {
+    let mut harness = canvas(true);
+    harness.run();
+    harness.get_by_label("Outline").click();
+    harness.run();
+    assert_eq!(harness.state().view, DiagramView::Outline);
+    harness.get_by_role_and_label(Role::List, "Outline");
+    harness.get_by_label("Filter (feed)").click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::ListItem, "Filter")
+            .is_focused()
+    );
+    harness
+        .get_by_label("Remove connection from Inlet to Outlet")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .edges
+            .iter()
+            .map(|edge| edge.id.as_str())
+            .collect::<Vec<_>>(),
+        ["ab"]
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_4_3_dragging_a_node_moves_it_snapped_to_the_grid() {
+    let mut harness = canvas(true);
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Group, "Outlet")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    for step in 1..=3 {
+        harness.event(Event::PointerMoved(from + vec2(11.0, 6.0) * step as f32));
+        harness.run();
+    }
+    harness.event(Event::PointerButton {
+        pos: from + vec2(33.0, 18.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    let outlet = &harness.state().nodes[2];
+    assert_eq!(pos2(outlet.x, outlet.y), pos2(230.0, -40.0));
+}
+
+#[test]
+fn rc_diagram_canvas_5_3_a_pressed_palette_item_asks_for_a_node_mid_view() {
+    let mut harness = canvas(false);
+    harness.run();
+    harness.get_by_label("Tank").click();
+    harness.run();
+    assert_eq!(harness.state().added, None, "only in edit mode");
+    harness.state_mut().editing = true;
+    harness.run();
+    harness.get_by_label("Tank").click();
+    harness.run();
+    let added = harness.state().added.clone().expect("a node was asked for");
+    assert_eq!(added.kind, "tank");
+    assert_eq!(
+        (added.x % 10.0, added.y % 10.0),
+        (0.0, 0.0),
+        "snapped: {added:?}"
+    );
+}

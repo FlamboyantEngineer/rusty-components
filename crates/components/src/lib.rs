@@ -14,13 +14,15 @@
 //! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
 //! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
 //! columns and step list editors;
-//! character grids, emoji pickers, QR codes and barcodes.
+//! character grids, emoji pickers, QR codes and barcodes; and annotation layers with their
+//! margins.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
 //! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
 
 mod action_row;
+mod annotation_layer;
 mod ascii_digits;
 mod asset_picker;
 mod attachment;
@@ -72,6 +74,7 @@ mod conversation;
 mod dashboard_grid;
 mod date_time_field;
 mod description_list;
+mod diagram_canvas;
 mod diff;
 mod dock;
 mod drag_handle;
@@ -175,6 +178,11 @@ mod zoom_control;
 mod zoom_view;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+pub use annotation_layer::{
+    AnchoredAnnotation, Annotation, AnnotationCardState, AnnotationLayer, AnnotationLayerResponse,
+    AnnotationMargin, AnnotationMarkerState, AnnotationPresentation, AnnotationTargets,
+    CardCrowding, CardInput, CardPlacement, find_annotation_at, stack_annotation_cards,
+};
 pub use asset_picker::{
     AssetPicker, AssetPickerItem, AssetPickerResponse, AssetSearchState, DEFAULT_SEARCH_DELAY,
 };
@@ -337,6 +345,14 @@ pub use date_time_field::{
     RelativeDateFieldResponse, RelativePreset,
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
+pub use diagram_canvas::{
+    DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH, DiagramCanvas, DiagramCanvasResponse,
+    DiagramConnection, DiagramDirection, DiagramEdge, DiagramEdgeEnd, DiagramEdgeRouting,
+    DiagramLink, DiagramNode, DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem,
+    DiagramPort, DiagramPortSide, DiagramRoute, DiagramView, DiagramViewport, MAX_ZOOM, MIN_ZOOM,
+    PortPlace, RouteSegment, diagram_bounds, find_connected_node, node_links, port_point,
+    route_diagram_edge, snap_to_grid, spread_parallel_edges,
+};
 pub use diff::{
     DiffKind, DiffWork, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences,
     diff_words, diff_words_with, split_lines, split_words,

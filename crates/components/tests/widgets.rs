@@ -235,3 +235,35 @@ fn select_picks_an_option() {
     harness.run();
     assert_eq!(*harness.state(), "pear");
 }
+
+// RC-MENU-1.2: a list taller than the room below its trigger scrolls, so its last option can
+// be reached and picked.
+#[test]
+fn long_select_scrolls_to_its_last_option() {
+    let options: Vec<(usize, String)> = (0..40).map(|n| (n, format!("Option {n}"))).collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, picked: &mut usize| {
+                let _ = ui.add(Select::new(picked, options.clone()));
+            },
+            0,
+        );
+    harness.get_by_role(Role::ComboBox).click();
+    harness.run();
+    let last = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Option 39");
+    assert!(
+        last.rect().bottom() > 300.0,
+        "the last option starts out of view"
+    );
+    last.scroll_to_me();
+    harness.run();
+    let last = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Option 39");
+    assert!(
+        last.rect().bottom() <= 300.0,
+        "scrolling brings it into view"
+    );
+    last.click();
+    harness.run();
+    assert_eq!(*harness.state(), 39);
+}
