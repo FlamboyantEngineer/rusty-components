@@ -2,7 +2,8 @@
 // controls are a little taller): steps the find bar to its second match and opens its options
 // menu, in the search pane chooses the second result and shows the replace controls, and submits
 // the form so its fields and problem list show their validation; selects a form layout node; opens the property panel's
-// Shadow card.
+// Shadow card; presses Next on the empty first step of the wizard and the first question of the
+// questionnaire so both show why they stay.
 const positions = {
   reference: {
     'find-bar': [
@@ -16,6 +17,8 @@ const positions = {
     form: [[97, 783]],
     'form-layout': [[300, 477]],
     'property-panel': [[100, 822]],
+    wizard: [[636, 533]],
+    questionnaire: [[536, 462]],
   },
   shadcn: {
     'find-bar': [
@@ -29,6 +32,8 @@ const positions = {
     form: [[100, 885]],
     'form-layout': [[300, 519]],
     'property-panel': [[101, 841]],
+    wizard: [[635, 579]],
+    questionnaire: [[535, 474]],
   },
 };
 

@@ -135,6 +135,10 @@ pub enum Lab {
     PropertyPanel,
     /// The four-side property strip.
     FourSidePropertyStrip,
+    /// The wizard.
+    Wizard,
+    /// The questionnaire.
+    Questionnaire,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -336,6 +340,8 @@ impl Lab {
         Self::FormLayout,
         Self::PropertyPanel,
         Self::FourSidePropertyStrip,
+        Self::Wizard,
+        Self::Questionnaire,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -464,6 +470,8 @@ impl Lab {
             Self::FormLayout => "form-layout",
             Self::PropertyPanel => "property-panel",
             Self::FourSidePropertyStrip => "four-side-property-strip",
+            Self::Wizard => "wizard",
+            Self::Questionnaire => "questionnaire",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -598,6 +606,8 @@ impl Lab {
             Self::FormLayout => "Form layout",
             Self::PropertyPanel => "Property panel",
             Self::FourSidePropertyStrip => "Four-side property strip",
+            Self::Wizard => "Wizard",
+            Self::Questionnaire => "Questionnaire",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -788,6 +798,12 @@ impl Lab {
             }
             Self::FourSidePropertyStrip => {
                 "A value for each side of a box, with sides linked by pair or all four."
+            }
+            Self::Wizard => {
+                "A task in steps, each checked before the next, with Back, Skip and Finish."
+            }
+            Self::Questionnaire => {
+                "A few questions with choices or a line of text, one at a time or all at once."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1054,6 +1070,8 @@ impl Lab {
             Self::FourSidePropertyStrip => {
                 form_labs::four_side_property_strip(ui, &mut state.forms);
             }
+            Self::Wizard => form_labs::wizard(ui, &mut state.forms),
+            Self::Questionnaire => form_labs::questionnaire(ui, &mut state.forms),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

@@ -49,6 +49,8 @@ same pull request.
 | [FORM-LAYOUT.md](FORM-LAYOUT.md) | Form layout and its designer |
 | [PROPERTY-PANEL.md](PROPERTY-PANEL.md) | Property panel, scope, sections, groups, cards, rows, strips and icon groups |
 | [FOUR-SIDE-PROPERTY-STRIP.md](FOUR-SIDE-PROPERTY-STRIP.md) | Four-side property strip |
+| [WIZARD.md](WIZARD.md) | Wizard |
+| [QUESTIONNAIRE.md](QUESTIONNAIRE.md) | Questionnaire |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
