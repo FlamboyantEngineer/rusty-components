@@ -148,6 +148,8 @@ pub enum Lab {
     FilterBar,
     /// The condition builder.
     ConditionBuilder,
+    /// The floating toolbar.
+    FloatingToolbar,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -355,6 +357,7 @@ impl Lab {
         Self::Questionnaire,
         Self::FilterBar,
         Self::ConditionBuilder,
+        Self::FloatingToolbar,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -489,6 +492,7 @@ impl Lab {
             Self::Questionnaire => "questionnaire",
             Self::FilterBar => "filter-bar",
             Self::ConditionBuilder => "condition-builder",
+            Self::FloatingToolbar => "floating-toolbar",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -629,6 +633,7 @@ impl Lab {
             Self::Questionnaire => "Questionnaire",
             Self::FilterBar => "Filter bar",
             Self::ConditionBuilder => "Condition builder",
+            Self::FloatingToolbar => "Floating toolbar",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -835,6 +840,9 @@ impl Lab {
             }
             Self::ConditionBuilder => {
                 "A boolean expression as nested groups of rules that match all or any."
+            }
+            Self::FloatingToolbar => {
+                "A row of controls floating over a selection, which never takes focus as it opens."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1107,6 +1115,7 @@ impl Lab {
             Self::Questionnaire => form_labs::questionnaire(ui, &mut state.forms),
             Self::FilterBar => form_labs::filter_bar(ui, &mut state.forms),
             Self::ConditionBuilder => form_labs::condition_builder(ui, &mut state.forms),
+            Self::FloatingToolbar => form_labs::floating_toolbar(ui, &mut state.forms),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),
