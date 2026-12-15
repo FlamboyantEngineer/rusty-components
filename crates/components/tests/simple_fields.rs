@@ -139,7 +139,7 @@ fn inline_escape_cancels() {
     assert!(!harness.state().dirty);
     harness.key_press(Key::Tab);
     harness.run();
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits.len(), 0, "nothing commits");
 }
 
 // RC-INLINE-TEXT-FIELD-1.2: focus leaving a changed draft commits it.
@@ -334,7 +334,7 @@ fn boolean_read_only_and_restore() {
         .get_by_role_and_label(Role::CheckBox, "Notify")
         .click();
     harness.run();
-    assert!(harness.state().commits.is_empty());
+    assert_eq!(harness.state().commits.len(), 0, "nothing commits");
 
     let mut harness = boolean_harness(Some(true), |field| {
         field.committed(Some(false)).show_restore_button(true)
