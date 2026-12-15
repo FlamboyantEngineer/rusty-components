@@ -5,12 +5,13 @@ use std::ops::Range;
 
 use egui::{
     Align2, Color32, FontId, Galley, Pos2, Rect, Stroke, Ui, pos2,
-    text::{LayoutJob, TextFormat},
+    text::{CCursor, LayoutJob, TextFormat},
+    vec2,
 };
 use rusty_theme::Theme;
 
-use super::Metrics;
-use crate::CodeToken;
+use super::{Metrics, diagnostics::Mark, edit::byte_to_char};
+use crate::{CodeToken, Severity};
 
 /// The colours of the token types (`.ui-code-editor__token[data-token]`).
 #[derive(Clone, Copy, Hash)]
@@ -178,9 +179,9 @@ pub(crate) fn gutter(
     theme: &Theme,
     metrics: &Metrics,
     rect: Rect,
-    galley: &Galley,
-    galley_pos: Pos2,
+    (galley, galley_pos): (&Galley, Pos2),
     first_line_number: usize,
+    severity: &dyn Fn(usize) -> Option<Color32>,
 ) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let corner = rusty_theme::radius(theme.tokens.radius);
@@ -205,13 +206,14 @@ pub(crate) fn gutter(
     for placed in &galley.rows {
         let top = galley_pos.y + placed.pos.y;
         if starts_line && top + metrics.line >= rect.top() && top <= rect.bottom() {
-            // `.ui-code-editor__line-number { padding-inline-end: pad; text-align: end }`.
+            // `.ui-code-editor__line-number { padding-inline-end: pad; text-align: end }`; a line
+            // with a problem takes its severity's tone (the mono face has no strong weight).
             painter.text(
                 pos2(rect.right() - metrics.pad, top + metrics.line / 2.0),
                 Align2::RIGHT_CENTER,
                 number.to_string(),
                 font.clone(),
-                theme.muted(),
+                severity(number - first_line_number).unwrap_or_else(|| theme.muted()),
             );
         }
         if placed.ends_with_newline {
@@ -223,5 +225,39 @@ pub(crate) fn gutter(
         if top > rect.bottom() {
             break;
         }
+    }
+}
+
+/// The problems' places along the scroll track (`.ui-code-editor__scroll-marker`): `min-height:
+/// 2px`, the danger tone for errors and the warning fill for warnings, at the right edge of `rect`.
+pub(crate) fn scroll_marks(
+    ui: &Ui,
+    theme: &Theme,
+    rect: Rect,
+    galley: &Galley,
+    marks: &[Mark],
+    source: &str,
+) {
+    let total = galley.rect.height().max(1.0);
+    let width = ui.spacing().scroll.bar_width.min(6.0);
+    let track = Rect::from_min_max(
+        pos2(rect.right() - width - 2.0, rect.top() + 2.0),
+        rect.max - vec2(2.0, 2.0),
+    );
+    let painter = ui.painter().with_clip_rect(track);
+    for mark in marks {
+        let start = galley.pos_from_cursor(CCursor::new(byte_to_char(source, mark.range.start)));
+        let end = galley.pos_from_cursor(CCursor::new(byte_to_char(source, mark.range.end)));
+        let top = track.top() + track.height() * start.top() / total;
+        let height = (track.height() * (end.bottom() - start.top()) / total).max(2.0);
+        let color = match mark.severity {
+            Severity::Error => theme.tokens.danger.color(),
+            Severity::Warning => theme.tokens.warning_fill.color(),
+        };
+        painter.rect_filled(
+            Rect::from_min_size(pos2(track.left(), top), vec2(track.width(), height)),
+            0.0,
+            color,
+        );
     }
 }
