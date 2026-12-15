@@ -422,6 +422,8 @@ pub struct AvatarGroup {
     size: Size,
     label: Option<String>,
     strip: bool,
+    /// Drawn only, kept from assistive technology, as a row's decoration.
+    pub(crate) decorative: bool,
 }
 
 impl AvatarGroup {
@@ -433,6 +435,7 @@ impl AvatarGroup {
             size: Size::Md,
             label: None,
             strip: false,
+            decorative: false,
         }
     }
 
@@ -490,13 +493,20 @@ impl Widget for AvatarGroup {
             Size::Lg => 12.0,
         };
         let spacing = if self.strip { 4.0 } else { -overlap };
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Group)
-            .accessibility_label(label);
+        let builder = if self.decorative {
+            UiBuilder::new()
+        } else {
+            UiBuilder::new()
+                .accessibility_role(Role::Group)
+                .accessibility_label(label)
+        };
         row_scope(ui, builder, egui::Align::Center, |ui| {
             ui.spacing_mut().item_spacing.x = spacing;
             for person in self.people.iter().take(visible) {
                 let mut avatar = person.clone().size(self.size);
+                if self.decorative {
+                    avatar = avatar.decorative(true);
+                }
                 avatar.ring = !self.strip;
                 ui.add(avatar);
             }
@@ -523,7 +533,9 @@ impl Widget for AvatarGroup {
                     "people"
                 };
                 let name = format!("{} more {people}: {}", hidden.len(), hidden.join(", "));
-                response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+                if !self.decorative {
+                    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+                }
                 let painter = ui.painter();
                 let corner = CornerRadius::from(side / 2.0);
                 if !self.strip {

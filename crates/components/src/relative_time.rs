@@ -215,7 +215,7 @@ pub fn describe_relative_time(
 }
 
 /// `text` with its first letter upper-cased, or lower-cased when `upper` is false.
-fn recase(text: &str, upper: bool) -> String {
+pub(crate) fn recase(text: &str, upper: bool) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {
         let first: String = if upper {

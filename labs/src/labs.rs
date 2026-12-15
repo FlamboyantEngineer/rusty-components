@@ -211,6 +211,8 @@ pub enum Lab {
     ChatStream,
     /// The chat.
     Chat,
+    /// The chat list.
+    ChatList,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -448,6 +450,7 @@ impl Lab {
         Self::ChatModelPicker,
         Self::ChatStream,
         Self::Chat,
+        Self::ChatList,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -612,6 +615,7 @@ impl Lab {
             Self::ChatModelPicker => "chat-model-picker",
             Self::ChatStream => "chat-stream",
             Self::Chat => "chat",
+            Self::ChatList => "chat-list",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -782,6 +786,7 @@ impl Lab {
             Self::ChatModelPicker => "Chat model picker",
             Self::ChatStream => "Chat stream",
             Self::Chat => "Chat",
+            Self::ChatList => "Chat list",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -1076,6 +1081,9 @@ impl Lab {
             Self::ChatStream => "A streamed reply folded event by event into a message's parts.",
             Self::Chat => {
                 "A conversation in one widget: header, transcript, thinking line, composer and disclaimer."
+            }
+            Self::ChatList => {
+                "The conversations to open: New chat, search, rows with avatars, last messages and unread counts, and Load more."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1392,6 +1400,7 @@ impl Lab {
             }
             Self::ChatStream => conversation_labs::chat_stream(ui, &mut state.conversation),
             Self::Chat => conversation_labs::chat(ui, &mut state.conversation),
+            Self::ChatList => conversation_labs::chat_list(ui, &mut state.conversation),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

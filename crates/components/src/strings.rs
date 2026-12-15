@@ -1901,3 +1901,85 @@ pub fn chat_model_trigger(model: &str, effort: Option<&str>) -> String {
         None => format!("Model: {model}"),
     }
 }
+
+/// `loadMore`: asks a list for its next items.
+pub const LOAD_MORE: &str = "Load more";
+
+/// `conversations`: the default name of a list of conversations.
+pub const CONVERSATIONS: &str = "Conversations";
+/// `searchConversations`: names and hints the search field of a list of conversations.
+pub const SEARCH_CONVERSATIONS: &str = "Search conversations";
+/// `newChat`: starts a new conversation.
+pub const NEW_CHAT: &str = "New chat";
+/// `noConversations`: fills a list that has no conversations.
+pub const NO_CONVERSATIONS: &str = "No conversations yet";
+/// `noMatchingConversations`: fills a list whose search matches no conversation.
+pub const NO_MATCHING_CONVERSATIONS: &str = "No matching conversations";
+/// `loadingConversations`: announces that the conversations are loading.
+pub const LOADING_CONVERSATIONS: &str = "Loading conversations";
+/// `loadingMoreConversations`: announces that more conversations are loading.
+pub const LOADING_MORE_CONVERSATIONS: &str = "Loading more conversations";
+/// `conversationMuted`: marks a conversation whose notifications are off.
+pub const CONVERSATION_MUTED: &str = "Muted";
+
+/// `unreadMessages`: reads a conversation's unread count.
+#[must_use]
+pub fn unread_messages(count: u32) -> String {
+    if count == 1 {
+        "1 unread message".to_owned()
+    } else {
+        format!("{count} unread messages")
+    }
+}
+
+/// What a conversation row says about its conversation, in reading order
+/// (`ChatConversationLabelParts`).
+#[derive(Clone, Debug, Default)]
+pub struct ConversationLabelParts<'a> {
+    /// The conversation's title.
+    pub title: &'a str,
+    /// The other person's presence, in a one-to-one conversation.
+    pub presence: Option<&'a str>,
+    /// How many messages the reader has not read.
+    pub unread_count: u32,
+    /// The reader turned the conversation's notifications off.
+    pub muted: bool,
+    /// The host's mark on the conversation, in words.
+    pub status: Option<&'a str>,
+    /// What a participant is doing right now.
+    pub activity: Option<&'a str>,
+    /// When the last message arrived, as the row shows it.
+    pub time: Option<&'a str>,
+}
+
+/// `conversationLabel`: names a conversation row from what it shows.
+#[must_use]
+pub fn conversation_label(parts: &ConversationLabelParts<'_>) -> String {
+    let mut label = parts.title.to_owned();
+    let mut add = |part: &str| {
+        label.push_str(", ");
+        label.push_str(part);
+    };
+    if let Some(presence) = parts.presence {
+        add(presence);
+    }
+    if parts.unread_count > 0 {
+        add(&unread_messages(parts.unread_count));
+    }
+    if parts.muted {
+        add("muted");
+    }
+    for part in [parts.status, parts.activity, parts.time]
+        .into_iter()
+        .flatten()
+    {
+        add(part);
+    }
+    label
+}
+
+/// `conversationMenu`: names a conversation's context menu.
+#[must_use]
+pub fn conversation_menu(title: &str) -> String {
+    format!("Actions for {title}")
+}
