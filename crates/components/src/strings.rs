@@ -103,3 +103,46 @@ pub fn rating_value(value: f64, max: u32) -> String {
     let value = (value * 10.0).round() / 10.0;
     format!("{value} out of {max}")
 }
+
+/// `patternMismatch`: a value not in its expected format.
+pub const PATTERN_MISMATCH: &str = "Enter a value in the expected format.";
+
+/// `characterPosition`: names one cell of a pin input.
+pub fn character_position(position: usize, length: usize) -> String {
+    format!("Character {position} of {length}")
+}
+
+/// `maskIncomplete`: a masked value with empty slots.
+pub const MASK_INCOMPLETE: &str = "Enter the complete value.";
+
+/// `maskTooLong`: a paste refused because it holds more than the mask.
+pub const MASK_TOO_LONG: &str = "Too long for this format. Nothing was pasted.";
+
+/// `noColor`: names an empty color swatch.
+pub const NO_COLOR: &str = "No color";
+
+/// `colorSwatches`: names a color swatch picker.
+pub const COLOR_SWATCHES: &str = "Color swatches";
+
+/// `gridSizePicker`: names a grid size picker.
+pub const GRID_SIZE_PICKER: &str = "Table size";
+
+/// `gridSize`: a grid size picker's readout, such as `3 × 4`.
+pub fn grid_size(rows: usize, columns: usize) -> String {
+    format!("{rows} × {columns}")
+}
+
+/// `gridSizeCell`: names a grid size picker's cell, such as `3 rows by 4 columns`.
+pub fn grid_size_cell(rows: usize, columns: usize) -> String {
+    let rows = if rows == 1 {
+        "1 row".to_owned()
+    } else {
+        format!("{rows} rows")
+    };
+    let columns = if columns == 1 {
+        "1 column".to_owned()
+    } else {
+        format!("{columns} columns")
+    };
+    format!("{rows} by {columns}")
+}

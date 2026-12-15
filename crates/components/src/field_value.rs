@@ -49,6 +49,9 @@ pub(crate) fn restore_button(ui: &mut Ui, id: Id, label: &str, size: Size) -> Re
     .inner
 }
 
+/// A caller's check of a text value.
+pub(crate) type TextCheck<'a> = Box<dyn Fn(&str) -> Vec<crate::Issue> + 'a>;
+
 /// A caller's check of a field's value.
 pub(crate) type Check<'a, T> = Box<dyn Fn(T) -> Vec<crate::Issue> + 'a>;
 

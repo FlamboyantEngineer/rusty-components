@@ -23,6 +23,10 @@ same pull request.
 | [BOOLEAN-FIELD.md](BOOLEAN-FIELD.md) | Boolean field |
 | [CHOICE-GROUP.md](CHOICE-GROUP.md) | Choice group, radio group, multiple choice |
 | [RATING-FIELD.md](RATING-FIELD.md) | Rating field, rating |
+| [PIN-INPUT.md](PIN-INPUT.md) | Pin input |
+| [MASKED-TEXT-FIELD.md](MASKED-TEXT-FIELD.md) | Masked text field |
+| [COLOR-SWATCH.md](COLOR-SWATCH.md) | Color swatch, swatch picker, swatch button |
+| [GRID-SIZE-PICKER.md](GRID-SIZE-PICKER.md) | Grid size picker |
 | [NUMBER-FIELD.md](NUMBER-FIELD.md) | Number field, exact decimals |
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |

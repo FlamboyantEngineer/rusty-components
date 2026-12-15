@@ -1,12 +1,14 @@
 //! The simple field labs: textarea, input group, inline text field, search field, boolean field,
-//! choice group and rating field.
+//! choice group, rating field, pin input, masked text field, color swatches and grid size picker.
 
 use egui::{RichText, Ui};
 use rusty_components::{
-    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, ChoiceOrientation, Glyph,
-    InlineTextField, InputGroup, InputGroupButton, InputGroupText, Issue, MultiChoiceGroup,
-    PickResponse, Rating, RatingField, RatingStep, SearchField, SearchLabelLayout, Size, Textarea,
-    ValidationMode,
+    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, ChoiceOrientation, ColorSwatch,
+    ColorSwatchButton, ColorSwatchPicker, Glyph, GridSize, GridSizePicker, InlineTextField,
+    InputGroup, InputGroupButton, InputGroupText, Issue, MaskedTextField, MultiChoiceGroup,
+    PickResponse, PinInput, PinInputType, Rating, RatingField, RatingStep, SearchField,
+    SearchLabelLayout, Size, SwatchItem, SwatchLayout, SwatchSize, Textarea, ValidationMode,
+    Variant,
 };
 
 use crate::section::{caption, section};
@@ -47,6 +49,10 @@ pub struct SimpleFieldState {
     toppings: Vec<&'static str>,
     days: Vec<&'static str>,
     ratings: [Option<f64>; 6],
+    pins: [String; 7],
+    masked: [String; 7],
+    swatches: [Option<String>; 3],
+    table: Option<GridSize>,
 }
 
 impl Default for SimpleFieldState {
@@ -97,6 +103,30 @@ impl Default for SimpleFieldState {
             toppings: vec!["olives"],
             days: vec!["mon", "wed"],
             ratings: [Some(3.0), Some(3.5), None, Some(4.0), Some(2.0), Some(5.0)],
+            pins: [
+                String::new(),
+                "4821".to_owned(),
+                "AB12".to_owned(),
+                "123".to_owned(),
+                "246810".to_owned(),
+                "9184".to_owned(),
+                "5512".to_owned(),
+            ],
+            masked: [
+                String::new(),
+                "abc1234".to_owned(),
+                "K1A0B1".to_owned(),
+                "55512".to_owned(),
+                "4155550123".to_owned(),
+                "2025550147".to_owned(),
+                "6175550199".to_owned(),
+            ],
+            swatches: [
+                Some("#2563eb".to_owned()),
+                Some("rgb(22, 163, 74)".to_owned()),
+                None,
+            ],
+            table: None,
         }
     }
 }
@@ -724,5 +754,318 @@ pub fn rating_field(ui: &mut Ui, state: &mut SimpleFieldState) {
     );
     for (name, response) in responses {
         state.log_pick(name, &response);
+    }
+}
+
+/// The pin input lab.
+pub fn pin_input(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut responses = Vec::new();
+    section(
+        ui,
+        "Codes",
+        "Typing advances, Backspace erases and moves back, the arrows move, a paste fills from the \
+         focused cell, Ctrl+A selects the whole code. A finished code commits and completes.",
+        |ui| {
+            row(ui, |ui| {
+                let response = PinInput::new("Verification code", &mut state.pins[0], 6)
+                    .separators(&[3])
+                    .description("Six digits, read as two groups")
+                    .width(340.0)
+                    .show(ui);
+                responses.push(("Verification code", response));
+                let response = PinInput::new("PIN", &mut state.pins[1], 4)
+                    .concealed(true)
+                    .placeholder("○")
+                    .width(240.0)
+                    .show(ui);
+                responses.push(("PIN", response));
+                let response = PinInput::new("Voucher", &mut state.pins[2], 6)
+                    .kind(PinInputType::Alphanumeric)
+                    .placeholder("·")
+                    .size(Size::Sm)
+                    .width(280.0)
+                    .show(ui);
+                responses.push(("Voucher", response));
+            });
+        },
+    );
+    section(
+        ui,
+        "Field behaviour",
+        "A partly filled code is invalid; dirty against a committed code with restore; read only \
+         and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                let response = PinInput::new("Partial code", &mut state.pins[3], 6)
+                    .required(true)
+                    .width(320.0)
+                    .show(ui);
+                responses.push(("Partial", response));
+                let response = PinInput::new("Saved code", &mut state.pins[4], 6)
+                    .committed("135790")
+                    .show_restore_button(true)
+                    .size(Size::Lg)
+                    .width(420.0)
+                    .show(ui);
+                responses.push(("Saved", response));
+            });
+            row(ui, |ui| {
+                let _ = PinInput::new("Read-only code", &mut state.pins[5], 4)
+                    .read_only(true)
+                    .width(240.0)
+                    .show(ui);
+                let _ = PinInput::new("Disabled code", &mut state.pins[6], 4)
+                    .enabled(false)
+                    .width(240.0)
+                    .show(ui);
+            });
+        },
+    );
+    for (name, response) in responses {
+        if let Some(code) = &response.committed {
+            state.log(format!("{name} committed {code}"));
+        }
+        if let Some(code) = &response.completed {
+            state.log(format!("{name} completed {code}"));
+        }
+        if response.restored {
+            state.log(format!("{name} restored"));
+        }
+    }
+}
+
+/// The masked text field lab.
+pub fn masked_text_field(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut responses = Vec::new();
+    section(
+        ui,
+        "Masks",
+        "9 takes a digit, a a letter, A a letter in upper case and * either; other characters are \
+         separators, written once a slot after them is filled. The value is the raw characters.",
+        |ui| {
+            row(ui, |ui| {
+                let response =
+                    MaskedTextField::new("Phone", &mut state.masked[0], "(999) 999-9999")
+                        .description("Ten digits")
+                        .width(240.0)
+                        .show(ui);
+                responses.push(("Phone", response));
+                let response = MaskedTextField::new("Plate", &mut state.masked[1], "AAA-9999")
+                    .description("Letters become upper case")
+                    .width(200.0)
+                    .show(ui);
+                responses.push(("Plate", response));
+                let response = MaskedTextField::new("Postal code", &mut state.masked[2], "A9A 9A9")
+                    .size(Size::Sm)
+                    .width(180.0)
+                    .show(ui);
+                responses.push(("Postal code", response));
+            });
+        },
+    );
+    section(
+        ui,
+        "Field behaviour",
+        "An incomplete value is invalid; a paste too long for the mask is refused whole; dirty \
+         against a committed value with restore; read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                let response =
+                    MaskedTextField::new("Incomplete", &mut state.masked[3], "(999) 999-9999")
+                        .required(true)
+                        .width(240.0)
+                        .show(ui);
+                responses.push(("Incomplete", response));
+                let response =
+                    MaskedTextField::new("Saved phone", &mut state.masked[4], "(999) 999-9999")
+                        .committed("4155550100")
+                        .show_restore_button(true)
+                        .width(240.0)
+                        .show(ui);
+                responses.push(("Saved", response));
+            });
+            row(ui, |ui| {
+                let _ =
+                    MaskedTextField::new("Read-only phone", &mut state.masked[5], "(999) 999-9999")
+                        .read_only(true)
+                        .width(240.0)
+                        .show(ui);
+                let _ =
+                    MaskedTextField::new("Disabled phone", &mut state.masked[6], "(999) 999-9999")
+                        .enabled(false)
+                        .width(240.0)
+                        .show(ui);
+            });
+            for (name, value) in [("Phone", &state.masked[0]), ("Plate", &state.masked[1])] {
+                caption(ui, &format!("{name} value: {value:?}"));
+            }
+        },
+    );
+    for (name, response) in responses {
+        if let Some(raw) = &response.committed {
+            state.log(format!("{name} committed {raw:?}"));
+        }
+        if response.refused {
+            state.log(format!("{name} refused a paste"));
+        }
+    }
+}
+
+/// The sample palette: neutral, warm and cool colors in several notations.
+const PALETTE: [&str; 10] = [
+    "#111827", "#6b7280", "#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0891b2", "#2563eb",
+    "#7c3aed", "#db2777",
+];
+
+/// The color swatch lab.
+pub fn color_swatch(ui: &mut Ui, state: &mut SimpleFieldState) {
+    section(
+        ui,
+        "Swatches",
+        "Each named by its color, or by a given name; a translucent color shows the checkerboard, \
+         and text no swatch reads draws an empty one named No color.",
+        |ui| {
+            for (color, size) in [
+                (Some("#336699"), SwatchSize::Xs),
+                (Some("rgb(220, 38, 38)"), SwatchSize::Sm),
+                (Some("hsl(142, 71%, 45%)"), SwatchSize::Md),
+                (Some("#2563eb80"), SwatchSize::Lg),
+                (Some("hsb(45, 90%, 95%)"), SwatchSize::Xl),
+                (None, SwatchSize::Lg),
+                (Some("red"), SwatchSize::Lg),
+            ] {
+                ui.horizontal(|ui| {
+                    let swatch = ColorSwatch::new(color).size(size);
+                    let name = swatch.name();
+                    ui.add(swatch);
+                    caption(ui, &format!("{} – {name}", color.unwrap_or("nothing")));
+                });
+            }
+        },
+    );
+    let mut picks = Vec::new();
+    section(
+        ui,
+        "Swatch pickers",
+        "One tab stop; the arrows move between swatches past disabled ones, Enter, Space or a \
+         press picks. Every item of the picked color shows as picked, whatever its spelling.",
+        |ui| {
+            row(ui, |ui| {
+                column(ui, 280.0, |ui| {
+                    caption(ui, "Grid");
+                    let mut picker =
+                        ColorSwatchPicker::new(&mut state.swatches[0]).label("Accent color");
+                    for color in PALETTE {
+                        picker = picker.item(SwatchItem::new(color));
+                    }
+                    let response = picker
+                        .item(SwatchItem::new("#000000").disabled(true))
+                        .item(SwatchItem::new("rgb(37, 99, 235)").color_name("Ocean"))
+                        .show(ui);
+                    picks.push(("Accent color", response.picked));
+                });
+                column(ui, 120.0, |ui| {
+                    caption(ui, "Stack, large");
+                    let response = ColorSwatchPicker::new(&mut state.swatches[1])
+                        .label("Status color")
+                        .layout(SwatchLayout::Stack)
+                        .size(SwatchSize::Lg)
+                        .item(SwatchItem::new("#16a34a").color_name("Done"))
+                        .item(SwatchItem::new("#ca8a04").color_name("Waiting"))
+                        .item(SwatchItem::new("#dc2626").color_name("Blocked"))
+                        .show(ui);
+                    picks.push(("Status color", response.picked));
+                });
+                column(ui, 200.0, |ui| {
+                    caption(ui, "Small, disabled");
+                    let mut picker = ColorSwatchPicker::new(&mut state.swatches[2])
+                        .label("Disabled colors")
+                        .size(SwatchSize::Sm)
+                        .enabled(false);
+                    for color in &PALETTE[..6] {
+                        picker = picker.item(SwatchItem::new(*color));
+                    }
+                    let _ = picker.show(ui);
+                });
+            });
+        },
+    );
+    section(
+        ui,
+        "Swatch buttons",
+        "An icon button over a bar of the color it applies; the color names the button's \
+         description.",
+        |ui| {
+            ui.horizontal(|ui| {
+                let accent = state.swatches[0].clone();
+                ui.add(ColorSwatchButton::new(Glyph::Bold, "Text color").color(accent.as_deref()));
+                ui.add(
+                    ColorSwatchButton::new(Glyph::PencilSquare, "Fill color")
+                        .color(Some("#fde047"))
+                        .variant(Variant::Secondary),
+                );
+                ui.add(ColorSwatchButton::new(Glyph::Bold, "No color").color(None));
+                ui.add(
+                    ColorSwatchButton::new(Glyph::Bold, "Small text color")
+                        .color(Some("#dc2626"))
+                        .size(Size::Sm),
+                );
+                ui.add(
+                    ColorSwatchButton::new(Glyph::Bold, "Disabled color")
+                        .color(Some("#16a34a"))
+                        .enabled(false),
+                );
+            });
+        },
+    );
+    for (name, picked) in picks {
+        if let Some(color) = picked {
+            state.log(format!("{name} picked {color}"));
+        }
+    }
+}
+
+/// The grid size picker lab.
+pub fn grid_size_picker(ui: &mut Ui, state: &mut SimpleFieldState) {
+    let mut chosen = None;
+    section(
+        ui,
+        "Table size",
+        "Hover or focus a cell to preview; the grid grows one past the preview up to its maximum. \
+         The arrows, Home and End move; Ctrl with Home or End reaches the corners.",
+        |ui| {
+            row(ui, |ui| {
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Up to 10 by 10");
+                    chosen = GridSizePicker::new().show(ui).selected.or(chosen);
+                });
+                column(ui, 260.0, |ui| {
+                    caption(ui, "Up to 6 by 8, showing 3 by 3");
+                    chosen = GridSizePicker::new()
+                        .label("Small table size")
+                        .max(6, 8)
+                        .min(3, 3)
+                        .show(ui)
+                        .selected
+                        .or(chosen);
+                });
+                column(ui, 200.0, |ui| {
+                    caption(ui, "Disabled");
+                    let _ = GridSizePicker::new()
+                        .label("Disabled table size")
+                        .enabled(false)
+                        .show(ui);
+                });
+            });
+            let text = state.table.map_or_else(
+                || "No table chosen yet".to_owned(),
+                |size| format!("Chose {} by {}", size.rows, size.columns),
+            );
+            caption(ui, &text);
+        },
+    );
+    if let Some(size) = chosen {
+        state.table = Some(size);
+        state.log(format!("Chose {} × {}", size.rows, size.columns));
     }
 }

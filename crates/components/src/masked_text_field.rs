@@ -1,0 +1,249 @@
+//! Masked text field: a text field with a fixed token mask (`specs/MASKED-TEXT-FIELD.md`, after
+//! ui-components' `MaskedTextField`).
+
+use egui::{
+    Event, Id, Key, Modifiers, Ui,
+    text::{CCursor, CCursorRange},
+    text_edit::TextEditState,
+};
+
+use crate::{
+    Issue, TextField, TextFieldResponse, Validity,
+    field_value::{FieldOptions, TextCheck, field_option_setters},
+    strings,
+    text_mask::{MaskEdit, MaskToken, TextMask, default_mask_tokens},
+};
+
+/// What a masked field keeps between frames.
+#[derive(Clone, Default)]
+struct Memory {
+    /// The text control's id, which the text field derives.
+    control: Option<Id>,
+    /// A paste too long for the mask was refused; the field says so until its next edit.
+    refused: bool,
+}
+
+/// A text field with a fixed token mask, such as `(999) 999-9999` or `AAA-9999`, as
+/// ui-components' `MaskedTextField` (RC-MASKED-TEXT-FIELD-1). Its value is the raw characters the
+/// slots hold, never the separators; the text shows them formatted, each literal written once a
+/// slot after it is filled. Typing and pasting keep only what each slot accepts, and Backspace or
+/// Delete next to a separator removes the nearest character past it.
+///
+/// ```no_run
+/// # egui::__run_test_ui(|ui| {
+/// # let mut phone = String::new();
+/// use rusty_components::MaskedTextField;
+/// let edit = MaskedTextField::new("Phone", &mut phone, "(999) 999-9999").show(ui);
+/// if let Some(digits) = edit.committed {
+///     // Save the ten digits.
+/// }
+/// # });
+/// ```
+#[must_use = "show it with `.show(ui)`"]
+pub struct MaskedTextField<'a> {
+    options: FieldOptions,
+    value: &'a mut String,
+    committed: Option<&'a str>,
+    pattern: String,
+    tokens: Vec<(char, MaskToken)>,
+    placeholder: Option<String>,
+    validate: Option<TextCheck<'a>>,
+}
+
+impl<'a> MaskedTextField<'a> {
+    /// A field named `label` editing the raw characters `value` through `mask`: `9` takes a digit,
+    /// `a` a letter, `A` a letter in upper case and `*` a letter or a digit; every other character
+    /// is a literal, and `\` makes the next one literal.
+    pub fn new(label: impl Into<String>, value: &'a mut String, mask: impl Into<String>) -> Self {
+        Self {
+            options: FieldOptions::new(label.into()),
+            value,
+            committed: None,
+            pattern: mask.into(),
+            tokens: default_mask_tokens(),
+            placeholder: None,
+            validate: None,
+        }
+    }
+
+    field_option_setters!();
+
+    /// The committed raw value, which the caller controls: the field is dirty while the value
+    /// differs from it, and Escape and restore put it back.
+    pub fn committed(mut self, committed: &'a str) -> Self {
+        self.committed = Some(committed);
+        self
+    }
+
+    /// A token the mask reads, in place of a default one with the same character.
+    pub fn token(mut self, key: char, token: MaskToken) -> Self {
+        self.tokens.retain(|(existing, _)| *existing != key);
+        self.tokens.push((key, token));
+        self
+    }
+
+    /// The hint while empty; the mask with `_` in each slot by default.
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// The caller's check of the raw value, after the mask's own.
+    pub fn validate(mut self, validate: impl Fn(&str) -> Vec<Issue> + 'a) -> Self {
+        self.validate = Some(Box::new(validate));
+        self
+    }
+
+    /// Draws the field.
+    pub fn show(self, ui: &mut Ui) -> MaskedTextFieldResponse {
+        let mask = TextMask::parse(&self.pattern, &self.tokens);
+        let (_, salt) = self.options.field();
+        let memory_id = ui.make_persistent_id(salt).with("mask");
+        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut raw = mask.read_value(self.value);
+        let mut caret = None;
+        let mut changed = false;
+
+        // Backspace and Delete next to literals remove the nearest slot character past them
+        // (RC-MASKED-TEXT-FIELD-2.2), before the text edit sees the key.
+        let editable = !self.options.read_only && self.options.enabled && ui.is_enabled();
+        if let Some(control) = memory.control
+            && editable
+            && ui.memory(|m| m.has_focus(control))
+            && let Some(at) = collapsed_caret(ui, control)
+        {
+            let text = mask.format(&raw);
+            let keys = ui.input(|input| {
+                input.events.iter().find_map(|event| match event {
+                    Event::Key {
+                        key: key @ (Key::Backspace | Key::Delete),
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.is_none() => Some(*key),
+                    _ => None,
+                })
+            });
+            if let Some(key) = keys
+                && let Some((next, at)) = mask.delete_across_literals(&text, at, key == Key::Delete)
+            {
+                ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+                changed |= next != raw;
+                raw = next;
+                caret = Some(at);
+                memory.refused = false;
+            }
+        }
+
+        let before = mask.format(&raw);
+        let mut text = before.clone();
+        let pasted = ui.input(|input| input.events.iter().any(|e| matches!(e, Event::Paste(_))));
+        let committed_text = self.committed.map(|committed| mask.format(committed));
+        let check_mask = mask.clone();
+        let validate = self.validate;
+        let options = self.options;
+        let mut field = TextField::new(options.label.clone(), &mut text)
+            .placeholder(self.placeholder.unwrap_or_else(|| mask.placeholder()))
+            .label_layout(options.layout)
+            .required(options.required)
+            .read_only(options.read_only)
+            .enabled(options.enabled)
+            .size(options.size)
+            .density(options.density)
+            .validation_mode(options.validation_mode)
+            .show_restore_button(options.show_restore_button)
+            .id_salt(salt)
+            .validate(move |text| {
+                let characters = check_mask.unmask(text);
+                if !characters.is_empty() && !check_mask.is_complete(&characters) {
+                    return vec![
+                        Issue::error(strings::MASK_INCOMPLETE)
+                            .with_validity(Validity::PatternMismatch),
+                    ];
+                }
+                validate
+                    .as_ref()
+                    .map_or_else(Vec::new, |validate| validate(&characters))
+            });
+        if let Some(width) = options.width {
+            field = field.width(width);
+        }
+        // A refused paste says so in place of the description until the next edit.
+        if memory.refused {
+            field = field.description(strings::MASK_TOO_LONG);
+        } else if let Some(description) = &options.description {
+            field = field.description(description.clone());
+        }
+        if let Some(committed) = &committed_text {
+            field = field.committed(committed);
+        }
+        let response = field.show(ui);
+        let control = response.response.id;
+        memory.control = Some(control);
+
+        if response.changed {
+            let edit = MaskEdit::between(&before, &text);
+            let overfilled = !edit.inserted.is_empty() && mask.overfills(&edit);
+            if !response.reverted && (overfilled || mask.drops_kept(&edit)) {
+                // Refused whole rather than cut (RC-MASKED-TEXT-FIELD-2.1).
+                caret = Some(edit.before.chars().count() + edit.removed.chars().count());
+                if overfilled && pasted {
+                    memory.refused = true;
+                }
+            } else {
+                let next = mask.unmask(&text);
+                // The caret stays after the same accepted characters.
+                let typed_caret = collapsed_caret(ui, control).unwrap_or(text.chars().count());
+                let accepted_before: String = text.chars().take(typed_caret).collect();
+                caret =
+                    Some(mask.caret_after(&next, mask.unmask(&accepted_before).chars().count()));
+                changed |= next != raw;
+                raw = next;
+                memory.refused = false;
+            }
+        }
+        if let Some(at) = caret {
+            let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(at))));
+            state.store(ui.ctx(), control);
+        }
+        ui.data_mut(|data| data.insert_temp(memory_id, memory.clone()));
+
+        if *self.value != raw {
+            self.value.clone_from(&raw);
+        }
+        let committed = response.committed.as_ref().map(|text| mask.unmask(text));
+        MaskedTextFieldResponse {
+            complete: mask.is_complete(&raw),
+            changed,
+            committed,
+            refused: memory.refused,
+            text: response,
+        }
+    }
+}
+
+/// The text control's caret, in characters, when nothing is selected.
+fn collapsed_caret(ui: &Ui, control: Id) -> Option<usize> {
+    let range = TextEditState::load(ui.ctx(), control)?
+        .cursor
+        .char_range()?;
+    (range.primary.index == range.secondary.index).then_some(range.primary.index.0)
+}
+
+/// What [`MaskedTextField::show`] reports.
+#[derive(Debug)]
+pub struct MaskedTextFieldResponse {
+    /// The text field's own report: focus, reverts, dirty state and validation.
+    pub text: TextFieldResponse,
+    /// The raw value changed this frame.
+    pub changed: bool,
+    /// The raw value the field committed this frame (`onCommit`).
+    pub committed: Option<String>,
+    /// Every slot holds a character.
+    pub complete: bool,
+    /// A paste too long for the mask was refused, and the field says so.
+    pub refused: bool,
+}
