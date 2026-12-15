@@ -12,6 +12,7 @@ const positions = {
     'color-field': { click: [86, 498] },
     'cascader-field': { click: [434, 275] },
     'people-picker': { click: [305, 258] },
+    'file-upload': { click: [100, 250], times: 2 },
   },
   shadcn: {
     combobox: { click: [170, 672], type: 'a' },
@@ -24,6 +25,7 @@ const positions = {
     'color-field': { click: [90, 540] },
     'cascader-field': { click: [434, 290] },
     'people-picker': { click: [305, 273] },
+    'file-upload': { click: [100, 251], times: 2 },
   },
 };
 
@@ -31,8 +33,10 @@ export default async function interact(page, lab) {
   const flavor = page.url().includes('flavor=shadcn') ? 'shadcn' : 'reference';
   const step = positions[flavor][lab];
   if (!step) return;
-  await page.mouse.click(...step.click);
-  await page.waitForTimeout(200);
+  for (let press = 0; press < (step.times ?? 1); press += 1) {
+    await page.mouse.click(...step.click);
+    await page.waitForTimeout(200);
+  }
   if (step.type) await page.keyboard.type(step.type);
   await page.waitForTimeout(500);
 }

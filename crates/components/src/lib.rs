@@ -49,6 +49,8 @@ mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
+mod file_field;
+mod file_upload;
 mod filter;
 mod filter_bar;
 mod find_bar;
@@ -194,6 +196,12 @@ pub use field::{
     paint_control_frame,
 };
 pub use field_value::PickResponse;
+pub use file_field::{FileField, FileFieldItem, FileFieldResponse, restore_file_item};
+pub use file_upload::{
+    FileDrawing, FileRejection, FileStatus, FileUpload, FileUploadItem, FileUploadMove,
+    FileUploadResponse, FileUploadVariant, FileValidator, FileVerdict, MultipleFileBehavior,
+    OfferedFile, RejectionReason, file_glyph, format_bytes, is_file_type_accepted,
+};
 pub use filter::{
     FilterCondition, FilterConditionText, FilterField, FilterFieldType, FilterMatcher,
     FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds,

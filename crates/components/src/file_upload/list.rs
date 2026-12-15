@@ -1,0 +1,422 @@
+//! The listed files of a file upload: each with its drag handle, preview, name, size, upload
+//! progress or error, the owner's actions and a remove button (RC-FILE-UPLOAD-3).
+
+use egui::{
+    Align, FocusDirection, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, TextFormat, Ui,
+    UiBuilder, Vec2, WidgetInfo,
+    accesskit::Role,
+    text::{LayoutJob, TextWrapping},
+    vec2,
+};
+use rusty_theme::{Size, Theme};
+
+use super::{FileStatus, FileUploadItem, FileUploadMove, Memory, file_glyph, tinted};
+use crate::{
+    Button, DragHandle, DropPosition, InlineError, ProgressBar,
+    overlay::announcer::{Announcer, Politeness},
+    strings,
+};
+
+/// A caller's drawing for a listed file, borrowed.
+pub(super) type Drawing<'o> = &'o dyn Fn(&mut Ui, &FileUploadItem) -> bool;
+
+pub(super) struct ListOptions<'o> {
+    pub files: &'o [FileUploadItem],
+    pub label: String,
+    pub removable: bool,
+    pub reorderable: bool,
+    pub enabled: bool,
+    pub actions: Option<Drawing<'o>>,
+    pub preview: Option<Drawing<'o>>,
+    /// Draws the rows' borders dashed: a disabled file field's held files.
+    pub dashed: bool,
+}
+
+pub(super) struct ListOutcome {
+    pub response: Response,
+    pub removed: Option<String>,
+    pub moved: Option<FileUploadMove>,
+}
+
+/// `.ui-file-upload__files { gap: 4px }`.
+const ROW_GAP: f32 = 4.0;
+/// `.ui-file-upload__file { column-gap: 8px }`.
+const COLUMN_GAP: f32 = 8.0;
+/// `.ui-file-upload__file-preview { width: 24px; height: 24px }`.
+const PREVIEW: f32 = 24.0;
+/// `.ui-file-upload__file-media { max-width: 64px }`.
+const MEDIA: f32 = 64.0;
+
+/// Draws the list of files.
+pub(super) fn show(
+    ui: &mut Ui,
+    id: Id,
+    options: &ListOptions<'_>,
+    memory: &mut Memory,
+    announcer: Announcer,
+) -> ListOutcome {
+    let files = options.files;
+    // Once the owner dropped a removed file, focus goes to the next file's remove button, else
+    // the previous one's, else the command (RC-FILE-UPLOAD-3.4).
+    if let Some((removed, index)) = memory.removing.clone()
+        && !files.iter().any(|file| file.id == removed)
+    {
+        memory.removing = None;
+        let neighbour = files
+            .get(index)
+            .or_else(|| index.checked_sub(1).and_then(|index| files.get(index)));
+        match neighbour {
+            Some(file) if options.removable => memory.focus_remove = Some(file.id.clone()),
+            _ => memory.focus_command(),
+        }
+    }
+    let mut removed = None;
+    let mut moved = None;
+    let mut rows: Vec<Rect> = Vec::with_capacity(files.len());
+    let list = ui.scope_builder(
+        UiBuilder::new().layout(Layout::top_down(Align::Min)),
+        |ui| {
+            ui.spacing_mut().item_spacing.y = ROW_GAP;
+            for (index, file) in files.iter().enumerate() {
+                let row = ui
+                    .push_id(id.with(("file", &file.id)), |ui| {
+                        row(ui, file, options, memory)
+                    })
+                    .inner;
+                rows.push(row.rect);
+                if row.remove {
+                    memory.removing = Some((file.id.clone(), index));
+                    removed = Some(file.id.clone());
+                }
+                if let Some(down) = row.keyed {
+                    let target = if down {
+                        files
+                            .get(index + 1)
+                            .map(|target| (target, DropPosition::After))
+                    } else {
+                        index
+                            .checked_sub(1)
+                            .and_then(|index| files.get(index))
+                            .map(|target| (target, DropPosition::Before))
+                    };
+                    if let Some((target, position)) = target {
+                        moved = Some(FileUploadMove {
+                            key: file.id.clone(),
+                            target_key: target.id.clone(),
+                            position,
+                        });
+                    }
+                }
+            }
+        },
+    );
+    if options.reorderable && options.enabled && moved.is_none() {
+        moved = drag_feedback(ui, files, &rows, memory);
+    } else {
+        memory.drag = None;
+        memory.dropped = None;
+    }
+    if let Some(step) = &moved
+        && let (Some(from), Some(to)) = (
+            files.iter().position(|file| file.id == step.key),
+            files.iter().position(|file| file.id == step.target_key),
+        )
+    {
+        // Where the file lands once the owner applies the move.
+        let landing = match (step.position, from < to) {
+            (DropPosition::After, true) | (DropPosition::Before, false) => to,
+            (DropPosition::After, false) => to + 1,
+            (DropPosition::Before, true) => to.saturating_sub(1),
+        };
+        announcer.announce(
+            ui.ctx(),
+            strings::file_moved(&files[from].name, landing + 1, files.len()),
+            Politeness::Polite,
+        );
+    }
+    let label = options.label.clone();
+    let response = list
+        .response
+        .interact(Sense::hover())
+        .on_hover_cursor(egui::CursorIcon::Default);
+    response.widget_info(|| WidgetInfo::labeled(Role::List, options.enabled, &label));
+    ListOutcome {
+        response,
+        removed,
+        moved,
+    }
+}
+
+struct Row {
+    rect: Rect,
+    remove: bool,
+    /// Alt+ArrowDown (`true`) or Alt+ArrowUp (`false`) moved the row.
+    keyed: Option<bool>,
+}
+
+fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &mut Memory) -> Row {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let status = file.status();
+    let success = tokens.success.color();
+    let danger = tokens.danger.color();
+    let border = match status {
+        FileStatus::Error => danger,
+        _ if file.added => success,
+        _ => theme.border(),
+    };
+    let background = if file.added {
+        tinted(&theme, success)
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let dragging = memory.drag.as_deref() == Some(file.id.as_str());
+    let radius = rusty_theme::radius(tokens.radius);
+    // `padding: 4px 4px 4px 8px`, 4px at the start beside a handle.
+    let start = if options.reorderable { 4 } else { 8 };
+    let mut remove = false;
+    let mut keyed_widgets: Vec<Response> = Vec::new();
+    let frame = egui::Frame::new()
+        .fill(background)
+        .stroke(if options.dashed {
+            Stroke::NONE
+        } else {
+            Stroke::new(1.0, border)
+        })
+        .corner_radius(radius)
+        .inner_margin(Margin {
+            left: start,
+            right: 4,
+            top: 4,
+            bottom: 4,
+        });
+    let shown = frame.show(ui, |ui| {
+        if dragging {
+            ui.set_opacity(tokens.dragging_opacity);
+        }
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let line = Size::Sm.control_height(tokens);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+            ui.set_min_height(line);
+            if options.reorderable {
+                let handle = ui.add(
+                    DragHandle::new(strings::move_file(&file.name))
+                        .tab_stop(true)
+                        .enabled(options.enabled),
+                );
+                if handle.drag_started() {
+                    memory.drag = Some(file.id.clone());
+                }
+                if handle.drag_stopped() {
+                    memory.dropped = memory.drag.take();
+                }
+                keyed_widgets.push(handle);
+            }
+            preview(ui, file, options.preview);
+            let trail_id = ui.scope_id().with("trail");
+            let trail: f32 = ui.data(|data| data.get_temp(trail_id)).unwrap_or(0.0);
+            let name_width = (ui.available_width() - trail - COLUMN_GAP).max(0.0);
+            name(ui, file, status, name_width, line);
+            let before = ui.cursor().min.x;
+            if let Some(size) = file.size {
+                ui.label(
+                    egui::RichText::new(super::format_bytes(size))
+                        .size(tokens.font_size_sm)
+                        .color(theme.muted()),
+                );
+            }
+            if let Some(actions) = options.actions {
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    actions(ui, file);
+                });
+            }
+            if options.removable {
+                let button = ui.add(
+                    Button::icon(egui_glyph_close(), strings::remove_item(&file.name))
+                        .size(Size::Sm)
+                        .enabled(options.enabled),
+                );
+                if memory.focus_remove.as_deref() == Some(file.id.as_str()) {
+                    button.request_focus();
+                    memory.focus_remove = None;
+                }
+                remove = button.clicked();
+                keyed_widgets.push(button);
+            }
+            let used = (ui.min_rect().max.x - before).max(0.0);
+            if (used - trail).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(trail_id, used));
+                ui.ctx().request_discard("file row trailing width");
+            }
+        });
+        if status == FileStatus::Uploading {
+            let progress = file.progress.unwrap_or_default() / 100.0;
+            let bar = ui.add(ProgressBar::new(progress).size(Size::Sm));
+            let name = file.name.clone();
+            ui.ctx()
+                .accesskit_node_builder(bar.id, |node| node.set_label(name));
+        }
+        if let Some(error) = &file.error {
+            InlineError::new(error.clone()).show(ui);
+        }
+    });
+    let rect = shown.response.rect;
+    if options.dashed {
+        super::paint_border(ui, rect, radius, Stroke::new(1.0, border), true);
+    }
+    let item = ui.interact(rect, ui.scope_id().with("row"), Sense::hover());
+    let label = file.name.clone();
+    item.widget_info(|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
+    // Alt+ArrowUp and Alt+ArrowDown anywhere in the row but a text control move it one place.
+    let focus_in_row = ui
+        .ctx()
+        .memory(egui::Memory::focused)
+        .and_then(|focused| ui.ctx().read_response(focused))
+        .is_some_and(|focused| rect.contains_rect(focused.rect))
+        || keyed_widgets.iter().any(Response::has_focus);
+    let mut keyed = None;
+    if options.reorderable && options.enabled && focus_in_row && !ui.ctx().text_edit_focused() {
+        keyed = ui.input(|input| {
+            let only_alt = input.modifiers.alt
+                && !input.modifiers.shift
+                && !input.modifiers.command
+                && !input.modifiers.ctrl;
+            if !only_alt {
+                None
+            } else if input.key_pressed(Key::ArrowUp) {
+                Some(false)
+            } else if input.key_pressed(Key::ArrowDown) {
+                Some(true)
+            } else {
+                None
+            }
+        });
+        if keyed.is_some() {
+            ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+        }
+    }
+    Row {
+        rect,
+        remove,
+        keyed,
+    }
+}
+
+fn egui_glyph_close() -> crate::Glyph {
+    crate::Glyph::XMark
+}
+
+/// The caller's preview, else the image thumbnail, else the type glyph; all decorative, since
+/// the name stands beside them (RC-FILE-UPLOAD-3.5 to 3.7).
+fn preview(ui: &mut Ui, file: &FileUploadItem, custom: Option<Drawing<'_>>) {
+    if let Some(custom) = custom {
+        let drew = ui
+            .scope_builder(
+                UiBuilder::new().layout(Layout::left_to_right(Align::Center)),
+                |ui| {
+                    ui.set_max_width(MEDIA);
+                    custom(ui, file)
+                },
+            )
+            .inner;
+        if drew {
+            return;
+        }
+    }
+    let theme = Theme::of(ui);
+    if let Some(uri) = &file.preview {
+        let image = egui::Image::new(uri.as_str())
+            .fit_to_exact_size(Vec2::splat(PREVIEW))
+            .maintain_aspect_ratio(false)
+            .corner_radius(rusty_theme::radius(theme.tokens.radius_sm));
+        // An image that cannot load gives way to the glyph.
+        if image.load_for_size(ui.ctx(), Vec2::splat(PREVIEW)).is_ok() {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(PREVIEW), Sense::hover());
+            image.paint_at(ui, rect);
+            return;
+        }
+    }
+    let side = theme.tokens.icon_size_md;
+    let (rect, _) = ui.allocate_exact_size(vec2(side, PREVIEW), Sense::hover());
+    let glyph = file_glyph(file.mime.as_deref().unwrap_or_default());
+    glyph.paint(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), Vec2::splat(side)),
+        theme.muted(),
+    );
+}
+
+/// The file's name cut with an ellipsis to `width`, a success check after a complete upload.
+fn name(ui: &mut Ui, file: &FileUploadItem, status: FileStatus, width: f32, height: f32) {
+    let theme = Theme::of(ui);
+    let font = theme.control_font(Size::Md, rusty_theme::Weight::Regular);
+    let mut job = LayoutJob::default();
+    job.append(
+        &file.name,
+        0.0,
+        TextFormat::simple(font.clone(), theme.text()),
+    );
+    if status == FileStatus::Complete {
+        job.append(
+            " ✓",
+            0.0,
+            TextFormat::simple(font, theme.tokens.success.color()),
+        );
+    }
+    job.wrap = TextWrapping::truncate_at_width(width);
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let at = egui::Align2::LEFT_CENTER
+        .anchor_size(rect.left_center(), galley.size())
+        .min;
+    ui.painter().galley(at, galley, theme.text());
+}
+
+/// Follows a handle drag: the file under the pointer shows where the dragged one lands (after it
+/// when dragged down, before it when dragged up), and the drop reports the move.
+fn drag_feedback(
+    ui: &Ui,
+    files: &[FileUploadItem],
+    rows: &[Rect],
+    memory: &mut Memory,
+) -> Option<FileUploadMove> {
+    let pointer = ui.input(|input| input.pointer.latest_pos());
+    let target = pointer.and_then(|pointer| {
+        rows.iter()
+            .position(|rect| rect.y_range().contains(pointer.y))
+    });
+    let dragged = memory
+        .dropped
+        .take()
+        .map(|id| (id, true))
+        .or_else(|| memory.drag.clone().map(|id| (id, false)))?;
+    let (key, dropped) = dragged;
+    // A file removed or replaced during the drag is never moved.
+    let from = files.iter().position(|file| file.id == key)?;
+    let to = target.filter(|to| *to != from)?;
+    let position = if to > from {
+        DropPosition::After
+    } else {
+        DropPosition::Before
+    };
+    if dropped {
+        return Some(FileUploadMove {
+            key,
+            target_key: files[to].id.clone(),
+            position,
+        });
+    }
+    let rect = rows[to];
+    let y = match position {
+        DropPosition::Before => rect.min.y,
+        DropPosition::After => rect.max.y,
+    };
+    let theme = Theme::of(ui);
+    ui.painter()
+        .hline(rect.x_range(), y, Stroke::new(2.0, theme.accent()));
+    ui.ctx().request_repaint();
+    None
+}

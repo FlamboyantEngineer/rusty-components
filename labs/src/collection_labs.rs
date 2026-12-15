@@ -440,7 +440,7 @@ impl ImageLoader for LabImages {
     }
 }
 
-fn install_lab_images(ctx: &Context) {
+pub(crate) fn install_lab_images(ctx: &Context) {
     let id = egui::Id::unique("rusty-labs-image-loader");
     if ctx.data(|data| data.get_temp::<bool>(id)).is_none() {
         ctx.add_image_loader(Arc::new(LabImages::default()));

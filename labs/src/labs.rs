@@ -18,6 +18,7 @@ use crate::collection_labs::{self, CollectionState};
 use crate::display_labs::{self, DisplayState};
 use crate::editing_labs::{self, EditingState};
 use crate::field_labs::{self, FieldState};
+use crate::file_labs::{self, FileState};
 use crate::form_labs::{self, FormState};
 use crate::layout_labs::{self, LayoutState};
 use crate::list_labs::{self, ListState};
@@ -96,6 +97,10 @@ pub enum Lab {
     CascaderField,
     /// People and groups found by searching.
     PeoplePicker,
+    /// Files chosen or dropped, checked and listed with their uploads.
+    FileUpload,
+    /// A field holding a list of stored files.
+    FileField,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -318,6 +323,8 @@ impl Lab {
         Self::ColorField,
         Self::CascaderField,
         Self::PeoplePicker,
+        Self::FileUpload,
+        Self::FileField,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -447,6 +454,8 @@ impl Lab {
             Self::ColorField => "color-field",
             Self::CascaderField => "cascader-field",
             Self::PeoplePicker => "people-picker",
+            Self::FileUpload => "file-upload",
+            Self::FileField => "file-field",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -582,6 +591,8 @@ impl Lab {
             Self::ColorField => "Color field",
             Self::CascaderField => "Cascader field",
             Self::PeoplePicker => "People picker",
+            Self::FileUpload => "File upload",
+            Self::FileField => "File field",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -753,6 +764,12 @@ impl Lab {
             }
             Self::PeoplePicker => {
                 "One person or several, searched by name, with the current user and recent people first."
+            }
+            Self::FileUpload => {
+                "Files chosen or dropped, checked against types and limits, listed with their uploads."
+            }
+            Self::FileField => {
+                "A field of stored files: uploads, download links, added and removed files."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -1036,6 +1053,8 @@ impl Lab {
             Self::ColorField => picker_labs::color_field(ui, &mut state.pickers),
             Self::CascaderField => picker_labs::cascader_field(ui, &mut state.pickers),
             Self::PeoplePicker => picker_labs::people_picker(ui, &mut state.pickers),
+            Self::FileUpload => file_labs::file_upload(ui, &mut state.files),
+            Self::FileField => file_labs::file_field(ui, &mut state.files),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),
@@ -1181,6 +1200,7 @@ pub struct State {
     editing: EditingState,
     forms: FormState,
     pickers: PickerState,
+    files: FileState,
     number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
@@ -1223,6 +1243,7 @@ impl Default for State {
             editing: EditingState::default(),
             forms: FormState::default(),
             pickers: PickerState::default(),
+            files: FileState::default(),
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
