@@ -3,10 +3,10 @@
 use egui::Ui;
 use rusty_components::{
     AttachmentData, AttachmentList, AttachmentParts, AttachmentPartsSize, AttachmentStatus,
-    CodeBlock, CodeBlockVariant, CodeLineMark, Glyph, Hotspot, ImageHotspots, InlineTextDiff,
-    InlineTextDiffView, MathDisplay, MathField, MathPreview, MediaItem, MediaViewer, TextDiff,
-    TextDiffLayout, TextDiffLine, Tone, attachment_group, inline_text_diff_excerpt,
-    inline_word_diff,
+    CodeBlock, CodeBlockVariant, CodeLineMark, CompareTreeNode, Glyph, Hotspot, ImageHotspots,
+    InlineTextDiff, InlineTextDiffView, MathDisplay, MathField, MathPreview, MediaItem,
+    MediaViewer, TextDiff, TextDiffLayout, TextDiffLine, Tone, TreeCompare, attachment_group,
+    inline_text_diff_excerpt, inline_word_diff,
 };
 
 use crate::section::{caption, section};
@@ -29,6 +29,7 @@ pub struct TextState {
     diff_split: bool,
     diff_notes: bool,
     diff_current: Option<usize>,
+    tree_changes_only: bool,
 }
 
 impl Default for TextState {
@@ -49,6 +50,7 @@ impl Default for TextState {
             diff_split: false,
             diff_notes: true,
             diff_current: None,
+            tree_changes_only: false,
         }
     }
 }
@@ -724,6 +726,86 @@ pub fn text_diff(ui: &mut Ui, state: &mut TextState) {
             let _ = InlineTextDiff::new(&words)
                 .view(InlineTextDiffView::Final)
                 .show(ui);
+        },
+    );
+}
+
+fn outline(id: &str, label: &str, children: Vec<CompareTreeNode>) -> CompareTreeNode {
+    CompareTreeNode::new(id, label).children(children)
+}
+
+/// Two versions of a garden handbook's outline.
+fn handbook(revised: bool) -> Vec<CompareTreeNode> {
+    let soil = outline(
+        "soil",
+        "Soil",
+        vec![
+            outline("compost", "Compost", vec![]),
+            outline("ph", if revised { "Testing pH" } else { "pH" }, vec![]),
+        ],
+    );
+    let watering = outline("watering", "Watering", vec![]);
+    let beds = if revised {
+        outline(
+            "beds",
+            "Beds",
+            vec![
+                outline("north", "North bed", vec![]),
+                outline("south", "South bed", vec![watering]),
+                outline("east", "East bed", vec![]),
+            ],
+        )
+    } else {
+        outline(
+            "beds",
+            "Beds",
+            vec![
+                outline("north", "North bed", vec![watering]),
+                outline("south", "South bed", vec![]),
+            ],
+        )
+    };
+    let mut tools = vec![
+        outline("hoe", "Hoe", vec![]),
+        outline("rake", "Rake", vec![]),
+    ];
+    if !revised {
+        tools.push(outline("sieve", "Sieve", vec![]));
+    }
+    vec![
+        outline("intro", "Introduction", vec![]),
+        soil,
+        beds,
+        outline("tools", "Tools", tools),
+        outline(
+            "calendar",
+            "Calendar",
+            vec![
+                outline("spring", "Spring", vec![]),
+                outline("summer", "Summer", vec![]),
+            ],
+        ),
+    ]
+}
+
+/// The tree compare lab.
+pub fn tree_compare(ui: &mut Ui, state: &mut TextState) {
+    section(
+        ui,
+        "Tree compare",
+        "Two outlines aligned row by row; step with the arrows or F7, jump between a moved row's positions.",
+        |ui| {
+            let (before, after) = (handbook(false), handbook(true));
+            let response = TreeCompare::new("lab-tree-compare", &before, &after)
+                .changes_only(&mut state.tree_changes_only)
+                .show(ui);
+            caption(
+                ui,
+                &format!(
+                    "Last focused: {}.",
+                    response.current.as_deref().unwrap_or("none")
+                ),
+            );
         },
     );
 }

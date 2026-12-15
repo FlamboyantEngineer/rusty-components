@@ -46,6 +46,7 @@ mod color_swatch;
 mod combobox;
 mod command_palette;
 mod common;
+mod compare_trees;
 mod condition_builder;
 mod content;
 mod conversation;
@@ -137,6 +138,7 @@ mod tooltip;
 mod trace;
 mod transfer_list;
 mod tree;
+mod tree_compare;
 mod wizard;
 mod zoom_control;
 mod zoom_view;
@@ -210,6 +212,10 @@ pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
 };
 pub use common::{Tone, focus_visible};
+pub use compare_trees::{
+    CompareTreeNode, ComparedTreeRow, TreeChange, TreeChangeCounts, TreeComparison, compare_trees,
+    compare_trees_with,
+};
 pub use condition_builder::{
     ConditionBuilder, ConditionBuilderResponse, ConditionCombinator, ConditionGroup,
     ConditionMatcher, ConditionNode, ConditionRule,
@@ -438,7 +444,10 @@ pub use transfer_list::{
 };
 pub use tree::{
     CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
-    TreeNode, TreeResponse, TreeState,
+    TreeLabelPainter, TreeNode, TreeResponse, TreeRowLabel, TreeState,
+};
+pub use tree_compare::{
+    TreeCompare, TreeCompareEqual, TreeCompareLabel, TreeCompareResponse, TreeCompareSide,
 };
 pub use wizard::{Wizard, WizardCheck, WizardResponse, WizardStep};
 pub use zoom_control::{
