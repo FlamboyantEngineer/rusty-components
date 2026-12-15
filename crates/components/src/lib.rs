@@ -101,6 +101,7 @@ mod search_snippet;
 mod section;
 mod segmented_bar;
 mod select_field;
+mod signature_pad;
 mod skeleton;
 mod split;
 mod step_list_editor;
@@ -331,6 +332,11 @@ pub use segmented_bar::{
     BarSize, Segment, SegmentShape, SegmentedBar, format_count, format_share, segment_shares,
 };
 pub use select_field::{ChipPlacement, SelectField, SelectFieldResponse, SelectValue};
+pub use signature_pad::{
+    DEFAULT_MAX_IMAGE_SIZE, DrawnSignature, ImageSignature, SIGNATURE_SPACE, SignatureMode,
+    SignaturePad, SignaturePadResponse, SignatureStroke, SignatureValue, format_signature_data_url,
+    format_signature_svg, without_last_stroke,
+};
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,

@@ -101,6 +101,8 @@ pub enum Lab {
     FileUpload,
     /// A field holding a list of stored files.
     FileField,
+    /// A signature drawn, typed or given as an image.
+    SignaturePad,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -325,6 +327,7 @@ impl Lab {
         Self::PeoplePicker,
         Self::FileUpload,
         Self::FileField,
+        Self::SignaturePad,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -456,6 +459,7 @@ impl Lab {
             Self::PeoplePicker => "people-picker",
             Self::FileUpload => "file-upload",
             Self::FileField => "file-field",
+            Self::SignaturePad => "signature-pad",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -593,6 +597,7 @@ impl Lab {
             Self::PeoplePicker => "People picker",
             Self::FileUpload => "File upload",
             Self::FileField => "File field",
+            Self::SignaturePad => "Signature pad",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -770,6 +775,9 @@ impl Lab {
             }
             Self::FileField => {
                 "A field of stored files: uploads, download links, added and removed files."
+            }
+            Self::SignaturePad => {
+                "A signature drawn with the pointer, typed as a name, or given as an image."
             }
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
@@ -1055,6 +1063,7 @@ impl Lab {
             Self::PeoplePicker => picker_labs::people_picker(ui, &mut state.pickers),
             Self::FileUpload => file_labs::file_upload(ui, &mut state.files),
             Self::FileField => file_labs::file_field(ui, &mut state.files),
+            Self::SignaturePad => file_labs::signature_pad(ui, &mut state.files),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),

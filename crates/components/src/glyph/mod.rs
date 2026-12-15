@@ -2,7 +2,7 @@
 
 #[rustfmt::skip]
 mod generated;
-mod path;
+pub(crate) mod path;
 
 pub use generated::Glyph;
 
