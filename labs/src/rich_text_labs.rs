@@ -1,7 +1,7 @@
 //! The rich text editor lab (`specs/RICH-TEXT-EDITOR.md`).
 
 use egui::Ui;
-use rusty_components::{RichTextDocument, RichTextEditor};
+use rusty_components::{FormatToolbar, RichTextDocument, RichTextEditor, SelectionToolbar};
 use serde_json::json;
 
 use crate::section::{caption, section};
@@ -115,11 +115,13 @@ pub fn rich_text_editor(ui: &mut Ui, state: &mut RichTextState) {
     section(
         ui,
         "Editor",
-        "Type, select with the pointer or Shift+arrows, and try the shortcuts: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+S, Ctrl+E, Ctrl+Alt+1 to 3, Ctrl+Shift+7/8/9, Ctrl+Z. Markdown shortcuts work as you type: '# ', '- ', '1. ', '[ ] ', '> ', '```' and a space, '---', **bold** and *italic*. Tab nests a list item. Focus leaving the field commits.",
+        "Type, select with the pointer or Shift+arrows, and try the shortcuts: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+S, Ctrl+E, Ctrl+Alt+1 to 3, Ctrl+Shift+7/8/9, Ctrl+Z. Markdown shortcuts work as you type: '# ', '- ', '1. ', '[ ] ', '> ', '```' and a space, '---', **bold** and *italic*. Tab nests a list item. The toolbar formats the selection; selected text shows a floating toolbar (Alt+F10 moves into it). Tick a task's box. Focus leaving the field commits.",
         |ui| {
             let edit = RichTextEditor::new("Notes", &mut state.notes)
                 .description("Formatted text, saved when you leave the field.")
                 .show_restore_button(true)
+                .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                .chrome(|ui, editor| SelectionToolbar::new().show(ui, editor))
                 .show(ui);
             if let Some(committed) = edit.committed {
                 let blocks = committed
@@ -146,6 +148,7 @@ pub fn rich_text_editor(ui: &mut Ui, state: &mut RichTextState) {
             let mut review = state.review.clone();
             RichTextEditor::new("Reviewed notes", &mut review)
                 .read_only(true)
+                .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
                 .max_height(160.0)
                 .show(ui);
             ui.add_space(8.0);

@@ -558,7 +558,11 @@ pub use relation_matrix::{
     set_relation, toggle_relation,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
-pub use rich_text::{RichTextDocument, RichTextEditor, RichTextEditorResponse, RichTextError};
+pub use rich_text::{
+    FormatItem, FormatToolbar, RichTextCommand, RichTextController, RichTextDocument,
+    RichTextEditor, RichTextEditorResponse, RichTextError, SelectionToolbar, block_items,
+    history_items, mark_items, wrap_items,
+};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 pub use scroll_region::{

@@ -10,9 +10,13 @@ use egui::{
 };
 use rusty_theme::Theme;
 
-use super::RichTextDocument;
 use super::engine::{self, Changed, EditorLook, Engine, Keys, PaintOptions, RichTextError};
-use crate::choice::{CheckMark, paint_checkbox_mark};
+use super::{RichTextCommand, RichTextDocument};
+use crate::choice::{CheckMark, paint_checkbox_mark, paint_focus_outline};
+use crate::common::focus_visible;
+
+/// `taskDone`: names a task item's checkbox.
+const TASK_DONE: &str = "Task done";
 
 /// `.ui-rich-text-editor__content { padding: 10px 12px 10px 0 }` inside
 /// `.ui-rich-text-editor__surface { padding-inline-start: 12px }`.
@@ -34,6 +38,34 @@ pub(super) struct Surface {
     scroll: f32,
     /// Where a drag started, in document coordinates.
     anchor: Option<Pos2>,
+    /// Commands the chrome ran, applied before the document draws.
+    pending: Vec<RichTextCommand>,
+    /// The selected text's box on screen, as last drawn.
+    selection: Option<Rect>,
+    /// Alt+F10 asked to move focus into the selection toolbar.
+    toolbar_focus: bool,
+}
+
+impl Surface {
+    /// The open document, once it opened.
+    pub(super) fn engine(&self) -> Option<&Engine> {
+        self.engine.as_ref()
+    }
+
+    /// Queues `command` for the next time the document draws.
+    pub(super) fn queue(&mut self, command: RichTextCommand) {
+        self.pending.push(command);
+    }
+
+    /// The selected text's box on screen, as last drawn.
+    pub(super) fn selection_rect(&self) -> Option<Rect> {
+        self.selection
+    }
+
+    /// Takes a request to focus the selection toolbar.
+    pub(super) fn take_toolbar_focus(&mut self) -> bool {
+        std::mem::take(&mut self.toolbar_focus)
+    }
 }
 
 pub(super) type SharedSurface = Arc<Mutex<Surface>>;
@@ -65,15 +97,20 @@ pub(super) struct SurfaceOutput {
     pub response: Response,
     /// The document changed: the value is the new one.
     pub changed: bool,
+    /// The selected text's box on screen, clipped to the surface.
+    pub selection: Option<Rect>,
+    /// Alt+F10 was pressed in the document.
+    pub toolbar_focus: bool,
 }
 
 fn now(ui: &Ui) -> Duration {
     Duration::from_secs_f64(ui.input(|input| input.time).max(0.0))
 }
 
-/// Shows the surface editing `value`.
+/// Shows the surface kept in `shared`, editing `value`.
 pub(super) fn show(
     ui: &mut Ui,
+    shared: &SharedSurface,
     value: &mut RichTextDocument,
     options: &SurfaceOptions<'_>,
 ) -> SurfaceOutput {
@@ -82,9 +119,7 @@ pub(super) fn show(
     let width = ui.available_width();
     let content_width = (width - 2.0 * PAD_X).max(1.0);
     let platform = engine::platform(ui.ctx());
-    let id = options.id;
     let time = now(ui);
-    let shared = surface_of(ui, id.with("surface"));
     let mut surface = shared.lock().unwrap_or_else(PoisonError::into_inner);
     let surface = &mut *surface;
     {
@@ -110,18 +145,32 @@ pub(super) fn show(
             return SurfaceOutput {
                 response,
                 changed: false,
+                selection: None,
+                toolbar_focus: false,
             };
         };
         engine.set_look(look);
         engine.set_width(content_width);
-        let output = show_engine(
+        // The chrome's commands (RC-RICH-TEXT-EDITOR-5.2).
+        let pending = std::mem::take(&mut surface.pending);
+        let mut ran = Changed::default();
+        if !options.read_only && !options.disabled {
+            for command in &pending {
+                ran = ran.or(ui.fonts_mut(|fonts| engine.run(fonts, time, command)));
+            }
+        }
+        let mut output = show_engine(
             ui,
             engine,
             &mut surface.scroll,
             &mut surface.anchor,
             options,
             width,
+            ran,
         );
+        output.changed |= ran.doc;
+        surface.selection = output.selection;
+        surface.toolbar_focus |= output.toolbar_focus;
         if output.changed {
             let json = engine.to_json();
             *value = RichTextDocument::from_engine(json);
@@ -146,6 +195,7 @@ fn show_engine(
     anchor: &mut Option<Pos2>,
     options: &SurfaceOptions<'_>,
     width: f32,
+    ran: Changed,
 ) -> SurfaceOutput {
     let id = options.id;
     let time = now(ui);
@@ -170,7 +220,7 @@ fn show_engine(
     };
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let response = ui.interact(rect, id, sense);
-    let mut changed = Changed::default();
+    let mut changed = ran;
     let origin = |scroll: f32| pos2(rect.left() + PAD_X, rect.top() + PAD_Y - scroll);
 
     // Wheel scrolling inside a bounded surface.
@@ -247,12 +297,16 @@ fn show_engine(
                     tab: editable && engine.in_list(),
                     horizontal_arrows: true,
                     vertical_arrows: true,
-                    escape: false,
+                    // Escape keeps focus in the document, as in a browser's editable content.
+                    escape: true,
                 },
             );
         });
         changed = changed.or(handle_input(ui, engine, editable, time));
     }
+    // Alt+F10 moves focus into the selection toolbar (RC-RICH-TEXT-EDITOR-7.2).
+    let toolbar_focus =
+        focused && ui.input_mut(|input| input.consume_key(egui::Modifiers::ALT, egui::Key::F10));
 
     // Keep the caret in view after it moved.
     ui.fonts_mut(|fonts| engine.ensure(fonts, *scroll, *scroll + height));
@@ -291,20 +345,7 @@ fn show_engine(
     let slots = ui.fonts_mut(|fonts| engine.paint(&mut shapes, fonts, doc_origin, &paint));
     painter.extend(shapes);
     let theme = Theme::of(ui);
-    for slot in slots {
-        let mark =
-            Rect::from_center_size(slot.rect.center(), vec2(14.0, 14.0).min(slot.rect.size()));
-        paint_checkbox_mark(
-            ui,
-            mark,
-            CheckMark {
-                checked: slot.checked,
-                enabled: !options.disabled,
-                ..CheckMark::default()
-            },
-            &theme,
-        );
-    }
+    changed = changed.or(task_boxes(ui, engine, &slots, options, time));
     if max_scroll > 0.0 {
         paint_scrollbar(ui, rect, *scroll, height, height + max_scroll, &theme);
     }
@@ -326,10 +367,78 @@ fn show_engine(
     }
 
     describe(ui, engine, options, &response);
+    let selection = engine
+        .selection_rect()
+        .map(|selected| selected.translate(doc_origin.to_vec2()).intersect(rect))
+        .filter(|selected| {
+            selected.is_positive() || selected.area() == 0.0 && rect.contains(selected.min)
+        });
     SurfaceOutput {
         response,
         changed: changed.doc,
+        selection,
+        toolbar_focus,
     }
+}
+
+/// The task items' checkboxes (RC-RICH-TEXT-EDITOR-2.3): each one a checkbox named "Task done"
+/// and described by the task's text, which ticks the task where the editor is editable.
+fn task_boxes(
+    ui: &Ui,
+    engine: &mut Engine,
+    slots: &[engine::Slot],
+    options: &SurfaceOptions<'_>,
+    time: Duration,
+) -> Changed {
+    let theme = Theme::of(ui);
+    let editable = !options.read_only && !options.disabled;
+    let mut changed = Changed::default();
+    for slot in slots {
+        let mark =
+            Rect::from_center_size(slot.rect.center(), vec2(14.0, 14.0).min(slot.rect.size()));
+        let id = options.id.with(("task", slot.block));
+        let sense = if options.disabled {
+            Sense::hover()
+        } else {
+            Sense::click()
+        };
+        let response = ui.interact(mark.expand(2.0), id, sense);
+        let enabled = !options.disabled;
+        let checked = slot.checked;
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(accesskit::Role::CheckBox, enabled, checked, TASK_DONE)
+        });
+        let description = engine.block_text(slot.block);
+        let read_only = options.read_only;
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_description(description);
+            if read_only {
+                node.set_read_only();
+            }
+        });
+        if response.hovered() && editable {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        let corner = paint_checkbox_mark(
+            ui,
+            mark,
+            CheckMark {
+                checked,
+                enabled,
+                hovered: response.hovered() && editable,
+                ..CheckMark::default()
+            },
+            &theme,
+        );
+        if focus_visible(&response) {
+            paint_focus_outline(ui, mark, corner, &theme);
+        }
+        if response.clicked() && editable {
+            changed = changed
+                .or(ui.fonts_mut(|fonts| engine.set_checked(fonts, time, slot.block, !checked)));
+        }
+    }
+    changed
 }
 
 /// Keys, typed text, the input method and the clipboard, while the content has focus.
