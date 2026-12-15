@@ -12,7 +12,8 @@
 //! unsaved changes guard, drawers, toasts, a live-region announcer, loading overlays and tours; and
 //! avatars, avatar groups, user identities, steps, description lists and relative times; and prose
 //! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
-//! regions, outlines, navigation rails, carousels and trees.
+//! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
+//! columns and step list editors.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -39,6 +40,7 @@ mod date_time_field;
 mod description_list;
 mod dock;
 mod drag_handle;
+mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
@@ -76,6 +78,7 @@ mod progress;
 mod prose_table;
 mod rating_field;
 mod reaction_bar;
+mod relation_columns;
 mod relative_time;
 mod scroll_region;
 mod search_field;
@@ -86,6 +89,7 @@ mod segmented_bar;
 mod select_field;
 mod skeleton;
 mod split;
+mod step_list_editor;
 mod steps;
 pub mod strings;
 mod swatch_color;
@@ -98,6 +102,7 @@ mod text_match;
 mod textarea;
 mod tooltip;
 mod trace;
+mod transfer_list;
 mod tree;
 mod zoom_control;
 
@@ -149,6 +154,10 @@ pub use date_time_field::{
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use drag_handle::DragHandle;
+pub use facet_list::{
+    FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
+    list_facet_options, order_ticked, show_more_values_text,
+};
 pub use feedback::{
     Banner, CopyButton, CopyResponse, EmptyState, EmptyVariant, FeedbackAction, FeedbackResponse,
     InlineError, SavePhase, SaveStatus,
@@ -245,6 +254,11 @@ pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
 };
+pub use relation_columns::{
+    RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
+    RelationPath, choose_relation, related_count_text, relation_column_title,
+    resolve_relation_columns,
+};
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use scroll_region::{
@@ -266,6 +280,10 @@ pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
+pub use step_list_editor::{
+    EditorStep, StepColumn, StepListEditor, StepListResponse, StepMove, is_step_dirty,
+    is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move, step_moved_text,
+};
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
@@ -279,6 +297,11 @@ pub use text_match::{
 pub use textarea::Textarea;
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+pub use transfer_list::{
+    TransferItem, TransferList, TransferListResponse, TransferSide, add_chosen_keys,
+    can_step_chosen_keys, drop_chosen_keys, items_moved_text, step_chosen_keys, step_shown_keys,
+    transfer_count_text,
+};
 pub use tree::{
     CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
     TreeNode, TreeResponse, TreeState,
