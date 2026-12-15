@@ -1012,3 +1012,8 @@ pub fn change_event_start(title: &str) -> String {
 pub fn change_event_end(title: &str) -> String {
     format!("Change end of {title}")
 }
+
+/// `imageLoadFailed`: an image that failed to load, named by its description or address.
+pub fn image_load_failed(name: &str) -> String {
+    format!("\u{201c}{name}\u{201d} could not be loaded.")
+}
