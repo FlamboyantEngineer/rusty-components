@@ -125,6 +125,7 @@ mod steps;
 pub mod strings;
 mod swatch_color;
 mod symbol;
+mod table;
 mod tag_group;
 mod tags_input;
 mod text;
@@ -421,6 +422,10 @@ pub use step_list_editor::{
     is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move, step_moved_text,
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
+pub use table::{
+    CellValue, CellWrap, ColumnWidth, RowMark, SortDescriptor, SortDirection, Table, TableColumn,
+    TableResponse, TableSlot, TableState, compare_cell_values, filter_order, next_sort, sort_order,
+};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
