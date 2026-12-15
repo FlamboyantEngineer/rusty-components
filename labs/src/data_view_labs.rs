@@ -1069,6 +1069,9 @@ struct TableLab {
     large: TableState,
     more: TableState,
     grouped: TableState,
+    pinned: TableState,
+    reveal: Option<(&'static str, Option<&'static str>, bool)>,
+    revealed: Option<String>,
     more_rows: Vec<Stock>,
     more_since: Option<f64>,
     paged_rows: Vec<Stock>,
@@ -1174,6 +1177,9 @@ impl Default for TableLab {
             large: TableState::default(),
             more: TableState::default(),
             grouped: TableState::default(),
+            pinned: TableState::default(),
+            reveal: None,
+            revealed: None,
             more_rows: stock(20),
             more_since: None,
             paged_rows: stock(240),
@@ -1481,7 +1487,61 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             .show(ui, &mut lab.large);
         },
     );
+}
+
+/// The table's rows lab: row groups, pinned rows and reveal (RC-TABLE-13, 18, 19).
+pub fn table_rows(ui: &mut Ui, state: &mut DataViewState) {
+    let lab = &mut state.table;
     row_groups(ui, lab);
+    pinned_rows(ui, lab);
+}
+
+fn pinned_rows(ui: &mut Ui, lab: &mut TableLab) {
+    section(
+        ui,
+        "Pinned rows and reveal",
+        "Item 1 is pinned to the top and Item 10000 to the bottom of 10,000 rows: they stay in view while the rest scroll, and the search and sort never move them. The buttons reveal a row by its key: scrolled into view, or focused on its Amount cell; a row the search hides answers why.",
+        |ui| {
+            let columns = stock_columns();
+            ui.horizontal(|ui| {
+                let asks = [
+                    ("Reveal Item 7500", ("row-7500", None, false)),
+                    ("Focus Item 42's amount", ("row-42", Some("amount"), true)),
+                    ("Reveal a missing row", ("row-0", None, false)),
+                ];
+                for (label, ask) in asks {
+                    let button = Button::new(label).size(Size::Sm).variant(Variant::Outline);
+                    if ui.add(button).clicked() {
+                        lab.reveal = Some(ask);
+                    }
+                }
+            });
+            let mut table = Table::new("Pinned stock", &lab.large_rows, &columns, |row| {
+                row.id.clone()
+            })
+            .filterable(true)
+            .sticky_header(true)
+            .max_height(360.0)
+            .pinned_rows(&["row-1"], &["row-10000"]);
+            if let Some((key, column, focus)) = lab.reveal.take() {
+                table = table.reveal(key, column, focus);
+            }
+            let response = table.show(ui, &mut lab.pinned);
+            if let Some(answer) = response.reveal {
+                lab.revealed = Some(match answer {
+                    Ok(()) => "shown".to_owned(),
+                    Err(miss) => format!("{miss:?}").to_lowercase(),
+                });
+            }
+            caption(
+                ui,
+                &format!(
+                    "Last reveal: {}.",
+                    lab.revealed.as_deref().unwrap_or("none")
+                ),
+            );
+        },
+    );
 }
 
 fn row_groups(ui: &mut Ui, lab: &mut TableLab) {
