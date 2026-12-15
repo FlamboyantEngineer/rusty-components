@@ -37,6 +37,13 @@ pulldown-cmark = { version = "0.13", default-features = false }
 hayro = { version = "0.10", optional = true }
 hayro-interpret = { version = "0.10", optional = true }
 hayro-syntax = { version = "0.10", optional = true }
+# The rich text editor runs on the canvist engine (Unlicense): its ProseMirror-shaped document
+# model, commands, keymaps, history and input rules, and its layout (line breaking, hit testing,
+# caret motion, display lists), which this crate measures and paints with egui. canvist is young:
+# the exact version is pinned and every use goes through `rich_text/engine/`.
+canvist = { version = "=0.3.0", default-features = false, features = ["starter-kit", "layout"] }
+# The rich text editor's value is the document as ProseMirror JSON.
+serde_json = "1"
 
 # The emoji picker draws emoji from the system's color emoji font, as ui-components does in the
 # browser: found with fontdb and drawn with swash natively, drawn on a canvas on the web.
