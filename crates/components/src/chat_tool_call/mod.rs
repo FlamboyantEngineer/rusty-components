@@ -389,6 +389,8 @@ impl<'a> ChatToolCall<'a> {
                         deny: self.deny,
                         always: self.always,
                     };
+                    // The approval keeps its own colors inside a muted trace panel.
+                    ui.visuals_mut().override_text_color = None;
                     let held = kept.held && focus_within(&ctx, kept.approval);
                     let shown = approval::show(
                         ui, id, data, &label, approval, actions, &mut kept, keys, held,

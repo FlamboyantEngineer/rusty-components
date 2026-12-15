@@ -199,6 +199,8 @@ pub enum Lab {
     ChatActivity,
     /// Chat tool call.
     ChatToolCall,
+    /// Chat parts.
+    ChatParts,
     /// Number fields.
     NumberField,
     /// Spinners and progress bars.
@@ -430,6 +432,7 @@ impl Lab {
         Self::MessageComposer,
         Self::ChatActivity,
         Self::ChatToolCall,
+        Self::ChatParts,
         Self::NumberField,
         Self::Progress,
         Self::Shortcut,
@@ -588,6 +591,7 @@ impl Lab {
             Self::MessageComposer => "message-composer",
             Self::ChatActivity => "chat-activity",
             Self::ChatToolCall => "chat-tool-call",
+            Self::ChatParts => "chat-parts",
             Self::NumberField => "number-field",
             Self::Progress => "progress",
             Self::Shortcut => "shortcut",
@@ -752,6 +756,7 @@ impl Lab {
             Self::MessageComposer => "Message composer",
             Self::ChatActivity => "Chat activity",
             Self::ChatToolCall => "Chat tool call",
+            Self::ChatParts => "Chat parts",
             Self::NumberField => "Number field",
             Self::Progress => "Spinner and progress bar",
             Self::Shortcut => "Shortcut",
@@ -1030,6 +1035,9 @@ impl Lab {
             }
             Self::ChatToolCall => {
                 "A call of a tool by an assistant: its status, label and duration over its arguments and result, with the reader's approval when it asks."
+            }
+            Self::ChatParts => {
+                "The parts of one message: text with citations and pills, groups of steps, sources, files, code, diffs and approvals."
             }
             Self::FormLayout => {
                 "A nested layout of sections, rows and grids, and the designer that edits it."
@@ -1336,6 +1344,7 @@ impl Lab {
             }
             Self::ChatActivity => conversation_labs::chat_activity(ui, &mut state.conversation),
             Self::ChatToolCall => conversation_labs::chat_tool_call(ui, &mut state.conversation),
+            Self::ChatParts => conversation_labs::chat_parts(ui, &mut state.conversation),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),
             Self::Progress => progress(ui, state),
             Self::Shortcut => shortcut(ui),

@@ -38,6 +38,9 @@ mod cascader_field;
 mod character_grid;
 mod chart;
 mod chat_activity;
+mod chat_parts;
+mod chat_sources;
+mod chat_text_tokens;
 mod chat_tool_call;
 mod chat_transcript;
 mod choice;
@@ -215,6 +218,13 @@ pub use chat_activity::{
     ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
     StatusLineIcon, StepsAction,
 };
+pub use chat_parts::{
+    AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
+    ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
+    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, RenderPartFn, TextStatus,
+    ToolDecision, ToolGrouping, ToolRenderFn, ToolReplaces,
+};
+pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
 pub use chat_tool_call::{
     ApprovalDecision, ChatToolCall, Denial, ToolApproval, ToolCallData, ToolCallResponse,
     ToolCallStatus, ToolCallVariant, duration_long, duration_short, format_tool_name,

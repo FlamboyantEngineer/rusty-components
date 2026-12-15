@@ -38,6 +38,7 @@ pub struct ConversationState {
     composers: Option<ComposerSamples>,
     activity: Option<ActivitySamples>,
     tools: Option<ToolSamples>,
+    parts: Option<PartsSamples>,
 }
 
 /// The comment thread samples' comments and states.
@@ -2137,6 +2138,306 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
                     .show(ui);
                 ui.add_space(2.0);
             }
+        },
+    );
+}
+
+/// The chat parts samples' messages and what the reader did.
+#[derive(Debug)]
+struct PartsSamples {
+    answer: Vec<rusty_components::ChatPart>,
+    reply: Vec<rusty_components::ChatPart>,
+    work: Vec<rusty_components::ChatPart>,
+    streaming: bool,
+    expansion: rusty_components::ChatPartsExpansion,
+    events: Vec<String>,
+}
+
+fn sample_source(
+    title: &str,
+    site: &str,
+    url: Option<&str>,
+    snippet: &str,
+) -> rusty_components::ChatSource {
+    let source = rusty_components::ChatSource::new(title)
+        .site_name(site)
+        .snippet(snippet);
+    match url {
+        Some(url) => source.url(url),
+        None => source,
+    }
+}
+
+fn steps_call(
+    id: &str,
+    name: &str,
+    kind: ChatToolKind,
+    status: ToolCallStatus,
+    target: &str,
+) -> rusty_components::ChatPart {
+    rusty_components::ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+        call: tool_call(id, name, kind, status, Some(target)),
+        grouping: rusty_components::ToolGrouping::Auto,
+        default_expanded: None,
+    })
+}
+
+impl PartsSamples {
+    fn new() -> Self {
+        use rusty_components::{
+            ChatCodePart, ChatDiffPart, ChatFilesPart, ChatPart, ChatReasoningPart,
+            ChatSourcesPart, ChatTextFormat, ChatTextPart,
+        };
+        let answer = vec![
+            ChatPart::Text(ChatTextPart {
+                text: "A rye starter wants a **warmer** spot than wheat [1], and feeding it twice a day keeps it lively [2, 3]. Ask @Ana before moving the jars.".to_owned(),
+                tokens: vec![{
+                    let mut token = MessageToken::new(TokenKind::Mention, "ana", "Ana Ruiz");
+                    token.range = 109..113;
+                    token
+                }],
+                ..ChatTextPart::default()
+            }),
+            ChatPart::Sources(ChatSourcesPart {
+                id: Some("s1".to_owned()),
+                sources: vec![
+                    sample_source("Keeping a rye starter", "Bakers' notes", Some("https://example.com/rye-starter"), "Rye ferments fastest between 26 and 28 degrees, so keep the jar somewhere warm."),
+                    sample_source("Feeding schedules", "Kitchen almanac", Some("https://example.org/feeding"), "Two feeds a day, twelve hours apart, keep most starters at their peak."),
+                ],
+            }),
+            ChatPart::Sources(ChatSourcesPart {
+                id: None,
+                sources: vec![sample_source("Field journal, week 12", "Shared notebook", None, "Fed at 8 and 20; doubled by morning.")],
+            }),
+        ];
+        let reply = vec![
+            ChatPart::Reasoning(ChatReasoningPart {
+                id: "r1".to_owned(),
+                text: "The recipe lives in two files; read both before editing.".to_owned(),
+                title: None,
+                status: ReasoningStatus::Complete,
+                duration_ms: Some(3_000),
+                format: ReasoningFormat::Markdown,
+            }),
+            steps_call(
+                "p1",
+                "read_file",
+                ChatToolKind::Read,
+                ToolCallStatus::Succeeded,
+                "recipes/rye.md",
+            ),
+            steps_call(
+                "p2",
+                "edit_file",
+                ChatToolKind::Edit,
+                ToolCallStatus::Succeeded,
+                "recipes/rye.md",
+            ),
+            ChatPart::text("I lowered the hydration to 75%:"),
+            ChatPart::Diff(ChatDiffPart {
+                id: Some("d1".to_owned()),
+                title: Some("recipes/rye.md".to_owned()),
+                old_text: "Flour 500 g\nWater 400 g\nSalt 10 g\n".to_owned(),
+                new_text: "Flour 500 g\nWater 375 g\nSalt 10 g\n".to_owned(),
+            }),
+            ChatPart::text("Preheat with this, then bake:\n\n```sh\noven --preheat 250\n```"),
+            ChatPart::Code(ChatCodePart {
+                id: Some("k1".to_owned()),
+                code: "$ oven --status\nPreheating: 180 of 250 degrees".to_owned(),
+                title: Some("Oven".to_owned()),
+                variant: rusty_components::CodeBlockVariant::Terminal,
+                ..ChatCodePart::default()
+            }),
+            ChatPart::Files(ChatFilesPart {
+                id: Some("f1".to_owned()),
+                attachments: vec![
+                    AttachmentData {
+                        id: "a1".to_owned(),
+                        name: "rye-loaf.pdf".to_owned(),
+                        media_type: "application/pdf".to_owned(),
+                        size: Some(182_000),
+                        ..AttachmentData::default()
+                    },
+                    AttachmentData {
+                        id: "a2".to_owned(),
+                        name: "crumb.png".to_owned(),
+                        media_type: "image/png".to_owned(),
+                        error: Some("Upload failed".to_owned()),
+                        ..AttachmentData::default()
+                    },
+                ],
+            }),
+            ChatPart::Text(ChatTextPart {
+                text: "Plain text keeps its breaks:\nrun /bake when ready.".to_owned(),
+                format: Some(ChatTextFormat::Plain),
+                tokens: vec![{
+                    let mut token = MessageToken::new(TokenKind::Command, "bake", "bake");
+                    token.range = 33..38;
+                    token
+                }],
+                ..ChatTextPart::default()
+            }),
+        ];
+        let mut ask = tool_call(
+            "w2",
+            "delete_recipe",
+            ChatToolKind::Other,
+            ToolCallStatus::ApprovalRequested,
+            Some("recipes/old-rye.md"),
+        );
+        ask.approval = Some(ToolApproval {
+            scope_label: Some("this conversation".to_owned()),
+            ..ToolApproval::default()
+        });
+        let work = vec![
+            steps_call(
+                "w1",
+                "search_recipes",
+                ChatToolKind::Search,
+                ToolCallStatus::Succeeded,
+                "rye",
+            ),
+            ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+                call: ask,
+                grouping: rusty_components::ToolGrouping::Auto,
+                default_expanded: None,
+            }),
+            ChatPart::text("Waiting for your go-ahead before I delete the old recipe."),
+            ChatPart::Reasoning(ChatReasoningPart {
+                id: "w3".to_owned(),
+                text: "Next, check the oven schedule.".to_owned(),
+                title: Some("Checking the oven".to_owned()),
+                status: ReasoningStatus::Streaming,
+                duration_ms: None,
+                format: ReasoningFormat::Markdown,
+            }),
+            steps_call(
+                "w4",
+                "run_command",
+                ChatToolKind::Command,
+                ToolCallStatus::Running,
+                "oven --schedule",
+            ),
+        ];
+        Self {
+            answer,
+            reply,
+            work,
+            streaming: true,
+            expansion: rusty_components::ChatPartsExpansion::default(),
+            events: Vec::new(),
+        }
+    }
+}
+
+/// Records what a message's parts reported.
+fn record_parts(
+    events: &mut Vec<String>,
+    message: &str,
+    response: &rusty_components::ChatPartsResponse,
+) {
+    if let Some(target) = &response.approved {
+        events.push(format!("{message}: approved {}", target.part_id));
+    }
+    if let Some((target, denial)) = &response.denied {
+        events.push(format!(
+            "{message}: denied {} ({:?})",
+            target.part_id, denial.reason
+        ));
+    }
+    if let Some(target) = &response.always_allowed {
+        events.push(format!("{message}: always allowed {}", target.part_id));
+    }
+    if let Some(id) = &response.retried_attachment {
+        events.push(format!("{message}: retry {id}"));
+    }
+    if let Some(applied) = &response.applied_code {
+        events.push(format!("{message}: apply {:?}", applied.code));
+    }
+}
+
+/// A message's parts: text with citations, pills and code, groups of steps, sources, files,
+/// code, diffs and approvals.
+pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
+    let samples = state.parts.get_or_insert_with(PartsSamples::new);
+    section(
+        ui,
+        "Answer with sources",
+        "Markers cite the message's sources in order across its sources parts; rest on one or reach it with Tab to preview it. A source without an address opens its card on a press. Mentions draw as pills.",
+        |ui| {
+            let parts = samples.answer.clone();
+            let response = rusty_components::ChatParts::new("answer", &parts).show(ui);
+            record_parts(&mut samples.events, "answer", &response);
+        },
+    );
+    section(
+        ui,
+        "Finished reply",
+        "Reasoning and tool calls fold into a group summed up by its calls; text, a diff, code with Apply, terminal output, files with Retry and plain text with a command pill follow.",
+        |ui| {
+            let parts = samples.reply.clone();
+            let response = rusty_components::ChatParts::new("reply", &parts)
+                .apply_code(None)
+                .retries_attachments(true)
+                .show(ui);
+            record_parts(&mut samples.events, "reply", &response);
+        },
+    );
+    section(
+        ui,
+        "Reply at work",
+        "A group whose call asks for approval opens; the group at the end of a streaming reply runs. Decisions go to the host, which updates the parts.",
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.add(Switch::new(&mut samples.streaming, "Streaming"));
+                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                    let events = std::mem::take(&mut samples.events);
+                    *samples = PartsSamples::new();
+                    samples.events = events;
+                }
+            });
+            ui.add_space(8.0);
+            let parts = samples.work.clone();
+            let response = rusty_components::ChatParts::new("work", &parts)
+                .streaming(samples.streaming)
+                .approvable(true)
+                .deniable(true)
+                .always_allowable(true)
+                .expansion(&mut samples.expansion)
+                .show(ui);
+            record_parts(&mut samples.events, "work", &response);
+            let decision = if response.approved.is_some() {
+                Some((ApprovalDecision::Approved, ToolCallStatus::Running))
+            } else if response.denied.is_some() {
+                Some((ApprovalDecision::Denied, ToolCallStatus::Denied))
+            } else if response.always_allowed.is_some() {
+                Some((ApprovalDecision::Always, ToolCallStatus::Running))
+            } else {
+                None
+            };
+            if let Some((decision, status)) = decision {
+                for part in &mut samples.work {
+                    if let rusty_components::ChatPart::ToolCall(call) = part
+                        && call.call.id == "w2"
+                    {
+                        call.call.status = status;
+                        if let Some(approval) = call.call.approval.as_mut() {
+                            approval.decision = Some(decision);
+                        }
+                    }
+                }
+            }
+            caption(
+                ui,
+                &format!(
+                    "Events: {}",
+                    if samples.events.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        samples.events.join(", ")
+                    }
+                ),
+            );
         },
     );
 }

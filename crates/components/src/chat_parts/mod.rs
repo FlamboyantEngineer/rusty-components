@@ -1,0 +1,671 @@
+//! The parts of one message, each drawn by the widget for its kind, consecutive reasoning and tool
+//! calls folded into groups of steps (`specs/CHAT-PARTS.md`, after ui-components' `ChatParts`).
+
+mod grouping;
+mod part;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::{
+    Align, Layout, Response, Sense, Ui, UiBuilder, WidgetInfo,
+    accesskit::Role,
+    text::{LayoutJob, TextFormat},
+    vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+pub use part::{
+    ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatPlanPart,
+    ChatReasoningPart, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, TextStatus,
+    ToolGrouping,
+};
+
+use crate::{
+    AttachmentList, ChatPlan, ChatReasoning, ChatSource, ChatSources, ChatSteps, ChatToolCall,
+    CodeBlock, Denial, Glyph, Markdown, MarkdownBlock, TextDiff, ToolCallData, ToolCallStatus,
+    ToolCallVariant,
+    chat_text_tokens::{
+        TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens, token_format,
+        token_label,
+    },
+};
+use grouping::{
+    PartsItem, group_chat_parts, is_awaiting_approval, is_step_active, steps_title, summarize_steps,
+};
+
+/// A question or approval within its conversation: the message and the part.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChatRequestTarget {
+    /// The message's id.
+    pub message_id: String,
+    /// The part's id.
+    pub part_id: String,
+}
+
+/// The reader's open and closed choices: by part id, and by each group's first step's id
+/// (RC-CHAT-PARTS-6).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatPartsExpansion {
+    /// Choices by part id.
+    pub parts: BTreeMap<String, bool>,
+    /// Choices by group id.
+    pub groups: BTreeMap<String, bool>,
+}
+
+/// What a tool renderer's drawing replaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ToolReplaces {
+    /// The card's body: the card keeps its title, status, error and approval. The default.
+    #[default]
+    Body,
+    /// The whole card.
+    Card,
+}
+
+/// A decision a tool renderer's own drawing made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToolDecision {
+    /// Approve the call.
+    Approve,
+    /// Deny it, with the reader's reason.
+    Deny(Denial),
+    /// Always allow its tool.
+    AlwaysAllow,
+}
+
+/// The host's drawing of one tool's calls; it answers a decision its own controls made.
+pub type ToolRenderFn<'a> = Box<dyn FnMut(&mut Ui, &ToolCallData) -> Option<ToolDecision> + 'a>;
+
+/// The host's drawing of a custom part.
+pub type RenderPartFn<'a> = Box<dyn FnMut(&mut Ui, &ChatCustomPart) + 'a>;
+
+/// Code the reader applied: the block's value and the part it came from, a fenced block of a
+/// text part as a code part made from its fence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppliedCode {
+    /// The code.
+    pub code: String,
+    /// The part, or the fence as one.
+    pub part: ChatCodePart,
+}
+
+/// What the parts reported this frame. Decisions are the host's: it records them in the parts.
+#[derive(Debug)]
+pub struct ChatPartsResponse {
+    /// The parts.
+    pub response: Response,
+    /// A tool call the reader approved.
+    pub approved: Option<ChatRequestTarget>,
+    /// A tool call the reader denied, with the reason they gave.
+    pub denied: Option<(ChatRequestTarget, Denial)>,
+    /// A tool call whose tool the reader always allows.
+    pub always_allowed: Option<ChatRequestTarget>,
+    /// A failed upload whose Retry was pressed, by attachment id.
+    pub retried_attachment: Option<String>,
+    /// Code whose Apply was pressed.
+    pub applied_code: Option<AppliedCode>,
+    /// The reader's choices changed this frame (`onExpandedPartsChange`).
+    pub expansion_changed: bool,
+}
+
+/// The parts of one message, in order, each drawn by the widget for its kind (RC-CHAT-PARTS-1).
+/// Consecutive reasoning and tool calls fold into a group of steps that runs while the message
+/// streams; text, reasoning, tool calls with their approvals and renderers, plans, sources,
+/// files, code, diffs and custom parts draw as their own widgets. The host owns the parts and
+/// records the reader's decisions, which the response reports.
+#[must_use = "show it with `.show(ui)`"]
+pub struct ChatParts<'a> {
+    message_id: &'a str,
+    parts: &'a [ChatPart],
+    streaming: bool,
+    text_format: ChatTextFormat,
+    expands_activity: bool,
+    approve: bool,
+    deny: bool,
+    always: bool,
+    retries: bool,
+    apply: Option<String>,
+    glyphs: Vec<(String, Glyph)>,
+    renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
+    render_part: Option<RenderPartFn<'a>>,
+    expansion: Option<&'a mut ChatPartsExpansion>,
+}
+
+impl<'a> ChatParts<'a> {
+    /// The `parts` of message `message_id`, which keys their state and names them in responses.
+    pub fn new(message_id: &'a str, parts: &'a [ChatPart]) -> Self {
+        Self {
+            message_id,
+            parts,
+            streaming: false,
+            text_format: ChatTextFormat::Markdown,
+            expands_activity: true,
+            approve: false,
+            deny: false,
+            always: false,
+            retries: false,
+            apply: None,
+            glyphs: Vec::new(),
+            renderers: Vec::new(),
+            render_part: None,
+            expansion: None,
+        }
+    }
+
+    /// The message still streams: a group of steps at its end runs.
+    pub fn streaming(mut self, streaming: bool) -> Self {
+        self.streaming = streaming;
+        self
+    }
+
+    /// How text parts without their own format draw; Markdown by default.
+    pub fn text_format(mut self, format: ChatTextFormat) -> Self {
+        self.text_format = format;
+        self
+    }
+
+    /// Reasoning and groups open on their own while they run (the default); without it they
+    /// stay closed.
+    pub fn expands_activity(mut self, expands: bool) -> Self {
+        self.expands_activity = expands;
+        self
+    }
+
+    /// Offers Approve while a call's approval waits (`onApprove`).
+    pub fn approvable(mut self, approve: bool) -> Self {
+        self.approve = approve;
+        self
+    }
+
+    /// Offers Deny while a call's approval waits (`onDeny`).
+    pub fn deniable(mut self, deny: bool) -> Self {
+        self.deny = deny;
+        self
+    }
+
+    /// Offers Always allow while a call's approval waits (`onAlwaysAllow`).
+    pub fn always_allowable(mut self, always: bool) -> Self {
+        self.always = always;
+        self
+    }
+
+    /// Failed uploads offer Retry (`onRetryAttachment`).
+    pub fn retries_attachments(mut self, retries: bool) -> Self {
+        self.retries = retries;
+        self
+    }
+
+    /// Code parts and fenced code in text show Apply, named `label` or "Apply" (`onApplyCode`).
+    pub fn apply_code(mut self, label: Option<&str>) -> Self {
+        self.apply = Some(label.unwrap_or(crate::strings::CODE_BLOCK_APPLY).to_owned());
+        self
+    }
+
+    /// Shows `glyph` on calls of tool `name` once they succeed (`toolGlyphs`).
+    pub fn tool_glyph(mut self, name: impl Into<String>, glyph: Glyph) -> Self {
+        self.glyphs.push((name.into(), glyph));
+        self
+    }
+
+    /// Draws the calls of tool `name` with `render`, in place of the card's body or the whole
+    /// card (`toolRenderers`).
+    pub fn tool_renderer(
+        mut self,
+        name: impl Into<String>,
+        replaces: ToolReplaces,
+        render: impl FnMut(&mut Ui, &ToolCallData) -> Option<ToolDecision> + 'a,
+    ) -> Self {
+        self.renderers
+            .push((name.into(), replaces, Box::new(render)));
+        self
+    }
+
+    /// Draws custom parts; without it they draw nothing (`renderPart`).
+    pub fn render_part(mut self, render: impl FnMut(&mut Ui, &ChatCustomPart) + 'a) -> Self {
+        self.render_part = Some(Box::new(render));
+        self
+    }
+
+    /// Holds the reader's choices with the caller (`expandedParts`), so they outlive the
+    /// widget, as in a windowed transcript.
+    pub fn expansion(mut self, expansion: &'a mut ChatPartsExpansion) -> Self {
+        self.expansion = Some(expansion);
+        self
+    }
+
+    /// Draws the parts.
+    pub fn show(self, ui: &mut Ui) -> ChatPartsResponse {
+        let id = ui.make_persistent_id(("rusty-chat-parts", self.message_id));
+        let mut own: ChatPartsExpansion = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let held = self.expansion.is_some();
+        let citations: Vec<ChatSource> = self
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                ChatPart::Sources(sources) => Some(sources.sources.iter().cloned()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let items = group_chat_parts(self.parts);
+        let store = match self.expansion {
+            Some(expansion) => expansion,
+            None => &mut own,
+        };
+        let mut drawer = Drawer {
+            message_id: self.message_id,
+            text_format: self.text_format,
+            expands_activity: self.expands_activity,
+            approve: self.approve,
+            deny: self.deny,
+            always: self.always,
+            retries: self.retries,
+            apply: self.apply,
+            glyphs: self.glyphs,
+            renderers: self.renderers,
+            render_part: self.render_part,
+            citations,
+            store,
+            out: Outcome::default(),
+        };
+        let awaiting_id = id.with("awaiting");
+        let seen: BTreeSet<String> = ui
+            .data(|data| data.get_temp(awaiting_id))
+            .unwrap_or_default();
+        let mut awaiting = BTreeSet::new();
+        let count = items.len();
+        let inner = ui.scope_builder(
+            UiBuilder::new().layout(Layout::top_down(Align::Min)),
+            |ui| {
+                // .ui-chat-parts { gap: 8px }
+                ui.spacing_mut().item_spacing.y = 8.0;
+                for (position, item) in items.iter().enumerate() {
+                    match item {
+                        PartsItem::Part {
+                            index,
+                            part,
+                            source_start,
+                        } => {
+                            ui.push_id(part.key(*index), |ui| {
+                                drawer.part(ui, part, *source_start);
+                            });
+                        }
+                        PartsItem::Steps { id, steps } => {
+                            // A call that starts waiting opens its group, as if the reader had
+                            // (RC-CHAT-PARTS-5.3).
+                            for (_, step) in steps {
+                                if is_awaiting_approval(step) {
+                                    let call = step.id().unwrap_or_default().to_owned();
+                                    if !seen.contains(&call)
+                                        && drawer.store.groups.get(*id) != Some(&true)
+                                    {
+                                        drawer.store.groups.insert((*id).to_owned(), true);
+                                        drawer.out.expansion_changed = true;
+                                    }
+                                    awaiting.insert(call);
+                                }
+                            }
+                            let running = self.streaming
+                                && (position + 1 == count
+                                    || steps.iter().any(|(_, step)| is_step_active(step)));
+                            ui.push_id(("steps", *id), |ui| {
+                                drawer.steps(ui, id, steps, running);
+                            });
+                        }
+                    }
+                }
+            },
+        );
+        ui.data_mut(|data| data.insert_temp(awaiting_id, awaiting));
+        let out = drawer.out;
+        if !held {
+            ui.data_mut(|data| data.insert_temp(id, own));
+        }
+        ChatPartsResponse {
+            response: inner.response,
+            approved: out.approved,
+            denied: out.denied,
+            always_allowed: out.always_allowed,
+            retried_attachment: out.retried_attachment,
+            applied_code: out.applied_code,
+            expansion_changed: out.expansion_changed,
+        }
+    }
+}
+
+/// What the parts report, gathered while drawing.
+#[derive(Default)]
+struct Outcome {
+    approved: Option<ChatRequestTarget>,
+    denied: Option<(ChatRequestTarget, Denial)>,
+    always_allowed: Option<ChatRequestTarget>,
+    retried_attachment: Option<String>,
+    applied_code: Option<AppliedCode>,
+    expansion_changed: bool,
+}
+
+/// What every part draws with: the message's options, the choices and what was reported.
+struct Drawer<'d, 'a> {
+    message_id: &'a str,
+    text_format: ChatTextFormat,
+    expands_activity: bool,
+    approve: bool,
+    deny: bool,
+    always: bool,
+    retries: bool,
+    apply: Option<String>,
+    glyphs: Vec<(String, Glyph)>,
+    renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
+    render_part: Option<RenderPartFn<'a>>,
+    citations: Vec<ChatSource>,
+    store: &'d mut ChatPartsExpansion,
+    out: Outcome,
+}
+
+impl Drawer<'_, '_> {
+    fn target(&self, part_id: &str) -> ChatRequestTarget {
+        ChatRequestTarget {
+            message_id: self.message_id.to_owned(),
+            part_id: part_id.to_owned(),
+        }
+    }
+
+    /// Records a reader's choice by part id.
+    fn choose(&mut self, part_id: &str, toggled: Option<bool>) {
+        if let Some(open) = toggled {
+            self.store.parts.insert(part_id.to_owned(), open);
+            self.out.expansion_changed = true;
+        }
+    }
+
+    /// One part, drawn by the widget for its kind (RC-CHAT-PARTS-2 to 4).
+    fn part(&mut self, ui: &mut Ui, part: &ChatPart, source_start: usize) {
+        match part {
+            ChatPart::Text(text) => self.text(ui, text),
+            ChatPart::Reasoning(reasoning) => self.reasoning(ui, reasoning),
+            ChatPart::ToolCall(call) => self.tool_call(ui, call),
+            ChatPart::Plan(plan) => {
+                ChatPlan::new(&plan.id, &plan.steps)
+                    .title(plan.title.as_deref())
+                    .show(ui);
+            }
+            ChatPart::Sources(sources) => self.sources(ui, sources, source_start),
+            ChatPart::Files(files) => {
+                let response = AttachmentList::new(&files.attachments)
+                    .retries(self.retries)
+                    .id_salt("files")
+                    .show(ui);
+                if response.retried.is_some() {
+                    self.out.retried_attachment = response.retried;
+                }
+            }
+            ChatPart::Code(code) => {
+                let mut block = CodeBlock::new(&code.code)
+                    .id_salt("code")
+                    .variant(code.variant);
+                if let Some(language) = &code.language {
+                    block = block.language(language.clone());
+                }
+                if let Some(title) = &code.title {
+                    block = block.title(title.clone());
+                }
+                if let Some(label) = &self.apply {
+                    block = block.apply(Some(label));
+                }
+                if let Some(applied) = block.show(ui).applied {
+                    self.out.applied_code = Some(AppliedCode {
+                        code: applied,
+                        part: code.clone(),
+                    });
+                }
+            }
+            ChatPart::Diff(diff) => diff_part(ui, diff),
+            ChatPart::Custom(custom) => {
+                if let Some(render) = &mut self.render_part {
+                    render(ui, custom);
+                }
+            }
+        }
+    }
+
+    /// A text part: Markdown with citations, code blocks and pills, or plain text with its line
+    /// breaks and pills (RC-CHAT-PARTS-2).
+    fn text(&mut self, ui: &mut Ui, part: &ChatTextPart) {
+        let format = part.format.unwrap_or(self.text_format);
+        let response = match format {
+            ChatTextFormat::Plain => plain_text(ui, part),
+            ChatTextFormat::Markdown => {
+                let labels: Vec<String> = list_text_tokens(&part.text, &part.tokens)
+                    .into_iter()
+                    .map(token_label)
+                    .collect();
+                let apply = self.apply.clone();
+                let mut applied = None;
+                let mut block_index = 0;
+                let mut render = |ui: &mut Ui, block: &MarkdownBlock| {
+                    let MarkdownBlock::CodeBlock { language, text } = block else {
+                        return false;
+                    };
+                    block_index += 1;
+                    let code = restore_token_labels(text, &labels);
+                    let code = code.strip_suffix('\n').unwrap_or(&code).to_owned();
+                    let plain = language
+                        .as_deref()
+                        .is_none_or(|language| matches!(language, "text" | "txt" | "plain"));
+                    let mut view = CodeBlock::new(&code)
+                        .id_salt(("fence", block_index))
+                        .wrap(plain);
+                    if let Some(language) = language {
+                        view = view.language(language.clone());
+                    }
+                    if let Some(label) = &apply {
+                        view = view.apply(Some(label));
+                    }
+                    if let Some(value) = view.show(ui).applied {
+                        applied = Some(AppliedCode {
+                            code: value,
+                            part: ChatCodePart {
+                                code: code.clone(),
+                                language: language.clone(),
+                                ..ChatCodePart::default()
+                            },
+                        });
+                    }
+                    true
+                };
+                let response = Markdown::new("text", part.text.as_str())
+                    .citations(&self.citations)
+                    .tokens(&part.tokens)
+                    .render_block(&mut render)
+                    .show(ui)
+                    .response;
+                if applied.is_some() {
+                    self.out.applied_code = applied;
+                }
+                response
+            }
+        };
+        if part.status == TextStatus::Streaming {
+            ui.ctx()
+                .accesskit_node_builder(response.id, egui::accesskit::Node::set_busy);
+        }
+    }
+
+    /// A reasoning part, keeping the reader's choice by its id.
+    fn reasoning(&mut self, ui: &mut Ui, part: &ChatReasoningPart) {
+        let mut choice = self.store.parts.get(&part.id).copied();
+        let response = ChatReasoning::new(("reasoning", &part.id), &part.text)
+            .status(part.status)
+            .title(part.title.as_deref())
+            .duration_ms(part.duration_ms)
+            .format(part.format)
+            .expanded(&mut choice)
+            .expands_automatically(self.expands_activity)
+            .show(ui);
+        self.choose(&part.id, response.toggled);
+    }
+
+    /// A tool call as a row, or the host's drawing of it (RC-CHAT-PARTS-3).
+    fn tool_call(&mut self, ui: &mut Ui, part: &ChatToolCallPart) {
+        let call = &part.call;
+        let target = self.target(&call.id);
+        let renderer = self
+            .renderers
+            .iter_mut()
+            .find(|(name, _, _)| *name == call.name);
+        let decision = match renderer {
+            Some((_, ToolReplaces::Card, render)) => render(ui, call),
+            renderer => {
+                let mut body_decision = None;
+                let mut choice = Some(
+                    self.store
+                        .parts
+                        .get(&call.id)
+                        .copied()
+                        .or(part.default_expanded)
+                        .unwrap_or(call.status == ToolCallStatus::ApprovalRequested),
+                );
+                let glyph = self
+                    .glyphs
+                    .iter()
+                    .find(|(name, _)| *name == call.name)
+                    .map(|(_, glyph)| *glyph);
+                let mut view = ChatToolCall::new(call)
+                    .variant(ToolCallVariant::Row)
+                    .glyph(glyph)
+                    .expanded(&mut choice)
+                    .approvable(self.approve)
+                    .deniable(self.deny)
+                    .always_allowable(self.always);
+                if let Some((_, _, render)) = renderer {
+                    let decided = &mut body_decision;
+                    view = view.body(move |ui| *decided = render(ui, call));
+                }
+                let response = view.show(ui);
+                let mut decision = body_decision;
+                if response.approved {
+                    decision = Some(ToolDecision::Approve);
+                }
+                if let Some(denial) = response.denied {
+                    decision = Some(ToolDecision::Deny(denial));
+                }
+                if response.always_allowed {
+                    decision = Some(ToolDecision::AlwaysAllow);
+                }
+                self.choose(&call.id, response.toggled);
+                decision
+            }
+        };
+        match decision {
+            Some(ToolDecision::Approve) => self.out.approved = Some(target),
+            Some(ToolDecision::Deny(denial)) => self.out.denied = Some((target, denial)),
+            Some(ToolDecision::AlwaysAllow) => self.out.always_allowed = Some(target),
+            None => {}
+        }
+    }
+
+    /// A sources part, numbered on from earlier ones; collapsed until the reader opens it, the
+    /// choice kept by its id when it has one (RC-CHAT-PARTS-4.2).
+    fn sources(&mut self, ui: &mut Ui, part: &ChatSourcesPart, start: usize) {
+        let list = ChatSources::new("sources", &part.sources).start(start);
+        match &part.id {
+            Some(id) => {
+                let mut open = self.store.parts.get(id).copied().unwrap_or(false);
+                let response = list.expanded(&mut open).show(ui);
+                self.choose(id, response.toggled);
+            }
+            None => {
+                list.show(ui);
+            }
+        }
+    }
+
+    /// A group of steps: open while it runs or a call in it waits for approval, unless the
+    /// reader chose otherwise, and collapsed afterwards (RC-CHAT-PARTS-5).
+    fn steps(&mut self, ui: &mut Ui, id: &str, steps: &[(usize, &ChatPart)], running: bool) {
+        let actions = summarize_steps(steps);
+        let mut choice = self.store.groups.get(id).copied();
+        let response = ChatSteps::new(id)
+            .running(running)
+            .title(steps_title(steps))
+            .actions(&actions)
+            .expanded(&mut choice)
+            .expands_automatically(self.expands_activity)
+            .show(ui, |ui| {
+                for (index, step) in steps {
+                    ui.push_id(step.key(*index), |ui| match step {
+                        ChatPart::Reasoning(reasoning) => self.reasoning(ui, reasoning),
+                        ChatPart::ToolCall(call) => self.tool_call(ui, call),
+                        _ => {}
+                    });
+                }
+            });
+        if let Some(open) = response.toggled {
+            self.store.groups.insert(id.to_owned(), open);
+            self.out.expansion_changed = true;
+        }
+    }
+}
+
+/// Plain text with its line breaks and pills: `.ui-chat-parts__text[data-format='plain']
+/// { line-height: 1.5 }`.
+fn plain_text(ui: &mut Ui, part: &ChatTextPart) -> Response {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let size = tokens.font_size;
+    let color = ui
+        .style()
+        .visuals
+        .override_text_color
+        .unwrap_or_else(|| theme.text());
+    let mut plain = TextFormat::simple(theme.font(size, Weight::Regular), color);
+    plain.line_height = Some(size * 1.5);
+    let listed = list_text_tokens(&part.text, &part.tokens);
+    let mut job = LayoutJob::default();
+    for piece in split_text_tokens(&part.text, &listed) {
+        match piece {
+            TokenPiece::Text(run) => job.append(run, 0.0, plain.clone()),
+            TokenPiece::Token(index) => {
+                let token = listed[index];
+                job.append(
+                    &token_label(token),
+                    0.0,
+                    token_format(&theme, token.kind, plain.clone()),
+                );
+            }
+        }
+    }
+    let width = ui.available_width();
+    job.wrap.max_width = width;
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
+    let text = galley.text().to_owned();
+    ui.painter().galley(rect.min, galley, color);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    response
+}
+
+/// A diff part: its title over a text diff it names (RC-CHAT-PARTS-4.5).
+fn diff_part(ui: &mut Ui, part: &ChatDiffPart) {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    ui.scope(|ui| {
+        // .ui-chat-parts__diff { gap: 4px }
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let mut diff = TextDiff::new(&part.old_text, &part.new_text).id_salt("diff");
+        if let Some(title) = &part.title {
+            // .ui-chat-parts__diff-title { muted; mono; font-size: sm }
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(title)
+                        .font(theme.mono(tokens.font_size_sm))
+                        .color(theme.muted()),
+                )
+                .wrap(),
+            );
+            diff = diff.label(title.clone());
+        }
+        diff.show(ui);
+    });
+}
