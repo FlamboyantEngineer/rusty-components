@@ -518,8 +518,10 @@ pub use overlay::{
 pub use pagination::{PageItem, Pagination, clamp_page, pagination_items};
 #[cfg(feature = "pdf")]
 pub use pdf_viewer::{
-    POINTS_PER_PDF_POINT, PdfPosition, PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom,
-    pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
+    POINTS_PER_PDF_POINT, PdfMatch, PdfMenuEntries, PdfMenuTarget, PdfPageSpot, PdfPosition,
+    PdfSearch, PdfSearchOptions, PdfSearchResult, PdfSearchStatus, PdfSelection, PdfStatus,
+    PdfViewer, PdfViewerResponse, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
+    resolve_zoom_percent, zoom_scale,
 };
 pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
@@ -564,7 +566,11 @@ pub use relation_matrix::{
     set_relation, toggle_relation,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
-pub use rich_text::{RichTextDocument, RichTextEditor, RichTextEditorResponse, RichTextError};
+pub use rich_text::{
+    FormatItem, FormatToolbar, RichTextCommand, RichTextController, RichTextDocument,
+    RichTextEditor, RichTextEditorResponse, RichTextError, SelectionToolbar, block_items,
+    history_items, mark_items, wrap_items,
+};
 pub use rusty_theme::{self as theme, Flavor, Size, Theme};
 pub use safe_url::{DEFAULT_URL_SCHEMES, is_safe_url};
 pub use scroll_region::{

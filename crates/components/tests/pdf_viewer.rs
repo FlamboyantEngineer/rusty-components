@@ -6,13 +6,14 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Key, Modifiers, Role, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    PdfPosition, PdfStatus, PdfViewer, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
+    PdfMenuTarget, PdfPageSpot, PdfPosition, PdfSearch, PdfSearchOptions, PdfSearchStatus,
+    PdfSelection, PdfStatus, PdfViewer, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
     resolve_zoom_percent, zoom_scale,
 };
 
@@ -77,6 +78,19 @@ struct Host {
     zoom_changes: Vec<(PdfZoom, f64)>,
     page_changes: Vec<usize>,
     position: Option<PdfPosition>,
+    /// The caller holds the query, options and match while `controls_search` is set.
+    controls_search: bool,
+    query: String,
+    options: PdfSearchOptions,
+    match_index: usize,
+    find_controls: bool,
+    page_menu: bool,
+    search: PdfSearch,
+    match_changes: Vec<usize>,
+    selection: Option<PdfSelection>,
+    selection_changes: usize,
+    clicks: Vec<PdfPageSpot>,
+    menu_actions: Vec<(String, PdfMenuTarget)>,
 }
 
 impl Host {
@@ -95,6 +109,18 @@ impl Host {
             zoom_changes: Vec::new(),
             page_changes: Vec::new(),
             position: None,
+            controls_search: false,
+            query: String::new(),
+            options: PdfSearchOptions::default(),
+            match_index: 0,
+            find_controls: true,
+            page_menu: false,
+            search: PdfSearch::default(),
+            match_changes: Vec::new(),
+            selection: None,
+            selection_changes: 0,
+            clicks: Vec::new(),
+            menu_actions: Vec::new(),
         }
     }
 }
@@ -102,10 +128,24 @@ impl Host {
 fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
     Harness::builder().with_size(size).build_ui_state(
         |ui, host: &mut Host| {
-            let viewer = PdfViewer::new("viewer", host.source.as_ref())
+            let mut viewer = PdfViewer::new("viewer", host.source.as_ref())
                 .label("Report")
                 .zoom(&mut host.zoom)
-                .default_page(host.default_page);
+                .default_page(host.default_page)
+                .find_controls(host.find_controls);
+            if host.controls_search {
+                viewer = viewer
+                    .search_query(&mut host.query)
+                    .search_options(&mut host.options)
+                    .match_index(&mut host.match_index);
+            }
+            if host.page_menu {
+                viewer = viewer
+                    .page_menu(|spot| {
+                        vec![("note".to_owned(), format!("Note on page {}", spot.page + 1))]
+                    })
+                    .selection_menu(|_| vec![("quote".to_owned(), "Quote".to_owned())]);
+            }
             let response = if host.controls_page {
                 viewer.page(&mut host.page).show(ui)
             } else {
@@ -123,6 +163,14 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             if let Some(position) = response.visible_position {
                 host.position = Some(position);
             }
+            host.search = response.search;
+            host.match_changes.extend(response.match_changed);
+            if response.selection_changed {
+                host.selection = response.selection;
+                host.selection_changes += 1;
+            }
+            host.clicks.extend(response.page_click);
+            host.menu_actions.extend(response.menu_action);
         },
         host,
     )
@@ -143,7 +191,16 @@ fn wait(harness: &mut Harness<'static, Host>, done: impl Fn(&Host) -> bool) {
 }
 
 fn open(host: Host) -> Harness<'static, Host> {
-    let mut harness = harness(host, vec2(800.0, 600.0));
+    open_sized(host, vec2(800.0, 600.0))
+}
+
+/// Opens the report wide enough for the whole toolbar, find row included.
+fn open_wide(host: Host) -> Harness<'static, Host> {
+    open_sized(host, vec2(1100.0, 700.0))
+}
+
+fn open_sized(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
+    let mut harness = harness(host, size);
     wait(&mut harness, |host| {
         host.status == PdfStatus::Open && !host.drawing
     });
@@ -422,4 +479,275 @@ fn rc_pdf_viewer_3_2_4_6_fits_the_whole_page_and_pages_by_keys() {
     harness.key_press(Key::PageUp);
     harness.run_steps(3);
     assert_eq!(harness.state().page, 1);
+}
+
+/// Types `text` into the find box, replacing what it holds.
+fn find(harness: &mut Harness<'static, Host>, text: &str) {
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Find in document")
+        .click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run_steps(1);
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Find in document")
+        .type_text(text);
+    harness.run_steps(2);
+    wait(harness, |host| {
+        !host.search.pending && !host.search.query.trim().is_empty()
+    });
+}
+
+fn pointer(harness: &mut Harness<'static, Host>, at: Pos2, button: PointerButton, pressed: bool) {
+    harness.event(Event::PointerButton {
+        pos: at,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+}
+
+fn click_at(harness: &mut Harness<'static, Host>, at: Pos2, button: PointerButton) {
+    harness.event(Event::PointerMoved(at));
+    harness.run_steps(1);
+    pointer(harness, at, button, true);
+    pointer(harness, at, button, false);
+    harness.run_steps(2);
+}
+
+fn drag(harness: &mut Harness<'static, Host>, from: Pos2, to: Pos2) {
+    harness.event(Event::PointerMoved(from));
+    harness.run_steps(1);
+    pointer(harness, from, PointerButton::Primary, true);
+    harness.run_steps(1);
+    for step in 1..=4 {
+        let t = step as f32 / 4.0;
+        harness.event(Event::PointerMoved(from + (to - from) * t));
+        harness.run_steps(1);
+    }
+    pointer(harness, to, PointerButton::Primary, false);
+    harness.run_steps(2);
+}
+
+/// Where a point of the first page sits on screen, found by clicking the page once.
+fn on_first_page(harness: &mut Harness<'static, Host>) -> impl Fn(Pos2) -> Pos2 + use<> {
+    let document = harness
+        .get_by_role_and_label(Role::Document, "Report")
+        .rect();
+    let probe = pos2(document.center().x, document.top() + 120.0);
+    click_at(harness, probe, PointerButton::Primary);
+    let spot = *harness
+        .state()
+        .clicks
+        .last()
+        .expect("the click reports its page spot");
+    assert_eq!(spot.page, 0);
+    move |point: Pos2| probe + (point - spot.point) * spot.scale
+}
+
+/// Copies as the platform does on Ctrl or Command + C.
+fn copied(harness: &mut Harness<'static, Host>) -> Option<String> {
+    harness.event(Event::Copy);
+    harness.step();
+    harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+}
+
+#[test]
+fn rc_pdf_viewer_5_1_5_2_5_3_finds_and_steps_through_matches() {
+    let mut harness = open_wide(Host::new(Some(report())));
+    find(&mut harness, "HARVEST");
+    assert_eq!(harness.state().search.status, PdfSearchStatus::Ready);
+    assert_eq!(harness.state().search.total, 4);
+    assert!(harness.query_by_label("1 of 4").is_some());
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("3 of 4").is_some());
+    // The third match is on the second page, which the view moved to.
+    wait(&mut harness, |host| host.page == 1);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("2 of 4").is_some());
+    for _ in 0..3 {
+        harness
+            .get_by_role_and_label(Role::Button, "Next match")
+            .click();
+        harness.run_steps(2);
+    }
+    assert!(harness.query_by_label("1 of 4").is_some());
+    assert_eq!(harness.state().match_changes, [0, 1, 2, 1, 2, 3, 0]);
+    find(&mut harness, "quince");
+    assert!(harness.query_by_label("No results").is_some());
+    assert_eq!(harness.state().search.total, 0);
+}
+
+#[test]
+fn rc_pdf_viewer_5_4_5_5_5_6_5_9_5_10_caller_drives_the_find() {
+    let mut host = Host::new(Some(report()));
+    host.controls_search = true;
+    host.find_controls = false;
+    "harvest".clone_into(&mut host.query);
+    let mut harness = open_wide(host);
+    wait(&mut harness, |host| {
+        host.search.status == PdfSearchStatus::Ready
+    });
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::SearchInput, "Find in document")
+            .count(),
+        0
+    );
+    let search = harness.state().search.clone();
+    assert_eq!(search.total, 4);
+    assert_eq!(search.current, Some(0));
+    assert_eq!(search.results.len(), 4);
+    assert!(
+        search
+            .results
+            .iter()
+            .all(|result| result.text.eq_ignore_ascii_case("harvest"))
+    );
+    assert!(
+        search
+            .results
+            .windows(2)
+            .all(|pair| pair[0].page <= pair[1].page)
+    );
+    // A new index, taken modulo the total, becomes current and comes into view.
+    harness.state_mut().match_index = 6;
+    harness.run_steps(3);
+    assert_eq!(harness.state().search.current, Some(2));
+    wait(&mut harness, |host| host.page == 1);
+    // A blank query finds nothing and reads idle.
+    harness.state_mut().query.clear();
+    harness.run_steps(2);
+    assert_eq!(harness.state().search.status, PdfSearchStatus::Idle);
+    assert_eq!(harness.state().search.total, 0);
+}
+
+#[test]
+fn rc_pdf_viewer_5_7_options_change_the_matches() {
+    let mut host = Host::new(Some(report()));
+    host.controls_search = true;
+    "HARVEST".clone_into(&mut host.query);
+    let mut harness = open_wide(host);
+    wait(&mut harness, |host| {
+        host.search.status == PdfSearchStatus::Ready
+    });
+    assert_eq!(harness.state().search.total, 4);
+    harness.state_mut().options.match_case = true;
+    harness.run_steps(2);
+    assert_eq!(harness.state().search.total, 0);
+    harness.state_mut().options = PdfSearchOptions {
+        whole_words: true,
+        ..PdfSearchOptions::default()
+    };
+    "harv".clone_into(&mut harness.state_mut().query);
+    harness.run_steps(2);
+    assert_eq!(harness.state().search.total, 0);
+    harness.state_mut().options.whole_words = false;
+    harness.run_steps(2);
+    assert_eq!(harness.state().search.total, 4);
+    // The options menu turns them on and off.
+    harness
+        .get_by_role_and_label(Role::Button, "Find options")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_label("Match case").click();
+    harness.run_steps(2);
+    assert!(harness.state().options.match_case);
+}
+
+#[test]
+fn rc_pdf_viewer_5_8_ctrl_f_focuses_the_find_box() {
+    let mut harness = open_wide(Host::new(Some(report())));
+    harness
+        .get_by_role_and_label(Role::Document, "Report")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    harness.run_steps(3);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::SearchInput, "Find in document")
+            .accesskit_node()
+            .is_focused()
+    );
+}
+
+#[test]
+fn rc_pdf_viewer_11_2_11_3_8_2_selects_copies_and_reports_clicks() {
+    let mut harness = open_wide(Host::new(Some(report())));
+    wait(&mut harness, |host| {
+        host.search.status == PdfSearchStatus::Idle
+    });
+    let at = on_first_page(&mut harness);
+    let click = harness.state().clicks[0];
+    assert!(click.point.x > 0.0 && click.point.x < 420.0);
+    assert!(click.scale > 0.0);
+    // The title's first line, from its start to its end.
+    drag(&mut harness, at(pos2(49.0, 69.0)), at(pos2(380.0, 69.0)));
+    let selection = harness
+        .state()
+        .selection
+        .clone()
+        .expect("a selection is reported");
+    assert_eq!(selection.page, 0);
+    assert!(selection.text.starts_with("Seasonal"), "{}", selection.text);
+    assert!(selection.first_line.top() < 69.0 && selection.first_line.bottom() > 69.0);
+    let changes = harness.state().selection_changes;
+    let text = copied(&mut harness).expect("Ctrl+C copies the selection");
+    assert_eq!(text, selection.text);
+    // A click clears the selection, once; the click that ended the drag reported no click.
+    assert_eq!(harness.state().clicks.len(), 1);
+    click_at(&mut harness, at(pos2(200.0, 150.0)), PointerButton::Primary);
+    assert_eq!(harness.state().selection, None);
+    assert_eq!(harness.state().selection_changes, changes + 1);
+    assert_eq!(harness.state().clicks.len(), 2);
+}
+
+#[test]
+fn rc_pdf_viewer_8_1_8_3_8_4_context_menu_entries() {
+    let mut host = Host::new(Some(report()));
+    host.page_menu = true;
+    let mut harness = open_wide(host);
+    let at = on_first_page(&mut harness);
+    click_at(
+        &mut harness,
+        at(pos2(200.0, 150.0)),
+        PointerButton::Secondary,
+    );
+    harness.get_by_label("Note on page 1").click();
+    harness.run_steps(2);
+    let (key, target) = harness.state().menu_actions[0].clone();
+    assert_eq!(key, "note");
+    let PdfMenuTarget::Page(spot) = target else {
+        panic!("the page menu reports its page spot");
+    };
+    assert_eq!(spot.page, 0);
+    assert!((spot.point.y - 150.0).abs() < 2.0, "{spot:?}");
+    // Over a selection: Copy first, then the caller's entries.
+    drag(&mut harness, at(pos2(49.0, 69.0)), at(pos2(380.0, 69.0)));
+    click_at(
+        &mut harness,
+        at(pos2(100.0, 69.0)),
+        PointerButton::Secondary,
+    );
+    assert!(harness.query_by_label("Copy").is_some());
+    harness.get_by_label("Quote").click();
+    harness.run_steps(2);
+    let (key, target) = harness.state().menu_actions[1].clone();
+    assert_eq!(key, "quote");
+    assert!(
+        matches!(target, PdfMenuTarget::Selection(selection) if selection.text.starts_with("Seasonal"))
+    );
 }

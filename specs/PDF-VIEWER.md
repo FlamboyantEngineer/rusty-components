@@ -4,8 +4,9 @@ Reference: ui-components `specs/PDF-VIEWER.md`, `labs/reference/pdf-viewer.css`.
 
 The engine is hayro (pure Rust, MIT or Apache-2.0) instead of pdf.js: the library depends on it
 behind the default `pdf` feature, so there is no engine to inject, no worker script and no loader
-options. Not ported yet: the text layer, find, the context menu, selection and page clicks
-(part 2); links, named destinations, the sidebar with thumbnails and outline, page overlays,
+options. The text layer is not a layer of transparent text but each page's glyphs read by
+hayro-interpret, with their Unicode and boxes, which the find searches and the pointer selects.
+Not ported yet: keyboard selection and Select all; links, named destinations, the sidebar with thumbnails and outline, page overlays,
 revealed rectangles, the commands menu (rotation, printing, saving) and document access (part 3);
 pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and caller attributes.
 
@@ -41,6 +42,12 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   new one arrives. `drawing` reports pages near the view still being drawn.
 - **2.3** The pages scroll in a focusable document named by `.label(…)` ("Document" by default).
   A new document starts at its first page unless it opens elsewhere (RC-PDF-VIEWER-4.4).
+- **2.2** Each page's text is read once from its glyphs, in the order the page draws them, on
+  the engine's worker: a glyph's box spans its advance and the font's usual descent and ascent;
+  a glyph on another baseline starts a new line, and a gap wider than 0.15 of the text's height
+  between two glyphs reads as a space. Pages near the view are read for the selection, and every
+  page while the find has a query, at most four at a time so drawing keeps going. A page whose
+  text fails to read is asked for again by the next new query (RC-PDF-VIEWER-5.10).
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
@@ -85,12 +92,71 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   and Page Down go to the previous and the next page while the zoom fits the whole page, and
   otherwise scroll by a view, as Space and Shift + Space do; the arrow keys scroll by 40 points.
 
+## RC-PDF-VIEWER-5 Find
+
+- **5.1** The toolbar's find row, a [find bar](FIND-BAR.md) named "Find in document" (not a
+  landmark of its own), finds the query in the text of every page, ignoring case; whitespace in
+  the query matches any run of whitespace, a line break included, so a phrase is found across
+  lines. Every match is highlighted over its page with `--ref-highlight`, the current one with
+  `--ref-highlight-current`, 1 px beyond the glyphs with the small radius. A blank query finds
+  nothing.
+- **5.2** The bar reads the current match of the total ("2 of 4"), "No results" once a query
+  has none, "Searching…" while pages' text is still coming, and nothing for a blank query.
+- **5.3** Previous match and Next match, and Enter and Shift + Enter in the find box, step the
+  current match, wrapping at either end. A new query, or new matching options, starts at the
+  first match on or after the current page once every page was searched. The current match is
+  centred in the view when it is not fully visible. `match_changed` reports each move.
+- **5.4** `.search_query(&mut String)` holds the query for the caller: the find runs on it and
+  the find box shows it; `query_changed` reports each query typed or cleared in the box.
+- **5.5** `.match_index(&mut usize)` holds the current match: a new value, taken modulo the
+  number of matches, becomes current and is brought into view; the viewer's steps write it.
+- **5.6** `.find_controls(false)` draws no find row: the caller's own controls drive the find
+  through `.search_query` and `.match_index` and read `search` (query, options, status,
+  `pending`, `total`, `current`).
+- **5.7** The bar's "Find options" menu toggles "Highlight all" (on by default; off, only the
+  current match is highlighted), "Match case", "Ignore accents" (an accented letter matches its
+  base letter, a composed accent or a combining mark alike; a composed syllable such as Hangul
+  also matches its decomposed letters; each page's folded text is read once) and "Whole words"
+  (no letter, mark, digit or underscore on either side). `.search_options(&mut
+  PdfSearchOptions)` holds them for the caller and `options_changed` reports each choice.
+- **5.8** With focus in the viewer, Ctrl or Command + F focuses the find box and selects its
+  text; without the find row the shortcut is left to the host.
+- **5.9** Without the find row, `search.results` lists every match in order: its page, the text
+  matched and its character offsets in the page's text.
+- **5.10** `search.status` is `Idle` for a blank query, `Loading` while the document or pages'
+  text are coming, `Ready` once every page was searched, `Unavailable` when no page has text and
+  `Error` when the document or some page's text could not be read; matches found remain.
+
 ## RC-PDF-VIEWER-6 Toolbar
 
 - **6.1** The controls sit above the pages in a horizontally scrolling toolbar named
-  "{label} controls": zoom, the fit modes, then page navigation after a separator.
+  "{label} controls": zoom, the fit modes, then page navigation and the find row, each after a
+  separator.
 
-## RC-PDF-VIEWER-11 Reading position
+## RC-PDF-VIEWER-8 Context menu
+
+- **8.1** A secondary click over the pages opens the viewer's [context menu](MENU.md) at the
+  pointer, only when it has entries.
+- **8.2** While the reader's selection is not blank, the menu offers Copy first, which copies the
+  selected text; Ctrl or Command + C (the platform's copy) in the focused pages copies it too.
+- **8.3** `.selection_menu(|selection| entries)` adds the caller's entries after Copy, given the
+  selection located where it starts (`PdfSelection`: its text, page, first line in page
+  coordinates and the zoom's scale).
+- **8.4** Without a selection, `.page_menu(|spot| entries)` gives the entries for the page spot
+  under the pointer (`PdfPageSpot`: page, point in page coordinates, scale); none, or off the
+  pages, opens no menu. `menu_action` reports the chosen entry's key with what the menu was
+  opened for.
+
+## RC-PDF-VIEWER-11 Reading gestures and position
+
+- **11.2** A primary click on a page reports `page_click`: the page, the spot in page
+  coordinates (points from the page's top-left corner as displayed) and the scale. The drag that
+  makes a selection reports no click; a click clears the selection.
+- **11.3** Dragging over the pages selects their text, from the caret nearest the press to the
+  caret nearest the pointer, across pages; the selection is painted with the accent at
+  `--ref-tint-strong`, and the text cursor shows over text. When the drag ends, and when the
+  selection is cleared or the document closes, `selection` and `selection_changed` report it,
+  once for each change.
 
 - **11.4** `visible_position` reports where the top edge of the view falls, once it moves by at
   least a hundredth of a point: the page there (the next page when the edge falls between two
