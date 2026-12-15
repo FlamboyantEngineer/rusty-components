@@ -27,3 +27,15 @@ for line so both libraries answer the same hunks.
 
 - **3.1** `diff_sequences(old, new)` diffs any two slices of comparable items, answering runs of
   equal, deleted and inserted items by index.
+
+## RC-DIFF-4 Three-way merge
+
+- **4.1** `merge_three_way(base, ours, theirs)` compares each side with the base through the
+  sequence diff of their lines and answers `MergeChunk`s in reading order, each with its `kind`
+  and the base, our and their lines of one run of the base: `Unchanged` where neither side
+  changed it, `Ours` or `Theirs` where only that side did, `Both` where both made the same change.
+  The chunks' lines joined give each text back; two `Unchanged` chunks never follow each other and
+  three empty texts give no chunk.
+- **4.2** Changes of the two sides join one `Conflict` chunk when their base runs overlap, or
+  touch while one of them only inserts lines; a chain of such changes joins one chunk. Changes of
+  neighbouring lines that both replace lines stay separate clean chunks.

@@ -30,6 +30,9 @@ pub struct TextState {
     diff_notes: bool,
     diff_current: Option<usize>,
     tree_changes_only: bool,
+    merge_show_base: bool,
+    merge_resolutions: Vec<rusty_components::MergeConflictResolution>,
+    merge_event: Option<String>,
 }
 
 impl Default for TextState {
@@ -51,6 +54,9 @@ impl Default for TextState {
             diff_notes: true,
             diff_current: None,
             tree_changes_only: false,
+            merge_show_base: true,
+            merge_resolutions: Vec::new(),
+            merge_event: None,
         }
     }
 }
@@ -805,6 +811,82 @@ pub fn tree_compare(ui: &mut Ui, state: &mut TextState) {
                     "Last focused: {}.",
                     response.current.as_deref().unwrap_or("none")
                 ),
+            );
+        },
+    );
+}
+
+const MERGE_BASE: &str = "# Planting plan
+season: spring
+water: twice a week
+beds:
+  - name: north
+    rows: 4
+    crop: beans
+  - name: south
+    rows: 6
+    crop: squash
+harvest: late summer
+";
+
+const MERGE_OURS: &str = "# Planting plan
+season: spring
+water: three times a week
+beds:
+  - name: north
+    rows: 5
+    crop: beans
+  - name: south
+    rows: 6
+    crop: squash
+harvest: late summer
+notes: net the berries
+";
+
+const MERGE_THEIRS: &str = "# Planting plan
+season: early spring
+water: daily in July
+beds:
+  - name: north
+    rows: 4
+    crop: runner beans
+  - name: south
+    rows: 6
+    crop: squash
+harvest: early autumn
+";
+
+/// The merge view lab.
+pub fn merge_view(ui: &mut Ui, state: &mut TextState) {
+    section(
+        ui,
+        "Merge view",
+        "Two edits of one plan merged three ways: take a side, both or the base, or edit a conflict's result.",
+        |ui| {
+            ui.add(rusty_components::Switch::new(
+                &mut state.merge_show_base,
+                "Show the base",
+            ));
+            ui.add_space(8.0);
+            let response =
+                rusty_components::MergeView::new("lab-merge", MERGE_BASE, MERGE_OURS, MERGE_THEIRS)
+                    .show_base(state.merge_show_base)
+                    .label("Plan merge")
+                    .resolutions(&mut state.merge_resolutions)
+                    .show(ui);
+            if let Some(result) = response.changed {
+                state.merge_event = Some(format!(
+                    "{} unresolved; the result has {} lines.",
+                    result.unresolved,
+                    result.text.lines().count()
+                ));
+            }
+            caption(
+                ui,
+                state
+                    .merge_event
+                    .as_deref()
+                    .unwrap_or("Resolve a conflict to see the result reported."),
             );
         },
     );

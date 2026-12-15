@@ -1247,3 +1247,65 @@ pub fn tree_row_name(label: &str, kind: &str, previous: Option<&str>) -> String 
         _ => format!("{label}, {kind}"),
     }
 }
+
+/// `mergeViewOurs`: titles our side of a merge.
+pub const MERGE_VIEW_OURS: &str = "Ours";
+
+/// `mergeViewBase`: titles the common base of a merge.
+pub const MERGE_VIEW_BASE: &str = "Base";
+
+/// `mergeViewTheirs`: titles their side of a merge.
+pub const MERGE_VIEW_THEIRS: &str = "Theirs";
+
+/// `mergeViewResult`: titles a merge's result.
+pub const MERGE_VIEW_RESULT: &str = "Result";
+
+/// `mergeViewConflictCount`: the unresolved conflicts of a merge.
+pub fn merge_view_conflict_count(unresolved: usize, total: usize) -> String {
+    match (unresolved, total) {
+        (_, 0) => "No conflicts".to_owned(),
+        (0, 1) => "Conflict resolved".to_owned(),
+        (0, total) => format!("All {total} conflicts resolved"),
+        (unresolved, 1) => format!("{unresolved} of 1 conflict unresolved"),
+        (unresolved, total) => format!("{unresolved} of {total} conflicts unresolved"),
+    }
+}
+
+/// `mergeViewConflict`: titles a conflict by its position.
+pub fn merge_view_conflict(index: usize, total: usize) -> String {
+    format!("Conflict {index} of {total}")
+}
+
+/// `mergeViewConflictResult`: names a conflict's editor.
+pub fn merge_view_conflict_result(index: usize) -> String {
+    format!("Result of conflict {index}")
+}
+
+/// `mergeViewUnresolved`: a conflict not resolved yet.
+pub const MERGE_VIEW_UNRESOLVED: &str = "Unresolved";
+
+/// `mergeViewResolved`: a resolved conflict.
+pub const MERGE_VIEW_RESOLVED: &str = "Resolved";
+
+/// `mergeViewTake`: the button that resolves a conflict with one side's lines.
+pub fn merge_view_take(side: &str) -> String {
+    format!("Take {side}")
+}
+
+/// `mergeViewTakeBoth`: the button that takes our lines, then theirs.
+pub const MERGE_VIEW_TAKE_BOTH: &str = "Take both";
+
+/// `mergeViewPreviousConflict`: names the button that moves to the previous conflict.
+pub const MERGE_VIEW_PREVIOUS_CONFLICT: &str = "Previous conflict";
+
+/// `mergeViewNextConflict`: names the button that moves to the next conflict.
+pub const MERGE_VIEW_NEXT_CONFLICT: &str = "Next conflict";
+
+/// `mergeViewLine`: a merge line's change (`changed`, `conflict` or other) and number.
+pub fn merge_view_line(change: &str, number: usize) -> String {
+    match change {
+        "changed" => format!("Changed, line {number}"),
+        "conflict" => format!("Conflict, line {number}"),
+        _ => format!("Line {number}"),
+    }
+}

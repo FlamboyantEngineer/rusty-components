@@ -480,6 +480,7 @@ impl<'a> InlineEdit<'a> {
                 read_only: false,
                 ring_on_focus: true,
                 highlight: None,
+                mono: false,
                 frame: FrameState {
                     focused: false,
                     dirty: false,

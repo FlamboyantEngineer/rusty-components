@@ -56,6 +56,8 @@ pub(crate) struct TextBox<'b> {
     pub frame: FrameState,
     /// Colors runs of the text, as a code editor highlights its source.
     pub highlight: Option<Highlight<'b>>,
+    /// Sets the text in the monospace face, as code (a merge conflict's editor).
+    pub mono: bool,
 }
 
 /// Colors runs of a text box's text: byte ranges and their colors, in order.
@@ -158,7 +160,11 @@ pub(crate) fn text_box(
         start_width = child.min_rect().width() + gap;
     }
 
-    let font = theme.control_font(options.size, Weight::Regular);
+    let font = if options.mono {
+        theme.mono(theme.control_font(options.size, Weight::Regular).size)
+    } else {
+        theme.control_font(options.size, Weight::Regular)
+    };
     let text_color = if options.frame.disabled {
         match theme.flavor {
             Flavor::Reference => theme.muted(),
@@ -433,6 +439,7 @@ impl Widget for Input<'_> {
             read_only: self.read_only,
             ring_on_focus: false,
             highlight: None,
+            mono: false,
             frame: FrameState {
                 focused: false,
                 dirty: false,
@@ -916,6 +923,7 @@ impl<'a> TextField<'a> {
             read_only: locked,
             ring_on_focus: true,
             highlight: self.highlight,
+            mono: false,
             frame: FrameState {
                 focused: false,
                 dirty: dirty_before,

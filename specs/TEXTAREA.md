@@ -10,4 +10,5 @@ multiline `TextEdit`.
   takes a placeholder, `rows(min, max)` (two rows by default, 64 px at least, scrolling past the
   maximum), a type size, a width, `invalid` (danger border, marked invalid), `read_only` (dashed
   frame, text still selectable) and `enabled`. Its frame is the field frame (RC-FIELD-2.1), with
-  the focus ring only on keyboard focus, as `data-focus-visible` draws it.
+  the focus ring only on keyboard focus, as `data-focus-visible` draws it. `monospace(true)` sets
+  the text in the monospace face, as a merge conflict's editor does.

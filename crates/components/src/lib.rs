@@ -87,6 +87,7 @@ mod math_preview;
 mod media_viewer;
 mod menu;
 mod menu_entries;
+mod merge_view;
 mod navigation_menu;
 mod navigation_rail;
 mod number_field;
@@ -133,6 +134,7 @@ mod text_field;
 mod text_mask;
 mod text_match;
 mod textarea;
+mod three_way_merge;
 mod time_zone_field;
 mod timeline;
 mod tooltip;
@@ -317,6 +319,10 @@ pub use math_preview::{
 pub use media_viewer::{MediaItem, MediaRenderer, MediaStatus, MediaViewer, MediaViewerResponse};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
+pub use merge_view::{
+    ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
+    merge_view_result,
+};
 pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
 };
@@ -436,6 +442,7 @@ pub use text_match::{
     is_word_match_at, normalize_match_text, split_match_terms, text_matches_terms, with_text_match,
 };
 pub use textarea::Textarea;
+pub use three_way_merge::{MergeChunk, MergeChunkKind, merge_three_way};
 pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
 pub use timeline::{
     Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
