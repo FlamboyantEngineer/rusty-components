@@ -201,7 +201,7 @@ fn rules_refuse_days() {
     harness.run();
     assert_eq!(
         harness.state().message.as_deref(),
-        Some("Choose at most 3 dates.")
+        Some("Choose up to 3 dates.")
     );
     assert_eq!(harness.state().validity, [Validity::CustomError]);
 }

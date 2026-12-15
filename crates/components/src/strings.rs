@@ -364,8 +364,8 @@ pub const DATE_UNREADABLE: &str = "Enter a valid date.";
 /// `tooManyDates`: a multi date field holds more dates than it may.
 pub fn too_many_dates(max_values: usize) -> String {
     if max_values == 1 {
-        "Choose at most 1 date.".to_owned()
+        "Choose up to 1 date.".to_owned()
     } else {
-        format!("Choose at most {max_values} dates.")
+        format!("Choose up to {max_values} dates.")
     }
 }

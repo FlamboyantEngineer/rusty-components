@@ -33,6 +33,6 @@ than English.
   on or after 3/2/2026.", range underflow, or "… on or before …", range overflow). `unavailable` refuses
   days in the calendar and makes a set holding one invalid ("Choose an available date."). While
   the set holds `max_values` dates every other day is unavailable, so a press can only remove; a
-  set holding more is invalid ("Choose at most 3 dates."). Both are custom errors.
+  set holding more is invalid ("Choose up to 3 dates."). Both are custom errors.
 - **1.5** A required field is empty with no date. A caller's `error` adds its message;
   `validation_mode` sets when validation shows, as in every field.
