@@ -37,6 +37,8 @@ mod character_grid;
 mod chart;
 mod choice;
 mod choice_group;
+mod code_block;
+mod code_syntax;
 mod color_field;
 mod color_swatch;
 mod combobox;
@@ -172,6 +174,10 @@ pub use chart::{
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
+pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
+pub use code_syntax::{
+    CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
+};
 pub use color_field::{ColorField, ColorFieldResponse, ColorFormat};
 pub use color_swatch::{
     ColorSwatch, ColorSwatchButton, ColorSwatchPicker, SwatchItem, SwatchLayout,

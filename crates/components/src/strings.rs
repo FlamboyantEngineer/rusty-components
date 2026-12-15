@@ -876,6 +876,30 @@ pub const COMMAND_PALETTE: &str = "Command palette";
 /// `searchCommands`: names and hints a command palette's search field.
 pub const SEARCH_COMMANDS: &str = "Search commands";
 
+/// `codeBlockTitle` for a code block.
+pub const CODE_BLOCK_CODE: &str = "Code";
+
+/// `codeBlockTitle` for a terminal block.
+pub const CODE_BLOCK_TERMINAL: &str = "Terminal";
+
+/// `codeBlockCopy`: copies a code block's code.
+pub const CODE_BLOCK_COPY: &str = "Copy code";
+
+/// `codeBlockCopyOutput`: copies a terminal block that holds only output.
+pub const CODE_BLOCK_COPY_OUTPUT: &str = "Copy output";
+
+/// `codeBlockApply`: applies a code block's code.
+pub const CODE_BLOCK_APPLY: &str = "Apply";
+
+/// `codeBlockCopyCommands`: copies a terminal block's commands, by their count.
+pub fn code_block_copy_commands(count: usize) -> String {
+    if count == 1 {
+        "Copy command".to_owned()
+    } else {
+        "Copy commands".to_owned()
+    }
+}
+
 /// `edit`: the built-in action that asks the owner to edit an item.
 pub const EDIT: &str = "Edit";
 

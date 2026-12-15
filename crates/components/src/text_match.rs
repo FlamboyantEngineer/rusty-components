@@ -305,6 +305,11 @@ impl TextMatchQuery {
     }
 }
 
+/// The query [`with_text_match`] published, if any.
+pub(crate) fn published_query(ctx: &egui::Context) -> Option<TextMatchQuery> {
+    ctx.data(|data| data.get_temp::<TextMatchQuery>(query_id()))
+}
+
 fn query_id() -> egui::Id {
     egui::Id::unique("rusty-components-text-match-query")
 }
