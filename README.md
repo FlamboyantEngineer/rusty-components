@@ -11,7 +11,10 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
   input, text field (with the field around it: label, description, validation message), spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
-  dock panel.
+  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
+  on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors;
+  and display pieces: marker, skeleton, label, meta line, bubble, message, expand toggle, copy
+  button, save status, inline error, banner, empty state, section header and section.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -51,6 +54,34 @@ let dock = DockPanel::new("details", "Details")
 dock.main(ui, |ui| { /* the main content, beside the panel */ });
 ```
 
+A bar chart with a legend, tooltips, keyboard values and a table view:
+
+```rust
+use rusty_components::{BarChart, BarSeries, Reference, Tone};
+
+let chart = BarChart::new("crates", "Crates sold")
+    .categories(["Q1", "Q2", "Q3", "Q4"])
+    .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0, 48.0]))
+    .series(BarSeries::new("pears", "Pears", [24.0, 31.0, 28.0, 35.0]))
+    .reference(Reference::line("goal", "Goal", 50.0).tone(Tone::Info))
+    .show(ui);
+if let Some(value) = chart.active { /* the hovered or focused value */ }
+```
+
+A linked line chart: channels on one shared x axis with cursors A and B and a readings table:
+
+```rust
+use rusty_components::{LinkedChannel, LinkedLineChart};
+
+let wave: Vec<(f64, f64)> = (0..200).map(|i| f64::from(i) / 20.0).map(|t| (t, t.sin())).collect();
+let response = LinkedLineChart::new("capture", "Capture")
+    .channel(LinkedChannel::new("v", "Voltage", wave).unit("V").threshold(0.5))
+    .format_x(|t| format!("{t:.2} s"))
+    .x_label("Time")
+    .show(ui);
+if response.changed { /* response.cursors moved */ }
+```
+
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
 memory, which eframe saves between runs.
 
@@ -67,7 +98,10 @@ tools/build-web.sh                               # the same labs for the web, in
 
 Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
 `menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `input`, `text-field`, `progress`, `shortcut`, `separator`,
-`layout`, `toolbar-row`, `split-view`, `dock-panel`, `tokens`, `glyphs`.
+`layout`, `toolbar-row`, `split-view`, `dock-panel`, `chart`, `calendar-heatmap`, `sparkline`,
+`event-chart`, `linked-line-chart`, `marker`, `skeleton`, `label`, `meta-line`, `bubble`,
+`message`, `expand-toggle`, `copy-button`, `save-status`, `inline-error`, `banner`, `empty-state`,
+`section-header`, `tokens`, `glyphs`.
 
 ## Updating the tokens
 

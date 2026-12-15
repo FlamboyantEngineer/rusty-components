@@ -1,0 +1,502 @@
+//! Linked line chart (RC-CHART-15): channels of a capture on one shared, zoomable x axis, with
+//! measuring cursors, markers and a readout of their readings.
+
+mod channel;
+mod draw;
+mod readout;
+
+use std::hash::Hash;
+
+use egui::Ui;
+
+pub use channel::LinkedChannel;
+use channel::next_id;
+
+use super::frame::{self, Parts, Table};
+use super::viewport::{self, AxisScale, ViewOptions, ViewResponse, ViewState, viewport_options};
+use super::{Options, Reference, XValue, frame_options};
+
+/// A movable vertical line: a measuring cursor or a marker (RC-CHART-15.2, 15.3).
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct ChartCursor {
+    id: String,
+    value: f64,
+    label: Option<String>,
+    permanent: bool,
+}
+
+impl ChartCursor {
+    /// A line keyed by `id` at `value`, in source x units.
+    pub fn new(id: impl Into<String>, value: f64) -> Self {
+        Self {
+            id: id.into(),
+            value,
+            label: None,
+            permanent: false,
+        }
+    }
+
+    /// Names the line; by default its id names it.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Keeps the line from being deleted; it still moves.
+    pub fn permanent(mut self, permanent: bool) -> Self {
+        self.permanent = permanent;
+        self
+    }
+
+    /// The line's id.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Where the line sits, in source x units.
+    pub fn value(&self) -> f64 {
+        self.value
+    }
+
+    /// The line's name: its label, else its id.
+    pub fn name(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.id)
+    }
+
+    /// Whether the line can be deleted.
+    pub fn is_permanent(&self) -> bool {
+        self.permanent
+    }
+}
+
+/// How a linked chart lays out its channels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LinkedLayout {
+    /// One plot per channel, stacked, sharing the x axis. The default.
+    #[default]
+    Stacked,
+    /// Every channel in one plot, each with its own y axis and color, beside a legend of layers
+    /// (RC-CHART-15.5).
+    Overlay,
+}
+
+/// A layer a channel draws, which the legend toggles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layer {
+    Trace,
+    Reference,
+    Band,
+    Baseline,
+    Threshold,
+}
+
+/// What a linked chart reports besides the viewport's response.
+#[derive(Debug)]
+pub struct LinkedResponse {
+    /// The frame and viewport response.
+    pub view: ViewResponse,
+    /// The cursors as they are now.
+    pub cursors: Vec<ChartCursor>,
+    /// The markers as they are now.
+    pub markers: Vec<ChartCursor>,
+    /// The y ranges the reader zoomed or moved, by channel id.
+    pub y_ranges: Vec<(String, (f64, f64))>,
+    /// The selected readout row: `cursor:<id>`, `marker:<id>`, `reference:<id>`,
+    /// `point:<channel>:<id>`, `delta` or `peak`.
+    pub selected: Option<String>,
+    /// Whether a cursor, marker or y range changed this frame.
+    pub changed: bool,
+}
+
+/// A drag that moves a y axis.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct YDrag {
+    pub channel: usize,
+    /// The axis's visible range, in its displayed scale, when the drag started.
+    pub start: (f64, f64),
+    pub from: f32,
+}
+
+/// What the chart keeps between frames.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LinkedMemory {
+    pub cursors: Option<Vec<ChartCursor>>,
+    pub markers: Option<Vec<ChartCursor>>,
+    pub y_ranges: Vec<(String, (f64, f64))>,
+    pub hidden_layers: Vec<(String, Layer)>,
+    pub selected: Option<String>,
+    /// The mark being dragged, as `cursor:<id>` or `marker:<id>`.
+    pub dragging: Option<String>,
+    pub y_drag: Option<YDrag>,
+    /// The overlay channel drawn above the others while its legend item is hovered or focused.
+    pub front: Option<usize>,
+}
+
+impl LinkedMemory {
+    pub fn cursors(&self) -> &[ChartCursor] {
+        self.cursors.as_deref().unwrap_or_default()
+    }
+
+    pub fn markers(&self) -> &[ChartCursor] {
+        self.markers.as_deref().unwrap_or_default()
+    }
+
+    pub fn cursor(&self, id: &str) -> Option<&ChartCursor> {
+        self.cursors().iter().find(|cursor| cursor.id == id)
+    }
+
+    pub fn y_range(&self, channel: &str) -> Option<(f64, f64)> {
+        self.y_ranges
+            .iter()
+            .find(|(key, _)| key == channel)
+            .map(|(_, range)| *range)
+    }
+
+    pub fn set_y_range(&mut self, channel: &str, range: Option<(f64, f64)>) {
+        self.y_ranges.retain(|(key, _)| key != channel);
+        if let Some(range) = range {
+            self.y_ranges.push((channel.to_owned(), range));
+        }
+    }
+
+    pub fn shows(&self, channel: &str, layer: Layer) -> bool {
+        !self
+            .hidden_layers
+            .iter()
+            .any(|(key, hidden)| key == channel && *hidden == layer)
+    }
+
+    /// Moves the line keyed `key` (`cursor:<id>` or `marker:<id>`) to `value`.
+    pub fn move_mark(&mut self, key: &str, value: f64) {
+        let (kind, id) = key.split_once(':').unwrap_or_default();
+        let list = if kind == "cursor" {
+            self.cursors.get_or_insert_default()
+        } else {
+            self.markers.get_or_insert_default()
+        };
+        if let Some(line) = list.iter_mut().find(|line| line.id == id) {
+            line.value = value;
+        }
+    }
+
+    /// Places cursor `id` at `value`, adding it when it is missing.
+    pub fn place_cursor(&mut self, id: &str, value: f64) {
+        let cursors = self.cursors.get_or_insert_default();
+        match cursors.iter_mut().find(|cursor| cursor.id == id) {
+            Some(cursor) => cursor.value = value,
+            None => cursors.push(ChartCursor::new(id, value)),
+        }
+        self.selected = Some(format!("cursor:{id}"));
+    }
+
+    /// Adds a cursor at `value` with the first free alphabetic id.
+    pub fn insert_cursor(&mut self, value: f64) {
+        let taken: Vec<String> = self
+            .cursors()
+            .iter()
+            .flat_map(|cursor| [cursor.id.clone(), cursor.name().to_owned()])
+            .collect();
+        let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
+        let id = next_id(&taken);
+        self.place_cursor(&id, value);
+    }
+
+    /// Adds a marker at `value`, named `M1`, `M2` and on.
+    pub fn add_marker(&mut self, value: f64) {
+        let markers = self.markers.get_or_insert_default();
+        let id = (1..=markers.len() + 1)
+            .map(|n| format!("M{n}"))
+            .find(|id| !markers.iter().any(|marker| &marker.id == id))
+            .unwrap_or_default();
+        markers.push(ChartCursor::new(id.clone(), value));
+        self.selected = Some(format!("marker:{id}"));
+    }
+
+    /// Deletes the line keyed `key` unless it is permanent.
+    pub fn delete(&mut self, key: &str) {
+        let (kind, id) = key.split_once(':').unwrap_or_default();
+        let list = match kind {
+            "cursor" => self.cursors.get_or_insert_default(),
+            "marker" => self.markers.get_or_insert_default(),
+            _ => return,
+        };
+        list.retain(|line| line.id != id || line.permanent);
+        if self.selected.as_deref() == Some(key) {
+            self.selected = None;
+        }
+    }
+
+    /// Cursors A and B, when both exist.
+    pub fn pair(&self) -> Option<(f64, f64)> {
+        Some((self.cursor("A")?.value, self.cursor("B")?.value))
+    }
+}
+
+/// Channels of a capture on one shared x axis, with measuring cursors (RC-CHART-15).
+#[must_use]
+pub struct LinkedLineChart {
+    id_salt: egui::IdSalt,
+    label: String,
+    channels: Vec<LinkedChannel>,
+    layout: LinkedLayout,
+    channel_height: Option<f32>,
+    x_references: Vec<Reference>,
+    cursors: Option<Vec<ChartCursor>>,
+    default_cursors: Option<Vec<ChartCursor>>,
+    markers: Option<Vec<ChartCursor>>,
+    default_markers: Vec<ChartCursor>,
+    y_ranges: Option<Vec<(String, (f64, f64))>>,
+    allows_y_zoom: bool,
+    allows_y_pan: bool,
+    show_readings: bool,
+    view: ViewOptions,
+    options: Options,
+}
+
+impl LinkedLineChart {
+    /// A chart titled `label`; `id_salt` keys its state.
+    pub fn new(id_salt: impl Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
+        Self {
+            id_salt: egui::IdSalt::new(id_salt),
+            label: label.into(),
+            channels: Vec::new(),
+            layout: LinkedLayout::Stacked,
+            channel_height: None,
+            x_references: Vec::new(),
+            cursors: None,
+            default_cursors: None,
+            markers: None,
+            default_markers: Vec::new(),
+            y_ranges: None,
+            allows_y_zoom: false,
+            allows_y_pan: false,
+            show_readings: true,
+            view: ViewOptions::default(),
+            options: Options::default(),
+        }
+    }
+
+    /// Adds a channel.
+    pub fn channel(mut self, channel: LinkedChannel) -> Self {
+        self.channels.push(channel);
+        self
+    }
+
+    /// Stacked plots (the default) or one overlay plot.
+    pub fn layout(mut self, layout: LinkedLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// Each stacked plot's height, 160 by default; the overlay plot's, 320 by default.
+    pub fn channel_height(mut self, height: f32) -> Self {
+        self.channel_height = Some(height);
+        self
+    }
+
+    /// Adds a fixed, named x position drawn across every channel.
+    pub fn x_reference(mut self, reference: Reference) -> Self {
+        self.x_references.push(reference);
+        self
+    }
+
+    /// The cursors, held by the host: pass back [`LinkedResponse::cursors`] to follow the
+    /// reader's moves, insertions and deletions.
+    pub fn cursors(mut self, cursors: Vec<ChartCursor>) -> Self {
+        self.cursors = Some(cursors);
+        self
+    }
+
+    /// The cursors shown first; by default A and B at the ends of the capture.
+    pub fn default_cursors(mut self, cursors: Vec<ChartCursor>) -> Self {
+        self.default_cursors = Some(cursors);
+        self
+    }
+
+    /// The markers, held by the host.
+    pub fn markers(mut self, markers: Vec<ChartCursor>) -> Self {
+        self.markers = Some(markers);
+        self
+    }
+
+    /// The markers shown first.
+    pub fn default_markers(mut self, markers: Vec<ChartCursor>) -> Self {
+        self.default_markers = markers;
+        self
+    }
+
+    /// The zoomed or moved y ranges by channel id, held by the host; an empty list resets them.
+    pub fn y_ranges(mut self, ranges: Vec<(String, (f64, f64))>) -> Self {
+        self.y_ranges = Some(ranges);
+        self
+    }
+
+    /// Lets Ctrl+wheel over a y axis zoom it (RC-CHART-15.7).
+    pub fn allows_y_zoom(mut self, allows: bool) -> Self {
+        self.allows_y_zoom = allows;
+        self
+    }
+
+    /// Lets Ctrl+drag over a y axis move it, its zero snapping to the middle (RC-CHART-15.8).
+    pub fn allows_y_pan(mut self, allows: bool) -> Self {
+        self.allows_y_pan = allows;
+        self
+    }
+
+    /// Shows the readings table under the plots (the default) or leaves it to the host.
+    pub fn show_readings(mut self, show: bool) -> Self {
+        self.show_readings = show;
+        self
+    }
+
+    frame_options!();
+    viewport_options!();
+
+    /// The x extent of every channel's samples, reference and band.
+    fn extent(&self) -> Option<(f64, f64)> {
+        viewport::extent(
+            self.channels.iter().flat_map(LinkedChannel::xs),
+            self.view.scale,
+        )
+    }
+
+    fn describe(&self) -> String {
+        let names: Vec<String> = self.channels.iter().map(|c| c.label.clone()).collect();
+        let mut parts = vec![super::join_list(&names)];
+        parts.extend(self.x_references.iter().filter_map(|reference| {
+            let XValue::Number(value) = reference.from else {
+                return None;
+            };
+            Some(format!("{}: {}", reference.label, self.view.write(value)))
+        }));
+        parts.retain(|part| !part.is_empty());
+        parts.join(". ")
+    }
+
+    /// The capture as a table: every sample, reference sample and limit at full resolution.
+    fn table(&self) -> Table {
+        let cell = |value: f64| {
+            if value.is_finite() {
+                value.to_string()
+            } else {
+                String::new()
+            }
+        };
+        let mut rows = Vec::new();
+        for channel in &self.channels {
+            let name = channel.title();
+            for sample in &channel.samples {
+                let (lower, upper) = sample.limits.unwrap_or((f64::NAN, f64::NAN));
+                rows.push(vec![
+                    name.clone(),
+                    sample.x.to_string(),
+                    cell(sample.y),
+                    cell(lower),
+                    cell(upper),
+                ]);
+            }
+            for (x, y) in &channel.reference {
+                rows.push(vec![
+                    format!("{name} · Reference"),
+                    x.to_string(),
+                    cell(*y),
+                    String::new(),
+                    String::new(),
+                ]);
+            }
+        }
+        Table {
+            columns: vec![
+                "Series".to_owned(),
+                self.view.label().to_owned(),
+                "Value".to_owned(),
+                "Lower bound".to_owned(),
+                "Upper bound".to_owned(),
+            ],
+            rows,
+        }
+    }
+
+    /// Draws the chart.
+    pub fn show(self, ui: &mut Ui) -> LinkedResponse {
+        let id = ui.make_persistent_id(self.id_salt);
+        let memory = frame::Memory::load(ui, id, &self.options);
+        let mut view = ViewState::load(ui, id, &self.view);
+        let view_before = view.range;
+        let extent = self.extent();
+        let mut linked: LinkedMemory = ui
+            .data(|data| data.get_temp(id.with("linked")))
+            .unwrap_or_default();
+        if let Some(cursors) = &self.cursors {
+            linked.cursors = Some(cursors.clone());
+        } else if linked.cursors.is_none() {
+            linked.cursors = Some(self.default_cursors.clone().unwrap_or_else(|| {
+                let (low, high) = extent.unwrap_or((0.0, 1.0));
+                vec![ChartCursor::new("A", low), ChartCursor::new("B", high)]
+            }));
+        }
+        if let Some(markers) = &self.markers {
+            linked.markers = Some(markers.clone());
+        } else if linked.markers.is_none() {
+            linked.markers = Some(self.default_markers.clone());
+        }
+        if let Some(ranges) = &self.y_ranges {
+            linked.y_ranges.clone_from(ranges);
+        }
+        let before = (
+            linked.cursors.clone(),
+            linked.markers.clone(),
+            linked.y_ranges.clone(),
+        );
+        let table = |_: &frame::Memory| self.table();
+        let parts = Parts {
+            summary: self.describe(),
+            empty: extent.is_none() || self.channels.is_empty(),
+            legend: None,
+            table: &table,
+        };
+        let mut shown = extent.unwrap_or((0.0, 1.0));
+        let chart = frame::show(
+            ui,
+            id,
+            &self.label,
+            &self.options,
+            memory,
+            &parts,
+            |ui, _| {
+                let extent = extent?;
+                shown = draw::draw(&self, ui, id, extent, &mut view, &mut linked);
+                if self.show_readings {
+                    readout::show(&self, ui, id, shown, &mut linked);
+                }
+                None
+            },
+        );
+        let changed = before
+            != (
+                linked.cursors.clone(),
+                linked.markers.clone(),
+                linked.y_ranges.clone(),
+            );
+        let range_changed = view.range != view_before;
+        if changed || range_changed {
+            ui.ctx().request_repaint();
+        }
+        view.store(ui, id);
+        let response = LinkedResponse {
+            view: ViewResponse {
+                chart,
+                visible_range: shown,
+                range_changed,
+            },
+            cursors: linked.cursors().to_vec(),
+            markers: linked.markers().to_vec(),
+            y_ranges: linked.y_ranges.clone(),
+            selected: linked.selected.clone(),
+            changed,
+        };
+        ui.data_mut(|data| data.insert_temp(id.with("linked"), linked));
+        response
+    }
+}

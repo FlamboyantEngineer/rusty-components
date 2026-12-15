@@ -20,6 +20,11 @@ same pull request.
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
 | [DOCK-PANEL.md](DOCK-PANEL.md) | Dock panel |
+| [CHART.md](CHART.md) | Bar, line, donut, scatter, event and linked line charts, calendar heatmap, sparkline |
+| [CONTENT.md](CONTENT.md) | Marker, label, meta line, skeleton |
+| [CONVERSATION.md](CONVERSATION.md) | Bubble, message |
+| [FEEDBACK.md](FEEDBACK.md) | Inline error, banner, save status, empty state, copy button |
+| [SECTION.md](SECTION.md) | Section header, section, headings, expand toggle |
 | [LABS.md](LABS.md) | Labs and showcases |
 
 Every widget follows the ui-components component of the same name: its spec there
