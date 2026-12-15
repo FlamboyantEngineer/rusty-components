@@ -83,6 +83,8 @@ pub enum Lab {
     MultiDateField,
     /// Dates from relative presets.
     RelativeDateField,
+    /// Months and years.
+    PeriodField,
     /// True, false or unset values.
     BooleanField,
     /// Radio and checkbox groups.
@@ -270,6 +272,7 @@ impl Lab {
         Self::DateTimeField,
         Self::MultiDateField,
         Self::RelativeDateField,
+        Self::PeriodField,
         Self::BooleanField,
         Self::ChoiceGroup,
         Self::RatingField,
@@ -379,6 +382,7 @@ impl Lab {
             Self::DateTimeField => "date-time-field",
             Self::MultiDateField => "multi-date-field",
             Self::RelativeDateField => "relative-date-field",
+            Self::PeriodField => "period-field",
             Self::BooleanField => "boolean-field",
             Self::ChoiceGroup => "choice-group",
             Self::RatingField => "rating-field",
@@ -494,6 +498,7 @@ impl Lab {
             Self::DateTimeField => "Date time field",
             Self::MultiDateField => "Multi date field",
             Self::RelativeDateField => "Relative date field",
+            Self::PeriodField => "Period field",
             Self::BooleanField => "Boolean field",
             Self::ChoiceGroup => "Choice group",
             Self::RatingField => "Rating field",
@@ -638,6 +643,7 @@ impl Lab {
             Self::RelativeDateField => {
                 "Dates set from presets that read relative to now, such as Tomorrow or Last 7 days, with an optional calendar."
             }
+            Self::PeriodField => "A calendar month or a year chosen from a page of twelve.",
             Self::BooleanField => {
                 "A true-or-false value as a checkbox, switch, segments, dropdown or toggle button."
             }
@@ -874,6 +880,7 @@ impl Lab {
             Self::DateTimeField => picker_labs::date_time_field(ui, &mut state.pickers),
             Self::MultiDateField => picker_labs::multi_date_field(ui, &mut state.pickers),
             Self::RelativeDateField => picker_labs::relative_date_field(ui, &mut state.pickers),
+            Self::PeriodField => picker_labs::period_field(ui, &mut state.pickers),
             Self::BooleanField => simple_field_labs::boolean_field(ui, &mut state.simple_fields),
             Self::ChoiceGroup => simple_field_labs::choice_group(ui, &mut state.simple_fields),
             Self::RatingField => simple_field_labs::rating_field(ui, &mut state.simple_fields),

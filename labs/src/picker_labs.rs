@@ -4,8 +4,9 @@ use egui::Ui;
 use rusty_components::{
     ChipPlacement, Combobox, ComboboxField, ComboboxVariant, Date, DatePreset, DateRange,
     DateTimeField, DateUnit, Glyph, Granularity, HourCycle, LabelLayout, MenuTrigger,
-    MultiDateField, PickerEntry, PickerOption, PickerSection, PresetValue, RelativeDateField,
-    RelativePreset, SelectField, Size, Switch, TreeNode, ValidationMode, ValueDisplay,
+    MultiDateField, PeriodField, PickerEntry, PickerOption, PickerSection, PresetValue,
+    RelativeDateField, RelativePreset, SelectField, Size, Switch, TreeNode, ValidationMode,
+    ValueDisplay,
 };
 
 use crate::section::{caption, section};
@@ -52,6 +53,7 @@ pub struct PickerState {
     date_sets: [Vec<String>; 8],
     relative: [Option<String>; 10],
     relative_ranges: [Option<DateRange>; 2],
+    periods: [Option<String>; 9],
 }
 
 impl Default for PickerState {
@@ -99,6 +101,17 @@ impl Default for PickerState {
                 values[8] = Some("2026-03-04".to_owned());
                 values[9] = Some("2026-03-12".to_owned());
                 values
+            },
+            periods: {
+                let mut periods: [Option<String>; 9] = Default::default();
+                periods[0] = Some("2026-03".to_owned());
+                periods[1] = Some("2026".to_owned());
+                periods[2] = Some("2026-04".to_owned());
+                periods[5] = Some("2026-14".to_owned());
+                periods[6] = Some("2025-11".to_owned());
+                periods[7] = Some("2026-01".to_owned());
+                periods[8] = Some("2026-02".to_owned());
+                periods
             },
             relative_ranges: [Some(DateRange::new("2026-02-27", "2026-03-05")), None],
             date_sets: {
@@ -857,6 +870,93 @@ pub fn relative_date_field(ui: &mut Ui, state: &mut PickerState) {
                 RelativeDateField::date("Disabled", &mut disabled)
                     .enabled(false)
                     .now(now)
+                    .show(ui);
+            });
+        },
+    );
+    if !state.events.is_empty() {
+        caption(ui, &state.events.join("\n"));
+    }
+}
+
+/// The period field lab.
+pub fn period_field(ui: &mut Ui, state: &mut PickerState) {
+    let now = lab_now();
+    section(
+        ui,
+        "Months and years",
+        "A month and a year; the grid opens on the chosen period, else on the current one (March 2026). Delete clears the clearable ones.",
+        |ui| {
+            row(ui, |ui| {
+                let response = PeriodField::month("Billing month", &mut state.periods[0])
+                    .now(now)
+                    .clearable(true)
+                    .show(ui);
+                if response.changed {
+                    state.log(format!("billing month: {:?}", state.periods[0]));
+                }
+                PeriodField::year("Fiscal year", &mut state.periods[1])
+                    .now(now)
+                    .clearable(true)
+                    .show(ui);
+                PeriodField::month("Report month", &mut state.periods[3])
+                    .now(now)
+                    .placeholder("Choose a month")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "Bounds",
+        "Periods beyond the bounds are disabled, and the page buttons stop at them.",
+        |ui| {
+            row(ui, |ui| {
+                PeriodField::month("This year", &mut state.periods[2])
+                    .now(now)
+                    .min_value("2026-01")
+                    .max_value("2026-06-30")
+                    .description("January to June 2026.")
+                    .show(ui);
+                PeriodField::year("Recent years", &mut state.periods[4])
+                    .now(now)
+                    .min_value("2020")
+                    .max_value("2030")
+                    .show(ui);
+            });
+        },
+    );
+    section(
+        ui,
+        "States",
+        "Required, unreadable, out of bounds, an error, read only and disabled.",
+        |ui| {
+            row(ui, |ui| {
+                let mut required = None;
+                PeriodField::month("Required", &mut required)
+                    .required(true)
+                    .now(now)
+                    .show(ui);
+                PeriodField::month("Unreadable", &mut state.periods[5])
+                    .now(now)
+                    .show(ui);
+                PeriodField::month("Too early", &mut state.periods[6])
+                    .min_value("2026-01")
+                    .now(now)
+                    .show(ui);
+            });
+            row(ui, |ui| {
+                PeriodField::month("With error", &mut state.periods[7])
+                    .error(Some("This month is closed."))
+                    .now(now)
+                    .show(ui);
+                PeriodField::month("Read only", &mut state.periods[8])
+                    .read_only(true)
+                    .now(now)
+                    .show(ui);
+                let mut disabled = Some("2026-05".to_owned());
+                PeriodField::month("Disabled", &mut disabled)
+                    .enabled(false)
                     .show(ui);
             });
         },
