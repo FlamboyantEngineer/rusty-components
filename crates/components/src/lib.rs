@@ -11,8 +11,8 @@
 //! hover cards, dialogs and confirmations, an unsaved changes guard, drawers, toasts, a live-region
 //! announcer, loading overlays and tours; and avatars, avatar groups, user identities, steps,
 //! description lists and relative times; and prose tables, segmented bars, pagination, load more
-//! buttons, images and text matches; and scroll regions, outlines, navigation rails and
-//! carousels.
+//! buttons, images and text matches; and scroll regions, outlines, navigation rails, carousels
+//! and trees.
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
@@ -84,6 +84,7 @@ mod text_match;
 mod textarea;
 mod tooltip;
 mod trace;
+mod tree;
 mod zoom_control;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
@@ -231,6 +232,10 @@ pub use text_match::{
 pub use textarea::Textarea;
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+pub use tree::{
+    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
+    TreeNode, TreeResponse, TreeState,
+};
 pub use zoom_control::{
     DEFAULT_ZOOM_LEVELS, ZoomControl, ZoomPreset, ZoomResponse, find_next_zoom_level, format_zoom,
 };

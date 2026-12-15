@@ -21,7 +21,7 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   and accordion, popover, hover card, dialog and confirmation, unsaved changes guard, drawer, toast,
   announcer, loading overlay and tour; and people and facts: avatar, avatar group, user identity,
   steps, description list and relative time; and prose table, segmented bar, pagination, load more,
-  image and text match; and scroll region, outline, navigation rail and carousel.
+  image and text match; and scroll region, outline, navigation rail, carousel and tree.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use

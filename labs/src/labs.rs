@@ -190,6 +190,8 @@ pub enum Lab {
     NavigationRail,
     /// Carousels.
     Carousel,
+    /// Trees.
+    Tree,
     /// Disclosures and accordions.
     Disclosure,
     /// Popovers.
@@ -296,6 +298,7 @@ impl Lab {
         Self::Outline,
         Self::NavigationRail,
         Self::Carousel,
+        Self::Tree,
         Self::Disclosure,
         Self::Popover,
         Self::HoverCard,
@@ -392,6 +395,7 @@ impl Lab {
             Self::Outline => "outline",
             Self::NavigationRail => "navigation-rail",
             Self::Carousel => "carousel",
+            Self::Tree => "tree",
             Self::Disclosure => "disclosure",
             Self::Popover => "popover",
             Self::HoverCard => "hover-card",
@@ -494,6 +498,7 @@ impl Lab {
             Self::Outline => "Outline",
             Self::NavigationRail => "Navigation rail",
             Self::Carousel => "Carousel",
+            Self::Tree => "Tree",
             Self::Disclosure => "Disclosure",
             Self::Popover => "Popover",
             Self::HoverCard => "Hover card",
@@ -713,6 +718,9 @@ impl Lab {
             Self::Carousel => {
                 "Slides a page at a time with previous and next, dots or thumbnails, arrow keys, swiping and rotation."
             }
+            Self::Tree => {
+                "Hierarchies of rows: expansion, selection with propagation, keys, filtering, lazy children, renaming and sections."
+            }
             Self::Disclosure => {
                 "Collapsible sections and accordions: indicators, actions beside the trigger, arrow keys between triggers."
             }
@@ -832,6 +840,7 @@ impl Lab {
             Self::Outline => scroll_labs::outline(ui, &mut state.scroll),
             Self::NavigationRail => scroll_labs::navigation_rail(ui, &mut state.scroll),
             Self::Carousel => scroll_labs::carousel(ui, &mut state.scroll),
+            Self::Tree => scroll_labs::tree(ui, &mut state.scroll),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
             Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),

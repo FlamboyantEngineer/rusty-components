@@ -8,6 +8,10 @@ use rusty_components::{
     ScrollRegion, ScrollbarMode, ScrollbarVisibility, Size, Switch, Theme, scroll_spy,
     series_color,
 };
+use rusty_components::{
+    CurrentMark as TreeCurrentMark, ExpandGlyph, SearchField, SelectedMark, Tree, TreeNode,
+    TreeState,
+};
 
 use crate::section::{caption, section};
 
@@ -26,6 +30,7 @@ pub struct ScrollState {
     slide: usize,
     autoplay_slide: usize,
     looping: bool,
+    tree: TreeLabState,
 }
 
 impl Default for ScrollState {
@@ -43,6 +48,7 @@ impl Default for ScrollState {
             slide: 0,
             autoplay_slide: 0,
             looping: false,
+            tree: TreeLabState::default(),
         }
     }
 }
@@ -570,4 +576,354 @@ pub fn carousel(ui: &mut Ui, state: &mut ScrollState) {
             );
         },
     );
+}
+
+/// What the tree samples keep between frames.
+#[derive(Debug)]
+pub struct TreeLabState {
+    files: Vec<TreeNode>,
+    files_state: TreeState,
+    current: Option<String>,
+    query: String,
+    checks: TreeState,
+    lazy: Vec<TreeNode>,
+    lazy_state: TreeState,
+    loading_until: Vec<(String, f64)>,
+    failed_once: bool,
+    failed: Option<String>,
+    marks: TreeState,
+    big: Vec<TreeNode>,
+    big_state: TreeState,
+}
+
+fn file_nodes() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("src", "src")
+            .icon(Glyph::Folder)
+            .children(vec![
+                TreeNode::new("src/main", "main.rs")
+                    .icon(Glyph::Document)
+                    .meta("2 KB"),
+                TreeNode::new("src/lib", "lib.rs")
+                    .icon(Glyph::Document)
+                    .meta("14 KB")
+                    .new_mark(true),
+                TreeNode::new("src/widgets", "widgets")
+                    .icon(Glyph::Folder)
+                    .children(vec![
+                        TreeNode::new("src/widgets/button", "button.rs").icon(Glyph::Document),
+                        TreeNode::new("src/widgets/menu", "menu.rs").icon(Glyph::Document),
+                        TreeNode::new("src/widgets/tree", "tree.rs").icon(Glyph::Document),
+                    ]),
+            ]),
+        TreeNode::new("docs", "docs")
+            .icon(Glyph::Folder)
+            .children(vec![
+                TreeNode::new("docs/guide", "Guide.md").icon(Glyph::BookOpen),
+                TreeNode::new("docs/cafe", "Café notes.md").icon(Glyph::BookOpen),
+            ]),
+        TreeNode::new("readme", "README.md")
+            .icon(Glyph::Document)
+            .meta("4 KB"),
+        TreeNode::new("license", "LICENSE")
+            .icon(Glyph::Document)
+            .disabled(true),
+    ]
+}
+
+fn check_nodes() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("fruit", "Fruit").children(vec![
+            TreeNode::new("apple", "Apple"),
+            TreeNode::new("pear", "Pear"),
+            TreeNode::new("plum", "Plum").disabled(true),
+        ]),
+        TreeNode::new("vegetables", "Vegetables").children(vec![
+            TreeNode::new("leaves", "Leaves").children(vec![
+                TreeNode::new("kale", "Kale"),
+                TreeNode::new("chard", "Chard"),
+            ]),
+            TreeNode::new("roots", "Roots").children(vec![
+                TreeNode::new("beet", "Beet"),
+                TreeNode::new("carrot", "Carrot"),
+            ]),
+        ]),
+    ]
+}
+
+fn mark_nodes() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("inbox", "Inbox").section("mail", "Mail"),
+        TreeNode::new("sent", "Sent").section("mail", "Mail"),
+        TreeNode::new("projects", "Projects")
+            .section("work", "Work")
+            .children(vec![
+                TreeNode::new("alpha", "Alpha"),
+                TreeNode::new("beta", "Beta").new_mark(true),
+            ]),
+        TreeNode::new("archive", "Archive").section("work", "Work"),
+    ]
+}
+
+fn big_nodes() -> Vec<TreeNode> {
+    (0..30)
+        .map(|group| {
+            TreeNode::new(format!("g{group}"), format!("Group {}", group + 1))
+                .icon(Glyph::Folder)
+                .children(
+                    (0..10)
+                        .map(|item| {
+                            TreeNode::new(
+                                format!("g{group}-{item}"),
+                                format!("Item {}.{}", group + 1, item + 1),
+                            )
+                        })
+                        .collect(),
+                )
+        })
+        .collect()
+}
+
+impl Default for TreeLabState {
+    fn default() -> Self {
+        let mut files_state = TreeState::default();
+        files_state.expanded.insert("src".to_owned());
+        files_state.expanded.insert("src/widgets".to_owned());
+        let mut checks = TreeState::default();
+        checks
+            .expanded
+            .extend(["fruit", "vegetables", "leaves"].map(str::to_owned));
+        checks.selected.insert("kale".to_owned());
+        let mut marks = TreeState::default();
+        marks.expanded.insert("projects".to_owned());
+        marks.selected.insert("alpha".to_owned());
+        let mut big_state = TreeState::default();
+        big_state
+            .expanded
+            .extend((0..30).map(|group| format!("g{group}")));
+        Self {
+            files: file_nodes(),
+            files_state,
+            current: Some("src/lib".to_owned()),
+            query: String::new(),
+            checks,
+            lazy: vec![
+                TreeNode::new("remote", "Remote folder")
+                    .icon(Glyph::Folder)
+                    .has_children(true),
+                TreeNode::new("flaky", "Flaky folder (fails once)")
+                    .icon(Glyph::Folder)
+                    .has_children(true),
+            ],
+            lazy_state: TreeState::default(),
+            loading_until: Vec::new(),
+            failed_once: false,
+            failed: None,
+            marks,
+            big: big_nodes(),
+            big_state,
+        }
+    }
+}
+
+fn rename_node(nodes: &mut [TreeNode], id: &str, name: &str) {
+    let mut stack: Vec<&mut TreeNode> = nodes.iter_mut().collect();
+    while let Some(node) = stack.pop() {
+        if node.id == id {
+            name.clone_into(&mut node.label);
+            return;
+        }
+        stack.extend(node.children.iter_mut());
+    }
+}
+
+/// Trees: files with actions, renaming and a filter; checkbox selection with propagation;
+/// children loaded on demand; marks and sections; a large virtualized tree.
+pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
+    let state = &mut scroll.tree;
+    let events = &mut scroll.events;
+    section(
+        ui,
+        "Files",
+        "Icons, metadata, a new mark, a current row, row actions and menus, F2 to rename, and a filter that keeps ancestors open (try \"cafe\").",
+        |ui| {
+            let _ = SearchField::new("Filter", &mut state.query)
+                .width(240.0)
+                .show(ui);
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width().min(420.0));
+                let response = Tree::new("files", "Files")
+                    .actions(true)
+                    .current(state.current.as_deref())
+                    .renamable(true)
+                    .filter(&state.query)
+                    .empty_text("No matching files")
+                    .item_menu(|node| {
+                        if node.children.is_empty() {
+                            vec![
+                                ("open".to_owned(), "Open".to_owned()),
+                                ("rename".to_owned(), "Rename".to_owned()),
+                            ]
+                        } else {
+                            vec![("new".to_owned(), "New file".to_owned())]
+                        }
+                    })
+                    .show(ui, &state.files, &mut state.files_state, |ui, node| {
+                        if node.children.is_empty() && !node.disabled {
+                            let _ = ui.add(
+                                Button::icon(
+                                    Glyph::EllipsisHorizontal,
+                                    format!("More for {}", node.label),
+                                )
+                                .variant(rusty_components::Variant::Ghost)
+                                .size(Size::Xs),
+                            );
+                        }
+                    });
+                if let Some(action) = response.action {
+                    events.push(format!("Opened {action}"));
+                    state.current = Some(action);
+                }
+                if let Some((id, name)) = response.renamed {
+                    events.push(format!("Renamed {id} to {name}"));
+                    rename_node(&mut state.files, &id, &name);
+                }
+                if let Some((id, entry)) = response.menu_action {
+                    events.push(format!("Menu {entry} on {id}"));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Checkbox selection with propagation",
+        "Selecting a branch selects its enabled children; a branch with some selected shows mixed. Plum is disabled.",
+        |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width().min(320.0));
+                let response = Tree::new("checks", "Produce")
+                    .selection_mode(rusty_components::SelectionMode::Multiple)
+                    .checkbox_selection(true)
+                    .selection_propagation(true)
+                    .show(ui, &check_nodes(), &mut state.checks, |_, _| {});
+                if response.selection_changed {
+                    events.push(format!(
+                        "Selected: {}",
+                        state
+                            .checks
+                            .selected
+                            .iter()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Children loaded on demand",
+        "Expanding asks for the children; a loading row shows until they arrive, and a failure offers Retry.",
+        |ui| {
+            let now = ui.input(|input| input.time);
+            let mut arrived = Vec::new();
+            state.loading_until.retain(|(id, until)| {
+                if now >= *until {
+                    arrived.push(id.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            for id in arrived {
+                if id == "flaky" && !state.failed_once {
+                    state.failed_once = true;
+                    state.failed = Some(id);
+                    continue;
+                }
+                if let Some(node) = state.lazy.iter_mut().find(|node| node.id == id) {
+                    node.children = (1..=3)
+                        .map(|n| {
+                            TreeNode::new(format!("{id}-{n}"), format!("Loaded file {n}"))
+                                .icon(Glyph::Document)
+                        })
+                        .collect();
+                }
+            }
+            if !state.loading_until.is_empty() {
+                ui.ctx().request_repaint();
+            }
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width().min(360.0));
+                let mut tree = Tree::new("lazy", "Remote files")
+                    .pending(state.loading_until.iter().map(|(id, _)| id.clone()));
+                if let Some(failed) = &state.failed {
+                    tree = tree.load_error(failed.clone(), "The folder could not be read.");
+                }
+                let response = tree.show(ui, &state.lazy, &mut state.lazy_state, |_, _| {});
+                for (id, reason) in response.load {
+                    events.push(format!("Load {id} ({reason:?})"));
+                    state.failed = None;
+                    state.loading_until.push((id, now + 1.2));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Marks, plus and minus, sections",
+        "Dots for the current and selected rows, plus and minus glyphs, a medium size and category headings.",
+        |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width().min(320.0));
+                let _ = Tree::new("marks", "Folders")
+                    .selection_mode(rusty_components::SelectionMode::Single)
+                    .selection_behavior(rusty_components::SelectionBehavior::Replace)
+                    .current(Some("inbox"))
+                    .marks(TreeCurrentMark::Dot, SelectedMark::Caret)
+                    .expand_glyph(ExpandGlyph::PlusMinus)
+                    .size(Size::Md)
+                    .show(ui, &mark_nodes(), &mut state.marks, |_, _| {});
+            });
+        },
+    );
+    section(
+        ui,
+        "Large and virtualized",
+        "Three hundred rows in a bounded height draw only the rows in view.",
+        |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width().min(320.0));
+                let _ = Tree::new("big", "Groups")
+                    .selection_mode(rusty_components::SelectionMode::Multiple)
+                    .selection_behavior(rusty_components::SelectionBehavior::Replace)
+                    .max_height(240.0)
+                    .show(ui, &state.big, &mut state.big_state, |_, _| {});
+            });
+        },
+    );
+    section(ui, "Loading and empty", "", |ui| {
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(200.0);
+                let _ = Tree::new("loading", "Loading").loading(true).show(
+                    ui,
+                    &[],
+                    &mut TreeState::default(),
+                    |_, _| {},
+                );
+            });
+            ui.vertical(|ui| {
+                ui.set_width(200.0);
+                let _ = Tree::new("empty", "Empty").empty_text("No folders").show(
+                    ui,
+                    &[],
+                    &mut TreeState::default(),
+                    |_, _| {},
+                );
+            });
+        });
+    });
 }
