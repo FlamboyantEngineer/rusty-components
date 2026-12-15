@@ -11,12 +11,12 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   switch, segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select,
   input, text field (with the field around it: label, description, validation message), number field (exact decimals), spinner, progress bar, shortcut and separator, plus every ui-components glyph; and the layouts
   that hold them: stack, cluster, grid, toolbar row, status bar, resize handle, split view and
-  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and,
-  on a zoomable numeric axis, the event chart and the linked line chart with measuring cursors;
-  and navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag
-  handle, trace, reaction bar, list rows and the list view; and display pieces: marker, skeleton,
-  label, meta line, bubble, message, expand toggle, copy button, save status, inline error,
-  banner, empty state, section header and section; and overlays: disclosure and accordion,
+  dock panel; and charts: bar, line, donut and scatter charts, calendar heatmap, sparkline, and, on
+  a zoomable numeric axis, the event chart and the linked line chart with measuring cursors; and
+  navigation: breadcrumb, overflow list, navigation menu, action row, zoom control, drag handle,
+  trace, reaction bar, list rows, the list view, card and card grid; and display pieces: marker,
+  skeleton, label, meta line, bubble, message, expand toggle, copy button, save status, inline
+  error, banner, empty state, section header and section; and overlays: disclosure and accordion,
   popover, hover card, dialog and confirmation, unsaved changes guard, drawer, toast, announcer,
   loading overlay and tour.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.

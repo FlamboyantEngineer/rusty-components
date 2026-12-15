@@ -8,6 +8,7 @@ use rusty_components::{
     context_menu, theme::Weight, tooltip_with,
 };
 
+use crate::card_labs::{self, CardState};
 use crate::chart_labs::{self, ChartState};
 use crate::display_labs::{self, DisplayState};
 use crate::field_labs::{self, FieldState};
@@ -98,6 +99,10 @@ pub enum Lab {
     ListRow,
     /// Grid lists of rows.
     ListView,
+    /// Cards.
+    Card,
+    /// Card grids.
+    CardGrid,
     /// Markers.
     Marker,
     /// Skeletons.
@@ -148,7 +153,7 @@ pub enum Lab {
 
 impl Lab {
     /// Every lab, in the picker's order.
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 63] = [
         Self::Button,
         Self::Link,
         Self::Badge,
@@ -187,6 +192,8 @@ impl Lab {
         Self::ReactionBar,
         Self::ListRow,
         Self::ListView,
+        Self::Card,
+        Self::CardGrid,
         Self::Marker,
         Self::Skeleton,
         Self::Label,
@@ -253,6 +260,8 @@ impl Lab {
             Self::ReactionBar => "reaction-bar",
             Self::ListRow => "list-row",
             Self::ListView => "list-view",
+            Self::Card => "card",
+            Self::CardGrid => "card-grid",
             Self::Marker => "marker",
             Self::Skeleton => "skeleton",
             Self::Label => "label",
@@ -325,6 +334,8 @@ impl Lab {
             Self::ReactionBar => "Reaction bar",
             Self::ListRow => "List row",
             Self::ListView => "List view",
+            Self::Card => "Card",
+            Self::CardGrid => "Card grid",
             Self::Marker => "Marker",
             Self::Skeleton => "Skeleton",
             Self::Label => "Label",
@@ -436,6 +447,12 @@ impl Lab {
             Self::ListView => {
                 "Rows to select, act on, reorder and search by typing, in sections or thousands long."
             }
+            Self::Card => {
+                "Framed content with a header, body and footer, a whole-card action, collapse and adaptive presentations."
+            }
+            Self::CardGrid => {
+                "Cards as a grid the arrow keys move through, with selection and actions."
+            }
             Self::Marker => {
                 "Muted lines that set apart a point in a list: plain, between rules or over a rule."
             }
@@ -543,6 +560,8 @@ impl Lab {
             Self::ReactionBar => navigation_labs::reaction_bar(ui, &mut state.navigation),
             Self::ListRow => list_labs::list_row(ui, &mut state.list),
             Self::ListView => list_labs::list_view(ui, &mut state.list),
+            Self::Card => card_labs::card(ui, &mut state.card),
+            Self::CardGrid => card_labs::card_grid(ui, &mut state.card),
             Self::Marker => display_labs::marker(ui),
             Self::Skeleton => display_labs::skeleton(ui, &mut state.display),
             Self::Label => display_labs::label(ui),
@@ -575,6 +594,7 @@ impl Lab {
             .chain(state.number_field.events())
             .chain(state.navigation.events())
             .chain(state.list.events())
+            .chain(state.card.events())
             .chain(state.chart.events())
             .chain(state.display.events())
             .chain(state.overlay.events())
@@ -603,6 +623,7 @@ pub struct State {
     number_field: NumberFieldState,
     navigation: NavigationState,
     list: ListState,
+    card: CardState,
     chart: ChartState,
     display: DisplayState,
     overlay: OverlayState,
@@ -633,6 +654,7 @@ impl Default for State {
             number_field: NumberFieldState::default(),
             navigation: NavigationState::default(),
             list: ListState::default(),
+            card: CardState::default(),
             chart: ChartState::default(),
             display: DisplayState::default(),
             overlay: OverlayState::default(),

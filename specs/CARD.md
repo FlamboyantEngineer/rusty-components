@@ -1,0 +1,86 @@
+# Card
+
+Reference: ui-components `specs/CARD.md`, `labs/reference/card.css`.
+
+`Card` is a framed container for a self-contained group of content: optional media, a header
+(leading content, a title block, the expand control and More, then actions), a body and an
+optional footer. With `url` or `action` the whole card is a press target. `CardGrid` arranges
+cards as a navigable, selectable collection.
+
+## RC-CARD-1 Structure
+
+- **1.1** A card draws its media, header (when it has a title, leading content, actions, a toggle
+  or a grid checkbox), body and footer in that order, in a 1 px bordered frame with the large
+  radius on the raised surface. The header and footer are set apart by 1 px rules.
+- **1.2** The header's title block holds the title (lg, strong; a heading at `heading_level`, else
+  one below the enclosing section's), the description (md, muted) and the metadata (sm, muted),
+  4 px apart. Actions take a line of their own below the header row, 8 px apart. The body's
+  headings take the level below the title's.
+- **1.3** A card with a title is a region named by it; a loading card is busy.
+
+## RC-CARD-2 Options
+
+- **2.1** `variant` `Panel` draws on the muted surface.
+- **2.2** `density` `Comfortable`, `Compact` or `Tight` give the card one interior padding (10,
+  8, or 4 × 6 px) and gaps (8, 8, 4 px) in place of the parts' insets and rules.
+- **2.3** `selected` draws a 2 px accent edge.
+- **2.4** `interactive` (or an action) strengthens the border under the pointer; `flush` squares
+  the corners; `fill` lets the body own its interior with no inset.
+- **2.6** `size` `Sm` uses 8 × 12 px insets (6 × 12 px for the footer) and the md title.
+
+## RC-CARD-3 Whole-card action
+
+- **3.1** With `url` the title is a link, opened in the same tab; with `action` it is a button.
+  Either reports `activated`, underlines the title while the card is hovered and shows a pointer.
+- **3.2** A press anywhere on the card that no inner control takes runs the action; text in an
+  action card is not selectable, so a press on it reaches the card.
+
+## RC-CARD-4 Media and loading
+
+- **4.1** `media` draws first, edge to edge across the card's interior padding.
+- **4.2** `loading` replaces the body with three placeholder lines and marks the card busy; the
+  media, header and footer stay.
+
+## RC-CARD-5 Card grid
+
+- **5.1** `CardGrid` lays cards in as many equal columns of at least `min_item_width` (200 by
+  default) as fit, `gap` (16) apart; each item is a row named by its text value, one tab stop.
+  Arrow Left and Right move to the previous and next card, Up and Down by a row of columns,
+  Home and End to the first and last, skipping disabled cards; typing moves to the next card
+  whose text value starts with the typed text.
+- **5.3** With `selection_mode`, items report their selection; the grid hands each item a
+  checkbox named `Select <title>` that its card draws first in the header row
+  (`Card::grid_selection`); the checkbox and Space toggle the item.
+- **5.4** With `actions(true)`, Enter or a press opens the card (`action`) while no card is
+  selected, and selects once some are.
+
+## RC-CARD-6 Header regions and collapse
+
+- **6.1** `leading` content (6 px gaps, 28 px tall) draws before the title block. `summary`
+  draws after the header, muted, only while a collapsible card is collapsed.
+- **6.2** `collapsible` draws a ghost toggle named "Details" and the title, reporting its
+  expanded state, that hides and shows the media, body and footer. `expanded` controls the state
+  (the card follows its owner and reports requests in `expand_requested`); otherwise the card holds
+  it, from `default_expanded` (true).
+- **6.3** The header row holds the grid checkbox, the leading content, the title block (taking
+  the room left), the toggle and More; actions follow on their own line.
+
+## RC-CARD-7 Adaptive presentation
+
+- **7.1** `presentation_steps` set compact and minimal breakpoints (a width, a height or both);
+  the card measures its last size and takes `Minimal` below a minimal one, `Compact` below a
+  compact one, else `Full`. Without breakpoints it is always `Full`.
+- **7.2** `Compact` keeps the leading content, the title, the summary and the toggle on one
+  header line (the title cut to one line) and moves the description, metadata and actions behind
+  More. `Minimal` also moves the summary and the toggle, and shows the `abbreviation` in place of
+  the title when given. More, named "Show more" and the title, shows a plus while closed and a
+  minus while open, reports its expanded state, and draws the moved regions below the header row,
+  actions after a dashed rule.
+
+## Differences
+
+- Parts are closures (`media`, `leading`, `actions`, `summary`, `footer`) and the body closure of
+  `show`; a custom header and slotted parts are not ported.
+- Moved and collapsed regions are not drawn rather than kept hidden, so egui widget state in them
+  lives in memory as usual.
+- The card grid does not virtualize and has no waterfall layout.
