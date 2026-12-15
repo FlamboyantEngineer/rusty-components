@@ -2005,3 +2005,12 @@ pub fn conversation_label(parts: &ConversationLabelParts<'_>) -> String {
 pub fn conversation_menu(title: &str) -> String {
     format!("Actions for {title}")
 }
+
+/// `annotations`: names the list of annotation cards in a margin.
+pub const ANNOTATIONS: &str = "Annotations";
+
+/// `annotationMarker`: names an annotation's marker in a margin of icons, by its place and the
+/// count.
+pub fn annotation_marker(index: usize, total: usize) -> String {
+    format!("Annotation {index} of {total}")
+}
