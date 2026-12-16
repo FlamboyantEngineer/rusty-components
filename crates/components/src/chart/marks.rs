@@ -1,6 +1,7 @@
 //! Drawn values (RC-CHART-4): named images behind one tab stop, moved between by the arrow
 //! keys, each opening a tooltip while hovered or focused.
 
+use crate::common::access;
 use egui::{
     Color32, EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo,
     pos2, vec2,
@@ -284,7 +285,9 @@ pub(crate) fn interact(
             Sense::hover()
         };
         let response = ui.interact(mark.hit.bounds(), value_id(chart, &mark.key), sense);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, describe(index).0));
+        access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Image, true, describe(index).0)
+        });
         if index == current && response.has_focus() {
             focused = Some((index, focus_visible(&response)));
         }

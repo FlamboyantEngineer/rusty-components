@@ -1,6 +1,7 @@
 //! The outline view: the diagram as a list of nodes with the nodes each leads to and comes from
 //! (RC-DIAGRAM-CANVAS-6.4).
 
+use crate::common::access;
 use egui::{Margin, RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder};
 use rusty_theme::Weight;
 
@@ -154,7 +155,7 @@ pub(super) fn show(
                 entry.expand_to_include_rect(rect);
                 let response = entry.response();
                 if let Some(text) = &node.description {
-                    ui.ctx().accesskit_node_builder(id, |builder| {
+                    access::accesskit_node(ui.ctx(), id, &mut |builder| {
                         builder.set_description(text.clone());
                     });
                 }

@@ -140,12 +140,12 @@ fn discrete(t: f32, times: &[f32], values: &[f32]) -> f32 {
 fn stroke(
     painter: &Painter,
     view: ViewBox,
-    d: &str,
+    d: &'static str,
     map: impl Fn(Pos2) -> Pos2,
     width: f32,
     color: Color32,
 ) {
-    for subpath in path::flatten(d, 0.25) {
+    for subpath in path::flattened(d).iter() {
         let points: Vec<Pos2> = subpath.points.iter().map(|p| view.point(map(*p))).collect();
         draw::polyline(
             painter,
@@ -520,14 +520,10 @@ fn wrench(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
             );
         middle + (turned - middle) * scale
     };
-    stroke(
-        painter,
-        view,
-        &Glyph::Wrench.path(),
-        place,
-        STROKE * scale,
-        color,
-    );
+    // The wrench is one stroke: its path data, kept flattened.
+    for part in Glyph::Wrench.strokes() {
+        stroke(painter, view, part.d, place, STROKE * scale, color);
+    }
 }
 
 #[cfg(test)]

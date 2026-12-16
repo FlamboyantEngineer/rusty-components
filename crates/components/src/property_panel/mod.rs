@@ -26,6 +26,7 @@ pub use row::{
 };
 pub(crate) use row::{letter_size, paint_letter_at};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, EmptyState, SearchField, TextMatch, TextMatchQuery, Variant, common::live_region,
     strings, with_text_match,
@@ -757,7 +758,9 @@ impl<'a> PropertyPanel<'a> {
         }
         let response = inner.response;
         if let Some(label) = &self.label {
-            response.widget_info(|| WidgetInfo::labeled(egui::Role::Region, true, label));
+            widget_info(&response, &|| {
+                WidgetInfo::labeled(egui::Role::Region, true, label)
+            });
         }
         PropertyPanelResponse {
             inner: (),
@@ -877,7 +880,7 @@ impl PropertyGroup {
         let title = self.title;
         level.draw(ui, id.with("rows"), !hidden, &mut |ui| {
             if let Some(title) = &title {
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                     node.set_role(accesskit::Role::Group);
                     node.set_label(title.clone());
                 });
@@ -968,9 +971,9 @@ impl PropertyIconGroup {
         let segmented = self.variant == PropertyIconGroupVariant::Segmented;
         let label = self.label;
         ui.horizontal(|ui| {
-            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                 node.set_role(accesskit::Role::Group);
-                node.set_label(label);
+                node.set_label(label.as_str());
             });
             // `.ui-property-icon-group { gap: 4px }`, none while segmented.
             ui.spacing_mut().item_spacing.x = if segmented { 0.0 } else { 4.0 };

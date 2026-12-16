@@ -94,7 +94,8 @@ fn system_draws(glyph: &str) -> bool {
 /// Whether `art` (as [`EmojiArt::available`] gives it) draws `glyph` as a color image.
 pub(super) fn draws_image(glyph: &str, art: EmojiArt) -> bool {
     match art {
-        EmojiArt::System => system_draws(glyph) || has_image(glyph),
+        // The bundled image answers without shaping the glyph in the system font.
+        EmojiArt::System => has_image(glyph) || system_draws(glyph),
         EmojiArt::Twemoji => has_image(glyph),
         EmojiArt::Font => false,
     }

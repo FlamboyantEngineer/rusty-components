@@ -1,5 +1,7 @@
 //! Toast queue, region and list (`specs/TOAST.md`).
 
+use crate::common::access::{accesskit_node, info_labeled};
+use crate::strings;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use egui::{
@@ -385,7 +387,9 @@ impl<'q> ToastRegion<'q> {
         let keys = self.queue.tick(now, expanded, exit);
         let mut response = ToastRegionResponse::default();
         if keys.is_empty() {
-            ctx.data_mut(|data| data.insert_temp(expanded_id, false));
+            if expanded {
+                ctx.data_mut(|data| data.insert_temp(expanded_id, false));
+            }
             return response;
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -420,7 +424,7 @@ impl<'q> ToastRegion<'q> {
                 Sense::hover(),
             );
             let label = self.label.clone();
-            landmark.widget_info(|| egui::WidgetInfo::labeled(Role::Region, true, &label));
+            info_labeled(&landmark, Role::Region, true, &label);
             let mut y = bottom;
             let mut order: Vec<(usize, &ToastKey)> = keys.iter().enumerate().collect();
             if !expanded {
@@ -642,7 +646,7 @@ fn draw_toast(
                     );
                     buttons.spacing_mut().item_spacing.x = 8.0;
                     let dismiss = buttons.add(
-                        Button::icon(Glyph::XMark, "Dismiss")
+                        Button::icon(Glyph::XMark, strings::DISMISS)
                             .variant(Variant::Ghost)
                             .size(Size::Sm),
                     );
@@ -710,8 +714,8 @@ fn draw_toast(
                         Some(description) => format!("{} {description}", content.title),
                         None => content.title.clone(),
                     };
-                    live.widget_info(|| egui::WidgetInfo::labeled(role, true, &name));
-                    ui.ctx().accesskit_node_builder(live.id, |node| {
+                    info_labeled(&live, role, true, &name);
+                    accesskit_node(ui.ctx(), live.id, &mut |node| {
                         node.set_live(politeness);
                         node.set_live_atomic();
                         if content.pending {

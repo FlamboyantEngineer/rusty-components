@@ -184,7 +184,7 @@ impl InlineError {
                             (AkRole::Status, Live::Polite)
                         };
                         live_region(ui, message.id, role, live);
-                        ui.ctx().accesskit_node_builder(message.id, |node| {
+                        crate::common::access::accesskit_node(ui.ctx(), message.id, &mut |node| {
                             node.set_label(self.message.as_str());
                         });
                         if let Some(link) = &self.retry {
@@ -353,9 +353,10 @@ impl Banner {
                 .inner_margin(margin)
                 .show(ui, |ui| {
                     if self.pending {
-                        ui.ctx().accesskit_node_builder(
+                        crate::common::access::accesskit_node(
+                            ui.ctx(),
                             ui.unique_id(),
-                            egui::accesskit::Node::set_busy,
+                            &mut egui::accesskit::Node::set_busy,
                         );
                     }
                     // gap: 8px, 4px inline.
@@ -958,7 +959,7 @@ impl<'a> CopyButton<'a> {
                 status_id,
                 egui::Sense::hover(),
             );
-            ui.ctx().accesskit_node_builder(status_response.id, |node| {
+            crate::common::access::accesskit_node(ui.ctx(), status_response.id, &mut |node| {
                 node.set_label(status);
             });
             live_region(ui, status_response.id, AkRole::Status, Live::Polite);

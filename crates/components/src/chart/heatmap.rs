@@ -1,5 +1,6 @@
 //! Calendar heatmap (RC-CHART-11).
 
+use crate::common::access;
 use std::collections::BTreeMap;
 use std::hash::Hash;
 
@@ -393,7 +394,9 @@ impl CalendarHeatmap {
                     let text = galley(ui, &label, font.clone());
                     let size = vec2(12.0 + 4.0 + text.size().x, text.size().y.max(12.0));
                     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-                    response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &label));
+                    access::widget_info(&response, &|| {
+                        WidgetInfo::labeled(Role::ListItem, true, &label)
+                    });
                     let square = Rect::from_min_size(
                         pos2(rect.min.x, rect.center().y - 6.0),
                         Vec2::splat(12.0),
@@ -414,7 +417,9 @@ impl CalendarHeatmap {
                 }
             })
             .response;
-        response.widget_info(|| WidgetInfo::labeled(Role::List, true, "Scale"));
+        access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::List, true, "Scale")
+        });
     }
 }
 

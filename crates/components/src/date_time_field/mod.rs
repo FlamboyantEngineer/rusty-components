@@ -9,10 +9,10 @@ mod segments;
 mod value;
 
 use egui::{
-    Event, FocusDirection, Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Shape, Ui, Vec2,
-    WidgetInfo, accesskit::Role, pos2, vec2,
+    Event, FocusDirection, Id, Key, Modifiers, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Theme, Weight};
 
 pub use multi::{MultiDateField, MultiDateFieldResponse};
 pub use relative::{DateUnit, RelativeDateField, RelativeDateFieldResponse, RelativePreset};
@@ -23,9 +23,10 @@ use self::{
     value::{Moment, Time, display, parse, parse_bound, write},
 };
 use crate::{
-    Date, Field, FieldReport, Glyph, Issue, LabelLayout, Validation, ValidationMode,
+    Date, FieldReport, Glyph, Issue, Validation,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
+    field_value::{FieldOptions, field_option_setters},
     strings,
 };
 
@@ -136,21 +137,11 @@ type Unavailable<'a> = Box<dyn Fn(Date) -> bool + 'a>;
 /// to RC-DATE-TIME-FIELD-5).
 #[must_use = "show it with `.show(ui)`"]
 pub struct DateTimeField<'a> {
-    id_salt: IdSalt,
-    label: String,
+    options: FieldOptions,
     value: Value<'a>,
     mode: DateTimeMode,
     granularity: Granularity,
     hour_cycle: HourCycle,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    density: crate::Density,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     min: Option<String>,
     max: Option<String>,
     /// `min` and `max` read once per pass, as the calendar tests thousands of days a frame.
@@ -160,28 +151,16 @@ pub struct DateTimeField<'a> {
     now: Option<f64>,
     committed: Option<String>,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> DateTimeField<'a> {
     fn new(label: impl Into<String>, value: Value<'a>, mode: DateTimeMode) -> Self {
-        let label = label.into();
         Self {
-            id_salt: IdSalt::new(&label),
-            label,
+            options: FieldOptions::new(label.into()),
             value,
             mode,
             granularity: Granularity::Minute,
             hour_cycle: HourCycle::H12,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::default(),
-            density: crate::Density::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
-            enabled: true,
-            read_only: false,
             min: None,
             max: None,
             bounds: std::cell::OnceCell::new(),
@@ -190,9 +169,10 @@ impl<'a> DateTimeField<'a> {
             now: None,
             committed: None,
             error: None,
-            validation_mode: None,
         }
     }
+
+    field_option_setters!(no_restore);
 
     /// A field named `label` editing a `YYYY-MM-DD` date in `value`.
     pub fn date(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
@@ -214,12 +194,6 @@ impl<'a> DateTimeField<'a> {
         Self::new(label, Value::Range(value), DateTimeMode::DateRange)
     }
 
-    /// Sets the id salt, for fields that share a label.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
-
     /// Sets the smallest time segment (RC-DATE-TIME-FIELD-4.1).
     pub fn granularity(mut self, granularity: Granularity) -> Self {
         self.granularity = granularity;
@@ -229,67 +203,6 @@ impl<'a> DateTimeField<'a> {
     /// Sets how the hours read (RC-DATE-TIME-FIELD-4.1).
     pub fn hour_cycle(mut self, cycle: HourCycle) -> Self {
         self.hour_cycle = cycle;
-        self
-    }
-
-    /// Sets the description under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// How much room the field keeps for its message (`Compact` for dense rows).
-    pub fn density(mut self, density: crate::Density) -> Self {
-        self.density = density;
-        self
-    }
-
-    /// Sets where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a value.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// Sets the control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Sets the field's width.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Enables or disables the field.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Makes the field read only: its value shows but cannot change.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
         self
     }
 
@@ -335,12 +248,6 @@ impl<'a> DateTimeField<'a> {
         self.error = message.map(str::to_owned);
         self
     }
-
-    /// Sets when validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
-    }
 }
 
 /// What the control decided, for the field's response.
@@ -379,21 +286,9 @@ fn clock(now: f64, granularity: Granularity) -> Moment {
 impl DateTimeField<'_> {
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> DateTimeFieldResponse {
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .density(self.density)
-            .required(self.required)
-            .size(self.size);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let salt = self.id_salt;
+        let (field, salt) = self.options.field();
         let response = field.show(ui, salt, |ui, context| {
-            let read_only = self.read_only;
+            let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
                 validation,
@@ -520,8 +415,8 @@ impl DateTimeField<'_> {
         let tokens = theme.tokens;
         let memory_id = id.with("date-time");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
-        let editable = self.enabled && !self.read_only && ui.is_enabled();
-        let disabled = !self.enabled || !ui.is_enabled();
+        let editable = self.options.enabled && !self.options.read_only && ui.is_enabled();
+        let disabled = !self.options.enabled || !ui.is_enabled();
         let cycle = self.hour_cycle;
         let pieces = pieces(self.mode, self.granularity, cycle);
         let kinds = kinds(&pieces);
@@ -551,8 +446,8 @@ impl DateTimeField<'_> {
             memory.open = false;
         }
 
-        let height = self.size.control_height(tokens);
-        let font = theme.control_font(self.size, Weight::Regular);
+        let height = self.options.size.control_height(tokens);
+        let font = theme.control_font(self.options.size, Weight::Regular);
         let top_left = ui.cursor().min;
         let frame_shape = ui.painter().add(Shape::Noop);
         let center = top_left.y + height / 2.0;
@@ -617,7 +512,7 @@ impl DateTimeField<'_> {
                     vec2(shown.size().x + 2.0, shown.size().y + 2.0),
                 );
                 x = rect.right();
-                let sense = if self.enabled && ui.is_enabled() {
+                let sense = if self.options.enabled && ui.is_enabled() {
                     Sense::click()
                 } else {
                     Sense::hover()
@@ -632,7 +527,7 @@ impl DateTimeField<'_> {
                     });
                     name.push_str(", ");
                 }
-                name.push_str(&self.label);
+                name.push_str(&self.options.label);
                 let value_text = if placeholder {
                     String::new()
                 } else {
@@ -845,7 +740,7 @@ impl DateTimeField<'_> {
             let response = ui.interact(
                 rect,
                 id.with("calendar-button"),
-                if self.enabled && ui.is_enabled() {
+                if self.options.enabled && ui.is_enabled() {
                     Sense::click()
                 } else {
                     Sense::hover()
@@ -997,7 +892,7 @@ impl DateTimeField<'_> {
             if let (Some(label), Some(moment)) = (quick, quick_moment) {
                 actions.push((label.to_owned(), self.refusal(&[moment]).is_none()));
             }
-            if !self.required {
+            if !self.options.required {
                 actions.push((strings::CLEAR.to_owned(), !key.is_empty()));
             }
             let allowed = |date: Date| self.day_allowed(date);
@@ -1005,7 +900,7 @@ impl DateTimeField<'_> {
                 id,
                 anchor: group,
                 placement: crate::Placement::BOTTOM.align(crate::PlacementAlign::Start),
-                label: &self.label,
+                label: &self.options.label,
                 view: memory.view.unwrap_or(Date::from_days(0)),
                 focus: memory.focus_day.unwrap_or(Date::from_days(0)),
                 focus_now: std::mem::take(&mut memory.focus_day_now),
@@ -1111,7 +1006,7 @@ impl DateTimeField<'_> {
             memory.committed = Some(key.clone());
             did_commit = true;
         }
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
@@ -1120,11 +1015,12 @@ impl DateTimeField<'_> {
         let empty = key.is_empty() && !incomplete;
         let (validation, actual) = crate::form::split(
             crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.required, empty, issues, false),
+            Validation::decide(self.options.required, empty, issues, false),
         );
 
         // Every segment is described by the description and the message (RC-DATE-TIME-FIELD-1.1).
         let described: Vec<String> = self
+            .options
             .description
             .iter()
             .chain(validation.message.as_ref())
@@ -1133,7 +1029,7 @@ impl DateTimeField<'_> {
         let invalid = validation.is_invalid();
         for segment in segment_ids {
             let described = described.join(" ");
-            let (required, read_only) = (self.required, self.read_only);
+            let (required, read_only) = (self.options.required, self.options.read_only);
             ui.ctx().accesskit_node_builder(segment, |node| {
                 if !described.is_empty() {
                     node.set_description(described);
@@ -1159,7 +1055,7 @@ impl DateTimeField<'_> {
                     focused: field_focus || memory.open,
                     dirty,
                     status: validation.status,
-                    read_only: self.read_only,
+                    read_only: self.options.read_only,
                     disabled,
                 },
             )),

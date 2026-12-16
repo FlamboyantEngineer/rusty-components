@@ -116,7 +116,7 @@ impl Skeleton {
             if loading {
                 ui.set_invisible();
                 // Busy, and hidden with everything inside it from assistive technology.
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                crate::common::access::accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                     node.set_busy();
                     node.set_hidden();
                 });
@@ -146,8 +146,11 @@ impl egui::Widget for Skeleton {
         let (outer, response) =
             ui.allocate_exact_size(size + vec2(0.0, 2.0 * margin), Sense::hover());
         // Placeholders never reach assistive technology.
-        ui.ctx()
-            .accesskit_node_builder(response.id, egui::accesskit::Node::set_hidden);
+        crate::common::access::accesskit_node(
+            ui.ctx(),
+            response.id,
+            &mut egui::accesskit::Node::set_hidden,
+        );
         self.paint(ui, outer.shrink2(vec2(0.0, margin)));
         response
     }

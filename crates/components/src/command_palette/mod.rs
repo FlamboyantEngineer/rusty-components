@@ -19,6 +19,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use entries::{Command, CommandEntry, CommandFilter, rank_commands};
 use entries::{commands_in, find_command, resolve_page};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
@@ -329,7 +330,7 @@ impl<'a> CommandPalette<'a> {
                     id.with("dialog"),
                     Sense::CLICK | Sense::DRAG,
                 );
-                dialog.widget_info(|| WidgetInfo::labeled(Role::Dialog, true, &label));
+                widget_info(&dialog, &|| WidgetInfo::labeled(Role::Dialog, true, &label));
                 let mut child = ui.new_child(
                     UiBuilder::new()
                         .id_salt(id.with("panel-ui"))
@@ -397,9 +398,9 @@ impl<'a> CommandPalette<'a> {
         );
         // RC-COMMAND-PALETTE-3.1: the field points at the highlighted command.
         let placeholder = self.placeholder.clone();
-        ctx.accesskit_node_builder(search_id, |node| {
+        accesskit_node(ctx, search_id, &mut |node| {
             node.set_role(Role::SearchInput);
-            node.set_label(placeholder);
+            node.set_label(placeholder.as_str());
             if let Some(row) = lit_row {
                 node.set_active_descendant(row.accesskit_id());
             }
@@ -590,7 +591,7 @@ fn entry_rows(
                 if lit {
                     let node_id = response.id;
                     *lit_row = Some(node_id);
-                    menu.ui().ctx().accesskit_node_builder(node_id, |node| {
+                    accesskit_node(menu.ui().ctx(), node_id, &mut |node| {
                         node.set_selected(true);
                     });
                     if keyed {

@@ -392,11 +392,16 @@ impl Widget for Avatar {
         let side = avatar_side(self.size);
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
         if self.decorative {
-            ui.ctx()
-                .accesskit_node_builder(response.id, egui::accesskit::Node::set_hidden);
+            crate::common::access::accesskit_node(
+                ui.ctx(),
+                response.id,
+                &mut egui::accesskit::Node::set_hidden,
+            );
         } else {
             let name = self.accessible_name();
-            response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::labeled(Role::Image, true, &name)
+            });
         }
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect);
@@ -534,7 +539,9 @@ impl Widget for AvatarGroup {
                 };
                 let name = format!("{} more {people}: {}", hidden.len(), hidden.join(", "));
                 if !self.decorative {
-                    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+                    crate::common::access::widget_info(&response, &|| {
+                        WidgetInfo::labeled(Role::Image, true, &name)
+                    });
                 }
                 let painter = ui.painter();
                 let corner = CornerRadius::from(side / 2.0);
@@ -644,7 +651,9 @@ impl Widget for UserIdentity {
                     id,
                     Sense::hover(),
                 );
-                response.widget_info(|| WidgetInfo::labeled(Role::Image, true, status.label()));
+                crate::common::access::widget_info(&response, &|| {
+                    WidgetInfo::labeled(Role::Image, true, status.label())
+                });
             }
         })
         .response
