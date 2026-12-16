@@ -13,9 +13,10 @@ use crate::{
     Button, Glyph, Variant,
     common::focus_visible,
     field::{
-        Density, Field, FieldContext, FieldReport, FrameState, Issue, LabelLayout, Validation,
-        ValidationMode, ValidationStatus, Validity, control_frame_shapes,
+        FieldContext, FieldReport, FrameState, Issue, Validation, ValidationStatus, Validity,
+        control_frame_shapes,
     },
+    field_value::{FieldOptions, field_option_setters},
     strings,
 };
 
@@ -562,7 +563,7 @@ struct Memory {
 /// ```
 #[must_use = "show it with `.show(ui)`"]
 pub struct TextField<'a> {
-    label: String,
+    options: FieldOptions,
     value: &'a mut String,
     committed: Option<&'a str>,
     kind: TextFieldType,
@@ -571,28 +572,16 @@ pub struct TextField<'a> {
     max_rows: Option<usize>,
     autosize: bool,
     placeholder: Option<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    required: bool,
-    read_only: bool,
-    enabled: bool,
     pending: bool,
-    size: Size,
-    density: Density,
-    width: Option<f32>,
     min_length: Option<usize>,
     max_length: Option<usize>,
     trim: bool,
     validate: Option<Validator<'a>>,
-    validation_mode: Option<ValidationMode>,
     show_count: bool,
-    show_restore_button: bool,
     allows_reveal: bool,
     revealed: Option<&'a mut bool>,
     start_adornment: Option<Adornment<'a>>,
     end_adornment: Option<Adornment<'a>>,
-    id_salt: Option<IdSalt>,
     /// Colors the text, as a code editor highlights its source (the math field's editor).
     pub(crate) highlight: Option<Highlight<'a>>,
     /// Draws below the text box, inside the field's control, given the value as it stands.
@@ -609,7 +598,7 @@ impl<'a> TextField<'a> {
     /// value it first shows is its committed value, and each commit becomes the next.
     pub fn new(label: impl Into<String>, value: &'a mut String) -> Self {
         Self {
-            label: label.into(),
+            options: FieldOptions::new(label.into()),
             value,
             committed: None,
             kind: TextFieldType::Text,
@@ -618,32 +607,28 @@ impl<'a> TextField<'a> {
             max_rows: None,
             autosize: false,
             placeholder: None,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::LabelControl,
-            required: false,
-            read_only: false,
-            enabled: true,
             pending: false,
-            size: Size::Md,
-            density: Density::Default,
-            width: None,
             min_length: None,
             max_length: None,
             trim: false,
             validate: None,
-            validation_mode: None,
             show_count: false,
-            show_restore_button: false,
             allows_reveal: false,
             revealed: None,
             start_adornment: None,
             end_adornment: None,
-            id_salt: None,
             highlight: None,
             below: None,
             commit_now: false,
         }
+    }
+
+    field_option_setters!();
+
+    /// Takes a wrapping field's props whole.
+    pub(crate) fn with_options(mut self, options: FieldOptions) -> Self {
+        self.options = options;
+        self
     }
 
     /// The committed value, which the caller controls: the field is dirty while the value
@@ -682,70 +667,9 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a value: empty text is invalid, and the label shows an asterisk.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// Keeps the text selectable and copyable but refuses every change (RC-TEXT-FIELD-1.3).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the field. `ui.add_enabled_ui` does the same.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
     /// Shows the field as validating: pending, with the `validating` message.
     pub fn pending(mut self, pending: bool) -> Self {
         self.pending = pending;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// How much room the field keeps for its message.
-    pub fn density(mut self, density: Density) -> Self {
-        self.density = density;
-        self
-    }
-
-    /// The field's width; 280 pixels by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
         self
     }
 
@@ -789,23 +713,9 @@ impl<'a> TextField<'a> {
         }
     }
 
-    /// When the field shows its validation: immediately (the default), once changed, or once
-    /// focus has left it.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
-    }
-
     /// Shows the text's length after the description, against the maximum length when set.
     pub fn show_count(mut self, show_count: bool) -> Self {
         self.show_count = show_count;
-        self
-    }
-
-    /// Shows a button inside the frame's end while the field is dirty, which puts the committed
-    /// value back. Off by default.
-    pub fn show_restore_button(mut self, show: bool) -> Self {
-        self.show_restore_button = show;
         self
     }
 
@@ -834,28 +744,10 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Names the field's kept state; its label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + fmt::Debug) -> Self {
-        self.id_salt = Some(IdSalt::new(id_salt));
-        self
-    }
-
     /// Draws the field and reports what happened.
     pub fn show(self, ui: &mut Ui) -> TextFieldResponse {
-        let salt = self.id_salt.unwrap_or_else(|| IdSalt::new(&self.label));
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(self.size)
-            .density(self.density);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let enabled = self.enabled && ui.is_enabled();
+        let (field, salt) = self.options.field();
+        let enabled = self.options.enabled && ui.is_enabled();
         ui.add_enabled_ui(enabled, |ui| {
             field
                 .show(ui, salt, |ui, context| self.control(ui, context, enabled))
@@ -872,7 +764,7 @@ impl<'a> TextField<'a> {
     ) -> (TextFieldResponse, FieldReport) {
         let control_id = context.control_id;
         let memory_id = context.id.with("state");
-        let locked = self.read_only || !enabled;
+        let locked = self.options.read_only || !enabled;
         let mut memory: Memory =
             ui.data(|data| data.get_temp(memory_id))
                 .unwrap_or_else(|| Memory {
@@ -920,11 +812,11 @@ impl<'a> TextField<'a> {
         let revealed_now = self.revealed.as_deref().copied().unwrap_or(memory.revealed);
         let show_reveal = masked_kind && self.allows_reveal;
         let dirty_before = !locked && *self.value != committed;
-        let show_restore = self.show_restore_button && dirty_before;
+        let show_restore = self.options.show_restore_button && dirty_before;
         let reveal_id = context.id.with("reveal");
         let restore_id = context.id.with("restore");
-        let button_size = smaller(self.size);
-        let label = self.label.clone();
+        let button_size = smaller(self.options.size);
+        let label = self.options.label.clone();
         let mut reveal_clicked = None;
         let mut restore_clicked = None;
         let mut end_adornment = self.end_adornment.take();
@@ -977,7 +869,7 @@ impl<'a> TextField<'a> {
         let width = ui.available_width();
         let options = TextBox {
             control_id,
-            size: self.size,
+            size: self.options.size,
             placeholder: self.placeholder.as_deref(),
             masked: masked_kind && !revealed_now,
             multiline: self.multiline,
@@ -993,7 +885,7 @@ impl<'a> TextField<'a> {
                 focused: false,
                 dirty: dirty_before,
                 status: ValidationStatus::Valid,
-                read_only: self.read_only,
+                read_only: self.options.read_only,
                 disabled: !enabled,
             },
         };
@@ -1088,7 +980,7 @@ impl<'a> TextField<'a> {
         }
 
         // Validation, as the mode lets it show.
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
@@ -1109,7 +1001,12 @@ impl<'a> TextField<'a> {
         }
         let (validation, actual) = crate::form::split(
             shown,
-            Validation::decide(self.required, checked.is_empty(), issues, self.pending),
+            Validation::decide(
+                self.options.required,
+                checked.is_empty(),
+                issues,
+                self.pending,
+            ),
         );
         let note = self
             .show_count
@@ -1126,7 +1023,7 @@ impl<'a> TextField<'a> {
             validation: validation.clone(),
             note,
             control_id: Some(control_id),
-            read_only: self.read_only,
+            read_only: self.options.read_only,
             actual,
             focus_id: None,
         };

@@ -15,34 +15,10 @@ use crate::{
     strings,
 };
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const WEEKDAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-
 /// `March 2026`.
 pub(crate) fn month_heading(month: Date) -> String {
     let (year, month, _) = month.ymd();
-    format!("{} {year}", MONTHS[month as usize - 1])
+    format!("{} {year}", crate::date::MONTH_NAMES[month as usize - 1])
 }
 
 /// `Thursday, March 5, 2026`: a day cell's name.
@@ -50,8 +26,8 @@ pub(crate) fn day_name(date: Date) -> String {
     let (year, month, day) = date.ymd();
     format!(
         "{}, {} {day}, {year}",
-        WEEKDAYS[date.weekday() as usize],
-        MONTHS[month as usize - 1]
+        crate::date::WEEKDAY_NAMES[date.weekday() as usize],
+        crate::date::MONTH_NAMES[month as usize - 1]
     )
 }
 
@@ -294,7 +270,7 @@ impl Calendar<'_> {
         let weeks = (offset + days + 6) / 7;
         let head_font = theme.font(tokens.font_size_xs, Weight::Medium);
         let (head, _) = ui.allocate_exact_size(vec2(7.0 * 30.0, 24.0), Sense::hover());
-        for (at, name) in WEEKDAYS.iter().enumerate() {
+        for (at, name) in crate::date::WEEKDAY_NAMES.iter().enumerate() {
             let short = &name[..2];
             let text = galley(ui, short, head_font.clone());
             let center = pos2(head.left() + 15.0 + at as f32 * 30.0, head.center().y);
