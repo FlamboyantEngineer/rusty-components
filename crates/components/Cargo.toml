@@ -26,7 +26,11 @@ twemoji-assets = { version = "1.5", default-features = false, features = ["png"]
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 # A code block highlights its language's syntax with ui-components' preset rules, read one token
 # at a time with anchored matches.
-regex-automata = { version = "0.4", optional = true }
+# Without the lazy and full DFAs: the patterns are short and matched anchored, one token at a time.
+regex-automata = { version = "0.4", default-features = false, features = [
+  "std", "syntax", "meta", "nfa-pikevm", "nfa-backtrack", "dfa-onepass", "perf-inline",
+  "perf-literal-substring", "unicode",
+], optional = true }
 # A math preview typesets LaTeX to MathML, as ui-components does with KaTeX.
 pulldown-latex = { version = "0.8", optional = true }
 # Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
