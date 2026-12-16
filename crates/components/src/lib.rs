@@ -194,6 +194,7 @@ mod sideways_scroll;
 mod signature_pad;
 mod skeleton;
 mod split;
+mod split_tabs;
 mod state_machine_view;
 mod step_list_editor;
 mod steps;
@@ -664,6 +665,10 @@ pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use split::{
     Orientation, Pane, Ratio, ResizeHandle, SplitResponse, SplitState, SplitView, Unit, fixed_split,
 };
+pub use split_tabs::{
+    SplitTabs, SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsResponse,
+    SplitTabsSplit,
+};
 pub use state_machine_view::{
     SequenceContextMenu, SequenceDensity, SequenceGeometry, SequenceMenuTarget, SequenceSize,
     StateMachineGraph, StateMachineGraphResponse, StateMachineSequence,
@@ -684,7 +689,7 @@ pub use table::{
     filter_order, filter_set_text, format_csv, format_table_csv, move_column, next_sort,
     ordered_columns, read_cell_text, sort_order, step_column,
 };
-pub use tabs::{TabMove, TabRemoval, TabRemovalKind, Tabs, TabsResponse};
+pub use tabs::{TabDrag, TabMove, TabRemoval, TabRemovalKind, Tabs, TabsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};

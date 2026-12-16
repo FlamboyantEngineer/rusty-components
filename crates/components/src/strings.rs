@@ -745,6 +745,23 @@ pub const CLOSE_OTHER_TABS: &str = "Close others";
 /// `closeAllTabs`: closes every tab that can close.
 pub const CLOSE_ALL_TABS: &str = "Close all";
 
+/// `splitView` with `right`: moves a tab into a new view beside its own.
+pub const SPLIT_RIGHT: &str = "Split right";
+
+/// `splitView` with `down`: moves a tab into a new view below its own.
+pub const SPLIT_DOWN: &str = "Split down";
+
+/// `moveToView` with `previous`: moves a tab to the view before its own.
+pub const MOVE_TO_PREVIOUS_VIEW: &str = "Move to previous view";
+
+/// `moveToView` with `next`: moves a tab to the view after its own.
+pub const MOVE_TO_NEXT_VIEW: &str = "Move to next view";
+
+/// `viewOfViews`: names one of several views' tab lists, from the views' label.
+pub fn view_of_views(label: &str, index: usize, count: usize) -> String {
+    format!("{label}, view {index} of {count}")
+}
+
 /// `duplicate`: copies an entry after itself.
 pub const DUPLICATE: &str = "Duplicate";
 
