@@ -3,9 +3,8 @@
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
-    Align, Area, Context, CornerRadius, CursorIcon, EventFilter, Id, Key, Layout, Order, Rect,
-    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2,
-    vec2,
+    Align, Area, Context, CornerRadius, EventFilter, Id, Key, Layout, Order, Rect, Role,
+    ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight, radius};
 
@@ -13,6 +12,7 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
+use crate::split::{KeyStep, paint_handle};
 use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
 
@@ -349,14 +349,14 @@ impl<'a> DockPanel<'a> {
             .max_size
             .min(parent_length - self.min_main_size)
             .max(self.min_size);
-        let mut state = ui
-            .data_mut(|data| load(data, self.id))
-            .unwrap_or(DockState {
-                selected: None,
-                expanded: self.default_expanded,
-                size: self.default_size,
-                drawer_open: false,
-            });
+        let loaded = ui.data_mut(|data| load(data, self.id));
+        let fresh = loaded.is_none();
+        let mut state = loaded.unwrap_or(DockState {
+            selected: None,
+            expanded: self.default_expanded,
+            size: self.default_size,
+            drawer_open: false,
+        });
         let before = state.clone();
         self.fix_selection(&mut state);
         for command in ui
@@ -443,9 +443,10 @@ impl<'a> DockPanel<'a> {
         if overlay && state.drawer_open {
             self.drawer_ui(ui.ctx(), frame, &mut state, &mut content);
         }
-        let ctx = ui.ctx().clone();
-        ctx.data_mut(|data| store(data, self.id, state.clone(), self.persist));
-        let _ = panel_ui;
+        // The kept state is written only when it differs from what was read (B-23).
+        if fresh || state != before {
+            ui.data_mut(|data| store(data, self.id, state.clone(), self.persist));
+        }
         DockResponse {
             selection_changed: state.selected != before.selected,
             expanded_changed: state.expanded != before.expanded
@@ -922,38 +923,16 @@ impl<'a> DockPanel<'a> {
         if response.drag_stopped() {
             events.size_changed_end = true;
         }
-        // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2.
+        // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2: the
+        // split's keys over a 200 px extent.
         if response.has_focus() && !collapsed {
-            ui.memory_mut(|memory| {
-                memory.set_focus_lock_filter(
-                    id,
-                    EventFilter {
-                        horizontal_arrows: axis == 0,
-                        vertical_arrows: axis == 1,
-                        ..EventFilter::default()
-                    },
-                );
-            });
             let growth = self.position.growth();
-            let next = ui.input(|input| {
-                let step = if input.modifiers.shift { 2.0 } else { 10.0 };
-                let (back, forward) = if axis == 0 {
-                    (Key::ArrowLeft, Key::ArrowRight)
-                } else {
-                    (Key::ArrowUp, Key::ArrowDown)
-                };
-                if input.key_pressed(forward) {
-                    Some(state.size + growth * step)
-                } else if input.key_pressed(back) {
-                    Some(state.size - growth * step)
-                } else if input.key_pressed(Key::Home) {
-                    Some(self.min_size)
-                } else if input.key_pressed(Key::End) {
-                    Some(max)
-                } else {
-                    None
-                }
-            });
+            let next = match crate::split::key_step(ui, id, axis, 200.0, 0.05, 0.01) {
+                Some(KeyStep::By(step)) => Some(state.size + growth * step),
+                Some(KeyStep::ToMin) => Some(self.min_size),
+                Some(KeyStep::ToMax) => Some(max),
+                Some(KeyStep::Toggle) | None => None,
+            };
             if let Some(next) = next {
                 state.size = next.clamp(self.min_size, max);
                 events.size_changed = true;
@@ -963,50 +942,15 @@ impl<'a> DockPanel<'a> {
             ui.memory_mut(|memory| memory.surrender_focus(id));
         }
         let value = f64::from(state.size);
-        let label = format!("Resize {}", self.label);
         response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
+            let mut info =
+                WidgetInfo::labeled(Role::Splitter, true, format!("Resize {}", self.label));
             info.value = Some(value);
             info
         });
-        // An opaque fill distinct from the surfaces beside it, a line along each long edge and a
-        // grip that turns accent while hovered, focused or dragged.
+        // An opaque fill distinct from the surfaces beside it, with the split's lines and grip.
         let fill = Theme::mix(theme.surface(), theme.text(), 0.06);
-        let painter = ui.painter();
-        painter.rect_filled(handle, CornerRadius::ZERO, fill);
-        let line = Stroke::new(1.0, theme.border());
-        if axis == 0 {
-            painter.vline(handle.min.x + 0.5, handle.y_range(), line);
-            painter.vline(handle.max.x - 0.5, handle.y_range(), line);
-        } else {
-            painter.hline(handle.x_range(), handle.min.y + 0.5, line);
-            painter.hline(handle.x_range(), handle.max.y - 0.5, line);
-        }
-        let active = response.hovered() || response.has_focus() || response.dragged();
-        let grip = if axis == 0 {
-            vec2(2.0, 40.0)
-        } else {
-            vec2(40.0, 2.0)
-        };
-        painter.rect_filled(
-            Rect::from_center_size(handle.center(), grip),
-            radius(theme.tokens.radius_xs),
-            if active && draggable {
-                theme.accent()
-            } else {
-                theme.border_strong()
-            },
-        );
-        if focus_visible(&response) {
-            paint_focus_inset(painter, handle, CornerRadius::ZERO, &theme);
-        }
-        if draggable && (response.hovered() || response.dragged()) {
-            ui.ctx().set_cursor_icon(if axis == 0 {
-                CursorIcon::ResizeColumn
-            } else {
-                CursorIcon::ResizeRow
-            });
-        }
+        paint_handle(ui, handle, axis, Size::Md, &response, fill, draggable);
     }
 
     /// The drawer over a narrow frame: the selected pane under its title and a close button,
@@ -1046,8 +990,12 @@ impl<'a> DockPanel<'a> {
                 )
             }
         };
-        let mut close = ctx.input(|input| input.key_pressed(Key::Escape));
-        Area::new(self.id.with("drawer"))
+        // Escape closes the drawer only while nothing opened above it holds Escape
+        // (RC-OVERLAY-2).
+        let layer = self.id.with("drawer");
+        crate::overlay::stack_touch(ctx, layer);
+        let mut close = crate::overlay::take_escape(ctx, layer);
+        Area::new(layer)
             .order(Order::Foreground)
             .fixed_pos(frame.min)
             .show(ctx, |ui| {
