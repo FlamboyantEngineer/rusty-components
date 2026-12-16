@@ -1,5 +1,6 @@
 //! Drawing a linked chart's plots, legends, cursors and menus (RC-CHART-15).
 
+use crate::common::access;
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Pos2, Rect, Response, Role,
     Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
@@ -608,7 +609,9 @@ fn toggle(
         .interact(rect, id.with(("layer", index, layer as u8)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let shown = linked.shows(&channel.id, layer);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, label));
+    access::widget_info(&response, &|| {
+        WidgetInfo::selected(Role::Button, true, shown, label)
+    });
     if response.clicked() {
         if shown {
             linked.hidden_layers.push((channel.id.clone(), layer));
@@ -1022,7 +1025,9 @@ fn points(
             channel.label,
             channel.write(point.y)
         );
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &name));
+        access::widget_info(&response, &|| {
+            WidgetInfo::selected(Role::Button, true, selected, &name)
+        });
         if response.clicked() {
             linked.selected = if selected { None } else { Some(key.clone()) };
         }
@@ -1146,9 +1151,10 @@ fn lines(
                     / span
                     * 100.0;
                 let text = slider_text(chart, value, lanes);
-                response.widget_info(|| WidgetInfo::slider(true, percent, &name));
-                ui.ctx()
-                    .accesskit_node_builder(slider_id, |node| node.set_value(text));
+                access::widget_info(&response, &|| WidgetInfo::slider(true, percent, &name));
+                access::accesskit_node(ui.ctx(), slider_id, &mut |node| {
+                    node.set_value(text.clone());
+                });
                 focused = response.has_focus();
             }
             if response.drag_started() || response.clicked() {
