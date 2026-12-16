@@ -479,7 +479,8 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
         .get_by_role_and_label(Role::Button, "Holiday, March 11")
         .focus();
     harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    // The Context Menu key opens it as Shift+F10 does.
+    harness.key_press(Key::Menu);
     harness.run();
     assert!(harness.query_by_label("Edit").is_none());
     harness.get_by_label("Copy");

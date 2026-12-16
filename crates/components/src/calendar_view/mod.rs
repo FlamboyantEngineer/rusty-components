@@ -773,6 +773,14 @@ impl Run<'_> {
         self.memory.focus_cell = true;
     }
 
+    /// Whether `event` has a menu entry: Edit only while it may be edited.
+    fn has_menu(&self, event: &CalendarEvent) -> bool {
+        self.menu.iter().any(|entry| match entry {
+            CalendarMenuEntry::Edit => self.may(event, CalendarChangeKind::Edit),
+            CalendarMenuEntry::Entry(_) => true,
+        })
+    }
+
     /// The menu entries of `event`: Edit only while it may be edited.
     fn menu_entries(&self, event: &CalendarEvent) -> Vec<MenuEntry> {
         self.menu

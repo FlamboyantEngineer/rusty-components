@@ -2,8 +2,8 @@
 //! (`calendar-event.tsx`, `calendar-event-handles.tsx`, `calendar-event-menu.tsx`).
 
 use egui::{
-    Color32, CornerRadius, Key, Modifiers, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Key, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -315,20 +315,12 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     }
 
     // The menu (RC-CALENDAR-VIEW-5.1).
-    let entries = run.menu_entries(event);
-    if !entries.is_empty() {
-        let open_keys = response.has_focus()
-            && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10));
-        let chosen = crate::context_menu(&response, |menu| {
-            crate::menu_entries::show_entries(menu, &entries)
+    if run.has_menu(event) {
+        // The entries are built only while the menu shows.
+        let chosen = crate::menu::context_menu_keyed(&response, response.has_focus(), |menu| {
+            crate::menu_entries::show_entries(menu, &run.menu_entries(event))
         })
-        .flatten()
-        .or_else(|| {
-            crate::menu::keyed_context_menu(&response, open_keys, |menu| {
-                crate::menu_entries::show_entries(menu, &entries)
-            })
-            .flatten()
-        });
+        .flatten();
         if let Some(action) = chosen {
             run.out.menu_action = Some(CalendarMenuAction {
                 event: event.id.clone(),

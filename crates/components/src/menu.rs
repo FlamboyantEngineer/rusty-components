@@ -650,7 +650,6 @@ pub(crate) fn keyed_context_menu<R>(
 /// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once, so `content`
 /// (and the entries it builds) runs only while a menu is shown. Returns what `content` returned
 /// while a menu is open.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn context_menu_keyed<R>(
     response: &Response,
     focused: bool,
