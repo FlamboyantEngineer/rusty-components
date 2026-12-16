@@ -60,7 +60,11 @@ impl<'a> MultiDateField<'a> {
     /// A field named `label` editing the dates in `value` (`[]` when none).
     pub fn new(label: impl Into<String>, value: &'a mut Vec<String>) -> Self {
         Self {
-            options: FieldOptions::new(label.into()),
+            // The calendar's frame: seven 30 px days and 8 px padding on each side, 1 px border.
+            options: FieldOptions {
+                width: Some(7.0 * 30.0 + 2.0 * 9.0),
+                ..FieldOptions::new(label.into())
+            },
             value,
             min: None,
             max: None,
