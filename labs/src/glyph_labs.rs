@@ -33,7 +33,7 @@ pub fn glyphs(ui: &mut Ui) {
 /// One cell: the glyph at 24 px over its name, the name also its tooltip.
 fn cell(ui: &mut Ui, name: &str, paint: impl FnOnce(&Ui, Rect)) {
     let theme = Theme::of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(104.0, 56.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(128.0, 56.0), Sense::hover());
     let glyph = Rect::from_center_size(rect.center_top() + vec2(0.0, 18.0), vec2(24.0, 24.0));
     paint(ui, glyph);
     ui.painter().text(
@@ -53,7 +53,7 @@ fn cells<T>(
     items: impl IntoIterator<Item = T>,
     mut draw: impl FnMut(&mut Ui, T),
 ) {
-    let columns = ((ui.available_width() / 108.0).floor() as usize).max(1);
+    let columns = ((ui.available_width() / 132.0).floor() as usize).max(1);
     egui::Grid::new(id).spacing([4.0, 4.0]).show(ui, |ui| {
         for (index, item) in items.into_iter().enumerate() {
             draw(ui, item);
