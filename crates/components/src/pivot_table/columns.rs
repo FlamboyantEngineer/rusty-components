@@ -9,7 +9,7 @@ use super::{
     PivotAggregate, PivotField, PivotKey, PivotLayout, PivotResult, PivotRow, PivotSortTarget,
     PivotValue,
 };
-use crate::chart::format;
+use crate::format;
 use crate::{CellValue, ColumnAlign, ColumnGroup, TableColumn, strings};
 
 /// A row the table draws: a row group, or the grand total when no field groups the rows.

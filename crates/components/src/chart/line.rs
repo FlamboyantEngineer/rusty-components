@@ -5,11 +5,11 @@ use std::hash::Hash;
 use egui::{Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 use rusty_theme::Theme;
 
-use super::format::Date;
 use super::frame::{self, LegendItem, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count, time_ticks};
 use super::{Options, Reference, XValue, format, frame_options, series_color, values_summary};
+use crate::Date;
 use crate::Tone;
 
 /// One series of a line chart: points of an x (a number or a day) and a y; a y that is not a
