@@ -35,6 +35,39 @@
   reserves its strong width so selection never moves the others. The caller draws the panel.
 - **1.2** Home and End select the first and last tab; the arrow keys wrap at the ends.
 - **1.3** Icons and descriptions: `.icons` puts a glyph (icon size small, 6 px before the label)
-  in a tab, and `.descriptions` describes a tab to assistive technology.
+  in a tab, and `.descriptions` describes a tab to assistive technology. `Tabs` lives in
+  `crates/components/src/tabs.rs`; `ui.add(tabs)` shows it, `tabs.show(ui)` also reports moves
+  and close requests.
+- **1.4** Tabs that do not fit scroll sideways by the wheel (the vertical wheel too) or a
+  trackpad, with no bar; the list brings the selected tab toward its middle whenever the
+  selection changes and on first show (UIC-TABS-2.4).
 - **1.6** The accent bar slides from the tab selected before to the new one, easing its position
-  and width over `--ref-duration` (`.ui-tabs__indicator`, [MOTION](MOTION.md)).
+  and width over `--ref-duration` (`.ui-tabs__indicator`, [MOTION](MOTION.md)); scrolling the
+  strip moves it with the tabs.
+
+## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
+
+- **2.1** With `.reorder(true)` a tab drags: the dragged tab fades to the dragging opacity and the
+  tab under the pointer shows a 2 px accent edge on the half it would land beside. Dropping
+  reports `TabsResponse::moved` as `{ key, target, position }`; a drop that leaves the tab where
+  it is, or lands outside the strip, reports nothing. The tabs never reorder themselves: the owner
+  applies the move.
+- **2.2** Alt+Left and Alt+Right on the focused tab move it one place and keep focus on it; at
+  either end the keys are claimed and nothing moves. Plain arrows still select.
+- **2.3** With a tab menu (RC-TABS-3.3), Move left and Move right lead it, disabled at the ends.
+
+## RC-TABS-3 Closing tabs (UIC-TABS-2.8, 3.5, 3.12)
+
+- **3.1** With `.closable(true)` each tab draws a 16 px close mark (the `x-mark` glyph, muted,
+  on the pressed fill when hovered) after its label. Pressing it asks to close that tab without
+  selecting it; the mark is hidden from assistive technology. Closing is off by default.
+- **3.2** Delete or Backspace (no modifiers) on the focused tab asks to close it. Tabs announce
+  the keys they take: `Delete`, `Alt+ArrowLeft Alt+ArrowRight`, `Shift+F10`.
+- **3.3** A secondary click, Shift+F10 or the Menu key opens the tab's menu: Close (with the
+  `x-mark` glyph), Close others and Close all, each disabled when it names no tab. `.menu` adds
+  the caller's entries after the standard ones and gives tabs a menu without `.closable`.
+- **3.4** `.pinned` tabs (by position) draw no close mark and no request names them.
+- **3.5** Every request reports `TabsResponse::removal` once as `{ kind, key, keys }`, `keys`
+  in tab order. When it names the selected tab the selection moves to the next tab that stays,
+  else the one before it, in the same pass; a removal from the keyboard or the menu moves focus
+  to that tab. The owner removes the tabs.

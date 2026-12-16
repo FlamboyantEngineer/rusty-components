@@ -511,6 +511,8 @@ impl DockPanel {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
+        // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
+        strip_ui.style_mut().always_scroll_the_only_direction = true;
         ScrollArea::horizontal()
             .id_salt("tabs")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -628,6 +630,15 @@ impl DockPanel {
                     pick = Some(target);
                     focus = Some(ui.scope_id().with(("tab", &self.panes[target].id)));
                 }
+            }
+            // Reveal the selected tab when the selection changes, and on the first pass
+            // (RC-DOCK-PANEL-1.2).
+            let revealed = ui.scope_id().with("revealed");
+            if selected
+                && ui.data(|data| data.get_temp::<String>(revealed)).as_ref() != Some(&pane.id)
+            {
+                ui.scroll_to_rect(rect, Some(Align::Center));
+                ui.data_mut(|data| data.insert_temp(revealed, pane.id.clone()));
             }
             if !ui.is_rect_visible(rect) {
                 continue;

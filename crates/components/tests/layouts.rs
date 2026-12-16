@@ -404,6 +404,44 @@ fn dock_panel_follows_commands() {
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
 }
 
+// RC-DOCK-PANEL-1.2: a strip of more tabs than fit scrolls the selected tab into view.
+#[test]
+fn dock_panel_strip_reveals_the_selected_tab() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Dock| {
+                let mut panel = DockPanel::new("test-many", "Details").position(DockPosition::End);
+                for name in [
+                    "Properties",
+                    "Comments",
+                    "History",
+                    "Outline",
+                    "Search",
+                    "Versions",
+                    "Shared",
+                    "Notes",
+                ] {
+                    panel = panel.pane(DockPane::new(name.to_lowercase(), name));
+                }
+                show_dock(panel, ui, state);
+            },
+            Dock::default(),
+        );
+    harness.run();
+    let last = harness.get_by_role_and_label(Role::Tab, "Notes").rect();
+    assert!(last.right() > 900.0, "the strip overflows: {last:?}");
+    harness
+        .get_by_role_and_label(Role::Tab, "Properties")
+        .focus();
+    harness.run();
+    harness.key_press(Key::End);
+    harness.run_steps(30);
+    assert_eq!(harness.state().shown.as_deref(), Some("notes"));
+    let last = harness.get_by_role_and_label(Role::Tab, "Notes").rect();
+    assert!(last.right() <= 900.0, "the selected tab shows: {last:?}");
+}
+
 #[derive(Default)]
 struct RowRects {
     leading: Vec<egui::Rect>,
