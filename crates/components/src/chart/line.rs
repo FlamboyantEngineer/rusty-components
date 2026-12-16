@@ -2,11 +2,12 @@
 
 use std::hash::Hash;
 
-use egui::{Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 use rusty_theme::Theme;
 
 use super::frame::{self, LegendItem, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
+use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
 use super::{Options, Reference, XValue, format, frame_options, series_color, values_summary};
 use crate::Date;
@@ -461,75 +462,50 @@ impl LineChart {
         if !sample {
             return run.to_vec();
         }
-        let mut kept = Vec::new();
-        let mut column: Vec<usize> = Vec::new();
-        let flush = |column: &mut Vec<usize>, kept: &mut Vec<usize>| {
-            if column.is_empty() {
-                return;
-            }
-            let by_y = |a: &&usize, b: &&usize| points[**a].1.total_cmp(&points[**b].1);
-            let lowest = *column.iter().min_by(by_y).unwrap_or(&column[0]);
-            let highest = *column.iter().max_by(by_y).unwrap_or(&column[0]);
-            let mut chosen = vec![column[0], lowest, highest, column[column.len() - 1]];
-            chosen.sort_unstable();
-            chosen.dedup();
-            kept.extend(chosen);
-            column.clear();
-        };
-        let mut current = None;
-        for &index in run {
-            let pixel = xscale.map(points[index].0).floor();
-            if current != Some(pixel) {
-                flush(&mut column, &mut kept);
-                current = Some(pixel);
-            }
-            column.push(index);
-        }
-        flush(&mut column, &mut kept);
-        kept
+        path::decimate(
+            run.len(),
+            |at| xscale.map(points[run[at]].0).floor(),
+            |at| points[run[at]].1,
+        )
+        .into_iter()
+        .map(|at| run[at])
+        .collect()
     }
 }
 
 /// The runs of finite values between missing ones, or one run across them.
 fn runs(points: &[(f64, f64, XValue)], connects: bool) -> Vec<Vec<usize>> {
-    let mut runs = vec![Vec::new()];
-    for (index, point) in points.iter().enumerate() {
-        if point.1.is_finite() {
-            if let Some(run) = runs.last_mut() {
-                run.push(index);
-            }
-        } else if !connects && runs.last().is_some_and(|run| !run.is_empty()) {
-            runs.push(Vec::new());
-        }
+    let finite = |index: usize| points[index].1.is_finite();
+    if connects {
+        let all: Vec<usize> = (0..points.len()).filter(|&index| finite(index)).collect();
+        return if all.is_empty() {
+            Vec::new()
+        } else {
+            vec![all]
+        };
     }
-    runs.retain(|run| !run.is_empty());
-    runs
+    path::runs(points.len(), finite)
+        .into_iter()
+        .map(Iterator::collect)
+        .collect()
 }
 
 /// A filled area between `line` and the `baseline`, split where the line crosses it.
 fn area(line: &[Pos2], baseline: f32, color: Color32) -> Shape {
-    let mut mesh = Mesh::default();
-    let mut quad = |a: Pos2, b: Pos2| {
-        let base = mesh.vertices.len() as u32;
-        for point in [a, b, pos2(b.x, baseline), pos2(a.x, baseline)] {
-            mesh.colored_vertex(point, color);
-        }
-        mesh.add_triangle(base, base + 1, base + 2);
-        mesh.add_triangle(base, base + 2, base + 3);
-    };
+    let down = |point: Pos2| Some((point, pos2(point.x, baseline)));
+    let mut edges = Vec::with_capacity(line.len() * 2);
+    edges.extend(line.first().map(|point| down(*point)));
     for pair in line.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let (da, db) = (a.y - baseline, b.y - baseline);
         if da * db < 0.0 {
             let t = da / (da - db);
             let cross = pos2(a.x + (b.x - a.x) * t, baseline);
-            quad(a, cross);
-            quad(cross, b);
-        } else {
-            quad(a, b);
+            edges.push(Some((cross, cross)));
         }
+        edges.push(down(b));
     }
-    Shape::mesh(mesh)
+    path::strip(edges, color)
 }
 
 #[cfg(test)]

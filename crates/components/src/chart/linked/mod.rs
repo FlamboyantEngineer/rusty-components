@@ -355,10 +355,13 @@ impl LinkedLineChart {
 
     /// The x extent of every channel's samples, reference and band.
     fn extent(&self) -> Option<(f64, f64)> {
-        viewport::extent(
-            self.channels.iter().flat_map(LinkedChannel::xs),
-            self.view.scale,
-        )
+        let scale = self.view.scale;
+        let ends = self
+            .channels
+            .iter()
+            .filter_map(|channel| channel.x_extent(scale))
+            .flat_map(|(low, high)| [low, high]);
+        viewport::extent(ends, scale)
     }
 
     fn describe(&self) -> String {

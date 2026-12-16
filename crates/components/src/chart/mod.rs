@@ -16,6 +16,7 @@ mod heatmap;
 mod line;
 mod linked;
 mod marks;
+mod path;
 mod scale;
 mod scatter;
 mod sparkline;

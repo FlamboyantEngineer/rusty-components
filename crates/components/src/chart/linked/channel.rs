@@ -1,5 +1,7 @@
 //! A linked chart's channels and the measurements read from them (RC-CHART-15.1 to 15.3).
 
+use std::sync::OnceLock;
+
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
 
@@ -36,6 +38,10 @@ pub struct LinkedChannel {
     pub(crate) threshold: Option<f64>,
     pub(crate) baseline: Option<f64>,
     pub(crate) points: Vec<ChannelPoint>,
+    /// Whether any sample carries limits, found once when the samples are read.
+    pub(crate) has_limits: bool,
+    /// The fitted y range, found on first use and kept while the channel lives (UIC-CHART-1.5).
+    home: OnceLock<(f64, f64)>,
 }
 
 /// Sorts by x, keeping the given order at ties, and drops samples without a finite x.
@@ -46,6 +52,14 @@ fn ordered<T>(items: impl IntoIterator<Item = T>, x: impl Fn(&T) -> f64) -> Vec<
         .collect();
     items.sort_by(|a, b| x(a).total_cmp(&x(b)));
     items
+}
+
+/// The items of `items`, sorted by x, whose x lies in `range`, with one more on each side so a
+/// line reaches the edges (UIC-CHART-15.1: a neighbor across each viewport edge).
+fn around<T>(items: &[T], x: impl Fn(&T) -> f64, range: (f64, f64)) -> &[T] {
+    let start = items.partition_point(|item| x(item) < range.0);
+    let end = items.partition_point(|item| x(item) <= range.1);
+    &items[start.saturating_sub(1)..(end + 1).min(items.len())]
 }
 
 impl LinkedChannel {
@@ -82,6 +96,8 @@ impl LinkedChannel {
         Self {
             id: id.into(),
             label: label.into(),
+            has_limits: samples.iter().any(|s| s.limits.is_some()),
+            home: OnceLock::new(),
             samples,
             unit: None,
             format_y: None,
@@ -118,12 +134,14 @@ impl LinkedChannel {
     /// Spaces y linearly (the default) or logarithmically; a log axis draws positive values only.
     pub fn y_scale(mut self, scale: AxisScale) -> Self {
         self.y_scale = scale;
+        self.home = OnceLock::new();
         self
     }
 
     /// A dashed reference trace sampled on its own x grid.
     pub fn reference(mut self, samples: impl IntoIterator<Item = (f64, f64)>) -> Self {
         self.reference = ordered(samples, |sample| sample.0);
+        self.home = OnceLock::new();
         self
     }
 
@@ -131,18 +149,21 @@ impl LinkedChannel {
     /// samples; a sample outside it is what "First sample outside band" finds.
     pub fn band(mut self, band: impl IntoIterator<Item = (f64, f64, f64)>) -> Self {
         self.band = ordered(band, |sample| sample.0);
+        self.home = OnceLock::new();
         self
     }
 
     /// A horizontal level the crossing placements look for.
     pub fn threshold(mut self, value: f64) -> Self {
         self.threshold = value.is_finite().then_some(value);
+        self.home = OnceLock::new();
         self
     }
 
     /// A horizontal resting level, drawn dotted.
     pub fn baseline(mut self, value: f64) -> Self {
         self.baseline = value.is_finite().then_some(value);
+        self.home = OnceLock::new();
         self
     }
 
@@ -181,9 +202,14 @@ impl LinkedChannel {
     /// The y axis's full range: `y_range`, else the samples, limits, reference, band, threshold
     /// and baseline, rounded outward on a linear axis.
     pub(crate) fn home(&self) -> (f64, f64) {
-        if let Some(range) = self.y_range {
-            return range;
+        match self.y_range {
+            Some(range) => range,
+            None => *self.home.get_or_init(|| self.fit()),
         }
+    }
+
+    /// The y range that fits the samples, limits, reference, band, threshold and baseline.
+    fn fit(&self) -> (f64, f64) {
         let scale = self.y_scale;
         let values = self
             .samples
@@ -214,27 +240,48 @@ impl LinkedChannel {
         }
     }
 
-    /// The x values the channel draws, for the shared extent.
-    pub(crate) fn xs(&self) -> impl Iterator<Item = f64> + '_ {
-        self.samples
-            .iter()
-            .map(|s| s.x)
-            .chain(self.reference.iter().map(|r| r.0))
-            .chain(self.band.iter().map(|b| b.0))
+    /// The x extent of the samples, reference and band on `scale`: each is sorted by x with
+    /// finite x only, so its ends are its first and last value the scale can show.
+    pub(crate) fn x_extent(&self, scale: AxisScale) -> Option<(f64, f64)> {
+        fn ends<T>(items: &[T], x: impl Fn(&T) -> f64, scale: AxisScale) -> [f64; 2] {
+            // A log axis shows positive x only: skip the rest at the start.
+            let start = match scale {
+                AxisScale::Linear => 0,
+                AxisScale::Log => items.partition_point(|item| x(item) <= 0.0),
+            };
+            match (items.get(start), items.last()) {
+                (Some(first), Some(last)) => [x(first), x(last)],
+                _ => [f64::NAN; 2],
+            }
+        }
+        let ends = [
+            ends(&self.samples, |s| s.x, scale),
+            ends(&self.reference, |r| r.0, scale),
+            ends(&self.band, |b| b.0, scale),
+        ];
+        crate::chart::viewport::extent(ends.into_iter().flatten(), scale)
     }
 
     /// The samples whose x lies in `range`, with one more on each side so lines reach the edges.
     pub(crate) fn window(&self, range: (f64, f64)) -> &[Sample] {
-        let start = self.samples.partition_point(|s| s.x < range.0);
-        let end = self.samples.partition_point(|s| s.x <= range.1);
-        &self.samples[start.saturating_sub(1)..(end + 1).min(self.samples.len())]
+        around(&self.samples, |s| s.x, range)
+    }
+
+    /// The reference samples in `range`, with one more on each side.
+    pub(crate) fn reference_window(&self, range: (f64, f64)) -> &[(f64, f64)] {
+        around(&self.reference, |r| r.0, range)
+    }
+
+    /// The band samples in `range`, with one more on each side.
+    pub(crate) fn band_window(&self, range: (f64, f64)) -> &[(f64, f64, f64)] {
+        around(&self.band, |b| b.0, range)
     }
 
     /// The samples strictly inside `range`, for the measurements.
     fn inside(&self, range: (f64, f64)) -> impl Iterator<Item = &Sample> {
-        self.samples
-            .iter()
-            .filter(move |s| s.x >= range.0 && s.x <= range.1)
+        let start = self.samples.partition_point(|s| s.x < range.0);
+        let end = self.samples.partition_point(|s| s.x <= range.1).max(start);
+        self.samples[start..end].iter()
     }
 
     /// The reading at `x` (RC-CHART-15.2): the acquired sample there, else a value interpolated
@@ -454,6 +501,34 @@ mod tests {
         assert_eq!(channel.place(Target::Outside, all), Some(3.0));
         assert_eq!(channel.peak_to_peak(all), Some(3.0));
         assert_eq!(channel.peak_to_peak((3.5, 4.0)), Some(0.0));
+    }
+
+    // RC-CHART-15.1, UIC-CHART-1.5: the shared extent and the fitted y range are read once and
+    // match a full pass over every x and value; a builder that changes them refits.
+    #[test]
+    fn extent_and_home_match_a_full_pass() {
+        let channel = wave().reference([(-2.0, 1.0), (6.0, 7.0)]);
+        for scale in [AxisScale::Linear, AxisScale::Log] {
+            let xs = channel
+                .samples
+                .iter()
+                .map(|s| s.x)
+                .chain(channel.reference.iter().map(|r| r.0))
+                .chain(channel.band.iter().map(|b| b.0));
+            assert_eq!(
+                channel.x_extent(scale),
+                crate::chart::viewport::extent(xs, scale)
+            );
+        }
+        assert_eq!(channel.x_extent(AxisScale::Linear), Some((-2.0, 6.0)));
+        assert_eq!(channel.x_extent(AxisScale::Log), Some((1.0, 6.0)));
+        let home = channel.home();
+        assert_eq!(channel.home(), home);
+        assert!(home.1 >= 7.0);
+        assert!(channel.baseline(20.0).home().1 >= 20.0);
+        assert_eq!(wave().y_range(-3.0, 3.0).home(), (-3.0, 3.0));
+        let empty = LinkedChannel::new("e", "Empty", []);
+        assert_eq!(empty.x_extent(AxisScale::Linear), None);
     }
 
     // RC-CHART-15.2: new cursors take the first free alphabetic id.
