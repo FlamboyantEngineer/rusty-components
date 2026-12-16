@@ -2,8 +2,8 @@
 
 use egui::{CentralPanel, Frame, Margin, Panel, RichText, ScrollArea, Stroke, ThemePreference, Ui};
 use rusty_components::{
-    Flavor, LabelLayout, PickerOption, PickerSection, SegmentedChoice, SelectField, Size, Theme,
-    theme::Weight,
+    Density, Flavor, LabelLayout, PickerOption, PickerSection, SegmentedChoice, SelectField, Size,
+    Theme, theme::Weight,
 };
 
 use crate::lab_groups::LabGroup;
@@ -27,6 +27,8 @@ fn lab_picker(ui: &mut Ui, lab: &mut Lab) -> bool {
         .id_salt("lab-picker")
         .options(sections)
         .label_layout(LabelLayout::ControlOnly)
+        // No reserved message line, so the field is as tall as the bar's other controls.
+        .density(Density::Compact)
         .filterable(true)
         .size(Size::Sm)
         // Wide enough for the longest title, so picking never resizes the bar.

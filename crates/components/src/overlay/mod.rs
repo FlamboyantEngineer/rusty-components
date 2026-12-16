@@ -653,7 +653,12 @@ impl Float {
         let layer = area.layer();
         let inner = area.show(ctx, |ui| {
             let local = Rect::from_min_size(ui.max_rect().min, rect.size());
-            self.draw(ui, id, local, side, known, content)
+            let (result, drawn) = self.draw(ui, id, local, side, known, content);
+            // The panel draws in a child that takes no room, so the area learns its size here:
+            // egui finds the layer under the pointer by its areas' rectangles, and a scroll
+            // area inside takes the wheel only on the top layer (RC-OVERLAY-1.4).
+            ui.expand_to_include_rect(drawn);
+            (result, drawn)
         });
         let (result, drawn) = inner.inner;
         (result, drawn, side, layer)
