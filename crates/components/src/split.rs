@@ -527,10 +527,10 @@ impl SplitView {
         let outer = ui.available_rect_before_wrap();
         let (thickness, _, _) = handle_metrics(self.handle_size);
         let count = self.panes.len();
-        let mut state = ui
-            .data_mut(|data| load_state(data, self.id))
-            .unwrap_or_default();
-        reconcile(&mut state, &self.panes);
+        let loaded = ui.data_mut(|data| load_state(data, self.id));
+        let fresh = loaded.is_none();
+        let mut state = loaded.unwrap_or_default();
+        let reconciled = reconcile(&mut state, &self.panes);
         let mut changed = false;
         let mut changed_end = false;
         if let Some((pane, collapse)) =
@@ -610,8 +610,13 @@ impl SplitView {
             } else if response.drag_stopped() {
                 changed_end = true;
             }
-            let (value, label) = separator_value(&state, &self.panes, index);
+            let value = separator_value(&state, &self.panes, index);
             response.widget_info(|| {
+                let label = format!(
+                    "Resize {} and {}",
+                    self.panes[index].id,
+                    self.panes[index + 1].id
+                );
                 let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
                 info.value = Some(f64::from(value));
                 info
@@ -625,7 +630,10 @@ impl SplitView {
             egui::StrokeKind::Inside,
         );
         ui.allocate_rect(outer, Sense::hover());
-        ui.data_mut(|data| store_state(data, self.id, state.clone(), self.persist));
+        // The kept state is written only when it differs from what was read.
+        if fresh || reconciled || changed {
+            ui.data_mut(|data| store_state(data, self.id, state.clone(), self.persist));
+        }
         SplitResponse {
             state,
             changed,
@@ -665,16 +673,14 @@ fn store_state(data: &mut egui::util::IdTypeMap, id: Id, state: SplitState, pers
 
 /// Brings the kept state in line with the panes shown: sizes follow panes by id, new panes take
 /// their defaults and the percent panes share 100 (RC-SPLIT-2.3).
-fn reconcile(state: &mut SplitState, panes: &[Pane]) {
-    let ids: Vec<String> = panes.iter().map(|pane| pane.id.clone()).collect();
-    if state.ids == ids && state.sizes.len() == ids.len() {
-        return;
+/// Reports whether it changed anything.
+fn reconcile(state: &mut SplitState, panes: &[Pane]) -> bool {
+    if state.ids.len() == panes.len()
+        && state.sizes.len() == panes.len()
+        && state.ids.iter().zip(panes).all(|(id, pane)| *id == pane.id)
+    {
+        return false;
     }
-    let percent_count = panes
-        .iter()
-        .filter(|p| p.unit == Unit::Percent)
-        .count()
-        .max(1);
     let defaulted: f32 = panes
         .iter()
         .filter(|p| p.unit == Unit::Percent)
@@ -689,7 +695,6 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) {
     } else {
         ((100.0 - defaulted) / undefaulted as f32).max(0.0)
     };
-    let _ = percent_count;
     let mut next = SplitState::default();
     for pane in panes {
         let kept = state.ids.iter().position(|id| *id == pane.id);
@@ -723,19 +728,17 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) {
         next.sizes[last] = (next.sizes[last] + 100.0 - total).max(0.0);
     }
     *state = next;
+    true
 }
 
-/// The pane a separator sizes and its accessible value and name.
-fn separator_value(state: &SplitState, panes: &[Pane], index: usize) -> (f32, String) {
+/// The size of the pane a separator sizes: its accessible value.
+fn separator_value(state: &SplitState, panes: &[Pane], index: usize) -> f32 {
     let sized = if panes[index].unit == Unit::Percent && panes[index + 1].unit == Unit::Pixel {
         index + 1
     } else {
         index
     };
-    (
-        state.sizes[sized],
-        format!("Resize {} and {}", panes[index].id, panes[index + 1].id),
-    )
+    state.sizes[sized]
 }
 
 /// The state after a drag or key step on separator `index`, if it asked for a change.

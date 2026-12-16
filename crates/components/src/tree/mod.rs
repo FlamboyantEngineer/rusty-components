@@ -503,9 +503,13 @@ impl<'a> Tree<'a> {
         let mut memory: TreeMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let visits = preorder(nodes);
         // Forget requests for branches that left (RC-TREE-2.4).
-        memory
-            .requested
-            .retain(|requested| visits.iter().any(|visit| &visit.node.id == requested));
+        if !memory.requested.is_empty() {
+            let loaded: std::collections::HashSet<&str> =
+                visits.iter().map(|visit| visit.node.id.as_str()).collect();
+            memory
+                .requested
+                .retain(|requested| loaded.contains(requested.as_str()));
+        }
         // The filter opens the ancestors of its matches; its own expansion ends with the query.
         let filter = self.filter.trim().to_owned();
         let shown = filter_shown(&visits, &filter);
@@ -714,9 +718,7 @@ impl<'a> Tree<'a> {
                     {
                         lines.push(Line::Loader { visit: index });
                     }
-                    let children: Vec<usize> = (index + 1..visits.len())
-                        .filter(|child| visits[*child].parent == Some(index))
-                        .collect();
+                    let children: Vec<usize> = model::children(visits, index).collect();
                     stack.extend(children.into_iter().rev());
                 }
             }
@@ -1134,8 +1136,11 @@ impl<'a> Tree<'a> {
             pass.response.action = Some(node.id.clone());
         }
         // Context menu (RC-TREE-3.9).
+        // The entries are asked for only while the row's menu opens or is open.
         if let Some(menu) = &self.menu
             && !node.disabled
+            && (row.secondary_clicked()
+                || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&row)))
         {
             let entries = menu(node);
             if !entries.is_empty()

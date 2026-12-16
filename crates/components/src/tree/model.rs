@@ -15,6 +15,21 @@ pub(crate) struct Visit<'a> {
     pub parent: Option<usize>,
     /// 1 for a top-level node.
     pub level: usize,
+    /// One past the last visit of this node's subtree: its children start at the next index and
+    /// each child's own `end` leads to its next sibling.
+    pub end: usize,
+}
+
+/// The direct children of the visit at `index`, in order, found by skipping their subtrees.
+pub(crate) fn children<'v>(
+    visits: &'v [Visit<'_>],
+    index: usize,
+) -> impl Iterator<Item = usize> + 'v {
+    let end = visits[index].end;
+    std::iter::successors(Some(index + 1), move |&child| {
+        visits.get(child).map(|visit| visit.end)
+    })
+    .take_while(move |&child| child < end)
 }
 
 /// Every loaded node, in reading order.
@@ -29,6 +44,7 @@ pub(crate) fn preorder(nodes: &[TreeNode]) -> Vec<Visit<'_>> {
             node,
             parent,
             level,
+            end: index + 1,
         });
         stack.extend(
             node.children
@@ -36,6 +52,12 @@ pub(crate) fn preorder(nodes: &[TreeNode]) -> Vec<Visit<'_>> {
                 .rev()
                 .map(|child| (child, Some(index), level + 1)),
         );
+    }
+    // Descendants come after their ancestors, so a backward pass closes every subtree.
+    for index in (0..visits.len()).rev() {
+        if let Some(parent) = visits[index].parent {
+            visits[parent].end = visits[parent].end.max(visits[index].end);
+        }
     }
     visits
 }
@@ -52,20 +74,19 @@ pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<BTreeSe
         return None;
     }
     let mut shown = BTreeSet::new();
+    // Each node is matched once; whether an ancestor matched passes down the preorder, where a
+    // parent always comes before its children.
+    let mut matched = Vec::with_capacity(visits.len());
+    let mut ancestor_matched = Vec::with_capacity(visits.len());
     for (index, visit) in visits.iter().enumerate() {
-        let matched = text_matches_terms(visit.node.text(), &terms, options);
-        let ancestor_shown = visit.parent.is_some_and(|parent| {
-            // A descendant of a match shows: walk up for a matching ancestor.
-            let mut at = Some(parent);
-            while let Some(here) = at {
-                if text_matches_terms(visits[here].node.text(), &terms, options) {
-                    return true;
-                }
-                at = visits[here].parent;
-            }
-            false
-        });
-        if matched || ancestor_shown {
+        let here_matched = text_matches_terms(visit.node.text(), &terms, options);
+        // A descendant of a match shows.
+        let ancestor_shown = visit
+            .parent
+            .is_some_and(|parent| matched[parent] || ancestor_matched[parent]);
+        matched.push(here_matched);
+        ancestor_matched.push(ancestor_shown);
+        if here_matched || ancestor_shown {
             shown.insert(index);
             let mut at = visit.parent;
             while let Some(here) = at {
@@ -210,4 +231,54 @@ pub(crate) fn sections(visits: &[Visit<'_>]) -> (Vec<usize>, Sections) {
         }
     }
     (loose, groups)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Vec<TreeNode> {
+        vec![
+            TreeNode::new("fruit", "Fruit").children(vec![
+                TreeNode::new("apple", "Apple").children(vec![
+                    TreeNode::new("gala", "Gala"),
+                    TreeNode::new("fuji", "Fuji"),
+                ]),
+                TreeNode::new("pear", "Pear"),
+            ]),
+            TreeNode::new("nuts", "Nuts").children(vec![TreeNode::new("pecan", "Pecan")]),
+            TreeNode::new("salt", "Salt"),
+        ]
+    }
+
+    // RC-TREE-6: children found by skipping subtrees are the visits naming the parent.
+    #[test]
+    fn children_skip_subtrees() {
+        let nodes = sample();
+        let visits = preorder(&nodes);
+        for index in 0..visits.len() {
+            let scanned: Vec<usize> = (index + 1..visits.len())
+                .filter(|child| visits[*child].parent == Some(index))
+                .collect();
+            assert_eq!(children(&visits, index).collect::<Vec<_>>(), scanned);
+        }
+    }
+
+    // RC-TREE-6.1: a match shows with its ancestors and its descendants, nothing else.
+    #[test]
+    fn filter_shows_matches_ancestors_and_descendants() {
+        let nodes = sample();
+        let visits = preorder(&nodes);
+        let ids = |shown: BTreeSet<usize>| -> Vec<&str> {
+            shown
+                .into_iter()
+                .map(|index| visits[index].node.id.as_str())
+                .collect()
+        };
+        let apple = filter_shown(&visits, "apple").expect("a filter");
+        assert_eq!(ids(apple), ["fruit", "apple", "gala", "fuji"]);
+        let pecan = filter_shown(&visits, "pec").expect("a filter");
+        assert_eq!(ids(pecan), ["nuts", "pecan"]);
+        assert_eq!(filter_shown(&visits, "  "), None);
+    }
 }
