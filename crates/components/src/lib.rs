@@ -158,6 +158,7 @@ mod search_snippet;
 mod section;
 mod segmented_bar;
 mod select_field;
+mod sideways_scroll;
 mod signature_pad;
 mod skeleton;
 mod split;
