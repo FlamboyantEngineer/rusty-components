@@ -3,16 +3,16 @@
 //! `CascaderField`).
 
 use egui::{
-    Event, Id, IdSalt, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
+    Event, Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Button, Field, FieldReport, Glyph, Issue, LabelLayout, Placement, PlacementAlign, Validation,
-    ValidationMode,
+    Button, FieldReport, Glyph, Issue, Placement, PlacementAlign, Validation,
     common::{focus_visible, galley},
     field::{FrameState, control_frame_shapes},
+    field_value::{FieldOptions, field_option_setters},
     overlay::Float,
     picker::popup_frame,
     strings,
@@ -187,55 +187,30 @@ struct Memory {
 /// ```
 #[must_use = "show it with `.show(ui)`"]
 pub struct CascaderField<'a> {
-    id_salt: IdSalt,
-    label: String,
+    options: FieldOptions,
     value: &'a mut Option<Vec<String>>,
-    options: &'a [CascaderOption],
+    items: &'a [CascaderOption],
     placeholder: Option<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> CascaderField<'a> {
     /// A field named `label` holding the chosen path in `value`.
     pub fn new(label: impl Into<String>, value: &'a mut Option<Vec<String>>) -> Self {
-        let label = label.into();
         Self {
-            id_salt: IdSalt::new(&label),
-            label,
+            options: FieldOptions::new(label.into()),
             value,
-            options: &[],
+            items: &[],
             placeholder: None,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
-            enabled: true,
-            read_only: false,
             error: None,
-            validation_mode: None,
         }
     }
 
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
+    field_option_setters!(no_restore);
 
     /// The top-level options.
     pub fn options(mut self, options: &'a [CascaderOption]) -> Self {
-        self.options = options;
+        self.items = options;
         self
     }
 
@@ -245,88 +220,16 @@ impl<'a> CascaderField<'a> {
         self
     }
 
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a leaf; Delete and Backspace then clear nothing.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The field's width.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Disables the trigger.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Keeps the trigger focusable but opens nothing.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
     /// Adds a caller's error message.
     pub fn error(mut self, message: Option<&str>) -> Self {
         self.error = message.map(str::to_owned);
         self
     }
 
-    /// Sets when validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
-    }
-
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> CascaderFieldResponse {
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(self.size);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let salt = self.id_salt;
-        let read_only = self.read_only;
+        let (field, salt) = self.options.field();
+        let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
@@ -355,7 +258,7 @@ impl<'a> CascaderField<'a> {
         let Some(path) = &*self.value else {
             return Vec::new();
         };
-        let known = walk(self.options, path);
+        let known = walk(self.items, path);
         path.iter()
             .enumerate()
             .map(|(index, id)| {
@@ -368,8 +271,8 @@ impl<'a> CascaderField<'a> {
 
     /// The levels the active path opens: the top level, then each opened branch's children.
     fn levels(&self, active: &[String]) -> Vec<Level<'a>> {
-        let mut levels = vec![Level::Options(self.options)];
-        let mut current: &'a [CascaderOption] = self.options;
+        let mut levels = vec![Level::Options(self.items)];
+        let mut current: &'a [CascaderOption] = self.items;
         for id in active {
             let Some(option) = find(current, id).filter(|option| option.is_branch()) else {
                 break;
@@ -425,8 +328,8 @@ impl<'a> CascaderField<'a> {
         let tokens = theme.tokens;
         let memory_id = id.with("cascader");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
-        let disabled = !self.enabled || !ui.is_enabled();
-        let editable = !disabled && !self.read_only;
+        let disabled = !self.options.enabled || !ui.is_enabled();
+        let editable = !disabled && !self.options.read_only;
         let mut outcome = Outcome {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
             changed: false,
@@ -441,9 +344,9 @@ impl<'a> CascaderField<'a> {
         }
 
         // The trigger: `.ui-cascader-field__trigger { min-width: 12rem; padding: 0 8px }`.
-        let height = self.size.control_height(tokens);
-        let font = theme.control_font(self.size, Weight::Regular);
-        let strong = theme.control_font(self.size, Weight::Strong);
+        let height = self.options.size.control_height(tokens);
+        let font = theme.control_font(self.options.size, Weight::Regular);
+        let strong = theme.control_font(self.options.size, Weight::Strong);
         let segments = self.segments();
         let separator = format!(" {} ", strings::CASCADER_PATH_SEPARATOR);
         let placeholder = self
@@ -502,7 +405,7 @@ impl<'a> CascaderField<'a> {
                 Sense::click()
             },
         );
-        let label = self.label.clone();
+        let label = self.options.label.clone();
         let current = if segments.is_empty() {
             placeholder.clone()
         } else {
@@ -528,7 +431,7 @@ impl<'a> CascaderField<'a> {
                 input.consume_key(Modifiers::NONE, Key::Delete)
                     || input.consume_key(Modifiers::NONE, Key::Backspace)
             });
-            if clear && !self.required && editable && self.value.is_some() {
+            if clear && !self.options.required && editable && self.value.is_some() {
                 *self.value = None;
                 outcome.changed = true;
             }
@@ -563,14 +466,14 @@ impl<'a> CascaderField<'a> {
         // Validation.
         let mut issues = Vec::new();
         issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         let left = trigger.lost_focus() || outcome.open_changed == Some(false);
         if crate::form::starts_showing(mode, outcome.changed, left) {
             memory.shown = true;
         }
         let (validation, actual) = crate::form::split(
             crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.required, self.value.is_none(), issues, false),
+            Validation::decide(self.options.required, self.value.is_none(), issues, false),
         );
 
         // Painting the trigger.
@@ -584,7 +487,7 @@ impl<'a> CascaderField<'a> {
                     focused,
                     dirty: false,
                     status: validation.status,
-                    read_only: self.read_only,
+                    read_only: self.options.read_only,
                     disabled,
                 },
             )),
@@ -615,7 +518,7 @@ impl<'a> CascaderField<'a> {
         let Some(pending) = memory.pending.clone() else {
             return;
         };
-        let found = walk(self.options, &pending.path);
+        let found = walk(self.items, &pending.path);
         // Every branch on the way must be open.
         let branches = pending
             .path
@@ -648,7 +551,7 @@ impl<'a> CascaderField<'a> {
             memory.pending = None;
             if let Some(last) = found.last() {
                 memory.focus = Some((found.len() - 1, last.id.clone()));
-            } else if let Some(first) = self.options.iter().find(|option| !option.disabled) {
+            } else if let Some(first) = self.items.iter().find(|option| !option.disabled) {
                 memory.focus = Some((0, first.id.clone()));
             }
             memory.focus_now = true;
@@ -658,7 +561,7 @@ impl<'a> CascaderField<'a> {
         let level_options = if pending.into {
             match found.last() {
                 Some(option) => option.children.as_deref().unwrap_or(&[]),
-                None => self.options,
+                None => self.items,
             }
         } else {
             &[]
@@ -716,7 +619,7 @@ impl<'a> CascaderField<'a> {
         let focus_now = memory.focus_now;
         memory.focus_now = false;
         let dialog_id = id.with("dialog");
-        let label = self.label.clone();
+        let label = self.options.label.clone();
         let ((), rect, _, _) = float.show(ui.ctx(), id.with("popover"), Order::Foreground, |ui| {
             ui.ctx().accesskit_node_builder(dialog_id, |node| {
                 node.set_role(Role::Dialog);
@@ -732,9 +635,9 @@ impl<'a> CascaderField<'a> {
                         for (level, kind) in levels.iter().enumerate() {
                             let panel_top = ui.cursor().min;
                             let name = if level == 0 {
-                                self.label.clone()
+                                self.options.label.clone()
                             } else {
-                                walk(self.options, &memory.active[..level])
+                                walk(self.items, &memory.active[..level])
                                     .last()
                                     .map_or_else(String::new, |option| option.label.clone())
                             };
