@@ -6,25 +6,12 @@ ui-components' design and basic widgets for [egui](https://github.com/emilk/egui
   radii, shadows, focus and motion) into egui styles for light and dark, in both of its
   stylesheets (reference and shadcn/ui), and installs the Geist fonts. The tokens are resolved
   from ui-components by a browser and generated, so ui-components stays their single source.
-- **`rusty-components`** draws basic widgets with those tokens, after the ui-components components
-  of the same names: button, toggle button, button group, link, badge, checkbox, radio, switch,
-  segmented choice, tabs, tooltip, menu rows, dropdown menu, context menu, menubar, select, input,
-  text field (with the field around it: label, description, validation message), number field (exact
-  decimals), combobox and combobox field, select field, date time field, spinner, progress bar,
-  shortcut and separator, plus every ui-components glyph; and the layouts that hold them: stack,
-  cluster, grid, toolbar row, status bar, resize handle, split view and dock panel; and charts: bar,
-  line, donut and scatter charts, calendar heatmap, sparkline, and, on a zoomable numeric axis, the
-  event chart and the linked line chart with measuring cursors; and navigation: breadcrumb, overflow
-  list, navigation menu, action row, zoom control, drag handle, trace, reaction bar, list rows, the
-  list view, card, card grid and attribution; and display pieces: marker, skeleton, label, meta
-  line, bubble, message, expand toggle, copy button, save status, inline error, banner, empty state,
-  section header and section; and overlays: disclosure and accordion, popover, hover card, dialog
-  and confirmation, unsaved changes guard, drawer, toast, announcer, loading overlay and tour; and
-  people and facts: avatar, avatar group, user identity, steps, description list and relative time;
-  and prose table, segmented bar, pagination, load more, image and text match; and scroll region,
-  outline, navigation rail, carousel and tree; transfer list, facet list, relation columns and step
-  list editor; character grid, emoji picker, QR code
-  and barcode; and the PDF viewer.
+- **`rusty-components`** draws ui-components' widgets with those tokens, under the same names:
+  actions and menus, fields and pickers, forms and commands, layouts and dock panels, navigation,
+  display pieces and overlays, collections and trees, charts, data views (table, pivot table,
+  timeline, calendar, board, dashboard grid), text and comparison, Markdown and the chat and
+  comment family, canvases, the code editor, the rich text editor, the PDF viewer, and every
+  ui-components glyph. [specs/README.md](specs/README.md) lists every widget with its behaviour.
 - **`rusty-labs`** shows every widget in a standalone lab, natively or on the web.
 
 ## Use
@@ -107,10 +94,8 @@ if edit.entered && !edit.validation.is_invalid() { /* submit self.level */ }
 
 Enable the `persistence` feature to keep split view and dock panel sizes in egui's persisted
 memory, which eframe saves between runs. The emoji picker draws emoji in the system's color
-emoji font, as ui-components does (the `system-emoji` feature: fontdb and swash natively, a
-canvas on the web), and falls back to the color Twemoji images that the `color-emoji` feature
-bundles (about 4 MB). Both are on by default; turn default features off to draw emoji in the
-font's monochrome glyphs instead.
+emoji font, as ui-components does (`system-emoji`: fontdb and swash natively, a canvas on the
+web), and falls back to the bundled color Twemoji images (`color-emoji`).
 
 egui's own widgets (labels, text edits, sliders, windows, scroll bars) pick up the theme too.
 Only the theme, without the widgets: depend on `rusty-theme` alone.
@@ -123,13 +108,54 @@ cargo run -p rusty-labs -- select --theme dark   # opened on one lab
 tools/build-web.sh                               # the same labs for the web, in dist/web/
 ```
 
-Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `motion`, `tooltip`,
-`menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `input`, `text-field`, `number-field`, `progress`, `shortcut`, `separator`,
-`layout`, `toolbar-row`, `split-view`, `dock-panel`, `chart`, `calendar-heatmap`, `sparkline`,
-`event-chart`, `linked-line-chart`, `marker`, `skeleton`, `label`, `meta-line`, `bubble`,
-`message`, `expand-toggle`, `copy-button`, `save-status`, `inline-error`, `banner`, `empty-state`,
-`section-header`, `disclosure`, `popover`, `hover-card`, `dialog`, `drawer`, `toast`,
-`loading-overlay`, `tour`, `tokens`, `glyphs`.
+Pick a lab in the bar's picker, or pass its id (the picker's ids are the `?lab=` values of the
+web labs). The web build uses the small `web` profile; `tools/build-web.sh --debug` keeps
+function names for reading a panic in the browser console.
+
+## Size and features
+
+Every feature is on by default. An application that wants a smaller binary or a shorter build
+turns the defaults off and names what it shows:
+
+```toml
+rusty-components = { git = "…", default-features = false, features = ["geist", "fallback-fonts", "code"] }
+```
+
+Measured with a minimal eframe app (release, stripped, x86-64 Linux; egui alone is 12.6 MB and
+251 crates). One `Button` with no features costs 0.5 MB and 6 crates; with every default
+feature 2.2 MB and 116 crates. Showing Markdown with the defaults costs 9.6 MB, of which 4.9 MB
+are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
+
+| Feature | What it adds | Dependencies | Cost alone (one-button app) |
+| --- | --- | --- | --- |
+| `geist` | Geist and Geist Mono, installed by `theme::install` | | 0.56 MB |
+| `fallback-fonts` | egui's Hack and Ubuntu Light behind Geist, for the glyphs it lacks | | 0.7 MB in apps without egui's `default_fonts` |
+| `monochrome-emoji` | egui's emoji fonts, for the monochrome emoji drawing | | 0.74 MB |
+| `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, image | 4.9 MB once emoji are drawn |
+| `system-emoji` | emoji drawn with the system's color emoji font | fontdb, swash | 9 crates |
+| `rich-text` | the rich text editor | canvist, serde_json | 57 crates |
+| `math` | the math preview | pulldown-latex | 2 crates |
+| `code` | code block, code editor, JSON editing, expression field | regex-automata, alumina-code, serde_json | 7 crates |
+| `conversation` | Markdown, chat, comments, composers, message scroller (with `code`) | pulldown-cmark | 9 crates; Markdown alone 1.0 MB |
+| `time-zones` | the IANA time zone database on every platform | jiff's bundle | 0.2 MB once zones are read |
+| `pdf` | the PDF viewer | hayro | 35 crates |
+| `persistence` (off) | split view and dock panel sizes kept by eframe | serde | |
+| `system-time-zones` (off) | reads `/usr/share/zoneinfo` instead of bundling; use without `time-zones` | | |
+
+The linker drops widgets an app does not call, so a feature mostly costs build time until its
+widgets are used. Build the application's release binary small:
+
+```toml
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+```
+
+Widgets that take lists or data each frame copy what they are given: build long option lists,
+rows and chart channels once and keep them, rather than rebuilding them every frame.
 
 ## Updating the tokens
 
