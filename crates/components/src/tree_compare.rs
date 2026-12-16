@@ -19,6 +19,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, CompareTreeNode, ComparedTreeRow, Glyph, Switch, Tree, TreeChange, TreeChangeCounts,
     TreeComparison, TreeNode, TreeRowLabel, TreeState, Variant, compare_trees_with, strings,
+    text_diff::{Step, change_navigation, paint_filler},
 };
 
 /// Which tree a cell shows.
@@ -560,23 +561,17 @@ impl<'a> TreeCompare<'a> {
             }
             ui.add_space(8.0);
             ui.add(Switch::new(changes_only, strings::TREE_CHANGES_ONLY).size(Size::Sm));
-            let room = ui.max_rect().right() - ui.cursor().min.x - memory.steps;
-            ui.add_space(room.max(8.0));
-            let start = ui.cursor().min.x;
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (glyph, label, forward) in [
-                (Glyph::ChevronUp, strings::TREE_PREVIOUS_CHANGE, false),
-                (Glyph::ChevronDown, strings::TREE_NEXT_CHANGE, true),
-            ] {
-                let button = Button::icon(glyph, label)
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .enabled(counts.any());
-                if ui.add(button).clicked() {
-                    *step = Some(forward);
-                }
+            let enabled = counts.any();
+            if let Some(moved) = change_navigation(
+                ui,
+                [strings::TREE_PREVIOUS_CHANGE, strings::TREE_NEXT_CHANGE],
+                [enabled, enabled],
+                &mut memory.steps,
+                8.0,
+                false,
+            ) {
+                *step = Some(moved == Step::Next);
             }
-            memory.steps = ui.min_rect().right() - start;
         });
     }
 
@@ -665,7 +660,7 @@ fn paint_row(
     for (side, label, x) in sides {
         let cell_rect = Rect::from_min_size(pos2(x, rect.top()), vec2(cell, rect.height()));
         let Some(label) = label else {
-            paint_hatch(ui, theme, cell_rect);
+            paint_filler(ui, theme, cell_rect);
             continue;
         };
         let fill = match (row.change, side) {
@@ -737,21 +732,6 @@ fn paint_row(
             Rect::from_center_size(center, vec2(side_len, side_len)),
             tone,
         );
-    }
-}
-
-/// An empty cell: a hatch of thin lines at -45 degrees, every 5 points.
-fn paint_hatch(ui: &Ui, theme: &Theme, cell: Rect) {
-    let color = theme.tint(theme.border(), theme.tokens.tint_border);
-    let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
-    let stroke = Stroke::new(1.0, color);
-    let mut x = cell.left() - cell.height();
-    while x < cell.right() {
-        painter.line_segment(
-            [pos2(x, cell.bottom()), pos2(x + cell.height(), cell.top())],
-            stroke,
-        );
-        x += 5.0;
     }
 }
 
