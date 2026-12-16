@@ -10,12 +10,12 @@ use std::borrow::Cow;
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    FieldReport, Glyph, Issue, PickerEntry, PickerOption, PickerSection, TreeNode, Validation,
+    FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
     picker::{
-        Row, RowKey, chips, entry_rows, list, picker_options, step_key,
+        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key,
         tree::{TreeIndex, ValueDisplay},
     },
     strings,
@@ -32,31 +32,8 @@ pub enum ChipPlacement {
     Inside,
 }
 
-/// What a select field holds.
-#[derive(Debug)]
-pub enum SelectValue<'a> {
-    /// One option or none.
-    Single(&'a mut Option<String>),
-    /// Several options (`selectionMode="multiple"`).
-    Multiple(&'a mut Vec<String>),
-}
-
-impl SelectValue<'_> {
-    fn ids(&self) -> Vec<String> {
-        match self {
-            Self::Single(value) => value.iter().cloned().collect(),
-            Self::Multiple(values) => {
-                let mut seen: Vec<String> = Vec::new();
-                for id in values.iter() {
-                    if !seen.contains(id) {
-                        seen.push(id.clone());
-                    }
-                }
-                seen
-            }
-        }
-    }
-}
+/// What a select field holds: one option or several.
+pub type SelectValue<'a> = crate::PickValue<'a>;
 
 /// What a select field reports.
 #[derive(Debug)]
@@ -270,27 +247,9 @@ fn filter_entries<'e>(entries: &'e [PickerEntry], filter: &str) -> Cow<'e, [Pick
     if needle.is_empty() {
         return Cow::Borrowed(entries);
     }
-    let filter = needle.as_str();
-    entries
-        .iter()
-        .filter_map(|entry| match entry {
-            PickerEntry::Option(option) => matches_filter(option, filter).then(|| entry.clone()),
-            PickerEntry::Section(section) => {
-                let options: Vec<PickerOption> = section
-                    .options
-                    .iter()
-                    .filter(|option| matches_filter(option, filter))
-                    .cloned()
-                    .collect();
-                (!options.is_empty()).then(|| {
-                    PickerEntry::Section(PickerSection {
-                        options,
-                        ..section.clone()
-                    })
-                })
-            }
-        })
-        .collect()
+    Cow::Owned(keep_entries(entries, |option| {
+        matches_filter(option, &needle)
+    }))
 }
 
 /// What the control decided, for the field's response.

@@ -84,35 +84,8 @@ pub enum ComboboxOpenChangeReason {
     Lock,
 }
 
-/// What a combobox holds: one picked id, or several.
-#[derive(Debug)]
-pub enum ComboboxValue<'a> {
-    /// One option or none.
-    Single(&'a mut Option<String>),
-    /// Several options, in the order picked (`selectionMode="multiple"`).
-    Multiple(&'a mut Vec<String>),
-}
-
-impl ComboboxValue<'_> {
-    pub(crate) fn ids(&self) -> Vec<String> {
-        match self {
-            Self::Single(value) => value.iter().cloned().collect(),
-            Self::Multiple(values) => {
-                let mut seen = Vec::new();
-                for id in values.iter() {
-                    if !seen.contains(id) {
-                        seen.push(id.clone());
-                    }
-                }
-                seen
-            }
-        }
-    }
-
-    fn is_multiple(&self) -> bool {
-        matches!(self, Self::Multiple(_))
-    }
-}
+/// What a combobox holds: one picked id, or several, in the order picked.
+pub type ComboboxValue<'a> = crate::PickValue<'a>;
 
 /// What a combobox reports after a pass.
 #[derive(Debug)]
