@@ -1,9 +1,9 @@
 //! Sparkline (RC-CHART-12, RC-CHART-13): a word-sized line with no axes.
 
-use egui::{Mesh, Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2};
+use egui::{Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2};
 use rusty_theme::Theme;
 
-use super::format;
+use super::{format, path};
 use crate::Tone;
 
 /// Line or area.
@@ -184,34 +184,18 @@ impl Widget for Sparkline {
         } else {
             rect.min.y + INSET
         };
-        let mut runs: Vec<Vec<Pos2>> = vec![Vec::new()];
-        for (index, value) in self.values.iter().enumerate() {
-            if value.is_finite() {
-                if let Some(run) = runs.last_mut() {
-                    run.push(pos2(x_at(index), y_of(*value)));
-                }
-            } else if runs.last().is_some_and(|run| !run.is_empty()) {
-                runs.push(Vec::new());
-            }
-        }
+        let runs: Vec<Vec<Pos2>> = path::runs(count, |index| self.values[index].is_finite())
+            .into_iter()
+            .map(|run| {
+                run.map(|index| pos2(x_at(index), y_of(self.values[index])))
+                    .collect()
+            })
+            .collect();
         let painter = ui.painter();
         for run in runs.iter().filter(|run| run.len() > 1) {
             if self.variant == SparklineVariant::Area {
-                let mut mesh = Mesh::default();
-                for pair in run.windows(2) {
-                    let base = mesh.vertices.len() as u32;
-                    for point in [
-                        pair[0],
-                        pair[1],
-                        pos2(pair[1].x, zero),
-                        pos2(pair[0].x, zero),
-                    ] {
-                        mesh.colored_vertex(point, color.gamma_multiply(0.15));
-                    }
-                    mesh.add_triangle(base, base + 1, base + 2);
-                    mesh.add_triangle(base, base + 2, base + 3);
-                }
-                painter.add(Shape::mesh(mesh));
+                let edges = run.iter().map(|point| Some((*point, pos2(point.x, zero))));
+                painter.add(path::strip(edges, color.gamma_multiply(0.15)));
             }
             painter.add(Shape::line(run.clone(), Stroke::new(1.5, color)));
         }

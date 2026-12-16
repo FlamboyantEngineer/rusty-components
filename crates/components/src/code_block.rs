@@ -354,7 +354,7 @@ impl<'a> CodeBlock<'a> {
                             {
                                 applied = Some(value.clone());
                             }
-                            copied = CopyButton::new(value)
+                            copied = CopyButton::new(value.as_str())
                                 .label(copy_label.clone())
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
