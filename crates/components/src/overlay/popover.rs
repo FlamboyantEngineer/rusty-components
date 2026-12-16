@@ -1,5 +1,6 @@
 //! Popover (`specs/POPOVER.md`).
 
+use crate::strings;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
@@ -175,6 +176,29 @@ impl Popover {
         anchor: Rect,
         content: impl FnOnce(&mut Ui, &mut Close) -> R,
     ) -> PopoverResponse<R> {
+        let mut content = Some(content);
+        let mut inner = None;
+        let shown = self.show_open_dyn(ctx, open, trigger, anchor, &mut |ui, close| {
+            inner = content.take().map(|content| content(ui, close));
+        });
+        PopoverResponse {
+            open: shown.open,
+            closed: shown.closed,
+            opened: shown.opened,
+            placement: shown.placement,
+            inner: shown.inner.and(inner),
+        }
+    }
+
+    /// [`Popover::show_open`]'s body, compiled once.
+    fn show_open_dyn(
+        self,
+        ctx: &Context,
+        open: &mut bool,
+        trigger: Option<&Response>,
+        anchor: Rect,
+        content: &mut dyn FnMut(&mut Ui, &mut Close),
+    ) -> PopoverResponse<()> {
         let id = trigger.map_or(self.id, |trigger| trigger.id.with(self.id));
         let focus = Focus::new(id);
         let mut opened = false;
@@ -237,7 +261,7 @@ impl Popover {
         let initial_focus = self.initial_focus;
         let body_width_id = id.with("body-width");
         let body_width = ctx.data(|data| data.get_temp::<f32>(body_width_id));
-        let body = |ui: &mut Ui, close: &mut Close, close_clicked: &mut bool| {
+        let mut body = |ui: &mut Ui, close: &mut Close, close_clicked: &mut bool| {
             focus.anchor(ui, Role::Dialog, &name, initial_focus);
             if title.is_some() || close_button {
                 // `.ui-popover__header`: padding 10px 12px 0.
@@ -267,7 +291,7 @@ impl Popover {
                             ui,
                             title.as_deref().unwrap_or(""),
                             theme.tokens.font_size,
-                            close_button.then_some(("Close", true)),
+                            close_button.then_some((strings::CLOSE, true)),
                             None,
                         );
                     });
@@ -291,13 +315,12 @@ impl Popover {
                 })
                 .show(ui, |ui| content(ui, close));
             ui.data_mut(|data| data.insert_temp(body_width_id, inner.response.rect.width()));
-            inner.inner
         };
-        let (inner, side, layer, outside) = if self.non_modal {
-            let (inner, _, side, layer) = float.show(ctx, id, Order::Foreground, |ui| {
-                body(ui, &mut close, &mut close_clicked)
+        let (side, layer, outside) = if self.non_modal {
+            let ((), _, side, layer) = float.show(ctx, id, Order::Foreground, |ui| {
+                body(ui, &mut close, &mut close_clicked);
             });
-            (inner, side, layer, false)
+            (side, layer, false)
         } else {
             let (rect, side, known) = float.place(ctx, id);
             let (layer_response, outside) = blocking_layer(
@@ -307,19 +330,12 @@ impl Popover {
                 Color32::TRANSPARENT,
                 true,
                 |ui, _| {
-                    float
-                        .draw(ui, id, rect, side, known, |ui| {
-                            body(ui, &mut close, &mut close_clicked)
-                        })
-                        .0
+                    float.draw(ui, id, rect, side, known, |ui| {
+                        body(ui, &mut close, &mut close_clicked);
+                    });
                 },
             );
-            (
-                layer_response.inner,
-                side,
-                layer_response.response.layer_id,
-                outside,
-            )
+            (side, layer_response.response.layer_id, outside)
         };
         let mut reason = None;
         if close.is_requested() {
@@ -342,7 +358,7 @@ impl Popover {
                 closed: Some(reason),
                 opened,
                 placement: None,
-                inner: Some(inner),
+                inner: Some(()),
             };
         }
         PopoverResponse {
@@ -350,7 +366,7 @@ impl Popover {
             closed: None,
             opened,
             placement: side,
-            inner: Some(inner),
+            inner: Some(()),
         }
     }
 }

@@ -138,7 +138,7 @@ impl Expansion<'_> {
         active: bool,
         label: &str,
         busy: bool,
-        content: impl FnOnce(&mut Ui),
+        content: &mut dyn FnMut(&mut Ui),
     ) -> ActivityResponse {
         let Self {
             id,
@@ -159,11 +159,7 @@ impl Expansion<'_> {
             }
             None => &mut own,
         };
-        let focus_within = kept.panel.is_some_and(|panel| {
-            ui.memory(egui::Memory::focused)
-                .and_then(|focused| ui.ctx().read_response(focused))
-                .is_some_and(|response| panel.contains_rect(response.rect))
-        });
+        let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
         let mut open = choice.unwrap_or((automatic && active) || focus_within);
         let before = open;
         let mut panel_rect = None;
@@ -179,7 +175,7 @@ impl Expansion<'_> {
                                 node.set_busy();
                             }
                         });
-                        let inner = ui.scope(content).response.rect;
+                        let inner = ui.scope(|ui| content(ui)).response.rect;
                         panel_rect = Some(inner);
                     })
                 })
@@ -313,7 +309,7 @@ impl<'a> ChatReasoning<'a> {
             default_expanded: self.default_expanded,
             automatic: self.automatic,
         }
-        .show(ui, line, streaming, &label, streaming, |ui| {
+        .show(ui, line, streaming, &label, streaming, &mut |ui| {
             reasoning_text(ui, id, text, format);
         })
     }
@@ -418,6 +414,16 @@ impl<'a> ChatSteps<'a> {
 
     /// Draws the group with `steps` in its panel.
     pub fn show(self, ui: &mut Ui, steps: impl FnOnce(&mut Ui)) -> ActivityResponse {
+        let mut steps = Some(steps);
+        self.show_steps(ui, &mut |ui| {
+            if let Some(steps) = steps.take() {
+                steps(ui);
+            }
+        })
+    }
+
+    // One copy of the body for every caller's closure (generic shell).
+    fn show_steps(self, ui: &mut Ui, steps: &mut dyn FnMut(&mut Ui)) -> ActivityResponse {
         let label = if self.running {
             self.title.unwrap_or(strings::CHAT_STEPS_RUNNING).to_owned()
         } else {
@@ -448,7 +454,7 @@ impl<'a> ChatSteps<'a> {
             default_expanded: self.default_expanded,
             automatic: self.automatic,
         }
-        .show(ui, line, self.running, &label, false, |ui| {
+        .show(ui, line, self.running, &label, false, &mut |ui| {
             // .ui-chat-steps__panel { gap: 2px }
             ui.spacing_mut().item_spacing.y = 2.0;
             steps(ui);

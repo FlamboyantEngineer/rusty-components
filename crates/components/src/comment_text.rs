@@ -2,13 +2,16 @@
 //! (`specs/COMMENT-THREAD.md`, RC-COMMENT-THREAD-3.2, after ui-components' `CommentText`).
 
 use egui::{
-    Margin, Rect, Response, Sense, Ui, Widget, WidgetInfo,
+    Rect, Response, Sense, Ui, Widget,
     accesskit::Role,
     text::{CCursor, LayoutJob, TextFormat},
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::{CommentTextSegment, HoverCard, Markdown, MessageToken, TokenKind, parse_mentions};
+use crate::{
+    CommentTextSegment, HoverCard, Markdown, MessageToken, TokenKind,
+    chat_text_tokens::token_format, parse_mentions,
+};
 
 /// What a mention chip names, for its card (`renderCard`'s argument).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,21 +101,19 @@ fn markdown_source(text: &str) -> (String, Vec<MessageToken>) {
 }
 
 /// The text with its mentions as chips: `.ui-comment-text__mention { padding: 0 4px;
-/// border-radius: sm; background: accent at --ref-tint; font-weight: medium }`.
-pub(crate) fn mention_job(ui: &Ui, text: &str, size: f32, color: egui::Color32) -> LayoutJob {
-    let theme = Theme::of(ui);
-    let tokens = theme.tokens;
-    let plain = TextFormat::simple(theme.font(size, Weight::Regular), color);
-    let mut chip = TextFormat::simple(theme.font(size, Weight::Medium), color);
-    chip.background = Theme::mix(egui::Color32::TRANSPARENT, theme.accent(), tokens.tint);
-    chip.background_margin = Margin::symmetric(4, 0);
-    chip.background_corner_radius = rusty_theme::radius(tokens.radius_sm);
-    chip.expand_bg = 0.0;
+/// border-radius: sm; background: accent at --ref-tint; font-weight: medium }`, the same chip
+/// as a chat part's mention.
+fn mention_job(theme: &Theme, segments: &[CommentTextSegment], color: egui::Color32) -> LayoutJob {
+    let plain = TextFormat::simple(
+        theme.font(theme.tokens.font_size_md, Weight::Regular),
+        color,
+    );
+    let chip = token_format(theme, TokenKind::Mention, plain.clone());
     let mut job = LayoutJob::default();
-    for segment in parse_mentions(text) {
+    for segment in segments {
         match segment {
-            CommentTextSegment::Text(run) => job.append(&run, 0.0, plain.clone()),
-            CommentTextSegment::Mention { name, .. } => job.append(&name, 0.0, chip.clone()),
+            CommentTextSegment::Text(run) => job.append(run, 0.0, plain.clone()),
+            CommentTextSegment::Mention { name, .. } => job.append(name, 0.0, chip.clone()),
         }
     }
     job
@@ -124,12 +125,15 @@ impl Widget for CommentText<'_> {
         let theme = Theme::of(ui);
         match self.format {
             CommentFormat::Plain => {
-                let mut job = mention_job(ui, self.text, theme.tokens.font_size_md, theme.text());
+                // The mentions are read once for the chips and their cards.
+                let segments = parse_mentions(self.text);
+                let mut job = mention_job(&theme, &segments, theme.text());
                 job.wrap.max_width = ui.available_width();
+                let Some(card) = self.card.take() else {
+                    return ui.add(egui::Label::new(job).wrap());
+                };
                 let response = ui.add(egui::Label::new(job.clone()).wrap());
-                if let Some(card) = self.card.take() {
-                    mention_cards(ui, self.text, job, &response, card);
-                }
+                mention_cards(ui, segments, job, &response, card);
                 response
             }
             CommentFormat::Markdown => {
@@ -147,11 +151,17 @@ impl Widget for CommentText<'_> {
 }
 
 /// Makes each mention chip with a card a button that opens it as a hover card (`PreviewTrigger`).
-fn mention_cards(ui: &mut Ui, text: &str, job: LayoutJob, label: &Response, card: MentionCard<'_>) {
+fn mention_cards(
+    ui: &mut Ui,
+    segments: Vec<CommentTextSegment>,
+    job: LayoutJob,
+    label: &Response,
+    card: MentionCard<'_>,
+) {
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let origin = label.rect.min;
     let mut at = 0;
-    for (index, segment) in parse_mentions(text).into_iter().enumerate() {
+    for (index, segment) in segments.into_iter().enumerate() {
         let CommentTextSegment::Mention { id, name, kind, .. } = segment else {
             if let CommentTextSegment::Text(run) = segment {
                 at += run.chars().count();
@@ -179,7 +189,7 @@ fn mention_cards(ui: &mut Ui, text: &str, job: LayoutJob, label: &Response, card
         let chip_id = label.id.with(("mention", index));
         let chip = ui.interact(rect, chip_id, Sense::click());
         let name = mention.name.clone();
-        chip.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        crate::common::access::info_labeled(&chip, Role::Button, true, &name);
         let held_id = chip_id.with("held");
         let mut held = ui
             .data(|data| data.get_temp::<bool>(held_id))

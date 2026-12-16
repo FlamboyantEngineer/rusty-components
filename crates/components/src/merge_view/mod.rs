@@ -4,10 +4,7 @@
 
 mod blocks;
 
-use std::{
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
-};
+use std::{hash::Hash, sync::Arc};
 
 use egui::{
     Align, CornerRadius, FontId, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Stroke,
@@ -19,7 +16,7 @@ pub use blocks::{ConflictMarkers, MergeConflictResolution, MergeViewResult, merg
 
 use crate::{
     Button, MergeChunkKind, Textarea, Variant,
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, memory::memo, paint_focus_inset},
     merge_three_way,
     sideways_scroll::scroll_sideways,
     strings,
@@ -57,7 +54,6 @@ pub struct MergeView<'a> {
 #[derive(Clone, Default)]
 struct Memory {
     key: u64,
-    blocks: Arc<Vec<MergeBlock>>,
     resolutions: Vec<MergeConflictResolution>,
     current: Option<usize>,
     /// A conflict whose editor takes focus once drawn.
@@ -153,8 +149,7 @@ impl<'a> MergeView<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("rusty-merge-view", &self.id_salt));
-        let mut memory = self.load(ui, id);
-        let blocks = Arc::clone(&memory.blocks);
+        let (mut memory, blocks) = self.load(ui, id);
         let conflicts = blocks
             .iter()
             .filter(|block| block.conflict.is_some())
@@ -208,30 +203,35 @@ impl<'a> MergeView<'a> {
         }
     }
 
-    /// The memory for these texts: last frame's, or a fresh merge when a text changed, every
-    /// conflict unresolved and the current conflict reset (RC-MERGE-VIEW-2.5, 3.2).
-    fn load(&self, ui: &Ui, id: Id) -> Memory {
-        let mut hasher = DefaultHasher::new();
-        (self.base, self.ours, self.theirs).hash(&mut hasher);
-        let key = hasher.finish();
+    /// The merge of these texts, from the shared memo, and the memory for them: last frame's, or
+    /// a fresh one when a text changed, every conflict unresolved and the current conflict reset
+    /// (RC-MERGE-VIEW-2.5, 3.2).
+    fn load(&self, ui: &Ui, id: Id) -> (Memory, Arc<Vec<MergeBlock>>) {
+        let key = egui::util::hash((self.base, self.ours, self.theirs));
+        let blocks = memo(ui.ctx(), id.with("merge"), &key, || {
+            Arc::new(merge_blocks(merge_three_way(
+                self.base,
+                self.ours,
+                self.theirs,
+            )))
+        });
         let memory: Option<Memory> = ui.data(|data| data.get_temp(id));
-        match memory {
+        let memory = match memory {
             Some(memory) if memory.key == key && memory.key != 0 => memory,
             last => {
-                let blocks = merge_blocks(merge_three_way(self.base, self.ours, self.theirs));
                 let conflicts = blocks
                     .iter()
                     .filter(|block| block.conflict.is_some())
                     .count();
                 Memory {
                     key,
-                    blocks: Arc::new(blocks),
                     resolutions: vec![MergeConflictResolution::Unresolved; conflicts],
                     navigation: last.map_or(64.0, |last| last.navigation),
                     ..Memory::default()
                 }
             }
-        }
+        };
+        (memory, blocks)
     }
 
     /// `.ui-merge-view__header`: the count of unresolved conflicts and the navigation
@@ -799,13 +799,16 @@ fn clean_block(ui: &mut Ui, theme: &Theme, font: &FontId, block: &MergeBlock) {
             .layout(Layout::top_down(Align::Min)),
     );
     let painter = child.painter_at(rect);
-    for (at, line) in lines.iter().enumerate() {
+    // Only the lines in view are laid out.
+    let clip = ui.clip_rect();
+    let first = ((clip.top() - rect.top()) / ROW).floor().max(0.0) as usize;
+    let end = (((clip.bottom() - rect.top()) / ROW).ceil().max(0.0) as usize).min(lines.len());
+    for (at, line) in lines.iter().enumerate().take(end).skip(first) {
         let galley = painter.layout_no_wrap(line.clone(), font.clone(), theme.text());
         let top = rect.top() + at as f32 * ROW + (ROW - galley.size().y) / 2.0;
         // `.ui-merge-view__text { padding: 0 12px }`.
         painter.galley(pos2(rect.left() + 12.0, top), galley, theme.text());
     }
-    let text = lines.join("\n");
     child.set_invisible();
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, lines.join("\n")));
 }

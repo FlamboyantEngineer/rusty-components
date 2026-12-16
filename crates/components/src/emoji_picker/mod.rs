@@ -18,7 +18,7 @@ pub use art::{
 };
 
 use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use egui::{
@@ -35,7 +35,9 @@ use self::catalog::{
     resolve_emoji_keys, to_emoji_selection,
 };
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
 
@@ -80,8 +82,6 @@ const TONE_SIZE: f32 = 22.0;
 const TONE_GAP: f32 = 1.0;
 /// `.ui-emoji-picker__message { padding: 16px }`
 const MESSAGE_PADDING: f32 = 16.0;
-/// React Aria's typeahead forgets typed letters after a second.
-const TYPEAHEAD_TIMEOUT: f64 = 1.0;
 /// The raised hand each skin tone radio shows.
 const TONE_HAND: &str = "\u{270B}";
 
@@ -89,7 +89,58 @@ const TONE_HAND: &str = "\u{270B}";
 #[derive(Clone, Debug, PartialEq)]
 struct PickerTab {
     id: &'static str,
-    entries: Vec<EmojiEntry>,
+    entries: Arc<Vec<EmojiEntry>>,
+}
+
+/// What the offered emoji and the tabs are built from: kept with them so an open picker
+/// rebuilds them only when one of these changes, not every frame.
+struct ListsKey {
+    /// The owner's set, `None` for the bundled one; compared by pointer, as the emoji in it
+    /// cannot change behind their `Arc`s.
+    set: Option<Vec<Arc<NativeEmoji>>>,
+    categories: Option<Vec<EmojiCategory>>,
+    max_version: Option<f32>,
+    hide_country_flags: bool,
+    custom: Vec<Arc<CustomEmoji>>,
+    recent: Vec<String>,
+    drawable: Arc<HashSet<String>>,
+}
+
+impl ListsKey {
+    fn matches(&self, picker: &EmojiPicker<'_>, recent: &[String], support: &Support) -> bool {
+        let same_set = match (&self.set, picker.emoji) {
+            (None, None) => true,
+            (Some(kept), Some(set)) => {
+                kept.len() == set.len() && kept.iter().zip(set).all(|(a, b)| Arc::ptr_eq(a, b))
+            }
+            _ => false,
+        };
+        let filter = &picker.filter;
+        same_set
+            && Arc::ptr_eq(&self.drawable, &support.drawable)
+            && self.categories == filter.categories
+            && self.max_version.map(f32::to_bits) == filter.max_version.map(f32::to_bits)
+            && self.hide_country_flags == filter.hide_country_flags
+            && self.recent == recent
+            && self.custom.len() == picker.custom.len()
+            && self.custom.iter().zip(&picker.custom).all(|(a, b)| a == b)
+    }
+}
+
+/// The offered emoji, the tabs and, once searched, the search index (RC-EMOJI-PICKER-4.2: the
+/// index is built once for its entries).
+struct Lists {
+    key: ListsKey,
+    offered: Vec<Arc<NativeEmoji>>,
+    tabs: Vec<PickerTab>,
+    index: std::sync::OnceLock<Arc<Vec<IndexedEmoji>>>,
+}
+
+/// The last search's results, kept while its query and lists stay the same.
+struct Found {
+    lists: Arc<Lists>,
+    query: String,
+    entries: Arc<Vec<EmojiEntry>>,
 }
 
 /// The icon each tab shows (`categoryIcons`), when the font draws it.
@@ -132,7 +183,7 @@ fn draws_as_one(ui: &Ui, font: &FontId, text: &str, width: f32) -> bool {
 }
 
 fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
-    let key = Id::unique(("emoji-support", art, format!("{:?}", font.family)));
+    let key = Id::unique(("emoji-support", art, &font.family));
     if let Some(known) = ui.data(|data| data.get_temp::<Support>(key)) {
         return known;
     }
@@ -198,16 +249,16 @@ struct PickerMemory {
     /// The picker's own recent list and tone, when the owner holds none.
     recent: Vec<String>,
     tone: SkinTone,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     /// Scroll the active emoji into view when the grid draws.
     reveal: bool,
     offset: f32,
     viewport: f32,
     max_offset: f32,
     focused_once: bool,
-    /// The search index and the signature of the entries it was built from.
-    index: Option<(u64, Arc<Vec<IndexedEmoji>>)>,
+    /// The offered emoji and the tabs while what they come from stays the same.
+    lists: Option<Arc<Lists>>,
+    found: Option<Arc<Found>>,
 }
 
 /// What [`EmojiPicker::show`] reports.
@@ -434,7 +485,7 @@ impl<'a> EmojiPicker<'a> {
         });
         let mut response = inner.response;
         if !self.nested {
-            ui.ctx().accesskit_node_builder(response.id, |node| {
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
                 node.set_role(Role::Dialog);
                 node.set_label(label.clone());
             });
@@ -481,17 +532,18 @@ impl<'a> EmojiPicker<'a> {
         if !recent.is_empty() {
             tabs.push(PickerTab {
                 id: "recent",
-                entries: recent,
+                entries: Arc::new(recent),
             });
         }
         if !self.custom.is_empty() {
             tabs.push(PickerTab {
                 id: "custom",
-                entries: self
-                    .custom
-                    .iter()
-                    .map(|emoji| EmojiEntry::Custom(emoji.clone()))
-                    .collect(),
+                entries: Arc::new(
+                    self.custom
+                        .iter()
+                        .map(|emoji| EmojiEntry::Custom(emoji.clone()))
+                        .collect(),
+                ),
             });
         }
         let mut categories: Vec<EmojiCategory> = Vec::new();
@@ -503,14 +555,46 @@ impl<'a> EmojiPicker<'a> {
         for category in categories {
             tabs.push(PickerTab {
                 id: category.id(),
-                entries: offered
-                    .iter()
-                    .filter(|emoji| emoji.category == category)
-                    .map(|emoji| EmojiEntry::Native(emoji.clone()))
-                    .collect(),
+                entries: Arc::new(
+                    offered
+                        .iter()
+                        .filter(|emoji| emoji.category == category)
+                        .map(|emoji| EmojiEntry::Native(emoji.clone()))
+                        .collect(),
+                ),
             });
         }
         tabs
+    }
+
+    /// The offered emoji and the tabs, built again only when what they come from changed. A
+    /// caller's `keep` test may answer differently from one frame to the next, so a filter
+    /// with one is built every frame.
+    fn lists(&self, memory: &mut PickerMemory, recent: &[String], support: &Support) -> Arc<Lists> {
+        if self.filter.keep.is_none()
+            && let Some(lists) = &memory.lists
+            && lists.key.matches(self, recent, support)
+        {
+            return lists.clone();
+        }
+        let offered = self.offered(support);
+        let tabs = self.tabs(&offered, recent);
+        let lists = Arc::new(Lists {
+            key: ListsKey {
+                set: self.emoji.map(<[Arc<NativeEmoji>]>::to_vec),
+                categories: self.filter.categories.clone(),
+                max_version: self.filter.max_version,
+                hide_country_flags: self.filter.hide_country_flags,
+                custom: self.custom.clone(),
+                recent: recent.to_vec(),
+                drawable: support.drawable.clone(),
+            },
+            offered,
+            tabs,
+            index: std::sync::OnceLock::new(),
+        });
+        memory.lists = Some(lists.clone());
+        lists
     }
 
     /// How the picker draws, as this build and platform allow.
@@ -533,9 +617,9 @@ impl<'a> EmojiPicker<'a> {
             art::install(ui);
         }
         let support = support(ui, &cell_font, drawn_art);
-        let offered = self.offered(&support);
         let recent = self.recent.as_deref().unwrap_or(&memory.recent).clone();
-        let tabs = self.tabs(&offered, &recent);
+        let lists = self.lists(memory, &recent, &support);
+        let tabs = &lists.tabs;
         let mut out = Outcome::default();
 
         let before = memory.query.clone();
@@ -565,11 +649,7 @@ impl<'a> EmojiPicker<'a> {
             ),
         );
         let (list_id, entries) = if searching {
-            let index = self.search_index(memory, &offered);
-            (
-                "search".to_owned(),
-                search_emoji_index(&index, &memory.query, EMOJI_SEARCH_LIMIT),
-            )
+            ("search".to_owned(), self.found(memory, &lists))
         } else {
             let selected = memory
                 .tab
@@ -597,7 +677,7 @@ impl<'a> EmojiPicker<'a> {
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ui.set_min_size(body.size());
             if !searching && !tabs.is_empty() {
-                self.tab_list(ui, id, theme, memory, &tabs, &support);
+                self.tab_list(ui, id, theme, memory, tabs, &support);
             }
             if entries.is_empty() {
                 message(
@@ -616,36 +696,35 @@ impl<'a> EmojiPicker<'a> {
         out
     }
 
-    /// The search index of the offered and custom emoji, built again only when they change.
-    fn search_index(
-        &self,
-        memory: &mut PickerMemory,
-        offered: &[Arc<NativeEmoji>],
-    ) -> Arc<Vec<IndexedEmoji>> {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        for emoji in offered {
-            emoji.unicode.hash(&mut hasher);
-            emoji.label.hash(&mut hasher);
-        }
-        self.custom.hash(&mut hasher);
-        let signature = hasher.finish();
-        if let Some((known, index)) = &memory.index
-            && *known == signature
+    /// The search results for the query, ranked again only when the query or the lists change;
+    /// the index under them is built once per lists.
+    fn found(&self, memory: &mut PickerMemory, lists: &Arc<Lists>) -> Arc<Vec<EmojiEntry>> {
+        if let Some(found) = &memory.found
+            && Arc::ptr_eq(&found.lists, lists)
+            && found.query == memory.query
         {
-            return index.clone();
+            return found.entries.clone();
         }
-        let entries: Vec<EmojiEntry> = offered
-            .iter()
-            .map(|emoji| EmojiEntry::Native(emoji.clone()))
-            .chain(
-                self.custom
-                    .iter()
-                    .map(|emoji| EmojiEntry::Custom(emoji.clone())),
-            )
-            .collect();
-        let index = Arc::new(index_emoji(&entries));
-        memory.index = Some((signature, index.clone()));
-        index
+        let index = lists.index.get_or_init(|| {
+            let entries: Vec<EmojiEntry> = lists
+                .offered
+                .iter()
+                .map(|emoji| EmojiEntry::Native(emoji.clone()))
+                .chain(
+                    self.custom
+                        .iter()
+                        .map(|emoji| EmojiEntry::Custom(emoji.clone())),
+                )
+                .collect();
+            Arc::new(index_emoji(&entries))
+        });
+        let entries = Arc::new(search_emoji_index(index, &memory.query, EMOJI_SEARCH_LIMIT));
+        memory.found = Some(Arc::new(Found {
+            lists: lists.clone(),
+            query: memory.query.clone(),
+            entries: entries.clone(),
+        }));
+        entries
     }
 
     /// The category tabs: an icon each, named by the category, sharing the row's width.
@@ -660,7 +739,9 @@ impl<'a> EmojiPicker<'a> {
     ) {
         let width = ui.available_width();
         let (list, group) = ui.allocate_exact_size(vec2(width, TAB_HEIGHT), Sense::hover());
-        group.widget_info(|| WidgetInfo::labeled(Role::TabList, true, strings::EMOJI_CATEGORIES));
+        widget_info(&group, &|| {
+            WidgetInfo::labeled(Role::TabList, true, strings::EMOJI_CATEGORIES)
+        });
         ui.painter().hline(
             list.x_range(),
             list.max.y - 0.5,
@@ -687,9 +768,10 @@ impl<'a> EmojiPicker<'a> {
             };
             let response = ui.interact(rect, tab_id, sense);
             let name = strings::emoji_category(tab.id);
-            response.widget_info(|| WidgetInfo::labeled(Role::Tab, true, name));
-            ui.ctx()
-                .accesskit_node_builder(tab_id, |node| node.set_selected(index == selected));
+            widget_info(&response, &|| WidgetInfo::labeled(Role::Tab, true, name));
+            accesskit_node(ui.ctx(), tab_id, &mut |node| {
+                node.set_selected(index == selected);
+            });
             if response.clicked() {
                 pick = Some(index);
             }
@@ -943,9 +1025,9 @@ impl<'a> EmojiPicker<'a> {
         memory.viewport = output.inner_rect.height();
         memory.max_offset = (output.content_size.y - memory.viewport).max(0.0);
         let label_text = name.to_owned();
-        ui.ctx().accesskit_node_builder(grid_id, |node| {
+        accesskit_node(ui.ctx(), grid_id, &mut |node| {
             node.set_role(Role::Grid);
-            node.set_label(label_text);
+            node.set_label(label_text.as_str());
             if let Some(active) = active_node {
                 node.set_active_descendant(active.accesskit_id());
             }
@@ -1071,7 +1153,9 @@ impl<'a> EmojiPicker<'a> {
     ) {
         let drawn_art = self.drawn_art();
         let group = ui.interact(rect, id.with("tones"), Sense::hover());
-        group.widget_info(|| WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE));
+        widget_info(&group, &|| {
+            WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE)
+        });
         let font = self.font(theme.tokens.font_size_lg);
         let current = memory.tone;
         let count = SkinTone::ALL.len();
@@ -1092,7 +1176,7 @@ impl<'a> EmojiPicker<'a> {
             };
             let response = ui.interact(cell, tone_id, sense);
             let name = strings::skin_tone_name(tone.id());
-            response.widget_info(|| {
+            widget_info(&response, &|| {
                 WidgetInfo::selected(Role::RadioButton, true, tone == current, name)
             });
             if response.clicked() {
@@ -1185,7 +1269,7 @@ fn paint_cell(
 ) -> bool {
     let CellLook { art, ring } = look;
     let label = entry.label();
-    response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &label));
+    widget_info(response, &|| WidgetInfo::labeled(Role::Row, true, &label));
     let rect = response.rect;
     let corner = CornerRadius::from(theme.tokens.radius_sm);
     let painter = ui.painter();
@@ -1236,15 +1320,7 @@ fn paint_cell(
 fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Option<usize> {
     let at = memory.active;
     let last = entries.len().checked_sub(1)?;
-    let (left, right, up, down, home, end, now, typed) = ui.input(|i| {
-        let typed: String = i
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                egui::Event::Text(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
+    let (left, right, up, down, home, end) = ui.input(|i| {
         (
             i.key_pressed(Key::ArrowLeft),
             i.key_pressed(Key::ArrowRight),
@@ -1252,8 +1328,6 @@ fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Opt
             i.key_pressed(Key::ArrowDown),
             i.key_pressed(Key::Home),
             i.key_pressed(Key::End),
-            i.time,
-            typed,
         )
     });
     if left {
@@ -1276,28 +1350,21 @@ fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Opt
     if end {
         return Some(last);
     }
-    if typed.trim().is_empty() {
+    // Labels are built only on a pass with typed text.
+    if !ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_)))) {
         return None;
     }
-    if now - memory.typed_at > TYPEAHEAD_TIMEOUT {
-        memory.typed.clear();
-    }
-    memory.typed.push_str(&typed.to_lowercase());
-    memory.typed_at = now;
-    let starts = |index: usize| {
-        entries[index]
-            .label()
-            .to_lowercase()
-            .starts_with(&memory.typed)
-    };
-    let from = if memory.typed.chars().count() == 1 {
-        at + 1
-    } else {
-        at
-    };
-    (from..entries.len())
-        .chain(0..from.min(entries.len()))
-        .find(|&index| starts(index))
+    let labels: Vec<String> = entries.iter().map(EmojiEntry::label).collect();
+    memory
+        .typeahead
+        .step(
+            ui,
+            TYPEAHEAD_PAUSE,
+            TypeaheadFold::Lowercase,
+            at,
+            labels.len(),
+            |index| Some(labels[index].as_str()),
+        )
         .filter(|&index| index != at)
 }
 
@@ -1307,8 +1374,9 @@ fn message(ui: &mut Ui, id: Id, theme: &Theme, text: &str) {
     let response = ui.interact(rect, id.with("message"), Sense::hover());
     crate::common::live_region(ui, response.id, Role::Status, accesskit::Live::Polite);
     let text = text.to_owned();
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_label(text.clone()));
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
+        node.set_label(text.clone());
+    });
     let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
     let galley = ui.painter().layout_no_wrap(text, font, theme.muted());
     let at = Align2::CENTER_CENTER

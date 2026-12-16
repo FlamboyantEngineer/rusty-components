@@ -111,7 +111,7 @@ impl Widget for Checkbox<'_> {
         }
         let checked = *self.checked;
         let enabled = ui.is_enabled();
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::CheckBox, enabled, checked, self.label.text())
         });
         if ui.is_rect_visible(mark) {
@@ -241,8 +241,9 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Res
     }
     let selected = current || response.clicked();
     let enabled = ui.is_enabled();
-    response
-        .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label.text()));
+    crate::common::access::widget_info(&response, &|| {
+        WidgetInfo::selected(Role::RadioButton, enabled, selected, label.text())
+    });
     if ui.is_rect_visible(mark) {
         let painter = ui.painter();
         let border = if selected {
@@ -332,7 +333,9 @@ impl Widget for Switch<'_> {
         }
         let on = *self.on;
         let enabled = ui.is_enabled();
-        response.widget_info(|| WidgetInfo::selected(Role::Switch, enabled, on, self.label.text()));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::selected(Role::Switch, enabled, on, self.label.text())
+        });
         if ui.is_rect_visible(track) {
             let fade = |color: Color32| {
                 if enabled {
@@ -505,7 +508,7 @@ fn segmented_core(
         .collect();
     let total: f32 = widths.iter().sum::<f32>() + 2.0;
     let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
-    group.widget_info(|| WidgetInfo::new(Role::RadioGroup));
+    crate::common::access::widget_info(&group, &|| WidgetInfo::new(Role::RadioGroup));
     let corner = rusty_theme::radius(tokens.radius);
     let enabled = ui.is_enabled();
     let fade = |color: Color32| {
@@ -566,7 +569,7 @@ fn segmented_core(
         };
         let response = ui.interact(rect, id, sense);
         let selected = selected_index == Some(index);
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
         });
         if response.clicked() {

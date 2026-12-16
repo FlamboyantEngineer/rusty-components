@@ -38,7 +38,7 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.data_mut(|data| data.insert_temp(installed_id(), cfg!(feature = "geist")));
 }
 
-fn installed_id() -> egui::Id {
+pub(crate) fn installed_id() -> egui::Id {
     egui::Id::unique("rusty-theme-fonts")
 }
 

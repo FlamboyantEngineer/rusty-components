@@ -358,7 +358,9 @@ impl Breadcrumb {
         }
         let response = row.response;
         let name = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Navigation, enabled, &name));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Navigation, enabled, &name)
+        });
         BreadcrumbResponse {
             response,
             action,
@@ -399,7 +401,7 @@ impl Breadcrumb {
         };
         let response = ui.interact(rect, id, sense);
         let text = crumb.label.clone();
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Link, active, &text);
             if current {
                 info.selected = Some(true);

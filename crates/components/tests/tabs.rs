@@ -428,3 +428,37 @@ fn fitting_tabs_leave_the_wheel_to_the_page() {
         .top();
     assert!(moved < top - 50.0, "the page scrolled: {top} -> {moved}");
 }
+
+// RC-TABS-1.8: a disabled tab refuses presses, and the arrows wrap past it.
+#[test]
+fn disabled_tabs_are_skipped_and_refused() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 120.0))
+        .build_ui_state(
+            |ui, current: &mut &'static str| {
+                Tabs::new(
+                    current,
+                    [("Notes", "Notes"), ("Drafts", "Drafts"), ("Ideas", "Ideas")],
+                )
+                .disabled(vec![false, true, false])
+                .counts(vec![3, 0, 120])
+                .show(ui);
+            },
+            "Notes",
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Tab, "Drafts").click();
+    harness.run();
+    assert_eq!(*harness.state(), "Notes");
+    harness.get_by_role_and_label(Role::Tab, "Notes").focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(*harness.state(), "Ideas");
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(*harness.state(), "Notes");
+    harness.key_press(Key::End);
+    harness.run();
+    assert_eq!(*harness.state(), "Ideas");
+}

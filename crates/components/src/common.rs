@@ -1,5 +1,12 @@
-//! What several widgets share: tones, focus rings, overlay frames and text layout.
+//! What several widgets share: tones, focus rings, overlay frames and text layout, and the
+//! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
+//! memory and a keyed memo ([`memory`]), and a field's Enter and Escape ([`keys`]).
 
+pub(crate) mod access;
+pub(crate) mod keys;
+pub(crate) mod memory;
+
+use self::access::accesskit_node;
 use std::sync::Arc;
 
 use egui::{
@@ -140,6 +147,101 @@ pub fn overlay_frame(theme: &Theme) -> Frame {
         .inner_margin(Margin::same(4))
 }
 
+/// A raised surface: `--ref-raised` fill, a 1 px `--ref-border`, `corner` and the token shadow,
+/// `padding` inside (menus, popovers, tooltips, toasts and toolbars differ only in these two).
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin) -> Frame {
+    Frame::new()
+        .fill(theme.raised())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(corner)
+        .shadow(rusty_theme::shadow(theme))
+        .inner_margin(padding)
+}
+
+/// [`raised_frame`]'s shadow and surface as one shape, for content already laid out: set it into
+/// a shape slot reserved before the content.
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) fn raised_shape(theme: &Theme, rect: Rect, corner: CornerRadius) -> egui::Shape {
+    egui::Shape::Vec(vec![
+        rusty_theme::shadow(theme).as_shape(rect, corner).into(),
+        egui::epaint::RectShape::new(
+            rect,
+            corner,
+            theme.raised(),
+            Stroke::new(1.0, theme.border()),
+            StrokeKind::Inside,
+        )
+        .into(),
+    ])
+}
+
+/// Whether the focused widget lies inside `rect` (as drawn last pass).
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
+    rect.is_some_and(|rect| {
+        ctx.memory(egui::Memory::focused)
+            .and_then(|focused| ctx.read_response(focused))
+            .is_some_and(|response| rect.contains_rect(response.rect))
+    })
+}
+
+/// Trailing controls laid out by the width they took last frame, so the content before them can
+/// be sized first and the reading and tab order stay start to end. The width lives under the
+/// row's key; a change of more than half a pixel is stored and asks for one more frame.
+#[derive(Clone, Copy, Debug)]
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) struct Trail {
+    key: egui::Id,
+    /// The width the controls took last frame, 0 when there were none.
+    pub(crate) width: f32,
+}
+
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+impl Trail {
+    /// The trail of `key` with the width it measured last frame.
+    pub(crate) fn remembered(ctx: &egui::Context, key: egui::Id) -> Self {
+        Self {
+            key,
+            width: memory::load(ctx, key).unwrap_or(0.0),
+        }
+    }
+
+    /// Draws the controls left to right in `rect`, centred across it, `gap` apart, measures them
+    /// and remembers the width for the next frame. Returns what `draw` returned.
+    pub(crate) fn show<R>(
+        self,
+        ui: &mut Ui,
+        rect: Rect,
+        gap: f32,
+        draw: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        let mut draw = Some(draw);
+        let mut inner = None;
+        self.show_dyn(ui, rect, gap, &mut |ui| {
+            inner = draw.take().map(|draw| draw(ui));
+        });
+        inner.expect("the trail draws its controls once")
+    }
+
+    fn show_dyn(self, ui: &mut Ui, rect: Rect, gap: f32, draw: &mut dyn FnMut(&mut Ui)) {
+        let mut trail = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(self.key)
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        trail.spacing_mut().item_spacing.x = gap;
+        draw(&mut trail);
+        let used = trail.min_rect().width();
+        let measured = if used > 0.5 { used } else { 0.0 };
+        if (measured - self.width).abs() > 0.5 {
+            memory::store(ui.ctx(), self.key, measured);
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
 /// Lays out one line of text without wrapping; paint it with the widget's text color as the
 /// fallback, which a `RichText` color overrides.
 pub fn galley(ui: &Ui, text: impl Into<WidgetText>, font: FontId) -> Arc<Galley> {
@@ -158,7 +260,7 @@ pub(crate) fn live_region(
     role: egui::accesskit::Role,
     live: egui::accesskit::Live,
 ) {
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(role);
         node.set_live(live);
         node.set_live_atomic();
@@ -185,6 +287,32 @@ pub(crate) fn row_with_trail(
     gap: f32,
     main: impl FnOnce(&mut Ui),
     trail: impl FnOnce(&mut Ui),
+) -> Rect {
+    let (mut main, mut trail) = (Some(main), Some(trail));
+    row_with_trail_dyn(
+        ui,
+        id,
+        (cross, lead, gap),
+        &mut |ui| {
+            if let Some(main) = main.take() {
+                main(ui);
+            }
+        },
+        &mut |ui| {
+            if let Some(trail) = trail.take() {
+                trail(ui);
+            }
+        },
+    )
+}
+
+/// [`row_with_trail`]'s body, compiled once.
+fn row_with_trail_dyn(
+    ui: &mut Ui,
+    id: egui::Id,
+    (cross, lead, gap): (egui::Align, f32, f32),
+    main: &mut dyn FnMut(&mut Ui),
+    trail: &mut dyn FnMut(&mut Ui),
 ) -> Rect {
     let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let width = ui.available_width();
@@ -270,6 +398,7 @@ pub(crate) fn row_scope<R>(
     )
 }
 
+#[cfg(feature = "conversation")]
 /// Takes out the typing (text, keys, pastes) that came after the event at `index` this pass, so a
 /// completion list's choice lands first and what was typed after it lands next pass, as a
 /// browser handles the keys in order: Enter on a suggestion, then "and" typed before the next
@@ -292,6 +421,7 @@ pub(crate) fn defer_typing_after(ui: &Ui, index: usize) -> Vec<egui::Event> {
     })
 }
 
+#[cfg(feature = "conversation")]
 /// Puts typing [`defer_typing_after`] took out back before this pass's events.
 pub(crate) fn replay_typing(ui: &Ui, deferred: &mut Vec<egui::Event>) {
     if deferred.is_empty() {

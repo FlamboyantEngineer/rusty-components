@@ -136,13 +136,6 @@ impl List<'_, '_> {
                                     Row::Option(option) => {
                                         let selected = selected.contains(&option.id);
                                         let blocked_now = blocked.contains(&option.id);
-                                        let shown;
-                                        let option = if blocked_now && !option.disabled {
-                                            shown = (*option).clone().disabled(true);
-                                            &shown
-                                        } else {
-                                            *option
-                                        };
                                         let parts = option_row(
                                             ui,
                                             id.with(("option", option.id.as_str())),
@@ -156,6 +149,7 @@ impl List<'_, '_> {
                                                 tree: tree
                                                     .and_then(|looks| looks.get(&option.id))
                                                     .copied(),
+                                                blocked: blocked_now,
                                             },
                                         );
                                         if parts.expand.is_some_and(|part| part.clicked()) {

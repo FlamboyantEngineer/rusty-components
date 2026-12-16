@@ -1,0 +1,131 @@
+//! Enter and Escape as a field reads them: never while an input method composes, so the Enter
+//! that confirms a composition is the input method's (RC-TEXT-FIELD-2.1).
+
+use egui::{Event, ImeEvent, Key, Ui};
+
+/// Which presses of Enter and Escape a field takes. Fields differ, so each says its own rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CommitRule {
+    /// Enter counts only with no modifier held.
+    pub(crate) plain_enter: bool,
+    /// Enter counts only on the first press, not on key repeat.
+    pub(crate) first_enter: bool,
+    /// Escape counts only with no modifier held.
+    pub(crate) plain_escape: bool,
+}
+
+/// The Enter and Escape a field took this pass.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CommitKeys {
+    pub(crate) enter: bool,
+    pub(crate) escape: bool,
+}
+
+/// Reads this pass's Enter and Escape by `rule`, outside an input method composition, and keeps
+/// `composing` (the field's own memory of it) up to date with the composition events, in order.
+pub(crate) fn commit_keys(ui: &Ui, composing: &mut bool, rule: CommitRule) -> CommitKeys {
+    ui.input(|input| read_commit_keys(&input.events, composing, rule))
+}
+
+fn read_commit_keys(events: &[Event], composing: &mut bool, rule: CommitRule) -> CommitKeys {
+    let mut keys = CommitKeys::default();
+    for event in events {
+        match event {
+            Event::Ime(ImeEvent::Preedit { text, .. }) => *composing = !text.is_empty(),
+            Event::Ime(ImeEvent::Commit(_)) => *composing = false,
+            Event::Key {
+                key: Key::Enter,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } if !*composing
+                && (!rule.plain_enter || modifiers.is_none())
+                && (!rule.first_enter || !*repeat) =>
+            {
+                keys.enter = true;
+            }
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+                modifiers,
+                ..
+            } if !*composing && (!rule.plain_escape || modifiers.is_none()) => {
+                keys.escape = true;
+            }
+            _ => {}
+        }
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::Modifiers;
+
+    use super::*;
+
+    fn key(key: Key, modifiers: Modifiers, repeat: bool) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers,
+        }
+    }
+
+    fn preedit(text: &str) -> Event {
+        Event::Ime(ImeEvent::Preedit {
+            text: text.to_owned(),
+            active_range_chars: None,
+        })
+    }
+
+    // RC-TEXT-FIELD-2.1: the Enter that confirms a composition is the input method's; the next
+    // one, after the commit, is the field's.
+    #[test]
+    fn leaves_enter_inside_a_composition_to_the_input_method() {
+        let mut composing = false;
+        let rule = CommitRule::default();
+        let events = [preedit("ka"), key(Key::Enter, Modifiers::NONE, false)];
+        let keys = read_commit_keys(&events, &mut composing, rule);
+        assert_eq!(keys, CommitKeys::default());
+        assert!(composing);
+        let events = [
+            Event::Ime(ImeEvent::Commit("か".to_owned())),
+            key(Key::Enter, Modifiers::NONE, false),
+            key(Key::Escape, Modifiers::NONE, false),
+        ];
+        let keys = read_commit_keys(&events, &mut composing, rule);
+        assert!(keys.enter && keys.escape);
+        assert!(!composing);
+    }
+
+    #[test]
+    fn applies_the_fields_rule() {
+        let mut composing = false;
+        let events = [
+            key(Key::Enter, Modifiers::SHIFT, false),
+            key(Key::Escape, Modifiers::SHIFT, false),
+        ];
+        let any = read_commit_keys(&events, &mut composing, CommitRule::default());
+        assert!(any.enter && any.escape);
+        let plain = CommitRule {
+            plain_enter: true,
+            plain_escape: true,
+            ..CommitRule::default()
+        };
+        assert_eq!(
+            read_commit_keys(&events, &mut composing, plain),
+            CommitKeys::default()
+        );
+        let repeated = [key(Key::Enter, Modifiers::NONE, true)];
+        let first = CommitRule {
+            first_enter: true,
+            ..CommitRule::default()
+        };
+        assert!(!read_commit_keys(&repeated, &mut composing, first).enter);
+        assert!(read_commit_keys(&repeated, &mut composing, CommitRule::default()).enter);
+    }
+}

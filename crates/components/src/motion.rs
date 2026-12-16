@@ -120,6 +120,7 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
             tween.from.lerp(tween.to, ease.at(elapsed / seconds))
         }
     };
+    // Only a new target is written: a value at rest or on its way costs a read, not a write.
     let tween = match stored {
         Some(tween) if tween.to == target => tween,
         Some(tween) => Tween {
@@ -133,7 +134,9 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
             start: now,
         },
     };
-    ctx.data_mut(|data| data.insert_temp(id, tween));
+    if stored.is_none_or(|stored| stored.to != target) {
+        ctx.data_mut(|data| data.insert_temp(id, tween));
+    }
     let value = at(&tween);
     if value != target {
         ctx.request_repaint();
@@ -210,6 +213,7 @@ pub(crate) fn entrance<R>(
     inner
 }
 
+#[cfg(feature = "conversation")]
 /// Shows `content` while `open`, its height easing open and closed over `seconds` with the
 /// content clipped to it, as a panel with `transition: height` does (RC-MOTION-1.6). Returns
 /// what `content` returned while it is drawn.
@@ -242,7 +246,9 @@ pub(crate) fn reveal<R>(
     child.shrink_clip_rect(Rect::from_min_size(top, egui::vec2(width, clip)));
     let inner = content(&mut child);
     let height = child.min_rect().height();
-    ui.data_mut(|data| data.insert_temp(height_id, height));
+    if full.is_none_or(|full| (full - height).abs() > 0.5) {
+        ui.data_mut(|data| data.insert_temp(height_id, height));
+    }
     ui.advance_cursor_after_rect(Rect::from_min_size(
         top,
         egui::vec2(child.min_rect().width(), height.min(clip)),

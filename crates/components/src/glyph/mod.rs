@@ -135,7 +135,7 @@ impl Glyph {
         for stroke in self.drawing_strokes() {
             let stroke_color = stroke.color.unwrap_or(color);
             let stroke_width = stroke.width.unwrap_or(width);
-            for subpath in path::flatten(stroke.d, 0.25) {
+            for subpath in path::flattened(stroke.d).iter() {
                 let points = view.points(&subpath.points);
                 if let Some(fill) = stroke.fill {
                     draw::fill(painter, &points, fill);
@@ -173,7 +173,7 @@ impl Glyph {
     pub fn paint_filled(self, painter: &Painter, rect: Rect, color: Color32) {
         let view = ViewBox::new(rect);
         for stroke in self.drawing_strokes() {
-            for subpath in path::flatten(stroke.d, 0.25) {
+            for subpath in path::flattened(stroke.d).iter() {
                 if subpath.closed && subpath.points.len() >= 3 {
                     draw::fan(painter, &view.points(&subpath.points), color);
                 }
@@ -187,6 +187,22 @@ impl Glyph {
 mod tests {
     use super::*;
     use egui::Pos2;
+
+    // RC-GLYPH-1.2: the points kept for painting are the path data's own, flattened once.
+    #[test]
+    fn kept_points_equal_the_flattened_path() {
+        for glyph in Glyph::ALL {
+            for stroke in glyph.strokes() {
+                let kept = path::flattened(stroke.d);
+                assert_eq!(&*kept, path::flatten(stroke.d, 0.25).as_slice());
+                assert!(
+                    std::sync::Arc::ptr_eq(&kept, &path::flattened(stroke.d)),
+                    "{} is flattened again",
+                    glyph.name()
+                );
+            }
+        }
+    }
 
     // RC-GLYPH-1.2: every glyph's path data parses into strokes inside its view box.
     #[test]

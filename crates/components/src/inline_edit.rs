@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    Event, IdSalt, ImeEvent, Key, Modifiers, Rect, Response, RichText, Role, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit,
+    IdSalt, Key, Modifiers, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, WidgetInfo, accesskit,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
@@ -15,6 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, Glyph, InlineError, Variant,
     common::focus_visible,
+    common::keys::{CommitKeys, CommitRule, commit_keys},
     field::{FrameState, ValidationStatus},
     strings,
     text_field::{TextBox, text_box},
@@ -408,32 +409,18 @@ impl<'a> InlineEdit<'a> {
         // Enter and Escape, read before the text box sees them, against last frame's focus:
         // egui drops focus on Escape before the frame starts.
         let text_focused_before = ui.memory(|m| m.has_focus(control_id)) || had_focus;
-        let mut enter = false;
-        let mut escape = false;
-        if text_focused_before {
-            ui.input(|input| {
-                for event in &input.events {
-                    match event {
-                        Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                            memory.composing = !text.is_empty();
-                        }
-                        Event::Ime(ImeEvent::Commit(_)) => memory.composing = false,
-                        Event::Key {
-                            key: Key::Enter,
-                            pressed: true,
-                            modifiers,
-                            ..
-                        } if !memory.composing && modifiers.is_none() => enter = true,
-                        Event::Key {
-                            key: Key::Escape,
-                            pressed: true,
-                            ..
-                        } if !memory.composing => escape = true,
-                        _ => {}
-                    }
-                }
-            });
-        }
+        let CommitKeys { mut enter, escape } = if text_focused_before {
+            commit_keys(
+                ui,
+                &mut memory.composing,
+                CommitRule {
+                    plain_enter: true,
+                    ..CommitRule::default()
+                },
+            )
+        } else {
+            CommitKeys::default()
+        };
         // An Enter on the save or cancel button is the button's own press.
         let on_button = ui.memory(|m| m.has_focus(save_id) || m.has_focus(cancel_id));
         if on_button {

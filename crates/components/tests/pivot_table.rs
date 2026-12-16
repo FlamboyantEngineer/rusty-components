@@ -357,3 +357,58 @@ fn the_field_chooser_moves_fields_and_picks_aggregations() {
     harness.get_by_role_and_label(Role::ColumnHeader, "Average of Boxes");
     assert_eq!(harness.state().layout_changes, 2);
 }
+
+#[test]
+fn a_revision_keeps_the_pivot_until_the_records_or_layout_change() {
+    // RC-PIVOT-TABLE-1.4
+    let reads = Rc::new(std::cell::Cell::new(0_usize));
+    let counted = Rc::clone(&reads);
+    let state = PivotTableState::new(layout(&["region"], &[], vec![boxes()]));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 600.0))
+        .build_ui_state(
+            move |ui, (state, revision): &mut (PivotTableState, u64)| {
+                let records = sales();
+                let fields = [
+                    PivotField::new("region", "Region"),
+                    PivotField::new("year", "Year"),
+                    PivotField::new("boxes", "Boxes"),
+                ];
+                let counted = Rc::clone(&counted);
+                let read = move |sale: &Sale, field: &str| {
+                    counted.set(counted.get() + 1);
+                    read(sale, field)
+                };
+                let _ = PivotTable::new("Sales", &records, &fields, read)
+                    .revision(*revision)
+                    .show(ui, state);
+            },
+            (state, 1),
+        );
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "North")
+            .is_some()
+    );
+    // An idle pass reads no record.
+    reads.set(0);
+    harness.run();
+    assert_eq!(reads.get(), 0);
+    // A new layout pivots again.
+    harness.state_mut().0.layout = layout(&["region"], &["year"], vec![boxes()]);
+    harness.run();
+    assert!(reads.get() > 0);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ColumnHeader, "2026")
+            .is_some()
+    );
+    reads.set(0);
+    harness.run();
+    assert_eq!(reads.get(), 0);
+    // So does a new revision.
+    harness.state_mut().1 = 2;
+    harness.run();
+    assert!(reads.get() > 0);
+}

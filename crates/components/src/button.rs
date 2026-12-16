@@ -399,7 +399,6 @@ impl Widget for Button {
         };
         let gap = if size == Size::Xs { 4.0 } else { 6.0 };
 
-        let label_text = this.label.text().to_owned();
         let label = (!this.icon_only)
             .then(|| galley(ui, this.label.clone(), theme.font(font_size, weight)));
         let glyphs =
@@ -436,8 +435,8 @@ impl Widget for Button {
             Sense::CLICK
         };
         let (rect, response) = ui.allocate_exact_size(desired, sense);
-        response.widget_info(|| {
-            let name = this.name.as_deref().unwrap_or(&label_text);
+        crate::common::access::widget_info(&response, &|| {
+            let name = this.name.as_deref().unwrap_or_else(|| this.label.text());
             let mut info = WidgetInfo::labeled(Role::Button, enabled, name);
             if this.selected {
                 info.selected = Some(true);
@@ -527,7 +526,7 @@ impl Widget for Button {
         }
         let response = match (this.tooltip, this.icon_only) {
             (Some(text), _) => tooltip(response, text),
-            (None, true) => tooltip(response, label_text),
+            (None, true) => tooltip(response, this.label.text().to_owned()),
             (None, false) => response,
         };
         if this.pending || !enabled {
@@ -562,6 +561,7 @@ impl<'a> ToggleButton<'a> {
         }
     }
 
+    #[cfg(feature = "conversation")]
     /// A toggle drawn as `button`.
     pub(crate) fn from_button(on: &'a mut bool, button: Button) -> Self {
         Self { on, button }
@@ -582,8 +582,9 @@ impl Widget for ToggleButton<'_> {
             *self.on = !*self.on;
             response.mark_changed();
         }
-        response
-            .widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), *self.on, &label));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::selected(Role::Button, ui.is_enabled(), *self.on, &label)
+        });
         response
     }
 }

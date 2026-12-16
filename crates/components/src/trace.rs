@@ -66,18 +66,21 @@ impl TraceLine {
         }
     }
 
+    #[cfg(feature = "conversation")]
     /// A busy indicator after the title (`ui-chat-steps__spinner`).
     pub(crate) fn trailing(mut self, icon: Option<TraceIcon>) -> Self {
         self.trailing = icon;
         self
     }
 
+    #[cfg(feature = "conversation")]
     /// Sweeps a brighter band of color across the title, as work in progress.
     pub(crate) fn shimmer(mut self, shimmer: bool) -> Self {
         self.shimmer = shimmer;
         self
     }
 
+    #[cfg(feature = "conversation")]
     /// Draws the line at `size` rather than the trace's own text size.
     pub(crate) fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
@@ -311,7 +314,9 @@ impl TraceUi<'_> {
         let size = line.paint(ui, ui.cursor().min, max, false);
         let (_, response) = ui.allocate_exact_size(size, Sense::hover());
         let name = line.into_name();
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, &name)
+        });
         response
     }
 
@@ -394,7 +399,7 @@ impl TraceUi<'_> {
         }
         let open = *expanded;
         let name = line.into_name();
-        trigger.widget_info(|| {
+        crate::common::access::widget_info(&trigger, &|| {
             let mut info = WidgetInfo::labeled(Role::Button, true, &name);
             info.selected = Some(open);
             info

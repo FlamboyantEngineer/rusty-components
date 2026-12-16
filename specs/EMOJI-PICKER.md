@@ -38,7 +38,7 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   focus inset while the keyboard moved focus there. Left, Right, Up and Down move the active
   emoji in two dimensions (Down from a row above a shorter last row lands on its last emoji),
   Home and End to the first and last, typed letters to the next label starting with them
-  (forgotten after a second); a click or Enter chooses. The arrows never leave the grid.
+  (not while Command or Alt is held; forgotten after a second); a click or Enter chooses. The arrows never leave the grid.
 - **1.4** Choosing reports the selection once in `chosen`: for a standard emoji its record, the
   glyph and hexcode in the current tone and the tone applied (`Default` for one that takes
   none); for a custom emoji its record. The emoji's key then leads the recent list, at most 24
@@ -100,8 +100,10 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
 - **5.1** `art` chooses how the picker draws each standard emoji, the tab icons, the preview
   and the tone hands; `EmojiArt::available` resolves what the build and platform allow.
   `EmojiArt::System`, the default with the `system-emoji` feature, draws the system's color
-  emoji font. Natively that is the first installed of Apple Color Emoji, Segoe UI Emoji, Noto
-  Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels (found with fontdb, read once), and
+  emoji font. Natively that is the platform's own at its usual path (Apple Color Emoji on macOS,
+  Segoe UI Emoji on Windows, Noto Color Emoji elsewhere), else the first installed of Apple
+  Color Emoji, Segoe UI Emoji, Noto Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels
+  (found with fontdb once; the file is mapped for each glyph it shapes or draws, not copied), and
   an emoji is drawn when the font shapes its text (without variation selectors) to one glyph
   with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash. The native
   availability check excludes monochrome letters in mixed fonts such as Segoe UI Emoji.

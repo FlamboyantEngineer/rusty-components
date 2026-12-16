@@ -5,11 +5,7 @@
 mod inline;
 mod rows;
 
-use std::{
-    collections::BTreeSet,
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
-};
+use std::{collections::BTreeSet, hash::Hash, sync::Arc};
 
 use egui::{
     Align, Color32, CornerRadius, FontId, Id, IdSalt, Key, Layout, Margin, Modifiers, Rect,
@@ -29,7 +25,7 @@ pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 
 use crate::{
     Button, Glyph, Variant,
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, memory::memo, paint_focus_inset},
     sideways_scroll::scroll_sideways,
     strings,
 };
@@ -77,7 +73,6 @@ pub struct TextDiff<'a> {
 struct State {
     /// Names the pair of texts the rest belongs to.
     key: u64,
-    blocks: Arc<Vec<DiffBlock>>,
     expanded: BTreeSet<usize>,
     current: Option<usize>,
     /// A line to focus once drawn: its id and whether it sits in the new pane.
@@ -89,6 +84,13 @@ struct State {
     widgets: Vec<Rect>,
     /// The navigation's width last frame, to lay it out from the right.
     navigation: f32,
+}
+
+/// The diff of the two texts, kept in the shared memo while they stay the same.
+struct Diffed {
+    blocks: Vec<DiffBlock>,
+    /// The largest line number in `blocks`, which sizes the number columns.
+    last_number: usize,
 }
 
 /// A pane's columns, in screen points.
@@ -172,7 +174,8 @@ impl<'a> TextDiff<'a> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("rusty-text-diff", &self.id_salt));
         let mut state = self.load(ui, id);
-        let counts = count_changes(&state.blocks);
+        let diffed = self.diffed(ui, id, state.key);
+        let counts = count_changes(&diffed.blocks);
         let mut target = Self::navigation_keys(ui, &state, counts.changes);
         let root = egui::Frame::new()
             .fill(theme.canvas())
@@ -184,17 +187,16 @@ impl<'a> TextDiff<'a> {
                 Self::header(ui, &theme, &mut state, counts, &mut target);
                 if let Some(change) = target {
                     state.current = Some(change);
-                    state.focus = first_line_of(&state.blocks, change, self.layout);
+                    state.focus = first_line_of(&diffed.blocks, change, self.layout);
                 }
                 let max_height = self.max_height;
-                let blocks = Arc::clone(&state.blocks);
                 egui::ScrollArea::vertical()
                     .id_salt(id.with("scroll"))
                     .max_height(max_height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        self.body(ui, &theme, id, &blocks, &mut state);
+                        self.body(ui, &theme, id, &diffed, &mut state);
                     });
             });
         let response = root.response;
@@ -215,19 +217,31 @@ impl<'a> TextDiff<'a> {
     /// The state for these texts: the last frame's, or a fresh one when either text changed, so
     /// opened folds and the current change reset (RC-TEXT-DIFF-1.6, 2.2).
     fn load(&self, ui: &Ui, id: Id) -> State {
-        let mut hasher = DefaultHasher::new();
-        (self.old_text, self.new_text).hash(&mut hasher);
-        let key = hasher.finish();
+        let key = egui::util::hash((self.old_text, self.new_text));
         let state: Option<State> = ui.data(|data| data.get_temp(id));
         match state {
-            Some(state) if state.key == key && !state.blocks.is_empty() => state,
+            Some(state) if state.key == key && state.navigation > 0.0 => state,
             _ => State {
                 key,
-                blocks: Arc::new(diff_blocks(self.old_text, self.new_text)),
                 navigation: 64.0,
                 ..State::default()
             },
         }
+    }
+
+    /// The diff of the texts `key` names, from the shared memo.
+    fn diffed(&self, ui: &Ui, id: Id, key: u64) -> Arc<Diffed> {
+        memo(ui.ctx(), id.with("diff"), &key, || {
+            let blocks = diff_blocks(self.old_text, self.new_text);
+            let last_number = blocks.iter().flat_map(block_lines).fold(0, |most, line| {
+                most.max(line.line.old_number.unwrap_or(0))
+                    .max(line.line.new_number.unwrap_or(0))
+            });
+            Arc::new(Diffed {
+                blocks,
+                last_number,
+            })
+        })
     }
 
     /// `n` and `p` while focus is inside the diff, outside its line widgets and text inputs
@@ -313,24 +327,14 @@ impl<'a> TextDiff<'a> {
     }
 
     /// The rows inside the scrolling body: the panes' groups, lines, folds and widgets.
-    fn body(
-        &mut self,
-        ui: &mut Ui,
-        theme: &Theme,
-        id: Id,
-        blocks: &[DiffBlock],
-        state: &mut State,
-    ) {
+    fn body(&mut self, ui: &mut Ui, theme: &Theme, id: Id, diffed: &Diffed, state: &mut State) {
+        let blocks = diffed.blocks.as_slice();
         let tokens = theme.tokens;
         let split = self.layout == TextDiffLayout::Split;
         let font = theme.mono(tokens.font_size_sm);
         let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        let last = blocks.iter().flat_map(block_lines).fold(0, |most, line| {
-            most.max(line.line.old_number.unwrap_or(0))
-                .max(line.line.new_number.unwrap_or(0))
-        });
         // `.ui-text-diff__number { min-width: 3ch; padding: 0 8px }`.
-        let digits = last.to_string().len().max(3);
+        let digits = diffed.last_number.to_string().len().max(3);
         let metrics = Metrics {
             number_width: digits as f32 * char_width + 16.0,
             font,
@@ -411,7 +415,34 @@ impl<'a> TextDiff<'a> {
         let rows = diff_rows(blocks, split, self.context, &expanded);
         let mut widths = [0.0_f32; 2];
         state.widgets.clear();
+        // Without line widgets every line row has the same height, so a run of rows out of view
+        // takes one allocation of its height instead of one per row; the line to focus and the
+        // focused line are always drawn (RC-TEXT-DIFF-1.7).
+        let skip_hidden = self.line_widget.is_none();
+        let focused = ui.memory(egui::Memory::focused);
+        let mut hidden = 0.0_f32;
         for row in &rows {
+            if skip_hidden && let Row::Line { old, new, .. } = row {
+                let top = ui.cursor().min.y + hidden;
+                let rect = Rect::from_min_size(pos2(left, top), vec2(width, ROW_HEIGHT));
+                let kept = [*old, *new].into_iter().flatten().any(|line| {
+                    state
+                        .focus
+                        .as_ref()
+                        .is_some_and(|(focus, _)| *focus == line.line.id)
+                        || focused.is_some_and(|focused| {
+                            (0..2).any(|pane| focused == id.with(("line", pane, &line.line.id)))
+                        })
+                });
+                if !ui.is_rect_visible(rect) && !kept {
+                    hidden += ROW_HEIGHT;
+                    continue;
+                }
+            }
+            if hidden > 0.0 {
+                ui.allocate_exact_size(vec2(width, hidden), Sense::hover());
+                hidden = 0.0;
+            }
             match row {
                 Row::Fold(fold) => {
                     let (rect, _) =
@@ -438,6 +469,9 @@ impl<'a> TextDiff<'a> {
                     self.widgets(ui, theme, &sides, state);
                 }
             }
+        }
+        if hidden > 0.0 {
+            ui.allocate_exact_size(vec2(width, hidden), Sense::hover());
         }
         for (index, width) in widths.iter().enumerate() {
             state.widths[index] = state.widths[index].max(*width);

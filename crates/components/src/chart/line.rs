@@ -2,10 +2,10 @@
 
 use std::hash::Hash;
 
-use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Pos2, Shape, Stroke, Ui, pos2};
 use rusty_theme::Theme;
 
-use super::frame::{self, LegendItem, Parts, RefAxis, Side, Table, Tick};
+use super::frame::{self, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
@@ -273,21 +273,14 @@ impl LineChart {
         let values = read
             .iter()
             .fold(Spread::EMPTY, |spread, series| spread.merge(series.values));
-        let legend = self
-            .options
-            .show_legend
-            .unwrap_or(self.series.len() > 1 || !memory.hidden.is_empty())
-            .then(|| {
-                self.series
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, series)| LegendItem {
-                        id: series.id.clone(),
-                        label: series.label.clone(),
-                        color: series_color(&theme, slot, series.tone),
-                    })
-                    .collect()
-            });
+        let legend = self.options.legend(
+            &theme,
+            self.series.len() > 1 || !memory.hidden.is_empty(),
+            &mut self
+                .series
+                .iter()
+                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
+        );
         let mut summary = values_summary(read.len(), values, &self.references, false);
         let marked: Vec<String> = self
             .x_references
@@ -330,7 +323,6 @@ impl LineChart {
         dates: bool,
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let width = ui.available_width();
         // The plot leaves 8 above, 24 below and 24 to the right (RC-CHART-4.6).
         let (top, bottom, right) = (8.0, 24.0, 24.0);
         let length = self.height - top - bottom;
@@ -346,14 +338,7 @@ impl LineChart {
         );
         let left =
             frame::widest_label(ui, values.ticks().into_iter().map(|t| values.label(t))) + 12.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, self.height), Sense::hover());
-        let plot = Rect::from_min_max(
-            pos2(rect.min.x + left, rect.min.y + top),
-            pos2(
-                (rect.max.x - right).max(rect.min.x + left),
-                rect.max.y - bottom,
-            ),
-        );
+        let (rect, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
         let values = Linear {
             range: (plot.max.y, plot.min.y),
             ..values
@@ -383,23 +368,9 @@ impl LineChart {
                 })
                 .collect()
         } else {
-            xscale
-                .ticks()
-                .into_iter()
-                .map(|x| Tick {
-                    position: xscale.map(x),
-                    label: xscale.label(x),
-                })
-                .collect()
+            xscale.tick_marks()
         };
-        let y_ticks: Vec<Tick> = values
-            .ticks()
-            .into_iter()
-            .map(|y| Tick {
-                position: values.map(y),
-                label: values.label(y),
-            })
-            .collect();
+        let y_ticks = values.tick_marks();
         frame::paint_axis(ui, plot, Side::Left, &y_ticks, true);
         frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, false);
         frame::paint_references(ui, plot, RefAxis::Up, &self.references, &|value| {

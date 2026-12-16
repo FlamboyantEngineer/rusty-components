@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use egui::{
-    Color32, CornerRadius, EventFilter, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense,
-    Stroke, StrokeKind, TextEdit, Ui, accesskit, pos2,
+    Color32, CornerRadius, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, accesskit, pos2,
     text::{LayoutJob, TextFormat, TextWrapping},
     vec2,
 };
@@ -461,16 +461,7 @@ impl TagsLayout<'_, '_> {
             if response.has_focus() {
                 out.focused = true;
                 ui.data_mut(|data| data.insert_temp(memory_id, tag.key.clone()));
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        tag_id,
-                        EventFilter {
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
+                crate::fit::hold_arrows_of(ui, tag_id);
                 self.keys(ui, index, &mut out, &mut move_to, &mut remove_at, selection);
             }
 

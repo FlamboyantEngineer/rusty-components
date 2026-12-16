@@ -10,11 +10,16 @@ use std::ops::Range;
 
 use egui::{
     Color32, CornerRadius, FontId, Galley, Pos2, Rect, Shape,
-    text::{CCursor, CCursorRange, LayoutJob, TextFormat},
+    text::{CCursor, LayoutJob, TextFormat},
 };
-use rusty_theme::{Theme, Weight};
 
+// The composers' editing helpers.
+#[cfg(feature = "conversation")]
 use crate::text_mask::MaskEdit;
+#[cfg(feature = "conversation")]
+use egui::text::CCursorRange;
+#[cfg(feature = "conversation")]
+use rusty_theme::{Theme, Weight};
 
 /// A token of a text box's text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +49,7 @@ pub(crate) struct TokenLook {
 }
 
 impl TokenLook {
+    #[cfg(feature = "conversation")]
     /// `.ui-message-composer__pill`: the accent tinted subtly over the surface, the text in
     /// medium weight and the small radius.
     pub(crate) fn new(theme: &Theme, font: &FontId, color: Color32) -> Self {
@@ -182,6 +188,7 @@ pub(crate) fn char_index(text: &str, at: usize) -> usize {
         .map_or_else(|| text.chars().count(), |head| head.chars().count())
 }
 
+#[cfg(feature = "conversation")]
 /// The byte offset of character `index`.
 pub(crate) fn byte_index(text: &str, index: usize) -> usize {
     text.char_indices()
@@ -189,6 +196,7 @@ pub(crate) fn byte_index(text: &str, index: usize) -> usize {
         .map_or(text.len(), |(at, _)| at)
 }
 
+#[cfg(feature = "conversation")]
 /// An edit that cut into a token, made whole: a deletion that took part of a token takes all of
 /// it. The repaired text, the caret's byte offset after it and the labels of the tokens removed.
 pub(crate) fn repair_edit(
@@ -225,6 +233,7 @@ pub(crate) fn repair_edit(
     Some((text, start + edit.inserted.len(), removed))
 }
 
+#[cfg(feature = "conversation")]
 /// Keeps both ends of a selection out of tokens: an end that moved forward into a token goes to
 /// its end, one that moved back to its start, and one placed inside to the nearer edge.
 pub(crate) fn snap_range(
@@ -259,7 +268,7 @@ pub(crate) fn snap_range(
     snapped
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "conversation"))]
 mod tests {
     use super::*;
 

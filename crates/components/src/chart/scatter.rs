@@ -2,10 +2,10 @@
 
 use std::hash::Hash;
 
-use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Stroke, Ui, pos2};
 use rusty_theme::Theme;
 
-use super::frame::{self, LegendItem, Parts, Side, Table, Tick};
+use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
 use super::{Options, Spread, format, frame_options, series_color, values_summary};
@@ -187,21 +187,14 @@ impl ScatterChart {
                 .filter(|point| point.drawn())
                 .map(|point| point.y),
         );
-        let legend = self
-            .options
-            .show_legend
-            .unwrap_or(self.series.len() > 1 || !memory.hidden.is_empty())
-            .then(|| {
-                self.series
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, series)| LegendItem {
-                        id: series.id.clone(),
-                        label: series.label.clone(),
-                        color: series_color(&theme, slot, series.tone),
-                    })
-                    .collect()
-            });
+        let legend = self.options.legend(
+            &theme,
+            self.series.len() > 1 || !memory.hidden.is_empty(),
+            &mut self
+                .series
+                .iter()
+                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
+        );
         let blank = |value: f64| {
             if value.is_finite() {
                 format::number(value)
@@ -259,7 +252,6 @@ impl ScatterChart {
         shown: &[(usize, &ScatterSeries)],
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let width = ui.available_width();
         let (top, bottom, right) = (8.0, 24.0, 24.0);
         let drawn = || {
             shown
@@ -275,14 +267,7 @@ impl ScatterChart {
             tick_count(length, 40.0),
         );
         let left = frame::widest_label(ui, ys.ticks().into_iter().map(|t| ys.label(t))) + 12.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, self.height), Sense::hover());
-        let plot = Rect::from_min_max(
-            pos2(rect.min.x + left, rect.min.y + top),
-            pos2(
-                (rect.max.x - right).max(rect.min.x + left),
-                rect.max.y - bottom,
-            ),
-        );
+        let (_, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
         let ys = Linear {
             range: (plot.max.y, plot.min.y),
             ..ys
@@ -293,18 +278,8 @@ impl ScatterChart {
             (plot.min.x, plot.max.x),
             tick_count(plot.width(), 80.0),
         );
-        let ticks = |scale: &Linear| -> Vec<Tick> {
-            scale
-                .ticks()
-                .into_iter()
-                .map(|value| Tick {
-                    position: scale.map(value),
-                    label: scale.label(value),
-                })
-                .collect()
-        };
-        frame::paint_axis(ui, plot, Side::Left, &ticks(&ys), true);
-        frame::paint_axis(ui, plot, Side::Bottom, &ticks(&xs), true);
+        frame::paint_axis(ui, plot, Side::Left, &ys.tick_marks(), true);
+        frame::paint_axis(ui, plot, Side::Bottom, &xs.tick_marks(), true);
         let mut marks = Vec::new();
         for (row, (slot, series)) in shown.iter().enumerate() {
             let color = series_color(&theme, *slot, series.tone);

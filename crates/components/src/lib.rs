@@ -39,36 +39,59 @@ mod carousel;
 mod cascader_field;
 mod character_grid;
 mod chart;
+#[cfg(feature = "conversation")]
 mod chat;
+#[cfg(feature = "conversation")]
 mod chat_activity;
+#[cfg(feature = "conversation")]
 mod chat_conversation;
+#[cfg(feature = "conversation")]
 mod chat_list;
+#[cfg(feature = "conversation")]
 mod chat_message_actions;
+#[cfg(feature = "conversation")]
 mod chat_model_picker;
+#[cfg(feature = "conversation")]
 mod chat_parts;
+#[cfg(feature = "conversation")]
 mod chat_question;
+#[cfg(feature = "conversation")]
 mod chat_reactions;
+#[cfg(feature = "conversation")]
 mod chat_sources;
+#[cfg(feature = "conversation")]
 mod chat_stream;
+#[cfg(feature = "conversation")]
 mod chat_text_tokens;
+#[cfg(feature = "conversation")]
 mod chat_tool_call;
+#[cfg(feature = "conversation")]
 mod chat_transcript;
 mod choice;
 mod choice_group;
+#[cfg(feature = "code")]
 mod code_block;
+#[cfg(feature = "code")]
 mod code_editor;
+#[cfg(feature = "code")]
 mod code_syntax;
 mod color_field;
 mod color_swatch;
 mod combobox;
 mod command_palette;
+#[cfg(feature = "conversation")]
 mod comment_composer;
+#[cfg(feature = "conversation")]
 mod comment_mentions;
+#[cfg(feature = "conversation")]
 mod comment_text;
+#[cfg(feature = "conversation")]
 mod comment_thread;
 mod common;
 mod compare_blocks;
 mod compare_trees;
+#[cfg(feature = "conversation")]
+mod completion;
 mod completion_list;
 mod condition_builder;
 mod content;
@@ -83,6 +106,7 @@ mod dock;
 mod dock_user_menu;
 mod drag_handle;
 mod emoji_picker;
+#[cfg(feature = "code")]
 mod expression_field;
 mod facet_list;
 mod feedback;
@@ -108,20 +132,25 @@ mod inline_edit;
 mod inline_links;
 mod inline_text_field;
 mod input_group;
+#[cfg(feature = "code")]
 mod json;
 mod layered_layout;
 mod layout;
 mod list_row;
 mod list_view;
 mod load_more;
+#[cfg(feature = "conversation")]
 mod markdown;
 mod masked_text_field;
+#[cfg(feature = "math")]
 mod math_preview;
 mod media_viewer;
 mod menu;
 mod menu_entries;
 mod merge_view;
+#[cfg(feature = "conversation")]
 mod message_composer;
+#[cfg(feature = "conversation")]
 mod message_scroller;
 mod motion;
 mod navigation_menu;
@@ -151,6 +180,7 @@ mod redline_compare;
 mod relation_columns;
 mod relation_matrix;
 mod relative_time;
+#[cfg(feature = "rich-text")]
 mod rich_text;
 mod safe_url;
 mod scroll_region;
@@ -199,9 +229,7 @@ pub use annotation_layer::{
     AnnotationMargin, AnnotationMarkerState, AnnotationPresentation, AnnotationTargets,
     CardCrowding, CardInput, CardPlacement, find_annotation_at, stack_annotation_cards,
 };
-pub use asset_picker::{
-    AssetPicker, AssetPickerItem, AssetPickerResponse, AssetSearchState, DEFAULT_SEARCH_DELAY,
-};
+pub use asset_picker::{AssetPicker, AssetPickerItem, AssetPickerResponse, AssetSearchState};
 pub use attachment::{
     Attachment, AttachmentData, AttachmentEvents, AttachmentKind, AttachmentList,
     AttachmentListResponse, AttachmentParts, AttachmentPartsResponse, AttachmentPartsSize,
@@ -231,13 +259,11 @@ pub use card::{
     PresentationSteps,
 };
 pub use card_grid::{CardGrid, CardGridItem, CardGridResponse, CardGridSlot};
-pub use carousel::{
-    CAROUSEL_INTERVAL, Carousel, CarouselPagination, CarouselResponse, MountSlides, carousel_step,
-};
+pub use carousel::{Carousel, CarouselPagination, CarouselResponse, MountSlides, carousel_step};
 pub use cascader_field::{CascaderField, CascaderFieldResponse, CascaderOption};
 pub use character_grid::{
-    CHARACTER_SEARCH_LIMIT, CharacterCategory, CharacterGrid, CharacterGridResponse, GridCharacter,
-    RECENT_CHARACTER_LIMIT, filter_character_categories, format_character_code, format_code_points,
+    CharacterCategory, CharacterGrid, CharacterGridResponse, GridCharacter, RECENT_CHARACTER_LIMIT,
+    filter_character_categories, format_character_code, format_code_points,
     record_recent_character,
 };
 pub use chart::{
@@ -247,50 +273,62 @@ pub use chart::{
     ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
     ValueRef, ViewResponse, XValue, series_color,
 };
+#[cfg(feature = "conversation")]
 pub use chat::{
     Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction,
     ChatQueueOperation, ChatQueuedMessage, ChatResponse, ParticipantKind, ThinkingUntil,
 };
+#[cfg(feature = "conversation")]
 pub use chat_activity::{
     ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,
     ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
     StatusLineIcon, StepsAction,
 };
+#[cfg(feature = "conversation")]
 pub use chat_conversation::{ChatMessageData, set_message_reaction};
+#[cfg(feature = "conversation")]
 pub use chat_list::{
     ChatConversation, ChatConversationStatus, ChatList, ChatListLoadingRows, ChatListParticipant,
     ChatListResponse,
 };
+#[cfg(feature = "conversation")]
 pub use chat_message_actions::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
 };
+#[cfg(feature = "conversation")]
 pub use chat_model_picker::{
     ChatEffortOption, ChatModelOption, ChatModelPicker, ChatModelPickerResponse,
 };
+#[cfg(feature = "conversation")]
 pub use chat_parts::{
     AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
     ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
     ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, RenderPartFn, TextStatus,
     ToolDecision, ToolGrouping, ToolRenderFn, ToolReplaces,
 };
+#[cfg(feature = "conversation")]
 pub use chat_question::{
     AnsweredMark, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, ChatQuestionResponse, ChatQuestionStatus, QuestionRequest,
     QuestionSelection,
 };
+#[cfg(feature = "conversation")]
 pub use chat_reactions::{
     ChatReaction, ChatReactionChange, chat_reaction_entries, is_reader_reaction, set_chat_reaction,
 };
+#[cfg(feature = "conversation")]
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
+#[cfg(feature = "conversation")]
 pub use chat_stream::{
     ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ElapsedFn,
     ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
 };
+#[cfg(feature = "conversation")]
 pub use chat_tool_call::{
     ApprovalDecision, ChatToolCall, Denial, ToolApproval, ToolCallData, ToolCallResponse,
-    ToolCallStatus, ToolCallVariant, duration_long, duration_short, format_tool_name,
-    format_tool_value,
+    ToolCallStatus, ToolCallVariant, format_tool_name, format_tool_value,
 };
+#[cfg(feature = "conversation")]
 pub use chat_transcript::{
     ChatAuthor, ChatDateSeparator, ChatDelivery, ChatMessage, ChatMessageResponse, ChatOrigin,
     ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
@@ -301,19 +339,20 @@ pub use chat_transcript::{
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
+#[cfg(feature = "code")]
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
+#[cfg(feature = "code")]
 pub use code_editor::{
     CodeCompletionSource, CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeField,
     CodeFieldResponse, CodeHover, CodeResize, CodeTokenizer, CodeWrap, CompletionAnswer,
     CompletionRequest,
 };
-pub use code_syntax::{
-    CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
-};
+#[cfg(feature = "code")]
+pub use code_syntax::{CodeSyntax, CodeToken, is_plain_text_language, tokenize_code};
 pub use color_field::{ColorField, ColorFieldResponse, ColorFormat};
 pub use color_swatch::{
     ColorSwatch, ColorSwatchButton, ColorSwatchPicker, SwatchItem, SwatchLayout,
-    SwatchPickResponse, SwatchSize, is_swatch_color, swatch_name,
+    SwatchPickResponse, SwatchSize, is_swatch_color,
 };
 pub use combobox::{
     Combobox, ComboboxChangeReason, ComboboxField, ComboboxFieldResponse,
@@ -323,19 +362,27 @@ pub use combobox::{
 pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
 };
+#[cfg(feature = "conversation")]
 pub use comment_composer::{
     CommentComposer, CommentComposerResponse, MentionSearch, MentionSource, Submission,
 };
+#[cfg(feature = "conversation")]
 pub use comment_mentions::{
     CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
     parse_mentions, serialize_mention,
 };
+#[cfg(feature = "conversation")]
 pub use comment_text::{CommentFormat, CommentMention, CommentText, MentionCard};
+#[cfg(feature = "conversation")]
 pub use comment_thread::{
     ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
     ThreadActivity, ThreadComment,
 };
-pub use common::{Tone, focus_visible};
+pub use common::{
+    Tone,
+    access::{accesskit_node, info_labeled, info_selected, widget_info},
+    focus_visible,
+};
 pub use compare_blocks::{
     BlockChange, BlockChangeCounts, BlockComparison, BlockId, BlockMove, ComparedBlockRow,
     DocumentBlock, DocumentBlockType, DocumentMark, DocumentMarkType, compare_blocks,
@@ -352,9 +399,7 @@ pub use condition_builder::{
     ConditionBuilder, ConditionBuilderResponse, ConditionCombinator, ConditionGroup,
     ConditionMatcher, ConditionNode, ConditionRule,
 };
-pub use content::{
-    Label, META_SEPARATOR, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_line,
-};
+pub use content::{Label, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_line};
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
 };
@@ -371,11 +416,10 @@ pub use date_time_field::{
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
 pub use diagram_canvas::{
-    DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH, DiagramCanvas, DiagramCanvasResponse,
-    DiagramConnection, DiagramDirection, DiagramEdge, DiagramEdgeEnd, DiagramEdgeRouting,
-    DiagramLink, DiagramNode, DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem,
-    DiagramPort, DiagramPortSide, DiagramRoute, DiagramView, DiagramViewport, MAX_ZOOM, MIN_ZOOM,
-    PortPlace, RouteSegment, diagram_bounds, find_connected_node, node_links, port_point,
+    DiagramCanvas, DiagramCanvasResponse, DiagramConnection, DiagramDirection, DiagramEdge,
+    DiagramEdgeEnd, DiagramEdgeRouting, DiagramLink, DiagramNode, DiagramNodeAddRequest,
+    DiagramNodeState, DiagramPaletteItem, DiagramPort, DiagramPortSide, DiagramRoute, DiagramView,
+    DiagramViewport, PortPlace, RouteSegment, find_connected_node, node_links, port_point,
     route_diagram_edge, snap_to_grid, spread_parallel_edges,
 };
 pub use diff::{
@@ -397,10 +441,10 @@ pub use emoji_picker::{
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
     system_emoji_font,
 };
+#[cfg(feature = "code")]
 pub use expression_field::{ExpressionField, ExpressionFieldResponse, ExpressionResult};
 pub use facet_list::{
-    FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
-    list_facet_options, order_ticked, show_more_values_text,
+    FacetList, FacetListResponse, FacetOption, FacetPage, list_facet_options, order_ticked,
 };
 pub use feedback::{
     Banner, CopyButton, CopyResponse, EmptyState, EmptyVariant, FeedbackAction, FeedbackResponse,
@@ -440,15 +484,14 @@ pub use four_side_property_strip::{
     BoxSide, FourSideLink, FourSidePropertyStrip, FourSideResponse, FourSideValueAlign, FourSides,
 };
 pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
-pub use grid_size_picker::{
-    GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
-};
+pub use grid_size_picker::{GridSize, GridSizePicker, GridSizeResponse, move_grid_size};
 pub use heading::Heading;
 pub use image::{Image, ImageResponse, ImageStatus};
 pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsResponse};
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
+#[cfg(feature = "code")]
 pub use json::schema::{JsonSchema, JsonSchemaType};
 pub use layered_layout::{
     DEFAULT_LAYER_GAP, DEFAULT_NODE_GAP, LayeredEdge, LayeredNode, LayeredPosition,
@@ -463,16 +506,18 @@ pub use list_row::{
     RowVariant,
 };
 pub use list_view::{
-    AUTO_VIRTUALIZE_ROWS, DragTrigger, DropPosition, ListMove, ListView, ListViewEntry,
-    ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
+    DragTrigger, DropPosition, ListMove, ListView, ListViewEntry, ListViewItem, ListViewResponse,
+    ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
+#[cfg(feature = "conversation")]
 pub use markdown::{
     Markdown, MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList,
     MarkdownListItem, MarkdownRenderBlock, MarkdownResponse, MarkdownSource, MarkdownTable,
     MarkupImagePolicy, list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 pub use masked_text_field::{MaskedTextField, MaskedTextFieldResponse};
+#[cfg(feature = "math")]
 pub use math_preview::{
     DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathField, MathFieldResponse, MathNode,
     MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
@@ -485,11 +530,13 @@ pub use merge_view::{
     ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
     merge_view_result,
 };
+#[cfg(feature = "conversation")]
 pub use message_composer::{
     ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
     ComposerMessage, ComposerOption, ComposerSelect, ComposerShortcuts, ComposerSuggestion,
     ComposerToggle, MessageComposer, MessageComposerResponse, MessageToken, TokenKind,
 };
+#[cfg(feature = "conversation")]
 pub use message_scroller::{
     MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, ScrollerResponse,
 };
@@ -497,8 +544,7 @@ pub use navigation_menu::{
     NavigationLink, NavigationMenu, NavigationMenuResponse, NavigationMenuUi, NavigationPanel,
 };
 pub use navigation_rail::{
-    NavigationRail, NavigationRailResponse, RAIL_COLLAPSED_WIDTH, RAIL_WIDTH, RailItem, RailUi,
-    rail_count_text,
+    NavigationRail, NavigationRailResponse, RailItem, RailUi, rail_count_text,
 };
 pub use number_field::{
     CommitBehavior, Decimal, DecimalError, NumberField, NumberFieldResponse, Rounding,
@@ -527,14 +573,14 @@ pub use overlay::{
     tour::{Tour, TourResponse, TourStep, TourTarget},
     unsaved::{LeaveCheck, LeaveDecision, UnsavedChangesGuard, UnsavedEditor},
 };
-pub use pagination::{PageItem, Pagination, clamp_page, pagination_items};
+pub use pagination::{PageItem, Pagination, pagination_items};
 #[cfg(feature = "pdf")]
 pub use pdf_viewer::{
-    POINTS_PER_PDF_POINT, PageAction, PdfDestination, PdfDocument, PdfDownload, PdfLinkTarget,
-    PdfMatch, PdfMenuEntries, PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead,
-    PdfPageViewport, PdfPosition, PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchResult,
-    PdfSearchStatus, PdfSelection, PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom,
-    pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
+    PageAction, PdfDestination, PdfDocument, PdfDownload, PdfLinkTarget, PdfMatch, PdfMenuEntries,
+    PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead, PdfPageViewport, PdfPosition,
+    PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchResult, PdfSearchStatus, PdfSelection,
+    PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
+    resolve_zoom_percent, zoom_scale,
 };
 pub use people::{
     Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Person, PresenceStatus,
@@ -543,12 +589,14 @@ pub use people::{
 pub use people_picker::{PeoplePicker, PeoplePickerResponse, PickerPerson};
 pub use period_field::{PeriodField, PeriodFieldResponse, PeriodGranularity};
 pub use picker::tree::ValueDisplay;
-pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
+pub use picker::{
+    PickValue, PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options,
+};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use pivot_table::{
     PivotAggregate, PivotAggregateFn, PivotAggregates, PivotColumn, PivotField, PivotKey,
     PivotLayout, PivotResult, PivotRow, PivotSort, PivotSortTarget, PivotTable, PivotTableResponse,
-    PivotTableState, PivotValue, compare_pivot_keys, pivot, pivot_path_key,
+    PivotTableState, PivotValue, pivot,
 };
 pub use problem_list::{ProblemList, ProblemListResponse};
 pub use progress::{ProgressBar, Spinner};
@@ -575,8 +623,7 @@ pub use redline_compare::{
 };
 pub use relation_columns::{
     RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
-    RelationPath, choose_relation, related_count_text, relation_column_title,
-    resolve_relation_columns,
+    RelationPath, choose_relation, resolve_relation_columns,
 };
 pub use relation_matrix::{
     ColumnLabels, MatrixItem, MatrixRelation, RelationAxis, RelationAxisAction, RelationAxisGroup,
@@ -584,6 +631,7 @@ pub use relation_matrix::{
     set_relation, toggle_relation,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
+#[cfg(feature = "rich-text")]
 pub use rich_text::{
     BlockDirection, BlockHandle, FormatItem, FormatToolbar, InsertMenu, InsertMenuButton,
     InsertMenuItem, RichTextCommand, RichTextController, RichTextDocument, RichTextEditor,
@@ -608,8 +656,8 @@ pub use segmented_bar::{
 };
 pub use select_field::{ChipPlacement, SelectField, SelectFieldResponse, SelectValue};
 pub use signature_pad::{
-    DEFAULT_MAX_IMAGE_SIZE, DrawnSignature, ImageSignature, SIGNATURE_SPACE, SignatureMode,
-    SignaturePad, SignaturePadResponse, SignatureStroke, SignatureValue, format_signature_data_url,
+    DrawnSignature, ImageSignature, SIGNATURE_SPACE, SignatureMode, SignaturePad,
+    SignaturePadResponse, SignatureStroke, SignatureValue, format_signature_data_url,
     format_signature_svg, without_last_stroke,
 };
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
@@ -624,7 +672,7 @@ pub use state_machine_view::{
 };
 pub use step_list_editor::{
     EditorStep, StepColumn, StepListEditor, StepListResponse, StepMove, is_step_dirty,
-    is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move, step_moved_text,
+    is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move,
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
 pub use table::{
@@ -653,7 +701,7 @@ pub use text_match::{
 };
 pub use textarea::Textarea;
 pub use three_way_merge::{MergeChunk, MergeChunkKind, merge_three_way};
-pub use time_zone_field::{TimeZoneField, time_zone_names, time_zone_offset};
+pub use time_zone_field::{TimeZoneField, time_zone_names};
 pub use timeline::{
     Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
     TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale, TimelineView,
@@ -662,12 +710,11 @@ pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
 pub use transfer_list::{
     TransferItem, TransferList, TransferListResponse, TransferSide, add_chosen_keys,
-    can_step_chosen_keys, drop_chosen_keys, items_moved_text, step_chosen_keys, step_shown_keys,
-    transfer_count_text,
+    can_step_chosen_keys, drop_chosen_keys, step_chosen_keys, step_shown_keys, transfer_count_text,
 };
 pub use tree::{
-    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, TREE_AUTO_VIRTUALIZE, Tree,
-    TreeLabelPainter, TreeNode, TreeResponse, TreeRowLabel, TreeState,
+    CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, Tree, TreeLabelPainter,
+    TreeNode, TreeResponse, TreeRowLabel, TreeState,
 };
 pub use tree_compare::{
     TreeCompare, TreeCompareEqual, TreeCompareLabel, TreeCompareResponse, TreeCompareSide,

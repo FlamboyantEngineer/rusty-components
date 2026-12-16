@@ -35,8 +35,8 @@ impl ChatMessageActions<'_> {
                 });
             if let Some(command) = chosen {
                 self.run(&ctx, &mut state, command, rect, &mut out);
+                self.store(&ctx, state);
             }
-            self.store(&ctx, state);
         }
         out.merge(self.overlays(&ctx));
         out

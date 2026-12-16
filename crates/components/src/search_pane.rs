@@ -12,6 +12,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, FindBar, FindOption, Glyph, Variant,
     common::{focus_visible, galley, live_region, paint_focus_inset},
@@ -414,7 +415,7 @@ impl<'a> SearchPane<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.scope_id();
-        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
             node.set_role(accesskit::Role::Search);
             node.set_label(strings::SEARCH);
         });
@@ -510,8 +511,7 @@ impl<'a> SearchPane<'a> {
                 Glyph::ChevronRight
             };
             let toggle = toggle_ui.add(Button::icon(glyph, strings::TOGGLE_REPLACE).size(Size::Sm));
-            ui.ctx()
-                .accesskit_node_builder(toggle.id, |node| node.set_expanded(expanded));
+            accesskit_node(ui.ctx(), toggle.id, &mut |node| node.set_expanded(expanded));
             if toggle.clicked() {
                 expanded = !expanded;
                 expanded_changed = true;
@@ -627,7 +627,9 @@ impl<'a> SearchPane<'a> {
             let (rect, response) =
                 ui.allocate_exact_size(text.size() + vec2(16.0, 8.0), Sense::hover());
             ui.painter().galley(rect.min + vec2(8.0, 4.0), text, color);
-            response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &message));
+            widget_info(&response, &|| {
+                WidgetInfo::labeled(egui::Role::Label, true, &message)
+            });
             if state == SearchPaneState::Error {
                 live_region(
                     ui,
@@ -636,8 +638,9 @@ impl<'a> SearchPane<'a> {
                     accesskit::Live::Assertive,
                 );
             }
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_label(message));
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_label(message.as_str());
+            });
         }
 
         if has_list {
@@ -799,7 +802,7 @@ impl ResultList<'_> {
         page: Range<usize>,
     ) -> Option<usize> {
         let tokens = theme.tokens;
-        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
             node.set_role(accesskit::Role::ListBox);
             node.set_label(strings::SEARCH_RESULTS);
             node.set_orientation(accesskit::Orientation::Vertical);
@@ -848,7 +851,7 @@ impl ResultList<'_> {
             };
             let is_current = self.current_index == Some(index);
             // The name, and the snippet in it, are built only when it is read.
-            response.widget_info(|| {
+            widget_info(&response, &|| {
                 let text = snippet().text();
                 let name = [
                     result.label.as_deref(),
@@ -863,8 +866,7 @@ impl ResultList<'_> {
                 .join(" ");
                 WidgetInfo::labeled(egui::Role::ListBoxOption, true, name)
             });
-            ui.ctx()
-                .accesskit_node_builder(row_id, |node| node.set_selected(is_current));
+            accesskit_node(ui.ctx(), row_id, &mut |node| node.set_selected(is_current));
             if ui
                 .input(|input| input.has_accesskit_action_request(row_id, accesskit::Action::Focus))
             {

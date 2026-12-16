@@ -1,5 +1,7 @@
 //! Tour (`specs/TOUR.md`).
 
+use crate::common::access::info_labeled;
+use crate::strings;
 use egui::{Color32, Context, CornerRadius, Id, Margin, Order, Rect, Stroke, Ui, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
 
@@ -275,7 +277,7 @@ fn dialog(
             )
             .wrap(),
         );
-        title.widget_info(|| egui::WidgetInfo::labeled(Role::Heading, true, &step.title));
+        info_labeled(&title, Role::Heading, true, &step.title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             muted_text(ui, &progress, tokens.font_size_sm);
         });
@@ -297,13 +299,17 @@ fn dialog(
         ui.spacing_mut().item_spacing.x = 8.0;
         if !last
             && ui
-                .add(Button::new("Skip").variant(Variant::Ghost).size(Size::Sm))
+                .add(
+                    Button::new(strings::SKIP)
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm),
+                )
                 .clicked()
         {
             *action = Some(Action::Skip);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let next = if last { "Finish" } else { "Next" };
+            let next = if last { strings::FINISH } else { strings::NEXT };
             if ui
                 .add(Button::new(next).variant(Variant::Primary).size(Size::Sm))
                 .clicked()
@@ -313,7 +319,7 @@ fn dialog(
             if index > 0
                 && ui
                     .add(
-                        Button::new("Back")
+                        Button::new(strings::BACK)
                             .variant(Variant::Secondary)
                             .size(Size::Sm),
                     )

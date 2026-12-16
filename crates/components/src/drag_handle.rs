@@ -66,7 +66,9 @@ impl Widget for DragHandle {
             (true, false) => Sense::CLICK | Sense::DRAG,
         };
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(20.0), sense);
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &self.label));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Button, enabled, &self.label)
+        });
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let corner = rusty_theme::radius(tokens.radius_sm);

@@ -9,17 +9,19 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_INCREMENTAL: 0
+  # File and line in panics, without full debug info: smaller test executables, faster links.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+# actions/checkout initialises a SHA-1 repository and cannot fetch from this SHA-256 one, so
+# every job checks out by hand.
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout initialises a SHA-1 repository and cannot fetch from this
-      # SHA-256 one, so check out by hand.
       - name: Check out
-        env:
-          TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+        env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
         run: |
           git init --object-format=sha256 .
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
@@ -29,17 +31,85 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - name: System libraries for the native labs and a color emoji font for the emoji tests
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev fonts-noto-color-emoji
+      - name: System libraries for the native labs
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
       - name: Format
         run: cargo fmt --all --check
+      - name: Tools parse
+        run: for file in tools/*.mjs tools/interactions/*.mjs; do node --check "$file"; done
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Lint with persistence
-        run: cargo clippy -p rusty-components --all-targets --features persistence -- -D warnings
+        run: cargo clippy -p rusty-components --lib --features persistence -- -D warnings
+      - name: Lint without default features
+        run: cargo clippy -p rusty-components --no-default-features --all-targets -- -D warnings
+      - name: Lint each feature alone
+        run: |
+          for feature in rich-text math code conversation time-zones geist fallback-fonts \
+            monochrome-emoji color-emoji system-emoji pdf persistence system-time-zones; do
+            echo "::group::$feature"
+            cargo clippy -p rusty-components --lib --no-default-features --features "$feature" -- -D warnings
+            echo "::endgroup::"
+          done
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries for the native labs and a color emoji font for the emoji tests
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev fonts-noto-color-emoji
       - name: Test
         run: cargo test --workspace
-      - name: Web labs build
-        run: cargo build -p rusty-labs --lib --target wasm32-unknown-unknown
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: wasm-bindgen at the version Cargo.lock pins
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "WASM_BINDGEN=wasm-bindgen@$version" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: ${{ env.WASM_BINDGEN }}
+      - name: Web labs build (RC-LABS-2.1)
+        run: tools/build-web.sh
+      - name: Web bundle within budget
+        run: |
+          size=$(stat -c %s dist/web/rusty_labs_bg.wasm)
+          budget=$(grep -v '^#' tools/wasm-budget)
+          echo "rusty_labs_bg.wasm: $size bytes, budget $budget ($((size - budget)) over or under)" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$size" -le "$budget"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-labs
+          path: dist/web/
+
+  # The one check the branch rules require.
+  check:
+    if: always()
+    needs: [lint, test, web]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.lint.result }}" = success && test "${{ needs.test.result }}" = success && test "${{ needs.web.result }}" = success

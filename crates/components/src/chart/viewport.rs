@@ -1,6 +1,7 @@
 //! The numeric viewport shared by the linked line chart and the event chart (RC-CHART-14): a
 //! visible x range over the data's extent, panned, zoomed and reset by pointer and keyboard.
 
+use crate::common::access;
 use egui::{
     CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo,
 };
@@ -361,7 +362,9 @@ pub(crate) fn viewport(
     state: &mut ViewState,
 ) -> (Axis, Response) {
     let response = ui.interact(rect, id.with("viewport"), Sense::click_and_drag());
-    response.widget_info(|| WidgetInfo::labeled(Role::Pane, true, format!("{label} plot")));
+    access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::Pane, true, format!("{label} plot"))
+    });
     let axis_now = |state: &ViewState| Axis {
         scale,
         domain: state.visible(scale, extent),

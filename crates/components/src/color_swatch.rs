@@ -3,8 +3,8 @@
 //! `ColorSwatchPicker` and `ColorSwatchButton`).
 
 use egui::{
-    Color32, CornerRadius, EventFilter, Key, Painter, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Widget, WidgetInfo, accesskit, pos2, vec2,
+    Color32, CornerRadius, Key, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    Widget, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme};
 
@@ -416,16 +416,7 @@ impl<'a> ColorSwatchPicker<'a> {
                 ui.memory_mut(|memory| memory.request_focus(item_id(index)));
             }
             if item_response.has_focus() {
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        item_id(index),
-                        EventFilter {
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
+                crate::fit::hold_arrows_of(ui, item_id(index));
                 move_to = arrow_target(ui, index, items.len(), columns, self.layout, &usable);
             }
             paint_item(

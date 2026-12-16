@@ -368,7 +368,7 @@ impl<'a> RelationMatrix<'a> {
     /// Shows the matrix.
     pub fn show(self, ui: &mut Ui) -> RelationMatrixResponse {
         let id = ui.make_persistent_id(("relation-matrix", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let theme = Theme::of(ui);
         let row_keys: Vec<&str> = self.rows.iter().map(|row| row.id.as_str()).collect();
         let column_keys: Vec<&str> = self
@@ -482,7 +482,7 @@ impl<'a> RelationMatrix<'a> {
         memory.page = run.page;
         memory.current = Some(current);
         let out = run.out;
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        crate::common::memory::put_state(ui.ctx(), id, memory);
         RelationMatrixResponse {
             response,
             cell_action: out.cell_action,
@@ -707,7 +707,7 @@ impl Run<'_, '_> {
         if is_current && response.has_focus() {
             self.keys(ui, spot);
         }
-        self.menu(ui, part, &response, is_current);
+        self.menu(part, &response, is_current);
     }
 
     /// The area a moved-to cell scrolls into view, clear of the pinned headers.
@@ -935,7 +935,7 @@ impl Run<'_, '_> {
     }
 
     /// The cell and header menus (RC-RELATION-MATRIX-2.4, RC-RELATION-MATRIX-2.5).
-    fn menu(&mut self, ui: &Ui, part: Part, response: &Response, is_current: bool) {
+    fn menu(&mut self, part: Part, response: &Response, is_current: bool) {
         let m = self.matrix;
         let has_menu = match part {
             Part::Body(..) => m.relation_menu,
@@ -945,26 +945,14 @@ impl Run<'_, '_> {
         if !has_menu {
             return;
         }
-        let open_keys = is_current
-            && response.has_focus()
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::SHIFT, Key::F10)
-                    || input.consume_key(Modifiers::NONE, Key::Menu)
-            });
-        let mut chosen = None;
-        let content = |menu: &mut crate::Menu<'_>| match part {
+        let focused = is_current && response.has_focus();
+        let chosen = crate::menu::context_menu_keyed(response, focused, |menu| match part {
             Part::Body(row, column) => self.cell_menu(menu, row, column),
             Part::Row(at) => self.axis_menu(menu, RelationAxis::Row, at),
             Part::Column(at) => self.axis_menu(menu, RelationAxis::Column, at),
             Part::Corner => None,
-        };
-        if let Some(choice) = crate::context_menu(response, content).flatten() {
-            chosen = Some(choice);
-        } else if let Some(choice) =
-            crate::menu::keyed_context_menu(response, open_keys, content).flatten()
-        {
-            chosen = Some(choice);
-        }
+        })
+        .flatten();
         match chosen {
             Some(Choice::MatrixRelation(cell)) => {
                 self.out.relation_change = Some(cell);

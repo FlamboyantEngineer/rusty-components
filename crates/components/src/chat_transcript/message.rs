@@ -1,6 +1,8 @@
 //! `ChatMessage`: one message of a conversation, with its author, time, content, markers,
 //! delivery, error, quote, actions, reactions and readers (RC-CHAT-TRANSCRIPT-2).
 
+use std::borrow::Cow;
+
 use egui::{
     Align, Frame, Id, Layout, Margin, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, pos2,
     vec2,
@@ -9,7 +11,10 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Avatar, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus, RelativeTime,
-    Variant, common::galley, relative_time::describe_relative_time, strings,
+    Variant,
+    common::galley,
+    relative_time::{RelativeDescription, describe_relative_time},
+    strings,
 };
 
 use super::{TranscriptRow, parts::ChatQuote};
@@ -262,17 +267,17 @@ type FooterPart<'a> = Box<dyn FnOnce(&mut Ui) -> bool + 'a>;
 /// [`ChatTranscript`]: crate::ChatTranscript
 #[must_use = "show it with `.show(ui, ..)`"]
 pub struct ChatMessage<'a> {
-    id: String,
+    id: Cow<'a, str>,
     origin: ChatOrigin,
     status: ChatStatus,
     awaiting_response: bool,
     author: Option<ChatAuthor>,
-    time: Option<String>,
+    time: Option<Cow<'a, str>>,
     now: f64,
     group: GroupPosition,
     delivery: Option<ChatDelivery>,
     delivery_presentation: DeliveryPresentation,
-    error: Option<String>,
+    error: Option<Cow<'a, str>>,
     retry: bool,
     edited: bool,
     deleted: bool,
@@ -305,7 +310,7 @@ struct Memory {
 
 impl<'a> ChatMessage<'a> {
     /// A message whose logical id is `id`.
-    pub fn new(id: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<Cow<'a, str>>) -> Self {
         Self {
             id: id.into(),
             origin: ChatOrigin::Received,
@@ -364,7 +369,7 @@ impl<'a> ChatMessage<'a> {
     }
 
     /// When it was written (an ISO 8601 date and time), read against [`Self::now`].
-    pub fn time(mut self, time: impl Into<String>) -> Self {
+    pub fn time(mut self, time: impl Into<Cow<'a, str>>) -> Self {
         self.time = Some(time.into());
         self
     }
@@ -394,8 +399,10 @@ impl<'a> ChatMessage<'a> {
     }
 
     /// An error after the content (RC-CHAT-TRANSCRIPT-2.9).
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into).filter(|e: &String| !e.is_empty());
+    pub fn error(mut self, error: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.error = error
+            .map(Into::into)
+            .filter(|e: &Cow<'a, str>| !e.is_empty());
         self
     }
 
@@ -505,20 +512,13 @@ impl<'a> ChatMessage<'a> {
         self
     }
 
-    /// The absolute date and time of [`Self::time`].
-    fn absolute_time(&self) -> Option<String> {
-        let time = self.time.as_deref()?;
-        describe_relative_time(time, self.now, 0, 7).map(|d| d.absolute)
-    }
-
     /// The article's name: the author and the absolute time (RC-CHAT-TRANSCRIPT-2.4).
-    fn name(&self) -> String {
+    fn name(&self, absolute: Option<&str>) -> String {
         let author = self.author.as_ref().map(|a| match a.status {
             Some(status) => format!("{}, {}", a.display_name(), status.label()),
             None => a.display_name().to_owned(),
         });
-        let mut name =
-            strings::chat_message_label(author.as_deref(), self.absolute_time().as_deref());
+        let mut name = strings::chat_message_label(author.as_deref(), absolute);
         if self.delivery == Some(ChatDelivery::Sending)
             && self.delivery_presentation == DeliveryPresentation::Fade
             && !self.deleted
@@ -569,12 +569,33 @@ impl<'a> ChatMessage<'a> {
     }
 
     /// Shows the message with `content` in its bubble.
-    #[allow(clippy::too_many_lines)]
     pub fn show<R>(
-        mut self,
+        self,
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> ChatMessageResponse<R> {
+        let mut content = Some(content);
+        let mut out = None;
+        let shown = self.show_content(ui, &mut |ui| {
+            if let Some(content) = content.take() {
+                out = Some(content(ui));
+            }
+        });
+        ChatMessageResponse {
+            response: shown.response,
+            inner: shown.inner.and(out),
+            retry: shown.retry,
+            quote_pressed: shown.quote_pressed,
+        }
+    }
+
+    // One copy of the body for every caller's closure (generic shell).
+    #[allow(clippy::too_many_lines)]
+    fn show_content(
+        mut self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> ChatMessageResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = Self::focus_id(self.row, &self.id, ui);
@@ -584,14 +605,8 @@ impl<'a> ChatMessage<'a> {
         let hovered = memory
             .rect
             .is_some_and(|rect| ui.rect_contains_pointer(rect));
-        let focus_within = focused.is_some_and(|focused| {
-            focused == id
-                || memory.rect.is_some_and(|rect| {
-                    ui.ctx()
-                        .read_response(focused)
-                        .is_some_and(|r| rect.contains_rect(r.rect))
-                })
-        });
+        let focus_within =
+            focused == Some(id) || crate::common::focus_within(ui.ctx(), memory.rect);
         let open = hovered || focus_within;
 
         let sent = self.origin == ChatOrigin::Sent;
@@ -655,7 +670,12 @@ impl<'a> ChatMessage<'a> {
         } else {
             Sense::hover()
         };
-        let name = self.name();
+        // The time is read once for the name, the tooltip and the side time.
+        let described = self
+            .time
+            .as_deref()
+            .and_then(|time| describe_relative_time(time, self.now, 0, 7));
+        let name = self.name(described.as_ref().map(|d| d.absolute.as_str()));
         let mut builder = UiBuilder::new()
             .scope_id(id)
             .sense(sense)
@@ -731,11 +751,11 @@ impl<'a> ChatMessage<'a> {
                             );
                             None
                         } else {
-                            let inner = content(ui);
+                            content(ui);
                             if caret {
                                 ui.label(egui::RichText::new("\u{258d}").color(theme.muted()));
                             }
-                            Some(inner)
+                            Some(())
                         }
                     };
                     if plain {
@@ -846,7 +866,7 @@ impl<'a> ChatMessage<'a> {
             }
             // A grouped message's time beside the bubble, on hover and focus.
             if continues && open && self.time_placement == TimePlacement::Header {
-                self.side_time(ui, &theme, bubble_rect, sent);
+                self.side_time(ui, &theme, bubble_rect, sent, described.as_ref());
             }
             // The actions over the bubble's top corner (RC-CHAT-TRANSCRIPT-2.7).
             if (open || self.actions_held)
@@ -882,8 +902,7 @@ impl<'a> ChatMessage<'a> {
         let (rect, inner) = scope.inner;
         let response = scope.response;
         if self.time_placement == TimePlacement::Tooltip
-            && let Some(time) = &self.time
-            && let Some(description) = describe_relative_time(time, self.now, 0, 7)
+            && let Some(description) = &described
         {
             crate::tooltip(response.clone(), &description.text);
         }
@@ -1045,7 +1064,7 @@ impl<'a> ChatMessage<'a> {
                     // `.ui-chat-message__delivery { gap: 3px }`, a 14px glyph.
                     let size = vec2(14.0 + 3.0 + words.size().x, words.size().y.max(14.0));
                     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-                    response.widget_info(|| {
+                    crate::common::access::widget_info(&response, &|| {
                         egui::WidgetInfo::labeled(Role::Label, true, delivery.label())
                     });
                     let glyph = Rect::from_min_size(
@@ -1121,18 +1140,20 @@ impl<'a> ChatMessage<'a> {
     }
 
     /// A grouped message's time beside its bubble.
-    fn side_time(&self, ui: &mut Ui, theme: &Theme, bubble: Rect, sent: bool) {
-        let Some(time) = self.time.clone() else {
+    fn side_time(
+        &self,
+        ui: &mut Ui,
+        theme: &Theme,
+        bubble: Rect,
+        sent: bool,
+        described: Option<&RelativeDescription>,
+    ) {
+        if self.time.is_none() {
             return;
-        };
+        }
         let tokens = theme.tokens;
-        let text =
-            describe_relative_time(&time, self.now, 0, 7).map_or_else(String::new, |d| d.text);
-        let words = galley(
-            ui,
-            text.as_str(),
-            theme.font(tokens.font_size_sm, Weight::Regular),
-        );
+        let text = described.map_or("", |d| d.text.as_str());
+        let words = galley(ui, text, theme.font(tokens.font_size_sm, Weight::Regular));
         // `inset-block-end: 6px; padding-inline: 6px`, beside the bubble.
         let plain = self.variant == ChatVariant::Plain && !sent;
         let pos = if plain {

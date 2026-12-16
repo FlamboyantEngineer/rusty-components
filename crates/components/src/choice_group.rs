@@ -5,8 +5,8 @@
 use std::hash::Hash;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, RichText,
-    Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText, accesskit, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Id, Key, Rect, Response, RichText, Role, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, WidgetText, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -312,16 +312,7 @@ fn radios<K: Clone + PartialEq + Hash>(
             }
             if response.has_focus() {
                 focus_within = true;
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        choice_id,
-                        EventFilter {
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
+                crate::fit::hold_arrows_of(ui, choice_id);
                 let direction = ui.input(|input| {
                     if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
                         Some(1)

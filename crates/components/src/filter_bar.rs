@@ -9,6 +9,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, DropdownMenu, FilterCondition, FilterField, Glyph, Popover, Variant,
     common::{focus_visible, paint_focus_inset},
@@ -140,7 +141,7 @@ impl<'a> FilterBar<'a> {
 
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                     node.set_role(egui::accesskit::Role::Group);
                     node.set_label(label.clone());
                 });
@@ -322,8 +323,10 @@ fn chip(
     let button = ui.interact(button_rect, id.with("button"), Sense::click());
     let joined = text.joined();
     let expanded = *open;
-    button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &joined));
-    ui.ctx().accesskit_node_builder(button.id, |node| {
+    widget_info(&button, &|| {
+        WidgetInfo::labeled(egui::Role::Button, true, &joined)
+    });
+    accesskit_node(ui.ctx(), button.id, &mut |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         node.set_expanded(expanded);
     });
@@ -412,7 +415,9 @@ fn unavailable_chip(ui: &mut Ui, field: &str) -> ChipOutcome {
         height + 2.0,
     );
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &text));
+    widget_info(&response, &|| {
+        WidgetInfo::labeled(egui::Role::Label, true, &text)
+    });
     let pill = rusty_theme::radius(tokens.radius_full);
     ui.painter().rect_filled(rect, pill, theme.surface());
     ui.painter().galley(

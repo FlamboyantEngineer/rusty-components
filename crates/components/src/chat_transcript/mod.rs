@@ -9,6 +9,7 @@ mod parts;
 pub(crate) use parts::pulse_dots;
 mod state;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::hash::Hash;
 
@@ -33,25 +34,25 @@ pub use parts::{
 use state::{Memory, Notice, Paging, Seen, classify, group_notices, window};
 
 /// What the transcript knows of a message: who sent it and what to announce
-/// (RC-CHAT-TRANSCRIPT-3.7).
+/// (RC-CHAT-TRANSCRIPT-3.7). Its text borrows the host's where it can.
 #[must_use]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TranscriptMessage {
+pub struct TranscriptMessage<'a> {
     /// The author's display name; none for a system notice.
-    pub author: Option<String>,
+    pub author: Option<Cow<'a, str>>,
     /// Who it is from: the reader's own messages are not announced.
     pub origin: ChatOrigin,
     /// Whether it is complete: a streaming message is announced once it completes.
     pub status: ChatStatus,
     /// The text announced for it (its `summary`, else its content).
-    pub text: String,
+    pub text: Cow<'a, str>,
     /// An error, announced in place of the message.
-    pub error: Option<String>,
+    pub error: Option<Cow<'a, str>>,
 }
 
-impl TranscriptMessage {
+impl<'a> TranscriptMessage<'a> {
     /// A complete message from `origin` announced as `text`.
-    pub fn new(origin: ChatOrigin, text: impl Into<String>) -> Self {
+    pub fn new(origin: ChatOrigin, text: impl Into<Cow<'a, str>>) -> Self {
         Self {
             author: None,
             origin,
@@ -62,7 +63,7 @@ impl TranscriptMessage {
     }
 
     /// Its author's display name.
-    pub fn author(mut self, author: impl Into<String>) -> Self {
+    pub fn author(mut self, author: impl Into<Cow<'a, str>>) -> Self {
         self.author = Some(author.into());
         self
     }
@@ -74,7 +75,7 @@ impl TranscriptMessage {
     }
 
     /// Its error.
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
+    pub fn error(mut self, error: Option<impl Into<Cow<'a, str>>>) -> Self {
         self.error = error.map(Into::into);
         self
     }
@@ -82,25 +83,25 @@ impl TranscriptMessage {
 
 /// What a row of the transcript is.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EntryKind {
+pub enum EntryKind<'a> {
     /// A message: an article in the feed's keyboard model.
-    Message(TranscriptMessage),
+    Message(TranscriptMessage<'a>),
     /// A part between messages: a separator, a divider, a typing indicator.
     Part,
 }
 
 /// One row of the transcript, by a key stable across frames.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TranscriptEntry {
+pub struct TranscriptEntry<'a> {
     /// The row's key; a message's key is its id.
-    pub key: String,
+    pub key: Cow<'a, str>,
     /// A message or a part.
-    pub kind: EntryKind,
+    pub kind: EntryKind<'a>,
 }
 
-impl TranscriptEntry {
+impl<'a> TranscriptEntry<'a> {
     /// A message row.
-    pub fn message(key: impl Into<String>, message: TranscriptMessage) -> Self {
+    pub fn message(key: impl Into<Cow<'a, str>>, message: TranscriptMessage<'a>) -> Self {
         Self {
             key: key.into(),
             kind: EntryKind::Message(message),
@@ -108,14 +109,14 @@ impl TranscriptEntry {
     }
 
     /// A part row.
-    pub fn part(key: impl Into<String>) -> Self {
+    pub fn part(key: impl Into<Cow<'a, str>>) -> Self {
         Self {
             key: key.into(),
             kind: EntryKind::Part,
         }
     }
 
-    fn message_ref(&self) -> Option<&TranscriptMessage> {
+    fn message_ref(&self) -> Option<&TranscriptMessage<'a>> {
         match &self.kind {
             EntryKind::Message(message) => Some(message),
             EntryKind::Part => None,
@@ -180,7 +181,7 @@ type Slot<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 pub struct ChatTranscript<'a> {
     id_salt: egui::IdSalt,
     id: Id,
-    entries: &'a [TranscriptEntry],
+    entries: &'a [TranscriptEntry<'a>],
     label: Option<String>,
     scroll_mode: ScrollMode,
     has_older: bool,
@@ -189,6 +190,7 @@ pub struct ChatTranscript<'a> {
     highlighted: Option<&'a str>,
     first_unread: Option<&'a str>,
     virtualized: bool,
+    kept: Option<&'a str>,
     presentation: TranscriptPresentation,
     conversation: Option<u64>,
     height: Option<f32>,
@@ -206,7 +208,7 @@ const HISTORY: f32 = 24.0 + 12.0;
 
 impl<'a> ChatTranscript<'a> {
     /// A transcript of `entries`, oldest first.
-    pub fn new(id_salt: impl Hash + std::fmt::Debug, entries: &'a [TranscriptEntry]) -> Self {
+    pub fn new(id_salt: impl Hash + std::fmt::Debug, entries: &'a [TranscriptEntry<'a>]) -> Self {
         Self {
             id_salt: egui::IdSalt::new(id_salt),
             id: Id::NULL,
@@ -219,6 +221,7 @@ impl<'a> ChatTranscript<'a> {
             highlighted: None,
             first_unread: None,
             virtualized: false,
+            kept: None,
             presentation: TranscriptPresentation::Framed,
             conversation: None,
             height: None,
@@ -277,6 +280,13 @@ impl<'a> ChatTranscript<'a> {
         self
     }
 
+    /// Keeps this row drawn while virtualized, such as a message whose menu is open
+    /// (RC-CHAT-TRANSCRIPT-1.6).
+    pub fn keep(mut self, key: Option<&'a str>) -> Self {
+        self.kept = key;
+        self
+    }
+
     /// Its frame (RC-CHAT-TRANSCRIPT-1.7).
     pub fn presentation(mut self, presentation: TranscriptPresentation) -> Self {
         self.presentation = presentation;
@@ -321,11 +331,20 @@ impl<'a> ChatTranscript<'a> {
     }
 
     /// Shows the transcript, drawing each row with `row`.
-    #[allow(clippy::too_many_lines)]
     pub fn show(
-        mut self,
+        self,
         ui: &mut Ui,
         mut row: impl FnMut(&mut Ui, &TranscriptRow),
+    ) -> TranscriptResponse {
+        self.show_rows(ui, &mut row)
+    }
+
+    // One copy of the body for every caller's closure (generic shell).
+    #[allow(clippy::too_many_lines)]
+    fn show_rows(
+        mut self,
+        ui: &mut Ui,
+        row: &mut dyn FnMut(&mut Ui, &TranscriptRow),
     ) -> TranscriptResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -334,7 +353,7 @@ impl<'a> ChatTranscript<'a> {
         self.id = ui.make_persistent_id(self.id_salt);
         let memory_id = self.id.with("memory");
         let mut memory: Memory = ctx
-            .data(|d| d.get_temp(memory_id))
+            .data_mut(|d| d.remove_temp(memory_id))
             .unwrap_or_else(|| Memory::fresh(self.conversation));
         let mut out = TranscriptResponse {
             response: ui.response(),
@@ -405,14 +424,16 @@ impl<'a> ChatTranscript<'a> {
             self.keyboard(ui, &mut memory, &message_keys, focused_row, &mut out);
         }
         if let Some(index) = focused_row {
-            memory.focus_key = Some(self.entries[index].key.clone());
+            memory.focus_key = Some(self.entries[index].key.to_string());
         } else if focused.is_some() && !self.focus_inside(&ctx, focused) {
             memory.focus_key = None;
         }
         memory.last_focused = focused;
 
         // The tab stop: the focused message while focus is in the feed, else the newest.
-        let newest = message_keys.last().map(|&i| self.entries[i].key.clone());
+        let newest = message_keys
+            .last()
+            .map(|&i| self.entries[i].key.to_string());
         let entry_key = memory
             .focus_key
             .clone()
@@ -428,7 +449,13 @@ impl<'a> ChatTranscript<'a> {
         let heights: Vec<f32> = self
             .entries
             .iter()
-            .map(|e| memory.heights.get(&e.key).copied().unwrap_or(average))
+            .map(|e| {
+                memory
+                    .heights
+                    .get(e.key.as_ref())
+                    .copied()
+                    .unwrap_or(average)
+            })
             .collect();
         let history = if self.has_older || self.loading_older {
             HISTORY
@@ -488,6 +515,7 @@ impl<'a> ChatTranscript<'a> {
             memory.anchor.as_deref(),
             memory.pending_focus.as_deref(),
             highlighted,
+            self.kept,
         ]
         .into_iter()
         .flatten()
@@ -530,11 +558,11 @@ impl<'a> ChatTranscript<'a> {
         } else {
             Frame::new().inner_margin(Margin::same(1))
         };
-        let positions: std::collections::HashMap<usize, usize> = message_keys
-            .iter()
-            .enumerate()
-            .map(|(position, &index)| (index, position + 1))
-            .collect();
+        // Each row's place among the messages, from 1; 0 for a part.
+        let mut positions = vec![0; self.entries.len()];
+        for (position, &index) in message_keys.iter().enumerate() {
+            positions[index] = position + 1;
+        }
         let set_size = if self.has_older {
             None
         } else {
@@ -594,7 +622,7 @@ impl<'a> ChatTranscript<'a> {
                                 ui.unique_id().with("history"),
                                 egui::Sense::hover(),
                             );
-                            spinner.widget_info(|| {
+                            crate::common::access::widget_info(&spinner, &|| {
                                 egui::WidgetInfo::labeled(
                                     Role::ProgressIndicator,
                                     true,
@@ -616,6 +644,9 @@ impl<'a> ChatTranscript<'a> {
                     let mut index = 0;
                     while index < self.entries.len() {
                         if !shown[index] {
+                            // Only a row or the history line before the run left the layout's
+                            // own gap.
+                            let gap_before = index > 0 || history > 0.0;
                             let mut skip = 0.0;
                             while index < self.entries.len() && !shown[index] {
                                 skip += heights[index] + GAP;
@@ -623,26 +654,27 @@ impl<'a> ChatTranscript<'a> {
                             }
                             // A run of undrawn rows keeps its room, the last gap being the
                             // layout's own.
-                            ui.add_space((skip - GAP).round());
+                            let room = if gap_before { skip - GAP } else { skip };
+                            ui.add_space(room.round());
                             continue;
                         }
                         let entry = &self.entries[index];
                         let top = ui.cursor().min.y;
                         let context = TranscriptRow {
                             index,
-                            key: entry.key.clone(),
+                            key: entry.key.to_string(),
                             id: self.row_id(&entry.key),
-                            tab_stop: entry_key.as_deref() == Some(entry.key.as_str())
-                                || memory.pending_focus.as_deref() == Some(entry.key.as_str()),
-                            position: (positions.get(&index).copied().unwrap_or(0), set_size),
-                            highlighted: highlighted == Some(entry.key.as_str()),
+                            tab_stop: entry_key.as_deref() == Some(entry.key.as_ref())
+                                || memory.pending_focus.as_deref() == Some(entry.key.as_ref()),
+                            position: (positions[index], set_size),
+                            highlighted: highlighted == Some(entry.key.as_ref()),
                             embedded,
                         };
                         ui.push_id(("transcript-row", &entry.key), |ui| row(ui, &context));
                         let bottom = ui.min_rect().max.y.max(top);
                         let content_top = top - origin;
                         measured[index] = Some((content_top, bottom - top));
-                        if memory.anchor.as_deref() == Some(entry.key.as_str()) {
+                        if memory.anchor.as_deref() == Some(entry.key.as_ref()) {
                             anchor_top = Some(content_top);
                         }
                         index += 1;
@@ -665,7 +697,9 @@ impl<'a> ChatTranscript<'a> {
         // Measurements.
         for (index, m) in measured.iter().enumerate() {
             if let Some((_, h)) = m {
-                memory.heights.insert(self.entries[index].key.clone(), *h);
+                memory
+                    .heights
+                    .insert(self.entries[index].key.to_string(), *h);
             }
         }
         let previous_limit = (memory.content - memory.viewport).max(0.0);
@@ -725,7 +759,7 @@ impl<'a> ChatTranscript<'a> {
             .iter()
             .enumerate()
             .find(|(_, m)| m.is_some_and(|(t, h)| t + h > next + PADDING))
-            .and_then(|(i, m)| m.map(|(t, _)| (self.entries[i].key.clone(), t - next)));
+            .and_then(|(i, m)| m.map(|(t, _)| (self.entries[i].key.to_string(), t - next)));
 
         // Focus a row asked for.
         if let Some(key) = memory.pending_focus.clone()
@@ -788,8 +822,9 @@ impl<'a> ChatTranscript<'a> {
                     memory.following = true;
                     memory.anchor = None;
                     memory.unseen = 0;
-                    memory.pending_focus =
-                        message_keys.last().map(|&i| self.entries[i].key.clone());
+                    memory.pending_focus = message_keys
+                        .last()
+                        .map(|&i| self.entries[i].key.to_string());
                     ctx.request_repaint();
                 }
             }
@@ -862,7 +897,7 @@ impl<'a> ChatTranscript<'a> {
                 memory.following = true;
                 memory.unseen = 0;
                 if self.scroll_mode == ScrollMode::Anchor {
-                    memory.anchor = Some(entry.key.clone());
+                    memory.anchor = Some(entry.key.to_string());
                 }
                 continue;
             }
@@ -872,8 +907,8 @@ impl<'a> ChatTranscript<'a> {
             if !(at_bottom && memory.following) {
                 memory.unseen += 1;
             }
-            if let Some(error) = message.error.clone().filter(|e| !e.is_empty()) {
-                memory.notices.push(Notice::Status(error));
+            if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
+                memory.notices.push(Notice::Status(error.to_owned()));
             } else if message.status != ChatStatus::Streaming {
                 memory.notices.push(Notice::Message(announcement(message)));
             }
@@ -890,9 +925,13 @@ impl<'a> ChatTranscript<'a> {
             };
             let now = Seen {
                 status: message.status,
-                error: message.error.clone().filter(|e| !e.is_empty()),
+                error: message
+                    .error
+                    .as_deref()
+                    .filter(|e| !e.is_empty())
+                    .map(str::to_owned),
             };
-            if let Some(before) = memory.seen.get(&entry.key)
+            if let Some(before) = memory.seen.get(entry.key.as_ref())
                 && !arrived.contains(&index)
                 && !quiet
             {
@@ -907,14 +946,14 @@ impl<'a> ChatTranscript<'a> {
                     memory.notices.push(Notice::Message(announcement(message)));
                 }
             }
-            seen.insert(entry.key.clone(), now);
+            seen.insert(entry.key.to_string(), now);
         }
         memory.seen = seen;
         memory.known = self
             .entries
             .iter()
             .filter(|e| e.message_ref().is_some())
-            .map(|e| e.key.clone())
+            .map(|e| e.key.to_string())
             .collect();
     }
 
@@ -969,7 +1008,7 @@ impl<'a> ChatTranscript<'a> {
                 out.escaped = true;
                 ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
             } else if let Some(index) = self.row_holding(ctx, last) {
-                memory.pending_focus = Some(self.entries[index].key.clone());
+                memory.pending_focus = Some(self.entries[index].key.to_string());
                 memory.focus_top = false;
                 ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
             }
@@ -984,11 +1023,11 @@ impl<'a> ChatTranscript<'a> {
                 let view_top = memory.offset + PADDING;
                 let mut target = None;
                 for &index in messages {
-                    let key = &self.entries[index].key;
+                    let key = self.entries[index].key.as_ref();
                     let h = memory.heights.get(key).copied().unwrap_or(48.0);
                     let top = self.top_of(memory, index);
                     if top >= view_top - 0.5 || top + h > view_top {
-                        target = Some(key.clone());
+                        target = Some(key.to_owned());
                         break;
                     }
                 }
@@ -1007,7 +1046,7 @@ impl<'a> ChatTranscript<'a> {
         let position = messages.iter().position(|&i| i == current).unwrap_or(0);
         let mut go = |target: Option<usize>, top: bool| {
             if let Some(&index) = target.and_then(|p| messages.get(p)) {
-                memory.pending_focus = Some(self.entries[index].key.clone());
+                memory.pending_focus = Some(self.entries[index].key.to_string());
                 memory.focus_top = top;
                 memory.following = false;
                 memory.anchor = None;
@@ -1051,7 +1090,7 @@ impl<'a> ChatTranscript<'a> {
             memory.anchor = None;
             memory.place = None;
             memory.paging = Some(Paging {
-                from: self.entries[current].key.clone(),
+                from: self.entries[current].key.to_string(),
                 at: now,
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
@@ -1074,7 +1113,14 @@ impl<'a> ChatTranscript<'a> {
             + history
             + self.entries[..index]
                 .iter()
-                .map(|e| memory.heights.get(&e.key).copied().unwrap_or(average) + GAP)
+                .map(|e| {
+                    memory
+                        .heights
+                        .get(e.key.as_ref())
+                        .copied()
+                        .unwrap_or(average)
+                        + GAP
+                })
                 .sum::<f32>()
     }
 
@@ -1105,7 +1151,7 @@ impl<'a> ChatTranscript<'a> {
                 .map_or(0.0, |i| {
                     memory
                         .heights
-                        .get(&self.entries[i - 1].key)
+                        .get(self.entries[i - 1].key.as_ref())
                         .copied()
                         .unwrap_or(0.0)
                         + GAP
@@ -1209,7 +1255,7 @@ impl<'a> ChatTranscript<'a> {
             ui.ctx().request_repaint();
         }
         if jump.clicked() {
-            memory.pending_focus = Some(self.entries[first].key.clone());
+            memory.pending_focus = Some(self.entries[first].key.to_string());
             memory.focus_top = true;
             memory.following = false;
             memory.anchor = None;
@@ -1251,7 +1297,7 @@ impl<'a> ChatTranscript<'a> {
             memory.candidate = None;
             return None;
         }
-        let key = self.entries[newest].key.clone();
+        let key = self.entries[newest].key.to_string();
         match &memory.candidate {
             Some((candidate, since)) if *candidate == key => {
                 if now - since >= 0.5 {
@@ -1271,7 +1317,7 @@ impl<'a> ChatTranscript<'a> {
 }
 
 /// `newMessageAnnouncement` for a message.
-fn announcement(message: &TranscriptMessage) -> String {
+fn announcement(message: &TranscriptMessage<'_>) -> String {
     let author = if message.origin == ChatOrigin::System {
         None
     } else {

@@ -10,10 +10,10 @@ license = "MIT"
 repository = "https://github.com/FlamboyantEngineer/rusty-components"
 
 [workspace.dependencies]
-egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+egui = { version = "0.38", default-features = false }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"] }
 egui_kittest = "0.38"
-rusty-theme = { path = "crates/theme", version = "0.1.0" }
+rusty-theme = { path = "crates/theme", version = "0.1.0", default-features = false }
 # Members ask for the features they need (a member cannot turn defaults off by itself).
 rusty-components = { path = "crates/components", version = "0.1.0", default-features = false }
 

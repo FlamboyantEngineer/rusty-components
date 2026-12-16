@@ -85,8 +85,11 @@ impl Widget for ExpandToggle<'_> {
         if !self.expandable {
             let side = self.size.control_height(theme.tokens);
             let (_, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
-            ui.ctx()
-                .accesskit_node_builder(response.id, egui::accesskit::Node::set_hidden);
+            crate::common::access::accesskit_node(
+                ui.ctx(),
+                response.id,
+                &mut egui::accesskit::Node::set_hidden,
+            );
             return response;
         }
         let name = self
@@ -109,7 +112,7 @@ impl Widget for ExpandToggle<'_> {
             *self.expanded = !*self.expanded;
         }
         let expanded = *self.expanded;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_expanded(expanded);
             if self.pending {
                 node.set_label(format!("{name} Loading"));
@@ -197,8 +200,9 @@ fn header(
                     .accessibility_label(parts.title.clone());
                 ui.scope_builder(builder, |ui| {
                     let level = usize::from(level);
-                    ui.ctx()
-                        .accesskit_node_builder(ui.unique_id(), |node| node.set_level(level));
+                    crate::common::access::accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                        node.set_level(level);
+                    });
                     trigger_button(ui, &parts.title, trigger.expanded);
                 });
             }
@@ -244,9 +248,12 @@ fn trigger_button(ui: &mut Ui, title: &str, expanded: &mut bool) -> Response {
         *expanded = !*expanded;
     }
     let state = *expanded;
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_expanded(state));
+    crate::common::access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::Button, true, title)
+    });
+    crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+        node.set_expanded(state);
+    });
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let corner = rusty_theme::radius(tokens.radius_sm);

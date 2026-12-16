@@ -1761,6 +1761,7 @@ pub fn chat_queue_actions(position: usize) -> String {
 }
 
 /// `chatProgress`: what the chat waits for.
+#[cfg(feature = "conversation")]
 pub fn chat_progress(action: crate::ChatProgressAction) -> &'static str {
     use crate::ChatProgressAction;
     match action {
@@ -2377,3 +2378,12 @@ pub const APPEARANCE: &str = "Theme";
 
 /// `appearanceModes`: the name of the appearance row's group of modes.
 pub const APPEARANCE_MODES: &str = "Appearance mode";
+
+/// `unsavedChanges`: the title of the unsaved changes question.
+pub const UNSAVED_CHANGES: &str = "Unsaved changes";
+
+/// `discard`: the unsaved changes question's action that drops the changes.
+pub const DISCARD: &str = "Discard";
+
+/// `stay`: the unsaved changes question's action that keeps editing.
+pub const STAY: &str = "Stay";

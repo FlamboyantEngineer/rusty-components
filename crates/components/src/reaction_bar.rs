@@ -249,8 +249,7 @@ impl<'a> ReactionBar<'a> {
             }
         });
         let response = inner.response;
-        let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        crate::common::access::info_labeled(&response, Role::Group, true, &self.label);
         ReactionResponse { response, toggled }
     }
 
@@ -281,7 +280,7 @@ impl<'a> ReactionBar<'a> {
         let name = reaction_label(reaction, self.max_names);
         let toggles = self.toggles;
         let reacted = reaction.reacted;
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Button, toggles, &name);
             info.selected = Some(reacted);
             info
@@ -385,7 +384,7 @@ impl<'a> ReactionBar<'a> {
         };
         let (rect, response) = ui.allocate_exact_size(size, sense);
         let toggles = self.toggles;
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, toggles, &name));
+        crate::common::access::info_labeled(&response, Role::Button, toggles, &name);
         let corner = rusty_theme::radius(tokens.radius_full.min(127.0));
         let painter = ui.painter();
         painter.add(rusty_theme::shadow(&theme).as_shape(rect, corner));
@@ -435,6 +434,7 @@ impl<'a> ReactionBar<'a> {
     }
 }
 
+#[cfg(feature = "conversation")]
 /// A row of emoji buttons, 32 px each, named by their emoji; returns the one pressed. With
 /// `focus_first`, the first takes focus.
 pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Option<String> {
@@ -446,7 +446,7 @@ pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Opt
         for (index, emoji) in emoji.iter().enumerate() {
             let text = galley(ui, emoji.as_str(), font.clone());
             let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, emoji));
+            crate::common::access::info_labeled(&response, Role::Button, true, emoji);
             if focus_first && index == 0 && !response.has_focus() {
                 response.request_focus();
             }

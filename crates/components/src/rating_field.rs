@@ -3,8 +3,8 @@
 //! `Rating`).
 
 use egui::{
-    CursorIcon, EventFilter, Id, Key, PointerButton, Rect, Response, Role, Sense, Ui, Widget,
-    WidgetInfo, accesskit, pos2, vec2,
+    CursorIcon, Id, Key, PointerButton, Rect, Response, Role, Sense, Ui, Widget, WidgetInfo,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme};
 
@@ -320,16 +320,7 @@ impl RatingLook {
                 if focus_visible(&response) {
                     focus_rect = Some(item);
                 }
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        radio_id(index),
-                        EventFilter {
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
+                crate::fit::hold_arrows_of(ui, radio_id(index));
                 let direction = ui.input(|input| {
                     if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowUp) {
                         Some(1)

@@ -3,6 +3,7 @@
 //! the keys, and zooms, turns and scrolls images (RC-MEDIA-VIEWER-1 to 4). Other files render
 //! through the caller's closure.
 
+use crate::common::access;
 use std::cell::{Cell, RefCell};
 
 use egui::accesskit::{AriaCurrent, Live, Role as AkRole};
@@ -247,9 +248,12 @@ impl<'a> MediaViewer<'a> {
             return out;
         };
         if !*open {
-            memory.open_passes = 0;
-            memory.shown = None;
-            ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+            // Stores only on the frame that closes it, not on every closed frame.
+            if memory.open_passes != 0 || memory.shown.is_some() {
+                memory.open_passes = 0;
+                memory.shown = None;
+                ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+            }
             let _ = Dialog::new(self.id).show(ctx, open, |_, _| ());
             return out;
         }
@@ -537,8 +541,7 @@ fn header_actions(
                 .color(theme.muted()),
         );
         live_region(ui, label.id, AkRole::Status, Live::Polite);
-        ui.ctx()
-            .accesskit_node_builder(label.id, |node| node.set_label(text.clone()));
+        access::accesskit_node(ui.ctx(), label.id, &mut |node| node.set_label(text.clone()));
     }
     if item.is_image() {
         let mut level = zoom.get();
@@ -637,7 +640,7 @@ fn image_stage(
                 .rotate(angle, Vec2::splat(0.5))
                 .paint_at(ui, image_rect);
             let node = ui.interact(canvas, view_id.with("image"), Sense::hover());
-            node.widget_info(|| WidgetInfo::labeled(Role::Image, true, &alt));
+            access::widget_info(&node, &|| WidgetInfo::labeled(Role::Image, true, &alt));
         }
         if status == MediaStatus::Loading {
             // `.ui-media-viewer__loading { padding: 16px; color: muted }`, kept in view.
@@ -652,7 +655,9 @@ fn image_stage(
                 Rect::from_min_size(clip.min + vec2(16.0, 16.0), text.size())
             };
             let node = ui.interact(at, view_id.with("loading"), Sense::hover());
-            node.widget_info(|| WidgetInfo::labeled(Role::Label, true, strings::LOADING));
+            access::widget_info(&node, &|| {
+                WidgetInfo::labeled(Role::Label, true, strings::LOADING)
+            });
             live_region(ui, node.id, AkRole::Status, Live::Polite);
             ui.painter().galley(at.min, text, theme.muted());
         }
@@ -684,9 +689,9 @@ fn failure(ui: &mut Ui, view_id: Id, item: &MediaItem, label: &str, height: f32,
             .color(theme.muted()),
     );
     live_region(&child, text.id, AkRole::Alert, Live::Assertive);
-    child
-        .ctx()
-        .accesskit_node_builder(text.id, |node| node.set_label(message.clone()));
+    access::accesskit_node(child.ctx(), text.id, &mut |node| {
+        node.set_label(message.clone());
+    });
     child.add_space(4.0);
     if child
         .add(Button::new(strings::RETRY).size(Size::Sm))
@@ -746,7 +751,7 @@ fn viewport_frame(ui: &mut Ui, view_id: Id, label: &str, height: f32, theme: &Th
     if response.clicked() {
         response.request_focus();
     }
-    response.widget_info(|| WidgetInfo::labeled(Role::Group, true, label));
+    access::widget_info(&response, &|| WidgetInfo::labeled(Role::Group, true, label));
     let corner = radius(theme.tokens.radius);
     ui.painter().rect_filled(rect, corner, theme.canvas());
     if focus_visible(&response) {
@@ -775,7 +780,9 @@ fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<
             })
         });
     let group = ui.interact(strip.inner_rect, id.with("thumbnail-group"), Sense::hover());
-    group.widget_info(|| WidgetInfo::labeled(Role::Group, true, strings::THUMBNAILS));
+    access::widget_info(&group, &|| {
+        WidgetInfo::labeled(Role::Group, true, strings::THUMBNAILS)
+    });
     picked
 }
 
@@ -783,10 +790,18 @@ fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<
 fn thumbnail(ui: &mut Ui, id: Id, item: &MediaItem, current: bool, theme: &Theme) -> Response {
     let (_, rect) = ui.allocate_space(vec2(64.0, 48.0));
     let response = ui.interact(rect, id.with(("thumbnail", &item.id)), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &item.name));
+    access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::Button, true, &item.name)
+    });
     if current {
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_aria_current(AriaCurrent::True));
+        access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_aria_current(AriaCurrent::True);
+        });
+    }
+    // A thumbnail scrolled out of the strip neither loads nor paints, as the reference's
+    // `loading="lazy"` images do.
+    if !ui.is_rect_visible(rect) {
+        return response;
     }
     let corner = radius(theme.tokens.radius);
     let painter = ui.painter();

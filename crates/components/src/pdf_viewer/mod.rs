@@ -43,10 +43,7 @@ use reading::{OpenMenu, Selection};
 pub use reading::{PdfMenuEntries, PdfMenuTarget, PdfPageSpot, PdfSelection};
 pub use search::{PdfMatch, PdfSearchOptions};
 use text::PageText;
-pub use zoom::{
-    POINTS_PER_PDF_POINT, PdfZoom, pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent,
-    zoom_scale,
-};
+pub use zoom::{PdfZoom, pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale};
 
 /// The most device pixels one page bitmap holds, 2²⁵ (RC-PDF-VIEWER-2.1).
 const MAX_PAGE_PIXELS: f32 = 33_554_432.0;

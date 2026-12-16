@@ -1,5 +1,6 @@
 //! Drawing a linked chart's plots, legends, cursors and menus (RC-CHART-15).
 
+use crate::common::access;
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Pos2, Rect, Response, Role,
     Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
@@ -608,7 +609,9 @@ fn toggle(
         .interact(rect, id.with(("layer", index, layer as u8)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let shown = linked.shows(&channel.id, layer);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, label));
+    access::widget_info(&response, &|| {
+        WidgetInfo::selected(Role::Button, true, shown, label)
+    });
     if response.clicked() {
         if shown {
             linked.hidden_layers.push((channel.id.clone(), layer));
@@ -619,73 +622,59 @@ fn toggle(
         }
     }
     let shown = linked.shows(&channel.id, layer);
-    let painter = ui.painter();
-    let corner = rusty_theme::radius(theme.tokens.radius_sm);
-    if response.hovered() {
-        painter.rect_filled(rect, corner, theme.hover());
-    }
     let color = channel_color(chart, theme, index);
-    let swatch = Rect::from_min_size(
-        pos2(rect.min.x + 4.0, rect.center().y - 4.0),
-        vec2(16.0, 8.0),
-    );
     let alpha = if shown { 1.0 } else { 0.35 };
-    let mid = swatch.center().y;
-    let ends = [pos2(swatch.min.x, mid), pos2(swatch.max.x, mid)];
-    match layer {
-        Layer::Trace => {
-            painter.line_segment(ends, Stroke::new(2.0, color.gamma_multiply(alpha)));
-        }
-        Layer::Reference => painter.extend(Shape::dashed_line(
-            &ends,
-            Stroke::new(
-                2.0,
-                reference_color(chart, theme, color).gamma_multiply(alpha),
-            ),
-            5.0,
-            3.0,
-        )),
-        Layer::Band => {
-            painter.rect_filled(
-                swatch,
-                CornerRadius::ZERO,
-                color.gamma_multiply(0.3 * alpha),
-            );
-        }
-        Layer::Baseline => painter.extend(Shape::dotted_line(
-            &ends,
-            baseline_color(chart, theme, color).gamma_multiply(alpha),
-            3.0,
-            1.0,
-        )),
-        Layer::Threshold => painter.extend(Shape::dashed_line(
-            &ends,
-            Stroke::new(1.5, theme.text().gamma_multiply(alpha)),
-            4.0,
-            3.0,
-        )),
-    }
     let weight = if strong {
         Weight::Strong
     } else {
         Weight::Regular
     };
-    let font = theme.font(theme.tokens.font_size_sm, weight);
-    let text = galley(ui, label, font);
-    let text_color = if shown { theme.text() } else { theme.muted() };
-    let text_pos = pos2(swatch.max.x + 4.0, rect.center().y - text.size().y / 2.0);
-    let text_rect = Rect::from_min_size(text_pos, text.size());
-    painter.galley(text_pos, text, text_color);
-    if !shown {
-        painter.hline(
-            text_rect.x_range(),
-            text_rect.center().y + 1.0,
-            Stroke::new(1.0, text_color),
-        );
-    }
-    if focus_visible(&response) {
-        crate::common::paint_focus_halo(painter, rect.shrink(1.0), corner, theme);
-    }
+    let text = galley(ui, label, theme.font(theme.tokens.font_size_sm, weight));
+    frame::paint_legend_item(
+        ui,
+        &response,
+        vec2(16.0, 8.0),
+        text,
+        shown,
+        theme,
+        &|painter, swatch| {
+            let mid = swatch.center().y;
+            let ends = [pos2(swatch.min.x, mid), pos2(swatch.max.x, mid)];
+            match layer {
+                Layer::Trace => {
+                    painter.line_segment(ends, Stroke::new(2.0, color.gamma_multiply(alpha)));
+                }
+                Layer::Reference => painter.extend(Shape::dashed_line(
+                    &ends,
+                    Stroke::new(
+                        2.0,
+                        reference_color(chart, theme, color).gamma_multiply(alpha),
+                    ),
+                    5.0,
+                    3.0,
+                )),
+                Layer::Band => {
+                    painter.rect_filled(
+                        swatch,
+                        CornerRadius::ZERO,
+                        color.gamma_multiply(0.3 * alpha),
+                    );
+                }
+                Layer::Baseline => painter.extend(Shape::dotted_line(
+                    &ends,
+                    baseline_color(chart, theme, color).gamma_multiply(alpha),
+                    3.0,
+                    1.0,
+                )),
+                Layer::Threshold => painter.extend(Shape::dashed_line(
+                    &ends,
+                    Stroke::new(1.5, theme.text().gamma_multiply(alpha)),
+                    4.0,
+                    3.0,
+                )),
+            }
+        },
+    );
     response
 }
 
@@ -1036,7 +1025,9 @@ fn points(
             channel.label,
             channel.write(point.y)
         );
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &name));
+        access::widget_info(&response, &|| {
+            WidgetInfo::selected(Role::Button, true, selected, &name)
+        });
         if response.clicked() {
             linked.selected = if selected { None } else { Some(key.clone()) };
         }
@@ -1160,9 +1151,10 @@ fn lines(
                     / span
                     * 100.0;
                 let text = slider_text(chart, value, lanes);
-                response.widget_info(|| WidgetInfo::slider(true, percent, &name));
-                ui.ctx()
-                    .accesskit_node_builder(slider_id, |node| node.set_value(text));
+                access::widget_info(&response, &|| WidgetInfo::slider(true, percent, &name));
+                access::accesskit_node(ui.ctx(), slider_id, &mut |node| {
+                    node.set_value(text.clone());
+                });
                 focused = response.has_focus();
             }
             if response.drag_started() || response.clicked() {

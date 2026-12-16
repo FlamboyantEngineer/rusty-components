@@ -195,13 +195,20 @@ impl<'a> MessageScroller<'a> {
     }
 
     /// Shows the scroller, drawing row `index` with `row`.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui, mut row: impl FnMut(&mut Ui, usize)) -> ScrollerResponse {
+        self.show_rows(ui, &mut row)
+    }
+
+    // One copy of the body for every caller's closure (generic shell).
+    #[allow(clippy::too_many_lines)]
+    fn show_rows(self, ui: &mut Ui, row: &mut dyn FnMut(&mut Ui, usize)) -> ScrollerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let ctx = ui.ctx().clone();
         let theme = Theme::of(ui);
         let memory_id = id.with("memory");
-        let mut memory: Memory = ctx.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = ctx
+            .data_mut(|d| d.remove_temp(memory_id))
+            .unwrap_or_default();
         let announcer = Announcer::new(id.with("announcer"));
         let follows = self.mode != ScrollerMode::None;
 
@@ -284,13 +291,24 @@ impl<'a> MessageScroller<'a> {
             .collect();
 
         // Estimates from last frame.
+        let mut by_key: HashMap<&str, f32> = HashMap::with_capacity(memory.heights.len());
+        for (key, height) in &memory.heights {
+            if let Some(key) = key {
+                by_key.entry(key.as_str()).or_insert(*height);
+            }
+        }
         let height_of = |item: &ScrollerItem, index: usize| {
-            memory
-                .heights
-                .iter()
-                .find(|(key, _)| key.is_some() && *key == item.message_id)
-                .or_else(|| memory.heights.get(index).filter(|(key, _)| key.is_none()))
-                .map_or(40.0, |(_, h)| *h)
+            item.message_id
+                .as_deref()
+                .and_then(|key| by_key.get(key).copied())
+                .or_else(|| {
+                    memory
+                        .heights
+                        .get(index)
+                        .filter(|(key, _)| key.is_none())
+                        .map(|(_, h)| *h)
+                })
+                .unwrap_or(40.0)
         };
         let heights: Vec<f32> = self
             .items
@@ -415,7 +433,7 @@ impl<'a> MessageScroller<'a> {
         let scroll = scope.inner;
         let response = scope.response;
         // The region's bounds come only from its widget info.
-        response.widget_info(|| egui::WidgetInfo::labeled(Role::Region, true, &label));
+        crate::common::access::info_labeled(&response, Role::Region, true, &label);
         let content = scroll.content_size.y;
         let at = scroll.state.clamped_offset().y;
         let limit = (content - viewport).max(0.0);

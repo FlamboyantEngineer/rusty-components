@@ -55,7 +55,7 @@ impl Search {
         });
         let response = response.inner;
         let open = self.open;
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             egui::WidgetInfo::selected(
                 egui::accesskit::Role::Button,
                 true,
@@ -115,7 +115,11 @@ impl Search {
             .focus_query(self.focus_query > 0)
             .show(ui);
         self.query_id = Some(out.query_id);
-        let matches = find_matches(messages, &self.query);
+        let matches = if out.query_changed {
+            find_matches(messages, &self.query)
+        } else {
+            matches
+        };
         if out.query_changed {
             // The newest match is current first.
             self.current = matches.last().cloned();

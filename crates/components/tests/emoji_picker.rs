@@ -232,7 +232,7 @@ fn harness_drawn(recent: &[&str], custom: bool, art: EmojiArt) -> Harness<'stati
         )
 }
 
-fn tabs(harness: &Harness<'_, Lab>) -> Vec<String> {
+fn tabs<S>(harness: &Harness<'_, S>) -> Vec<String> {
     harness
         .query_all_by_role(Role::Tab)
         .filter_map(|node| node.accesskit_node().label())
@@ -396,6 +396,7 @@ fn custom_emoji_have_a_tab() {
 }
 
 /// Chooses the dark waving hand and finds a joined sequence, as a picker that draws tones does.
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
 fn choose_toned_hand_and_find_a_sequence(mut harness: Harness<'_, Lab>) {
     harness.run();
     harness.get_by_role_and_label(Role::RadioGroup, "Skin tone");
@@ -594,4 +595,95 @@ fn color_emoji_draw_in_text() {
         !colored("\u{1F44D}\u{FE0E}").contains(&true),
         "text presentation stays monochrome"
     );
+}
+
+/// A picker over a set and a filter the test changes between frames.
+#[derive(Default)]
+struct Swapped {
+    set: Vec<Arc<NativeEmoji>>,
+    categories: Option<Vec<EmojiCategory>>,
+    recent: Vec<String>,
+}
+
+// RC-EMOJI-PICKER-1.2, RC-EMOJI-PICKER-5, RC-EMOJI-PICKER-2.1: the tabs and the search results
+// follow a set, a filter or a recent list the owner changes while the picker stays open.
+#[test]
+fn tabs_and_results_follow_a_changed_set_and_filter() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(360.0, 420.0))
+        .build_ui_state(
+            |ui, lab: &mut Swapped| {
+                let mut picker = EmojiPicker::new("swapped")
+                    .emoji(&lab.set)
+                    .recent(&mut lab.recent);
+                if let Some(categories) = lab.categories.clone() {
+                    picker = picker.categories(categories);
+                }
+                let _ = picker.show(ui);
+            },
+            Swapped {
+                set: sample(),
+                ..Swapped::default()
+            },
+        );
+    harness.run();
+    assert!(tabs(&harness).contains(&"Food & Drink".to_owned()));
+
+    harness.state_mut().categories = Some(vec![EmojiCategory::Smileys]);
+    harness.run();
+    assert_eq!(tabs(&harness), ["Smileys & Emotion"]);
+
+    harness.state_mut().categories = None;
+    harness.state_mut().set = sample()
+        .into_iter()
+        .filter(|emoji| emoji.category == EmojiCategory::Food)
+        .collect();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Food & Drink"]);
+
+    harness.state_mut().recent = vec!["☕".to_owned()];
+    harness.run();
+    assert_eq!(tabs(&harness), ["Recently used", "Food & Drink"]);
+
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .type_text("coffee");
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "hot beverage");
+    harness.state_mut().set = sample()
+        .into_iter()
+        .filter(|emoji| emoji.category == EmojiCategory::Smileys)
+        .collect();
+    harness.run();
+    assert!(harness.query_by_label("hot beverage").is_none());
+    harness.get_by_role_and_label(Role::Status, "No results");
+}
+
+// RC-EMOJI-PICKER-1.3: typed letters move the active emoji to the next label starting with them;
+// letters typed within a second add to the search, which starts at the active emoji.
+#[test]
+fn typed_letters_move_the_active_emoji() {
+    let mut harness = harness(&[], false);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    let active = |harness: &Harness<'_, Lab>| match &harness.state().active {
+        Some(EmojiSelection::Native { emoji, .. }) => emoji.label.clone(),
+        _ => String::new(),
+    };
+    assert_eq!(active(&harness), "grinning face");
+    harness.event(egui::Event::Text("G".into()));
+    harness.run();
+    assert_eq!(active(&harness), "grinning face with big eyes");
+    harness.event(egui::Event::Text("rinning face with s".into()));
+    harness.run();
+    assert_eq!(active(&harness), "grinning face with smiling eyes");
 }
