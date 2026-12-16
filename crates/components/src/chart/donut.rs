@@ -6,7 +6,7 @@ use std::hash::Hash;
 use egui::{Align2, Color32, Mesh, Pos2, Sense, Shape, Stroke, Ui, vec2};
 use rusty_theme::{Theme, Weight};
 
-use super::frame::{self, LegendItem, Parts, Table};
+use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::{Options, format, frame_options, series_color};
 use crate::Tone;
@@ -116,17 +116,14 @@ impl DonutChart {
                     format::percent(largest.amount() / total)
                 )
             });
-        let legend = self.options.show_legend.unwrap_or(true).then(|| {
-            self.segments
+        let legend = self.options.legend(
+            &theme,
+            true,
+            &mut self
+                .segments
                 .iter()
-                .enumerate()
-                .map(|(slot, segment)| LegendItem {
-                    id: segment.id.clone(),
-                    label: segment.label.clone(),
-                    color: series_color(&theme, slot, segment.tone),
-                })
-                .collect()
-        });
+                .map(|segment| (segment.id.as_str(), segment.label.as_str(), segment.tone)),
+        );
         let whole: f64 = self.segments.iter().map(DonutSegment::amount).sum();
         let table = |_: &frame::Memory| Table {
             columns: vec![
