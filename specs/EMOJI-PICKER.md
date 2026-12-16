@@ -103,7 +103,9 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   emoji font. Natively that is the first installed of Apple Color Emoji, Segoe UI Emoji, Noto
   Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels (found with fontdb, read once), and
   an emoji is drawn when the font shapes its text (without variation selectors) to one glyph
-  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash. On the web it is
+  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash. The native
+  availability check excludes monochrome letters in mixed fonts such as Segoe UI Emoji.
+  On the web it is
   the browser's emoji font stack, drawn on an offscreen canvas, and an emoji is drawn when
   ui-components' probe passes: something is drawn, red and blue fills draw it alike, and it is
   no wider than one emoji and a half. Each image is 1.25 em square with the glyph's em box

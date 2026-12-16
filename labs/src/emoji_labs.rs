@@ -69,7 +69,9 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
             caption(
                 ui,
                 &match (state.art, font) {
-                    (EmojiArt::System, Some(font)) => format!("Drawn in {font}"),
+                    (EmojiArt::System, Some(font)) => {
+                        format!("Color glyphs from {font} with Twemoji fallback")
+                    }
                     (EmojiArt::System, None) => {
                         "No system color emoji font: drawn from Twemoji".to_owned()
                     }
