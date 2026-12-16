@@ -491,10 +491,11 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
                 pos2(left, frame.min.y + 1.0),
                 vec2(widths[index], height - 2.0),
             );
-            let thumb = crate::motion::tween(
+            let thumb = crate::motion::tween_within(
                 ui.ctx(),
                 group.id.with("thumb"),
                 target,
+                frame.min,
                 tokens.duration,
                 crate::motion::Ease::Ease,
             );

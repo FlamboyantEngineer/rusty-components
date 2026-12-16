@@ -40,7 +40,9 @@
   and close requests.
 - **1.4** Tabs that do not fit scroll sideways by the wheel (the vertical wheel too) or a
   trackpad, with no bar; the list brings the selected tab toward its middle whenever the
-  selection changes and on first show (UIC-TABS-2.4).
+  selection changes and on first show (UIC-TABS-2.4). While the pointer is over a strip that
+  overflows it keeps the wheel at both ends, so the page around it never scrolls from under the
+  pointer; tabs that fit, and the wheel with Control or Command, leave it to the page.
 - **1.6** The accent bar slides from the tab selected before to the new one, easing its position
   and width over `--ref-duration` (`.ui-tabs__indicator`, [MOTION](MOTION.md)); scrolling the
   strip moves it with the tabs.

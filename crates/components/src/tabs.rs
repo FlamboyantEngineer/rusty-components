@@ -265,7 +265,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         );
         // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
         strip_ui.style_mut().always_scroll_the_only_direction = true;
-        let (pick, moved, removal, keyed_removal, mut focus_next) = ScrollArea::horizontal()
+        let strip = ScrollArea::horizontal()
             .id_salt(group.id.with("scroll"))
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .show(&mut strip_ui, |ui| {
@@ -589,8 +589,11 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                     }
                 }
                 (pick, moved, removal, keyed_removal, focus_next)
-            })
-            .inner;
+            });
+        // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends
+        // (UIC-TABS-2.4).
+        crate::common::hold_strip_wheel(ui, &strip, 0);
+        let (pick, moved, removal, keyed_removal, mut focus_next) = strip.inner;
         if let Some(index) = pick
             && let Some((value, _)) = self.items.get(index)
             && *self.current != *value
@@ -742,16 +745,14 @@ fn paint_tab_indicator(
     };
     // `.ui-tabs__indicator { bottom: -1px; height: 2px }` over the list's 1 px bottom border.
     let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
-    let bar = crate::motion::tween(
+    let bar = crate::motion::tween_within(
         ui.ctx(),
         id.with("indicator"),
-        target.translate(-origin.to_vec2()),
+        target,
+        origin,
         theme.tokens.duration,
         crate::motion::Ease::Ease,
     );
-    ui.painter().rect_filled(
-        bar.translate(origin.to_vec2()),
-        CornerRadius::ZERO,
-        theme.accent(),
-    );
+    ui.painter()
+        .rect_filled(bar, CornerRadius::ZERO, theme.accent());
 }

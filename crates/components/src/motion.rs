@@ -141,6 +141,21 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
     value
 }
 
+/// [`tween`] for a rect that belongs to a moving parent: the rect eases relative to `origin`
+/// (the parent's top-left), so scrolling or moving the parent carries it along at once, as a
+/// CSS transition on an element's own offsets does (RC-MOTION-1.7).
+pub(crate) fn tween_within(
+    ctx: &Context,
+    id: Id,
+    target: Rect,
+    origin: egui::Pos2,
+    seconds: f32,
+    ease: Ease,
+) -> Rect {
+    let offset = origin.to_vec2();
+    tween(ctx, id, target.translate(-offset), seconds, ease).translate(offset)
+}
+
 /// 1 when `on`, 0 when not, eased between them over `seconds` (RC-MOTION-1.1).
 pub(crate) fn toggle(ctx: &Context, id: Id, on: bool, seconds: f32, ease: Ease) -> f32 {
     tween(ctx, id, if on { 1.0 } else { 0.0 }, seconds, ease)

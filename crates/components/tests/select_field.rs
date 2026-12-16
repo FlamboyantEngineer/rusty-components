@@ -496,3 +496,54 @@ fn tree_multiple_without_propagation() {
     assert_eq!(harness.state().values, ["asia", "tokyo"]);
     assert_eq!(trigger_text(&harness), "2 selected");
 }
+
+// RC-OVERLAY-1.4, RC-SELECT-FIELD-3.5: the mouse wheel over an open long list scrolls it.
+#[test]
+fn the_wheel_scrolls_a_long_list() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            |ui, value: &mut Option<String>| {
+                let sections = (0..6).map(|group| {
+                    PickerSection::new(
+                        format!("group-{group}"),
+                        (0..10).map(move |item| {
+                            PickerOption::new(
+                                format!("{group}-{item}"),
+                                format!("Option {group}-{item}"),
+                            )
+                        }),
+                    )
+                    .label(format!("Group {group}"))
+                });
+                SelectField::single("Long", value)
+                    .options(sections)
+                    .filterable(true)
+                    .show(ui);
+            },
+            None,
+        );
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Long")
+        .click();
+    harness.run_steps(5);
+    let before = harness.get_by_label("Option 0-3").rect();
+    harness.event(egui::Event::PointerMoved(before.center()));
+    harness.run();
+    for _ in 0..4 {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    harness.run_steps(30);
+    let after = harness.get_by_label("Option 0-3").rect();
+    assert!(
+        after.top() < before.top() - 100.0,
+        "{before:?} -> {after:?}"
+    );
+}
