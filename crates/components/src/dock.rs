@@ -11,6 +11,7 @@ use rusty_theme::{Size, Theme, Weight, radius};
 
 use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, paint_focus_inset};
+use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
 use crate::text::{Badge, BadgeVariant};
 
@@ -198,7 +199,7 @@ const STRIP: f32 = 36.0;
 /// [`Self::show`] takes the whole available space: the panel at its edge and the rest for the
 /// main content, which [`DockResponse::main`] lays out.
 #[must_use = "call `show` to add the panel"]
-pub struct DockPanel {
+pub struct DockPanel<'a> {
     id: Id,
     label: String,
     position: DockPosition,
@@ -212,9 +213,10 @@ pub struct DockPanel {
     default_expanded: bool,
     resizable_while_collapsed: bool,
     persist: bool,
+    user_menu: Option<DockUserMenu<'a>>,
 }
 
-impl DockPanel {
+impl<'a> DockPanel<'a> {
     /// A panel named `label` against the end edge; `id_salt` names its kept state, globally.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
         Self {
@@ -231,6 +233,7 @@ impl DockPanel {
             default_expanded: true,
             resizable_while_collapsed: true,
             persist: false,
+            user_menu: None,
         }
     }
 
@@ -294,6 +297,12 @@ impl DockPanel {
         self
     }
 
+    /// The signed-in person's menu at the panel's foot, in both states (RC-DOCK-PANEL-5).
+    pub fn user_menu(mut self, menu: DockUserMenu<'a>) -> Self {
+        self.user_menu = Some(menu);
+        self
+    }
+
     /// Keeps the state across runs in egui's persisted memory (needs the `persistence` feature).
     pub fn persist(mut self, persist: bool) -> Self {
         self.persist = persist;
@@ -332,7 +341,7 @@ impl DockPanel {
 
     /// Adds the panel at its edge of the available space, calling `content` for the selected
     /// pane; lay the main content out with [`DockResponse::main`].
-    pub fn show(self, ui: &mut Ui, mut content: impl FnMut(DockPaneUi<'_>)) -> DockResponse {
+    pub fn show(mut self, ui: &mut Ui, mut content: impl FnMut(DockPaneUi<'_>)) -> DockResponse {
         let theme = Theme::of(ui);
         let axis = self.position.axis();
         let frame = ui.available_rect_before_wrap();
@@ -374,13 +383,18 @@ impl DockPanel {
         // The panel's surface, and a line along its inner edge where no separator draws one.
         ui.painter()
             .rect_filled(rect, CornerRadius::ZERO, theme.surface());
+        let user_menu = self.user_menu.take();
+        let (inner, foot) = match &user_menu {
+            Some(_) => split_foot(rect, self.position, docked_expanded),
+            None => (rect, None),
+        };
         let mut panel_ui = ui.new_child(
             UiBuilder::new()
                 .id_salt(self.id)
-                .max_rect(rect)
+                .max_rect(inner)
                 .layout(Layout::top_down(Align::Min)),
         );
-        panel_ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+        panel_ui.set_clip_rect(inner.intersect(ui.clip_rect()));
         if docked_expanded {
             self.expanded_ui(&mut panel_ui, &mut state, &mut events, &mut content);
         } else {
@@ -391,6 +405,24 @@ impl DockPanel {
                 overlay,
                 collapse_forced,
             );
+        }
+        if let (Some(menu), Some((foot, root))) = (user_menu, foot) {
+            let line = Stroke::new(1.0, theme.border());
+            // `.ui-dock-panel__user`: a border between the panel's content and its foot.
+            if root.min.y > foot.min.y {
+                ui.painter().hline(foot.x_range(), foot.min.y + 0.5, line);
+            } else {
+                ui.painter().vline(foot.min.x + 0.5, foot.y_range(), line);
+            }
+            let mut foot_ui =
+                ui.new_child(UiBuilder::new().id_salt((self.id, "user")).max_rect(foot));
+            let placement = Placement {
+                compact: !docked_expanded,
+                can_expand: !overlay && !collapse_forced,
+            };
+            if menu.show(&mut foot_ui, self.id, root, placement) {
+                state.expanded = true;
+            }
         }
         let handle = !overlay && !collapse_forced;
         if handle {
@@ -1337,6 +1369,38 @@ impl DockPaneUi<'_> {
 struct Events {
     size_changed: bool,
     size_changed_end: bool,
+}
+
+/// Splits the foot off a panel with a user menu: the rest of the panel, then the foot and, inside
+/// it under its border, the menu's anchor. Expanded, the foot is a full-width row at the bottom;
+/// in a side rail, a square at the bottom; in a bottom rail, a square at the inline end.
+fn split_foot(rect: Rect, position: DockPosition, expanded: bool) -> (Rect, Option<(Rect, Rect)>) {
+    if expanded {
+        let top = rect.max.y - FOOT - 1.0;
+        let foot = Rect::from_min_max(pos2(rect.min.x, top), rect.max);
+        let root = Rect::from_min_max(pos2(rect.min.x, top + 1.0), rect.max);
+        (
+            Rect::from_min_max(rect.min, pos2(rect.max.x, top)),
+            Some((foot, root)),
+        )
+    } else if position.axis() == 0 {
+        // `padding-block-start: 4px` over the 32 px avatar.
+        let top = rect.max.y - RAIL_FOOT - 1.0;
+        let foot = Rect::from_min_max(pos2(rect.min.x, top), rect.max);
+        let root = Rect::from_min_max(pos2(rect.min.x, top + 5.0), rect.max);
+        (
+            Rect::from_min_max(rect.min, pos2(rect.max.x, top)),
+            Some((foot, root)),
+        )
+    } else {
+        let start = rect.max.x - RAIL_FOOT - 1.0;
+        let foot = Rect::from_min_max(pos2(start, rect.min.y), rect.max);
+        let root = Rect::from_min_max(pos2(start + 5.0, rect.min.y), rect.max);
+        (
+            Rect::from_min_max(rect.min, pos2(start, rect.max.y)),
+            Some((foot, root)),
+        )
+    }
 }
 
 fn edge_rect(frame: Rect, position: DockPosition, thickness: f32) -> Rect {

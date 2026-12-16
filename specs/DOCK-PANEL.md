@@ -73,3 +73,29 @@ each pane's state in its own data.
   drawer at the panel's edge over the frame: the raised surface with the token shadow, at most
   90 % of the frame, over the weak scrim, titled by the pane's label with a "Close" button.
   Escape, the close button or a press on the scrim closes it.
+
+## RC-DOCK-PANEL-5 User menu
+
+ui-components `DockPanelUserMenu` and `DockPanelUserAppearance` (UIC-DOCK-PANEL-1.7, 1.8).
+
+- **5.1** `DockPanel::user_menu` adds a `DockUserMenu` at the panel's foot in both states, after
+  its content. Expanded, the foot is a 40 px row under a border line holding, with 8 by 12 px
+  padding, a bare 24 px button: the outlined small avatar of the person (initials, picture or
+  color key) with an optional 12 px badge text on the canvas 2 px past its bottom end corner,
+  6 px apart the name at the medium size and the description in strong, extra-small capitals
+  spaced 0.06 em at the end, then a 12 px muted caret pointing up while closed and down while
+  open. The name ends in an ellipsis when it does not fit. Without its own `label` the button is
+  named by the name and description.
+- **5.2** A press opens a menu of the caller's rows above the whole foot at its start, with no
+  gap, as wide as the foot, fading in over `--ref-duration-fast`. Escape, a press outside or a
+  row closes it. In a side rail the foot holds the medium avatar alone, 4 px below a border
+  line, named "Account menu for <name>" and showing the name in a tooltip while closed; at the
+  bottom edge's rail it sits at the inline end. Opened from the docked rail, the menu expands
+  the panel in the same press and stays open above the expanded foot; in a drawer layout or a
+  forced collapse the panel stays as it is and the menu keeps its own width.
+- **5.3** `DockUserAppearance`, added to the menu's rows, is a section title row: its label
+  ("Theme", strong, small, muted) at the start and, at the end, a bordered group named
+  "Appearance mode" of three 24 px mode buttons (sun, moon and desktop glyphs, named "Light
+  appearance", "Dark appearance" and "System appearance", the short name in a tooltip). The
+  picked mode's button is pressed (a hover fill and a ring of its text color). A press picks
+  its mode, reports a change and keeps the menu open.
