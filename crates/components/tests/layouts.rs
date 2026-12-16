@@ -440,6 +440,7 @@ fn dock_panel_strip_reveals_the_selected_tab() {
     assert_eq!(harness.state().shown.as_deref(), Some("notes"));
     let last = harness.get_by_role_and_label(Role::Tab, "Notes").rect();
     assert!(last.right() <= 900.0, "the selected tab shows: {last:?}");
+}
 
 #[derive(Default)]
 struct RowRects {
