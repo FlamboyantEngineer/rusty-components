@@ -28,3 +28,6 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   frame.
 - **2.2** `StatusBar` is the same row along the bottom of a view: always on the surface, spaced
   `xs`, in `--ref-muted` small text.
+- **2.3** A `ToolbarRow`'s leading controls that do not fit before the trailing group wrap onto
+  more rows, `space` apart both ways, as ui-components' default `overflow="wrap"` does; the
+  trailing group stays at the end of the first row. A `StatusBar` keeps one row.
