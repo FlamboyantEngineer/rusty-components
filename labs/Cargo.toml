@@ -13,13 +13,18 @@ publish = false
 egui.workspace = true
 eframe.workspace = true
 rusty-theme.workspace = true
-rusty-components.workspace = true
+# Every feature but the bundled Twemoji images, which only the native labs take: the browser
+# draws emoji in its own font (RC-LABS-2.2).
+rusty-components = { workspace = true, features = ["system-emoji", "pdf"] }
 # The signature pad lab shows image signatures through egui's image loaders and encodes its
 # sample image.
 egui_extras = { version = "0.38", default-features = false, features = ["image"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # The rich text editor lab builds its sample documents as JSON.
 serde_json = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusty-components = { workspace = true, features = ["color-emoji"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
