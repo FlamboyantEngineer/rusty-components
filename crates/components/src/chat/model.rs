@@ -1,6 +1,8 @@
 //! What a chat is made of besides its messages: participants, presets and the outgoing message
 //! (`chat-model.ts`).
 
+use std::borrow::Cow;
+
 use crate::{
     AttachmentData, AttachmentStatus, ChatAuthor, ChatMessageData, ChatPart, ComposerMessage,
     MessageToken, PresenceStatus,
@@ -198,17 +200,24 @@ pub(crate) fn complete_files<'f>(
 }
 
 /// A message's text: its text parts, then its code, one block each (`readMessageText`).
-pub(crate) fn read_message_text(message: &ChatMessageData) -> String {
-    let blocks: Vec<&str> = message
-        .parts
-        .iter()
-        .filter_map(|part| match part {
-            ChatPart::Text(text) => Some(text.text.as_str()),
-            ChatPart::Code(code) => Some(code.code.as_str()),
-            _ => None,
-        })
-        .collect();
-    blocks.join("\n\n")
+pub(crate) fn read_message_text(message: &ChatMessageData) -> Cow<'_, str> {
+    let mut blocks = message.parts.iter().filter_map(|part| match part {
+        ChatPart::Text(text) => Some(text.text.as_str()),
+        ChatPart::Code(code) => Some(code.code.as_str()),
+        _ => None,
+    });
+    let Some(first) = blocks.next() else {
+        return Cow::Borrowed("");
+    };
+    let Some(second) = blocks.next() else {
+        return Cow::Borrowed(first);
+    };
+    let mut text = [first, second].join("\n\n");
+    for block in blocks {
+        text.push_str("\n\n");
+        text.push_str(block);
+    }
+    Cow::Owned(text)
 }
 
 /// The most characters a quote's excerpt keeps.

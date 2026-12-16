@@ -26,6 +26,7 @@ struct Host {
     queue: Vec<ChatQueuedMessage>,
     pending: bool,
     attachments: Vec<AttachmentData>,
+    every_message: bool,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -60,6 +61,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         queue: Vec::new(),
         pending: false,
         attachments: Vec::new(),
+        every_message: false,
     }
 }
 
@@ -140,7 +142,8 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .queue_steers(true)
                     .sends_now(true)
                     .show_send_options(true)
-                    .pending(host.pending);
+                    .pending(host.pending)
+                    .virtualized(!host.every_message);
                 if let Some(title) = host.title {
                     chat = chat.title(title);
                 }
@@ -187,6 +190,34 @@ fn rc_chat_1_1_and_5_1_layout_and_header() {
     );
     harness.get_by_label("Messages are kept for a month.");
     harness.get_by_role_and_label(Role::MultilineTextInput, "Message");
+}
+
+fn long_conversation() -> Vec<ChatMessageData> {
+    (0..150)
+        .map(|n| {
+            message(
+                &format!("m{n}"),
+                Some(["ana", "me"][n % 2]),
+                &format!("2026-03-02T09:{:02}:{:02}Z", n / 60, n % 60),
+                &format!("Note {n}"),
+            )
+        })
+        .collect()
+}
+
+// RC-CHAT-1.8: the transcript draws only the messages near the view unless told otherwise.
+#[test]
+fn rc_chat_1_8_virtualized_by_default() {
+    let mut windowed = harness(host(long_conversation(), ChatPreset::Standard));
+    windowed.run_steps(6);
+    let drawn = windowed.query_all_by_role(Role::Article).count();
+    assert!((2..50).contains(&drawn), "{drawn} messages drawn");
+
+    let mut every = host(long_conversation(), ChatPreset::Standard);
+    every.every_message = true;
+    let mut full = harness(every);
+    full.run_steps(6);
+    assert_eq!(full.query_all_by_role(Role::Article).count(), 150);
 }
 
 #[test]

@@ -18,16 +18,16 @@ pub(crate) struct Changes {
 
 /// Tells arrivals from older history and another conversation (RC-CHAT-TRANSCRIPT-3.6, 3.7):
 /// only a message that was there before tells them apart; parts never do.
-pub(crate) fn classify(known: &HashSet<String>, entries: &[TranscriptEntry]) -> Changes {
+pub(crate) fn classify(known: &HashSet<String>, entries: &[TranscriptEntry<'_>]) -> Changes {
     let messages = || {
         entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| matches!(entry.kind, EntryKind::Message(_)))
     };
-    let first_known = messages().position(|(_, entry)| known.contains(&entry.key));
+    let first_known = messages().position(|(_, entry)| known.contains(entry.key.as_ref()));
     let last_known = messages()
-        .filter(|(_, entry)| known.contains(&entry.key))
+        .filter(|(_, entry)| known.contains(entry.key.as_ref()))
         .map(|(index, _)| index)
         .next_back();
     let (Some(first_known), Some(last_known)) = (first_known, last_known) else {
@@ -40,7 +40,7 @@ pub(crate) fn classify(known: &HashSet<String>, entries: &[TranscriptEntry]) -> 
     Changes {
         older: first_known,
         arrivals: messages()
-            .filter(|(index, entry)| *index > last_known && !known.contains(&entry.key))
+            .filter(|(index, entry)| *index > last_known && !known.contains(entry.key.as_ref()))
             .map(|(index, _)| index)
             .collect(),
         fresh: false,
@@ -169,7 +169,7 @@ mod tests {
     use super::*;
     use crate::chat_transcript::{ChatOrigin, TranscriptMessage};
 
-    fn message(key: &str) -> TranscriptEntry {
+    fn message(key: &str) -> TranscriptEntry<'_> {
         TranscriptEntry::message(key, TranscriptMessage::new(ChatOrigin::Received, "hi"))
     }
 

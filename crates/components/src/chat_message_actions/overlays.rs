@@ -10,7 +10,7 @@ use super::{
 use crate::{
     Button, ConfirmDialog, ConfirmOutcome, Density, Popover, Submission, TextField, Tone, Variant,
     overlay::{Placement, PlacementAlign},
-    reaction_bar::emoji_row,
+    reaction_bar::{QUICK_EMOJI, emoji_row},
     strings,
 };
 
@@ -27,6 +27,10 @@ impl ChatMessageActions<'_> {
     pub(crate) fn overlays(&self, ctx: &Context) -> ChatMessageActionsResponse {
         let mut out = ChatMessageActionsResponse::default();
         if !self.has_commands() {
+            return out;
+        }
+        // Nothing open: nothing to read, draw or store.
+        if !self.is_open(ctx) {
             return out;
         }
         let mut state = self.state(ctx);
@@ -59,7 +63,7 @@ impl ChatMessageActions<'_> {
             return;
         };
         let rating = open.rating.unwrap_or(ChatFeedbackRating::Up);
-        let reasons = self.feedback_reasons.clone().unwrap_or_default();
+        let reasons: &[String] = self.feedback_reasons.as_deref().unwrap_or_default();
         let mut is_open = true;
         let mut finish: Option<bool> = None;
         let shown = Popover::new(self.id.with("feedback"))
@@ -73,7 +77,7 @@ impl ChatMessageActions<'_> {
                     let group = ui.horizontal_wrapped(|ui| {
                         // `.ui-chat-message-actions__reasons { gap: 6px }`
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        for reason in &reasons {
+                        for reason in reasons {
                             let chosen = state.chosen.contains(reason);
                             let response = ui.add(
                                 Button::new(reason.as_str())
@@ -165,7 +169,13 @@ impl ChatMessageActions<'_> {
             return;
         };
         let mut is_open = true;
-        let emoji = &self.quick_emoji;
+        let default: Vec<String>;
+        let emoji: &[String] = if let Some(emoji) = &self.quick_emoji {
+            emoji
+        } else {
+            default = QUICK_EMOJI.iter().map(|e| (*e).to_owned()).collect();
+            &default
+        };
         let shown = Popover::new(self.id.with("react"))
             .label(strings::ADD_REACTION)
             .placement(Placement::BOTTOM.align(PlacementAlign::Start))
