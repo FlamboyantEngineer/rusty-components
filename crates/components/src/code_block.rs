@@ -3,7 +3,6 @@
 
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
-use egui::cache::{ComputerMut, FrameCache};
 use egui::{
     Color32, CornerRadius, FontId, Galley, Id, IdSalt, Margin, Rect, Response, RichText, Sense,
     Stroke, Ui, WidgetInfo,
@@ -16,7 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, CodeToken, CopyButton, TextMatchQuery, Variant,
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, memory::memo, paint_focus_inset},
     sideways_scroll::scroll_sideways,
     strings,
     text_match::{mark_color, published_query},
@@ -294,7 +293,7 @@ impl<'a> CodeBlock<'a> {
                 highlighted_tokens = self
                     .language
                     .as_deref()
-                    .and_then(|language| highlighted(ui.ctx(), language, self.code));
+                    .and_then(|language| highlighted(ui.ctx(), id, language, self.code));
                 highlighted_tokens.as_deref()
             }
         };
@@ -642,24 +641,15 @@ impl<'a> CodeBlock<'a> {
 }
 
 /// Highlights `code` in `language` once while the block keeps showing the same text: the tokens
-/// stay in egui's frame cache, which forgets them once no block asks for them in a frame
+/// stay in the shared memo, which forgets them once the block is not drawn for a frame
 /// (RC-CODE-BLOCK-1.4).
-fn highlighted(ctx: &egui::Context, language: &str, code: &str) -> Option<Arc<[CodeToken]>> {
-    ctx.memory_mut(|memory| {
-        memory
-            .caches
-            .cache::<FrameCache<Option<Arc<[CodeToken]>>, Highlighter>>()
-            .get((language, code))
-            .clone()
-    })
-}
-
-/// Computes the tokens for [`highlighted`].
-#[derive(Default)]
-struct Highlighter;
-
-impl ComputerMut<(&str, &str), Option<Arc<[CodeToken]>>> for Highlighter {
-    fn compute(&mut self, (language, code): (&str, &str)) -> Option<Arc<[CodeToken]>> {
+fn highlighted(
+    ctx: &egui::Context,
+    id: Id,
+    language: &str,
+    code: &str,
+) -> Option<Arc<[CodeToken]>> {
+    memo(ctx, id.with("tokens"), &(language, code), || {
         tokenize_code(language, code).map(Arc::from)
-    }
+    })
 }

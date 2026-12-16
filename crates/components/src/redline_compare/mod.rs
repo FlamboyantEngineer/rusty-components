@@ -4,11 +4,7 @@
 
 mod text;
 
-use std::{
-    collections::BTreeMap,
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, hash::Hash, sync::Arc};
 
 use egui::{
     Align, CornerRadius, Id, IdSalt, Layout, Margin, OpenUrl, Rect, Response, RichText, Sense,
@@ -22,7 +18,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Glyph, Variant,
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, memory::memo, paint_focus_inset},
     compare_blocks::{
         BlockChange, BlockChangeCounts, BlockComparison, BlockMove, ComparedBlockRow,
         DocumentBlock, DocumentBlockType, DocumentMarkType, compare_blocks,
@@ -98,7 +94,6 @@ pub struct RedlineCompare<'a> {
 struct State {
     /// Names the pair of documents the rest belongs to.
     key: u64,
-    comparison: Arc<BlockComparison>,
     current: Option<String>,
     /// A row to focus once drawn, by key.
     focus: Option<String>,
@@ -177,7 +172,9 @@ impl<'a> RedlineCompare<'a> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("rusty-redline-compare", &self.id_salt));
         let mut state = self.load(ui, id);
-        let comparison = Arc::clone(&state.comparison);
+        let comparison = memo(ui.ctx(), id.with("comparison"), &state.key, || {
+            Arc::new(compare_blocks(self.old_blocks, self.new_blocks))
+        });
         let changes: Vec<&str> = comparison
             .rows
             .iter()
@@ -266,15 +263,12 @@ impl<'a> RedlineCompare<'a> {
     /// The state for these documents: the last frame's, or a fresh one when either changed, so
     /// the current change resets (RC-REDLINE-COMPARE-3.1).
     fn load(&self, ui: &Ui, id: Id) -> State {
-        let mut hasher = DefaultHasher::new();
-        (self.old_blocks, self.new_blocks).hash(&mut hasher);
-        let key = hasher.finish();
+        let key = egui::util::hash((self.old_blocks, self.new_blocks));
         let state: Option<State> = ui.data(|data| data.get_temp(id));
         match state {
             Some(state) if state.key == key && state.navigation > 0.0 => state,
             _ => State {
                 key,
-                comparison: Arc::new(compare_blocks(self.old_blocks, self.new_blocks)),
                 navigation: 64.0,
                 ..State::default()
             },
