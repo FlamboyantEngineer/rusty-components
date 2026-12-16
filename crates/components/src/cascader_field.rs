@@ -811,7 +811,7 @@ impl<'a> CascaderField<'a> {
             if !response.has_focus() {
                 continue;
             }
-            lock_arrows(ui, row_id);
+            crate::fit::hold_arrows_of(ui, row_id);
             let position = enabled.iter().position(|at| *at == index);
             let (step, forward, backward, typed) = ui.input_mut(|input| {
                 let mut step = None;
@@ -877,20 +877,6 @@ enum Move {
     Focus(usize, String),
     /// Open a branch, focusing it, or with `true` moving into its level.
     Open(usize, String, bool),
-}
-
-/// Keeps the arrow keys on a focused option rather than egui's directional focus moves.
-fn lock_arrows(ui: &Ui, id: Id) {
-    ui.memory_mut(|memory| {
-        memory.set_focus_lock_filter(
-            id,
-            egui::EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                ..Default::default()
-            },
-        );
-    });
 }
 
 /// A level's loading, failure or empty message (`.ui-cascader-field__status { padding: 8px }`).

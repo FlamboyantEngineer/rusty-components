@@ -2,8 +2,8 @@
 //! (`specs/GRID-SIZE-PICKER.md`, after ui-components' `GridSizePicker`).
 
 use egui::{
-    Align2, CornerRadius, EventFilter, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo, accesskit, pos2, vec2,
+    Align2, CornerRadius, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -280,16 +280,7 @@ impl GridSizePicker {
                     }
                 }
                 if cell_response.has_focus() {
-                    ui.memory_mut(|m| {
-                        m.set_focus_lock_filter(
-                            cell_id(size),
-                            EventFilter {
-                                horizontal_arrows: true,
-                                vertical_arrows: true,
-                                ..EventFilter::default()
-                            },
-                        );
-                    });
+                    crate::fit::hold_arrows_of(ui, cell_id(size));
                 }
                 paint_cell(
                     &painter,

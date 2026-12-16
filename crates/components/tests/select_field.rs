@@ -595,3 +595,44 @@ fn the_trigger_fits_the_widest_label_and_follows_new_labels() {
     harness.run();
     assert!((trigger_width(&harness) - narrow).abs() < 0.01);
 }
+
+#[derive(Default)]
+struct Long {
+    value: Option<String>,
+}
+
+#[test]
+fn a_long_list_names_every_option_and_keys_reach_the_hidden_ones() {
+    // RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.3
+    let options: Vec<PickerEntry> = (1..=60)
+        .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
+        .collect();
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut Long| {
+            SelectField::single("Fruit", &mut state.value)
+                .filterable(false)
+                .options_ref(&options)
+                .show(ui);
+        },
+        Long::default(),
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    for _ in 0..3 {
+        harness.step();
+        assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 60);
+    }
+    // Opening highlights the first option; forty steps down reach the 41st.
+    for _ in 0..40 {
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+    }
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("o41"));
+}
