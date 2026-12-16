@@ -766,13 +766,13 @@ impl ListView {
             (false, false, false) => Sense::CLICK,
         };
         let response = ui.interact(rect, row_id, sense);
-        let name = item.content.name();
         let selectable = self.selection_mode != SelectionMode::None;
         response.widget_info(|| {
+            let name = item.content.name();
             if selectable {
-                WidgetInfo::selected(Role::Row, !disabled, selected, &name)
+                WidgetInfo::selected(Role::Row, !disabled, selected, name)
             } else {
-                WidgetInfo::labeled(Role::Row, !disabled, &name)
+                WidgetInfo::labeled(Role::Row, !disabled, name)
             }
         });
         pass.row_rects.push((&*item.key, rect));

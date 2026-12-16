@@ -775,9 +775,13 @@ impl<'a> Card<'a> {
             };
             let check = ui.interact(mark.expand(2.0), selection.id, sense);
             let selected = selection.selected;
-            let name = format!("Select {}", self.title);
             check.widget_info(|| {
-                WidgetInfo::selected(Role::CheckBox, selection.enabled, selected, &name)
+                WidgetInfo::selected(
+                    Role::CheckBox,
+                    selection.enabled,
+                    selected,
+                    format!("Select {}", self.title),
+                )
             });
             if check.clicked() {
                 ui.data_mut(|data| data.insert_temp(selection.id.with("clicked"), true));
@@ -852,7 +856,6 @@ impl<'a> Card<'a> {
                 Sense::hover()
             };
             let title = ui.interact(title_rect, title_id, sense);
-            let name = self.title.clone();
             let role = if self.url.is_some() {
                 Role::Link
             } else if self.action {
@@ -860,7 +863,7 @@ impl<'a> Card<'a> {
             } else {
                 Role::Heading
             };
-            title.widget_info(|| WidgetInfo::labeled(role, true, &name));
+            title.widget_info(|| WidgetInfo::labeled(role, true, &self.title));
             if role == Role::Heading {
                 ui.ctx()
                     .accesskit_node_builder(title_id, |node| node.set_level(usize::from(level)));

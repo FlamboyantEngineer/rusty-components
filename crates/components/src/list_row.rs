@@ -584,14 +584,14 @@ impl ListUi<'_> {
             (true, _) => Sense::CLICK,
         };
         let response = self.ui.interact(primary_rect, primary_id, sense);
-        let name = row.content.name();
         response.widget_info(|| {
+            let name = row.content.name();
             let role = match kind {
                 Kind::Link if enabled => Role::Link,
                 Kind::Action => Role::Button,
                 _ => Role::ListItem,
             };
-            let mut info = WidgetInfo::labeled(role, enabled, &name);
+            let mut info = WidgetInfo::labeled(role, enabled, name);
             if row.current {
                 info.selected = Some(true);
             }

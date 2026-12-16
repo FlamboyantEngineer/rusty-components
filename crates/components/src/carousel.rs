@@ -447,8 +447,13 @@ impl<'a> Carousel<'a> {
                                 Sense::hover()
                             };
                             let group = ui.interact(group_rect, slide_id, sense);
-                            let name = format!("{} of {count}", slide_index + 1);
-                            group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+                            group.widget_info(|| {
+                                WidgetInfo::labeled(
+                                    Role::Group,
+                                    true,
+                                    format!("{} of {count}", slide_index + 1),
+                                )
+                            });
                             ui.ctx().accesskit_node_builder(group.id, |node| {
                                 node.set_role_description("slide");
                             });
@@ -567,9 +572,10 @@ impl<'a> Carousel<'a> {
             let rect = Rect::from_min_size(pos2(x, row.min.y), size);
             x += size.x + gap;
             let response = ui.interact(rect, id.with(("picker", picker)), Sense::click());
-            let name = format!("Slide {}", picker + 1);
             let current = picker == *index;
-            response.widget_info(|| WidgetInfo::selected(Role::Button, true, current, &name));
+            response.widget_info(|| {
+                WidgetInfo::selected(Role::Button, true, current, format!("Slide {}", picker + 1))
+            });
             ui.ctx().accesskit_node_builder(response.id, |node| {
                 if current {
                     node.set_aria_current(egui::accesskit::AriaCurrent::True);

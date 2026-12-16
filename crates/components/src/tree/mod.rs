@@ -844,13 +844,13 @@ impl<'a> Tree<'a> {
         let selected = pass.state.selected.contains(&node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();
-        let name = node.text().to_owned();
+        let name = node.text();
         let selects = self.selects();
         row.widget_info(|| {
             if selects {
-                WidgetInfo::selected(Role::TreeItem, !node.disabled, selected, &name)
+                WidgetInfo::selected(Role::TreeItem, !node.disabled, selected, name)
             } else {
-                WidgetInfo::labeled(Role::TreeItem, !node.disabled, &name)
+                WidgetInfo::labeled(Role::TreeItem, !node.disabled, name)
             }
         });
         let level = visit.level;
@@ -933,8 +933,9 @@ impl<'a> Tree<'a> {
                 },
             );
             let verb = if expanded { "Collapse" } else { "Expand" };
-            let label = format!("{verb} {name}");
-            expand.widget_info(|| WidgetInfo::labeled(Role::Button, !node.disabled, &label));
+            expand.widget_info(|| {
+                WidgetInfo::labeled(Role::Button, !node.disabled, format!("{verb} {name}"))
+            });
             if expand.hovered() && !node.disabled {
                 painter.rect_filled(
                     expand_rect,
@@ -968,9 +969,13 @@ impl<'a> Tree<'a> {
                 },
             );
             let indeterminate = pass.mixed.contains(&node.id);
-            let label = format!("Select {name}");
             check.widget_info(|| {
-                WidgetInfo::selected(Role::CheckBox, !node.disabled, selected, &label)
+                WidgetInfo::selected(
+                    Role::CheckBox,
+                    !node.disabled,
+                    selected,
+                    format!("Select {name}"),
+                )
             });
             if check.clicked() {
                 self.toggle_selected(pass, &node.id);

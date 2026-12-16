@@ -399,7 +399,6 @@ impl Widget for Button {
         };
         let gap = if size == Size::Xs { 4.0 } else { 6.0 };
 
-        let label_text = this.label.text().to_owned();
         let label = (!this.icon_only)
             .then(|| galley(ui, this.label.clone(), theme.font(font_size, weight)));
         let glyphs =
@@ -437,7 +436,7 @@ impl Widget for Button {
         };
         let (rect, response) = ui.allocate_exact_size(desired, sense);
         response.widget_info(|| {
-            let name = this.name.as_deref().unwrap_or(&label_text);
+            let name = this.name.as_deref().unwrap_or_else(|| this.label.text());
             let mut info = WidgetInfo::labeled(Role::Button, enabled, name);
             if this.selected {
                 info.selected = Some(true);
@@ -527,7 +526,7 @@ impl Widget for Button {
         }
         let response = match (this.tooltip, this.icon_only) {
             (Some(text), _) => tooltip(response, text),
-            (None, true) => tooltip(response, label_text),
+            (None, true) => tooltip(response, this.label.text().to_owned()),
             (None, false) => response,
         };
         if this.pending || !enabled {

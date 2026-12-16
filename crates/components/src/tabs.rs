@@ -449,23 +449,24 @@ impl Strip<'_> {
                     });
                     let closes = self.closes(index) && enabled;
                     let has_menu = self.has_menu() && enabled;
-                    let shortcuts = [
-                        (closes, "Delete"),
-                        (reorder, "Alt+ArrowLeft Alt+ArrowRight"),
-                        (has_menu, "Shift+F10"),
-                    ]
-                    .iter()
-                    .filter(|(on, _)| *on)
-                    .map(|(_, keys)| *keys)
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                    let description = self.descriptions.get(index).cloned().flatten();
-                    if description.is_some() || !shortcuts.is_empty() {
+                    let description = self.descriptions.get(index).and_then(Option::as_ref);
+                    let any_shortcut = closes || reorder || has_menu;
+                    if description.is_some() || any_shortcut {
                         ui.ctx().accesskit_node_builder(id, |node| {
                             if let Some(description) = description {
-                                node.set_description(description);
+                                node.set_description(description.clone());
                             }
-                            if !shortcuts.is_empty() {
+                            if any_shortcut {
+                                let shortcuts = [
+                                    (closes, "Delete"),
+                                    (reorder, "Alt+ArrowLeft Alt+ArrowRight"),
+                                    (has_menu, "Shift+F10"),
+                                ]
+                                .iter()
+                                .filter(|(on, _)| *on)
+                                .map(|(_, keys)| *keys)
+                                .collect::<Vec<_>>()
+                                .join(" ");
                                 node.set_keyboard_shortcut(shortcuts);
                             }
                         });
