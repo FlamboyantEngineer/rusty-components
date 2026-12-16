@@ -32,6 +32,7 @@ pub struct MenuItem {
     trailing: Option<String>,
     highlight: bool,
     badge: Option<String>,
+    end_badge: Option<crate::Badge>,
     focusable_disabled: bool,
 }
 
@@ -52,6 +53,7 @@ impl MenuItem {
             trailing: None,
             highlight: false,
             badge: None,
+            end_badge: None,
             focusable_disabled: false,
         }
     }
@@ -124,6 +126,12 @@ impl MenuItem {
         self
     }
 
+    /// A badge at the row's end, such as a solid count (`trailing={<Badge …/>}`, RC-MENU-2.5).
+    pub fn trailing_badge(mut self, badge: crate::Badge) -> Self {
+        self.end_badge = Some(badge);
+        self
+    }
+
     /// Muted trailing text at the row's end, such as a count.
     pub fn trailing(mut self, trailing: impl Into<String>) -> Self {
         self.trailing = Some(trailing.into());
@@ -184,7 +192,9 @@ impl Widget for MenuItem {
         let badge_size = badge.as_ref().map(|badge| badge.desired_size(ui));
         let badge_width = badge_size.map_or(0.0, |size| size.x + 6.0);
         let arrow = if self.submenu { 14.0 + 8.0 } else { 0.0 };
-        let end_width = end_text.as_ref().map_or(0.0, |text| text.size().x + 24.0);
+        let end_badge_size = self.end_badge.as_ref().map(|badge| badge.desired_size(ui));
+        let end_width = end_text.as_ref().map_or(0.0, |text| text.size().x + 24.0)
+            + end_badge_size.map_or(0.0, |size| size.x + 24.0);
         let text_height = label.size().y
             + description
                 .as_ref()
@@ -293,6 +303,12 @@ impl Widget for MenuItem {
                 Rect::from_center_size(pos2(end - 7.0, label_center_y), Vec2::splat(14.0));
             Glyph::ChevronRight.paint(painter, glyph_rect, fade(theme.muted()));
             end -= arrow;
+        }
+        if let (Some(badge), Some(size)) = (self.end_badge, end_badge_size) {
+            let badge_rect =
+                Rect::from_min_size(pos2(end - size.x, label_center_y - size.y / 2.0), size);
+            badge.paint(ui, badge_rect);
+            end -= size.x + 8.0;
         }
         if let Some(text) = end_text {
             let color = if highlighted { base } else { theme.muted() };
@@ -465,21 +481,34 @@ fn show_menu<R>(
 pub(crate) fn show_menu_closing<R>(
     ui: &Ui,
     popup: Popup<'_>,
+    sizes: (Size, f32),
+    close: PopupCloseBehavior,
+    content: impl FnOnce(&mut Menu<'_>) -> R,
+) -> Option<InnerResponse<R>> {
+    show_menu_placed(ui, popup, sizes, close, (4.0, 1.0), content)
+}
+
+/// [`show_menu_closing`] `gap` pixels from its anchor, its frame and rows at `opacity`.
+pub(crate) fn show_menu_placed<R>(
+    ui: &Ui,
+    popup: Popup<'_>,
     (size, min_width): (Size, f32),
     close: PopupCloseBehavior,
+    (gap, opacity): (f32, f32),
     content: impl FnOnce(&mut Menu<'_>) -> R,
 ) -> Option<InnerResponse<R>> {
     let theme = Theme::of(ui);
     popup
-        .frame(overlay_frame(&theme))
+        .frame(overlay_frame(&theme).multiply_with_opacity(opacity))
         .style(menu_style(theme))
         .close_behavior(close)
         .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
             MenuConfig::MENU_CONFIG_TAG,
             MenuConfig::new().style(menu_style(theme)),
         ))
-        .gap(4.0)
+        .gap(gap)
         .show(|ui| {
+            ui.multiply_opacity(opacity);
             ui.set_min_width(min_width);
             // The popover scrolls a menu taller than the room left in the viewport
             // (`.ui-menu-popover { overflow: auto }`), keeping 8 px clear of its edge and the
