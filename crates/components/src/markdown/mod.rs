@@ -396,8 +396,11 @@ fn draw_block(
                 ..InlineStyle::default()
             };
             let response = draw_inlines(ui, context, children, size, 1.25, base);
-            let label = restore_pill_text(&markdown_plain_text(children), &context.pills);
-            response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &label));
+            // The label is built only when the accessibility tree asks for it.
+            response.widget_info(|| {
+                let label = restore_pill_text(&markdown_plain_text(children), &context.pills);
+                WidgetInfo::labeled(Role::Heading, true, label)
+            });
             let level = usize::from(*level);
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_level(level));
@@ -416,9 +419,11 @@ fn draw_block(
                 1.6,
                 InlineStyle::default(),
             );
-            let label = restore_pill_text(&markdown_plain_text(children), &context.pills)
-                .replace('\n', " ");
-            response.widget_info(|| WidgetInfo::labeled(Role::Paragraph, true, &label));
+            response.widget_info(|| {
+                let label = restore_pill_text(&markdown_plain_text(children), &context.pills)
+                    .replace('\n', " ");
+                WidgetInfo::labeled(Role::Paragraph, true, label)
+            });
         }
         MarkdownBlock::CodeBlock { text, .. } => draw_code_block(ui, context, text),
         MarkdownBlock::Blockquote(children) => {
@@ -778,7 +783,11 @@ fn layout_inlines(
         };
         match node {
             MarkdownInline::Text(text) => {
-                let text = text.replace('\n', " ");
+                let text: std::borrow::Cow<'_, str> = if text.contains('\n') {
+                    text.replace('\n', " ").into()
+                } else {
+                    text.as_str().into()
+                };
                 let in_link = open_link.iter().any(Option::is_some);
                 let count = if in_link { 0 } else { context.citations.len() };
                 let runs = split_token_markers(&text, context.pills.len());

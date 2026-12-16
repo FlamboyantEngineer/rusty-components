@@ -163,9 +163,17 @@ pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOp
 /// The entries whose option labels contain `text`, ignoring case; sections left empty are dropped
 /// (RC-COMBOBOX-2.2).
 pub fn filter_picker_entries(entries: &[PickerEntry], text: &str) -> Vec<PickerEntry> {
+    filtered_entries(entries, text).into_owned()
+}
+
+/// [`filter_picker_entries`], borrowing the entries when `text` is empty.
+pub(crate) fn filtered_entries<'e>(
+    entries: &'e [PickerEntry],
+    text: &str,
+) -> std::borrow::Cow<'e, [PickerEntry]> {
     let needle = text.to_lowercase();
     if needle.is_empty() {
-        return entries.to_vec();
+        return std::borrow::Cow::Borrowed(entries);
     }
     let keeps = |option: &PickerOption| option.label.to_lowercase().contains(&needle);
     entries
@@ -187,7 +195,8 @@ pub fn filter_picker_entries(entries: &[PickerEntry], text: &str) -> Vec<PickerE
                 })
             }
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .into()
 }
 
 /// `text` folded for comparing labels: case and composition ignored.

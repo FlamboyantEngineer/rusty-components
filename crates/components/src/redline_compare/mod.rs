@@ -323,7 +323,7 @@ impl<'a> RedlineCompare<'a> {
                         strings::REDLINE_PREVIOUS_CHANGE,
                         strings::REDLINE_NEXT_CHANGE,
                     ];
-                    step = change_navigation(ui, labels, can_move, navigation);
+                    step = change_navigation(ui, labels, can_move, navigation, 0.0, true);
                 });
             });
         let rect = header.response.rect;

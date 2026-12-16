@@ -7,10 +7,9 @@ use egui::{Id, IdSalt, Response, Sense, Shape, Ui, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
 use super::{
-    DateTimeMode,
     calendar::Calendar,
     clock_date,
-    value::{display_date, parse_bound},
+    value::{date_bound, display_date},
 };
 use crate::{
     Date, Field, FieldReport, Issue, LabelLayout, Tag, TagGroup, Validation, ValidationMode,
@@ -197,10 +196,10 @@ impl<'a> MultiDateField<'a> {
     }
 
     fn bound(&self, maximum: bool) -> Option<Date> {
-        let text = if maximum { &self.max } else { &self.min };
-        text.as_deref()
-            .and_then(|text| parse_bound(text, DateTimeMode::Date, maximum))
-            .and_then(|bound| bound.date)
+        date_bound(
+            if maximum { &self.max } else { &self.min }.as_deref(),
+            maximum,
+        )
     }
 
     /// The first reason the set is refused (RC-MULTI-DATE-FIELD-1.2, RC-MULTI-DATE-FIELD-1.4).
