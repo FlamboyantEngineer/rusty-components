@@ -143,7 +143,7 @@ fn tabs_do_not_close_by_default() {
     harness.run();
     harness.key_press(Key::Delete);
     harness.run();
-    assert!(harness.state().removals.is_empty());
+    assert_eq!(harness.state().removals, []);
     assert_eq!(harness.state().tabs.len(), 4);
 }
 
@@ -195,7 +195,7 @@ fn pinned_tab_does_not_close() {
     harness.run();
     harness.key_press(Key::Delete);
     harness.run();
-    assert!(harness.state().removals.is_empty());
+    assert_eq!(harness.state().removals, []);
 }
 
 // RC-TABS-2.2: Alt+Arrow moves the focused tab one place; at an end nothing moves.
@@ -206,7 +206,7 @@ fn alt_arrows_move_the_focused_tab() {
     harness.run();
     harness.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
     harness.run();
-    assert!(harness.state().moves.is_empty());
+    assert_eq!(harness.state().moves, []);
     harness.key_press_modifiers(Modifiers::ALT, Key::ArrowRight);
     harness.run();
     assert_eq!(
@@ -272,7 +272,7 @@ fn drop_in_place_is_refused() {
         move_to(&mut harness, from.center().lerp(end, step as f32 / 4.0));
     }
     press(&mut harness, end, false);
-    assert!(harness.state().moves.is_empty());
+    assert_eq!(harness.state().moves, []);
 }
 
 // RC-TABS-2.3: with both, the menu moves a tab too.
