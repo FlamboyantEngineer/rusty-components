@@ -75,9 +75,10 @@ each pane's state in its own data.
 
 - **4.1** While the frame is narrower than `overlay_below`, the panel keeps only its rail of
   launchers, without the toggle or the separator. A launcher selects its pane and opens it in a
-  drawer at the panel's edge over the frame: the raised surface with the token shadow, at most
-  90 % of the frame, over the weak scrim, titled by the pane's label with a "Close" button.
-  Escape, the close button or a press on the scrim closes it.
+  drawer at the panel's edge: the shared `Drawer` (specs/DRAWER.md) at its default size on the
+  panel's side, titled by the pane's label with a "Close" button, as ui-components' dock panel
+  uses its `Drawer`. It slides in and out; Escape (only while nothing opened above it holds
+  Escape, RC-OVERLAY-2), the close button, a press on the scrim or a swipe closes it.
 
 ## RC-DOCK-PANEL-5 User menu
 

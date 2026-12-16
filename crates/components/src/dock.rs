@@ -3,8 +3,8 @@
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
-    Align, Area, Context, CornerRadius, EventFilter, Id, Key, Layout, Order, Rect, Role,
-    ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
+    Align, Context, CornerRadius, EventFilter, Id, Key, Layout, Rect, Role, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight, radius};
 
@@ -12,6 +12,7 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
+use crate::overlay::Edge;
 use crate::split::{KeyStep, paint_handle};
 use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
@@ -440,8 +441,8 @@ impl<'a> DockPanel<'a> {
             DockPosition::End => Rect::from_min_max(frame.min, pos2(rect.min.x, frame.max.y)),
             DockPosition::Bottom => Rect::from_min_max(frame.min, pos2(frame.max.x, rect.min.y)),
         };
-        if overlay && state.drawer_open {
-            self.drawer_ui(ui.ctx(), frame, &mut state, &mut content);
+        if overlay {
+            self.drawer_ui(ui.ctx(), &mut state, &mut content);
         }
         // The kept state is written only when it differs from what was read (B-23).
         if fresh || state != before {
@@ -953,12 +954,12 @@ impl<'a> DockPanel<'a> {
         paint_handle(ui, handle, axis, Size::Md, &response, fill, draggable);
     }
 
-    /// The drawer over a narrow frame: the selected pane under its title and a close button,
-    /// over a scrim; Escape or a press on the scrim closes it (RC-DOCK-PANEL-4).
+    /// The drawer over a narrow frame: the shared [`Drawer`](crate::overlay::drawer::Drawer) against the
+    /// panel's edge, titled by the selected pane, with a close button (RC-DOCK-PANEL-4). It slides
+    /// out after closing.
     fn drawer_ui(
         &self,
         ctx: &Context,
-        frame: Rect,
         state: &mut DockState,
         content: &mut impl FnMut(DockPaneUi<'_>),
     ) {
@@ -968,104 +969,37 @@ impl<'a> DockPanel<'a> {
         let Some(pane) = self.panes.iter().find(|pane| pane.id == selected) else {
             return;
         };
-        let theme = Theme::of_ctx(ctx);
-        let size = state.size.clamp(self.min_size, self.max_size);
-        let drawer = match self.position {
-            DockPosition::Start => Rect::from_min_size(
-                frame.min,
-                vec2(size.min(frame.width() * 0.9), frame.height()),
-            ),
-            DockPosition::End => {
-                let width = size.min(frame.width() * 0.9);
-                Rect::from_min_size(
-                    pos2(frame.max.x - width, frame.min.y),
-                    vec2(width, frame.height()),
-                )
-            }
-            DockPosition::Bottom => {
-                let height = size.min(frame.height() * 0.9);
-                Rect::from_min_size(
-                    pos2(frame.min.x, frame.max.y - height),
-                    vec2(frame.width(), height),
-                )
-            }
+        let side = match self.position {
+            DockPosition::Start => Edge::Start,
+            DockPosition::End => Edge::End,
+            DockPosition::Bottom => Edge::Bottom,
         };
-        // Escape closes the drawer only while nothing opened above it holds Escape
-        // (RC-OVERLAY-2).
-        let layer = self.id.with("drawer");
-        crate::overlay::stack_touch(ctx, layer);
-        let mut close = crate::overlay::take_escape(ctx, layer);
-        Area::new(layer)
-            .order(Order::Foreground)
-            .fixed_pos(frame.min)
-            .show(ctx, |ui| {
-                ui.set_clip_rect(frame);
-                let scrim = ui.interact(frame, self.id.with("scrim"), Sense::click());
-                ui.painter().rect_filled(
-                    frame,
-                    CornerRadius::ZERO,
-                    theme.tokens.scrim_weak.color(),
-                );
-                if scrim.clicked()
-                    && scrim
-                        .interact_pointer_pos()
-                        .is_some_and(|pos| !drawer.contains(pos))
-                {
-                    close = true;
-                }
-                ui.painter()
-                    .add(rusty_theme::shadow(&theme).as_shape(drawer, CornerRadius::ZERO));
-                ui.painter()
-                    .rect_filled(drawer, CornerRadius::ZERO, theme.raised());
-                let block = ui.interact(drawer, self.id.with("drawer-surface"), Sense::click());
-                let _ = block;
-                let mut drawer_ui = ui.new_child(
+        let mut open = state.drawer_open;
+        crate::overlay::drawer::Drawer::new(self.id.with("drawer"))
+            .title(pane.label.clone())
+            .side(side)
+            .show_close_button(true)
+            .show(ctx, &mut open, |ui, _| {
+                // The drawer's body scrolls; the pane fills what shows of it, less the body's
+                // 16 px bottom padding (`.ui-drawer__body`).
+                let top = ui.cursor().min;
+                let bottom = (ui.clip_rect().bottom() - 16.0).max(top.y);
+                let remaining = Rect::from_min_max(top, pos2(top.x + ui.available_width(), bottom));
+                let mut body = ui.new_child(
                     UiBuilder::new()
                         .id_salt(("drawer", &selected))
-                        .max_rect(drawer.shrink(16.0))
+                        .max_rect(remaining)
                         .layout(Layout::top_down(Align::Min)),
                 );
-                let title_rect = Rect::from_min_size(
-                    drawer_ui.cursor().min,
-                    vec2(drawer_ui.available_width(), 28.0),
-                );
-                drawer_ui.scope_builder(
-                    UiBuilder::new()
-                        .max_rect(title_rect)
-                        .layout(Layout::left_to_right(Align::Center)),
-                    |ui| {
-                        ui.label(
-                            egui::RichText::new(&pane.label)
-                                .font(theme.font(theme.tokens.font_size_lg, Weight::Strong))
-                                .color(theme.text()),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    Button::icon(Glyph::XMark, "Close")
-                                        .variant(Variant::Ghost)
-                                        .size(Size::Sm),
-                                )
-                                .clicked()
-                            {
-                                close = true;
-                            }
-                        });
-                    },
-                );
-                drawer_ui.add_space(8.0);
-                let remaining = drawer_ui.available_rect_before_wrap();
-                let pane_ui = DockPaneUi {
-                    ui: &mut drawer_ui,
+                content(DockPaneUi {
+                    ui: &mut body,
                     id: selected.clone(),
                     remaining,
                     drawer: true,
-                };
-                content(pane_ui);
+                });
+                ui.allocate_rect(remaining, Sense::hover());
             });
-        if close {
-            state.drawer_open = false;
-        }
+        state.drawer_open = open;
     }
 }
 
