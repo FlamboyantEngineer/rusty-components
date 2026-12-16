@@ -745,16 +745,14 @@ fn paint_tab_indicator(
     };
     // `.ui-tabs__indicator { bottom: -1px; height: 2px }` over the list's 1 px bottom border.
     let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
-    let bar = crate::motion::tween(
+    let bar = crate::motion::tween_within(
         ui.ctx(),
         id.with("indicator"),
-        target.translate(-origin.to_vec2()),
+        target,
+        origin,
         theme.tokens.duration,
         crate::motion::Ease::Ease,
     );
-    ui.painter().rect_filled(
-        bar.translate(origin.to_vec2()),
-        CornerRadius::ZERO,
-        theme.accent(),
-    );
+    ui.painter()
+        .rect_filled(bar, CornerRadius::ZERO, theme.accent());
 }

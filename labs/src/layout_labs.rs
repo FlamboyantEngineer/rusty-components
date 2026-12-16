@@ -3,9 +3,10 @@
 
 use egui::{Rect, RichText, Sense, Stroke, Ui, UiBuilder, vec2};
 use rusty_components::{
-    Badge, BadgeVariant, Button, Cluster, Columns, DockPane, DockPaneUi, DockPanel, DockPosition,
-    Glyph, Grid, Orientation, Pane, Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitView,
-    Stack, StatusBar, Theme, ToggleButton, Tone, ToolbarRow, Variant, fixed_split, theme::Weight,
+    AppearanceMode, Badge, BadgeVariant, Button, Cluster, Columns, DockPane, DockPaneUi, DockPanel,
+    DockPosition, DockUserAppearance, DockUserMenu, Glyph, Grid, Menu, MenuItem, Orientation, Pane,
+    Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitView, Stack, StatusBar, Theme,
+    ToggleButton, Tone, ToolbarRow, Variant, fixed_split, theme::Weight,
 };
 
 use crate::section::{caption, row, section};
@@ -20,6 +21,7 @@ pub struct LayoutState {
     italic: bool,
     handle: f32,
     narrow_width: f32,
+    appearance: AppearanceMode,
 }
 
 impl Default for LayoutState {
@@ -32,6 +34,7 @@ impl Default for LayoutState {
             italic: false,
             handle: 220.0,
             narrow_width: 520.0,
+            appearance: AppearanceMode::System,
         }
     }
 }
@@ -601,7 +604,7 @@ fn report(state: &mut LayoutState, name: &str, response: &rusty_components::Dock
     }
 }
 
-fn details_panel(id: impl std::hash::Hash + std::fmt::Debug) -> DockPanel {
+fn details_panel(id: impl std::hash::Hash + std::fmt::Debug) -> DockPanel<'static> {
     DockPanel::new(id, "Details")
         .pane(DockPane::new("properties", "Properties").glyph(Glyph::AdjustmentsHorizontal))
         .pane(
@@ -612,8 +615,92 @@ fn details_panel(id: impl std::hash::Hash + std::fmt::Debug) -> DockPanel {
         .pane(DockPane::new("history", "History").glyph(Glyph::History))
 }
 
+/// The signed-in person's menu: two sections, the second titled by the appearance row.
+fn person_menu(menu: &mut Menu<'_>, mode: &mut AppearanceMode, events: &mut Vec<String>) {
+    menu.section("Maria Santos");
+    let rows = [
+        ("Location not verified", Glyph::MapPin, None),
+        ("Notifications", Glyph::Bell, Some("3")),
+        ("Administration", Glyph::Wrench, None),
+        ("Documentation", Glyph::BookOpen, None),
+        ("File a Bug Report", Glyph::BugAnt, None),
+    ];
+    for (label, glyph, badge) in rows {
+        let mut item = MenuItem::new(label).glyph(glyph);
+        if let Some(count) = badge {
+            // `<Badge count max={9} size="sm" tone="info" variant="solid">` at the row's end.
+            item = item.trailing_badge(
+                Badge::new(count)
+                    .size(Size::Sm)
+                    .tone(Tone::Info)
+                    .variant(BadgeVariant::Solid),
+            );
+        }
+        if menu.add(item).clicked() {
+            events.push(format!("User menu: {label}"));
+        }
+    }
+    if menu.ui().add(DockUserAppearance::new(mode)).changed() {
+        events.push(format!("Appearance: {}", mode.name()));
+    }
+    for (label, glyph) in [
+        ("Settings", Glyph::Cog6Tooth),
+        ("Logout", Glyph::ArrowRightStartOnRectangle),
+    ] {
+        if menu.add(MenuItem::new(label).glyph(glyph)).clicked() {
+            events.push(format!("User menu: {label}"));
+        }
+    }
+}
+
+/// A start panel with the person's menu at its foot, expanded or as a rail.
+fn user_menu_frame(ui: &mut Ui, state: &mut LayoutState, id: &str, expanded: bool) {
+    app_frame(ui, 460.0, |ui| {
+        let mut mode = state.appearance;
+        let mut events = Vec::new();
+        let response = DockPanel::new(id, "Navigation")
+            .position(DockPosition::Start)
+            .default_size(260.0)
+            .default_expanded(expanded)
+            .pane(DockPane::new("projects", "Projects").glyph(Glyph::Folder))
+            .pane(DockPane::new("search", "Search").glyph(Glyph::MagnifyingGlass))
+            .user_menu(
+                DockUserMenu::new("Maria Santos", |menu| {
+                    person_menu(menu, &mut mode, &mut events);
+                })
+                .description("Engineer")
+                .badge("--"),
+            )
+            .show(ui, |pane| {
+                pane.content(|ui| muted(ui, "Projects and searches."));
+            });
+        response.main(ui, |ui| {
+            egui::Frame::NONE.inner_margin(12).show(ui, |ui| {
+                heading(ui, "Main content");
+                muted(ui, &format!("Appearance: {}", mode.name()));
+            });
+        });
+        state.appearance = mode;
+        for event in events {
+            state.log(event);
+        }
+    });
+}
+
 /// Dock panels at each edge, collapsed rails, the drawer of a narrow frame and the commands.
 pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
+    section(
+        ui,
+        "User menu",
+        "The signed-in person at the panel's foot: the avatar, name and role open their menu above the whole foot, as wide as the panel. The Theme row picks an appearance without closing the menu.",
+        |ui| user_menu_frame(ui, state, "lab-user-menu", true),
+    );
+    section(
+        ui,
+        "User menu in the collapsed rail",
+        "Collapsed, the foot holds the avatar alone, named in a tooltip; opening the menu expands the panel.",
+        |ui| user_menu_frame(ui, state, "lab-user-menu-rail", false),
+    );
     section(
         ui,
         "Application frame",

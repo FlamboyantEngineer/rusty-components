@@ -1,0 +1,133 @@
+//! Behaviour of a dock panel's user menu, driven through its accessibility tree as a user would.
+
+use egui::{Role, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    AppearanceMode, DockPane, DockPanel, DockPosition, DockUserAppearance, DockUserMenu, MenuItem,
+};
+
+#[derive(Default)]
+struct Person {
+    expanded: bool,
+    mode: AppearanceMode,
+    picked: Vec<String>,
+}
+
+/// A start panel named Navigation with the person's menu at its foot.
+fn show(ui: &mut egui::Ui, person: &mut Person, id: &str, expanded: bool, overlay_below: f32) {
+    let mut mode = person.mode;
+    let mut picked = Vec::new();
+    let response = DockPanel::new(id, "Navigation")
+        .position(DockPosition::Start)
+        .default_expanded(expanded)
+        .overlay_below(overlay_below)
+        .pane(DockPane::new("projects", "Projects"))
+        .user_menu(
+            DockUserMenu::new("Maria Santos", |menu| {
+                menu.section("Maria Santos");
+                let _ = menu.ui().add(DockUserAppearance::new(&mut mode));
+                if menu.add(MenuItem::new("Logout")).clicked() {
+                    picked.push("Logout".to_owned());
+                }
+            })
+            .description("Engineer")
+            .badge("--"),
+        )
+        .show(ui, |pane| pane.content(|ui| drop(ui.label("Projects"))));
+    person.expanded = response.state.expanded;
+    person.mode = mode;
+    person.picked.extend(picked);
+}
+
+fn harness(
+    id: &'static str,
+    expanded: bool,
+    width: f32,
+    overlay_below: f32,
+) -> Harness<'static, Person> {
+    Harness::builder()
+        .with_size(vec2(width, 480.0))
+        .build_ui_state(
+            move |ui, person: &mut Person| show(ui, person, id, expanded, overlay_below),
+            Person::default(),
+        )
+}
+
+// RC-DOCK-PANEL-5.1, 5.2: the expanded foot names its button by the person; a press opens the
+// menu above it, and a row closes it.
+#[test]
+fn user_menu_opens_from_the_expanded_foot() {
+    let mut harness = harness("test-user-open", true, 900.0, 0.0);
+    harness.run();
+    assert!(harness.query_by_label("Logout").is_none());
+    harness
+        .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
+        .click();
+    harness.run();
+    let foot = harness
+        .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
+        .rect();
+    let logout = harness.get_by_label("Logout");
+    assert!(
+        logout.rect().max.y <= foot.min.y,
+        "the menu opens above the foot"
+    );
+    logout.click();
+    harness.run();
+    assert_eq!(harness.state().picked, ["Logout"]);
+    assert!(harness.query_by_label("Logout").is_none());
+}
+
+// RC-DOCK-PANEL-5.2: opened from the docked rail, the menu expands the panel and stays open.
+#[test]
+fn user_menu_expands_the_rail_it_opens_from() {
+    let mut harness = harness("test-user-rail", false, 900.0, 0.0);
+    harness.run();
+    assert!(!harness.state().expanded);
+    harness
+        .get_by_role_and_label(Role::Button, "Account menu for Maria Santos")
+        .click();
+    harness.run();
+    assert!(harness.state().expanded);
+    assert!(harness.query_by_label("Logout").is_some());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Maria Santos Engineer")
+            .is_some()
+    );
+}
+
+// RC-DOCK-PANEL-5.2: in a drawer layout the rail stays a rail.
+#[test]
+fn user_menu_leaves_a_drawer_rail_collapsed() {
+    let mut harness = harness("test-user-drawer", true, 500.0, 600.0);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Account menu for Maria Santos")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("Logout").is_some());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Maria Santos Engineer")
+            .is_none()
+    );
+}
+
+// RC-DOCK-PANEL-5.3: a mode button picks its appearance and keeps the menu open.
+#[test]
+fn user_appearance_picks_a_mode_and_keeps_the_menu_open() {
+    let mut harness = harness("test-user-appearance", true, 900.0, 0.0);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("Appearance mode").is_some());
+    harness
+        .get_by_role_and_label(Role::Button, "Dark appearance")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().mode, AppearanceMode::Dark);
+    assert!(harness.query_by_label("Logout").is_some());
+}

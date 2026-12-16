@@ -16,8 +16,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   at lg), highlighted with `--ref-hover` while hovered or focused and `--ref-pressed` while
   pressed.
 - **2.2** A row may lead with a glyph or a check (16 px, accent ink), carry a muted description
-  under its label, end in a muted shortcut or trailing text, and be inset to line up with glyph
-  rows. Danger rows draw in the danger color; disabled rows are dimmed and ignore clicks.
+  under its label, end in a muted shortcut or trailing text or a trailing badge
+  (`MenuItem::trailing_badge`), and be inset to line up with glyph rows. Danger rows draw in the danger color; disabled rows are dimmed and ignore clicks.
 - **2.3** Section headers are muted, strong, extra-small; separators are a border line with 4 px
   above and below.
 - **2.4** A checkable row with a glyph keeps both: the check in the lead column, then the glyph,

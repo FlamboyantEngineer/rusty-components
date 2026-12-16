@@ -79,6 +79,7 @@ mod description_list;
 mod diagram_canvas;
 mod diff;
 mod dock;
+mod dock_user_menu;
 mod drag_handle;
 mod emoji_picker;
 mod expression_field;
@@ -379,6 +380,7 @@ pub use diff::{
     diff_words, diff_words_with, split_lines, split_words,
 };
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
+pub use dock_user_menu::{AppearanceMode, DockUserAppearance, DockUserMenu};
 pub use drag_handle::DragHandle;
 pub use emoji_picker::{
     EmojiArt, EmojiPicker, EmojiPickerResponse, EmojiPopoverResponse,
