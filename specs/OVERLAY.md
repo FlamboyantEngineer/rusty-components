@@ -14,6 +14,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **1.3** An opening overlay (a floating panel from its first visible pass, a dialog and its
   scrim, the command palette) fades in over `--ref-duration-fast`, easing out (`ref-fade`,
   `ref-fade-in`, [MOTION](MOTION.md)).
+- **1.4** A floating panel's layer covers the panel, so the pointer finds it above the page: the
+  mouse wheel over a list inside it scrolls that list, not the page beneath.
 
 ## RC-OVERLAY-2 Escape
 
