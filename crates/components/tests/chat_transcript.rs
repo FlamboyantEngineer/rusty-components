@@ -197,7 +197,7 @@ fn virtualized_keeps_the_rows_in_place() {
         tops
     };
     let full = place(false);
-    assert!(!full.is_empty());
+    assert!(full.len() >= 3, "{full:?}");
     assert_eq!(place(true), full);
 }
 
