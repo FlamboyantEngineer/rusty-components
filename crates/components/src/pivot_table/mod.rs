@@ -17,7 +17,7 @@ use rusty_theme::Size;
 
 pub use pivot::{
     PivotAggregate, PivotAggregateFn, PivotAggregates, PivotColumn, PivotKey, PivotLayout,
-    PivotResult, PivotRow, PivotValue, compare_pivot_keys, pivot, pivot_path_key,
+    PivotResult, PivotRow, PivotValue, pivot,
 };
 
 use crate::{CellValue, SortDescriptor, SortDirection, Table, TableState};

@@ -8,8 +8,8 @@ mod model;
 mod row;
 
 use egui::{
-    Event, Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Shape, Ui, UiBuilder,
-    WidgetInfo, pos2, vec2,
+    Event, Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Shape, Ui, UiBuilder, pos2,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -515,8 +515,12 @@ impl ChatList<'_> {
                         vec2(inner_width, galley.size().y + 10.0),
                         Sense::hover(),
                     );
-                    heading_response
-                        .widget_info(|| WidgetInfo::labeled(Role::Label, true, heading));
+                    crate::common::access::info_labeled(
+                        &heading_response,
+                        Role::Label,
+                        true,
+                        heading,
+                    );
                     ui.painter().galley(
                         pos2(at.min.x + PAD_X, at.min.y + 4.0),
                         galley,
@@ -591,7 +595,7 @@ impl ChatList<'_> {
                                 self.fallback_after_days,
                             );
                             let label = row_label(conversation, time.as_deref());
-                            response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &label));
+                            crate::common::access::info_labeled(&response, Role::Row, true, &label);
                             let description = conversation.last_message.clone();
                             ui.ctx().accesskit_node_builder(response.id, |node| {
                                 node.set_selected(is_selected);
@@ -754,7 +758,7 @@ fn row_button(
     } else {
         text
     };
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    crate::common::access::info_labeled(&response, Role::Button, true, name);
     let corner = rusty_theme::radius(tokens.radius_lg);
     if response.is_pointer_button_down_on() {
         ui.painter().rect_filled(rect, corner, theme.pressed());

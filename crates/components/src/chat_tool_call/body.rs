@@ -1,9 +1,7 @@
 //! A tool call's body: its error, then its arguments and result as copyable JSON, or the host's
 //! own body (RC-CHAT-TOOL-CALL-2).
 
-use egui::{
-    Align, Frame, Layout, Margin, RichText, Sense, Stroke, Ui, WidgetInfo, accesskit::Role, vec2,
-};
+use egui::{Align, Frame, Layout, Margin, RichText, Sense, Stroke, Ui, accesskit::Role, vec2};
 use rusty_theme::{Theme, Weight};
 
 use egui::cache::{ComputerMut, FrameCache};
@@ -194,7 +192,6 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
                 })
         });
         let group = inner.response;
-        let name = title.to_owned();
-        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+        crate::common::access::info_labeled(&group, Role::Group, true, title);
     });
 }

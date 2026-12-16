@@ -4,10 +4,7 @@
 mod headings;
 mod parse;
 
-use std::{
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
-};
+use std::{hash::Hash, sync::Arc};
 
 use egui::{
     Align, CornerRadius, Id, IdSalt, Layout, OpenUrl, Rect, Response, Sense, Stroke, Ui, UiBuilder,
@@ -33,6 +30,7 @@ use crate::{
         TokenPiece, list_text_tokens, restore_token_labels, split_token_markers, token_format,
         token_label, write_token_source,
     },
+    common::memory::memo,
     inline_links::{InlineLink, interact_links_with},
     safe_url::is_safe_url,
 };
@@ -106,8 +104,6 @@ pub struct Markdown<'a> {
 /// What a Markdown widget keeps between frames, in temp memory.
 #[derive(Clone, Default)]
 struct State {
-    key: u64,
-    document: Arc<MarkdownDocument>,
     /// A heading to scroll to once drawn, by its id.
     scroll_to: Option<String>,
 }
@@ -202,8 +198,8 @@ impl<'a> Markdown<'a> {
         crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(("rusty-markdown", &self.id_salt));
-        let mut state = self.load(ui, id);
-        let document = Arc::clone(&state.document);
+        let document = self.document(ui, id);
+        let mut state: State = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let pills = self.pills();
         let mut context = Context {
             theme: &theme,
@@ -241,8 +237,10 @@ impl<'a> Markdown<'a> {
                 });
             }
         }
-        state.scroll_to = scroll_to;
-        ui.data_mut(|data| data.insert_temp(id, state));
+        if scroll_to.is_some() || state.scroll_to.is_some() {
+            state.scroll_to = scroll_to;
+            ui.data_mut(|data| data.insert_temp(id, state));
+        }
         MarkdownResponse {
             response: inner.response,
             document,
@@ -261,28 +259,22 @@ impl<'a> Markdown<'a> {
         }
     }
 
-    /// The parsed document: last frame's while the text is the same.
-    fn load(&self, ui: &Ui, id: Id) -> State {
-        let mut hasher = DefaultHasher::new();
+    /// The parsed document, kept in the shared memo while the text and its tokens (or the
+    /// caller's document) stay the same, and freed once the widget is no longer drawn.
+    fn document(&self, ui: &Ui, id: Id) -> Arc<MarkdownDocument> {
+        let parse = || {
+            Arc::new(match self.source {
+                MarkdownSource::Text(text) if !self.tokens.is_empty() => parse_markdown(
+                    &write_token_source(text, &list_text_tokens(text, self.tokens)),
+                ),
+                MarkdownSource::Text(text) => parse_markdown(text),
+                MarkdownSource::Document(document) => document.clone(),
+            })
+        };
+        let id = id.with("document");
         match self.source {
-            MarkdownSource::Text(text) => (0, text, self.tokens).hash(&mut hasher),
-            MarkdownSource::Document(document) => (1, document).hash(&mut hasher),
-        }
-        let key = hasher.finish();
-        let state: Option<State> = ui.data(|data| data.get_temp(id));
-        match state {
-            Some(state) if state.key == key && key != 0 => state,
-            previous => State {
-                key,
-                document: Arc::new(match self.source {
-                    MarkdownSource::Text(text) if !self.tokens.is_empty() => parse_markdown(
-                        &write_token_source(text, &list_text_tokens(text, self.tokens)),
-                    ),
-                    MarkdownSource::Text(text) => parse_markdown(text),
-                    MarkdownSource::Document(document) => document.clone(),
-                }),
-                scroll_to: previous.and_then(|state| state.scroll_to),
-            },
+            MarkdownSource::Text(text) => memo(ui.ctx(), id, &(0, text, self.tokens), parse),
+            MarkdownSource::Document(document) => memo(ui.ctx(), id, &(1, document), parse),
         }
     }
 }

@@ -223,7 +223,7 @@ pub(super) fn show(
                     .font(theme.font(tokens.font_size_sm, Weight::Medium))
                     .color(color),
             );
-            response.widget_info(|| {
+            crate::common::access::widget_info(&response, &|| {
                 let mut info = WidgetInfo::labeled(Role::Status, true, &text);
                 info.label = Some(text.clone());
                 info
@@ -239,7 +239,7 @@ pub(super) fn show(
         Stroke::new(1.0, theme.border()),
     );
     let group = ui.interact(rect, id.with("approval"), Sense::hover());
-    group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &group_label));
+    crate::common::access::info_labeled(&group, Role::Group, true, &group_label);
     // Focus moves to Deny after the form closes, once Deny exists again.
     if kept.focus_deny && kept.reason.is_none() {
         if let Some(button) = ui.data(|data| data.get_temp::<Id>(deny_id)) {

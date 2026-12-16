@@ -9,7 +9,7 @@ mod overlays;
 use std::borrow::Cow;
 
 use egui::{
-    Context, Id, Rect, Response, Ui, WidgetInfo,
+    Context, Id, Rect, Response, Ui,
     accesskit::{HasPopup, Live, Role},
     vec2,
 };
@@ -354,8 +354,13 @@ impl<'a> ChatMessageActions<'a> {
                             .glyph_color(Some(color))
                             .selected(selected),
                     );
-                    response
-                        .widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+                    crate::common::access::info_selected(
+                        &response,
+                        Role::Button,
+                        true,
+                        selected,
+                        label,
+                    );
                     if self.feedback_reasons.is_some() {
                         let expanded = open.as_ref().is_some_and(|open| {
                             open.overlay == Overlay::Feedback && open.rating == Some(rating)
@@ -401,7 +406,7 @@ impl<'a> ChatMessageActions<'a> {
             }
         });
         let response = inner.response;
-        response.widget_info(|| WidgetInfo::labeled(Role::Toolbar, true, &*self.label));
+        crate::common::access::info_labeled(&response, Role::Toolbar, true, &self.label);
         if let Some((command, anchor)) = run {
             self.run(&ctx, &mut state, command, anchor, &mut out);
         }

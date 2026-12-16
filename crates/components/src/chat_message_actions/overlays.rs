@@ -85,7 +85,7 @@ impl ChatMessageActions<'_> {
                                     .size(rusty_theme::Size::Sm)
                                     .selected(chosen),
                             );
-                            response.widget_info(|| {
+                            crate::common::access::widget_info(&response, &|| {
                                 WidgetInfo::selected(Role::Button, true, chosen, reason)
                             });
                             if response.clicked() {
@@ -97,7 +97,7 @@ impl ChatMessageActions<'_> {
                             }
                         }
                     });
-                    group.response.widget_info(|| {
+                    crate::common::access::widget_info(&group.response, &|| {
                         WidgetInfo::labeled(Role::Group, true, strings::FEEDBACK_REASONS)
                     });
                 }

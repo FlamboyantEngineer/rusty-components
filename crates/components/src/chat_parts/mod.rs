@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{
-    Align, Layout, Response, Sense, Ui, UiBuilder, WidgetInfo,
+    Align, Layout, Response, Sense, Ui, UiBuilder,
     accesskit::Role,
     text::{LayoutJob, TextFormat},
     vec2,
@@ -754,7 +754,7 @@ fn plain_text(ui: &mut Ui, part: &ChatTextPart) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
     let text = galley.text().to_owned();
     ui.painter().galley(rect.min, galley, color);
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    crate::common::access::info_labeled(&response, Role::Label, true, &text);
     response
 }
 

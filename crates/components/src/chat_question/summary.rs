@@ -1,6 +1,6 @@
 //! An answered card's summary and a dismissed card's line (RC-CHAT-QUESTION-4).
 
-use egui::{Frame, Margin, Pos2, Rect, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role};
+use egui::{Frame, Margin, Pos2, Rect, Stroke, Ui, Vec2, accesskit::Role};
 use rusty_theme::{Theme, Weight};
 
 use super::{
@@ -98,17 +98,17 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
                         theme.text(),
                     );
                     let label = choice.label.clone();
-                    row.response
-                        .widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &label));
+                    crate::common::access::info_labeled(
+                        &row.response,
+                        Role::ListItem,
+                        true,
+                        &label,
+                    );
                 }
             });
-            list.response
-                .widget_info(|| WidgetInfo::labeled(Role::List, true, title));
+            crate::common::access::info_labeled(&list.response, Role::List, true, title);
         });
-        let name = title.to_owned();
-        group
-            .response
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+        crate::common::access::info_labeled(&group.response, Role::Group, true, title);
     }
 }
 
