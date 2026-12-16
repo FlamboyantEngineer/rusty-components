@@ -48,7 +48,7 @@ fn handle_metrics(size: Size) -> (f32, f32, f32) {
 
 /// What a key press on a focused separator asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum KeyStep {
+pub(crate) enum KeyStep {
     By(f32),
     ToMin,
     ToMax,
@@ -57,7 +57,14 @@ enum KeyStep {
 
 /// The keys of a focused separator along `axis`: arrows step 5 % of the extent, Shift+arrows 1 %,
 /// Home and End jump to the bounds, Enter toggles a collapsible neighbour (RC-SPLIT-1.2).
-fn key_step(ui: &Ui, id: Id, axis: usize, extent: f32, coarse: f32, fine: f32) -> Option<KeyStep> {
+pub(crate) fn key_step(
+    ui: &Ui,
+    id: Id,
+    axis: usize,
+    extent: f32,
+    coarse: f32,
+    fine: f32,
+) -> Option<KeyStep> {
     ui.memory_mut(|memory| {
         memory.set_focus_lock_filter(
             id,
@@ -95,14 +102,15 @@ fn key_step(ui: &Ui, id: Id, axis: usize, extent: f32, coarse: f32, fine: f32) -
 }
 
 /// Paints a separator bar: the surface between two lines along its long edges, and a grip in the
-/// middle that turns accent while hovered, focused or dragged.
-fn paint_handle(
+/// middle that turns accent while hovered, focused or dragged, when `movable`.
+pub(crate) fn paint_handle(
     ui: &Ui,
     rect: Rect,
     axis: usize,
     size: Size,
     response: &Response,
     fill: egui::Color32,
+    movable: bool,
 ) {
     let theme = Theme::of(ui);
     let (_, grip_thickness, grip_length) = handle_metrics(size);
@@ -123,7 +131,7 @@ fn paint_handle(
     };
     let active = response.hovered() || response.has_focus() || response.dragged();
     let enabled = response.enabled();
-    let grip_color = if active && enabled {
+    let grip_color = if active && movable {
         theme.accent()
     } else {
         theme.tokens.border_strong.color()
@@ -141,7 +149,7 @@ fn paint_handle(
     if focus_visible(response) {
         paint_focus_inset(painter, rect, CornerRadius::ZERO, &theme);
     }
-    if enabled && (response.hovered() || response.dragged()) {
+    if movable && (response.hovered() || response.dragged()) {
         ui.ctx().set_cursor_icon(if axis == 0 {
             CursorIcon::ResizeColumn
         } else {
@@ -302,6 +310,7 @@ impl egui::Widget for ResizeHandle<'_> {
                 self.size,
                 &response,
                 Theme::of(ui).surface(),
+                response.enabled(),
             );
         }
         response
@@ -621,7 +630,15 @@ impl SplitView {
                 info.value = Some(f64::from(value));
                 info
             });
-            paint_handle(ui, rect, axis, self.handle_size, &response, theme.surface());
+            paint_handle(
+                ui,
+                rect,
+                axis,
+                self.handle_size,
+                &response,
+                theme.surface(),
+                response.enabled(),
+            );
         }
         ui.painter().rect_stroke(
             outer,
