@@ -1,6 +1,8 @@
 //! The chart labs: bar, line, donut and scatter charts with references; the calendar heatmap;
 //! sparklines; the event chart and the linked line chart on a numeric viewport.
 
+use std::sync::Arc;
+
 use egui::Ui;
 use rusty_components::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartCursor,
@@ -24,6 +26,18 @@ pub struct ChartState {
     second_quarter: bool,
     y_axes: bool,
     log_x: bool,
+    /// The linked chart's capture, built once and shared with the chart every frame.
+    capture: Option<Capture>,
+}
+
+/// The two channels of the linked chart samples.
+#[derive(Clone)]
+struct Capture(Arc<LinkedChannel>, Arc<LinkedChannel>);
+
+impl std::fmt::Debug for Capture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Capture")
+    }
 }
 
 impl ChartState {
@@ -506,7 +520,7 @@ pub fn event_chart(ui: &mut Ui, state: &mut ChartState) {
 }
 
 /// A damped wave sampled every 5 ms, with a gap.
-fn capture() -> (LinkedChannel, LinkedChannel) {
+fn capture() -> Capture {
     let xs = (0..=2000).map(|i| f64::from(i) * 0.005);
     let voltage = xs.clone().map(|t| {
         let y = 4.0 * (-t / 4.0).exp() * (t * 3.0).sin() + 0.5;
@@ -529,7 +543,7 @@ fn capture() -> (LinkedChannel, LinkedChannel) {
     let current = LinkedChannel::with_limits("current", "Current", current.collect::<Vec<_>>())
         .unit("A")
         .format_y(|value| format!("{value:.2}"));
-    (voltage, current)
+    Capture(Arc::new(voltage), Arc::new(current))
 }
 
 /// The linked line chart: channels on a shared axis, cursors, placements and readings.
@@ -561,7 +575,7 @@ pub fn linked_line_chart(ui: &mut Ui, state: &mut ChartState) {
 }
 
 fn linked(ui: &mut Ui, state: &mut ChartState, layout: LinkedLayout) {
-    let (voltage, current) = capture();
+    let Capture(voltage, current) = state.capture.get_or_insert_with(capture).clone();
     let overlay = layout == LinkedLayout::Overlay;
     let log_x = state.log_x && !overlay;
     let mut chart = LinkedLineChart::new(("linked", overlay, log_x), "Capture")
