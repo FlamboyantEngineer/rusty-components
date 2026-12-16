@@ -1,6 +1,7 @@
 //! Scales: numbers and calendar days to positions, with round ticks (ui-components SCALES.md).
 
 use super::format;
+use super::frame::Tick;
 use crate::Date;
 
 /// A linear scale from a domain of numbers to a range of positions.
@@ -146,6 +147,17 @@ impl Linear {
     /// `value` written as the axis writes it: with the step's decimals.
     pub fn label(&self, value: f64) -> String {
         format::number_with(value, self.step().map_or(0, format::step_decimals))
+    }
+
+    /// The ticks with their places and labels, as an axis paints them.
+    pub(crate) fn tick_marks(&self) -> Vec<Tick> {
+        self.ticks()
+            .into_iter()
+            .map(|value| Tick {
+                position: self.map(value),
+                label: self.label(value),
+            })
+            .collect()
     }
 }
 
