@@ -13,6 +13,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_inset},
     menu::{Menu, MenuItem, keyed_context_menu},
     strings,
+    text::Badge,
 };
 
 /// A tab's move (`reorder.onMove`, RC-TABS-2). The tabs never reorder themselves: the owner
@@ -76,6 +77,9 @@ pub struct Tabs<'a, T: PartialEq + Clone> {
     size: Size,
     icons: Vec<Option<Glyph>>,
     descriptions: Vec<Option<String>>,
+    counts: Vec<u32>,
+    count_max: u32,
+    disabled: Vec<bool>,
     reorder: bool,
     closable: bool,
     pinned: Vec<bool>,
@@ -114,6 +118,9 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             size: Size::Md,
             icons: Vec::new(),
             descriptions: Vec::new(),
+            counts: Vec::new(),
+            count_max: 99,
+            disabled: Vec::new(),
             reorder: false,
             closable: false,
             pinned: Vec::new(),
@@ -136,6 +143,26 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
     /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
     pub fn descriptions(mut self, descriptions: Vec<Option<String>>) -> Self {
         self.descriptions = descriptions;
+        self
+    }
+
+    /// A count after each tab's label, by position, in a subtle badge; zero shows nothing
+    /// (`count`, RC-TABS-1.7).
+    pub fn counts(mut self, counts: Vec<u32>) -> Self {
+        self.counts = counts;
+        self
+    }
+
+    /// Counts above `max` show as `<max>+`; 99 by default (`countMax`, RC-TABS-1.7).
+    pub fn count_max(mut self, max: u32) -> Self {
+        self.count_max = max;
+        self
+    }
+
+    /// Disabled tabs, by position: dimmed, refused by presses and skipped by the arrow keys
+    /// (`isDisabled`, RC-TABS-1.8).
+    pub fn disabled(mut self, disabled: Vec<bool>) -> Self {
+        self.disabled = disabled;
         self
     }
 
@@ -176,6 +203,9 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             size,
             icons,
             descriptions,
+            counts,
+            count_max,
+            disabled,
             reorder,
             closable,
             pinned,
@@ -188,6 +218,9 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             size,
             icons: &icons,
             descriptions: &descriptions,
+            counts: &counts,
+            count_max,
+            disabled: &disabled,
             reorder,
             closable,
             pinned: &pinned,
@@ -299,6 +332,9 @@ struct Strip<'s> {
     size: Size,
     icons: &'s [Option<Glyph>],
     descriptions: &'s [Option<String>],
+    counts: &'s [u32],
+    count_max: u32,
+    disabled: &'s [bool],
     reorder: bool,
     closable: bool,
     pinned: &'s [bool],
@@ -306,6 +342,23 @@ struct Strip<'s> {
 }
 
 impl Strip<'_> {
+    fn is_disabled(&self, index: usize) -> bool {
+        self.disabled.get(index).copied().unwrap_or(false)
+    }
+
+    /// The badge after the tab's label, if it shows a count.
+    fn count(&self, index: usize) -> Option<Badge> {
+        let count = self.counts.get(index).copied().unwrap_or(0);
+        (count > 0).then(|| {
+            let text = if count > self.count_max {
+                format!("{}+", self.count_max)
+            } else {
+                count.to_string()
+            };
+            Badge::new(text).size(Size::Sm)
+        })
+    }
+
     fn closes(&self, index: usize) -> bool {
         self.closable && !self.pinned.get(index).copied().unwrap_or(false)
     }
@@ -391,7 +444,11 @@ impl Strip<'_> {
                     0.0
                 };
                 let close = if self.closes(index) { mark_room } else { 0.0 };
-                reserved.size().x + icon_room + close + padding * 2.0
+                // .ui-tabs__count after the label, 6 px apart.
+                let count = self
+                    .count(index)
+                    .map_or(0.0, |badge| 6.0 + badge.desired_size(ui).x);
+                reserved.size().x + icon_room + count + close + padding * 2.0
             })
             .collect();
         let total: f32 = widths.iter().sum();
@@ -437,6 +494,7 @@ impl Strip<'_> {
                 for (index, (label_text, reserved)) in self.labels.iter().zip(&strong).enumerate() {
                     let rect = rects[index];
                     let id = group.id.with(index);
+                    let enabled = enabled && !self.is_disabled(index);
                     let sense = match (enabled, reorder) {
                         (false, _) => Sense::hover(),
                         (true, false) => Sense::click(),
@@ -534,17 +592,21 @@ impl Strip<'_> {
                                 input.consume_key(Modifiers::SHIFT, Key::F10)
                                     || input.consume_key(Modifiers::NONE, Key::Menu)
                             });
+                        // The arrows wrap and, like Home and End, pass over disabled tabs.
+                        let usable = |at: &usize| !self.is_disabled(*at);
                         let step = ui.input(|input| {
                             if input.modifiers.alt {
                                 None
                             } else if input.key_pressed(Key::ArrowRight) {
-                                Some((index + 1) % count)
+                                (1..count).map(|by| (index + by) % count).find(usable)
                             } else if input.key_pressed(Key::ArrowLeft) {
-                                Some((index + count - 1) % count)
+                                (1..count)
+                                    .map(|by| (index + count - by) % count)
+                                    .find(usable)
                             } else if input.key_pressed(Key::Home) {
-                                Some(0)
+                                (0..count).find(usable)
                             } else if input.key_pressed(Key::End) {
-                                Some(count - 1)
+                                (0..count).rev().find(usable)
                             } else {
                                 None
                             }
@@ -636,7 +698,10 @@ impl Strip<'_> {
                     // The icon and label centre in the room left of the close mark.
                     let room =
                         Rect::from_min_max(rect.min, pos2(rect.max.x - close_room, rect.max.y));
-                    let content = vec2(label.size().x + icon_room, label.size().y);
+                    let badge = self.count(index);
+                    let badge_size = badge.as_ref().map(|badge| badge.desired_size(ui));
+                    let count_room = badge_size.map_or(0.0, |size| 6.0 + size.x);
+                    let content = vec2(label.size().x + icon_room + count_room, label.size().y);
                     let start = Align2::CENTER_CENTER
                         .anchor_size(room.center(), content)
                         .min;
@@ -650,7 +715,15 @@ impl Strip<'_> {
                             color,
                         );
                     }
+                    let label_width = label.size().x;
                     painter.galley(pos2(start.x + icon_room, start.y), label, color);
+                    if let (Some(badge), Some(size)) = (badge, badge_size) {
+                        let x = start.x + icon_room + label_width + 6.0;
+                        badge.paint(
+                            ui,
+                            Rect::from_min_size(pos2(x, rect.center().y - size.y / 2.0), size),
+                        );
+                    }
                     if let Some(mark) = &mark {
                         // .ui-tabs__remove { color: muted; border-radius: sm } :hover { background: pressed; color: text }
                         let mark_color = if mark.hovered() {

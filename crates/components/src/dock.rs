@@ -3,9 +3,9 @@
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
-    Align, Align2, Area, Context, CornerRadius, CursorIcon, EventFilter, Id, Key, Layout, Order,
-    Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape,
-    pos2, vec2,
+    Align, Area, Context, CornerRadius, CursorIcon, EventFilter, Id, Key, Layout, Order, Rect,
+    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight, radius};
 
@@ -13,6 +13,7 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
+use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
 
 /// The frame edge a [`DockPanel`] sits against.
@@ -113,14 +114,6 @@ impl DockPane {
     pub fn id(&self) -> &str {
         &self.id
     }
-
-    fn count_text(&self) -> Option<String> {
-        match self.count {
-            0 => None,
-            1..=9 => Some(self.count.to_string()),
-            _ => Some("9+".to_owned()),
-        }
-    }
 }
 
 /// The selection, expansion and size a [`DockPanel`] keeps: what it restores and what a host may
@@ -191,6 +184,9 @@ const RAIL: f32 = 40.0;
 const HANDLE: f32 = 6.0;
 /// The tab strip's height (medium `Tabs`).
 const STRIP: f32 = 36.0;
+
+/// Tab counts above this show as `9+` (`dockPanelCountMax`).
+const COUNT_MAX: u32 = 9;
 
 /// A panel against an edge of an application frame, beside its main content: tabs over the
 /// selected pane while expanded, a rail of launchers while collapsed, a separator that resizes
@@ -543,17 +539,7 @@ impl<'a> DockPanel<'a> {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
-        // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
-        strip_ui.style_mut().always_scroll_the_only_direction = true;
-        let scrolled = ScrollArea::horizontal()
-            .id_salt("tabs")
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut strip_ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                self.tabs(ui, state);
-            });
-        // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends.
-        crate::common::hold_strip_wheel(ui, &scrolled, 0);
+        self.tabs(&mut strip_ui, state);
         let mut toggle_ui = ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(toggle_rect));
         let toggle = toggle_ui.add(
             Button::icon(
@@ -586,160 +572,22 @@ impl<'a> DockPanel<'a> {
         content(pane);
     }
 
-    /// The expanded strip's tabs: icon, label and count; arrows move and select.
+    /// The expanded strip's tabs: icon, label and count, drawn by [`Tabs`] as ui-components'
+    /// dock draws its `TabsList` (RC-DOCK-PANEL-1.2).
     fn tabs(&self, ui: &mut Ui, state: &mut DockState) {
-        let theme = Theme::of(ui);
-        let tokens = theme.tokens;
-        let font_size = tokens.font_size_md;
-        let enabled: Vec<usize> = (0..self.panes.len())
-            .filter(|&i| !self.panes[i].disabled)
-            .collect();
-        let mut pick = None;
-        let mut focus = None;
-        for (index, pane) in self.panes.iter().enumerate() {
-            let selected = state.selected.as_deref() == Some(pane.id.as_str());
-            // Each tab reserves its strong width, so selecting one never moves the others.
-            let label = galley(
-                ui,
-                pane.label.as_str(),
-                theme.font(font_size, Weight::Strong),
-            );
-            let count = pane
-                .count_text()
-                .map(|text| Badge::new(text).size(Size::Sm));
-            let icon = 16.0;
-            let gap = 6.0;
-            let mut width = 12.0 * 2.0 + label.size().x;
-            if pane.glyph.is_some() {
-                width += icon + gap;
-            }
-            if let Some(count) = &count {
-                width += gap + count.desired_size(ui).x;
-            }
-            let id = ui.scope_id().with(("tab", &pane.id));
-            let (rect, response) = ui.allocate_exact_size(
-                vec2(width, STRIP),
-                if pane.disabled {
-                    Sense::hover()
-                } else {
-                    Sense::click()
-                },
-            );
-            let response = response.with_new_rect(rect);
-            let response = ui.interact(rect, id, response.sense);
-            response.widget_info(|| {
-                WidgetInfo::selected(Role::Tab, !pane.disabled, selected, &pane.label)
-            });
-            if response.clicked() {
-                pick = Some(index);
-            }
-            if response.has_focus()
-                && let Some(position) = enabled.iter().position(|&i| i == index)
-            {
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        id,
-                        EventFilter {
-                            horizontal_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
-                let target = ui.input(|input| {
-                    if input.key_pressed(Key::ArrowRight) {
-                        enabled.get(position + 1).copied()
-                    } else if input.key_pressed(Key::ArrowLeft) {
-                        position
-                            .checked_sub(1)
-                            .and_then(|p| enabled.get(p).copied())
-                    } else if input.key_pressed(Key::Home) {
-                        enabled.first().copied()
-                    } else if input.key_pressed(Key::End) {
-                        enabled.last().copied()
-                    } else {
-                        None
-                    }
-                });
-                if let Some(target) = target {
-                    pick = Some(target);
-                    focus = Some(ui.scope_id().with(("tab", &self.panes[target].id)));
-                }
-            }
-            // Reveal the selected tab when the selection changes, and on the first pass
-            // (RC-DOCK-PANEL-1.2).
-            let revealed = ui.scope_id().with("revealed");
-            if selected
-                && ui.data(|data| data.get_temp::<String>(revealed)).as_ref() != Some(&pane.id)
-            {
-                ui.scroll_to_rect(rect, Some(Align::Center));
-                ui.data_mut(|data| data.insert_temp(revealed, pane.id.clone()));
-            }
-            if !ui.is_rect_visible(rect) {
-                continue;
-            }
-            let hovered = response.hovered() && !pane.disabled;
-            let painter = ui.painter();
-            if hovered {
-                painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
-            }
-            let color = if selected || hovered {
-                theme.text()
-            } else {
-                theme.muted()
-            };
-            let color = if pane.disabled {
-                theme.disabled(color)
-            } else {
-                color
-            };
-            let mut x = rect.min.x + 12.0;
-            if let Some(glyph) = pane.glyph {
-                glyph.paint(
-                    painter,
-                    Rect::from_min_size(pos2(x, rect.center().y - icon / 2.0), Vec2::splat(icon)),
-                    color,
-                );
-                x += icon + gap;
-            }
-            let text = if selected {
-                label
-            } else {
-                galley(
-                    ui,
-                    pane.label.as_str(),
-                    theme.font(font_size, Weight::Regular),
-                )
-            };
-            let text_width = text.size().x;
-            painter.galley(
-                Align2::LEFT_CENTER
-                    .anchor_size(pos2(x, rect.center().y), text.size())
-                    .min,
-                text,
-                color,
-            );
-            x += text_width + gap;
-            if let Some(count) = count {
-                let size = count.desired_size(ui);
-                count.paint(
-                    ui,
-                    Rect::from_min_size(pos2(x, rect.center().y - size.y / 2.0), size),
-                );
-            }
-            if selected {
-                let bar = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
-                ui.painter()
-                    .rect_filled(bar, CornerRadius::ZERO, theme.accent());
-            }
-            if focus_visible(&response) {
-                paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, &theme);
-            }
-        }
-        if let Some(index) = pick {
-            state.selected = Some(self.panes[index].id.clone());
-        }
-        if let Some(focus) = focus {
-            ui.memory_mut(|memory| memory.request_focus(focus));
+        let mut selected = state.selected.clone();
+        let tabs = Tabs::new(
+            &mut selected,
+            self.panes
+                .iter()
+                .map(|pane| (Some(pane.id.clone()), pane.label.as_str())),
+        )
+        .icons(self.panes.iter().map(|pane| pane.glyph).collect())
+        .counts(self.panes.iter().map(|pane| pane.count).collect())
+        .count_max(COUNT_MAX)
+        .disabled(self.panes.iter().map(|pane| pane.disabled).collect());
+        if tabs.show(ui).response.changed() {
+            state.selected = selected;
         }
     }
 

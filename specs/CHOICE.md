@@ -46,6 +46,11 @@
 - **1.6** The accent bar slides from the tab selected before to the new one, easing its position
   and width over `--ref-duration` (`.ui-tabs__indicator`, [MOTION](MOTION.md)); scrolling the
   strip moves it with the tabs.
+- **1.7** `.counts` puts a count after a tab's label, 6 px apart, in a small subtle badge; zero
+  shows nothing and counts above `.count_max` (99 by default) read `<max>+` (`TabsTrigger`
+  `count`, `countMax`). Each tab reserves room for its count.
+- **1.8** `.disabled` dims a tab and refuses its presses; the arrow keys, Home and End pass over
+  it (`isDisabled`).
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 
