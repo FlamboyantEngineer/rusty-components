@@ -1,7 +1,10 @@
 //! What a chat is made of besides its messages: participants, presets and the outgoing message
 //! (`chat-model.ts`).
 
-use crate::{ChatAuthor, ChatMessageData, ChatPart, ComposerMessage, MessageToken, PresenceStatus};
+use crate::{
+    AttachmentData, AttachmentStatus, ChatAuthor, ChatMessageData, ChatPart, ComposerMessage,
+    MessageToken, PresenceStatus,
+};
 
 /// Who takes part: a person or an assistant (`ChatParticipant.kind`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -101,7 +104,7 @@ pub enum ChatProgressAction {
 }
 
 /// A message the reader sent while a reply ran, waiting for it to end (`ChatQueuedMessage`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChatQueuedMessage {
     /// Identifies the queued message.
     pub id: String,
@@ -111,6 +114,8 @@ pub struct ChatQueuedMessage {
     pub tokens: Vec<MessageToken>,
     /// The message it replies to.
     pub reply_to: Option<String>,
+    /// Its files, uploaded (RC-CHAT-4.8).
+    pub attachments: Vec<AttachmentData>,
 }
 
 impl ChatQueuedMessage {
@@ -126,7 +131,7 @@ impl ChatQueuedMessage {
 
 /// What the reader did to the queue (`ChatQueueOperation`): the host applies it, or takes the
 /// whole proposed queue the response carries beside it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ChatQueueOperation {
     /// A queued message's text was edited.
     Edit {
@@ -136,6 +141,8 @@ pub enum ChatQueueOperation {
         text: String,
         /// Its new tokens.
         tokens: Vec<MessageToken>,
+        /// Its files after the edit (RC-CHAT-4.8).
+        attachments: Vec<AttachmentData>,
     },
     /// A queued message was removed.
     Remove {
@@ -150,7 +157,7 @@ pub enum ChatQueueOperation {
 }
 
 /// The reader's message as the chat sends it (`ChatOutgoingMessage`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChatOutgoingMessage {
     /// The text, pills as their text.
     pub text: String,
@@ -158,6 +165,9 @@ pub struct ChatOutgoingMessage {
     pub tokens: Vec<MessageToken>,
     /// The message it replies to.
     pub reply_to: Option<String>,
+    /// The composer's uploaded files, without their upload status; files still uploading or
+    /// failed stay in the composer (RC-CHAT-4.8).
+    pub attachments: Vec<AttachmentData>,
 }
 
 impl ChatOutgoingMessage {
@@ -166,8 +176,25 @@ impl ChatOutgoingMessage {
             text: message.text,
             tokens: message.tokens,
             reply_to,
+            attachments: Vec::new(),
         }
     }
+}
+
+/// The uploaded files of `files`, without their upload status, as a sent message carries them.
+pub(crate) fn complete_files<'f>(
+    files: impl IntoIterator<Item = &'f AttachmentData>,
+) -> Vec<AttachmentData> {
+    files
+        .into_iter()
+        .filter(|file| file.upload_status() == AttachmentStatus::Complete)
+        .map(|file| AttachmentData {
+            status: None,
+            progress: None,
+            error: None,
+            ..file.clone()
+        })
+        .collect()
 }
 
 /// A message's text: its text parts, then its code, one block each (`readMessageText`).

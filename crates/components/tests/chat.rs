@@ -7,9 +7,9 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset, ChatQueuedMessage, ChatResponse,
-    ChatStatus, ChatTextPart, PresenceStatus, Submission, ToolApproval, ToolCallData,
-    ToolCallStatus,
+    AttachmentData, AttachmentStatus, Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset,
+    ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart, PresenceStatus, Submission,
+    ToolApproval, ToolCallData, ToolCallStatus,
 };
 
 /// 2026-03-02 10:05 UTC.
@@ -25,6 +25,7 @@ struct Host {
     disclaimer: Option<&'static str>,
     queue: Vec<ChatQueuedMessage>,
     pending: bool,
+    attachments: Vec<AttachmentData>,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -58,6 +59,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         disclaimer: None,
         queue: Vec::new(),
         pending: false,
+        attachments: Vec::new(),
     }
 }
 
@@ -68,6 +70,17 @@ fn record(host: &mut Host, out: &ChatResponse) {
             sent.text,
             sent.reply_to.as_deref().unwrap_or("-")
         ));
+        if !sent.attachments.is_empty() {
+            let names: Vec<&str> = sent.attachments.iter().map(|a| a.name.as_str()).collect();
+            host.events.push(format!("files {}", names.join(" ")));
+        }
+    }
+    if let Some(id) = &out.attachment_removed {
+        host.events.push(format!("removed file {id}"));
+        host.attachments.retain(|a| &a.id != id);
+    }
+    if let Some(id) = &out.attachment_retried {
+        host.events.push(format!("retried file {id}"));
     }
     if let Some((id, edit)) = &out.edited {
         host.events.push(format!("edited {id} {}", edit.text));
@@ -121,6 +134,8 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .approvals(true, true, false)
                     .searchable(true)
                     .queue(&host.queue)
+                    .accepts_files(true)
+                    .attachments(&host.attachments)
                     .queue_changes(true)
                     .queue_steers(true)
                     .sends_now(true)
@@ -445,7 +460,9 @@ fn rc_chat_4_5_edit_a_queued_message() {
     harness.run_steps(2);
     assert_eq!(
         harness.state().events,
-        ["queue Edit { id: \"q2\", text: \"Second follow-up again\", tokens: [] }"]
+        [
+            "queue Edit { id: \"q2\", text: \"Second follow-up again\", tokens: [], attachments: [] }"
+        ]
     );
     assert_eq!(harness.state().queue[1].text, "Second follow-up again");
 }
@@ -523,4 +540,97 @@ fn rc_chat_4_6_progress_line_after_the_delay() {
             .count(),
         0
     );
+}
+
+fn files() -> Vec<AttachmentData> {
+    let mut failed = AttachmentData::new("f2", "notes.txt", "text/plain");
+    failed.error = Some("Upload failed".to_owned());
+    let mut uploading = AttachmentData::new("f3", "map.pdf", "application/pdf");
+    uploading.status = Some(AttachmentStatus::Uploading);
+    vec![
+        AttachmentData::new("f1", "route.txt", "text/plain"),
+        failed,
+        uploading,
+    ]
+}
+
+// RC-CHAT-4.8: the composer lists the host's files with Remove and Retry; an uploaded file sends
+// a message without text and goes with it, while the others stay.
+#[test]
+fn rc_chat_4_8_composer_files() {
+    let mut host = host(conversation(), ChatPreset::Standard);
+    host.attachments = files();
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    assert!(harness.query_all_by_label_contains("route.txt").count() >= 1);
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().events,
+        ["retried file f2", "sent  reply_to -", "files route.txt"]
+    );
+}
+
+// RC-CHAT-4.8: removing a file reports it; without an uploaded file, a blank message stays.
+#[test]
+fn rc_chat_4_8_remove_a_file() {
+    let mut host = host(conversation(), ChatPreset::Standard);
+    host.attachments = vec![files().remove(2)];
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, Vec::<String>::new());
+    harness.get_by_label_contains("Remove map.pdf").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["removed file f3"]);
+    assert_eq!(harness.query_all_by_label_contains("map.pdf").count(), 0);
+}
+
+// RC-CHAT-4.8: editing a queued message shows its files; a removal waits for Save.
+#[test]
+fn rc_chat_4_8_queued_files() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    let mut queue = queued();
+    queue[1].attachments = vec![
+        AttachmentData::new("a1", "route.txt", "text/plain"),
+        AttachmentData::new("a2", "notes.txt", "text/plain"),
+    ];
+    host.queue = queue;
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowUp);
+    // The composer grows by the files; the chat settles its heights over a few frames.
+    harness.run_steps(6);
+    harness.get_by_label("Editing a queued message");
+    harness.get_by_label_contains("Remove notes.txt").click();
+    harness.run_steps(2);
+    // The removal waits for Save: the host hears nothing yet.
+    assert_eq!(harness.state().events, Vec::<String>::new());
+    assert_eq!(
+        harness
+            .query_all_by_label_contains("Remove notes.txt")
+            .count(),
+        0
+    );
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run_steps(2);
+    let saved = &harness.state().queue[1];
+    assert_eq!(saved.attachments.len(), 1);
+    assert_eq!(saved.attachments[0].id, "a1");
 }
