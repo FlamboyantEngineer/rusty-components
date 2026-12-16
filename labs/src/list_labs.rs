@@ -221,7 +221,9 @@ pub fn list_view(ui: &mut Ui, state: &mut ListState) {
         "Replaced selection in sections",
         "A press selects one row; Ctrl adds and Shift extends; Enter acts. Headers stay in view.",
         |ui| {
-            let section_of = |key: &str, title: &str, items: &[(&str, &str)]| {
+            let section_of = |key: &str,
+                              title: &'static str,
+                              items: &[(&'static str, &'static str)]| {
                 ListViewEntry::from(ListViewSection::new(
                     key,
                     title,

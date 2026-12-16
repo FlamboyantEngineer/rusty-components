@@ -839,24 +839,30 @@ impl ResultList<'_> {
                     Sense::CLICK
                 },
             );
-            let snippet = build_search_snippet(
-                &result.source,
-                result.range.clone(),
-                SnippetContext::default(),
-            );
-            let name = [
-                result.label.clone(),
-                result.description.clone(),
-                read_only.then(|| strings::NOT_REPLACEABLE.to_owned()),
-                Some(snippet.text()),
-            ]
-            .into_iter()
-            .flatten()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
+            let snippet = || {
+                build_search_snippet(
+                    &result.source,
+                    result.range.clone(),
+                    SnippetContext::default(),
+                )
+            };
             let is_current = self.current_index == Some(index);
-            response.widget_info(|| WidgetInfo::labeled(egui::Role::ListBoxOption, true, &name));
+            // The name, and the snippet in it, are built only when it is read.
+            response.widget_info(|| {
+                let text = snippet().text();
+                let name = [
+                    result.label.as_deref(),
+                    result.description.as_deref(),
+                    read_only.then_some(strings::NOT_REPLACEABLE),
+                    Some(text.as_str()),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+                WidgetInfo::labeled(egui::Role::ListBoxOption, true, name)
+            });
             ui.ctx()
                 .accesskit_node_builder(row_id, |node| node.set_selected(is_current));
             if ui
@@ -911,6 +917,7 @@ impl ResultList<'_> {
             if !ui.is_rect_visible(rect) {
                 continue;
             }
+            let snippet = snippet();
             let painter = ui.painter_at(rect);
             let corner = rusty_theme::radius(tokens.radius_sm);
             let fill = if is_current {
