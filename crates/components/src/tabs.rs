@@ -265,7 +265,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         );
         // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
         strip_ui.style_mut().always_scroll_the_only_direction = true;
-        let (pick, moved, removal, keyed_removal, mut focus_next) = ScrollArea::horizontal()
+        let strip = ScrollArea::horizontal()
             .id_salt(group.id.with("scroll"))
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .show(&mut strip_ui, |ui| {
@@ -589,8 +589,11 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                     }
                 }
                 (pick, moved, removal, keyed_removal, focus_next)
-            })
-            .inner;
+            });
+        // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends
+        // (UIC-TABS-2.4).
+        crate::common::hold_strip_wheel(ui, &strip, 0);
+        let (pick, moved, removal, keyed_removal, mut focus_next) = strip.inner;
         if let Some(index) = pick
             && let Some((value, _)) = self.items.get(index)
             && *self.current != *value

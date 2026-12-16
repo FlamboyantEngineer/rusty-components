@@ -361,3 +361,70 @@ fn vertical_wheel_scrolls_overflowing_tabs() {
         "{before:?} -> {after:?}"
     );
 }
+
+/// Tabs (`count` of them) at the top of a page that scrolls down.
+fn page_with_tabs(count: usize) -> Harness<'static, usize> {
+    Harness::builder()
+        .with_size(egui::vec2(260.0, 200.0))
+        .build_ui_state(
+            move |ui, current: &mut usize| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let _ = ui.add(Tabs::new(
+                        current,
+                        (0..count).map(|index| (index, format!("Section {index}"))),
+                    ));
+                    ui.add_space(800.0);
+                });
+            },
+            0,
+        )
+}
+
+fn wheel_down(harness: &mut Harness<'_, usize>, at: Pos2, turns: usize) {
+    harness.event(Event::PointerMoved(at));
+    harness.run();
+    for _ in 0..turns {
+        harness.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -80.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+    harness.run_steps(30);
+}
+
+// RC-TABS-1.4: past the end of an overflowing strip the wheel stays with it: the page around
+// it does not scroll from under the pointer.
+#[test]
+fn overflowing_strip_holds_the_wheel_at_its_end() {
+    let mut harness = page_with_tabs(8);
+    harness.run();
+    let top = harness
+        .get_by_role_and_label(Role::Tab, "Section 0")
+        .rect()
+        .top();
+    wheel_down(&mut harness, pos2(130.0, top + 10.0), 30);
+    let last = harness.get_by_role_and_label(Role::Tab, "Section 7").rect();
+    assert!(last.right() <= 260.0, "the strip reached its end: {last:?}");
+    assert!((last.top() - top).abs() < 0.5, "the page did not scroll");
+}
+
+// RC-TABS-1.4: tabs that fit leave the wheel to the page.
+#[test]
+fn fitting_tabs_leave_the_wheel_to_the_page() {
+    let mut harness = page_with_tabs(2);
+    harness.run();
+    let top = harness
+        .get_by_role_and_label(Role::Tab, "Section 0")
+        .rect()
+        .top();
+    wheel_down(&mut harness, pos2(60.0, top + 10.0), 4);
+    let moved = harness
+        .get_by_role_and_label(Role::Tab, "Section 0")
+        .rect()
+        .top();
+    assert!(moved < top - 50.0, "the page scrolled: {top} -> {moved}");
+}

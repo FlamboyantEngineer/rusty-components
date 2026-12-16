@@ -513,13 +513,15 @@ impl DockPanel {
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
         // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
         strip_ui.style_mut().always_scroll_the_only_direction = true;
-        ScrollArea::horizontal()
+        let scrolled = ScrollArea::horizontal()
             .id_salt("tabs")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(&mut strip_ui, |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 self.tabs(ui, state);
             });
+        // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends.
+        crate::common::hold_strip_wheel(ui, &scrolled, 0);
         let mut toggle_ui = ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(toggle_rect));
         let toggle = toggle_ui.add(
             Button::icon(
@@ -786,7 +788,9 @@ impl DockPanel {
         } else {
             ScrollArea::horizontal()
         };
-        scroll
+        // A bottom rail takes the vertical wheel sideways, as a scroll strip (UIC-DOCK-PANEL).
+        strip_ui.style_mut().always_scroll_the_only_direction = !vertical;
+        let scrolled = scroll
             .id_salt("launchers")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(&mut strip_ui, |ui| {
@@ -797,6 +801,9 @@ impl DockPanel {
                 }
                 self.launchers(ui, state, events, overlay, forced, vertical);
             });
+        if !vertical {
+            crate::common::hold_strip_wheel(ui, &scrolled, 0);
+        }
     }
 
     /// The launchers: icon, label and count; arrows move focus without activating; a press

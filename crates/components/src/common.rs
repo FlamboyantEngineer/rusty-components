@@ -302,3 +302,22 @@ pub(crate) fn replay_typing(ui: &Ui, deferred: &mut Vec<egui::Event>) {
         input.events.splice(0..0, events);
     });
 }
+
+/// Keeps the wheel from the views around a scrolling strip while the pointer is over it and its
+/// content overflows along `axis` (0 across, 1 down), so reaching an end never scrolls the page
+/// from under the pointer, as ui-components' scroll strip holds the wheel at both ends. Control
+/// or Command with the wheel still reaches the page (zooming).
+pub(crate) fn hold_strip_wheel<R>(
+    ui: &Ui,
+    strip: &egui::scroll_area::ScrollAreaOutput<R>,
+    axis: usize,
+) {
+    let overflows = strip.content_size[axis] > strip.inner_rect.size()[axis] + 0.5;
+    if overflows && ui.rect_contains_pointer(strip.inner_rect) {
+        ui.input_mut(|input| {
+            if !(input.modifiers.ctrl || input.modifiers.command) {
+                input.smooth_scroll_delta = egui::Vec2::ZERO;
+            }
+        });
+    }
+}
