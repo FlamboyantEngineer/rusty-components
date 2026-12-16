@@ -12,21 +12,6 @@ pub(crate) const DAY: i64 = 1440;
 /// The step of a time-grid drag or key (`UIC-CALENDAR-VIEW-6.2`).
 pub(crate) const STEP_MINUTES: i64 = 15;
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
 /// An event read into days and minutes (`PlacedEvent`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Placed {
@@ -479,7 +464,7 @@ pub(crate) fn format_time(minute: u32) -> String {
 /// `March 2`.
 fn long_month_day(day: Date) -> String {
     let (_, month, number) = day.ymd();
-    format!("{} {number}", MONTHS[month as usize - 1])
+    format!("{} {number}", crate::date::MONTH_NAMES[month as usize - 1])
 }
 
 /// When an event happens: `March 2`, `March 2 – 4`, `March 30 – April 2`, `9:00 – 10:30 AM`,
