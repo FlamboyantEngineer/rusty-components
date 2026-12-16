@@ -56,13 +56,7 @@ fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
 
 /// The 2 px accent bar under the selected tab.
 fn tab_bar(harness: &Harness<'_, usize>) -> Rect {
-    let accent = Theme::of_ctx(&harness.ctx).accent();
-    let bars: Vec<Rect> = filled_rects(&harness.output().shapes, accent)
-        .into_iter()
-        .filter(|rect| (rect.height() - 2.0).abs() < 0.01)
-        .collect();
-    assert_eq!(bars.len(), 1, "one indicator bar: {bars:?}");
-    bars[0]
+    tab_bar_of(harness)
 }
 
 fn tab_rect(harness: &Harness<'_, usize>, label: &str) -> Rect {
@@ -222,4 +216,53 @@ fn indeterminate_fill_rests_under_reduced_motion() {
     assert_eq!(fills.len(), 1, "{fills:?}");
     assert!((fills[0].min.x - track.min.x).abs() < 0.01);
     assert!((fills[0].width() - 80.0).abs() < 0.01);
+}
+
+// RC-MOTION-1.7, RC-TABS-1.6, RC-SEGMENTED-1.6: scrolling the page moves the tab bar and the
+// segmented thumb with their lists at once; they do not trail behind.
+#[test]
+fn sliding_parts_move_with_their_parent_at_once() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, (top, tab, segment): &mut (f32, usize, usize)| {
+            ui.add_space(*top);
+            ui.add(Tabs::new(tab, [(0, "Overview"), (1, "Activity")]));
+            ui.add(SegmentedChoice::new(segment, [(0, "Day"), (1, "Week")]));
+        },
+        (0.0, 0, 0),
+    );
+    set_motion(&harness, true);
+    harness.step();
+    harness.step();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let thumb_color = theme.selected();
+    let thumbs_before = filled_rects(&harness.output().shapes, thumb_color);
+    let bar_before = tab_bar_of(&harness);
+
+    harness.state_mut().0 = 40.0;
+    harness.step();
+    let bar_after = tab_bar_of(&harness);
+    assert!(
+        (bar_after.min.y - bar_before.min.y - 40.0).abs() < 0.01,
+        "the bar moved with the list: {bar_before:?} -> {bar_after:?}"
+    );
+    let thumbs_after = filled_rects(&harness.output().shapes, thumb_color);
+    assert_eq!(thumbs_before.len(), 1, "one thumb: {thumbs_before:?}");
+    assert_eq!(thumbs_after.len(), 1);
+    for (before, after) in thumbs_before.iter().zip(&thumbs_after) {
+        assert!(
+            (after.min.y - before.min.y - 40.0).abs() < 0.01,
+            "the thumb moved with its frame: {before:?} -> {after:?}"
+        );
+    }
+}
+
+/// The 2 px accent bar under the selected tab, in any harness.
+fn tab_bar_of<S>(harness: &Harness<'_, S>) -> Rect {
+    let accent = Theme::of_ctx(&harness.ctx).accent();
+    let bars: Vec<Rect> = filled_rects(&harness.output().shapes, accent)
+        .into_iter()
+        .filter(|rect| (rect.height() - 2.0).abs() < 0.01)
+        .collect();
+    assert_eq!(bars.len(), 1, "one indicator bar: {bars:?}");
+    bars[0]
 }
