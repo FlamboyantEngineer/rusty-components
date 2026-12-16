@@ -2,10 +2,10 @@
 
 use egui::{RichText, Ui};
 use rusty_components::{
-    Badge, BadgeVariant, Button, ButtonGroup, Checkbox, DropdownMenu, Glyph, Link, Menu, MenuItem,
-    Menubar, ProgressBar, Radio, SegmentedChoice, Select, Separator, Shortcut, Size, Spinner,
-    Switch, Tabs, Theme, ToggleButton, Tone, TooltipExt as _, TooltipVariant, Underline, Variant,
-    context_menu, theme::Weight, tooltip_with,
+    Badge, BadgeVariant, Button, ButtonGroup, Checkbox, DropPosition, DropdownMenu, Glyph, Link,
+    Menu, MenuItem, Menubar, ProgressBar, Radio, SegmentedChoice, Select, Separator, Shortcut,
+    Size, Spinner, Switch, Tabs, Theme, ToggleButton, Tone, TooltipExt as _, TooltipVariant,
+    Underline, Variant, context_menu, theme::Weight, tooltip_with,
 };
 
 use crate::arrange_labs::{self, ArrangeState};
@@ -1673,6 +1673,10 @@ pub struct State {
     density: u8,
     tab: u8,
     tab_small: u8,
+    open_tabs: Vec<&'static str>,
+    many_tab: usize,
+    open_tab: &'static str,
+    tab_note: String,
     word_wrap: bool,
     minimap: bool,
     sort: u8,
@@ -1726,6 +1730,10 @@ impl Default for State {
             density: 1,
             tab: 0,
             tab_small: 1,
+            open_tabs: OPEN_TABS.to_vec(),
+            many_tab: 0,
+            open_tab: "Drafts",
+            tab_note: String::from("Every tab is open."),
             word_wrap: true,
             minimap: false,
             sort: 0,
@@ -2086,6 +2094,9 @@ fn segmented(ui: &mut Ui, state: &mut State) {
     });
 }
 
+/// The tabs of the reorder and close sample.
+const OPEN_TABS: [&str; 6] = ["Start", "Drafts", "Ideas", "Later", "Archive", "Shared"];
+
 fn tabs(ui: &mut Ui, state: &mut State) {
     section(ui, "With a panel", "", |ui| {
         let _ = ui.add(Tabs::new(
@@ -2106,6 +2117,74 @@ fn tabs(ui: &mut Ui, state: &mut State) {
         ];
         ui.label(text[usize::from(state.tab)]);
     });
+    section(
+        ui,
+        "Reorder, close and tab menu",
+        "Drag a tab, or Alt+Left and Alt+Right. Close with its mark or Delete; right-click or Shift+F10 for Close, Close others and Close all. Start is pinned.",
+        |ui| {
+            let tabs: Vec<_> = state.open_tabs.iter().map(|tab| (*tab, *tab)).collect();
+            let pinned = state.open_tabs.iter().map(|tab| *tab == "Start").collect();
+            let note = &mut state.tab_note;
+            let out = Tabs::new(&mut state.open_tab, tabs)
+                .reorder(true)
+                .closable(true)
+                .pinned(pinned)
+                .menu(|menu, tab| {
+                    if menu.item("Duplicate").clicked() {
+                        *note = format!("Duplicate asked for {tab}.");
+                    }
+                })
+                .show(ui);
+            if let Some(tab_move) = out.moved {
+                let tabs = &mut state.open_tabs;
+                if let Some(from) = tabs.iter().position(|tab| *tab == tab_move.key) {
+                    let tab = tabs.remove(from);
+                    let target = tabs
+                        .iter()
+                        .position(|other| *other == tab_move.target)
+                        .unwrap_or(tabs.len());
+                    let at = match tab_move.position {
+                        DropPosition::Before => target,
+                        DropPosition::After => (target + 1).min(tabs.len()),
+                    };
+                    tabs.insert(at, tab);
+                    state.tab_note = format!(
+                        "Moved {} {} {}.",
+                        tab_move.key,
+                        match tab_move.position {
+                            DropPosition::Before => "before",
+                            DropPosition::After => "after",
+                        },
+                        tab_move.target
+                    );
+                }
+            }
+            if let Some(removal) = out.removal {
+                state.open_tabs.retain(|tab| !removal.keys.contains(tab));
+                state.tab_note = format!("{:?}: {}.", removal.kind, removal.keys.join(", "));
+            }
+            ui.add_space(8.0);
+            ui.label(format!("{} is open.", state.open_tab));
+            caption(ui, &state.tab_note);
+            if ui.add(Button::new("Reopen all")).clicked() {
+                state.open_tabs = OPEN_TABS.to_vec();
+                state.tab_note = String::from("Every tab is open.");
+            }
+        },
+    );
+    section(
+        ui,
+        "Too many to fit",
+        "The tabs scroll sideways by wheel or trackpad; End, Home or a click brings the selected tab into view.",
+        |ui| {
+            ui.allocate_ui(egui::vec2(320.0, 40.0), |ui| {
+                let _ = ui.add(Tabs::new(
+                    &mut state.many_tab,
+                    (1..=12).map(|index| (index - 1, format!("Chapter {index}"))),
+                ));
+            });
+        },
+    );
     section(ui, "Sizes", "", |ui| {
         for size in [Size::Sm, Size::Md, Size::Lg] {
             let _ = ui.add(

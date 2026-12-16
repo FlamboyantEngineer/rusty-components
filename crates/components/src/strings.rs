@@ -728,6 +728,18 @@ pub const MOVE_UP: &str = "Move up";
 /// `moveItem` down: moves an entry after its next sibling.
 pub const MOVE_DOWN: &str = "Move down";
 
+/// `moveItem` left: moves a tab one place toward the start.
+pub const MOVE_LEFT: &str = "Move left";
+
+/// `moveItem` right: moves a tab one place toward the end.
+pub const MOVE_RIGHT: &str = "Move right";
+
+/// `closeOtherTabs`: closes every tab but the one whose menu is open.
+pub const CLOSE_OTHER_TABS: &str = "Close others";
+
+/// `closeAllTabs`: closes every tab that can close.
+pub const CLOSE_ALL_TABS: &str = "Close all";
+
 /// `duplicate`: copies an entry after itself.
 pub const DUPLICATE: &str = "Duplicate";
 

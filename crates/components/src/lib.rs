@@ -166,6 +166,7 @@ pub mod strings;
 mod swatch_color;
 mod symbol;
 mod table;
+mod tabs;
 mod tag_group;
 mod tags_input;
 mod text;
@@ -293,7 +294,7 @@ pub use chat_transcript::{
     TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptResponse, TranscriptRow,
     chat_day_label, group_chat_messages,
 };
-pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
+pub use choice::{Checkbox, Radio, SegmentedChoice, Switch};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
 pub use code_editor::{
@@ -628,6 +629,7 @@ pub use table::{
     filter_order, filter_set_text, format_csv, format_table_csv, move_column, next_sort,
     ordered_columns, read_cell_text, sort_order, step_column,
 };
+pub use tabs::{TabMove, TabRemoval, TabRemovalKind, Tabs, TabsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};

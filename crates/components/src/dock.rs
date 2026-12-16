@@ -629,6 +629,15 @@ impl DockPanel {
                     focus = Some(ui.scope_id().with(("tab", &self.panes[target].id)));
                 }
             }
+            // Reveal the selected tab when the selection changes, and on the first pass
+            // (RC-DOCK-PANEL-1.2).
+            let revealed = ui.scope_id().with("revealed");
+            if selected
+                && ui.data(|data| data.get_temp::<String>(revealed)).as_ref() != Some(&pane.id)
+            {
+                ui.scroll_to_rect(rect, Some(Align::Center));
+                ui.data_mut(|data| data.insert_temp(revealed, pane.id.clone()));
+            }
             if !ui.is_rect_visible(rect) {
                 continue;
             }

@@ -14,7 +14,9 @@ each pane's state in its own data.
 - **1.2** Expanded, a 36 px header holds a strip of tabs, one per pane (glyph, label as given,
   count capped at `9+` in a subtle badge, the selected tab strong with an accent underline,
   disabled tabs dimmed and refused), over a border line, and the collapse toggle after the strip,
-  outside it, so the strip scrolls without it. The selected pane fills the body below.
+  outside it, so the strip scrolls without it. Tabs that do not fit scroll sideways by wheel or
+  trackpad, with no bar, and the strip brings the selected tab toward its middle whenever the
+  selection changes and on first show (UIC-TABS-2.4). The selected pane fills the body below.
 - **1.3** Collapsed, the panel is a 40 px rail: the expand toggle, then a toolbar of launchers,
   one per pane, 2 px apart, vertical beside a side edge and horizontal at the bottom. A launcher
   is 32 px across, `--ref-radius-sm`, muted small text that turns `--ref-text` on `--ref-hover`
