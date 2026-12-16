@@ -502,7 +502,8 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
                 );
                 left += width + 4.0;
             }
-            let galley = truncated(ui, &event.title, font, text, rect.max.x - 6.0 - left);
+            let galley =
+                crate::fit::one_line(ui, &event.title, font, text, rect.max.x - 6.0 - left).0;
             clip.galley(
                 pos2(left, rect.center().y - galley.size().y / 2.0),
                 galley,
@@ -540,22 +541,6 @@ fn wrapped(
     width: f32,
 ) -> std::sync::Arc<egui::Galley> {
     ui.fonts_mut(|fonts| fonts.layout(text.to_owned(), font, color, width.max(1.0)))
-}
-
-/// `text` on one line, cut at `width`.
-fn truncated(
-    ui: &Ui,
-    text: &str,
-    font: egui::FontId,
-    color: Color32,
-    width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
-        egui::TextFormat::simple(font, color),
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// Minutes in a day, as drawn on a time grid.

@@ -3,7 +3,6 @@
 
 use egui::{
     Event, Id, IdSalt, ImeEvent, Key, Layout, Modifiers, Rect, Ui, UiBuilder,
-    accesskit::HasPopup,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
@@ -12,8 +11,9 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Announcer, Button, CommentTextSegment, InlineError, MentionCandidate, Variant,
+    completion::set_caret,
     field::{FrameState, ValidationStatus},
-    picker::{PickerAvatar, PickerOption, Row, RowKey, list},
+    picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
     token_text::{Token, TokenLook, byte_index, char_index, repair_edit, snap_range},
@@ -324,7 +324,7 @@ impl<'a> CommentComposer<'a> {
         // focus on Escape before the frame starts.
         let mut chord = false;
         let mut escape = false;
-        let mut list_keys = ListKeys::default();
+        let mut list_keys = crate::completion::ListKeys::default();
         crate::common::replay_typing(ui, &mut memory.deferred);
         if memory.text_focused && enabled {
             let mut choice_at = None;
@@ -515,16 +515,12 @@ impl<'a> CommentComposer<'a> {
                 let caret = selection
                     .filter(|range| range.primary.index == range.secondary.index)
                     .map(|range| byte_index(&draft, range.primary.index.0));
-                if dismiss_list {
-                    memory.dismissed = caret.map(|at| (draft.clone(), at));
-                }
-                if memory
-                    .dismissed
-                    .as_ref()
-                    .is_some_and(|(text, at)| Some(*at) != caret || *text != draft)
-                {
-                    memory.dismissed = None;
-                }
+                crate::completion::hold_dismissal(
+                    &mut memory.dismissed,
+                    dismiss_list,
+                    &draft,
+                    caret,
+                );
                 let query = match (caret, &mut self.mentions) {
                     (Some(caret), Some(_)) if text_focused && enabled => {
                         mention_query(&draft, caret).filter(|_| memory.dismissed.is_none())
@@ -555,78 +551,31 @@ impl<'a> CommentComposer<'a> {
                         memory.dead = Some(at);
                     } else {
                         list_shown = true;
-                        let keys: Vec<String> =
-                            candidates.iter().map(MentionCandidate::key).collect();
-                        let mut active = memory
-                            .completion
-                            .active
-                            .clone()
-                            .filter(|key| keys.contains(key))
-                            .or_else(|| keys.first().cloned());
-                        if list_keys.step != 0 && !keys.is_empty() {
-                            let now = active
-                                .as_ref()
-                                .and_then(|key| keys.iter().position(|k| k == key))
-                                .unwrap_or(0);
-                            let len = keys.len().cast_signed();
-                            let next = (now.cast_signed() + list_keys.step).rem_euclid(len);
-                            active = keys.get(next as usize).cloned();
-                        }
                         let options: Vec<PickerOption> =
                             candidates.iter().map(candidate_option).collect();
-                        let mut rows: Vec<Row<'_>> = options.iter().map(Row::Option).collect();
-                        if candidates.is_empty() {
-                            rows.push(Row::Message(
-                                match answer {
-                                    MentionSearch::Loading => strings::LOADING,
-                                    MentionSearch::Failed => strings::ACTION_FAILED,
-                                    MentionSearch::Ready(_) => strings::NO_RESULTS,
-                                }
-                                .to_owned(),
-                            ));
-                        }
-                        let mut highlight = active.clone().map(RowKey::Option);
-                        let shown = list::List {
-                            id: list_id,
-                            anchor: field_rect,
-                            rows: &rows,
-                            size: Size::Md,
-                            selected: &[],
-                            multiple: false,
-                            label: strings::SUGGESTIONS,
-                            query: None,
-                            header: None,
-                            checkboxes: false,
-                            blocked: &[],
-                            tree: None,
-                        }
-                        .show(
-                            ui.ctx(),
-                            &mut highlight,
-                            list_keys.step != 0,
+                        let message = candidates.is_empty().then_some(match answer {
+                            MentionSearch::Loading => strings::LOADING,
+                            MentionSearch::Failed => strings::ACTION_FAILED,
+                            MentionSearch::Ready(_) => strings::NO_RESULTS,
+                        });
+                        let shown = crate::completion::suggestions(
+                            ui,
+                            control_id,
+                            list_id,
+                            field_rect,
+                            &options,
+                            message,
+                            &mut memory.completion.active,
+                            list_keys,
                         );
-                        active = match highlight {
-                            Some(RowKey::Option(key)) => Some(key),
-                            _ => active,
-                        };
-                        let picked = match shown.activated {
-                            Some(RowKey::Option(key)) => Some(key),
-                            _ if list_keys.choose => active.clone(),
-                            _ => None,
-                        };
-                        if shown.pressed_inside {
-                            ui.memory_mut(|m| m.request_focus(control_id));
-                        }
+                        let picked = shown.picked;
                         if let Some(key) = picked {
                             chosen = candidates
                                 .iter()
                                 .find(|c| c.key() == key)
                                 .map(|c| (at, caret.unwrap_or(at), c.clone()));
                         }
-                        active_row = active
-                            .clone()
-                            .map(|key| list::row_id(list_id, &RowKey::Option(key)));
-                        memory.completion.active = active;
+                        active_row = shown.active_row;
                     }
                 }
                 if !list_shown {
@@ -654,21 +603,15 @@ impl<'a> CommentComposer<'a> {
                     ui.memory_mut(|m| m.request_focus(control_id));
                 }
 
-                let open = list_shown;
-                let label = field_label.clone();
-                ui.ctx().accesskit_node_builder(control_id, |node| {
-                    node.set_label(label);
-                    if mentions_on {
-                        node.set_has_popup(HasPopup::Listbox);
-                        node.set_expanded(open);
-                        if let Some(row) = active_row.filter(|_| open) {
-                            node.set_active_descendant(row.accesskit_id());
-                        }
-                    }
-                    if !enabled {
-                        node.set_disabled();
-                    }
-                });
+                crate::completion::describe(
+                    ui.ctx(),
+                    control_id,
+                    field_label.clone(),
+                    mentions_on,
+                    list_shown,
+                    active_row,
+                    enabled,
+                );
 
                 // The buttons (RC-COMMENT-COMPOSER-1.1, RC-COMMENT-COMPOSER-1.4).
                 let has_text = !draft.trim().is_empty();
@@ -793,13 +736,6 @@ impl<'a> CommentComposer<'a> {
     }
 }
 
-/// Keys the open suggestion list takes.
-#[derive(Default)]
-struct ListKeys {
-    step: isize,
-    choose: bool,
-}
-
 /// Whether a submit may go now.
 fn can_submit_now(enabled: bool, pending: bool, has_text: bool) -> bool {
     enabled && !pending && has_text
@@ -898,15 +834,6 @@ fn mention_query(text: &str, caret: usize) -> Option<(usize, String)> {
         return None;
     }
     Some((at, query.to_owned()))
-}
-
-/// Places the caret at byte `at`.
-fn set_caret(ui: &Ui, control_id: Id, text: &str, at: usize) {
-    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    state
-        .cursor
-        .set_char_range(Some(CCursorRange::one(CCursor::new(char_index(text, at)))));
-    state.store(ui.ctx(), control_id);
 }
 
 /// Inserts `insert` at the caret, as a key the list consumed would have.

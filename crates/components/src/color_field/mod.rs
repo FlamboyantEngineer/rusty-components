@@ -6,17 +6,17 @@ mod picker;
 mod value;
 
 use egui::{
-    Id, IdSalt, Key, Modifiers, Order, Rect, Response, Sense, Shape, TextEdit, Ui, WidgetInfo,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, TextEdit, Ui, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Theme, Weight};
 
 use crate::{
-    Field, FieldReport, Issue, LabelLayout, Placement, PlacementAlign, Validation, ValidationMode,
-    Validity,
+    FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     color_swatch::paint_swatch,
     common::{focus_visible, galley},
     field::{FrameState, control_frame_shapes},
+    field_value::{FieldOptions, field_option_setters},
     overlay::Float,
     picker::popup_frame,
     strings,
@@ -95,8 +95,7 @@ struct Memory {
 /// ```
 #[must_use = "show it with `.show(ui)`"]
 pub struct ColorField<'a> {
-    id_salt: IdSalt,
-    label: String,
+    options: FieldOptions,
     value: &'a mut Option<String>,
     formats: Vec<ColorFormat>,
     format: Option<ColorFormat>,
@@ -106,25 +105,14 @@ pub struct ColorField<'a> {
     allows_typing: bool,
     swatches: Vec<String>,
     placeholder: Option<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> ColorField<'a> {
     /// A field named `label` holding the color in `value`.
     pub fn new(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
-        let label = label.into();
         Self {
-            id_salt: IdSalt::new(&label),
-            label,
+            options: FieldOptions::new(label.into()),
             value,
             formats: Vec::new(),
             format: None,
@@ -134,24 +122,11 @@ impl<'a> ColorField<'a> {
             allows_typing: false,
             swatches: Vec::new(),
             placeholder: None,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
-            enabled: true,
-            read_only: false,
             error: None,
-            validation_mode: None,
         }
     }
 
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
+    field_option_setters!(no_restore);
 
     /// The formats the picker's format choice offers; two or more show the choice
     /// (RC-COLOR-FIELD-3.3).
@@ -203,88 +178,16 @@ impl<'a> ColorField<'a> {
         self
     }
 
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a color: no Clear button, and the clearing keys do nothing.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The field's width.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Disables the field.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Keeps the trigger focusable but opens no picker.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
     /// Adds a caller's error message.
     pub fn error(mut self, message: Option<&str>) -> Self {
         self.error = message.map(str::to_owned);
         self
     }
 
-    /// Sets when validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
-    }
-
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> ColorFieldResponse {
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(self.size);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let salt = self.id_salt;
-        let read_only = self.read_only;
+        let (field, salt) = self.options.field();
+        let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
@@ -336,8 +239,8 @@ impl<'a> ColorField<'a> {
         let tokens = theme.tokens;
         let memory_id = id.with("color");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
-        let disabled = !self.enabled || !ui.is_enabled();
-        let editable = !disabled && !self.read_only;
+        let disabled = !self.options.enabled || !ui.is_enabled();
+        let editable = !disabled && !self.options.read_only;
         let format = self.format.or(memory.format).unwrap_or(self.default_format);
         let mut outcome = Outcome {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
@@ -356,7 +259,7 @@ impl<'a> ColorField<'a> {
 
         // The trigger (`.ui-color-field__trigger { gap: 6px; padding: 0 8px }`), or with typing
         // the group of a swatch button and a text input.
-        let height = self.size.control_height(tokens);
+        let height = self.options.size.control_height(tokens);
         let readable = self.value.as_deref().and_then(parse_hsba);
         let fill = self
             .value
@@ -370,7 +273,7 @@ impl<'a> ColorField<'a> {
         // `.ui-color-field__swatch { width: calc(var(--ref-control-height) - 10px) }`.
         let side = height - 10.0;
         let value_font = theme.mono(tokens.font_size_sm);
-        let control_font = theme.control_font(self.size, Weight::Regular);
+        let control_font = theme.control_font(self.options.size, Weight::Regular);
         let placeholder = self
             .placeholder
             .clone()
@@ -405,7 +308,7 @@ impl<'a> ColorField<'a> {
                     Sense::click()
                 },
             );
-            let label = self.label.clone();
+            let label = self.options.label.clone();
             let current = if text.is_empty() {
                 placeholder.clone()
             } else {
@@ -475,7 +378,7 @@ impl<'a> ColorField<'a> {
                 input.consume_key(Modifiers::NONE, Key::Delete)
                     || input.consume_key(Modifiers::NONE, Key::Backspace)
             });
-            if clear && !self.required && editable && self.value.is_some() {
+            if clear && !self.options.required && editable && self.value.is_some() {
                 *self.value = None;
                 outcome.changed = true;
                 outcome.committed = true;
@@ -520,13 +423,13 @@ impl<'a> ColorField<'a> {
             };
             let mut panel = picker::Panel {
                 id: id.with("picker"),
-                label: self.label.clone(),
+                label: self.options.label.clone(),
                 color: memory.picked.unwrap_or(EMPTY_PICKER_COLOR),
                 format,
                 formats: self.formats.clone(),
                 opacity: memory.opacity,
                 swatches: self.swatches.clone(),
-                clearable: !self.required,
+                clearable: !self.options.required,
                 can_clear: self.value.is_some(),
                 focus_now: memory.focus_now,
                 draft: memory.draft.take(),
@@ -609,7 +512,7 @@ impl<'a> ColorField<'a> {
             issues.push(Issue::error(strings::COLOR_UNREADABLE).with_validity(Validity::BadInput));
         }
         issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         if crate::form::starts_showing(
             mode,
             outcome.changed,
@@ -620,8 +523,8 @@ impl<'a> ColorField<'a> {
         let (validation, actual) = crate::form::split(
             crate::form::shows(ui, mode, memory.shown),
             Validation::decide(
-                self.required,
-                self.value.is_none() || (typed_empty && self.required),
+                self.options.required,
+                self.value.is_none() || (typed_empty && self.options.required),
                 issues,
                 false,
             ),
@@ -643,7 +546,7 @@ impl<'a> ColorField<'a> {
                     focused,
                     dirty: false,
                     status: validation.status,
-                    read_only: self.read_only,
+                    read_only: self.options.read_only,
                     disabled,
                 },
             )),
@@ -680,9 +583,9 @@ impl<'a> ColorField<'a> {
     ) -> (Response, Rect, Response) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let disabled = !self.enabled || !ui.is_enabled();
-        let editable = !disabled && !self.read_only;
-        let height = self.size.control_height(tokens);
+        let disabled = !self.options.enabled || !ui.is_enabled();
+        let editable = !disabled && !self.options.read_only;
+        let height = self.options.size.control_height(tokens);
         let side = height - 10.0;
         // `.ui-color-field__entry { width: 12em }` beside the swatch button.
         let font = theme.mono(tokens.font_size_sm);
@@ -699,7 +602,7 @@ impl<'a> ColorField<'a> {
                 Sense::hover()
             },
         );
-        let name = strings::color_picker(&self.label);
+        let name = strings::color_picker(&self.options.label);
         button.widget_info(|| WidgetInfo::labeled(Role::Button, editable, &name));
 
         let shown = match &*self.value {
@@ -741,7 +644,7 @@ impl<'a> ColorField<'a> {
             .interactive(editable)
             .min_size(vec2(text_rect.width(), line));
         let response = edit.show(&mut child).response.response;
-        let read_only = self.read_only;
+        let read_only = self.options.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             if read_only {
                 node.set_read_only();
@@ -791,7 +694,7 @@ impl<'a> ColorField<'a> {
     /// one, other text leaves it.
     fn apply_typed(&mut self, text: &str, outcome: &mut Outcome) {
         if text.trim().is_empty() {
-            if !self.required && self.value.is_some() {
+            if !self.options.required && self.value.is_some() {
                 *self.value = None;
                 outcome.changed = true;
             }
@@ -812,7 +715,7 @@ impl<'a> ColorField<'a> {
         outcome: &mut Outcome,
     ) {
         let unreadable = if text.trim().is_empty() {
-            self.required
+            self.options.required
         } else {
             parse_color(text).is_none()
         };
