@@ -311,9 +311,13 @@ impl<T> Board<'_, T> {
         }
         let theme = Theme::of(ui);
         let keys: Vec<String> = self.items.iter().map(|item| (self.key)(item)).collect();
-        let texts: Vec<String> = match &self.text {
-            Some(text) => self.items.iter().map(text).collect(),
-            None => keys.clone(),
+        let named: Vec<String>;
+        let texts: &[String] = match &self.text {
+            Some(text) => {
+                named = self.items.iter().map(text).collect();
+                &named
+            }
+            None => &keys,
         };
         // Cells from data, keeping the items' order (RC-BOARD-2.1).
         let lane_count = self.lanes.len().max(1);
@@ -488,16 +492,13 @@ impl<T> Board<'_, T> {
                         );
                         cell_ui.spacing_mut().item_spacing.y = 0.0;
                         cell_ui.add_space(4.0);
-                        let cell_keys: Vec<String> = lane_cells[column_index]
-                            .iter()
-                            .map(|index| keys[*index].clone())
-                            .collect();
+                        let cell = &lane_cells[column_index];
                         let current = memory
                             .current
                             .get(&(lane_index, column_index))
-                            .filter(|key| cell_keys.contains(key))
+                            .filter(|key| cell.iter().any(|index| keys[*index] == **key))
                             .cloned()
-                            .or_else(|| cell_keys.first().cloned());
+                            .or_else(|| cell.first().map(|index| keys[*index].clone()));
                         for (position, item_index) in lane_cells[column_index].iter().enumerate() {
                             let key = &keys[*item_index];
                             let item = &self.items[*item_index];
@@ -517,13 +518,13 @@ impl<T> Board<'_, T> {
                                     position,
                                     current: current.as_deref() == Some(key.as_str()),
                                     collapsed: collapsed[column_index],
-                                    cell_keys: &cell_keys,
+                                    keys: &keys,
+                                    cell,
                                     neighbours: (
                                         column_index
                                             .checked_sub(1)
-                                            .map(|left| keys_of(&lane_cells[left], &keys)),
-                                        (column_index + 1 < self.columns.len())
-                                            .then(|| keys_of(&lane_cells[column_index + 1], &keys)),
+                                            .map(|left| lane_cells[left].as_slice()),
+                                        lane_cells.get(column_index + 1).map(Vec::as_slice),
                                     ),
                                 },
                                 &mut dragged_now,
@@ -532,7 +533,7 @@ impl<T> Board<'_, T> {
                             cell_ui.add_space(CARD_SPACING);
                         }
                         let open = !collapsed[column_index];
-                        if open && cell_keys.is_empty() {
+                        if open && cell.is_empty() {
                             let text = self.empty_text.as_deref().unwrap_or(strings::NO_CARDS);
                             cell_ui.vertical_centered(|ui| {
                                 EmptyState::new(text).size(Size::Sm).show(ui, |_| {});
@@ -1069,7 +1070,7 @@ impl<T> Board<'_, T> {
         // Keys: the arrows move between the cell's cards; Alt moves the card (RC-BOARD-2.3, 4.1).
         if response.has_focus() {
             let position = place.position;
-            let cell = place.cell_keys;
+            let cell_key = |at: usize| place.cell.get(at).map(|index| &place.keys[*index]);
             let pressed = ui.input_mut(|input| {
                 // Alt first: a plain pattern also matches a chord with Alt held.
                 let moved = [
@@ -1102,9 +1103,9 @@ impl<T> Board<'_, T> {
                         Step::Previous => position.checked_sub(1),
                         Step::Next => Some(position + 1),
                         Step::First => Some(0),
-                        _ => cell.len().checked_sub(1),
+                        _ => place.cell.len().checked_sub(1),
                     };
-                    if let Some(next) = next.and_then(|next| cell.get(next)) {
+                    if let Some(next) = next.and_then(cell_key) {
                         memory.focus = Some(next.clone());
                         memory
                             .current
@@ -1123,8 +1124,9 @@ impl<T> Board<'_, T> {
                             position,
                         })
                     };
-                    let across = |column: usize, keys: &Vec<String>| {
-                        let (target, position) = moves::same_place(keys, position);
+                    let across = |column: usize, cards: &[usize]| {
+                        let (target, position) =
+                            moves::same_place(&keys_of(cards, place.keys), position);
                         BoardMove {
                             key: key.to_owned(),
                             column: self.columns[column].id.clone(),
@@ -1135,20 +1137,18 @@ impl<T> Board<'_, T> {
                     };
                     let chosen = match step {
                         Step::Previous => within(
-                            position.checked_sub(1).and_then(|at| cell.get(at)),
+                            position.checked_sub(1).and_then(cell_key),
                             BoardPosition::Before,
                         ),
-                        Step::Next => within(cell.get(position + 1), BoardPosition::After),
+                        Step::Next => within(cell_key(position + 1), BoardPosition::After),
                         Step::Left => place
                             .neighbours
                             .0
-                            .as_ref()
-                            .map(|keys| across(place.column - 1, keys)),
+                            .map(|cards| across(place.column - 1, cards)),
                         _ => place
                             .neighbours
                             .1
-                            .as_ref()
-                            .map(|keys| across(place.column + 1, keys)),
+                            .map(|cards| across(place.column + 1, cards)),
                     };
                     if let Some(chosen) = chosen {
                         let column = self
@@ -1192,9 +1192,12 @@ struct CardPlace<'p, T> {
     position: usize,
     current: bool,
     collapsed: bool,
-    cell_keys: &'p [String],
-    /// The keys of the cells to the start and end in the same lane.
-    neighbours: (Option<Vec<String>>, Option<Vec<String>>),
+    /// Every item's key, by item index.
+    keys: &'p [String],
+    /// The item indices of the card's cell, in order.
+    cell: &'p [usize],
+    /// The item indices of the cells to the start and end in the same lane.
+    neighbours: (Option<&'p [usize]>, Option<&'p [usize]>),
 }
 
 /// A key's step among cards or cells.

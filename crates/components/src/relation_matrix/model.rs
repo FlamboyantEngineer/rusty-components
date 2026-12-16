@@ -1,7 +1,7 @@
 //! Relations of a matrix indexed by cell, and the owner's helpers to change them
 //! (`specs/RELATION-MATRIX.md`, ui-components' `relation-matrix-model.ts`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A relation between a row item and a column item of a [`crate::RelationMatrix`]
 /// (`RelationMatrixRelation`).
@@ -53,9 +53,11 @@ impl<'r> RelationIndex<'r> {
             rows: HashMap::new(),
             columns: HashMap::new(),
         };
+        let known_rows: HashSet<&str> = rows.iter().copied().collect();
+        let known_columns: HashSet<&str> = columns.iter().copied().collect();
         for relation in relations {
             let cell = (relation.row.as_str(), relation.column.as_str());
-            if !rows.contains(&cell.0) || !columns.contains(&cell.1) {
+            if !known_rows.contains(cell.0) || !known_columns.contains(cell.1) {
                 continue;
             }
             if index.cells.contains_key(&cell) {
