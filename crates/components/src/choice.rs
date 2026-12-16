@@ -1,8 +1,8 @@
 //! Checkbox, radio, switch and segmented choice: picking among values (`specs/CHOICE.md`).
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Key, Rect, Response, Role, Sense,
-    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Key, Rect, Response, Role, Sense, Stroke,
+    StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -221,55 +221,67 @@ impl<'a, T: PartialEq + Clone> Radio<'a, T> {
 
 impl<T: PartialEq + Clone> Widget for Radio<'_, T> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let theme = Theme::of(ui);
-        let tokens = theme.tokens;
-        let side = self.size.mark_size(tokens);
-        let (_, mark, mut response) =
-            mark_row(ui, self.size, Vec2::splat(side), 6.0, &self.label, &theme);
-        if response.clicked() && *self.current != self.value {
-            *self.current = self.value.clone();
-            response.mark_changed();
+        let response = radio_core(ui, self.size, &self.label, *self.current == self.value);
+        if response.changed() {
+            *self.current = self.value;
         }
-        let selected = *self.current == self.value;
-        let enabled = ui.is_enabled();
-        response.widget_info(|| {
-            WidgetInfo::selected(Role::RadioButton, enabled, selected, self.label.text())
-        });
-        if ui.is_rect_visible(mark) {
-            let painter = ui.painter();
-            let border = if selected {
-                theme.accent()
-            } else if response.hovered() {
-                theme.accent_ink()
-            } else {
-                theme.border_strong()
-            };
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
-            };
-            painter.circle(
-                mark.center(),
-                side / 2.0 - 0.5,
-                fade(if selected {
-                    theme.accent()
-                } else {
-                    theme.canvas()
-                }),
-                Stroke::new(1.0, fade(border)),
-            );
-            if selected {
-                painter.circle_filled(mark.center(), side / 5.0, fade(theme.on_fill()));
-            }
-            if focus_visible(&response) {
-                paint_focus_outline(ui, mark, CornerRadius::from((side / 2.0) as u8), &theme);
-            }
-        }
-        response.on_hover_cursor(CursorIcon::PointingHand)
+        response
     }
+}
+
+/// The radio's drawing, shared by every value type: `current` says whether its value is the
+/// current one; a pick of another value marks the response changed.
+fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Response {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let mark_side = size.mark_size(tokens);
+    let (_, mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), 6.0, label, &theme);
+    if response.clicked() && !current {
+        response.mark_changed();
+    }
+    let selected = current || response.clicked();
+    let enabled = ui.is_enabled();
+    response
+        .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label.text()));
+    if ui.is_rect_visible(mark) {
+        let painter = ui.painter();
+        let border = if selected {
+            theme.accent()
+        } else if response.hovered() {
+            theme.accent_ink()
+        } else {
+            theme.border_strong()
+        };
+        let fade = |color: Color32| {
+            if enabled {
+                color
+            } else {
+                theme.disabled(color)
+            }
+        };
+        painter.circle(
+            mark.center(),
+            mark_side / 2.0 - 0.5,
+            fade(if selected {
+                theme.accent()
+            } else {
+                theme.canvas()
+            }),
+            Stroke::new(1.0, fade(border)),
+        );
+        if selected {
+            painter.circle_filled(mark.center(), mark_side / 5.0, fade(theme.on_fill()));
+        }
+        if focus_visible(&response) {
+            paint_focus_outline(
+                ui,
+                mark,
+                CornerRadius::from((mark_side / 2.0) as u8),
+                &theme,
+            );
+        }
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// A switch: a track with a sliding thumb before its label, flipping `on` (RC-SWITCH-1).
@@ -429,190 +441,19 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
 
 impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let theme = Theme::of(ui);
-        let tokens = theme.tokens;
-        let height = self.size.control_height(tokens);
-        let padding = match self.size {
-            Size::Xs => 6.0,
-            Size::Sm => 8.0,
-            Size::Md => 10.0,
-            Size::Lg => 12.0,
-        };
-        let font = theme.control_font(self.size, Weight::Regular);
-        let labels: Vec<_> = self
-            .options
-            .iter()
-            .map(|(_, label)| galley(ui, label.clone(), font.clone()))
-            .collect();
-        let widest = labels
-            .iter()
-            .map(|label| label.size().x)
-            .fold(0.0, f32::max);
-        let widths: Vec<f32> = labels
-            .iter()
-            .map(|label| {
-                if self.icons.is_some() {
-                    height - 2.0
-                } else {
-                    (if self.equal { widest } else { label.size().x }) + padding * 2.0
-                }
-            })
-            .collect();
-        let total: f32 = widths.iter().sum::<f32>() + 2.0;
-        let (frame, mut group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
-        group.widget_info(|| WidgetInfo::new(Role::RadioGroup));
-        let corner = rusty_theme::radius(tokens.radius);
-        let enabled = ui.is_enabled();
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
-        ui.painter().rect(
-            frame,
-            corner,
-            fade(theme.canvas()),
-            Stroke::new(1.0, fade(theme.border())),
-            StrokeKind::Inside,
-        );
-        let selected_index = self
+        let selected = self
             .options
             .iter()
             .position(|(value, _)| value == self.current);
-        let count = self.options.len();
-        // One thumb slides between the segments over `--ref-duration`
-        // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
-        // RC-SEGMENTED-1.6).
-        if let Some(index) = selected_index {
-            let left = frame.min.x + 1.0 + widths[..index].iter().sum::<f32>();
-            let target = Rect::from_min_size(
-                pos2(left, frame.min.y + 1.0),
-                vec2(widths[index], height - 2.0),
-            );
-            let thumb = crate::motion::tween_within(
-                ui.ctx(),
-                group.id.with("thumb"),
-                target,
-                frame.min,
-                tokens.duration,
-                crate::motion::Ease::Ease,
-            );
-            let inner = corner.at_least(1) - 1;
-            let thumb_corner = CornerRadius {
-                nw: if index == 0 { inner.nw } else { 0 },
-                sw: if index == 0 { inner.sw } else { 0 },
-                ne: if index + 1 == count { inner.ne } else { 0 },
-                se: if index + 1 == count { inner.se } else { 0 },
-            };
-            ui.painter()
-                .rect_filled(thumb, thumb_corner, fade(theme.selected()));
-        }
-        let mut x = frame.min.x + 1.0;
-        let mut pick = None;
-        for (index, ((value, label_text), (label, width))) in self
-            .options
-            .iter()
-            .zip(labels.into_iter().zip(widths.iter().copied()))
-            .enumerate()
-        {
-            let rect = Rect::from_min_size(pos2(x, frame.min.y + 1.0), vec2(width, height - 2.0));
-            let id = group.id.with(index);
-            let sense = if enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            };
-            let response = ui.interact(rect, id, sense);
-            let selected = selected_index == Some(index);
-            response.widget_info(|| {
-                WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
-            });
-            if response.clicked() {
-                pick = Some(index);
-            }
-            if response.has_focus() && pick.is_none() {
-                // The segments take the arrow keys, which egui would otherwise use to move focus.
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        id,
-                        EventFilter {
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
-                let step = ui.input(|input| {
-                    if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
-                        Some(1)
-                    } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) {
-                        Some(count - 1)
-                    } else {
-                        None
-                    }
-                });
-                if let Some(step) = step {
-                    let next = (index + step) % count;
-                    pick = Some(next);
-                    ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
-                }
-            }
-            let segment_corner = CornerRadius {
-                nw: if index == 0 {
-                    corner.nw.saturating_sub(1)
-                } else {
-                    0
-                },
-                sw: if index == 0 {
-                    corner.sw.saturating_sub(1)
-                } else {
-                    0
-                },
-                ne: if index + 1 == count {
-                    corner.ne.saturating_sub(1)
-                } else {
-                    0
-                },
-                se: if index + 1 == count {
-                    corner.se.saturating_sub(1)
-                } else {
-                    0
-                },
-            };
-            let painter = ui.painter();
-            if !selected && response.hovered() && enabled {
-                painter.rect_filled(rect, segment_corner, theme.hover());
-            }
-            if index > 0 {
-                painter.vline(
-                    rect.min.x - 0.5,
-                    rect.y_range(),
-                    Stroke::new(1.0, fade(theme.border())),
-                );
-            }
-            if let Some(glyph) = self.icons.as_ref().and_then(|icons| icons.get(index)) {
-                let side = self.size.icon_size(tokens);
-                glyph.paint(
-                    painter,
-                    Rect::from_center_size(rect.center(), vec2(side, side)),
-                    fade(theme.text()),
-                );
-                let _ = crate::tooltip::tooltip(response.clone(), label_text.text().to_owned());
-            } else {
-                let pos = Align2::CENTER_CENTER
-                    .anchor_size(rect.center(), label.size())
-                    .min;
-                painter.galley(pos, label, fade(theme.text()));
-            }
-            let painter = ui.painter();
-            if focus_visible(&response) {
-                paint_focus_inset(painter, rect, segment_corner, &theme);
-            }
-            let _ = value;
-            x += width;
-        }
+        let labels: Vec<&WidgetText> = self.options.iter().map(|(_, label)| label).collect();
+        let (mut group, pick) = segmented_core(
+            ui,
+            &labels,
+            self.icons.as_deref(),
+            self.size,
+            self.equal,
+            selected,
+        );
         if let Some(index) = pick
             && let Some((value, _)) = self.options.get(index)
             && *self.current != *value
@@ -622,4 +463,185 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
         }
         group
     }
+}
+
+/// The segments' drawing and keys, shared by every value type: reports the group's response and
+/// the index picked this frame.
+fn segmented_core(
+    ui: &mut Ui,
+    labels: &[&WidgetText],
+    icons: Option<&[Glyph]>,
+    size: Size,
+    equal: bool,
+    selected_index: Option<usize>,
+) -> (Response, Option<usize>) {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let height = size.control_height(tokens);
+    let padding = match size {
+        Size::Xs => 6.0,
+        Size::Sm => 8.0,
+        Size::Md => 10.0,
+        Size::Lg => 12.0,
+    };
+    let font = theme.control_font(size, Weight::Regular);
+    let galleys: Vec<_> = labels
+        .iter()
+        .map(|label| galley(ui, (*label).clone(), font.clone()))
+        .collect();
+    let widest = galleys
+        .iter()
+        .map(|label| label.size().x)
+        .fold(0.0, f32::max);
+    let widths: Vec<f32> = galleys
+        .iter()
+        .map(|label| {
+            if icons.is_some() {
+                height - 2.0
+            } else {
+                (if equal { widest } else { label.size().x }) + padding * 2.0
+            }
+        })
+        .collect();
+    let total: f32 = widths.iter().sum::<f32>() + 2.0;
+    let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
+    group.widget_info(|| WidgetInfo::new(Role::RadioGroup));
+    let corner = rusty_theme::radius(tokens.radius);
+    let enabled = ui.is_enabled();
+    let fade = |color: Color32| {
+        if enabled {
+            color
+        } else {
+            theme.disabled(color)
+        }
+    };
+    ui.painter().rect(
+        frame,
+        corner,
+        fade(theme.canvas()),
+        Stroke::new(1.0, fade(theme.border())),
+        StrokeKind::Inside,
+    );
+    let count = labels.len();
+    // One thumb slides between the segments over `--ref-duration`
+    // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
+    // RC-SEGMENTED-1.6).
+    if let Some(index) = selected_index {
+        let left = frame.min.x + 1.0 + widths[..index].iter().sum::<f32>();
+        let target = Rect::from_min_size(
+            pos2(left, frame.min.y + 1.0),
+            vec2(widths[index], height - 2.0),
+        );
+        let thumb = crate::motion::tween_within(
+            ui.ctx(),
+            group.id.with("thumb"),
+            target,
+            frame.min,
+            tokens.duration,
+            crate::motion::Ease::Ease,
+        );
+        let inner = corner.at_least(1) - 1;
+        let thumb_corner = CornerRadius {
+            nw: if index == 0 { inner.nw } else { 0 },
+            sw: if index == 0 { inner.sw } else { 0 },
+            ne: if index + 1 == count { inner.ne } else { 0 },
+            se: if index + 1 == count { inner.se } else { 0 },
+        };
+        ui.painter()
+            .rect_filled(thumb, thumb_corner, fade(theme.selected()));
+    }
+    let mut x = frame.min.x + 1.0;
+    let mut pick = None;
+    for (index, (label_text, (label, width))) in labels
+        .iter()
+        .zip(galleys.into_iter().zip(widths.iter().copied()))
+        .enumerate()
+    {
+        let rect = Rect::from_min_size(pos2(x, frame.min.y + 1.0), vec2(width, height - 2.0));
+        let id = group.id.with(index);
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, id, sense);
+        let selected = selected_index == Some(index);
+        response.widget_info(|| {
+            WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
+        });
+        if response.clicked() {
+            pick = Some(index);
+        }
+        if response.has_focus() && pick.is_none() {
+            // The segments take the arrow keys, which egui would otherwise use to move focus.
+            crate::fit::hold_arrows(ui, &response);
+            let step = ui.input(|input| {
+                if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
+                    Some(1)
+                } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) {
+                    Some(count - 1)
+                } else {
+                    None
+                }
+            });
+            if let Some(step) = step {
+                let next = (index + step) % count;
+                pick = Some(next);
+                ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+            }
+        }
+        let segment_corner = CornerRadius {
+            nw: if index == 0 {
+                corner.nw.saturating_sub(1)
+            } else {
+                0
+            },
+            sw: if index == 0 {
+                corner.sw.saturating_sub(1)
+            } else {
+                0
+            },
+            ne: if index + 1 == count {
+                corner.ne.saturating_sub(1)
+            } else {
+                0
+            },
+            se: if index + 1 == count {
+                corner.se.saturating_sub(1)
+            } else {
+                0
+            },
+        };
+        let painter = ui.painter();
+        if !selected && response.hovered() && enabled {
+            painter.rect_filled(rect, segment_corner, theme.hover());
+        }
+        if index > 0 {
+            painter.vline(
+                rect.min.x - 0.5,
+                rect.y_range(),
+                Stroke::new(1.0, fade(theme.border())),
+            );
+        }
+        if let Some(glyph) = icons.and_then(|icons| icons.get(index)) {
+            let icon_side = size.icon_size(tokens);
+            glyph.paint(
+                painter,
+                Rect::from_center_size(rect.center(), vec2(icon_side, icon_side)),
+                fade(theme.text()),
+            );
+            let _ = crate::tooltip::tooltip(response.clone(), label_text.text().to_owned());
+        } else {
+            let pos = Align2::CENTER_CENTER
+                .anchor_size(rect.center(), label.size())
+                .min;
+            painter.galley(pos, label, fade(theme.text()));
+        }
+        let painter = ui.painter();
+        if focus_visible(&response) {
+            paint_focus_inset(painter, rect, segment_corner, &theme);
+        }
+        x += width;
+    }
+    (group, pick)
 }
