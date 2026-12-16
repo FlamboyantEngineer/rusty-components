@@ -5,7 +5,7 @@
 mod geometry;
 mod table;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use egui::{
     Align2, Color32, CornerRadius, Key, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
@@ -14,7 +14,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 pub use geometry::TimelineScale;
-use geometry::{Placement, Tier, chart_range, connector, place, scale_cells, step};
+use geometry::{Placement, Tier, chart_range, connector, place, scale_cells, scale_label, step};
 
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone, common::paint_focus_halo, fit::hold_arrows,
@@ -560,8 +560,9 @@ impl<'a> Timeline<'a> {
                     Tier::Minor => (Weight::Regular, theme.muted()),
                 };
                 // `.ui-timeline__scale-cell { padding: 3px 6px; text-overflow: clip }`.
+                let label = scale_label(cell.start, self.scale, tier);
                 let galley =
-                    crate::common::galley(ui, &cell.label, theme.font(tokens.font_size_sm, weight));
+                    crate::common::galley(ui, &label, theme.font(tokens.font_size_sm, weight));
                 let clip = rect.shrink2(vec2(6.0, 0.0)).intersect(header);
                 ui.painter_at(clip).galley(
                     pos2(left + 6.0, rect.center().y - galley.size().y / 2.0),
@@ -631,6 +632,12 @@ impl<'a> Timeline<'a> {
                 }
                 // Connectors behind the items (RC-TIMELINE-1.7).
                 let mut conflicts: BTreeSet<&str> = BTreeSet::new();
+                let milestones: HashSet<&str> = self
+                    .items
+                    .iter()
+                    .filter(|item| item.kind == TimelineItemKind::Milestone)
+                    .map(|item| item.id.as_str())
+                    .collect();
                 for dependency in self.dependencies {
                     let (Some((from_rect, from_days)), Some((to_rect, to_days))) = (
                         placed.get(dependency.from.as_str()),
@@ -642,11 +649,7 @@ impl<'a> Timeline<'a> {
                     if conflict {
                         conflicts.insert(dependency.to.as_str());
                     }
-                    let is_milestone = |key: &str| {
-                        self.items
-                            .iter()
-                            .any(|item| item.id == key && item.kind == TimelineItemKind::Milestone)
-                    };
+                    let is_milestone = |key: &str| milestones.contains(key);
                     let from_x = if is_milestone(&dependency.from) {
                         from_rect.center().x
                     } else {
@@ -707,25 +710,25 @@ impl<'a> Timeline<'a> {
                         .as_ref()
                         .is_some_and(|selection| selection.contains(&item.id));
                     let conflict = conflicts.contains(item.id.as_str());
-                    let description = describe(
-                        item,
-                        days,
-                        self.items,
-                        self.dependencies,
-                        conflict,
-                        movable,
-                        resizable,
-                    );
-                    let label = item.label.clone();
+                    let label = &item.label;
                     response.widget_info(|| {
                         if selecting {
-                            WidgetInfo::selected(Role::Button, true, selected, &label)
+                            WidgetInfo::selected(Role::Button, true, selected, label)
                         } else {
-                            WidgetInfo::labeled(Role::Button, true, &label)
+                            WidgetInfo::labeled(Role::Button, true, label)
                         }
                     });
+                    // The description is built only for a screen reader (RC-TIMELINE-4).
                     ui.ctx().accesskit_node_builder(item_id, |node| {
-                        node.set_description(description);
+                        node.set_description(describe(
+                            item,
+                            days,
+                            self.items,
+                            self.dependencies,
+                            conflict,
+                            movable,
+                            resizable,
+                        ));
                     });
                     // Handles over the bar's ends.
                     let mut edge_drag = None;
