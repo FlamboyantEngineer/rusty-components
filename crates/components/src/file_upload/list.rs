@@ -235,7 +235,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             }
             if options.removable {
                 let button = ui.add(
-                    Button::icon(egui_glyph_close(), strings::remove_item(&file.name))
+                    Button::icon(crate::Glyph::XMark, strings::remove_item(&file.name))
                         .size(Size::Sm)
                         .enabled(options.enabled),
                 );
@@ -303,10 +303,6 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
         remove,
         keyed,
     }
-}
-
-fn egui_glyph_close() -> crate::Glyph {
-    crate::Glyph::XMark
 }
 
 /// The caller's preview, else the image thumbnail, else the type glyph; all decorative, since

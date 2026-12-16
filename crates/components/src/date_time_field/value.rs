@@ -162,6 +162,12 @@ pub(crate) fn write(moment: Moment, mode: DateTimeMode, granularity: Granularity
 
 /// Reads a bound (`minValue`, `maxValue`) by its meaning: a day bounds a date and time from its
 /// start (a minimum) or to its end (a maximum); a date and time bounds a date by its day.
+/// A date field's `min` or `max` as a day.
+pub(crate) fn date_bound(text: Option<&str>, maximum: bool) -> Option<Date> {
+    text.and_then(|text| parse_bound(text, DateTimeMode::Date, maximum))
+        .and_then(|bound| bound.date)
+}
+
 pub(crate) fn parse_bound(text: &str, mode: DateTimeMode, maximum: bool) -> Option<Moment> {
     let text = text.trim();
     match mode {

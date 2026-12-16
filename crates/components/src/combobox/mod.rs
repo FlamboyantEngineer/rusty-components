@@ -3,6 +3,8 @@
 
 mod field;
 
+use std::borrow::Cow;
+
 use egui::{
     Align, Id, Key, Layout, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder, Vec2,
     WidgetInfo, accesskit::Role, pos2, text::CCursor, text::CCursorRange, vec2,
@@ -16,8 +18,7 @@ use crate::{
     common::focus_visible,
     field::{FrameState, ValidationStatus, control_frame_shapes},
     picker::{
-        Row, RowKey, chips, entry_rows, filter_picker_entries, fold, list, picker_options,
-        small_corner,
+        Row, RowKey, chips, entry_rows, filtered_entries, fold, list, picker_options, small_corner,
     },
     strings,
 };
@@ -93,7 +94,7 @@ pub enum ComboboxValue<'a> {
 }
 
 impl ComboboxValue<'_> {
-    fn ids(&self) -> Vec<String> {
+    pub(crate) fn ids(&self) -> Vec<String> {
         match self {
             Self::Single(value) => value.iter().cloned().collect(),
             Self::Multiple(values) => {
@@ -446,9 +447,26 @@ impl Combobox<'_> {
         let mut events = Events::default();
         let editable = self.enabled && !self.read_only && ui.is_enabled();
         let multiple = self.value.is_multiple();
-        let (all, filtered) = match &self.source {
-            Source::Filtered(entries) => (entries.clone(), true),
-            Source::Given(entries) => (entries.clone(), false),
+        let source = std::mem::replace(&mut self.source, Source::Given(Vec::new()));
+        let (all, filtered): (&[PickerEntry], bool) = match &source {
+            Source::Filtered(entries) => (entries, true),
+            Source::Given(entries) => (entries, false),
+        };
+        // The entries shown for a query, borrowed when nothing is filtered out.
+        let shown_for = |query: &str| -> Cow<'_, [PickerEntry]> {
+            if filtered {
+                filtered_entries(all, query)
+            } else {
+                Cow::Borrowed(all)
+            }
+        };
+        // Whether a create row offers `create_text`: no option's label folds to it.
+        let creatable = |create_text: &str| {
+            if !self.allows_create || create_text.is_empty() {
+                return false;
+            }
+            let wanted = fold(create_text);
+            !picker_options(all).any(|option| fold(&option.label) == wanted)
         };
         let mut text = match &self.input {
             Some(text) => (**text).clone(),
@@ -459,7 +477,7 @@ impl Combobox<'_> {
         memory.known.retain(|option| ids.contains(&option.id));
         let chosen_label = |memory: &Memory, ids: &[String]| -> String {
             match ids.first() {
-                Some(id) if !multiple => name_of(id, &all, &self.known_options, &memory.known)
+                Some(id) if !multiple => name_of(id, all, &self.known_options, &memory.known)
                     .map(|option| option.label.clone())
                     .unwrap_or_default(),
                 _ => String::new(),
@@ -486,15 +504,9 @@ impl Combobox<'_> {
 
         // The rows of the list as they stand before this pass's keys.
         let query = memory.query.clone().unwrap_or_default();
-        let shown: Vec<PickerEntry> = if filtered {
-            filter_picker_entries(&all, &query)
-        } else {
-            all.clone()
-        };
+        let shown = shown_for(&query);
         let create_text = query.trim().to_owned();
-        let can_create = self.allows_create
-            && !create_text.is_empty()
-            && !picker_options(&all).any(|option| fold(&option.label) == fold(&create_text));
+        let can_create = creatable(&create_text);
 
         // Keys while the input has focus (RC-COMBOBOX-2.4).
         let mut activate: Option<RowKey> = None;
@@ -619,7 +631,7 @@ impl Combobox<'_> {
             let named: Vec<crate::picker::chips::Chip> = ids
                 .iter()
                 .map(|chosen| {
-                    let option = name_of(chosen, &all, &self.known_options, &memory.known);
+                    let option = name_of(chosen, all, &self.known_options, &memory.known);
                     (
                         chosen.clone(),
                         option.map_or_else(|| chosen.clone(), |option| option.label.clone()),
@@ -675,18 +687,14 @@ impl Combobox<'_> {
         // Typing (RC-COMBOBOX-2.2, RC-COMBOBOX-3.4).
         if typed {
             memory.deleting = text.len() < before.len();
-            let mut query = text.clone();
+            let query = text.clone();
             if self.completes_inline && !memory.deleting {
                 let at_end = output
                     .cursor_range
                     .is_some_and(|range| range.primary.index.0 == text.chars().count());
                 if at_end && !query.is_empty() {
                     let folded = fold(&query);
-                    let source = if filtered {
-                        filter_picker_entries(&all, &query)
-                    } else {
-                        all.clone()
-                    };
+                    let source = shown_for(&query);
                     if let Some(option) = picker_options(&source)
                         .find(|option| !option.disabled && fold(&option.label).starts_with(&folded))
                     {
@@ -705,7 +713,6 @@ impl Combobox<'_> {
                     }
                 }
             }
-            query = query.clone();
             memory.query = Some(query.clone());
             events.input_changed = Some(ComboboxInputChangeReason::Input);
             if self.menu_trigger != MenuTrigger::Manual {
@@ -764,17 +771,16 @@ impl Combobox<'_> {
             events.changed = Some(ComboboxChangeReason::Remove);
         }
 
-        // The list.
-        let query = memory.query.clone().unwrap_or_default();
-        let shown: Vec<PickerEntry> = if filtered {
-            filter_picker_entries(&all, &query)
-        } else {
-            all.clone()
-        };
-        let create_text = query.trim().to_owned();
-        let can_create = self.allows_create
-            && !create_text.is_empty()
-            && !picker_options(&all).any(|option| fold(&option.label) == fold(&create_text));
+        // The list, filtered again only when this pass's keys changed the query.
+        let (shown, create_text, can_create) =
+            if memory.query.as_deref().unwrap_or_default() == query {
+                (shown, create_text, can_create)
+            } else {
+                let query = memory.query.clone().unwrap_or_default();
+                let create_text = query.trim().to_owned();
+                let can_create = creatable(&create_text);
+                (shown_for(&query), create_text, can_create)
+            };
         let mut rows = rows_of(&shown, can_create.then_some(create_text.as_str()));
         let navigable = rows.iter().any(|row| row.key().is_some());
         if !navigable {
@@ -846,7 +852,7 @@ impl Combobox<'_> {
                     }
                 }
                 RowKey::Option(picked) => {
-                    if let Some(option) = picker_options(&all).find(|option| option.id == picked) {
+                    if let Some(option) = picker_options(all).find(|option| option.id == picked) {
                         if !memory.known.iter().any(|known| known.id == option.id) {
                             memory.known.push(option.clone());
                         }

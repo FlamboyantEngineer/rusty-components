@@ -547,3 +547,51 @@ fn the_wheel_scrolls_a_long_list() {
         "{before:?} -> {after:?}"
     );
 }
+
+#[derive(Default)]
+struct Labels {
+    value: Option<String>,
+    labels: Vec<String>,
+}
+
+fn trigger_width(harness: &Harness<'_, Labels>) -> f32 {
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .rect()
+        .width()
+}
+
+#[test]
+fn the_trigger_fits_the_widest_label_and_follows_new_labels() {
+    // RC-SELECT-FIELD-2.2
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut Labels| {
+            let options: Vec<PickerEntry> = state
+                .labels
+                .iter()
+                .map(|label| PickerOption::new(label.clone(), label.clone()).into())
+                .collect();
+            SelectField::single("Fruit", &mut state.value)
+                .placeholder("Pick")
+                .options_ref(&options)
+                .show(ui);
+        },
+        Labels {
+            labels: vec!["Fig".to_owned(), "Kiwi".to_owned()],
+            ..Labels::default()
+        },
+    );
+    harness.run();
+    let narrow = trigger_width(&harness);
+    for _ in 0..3 {
+        harness.step();
+        assert!((trigger_width(&harness) - narrow).abs() < 0.01);
+    }
+    harness.state_mut().labels[1] = "Kiwi from a far away orchard".to_owned();
+    harness.run();
+    let wide = trigger_width(&harness);
+    assert!(wide > narrow + 40.0, "{narrow} -> {wide}");
+    harness.state_mut().labels[1] = "Kiwi".to_owned();
+    harness.run();
+    assert!((trigger_width(&harness) - narrow).abs() < 0.01);
+}
