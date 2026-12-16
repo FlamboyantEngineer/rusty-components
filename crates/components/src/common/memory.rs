@@ -45,7 +45,6 @@ pub(crate) fn store<T: Temp>(ctx: &Context, id: Id, value: T) {
 
 /// Stores `value` under `id` unless the same value is there already; says whether it wrote. At
 /// rest this takes only the shared read lock.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn store_if_changed<T: Temp + PartialEq>(ctx: &Context, id: Id, value: T) -> bool {
     let same = ctx.data(|data| {
         data.get_temp_raw(RawKey::new::<T>(id))
@@ -66,13 +65,11 @@ pub(crate) fn remove<T: Temp + Default>(ctx: &Context, id: Id) -> Option<T> {
 
 /// Moves the state under `id` out, leaving the default in its slot: no clone of its maps or
 /// strings. Give it back with [`put_state`] on every path, early returns included.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn take_state<T: Temp + Default>(ctx: &Context, id: Id) -> T {
     ctx.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<T>(id)))
 }
 
 /// Puts state taken with [`take_state`] back into its slot (no new allocation for the slot).
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn put_state<T: Temp + Default>(ctx: &Context, id: Id, state: T) {
     ctx.data_mut(|data| *data.get_temp_mut_or_default::<T>(id) = state);
 }
@@ -158,7 +155,6 @@ pub(crate) fn store_kept<T: Kept>(ctx: &Context, id: Id, state: T, persist: bool
 
 /// The memo's entries of one value type: by widget id, the hash of the inputs it was computed
 /// from, the pass it was last asked for in, and the result.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 struct Memos<V> {
     pass: u32,
     entries: HashMap<Id, (u64, u32, V)>,
@@ -190,7 +186,6 @@ impl<V: 'static + Send + Sync> egui::cache::CacheTrait for Memos<V> {
 /// inputs' hash changes, and freed after a pass in which the widget did not ask for it (it is
 /// computed again when the widget returns). One result is kept per widget. `compute` runs with the
 /// context unlocked, so it may lay out text. Keep `V` cheap to clone, an `Arc` for anything large.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn memo<K, V>(ctx: &Context, id: Id, inputs: &K, compute: impl FnOnce() -> V) -> V
 where
     K: Hash + ?Sized,

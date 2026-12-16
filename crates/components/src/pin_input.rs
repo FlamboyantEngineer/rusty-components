@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    CornerRadius, Event, EventFilter, Id, Key, Rect, Response, Role, Sense, Shape, Ui, WidgetInfo,
-    accesskit, pos2, vec2,
+    CornerRadius, Event, Id, Key, Rect, Response, Role, Sense, Shape, Ui, WidgetInfo, accesskit,
+    pos2, vec2,
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
@@ -236,16 +236,7 @@ impl<'a> PinInput<'a> {
 
         // The focused cell's keys, typing and clipboard (RC-PIN-INPUT-2).
         if let Some(index) = focused {
-            ui.memory_mut(|memory| {
-                memory.set_focus_lock_filter(
-                    cell_id(group_id, index),
-                    EventFilter {
-                        horizontal_arrows: true,
-                        vertical_arrows: true,
-                        ..EventFilter::default()
-                    },
-                );
-            });
+            crate::fit::hold_arrows_of(ui, cell_id(group_id, index));
             let events = ui.input(|input| input.events.clone());
             for event in &events {
                 cell_event(ui, event, index, &mut edit, &mut memory.whole);

@@ -421,7 +421,7 @@ impl<'a> Timeline<'a> {
             // (RC-TIMELINE-3.2).
             return table::show(self, ui, id);
         }
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let shown = visible_rows(self.rows, &memory.collapsed);
         let row_index: HashMap<&str, usize> = shown
             .iter()
@@ -935,7 +935,7 @@ impl<'a> Timeline<'a> {
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let label = self.label.clone();
         response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
             response,
             change,

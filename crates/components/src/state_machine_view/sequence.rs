@@ -2,6 +2,7 @@
 //! inert routes in lanes above and below it with focusable labels (`StateMachineSequence`,
 //! RC-STATE-MACHINE-VIEW-4 to 6).
 
+use crate::common::access;
 use std::collections::HashMap;
 
 use egui::accesskit::{AriaCurrent, Toggled};
@@ -458,7 +459,9 @@ impl<'a> StateMachineSequence<'a> {
             })
             .response;
         // The group's node needs the rect its widget info carries.
-        group_response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &self.label));
+        access::widget_info(&group_response, &|| {
+            WidgetInfo::labeled(Role::Group, true, &self.label)
+        });
         memory.had_focus = had_focus;
         if !had_focus && ui.ctx().memory(|m| m.focused().is_some()) {
             // Focus left the row: the next Tab in still lands on the last focused state.
@@ -686,7 +689,9 @@ fn state_row(
         }
         let current = sequence.current.as_deref() == Some(state.id.as_str());
         let is_selected = selected.as_deref() == Some(state.id.as_str()) && !state.disabled;
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, !state.disabled, &state.label));
+        access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Button, !state.disabled, &state.label)
+        });
         let mut description =
             describe_state(state, pass.initial, sequence.current.as_deref(), true);
         if let Some(text) = &hint {
@@ -695,7 +700,7 @@ fn state_row(
             }
             description.push_str(text);
         }
-        ui.ctx().accesskit_node_builder(widget, |node| {
+        access::accesskit_node(ui.ctx(), widget, &mut |node| {
             if !description.is_empty() {
                 node.set_description(description.clone());
             }
@@ -828,13 +833,15 @@ fn label_responses(
             response = response.on_hover_text(text);
         }
         let is_selected = selected.as_deref() == Some(transition.id.as_str());
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Button, true, label)
+        });
         let description = [transition.description.clone(), hint]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
             .join(" ");
-        ui.ctx().accesskit_node_builder(widget, |node| {
+        access::accesskit_node(ui.ctx(), widget, &mut |node| {
             if !description.is_empty() {
                 node.set_description(description.clone());
             }
@@ -1096,10 +1103,11 @@ fn empty_note(
     let size = galley.size() + EMPTY_PADDING * 2.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Note, true, &name));
+    access::widget_info(&response, &|| WidgetInfo::labeled(Role::Note, true, &name));
     if let Some(text) = &sequence.empty_text {
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_description(text.clone()));
+        access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_description(text.clone());
+        });
     }
     if memory.pending_note {
         response.request_focus();

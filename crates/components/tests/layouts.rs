@@ -352,6 +352,42 @@ fn dock_panel_opens_a_drawer_in_a_narrow_frame() {
     assert!(harness.state().shown.is_none());
 }
 
+// RC-DOCK-PANEL-4.1: the drawer is the shared drawer, a dialog named by the pane, and its close
+// button closes it.
+#[test]
+fn dock_drawer_is_a_named_dialog_closed_by_its_button() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(500.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Dock| {
+                show_dock(
+                    dock("test-drawer-dialog", DockPosition::Start).overlay_below(600.0),
+                    ui,
+                    state,
+                );
+            },
+            Dock::default(),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Comments")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Comments")
+            .is_some()
+    );
+    harness.get_by_role_and_label(Role::Button, "Close").click();
+    harness.run_steps(30);
+    assert!(harness.state().shown.is_none());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Comments")
+            .is_none()
+    );
+}
+
 // RC-DOCK-PANEL-3.6: below `collapse_below` the panel stays collapsed and refuses its toggle, but
 // keeps its expanded state.
 #[test]

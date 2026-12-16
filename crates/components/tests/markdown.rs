@@ -186,3 +186,31 @@ fn rc_markdown_2_draws_native_semantics() {
             .is_some()
     );
 }
+
+// RC-MARKDOWN-1.1: an unchanged text is parsed once and its tree reused while the widget is
+// drawn; a frame without the widget frees it, and the tree is read again when it returns.
+#[test]
+fn rc_markdown_1_parses_once_and_frees_when_hidden() {
+    let ctx = egui::Context::default();
+    let frame = |show: bool| {
+        let mut document = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            if show {
+                document = Some(
+                    Markdown::new("notes", "# Notes\n\nSome *text*.")
+                        .show(ui)
+                        .document,
+                );
+            }
+        });
+        output.textures_delta.clear();
+        document
+    };
+    let first = frame(true).expect("drawn");
+    let second = frame(true).expect("drawn");
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+    assert_eq!(frame(false), None);
+    let returned = frame(true).expect("drawn");
+    assert!(!std::sync::Arc::ptr_eq(&second, &returned));
+    assert_eq!(returned.children, second.children);
+}

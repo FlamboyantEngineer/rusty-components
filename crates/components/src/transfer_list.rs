@@ -1,12 +1,13 @@
 //! Transfer list: an ordered subset of items chosen between two lists side by side, as
 //! ui-components' `TransferList` (RC-TRANSFER-LIST).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use egui::{Align, Id, Layout, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
+use crate::common::access::widget_info;
 use crate::common::galley;
 use crate::glyph::Glyph;
 use crate::list_view::{
@@ -349,15 +350,26 @@ impl<'a> TransferList<'a> {
     /// The rows of `side`, filtered by `filter`.
     fn rows(&self, side: TransferSide, chosen: &[String], filter: &str) -> SideRows<'a> {
         let items = self.items;
+        // Looked up by id once per side rather than once per item and chosen key.
         let all: Vec<&TransferItem> = match side {
-            TransferSide::Available => items
-                .iter()
-                .filter(|item| !chosen.contains(&item.id))
-                .collect(),
-            TransferSide::Chosen => chosen
-                .iter()
-                .filter_map(|key| items.iter().find(|item| item.id == *key))
-                .collect(),
+            TransferSide::Available => {
+                let chosen: HashSet<&str> = chosen.iter().map(String::as_str).collect();
+                items
+                    .iter()
+                    .filter(|item| !chosen.contains(item.id.as_str()))
+                    .collect()
+            }
+            TransferSide::Chosen => {
+                let mut by_id: HashMap<&str, &TransferItem> = HashMap::with_capacity(items.len());
+                for item in items {
+                    // The first item of an id, as a search from the start finds.
+                    by_id.entry(item.id.as_str()).or_insert(item);
+                }
+                chosen
+                    .iter()
+                    .filter_map(|key| by_id.get(key.as_str()).copied())
+                    .collect()
+            }
         };
         let query = TextMatchQuery::with_options(
             filter,
@@ -457,7 +469,9 @@ impl<'a> TransferList<'a> {
         );
         let response = ui.allocate_rect(rect, Sense::hover());
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(egui::Role::Group, self.enabled, &label));
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(egui::Role::Group, self.enabled, &label)
+        });
 
         let changed = self.apply(&rows, &mut chosen, &mut memory, &out);
         let transferred = out.transfer.as_ref().and_then(|(from, keys)| {
@@ -591,7 +605,9 @@ impl<'a> TransferList<'a> {
             count.size(),
         );
         let count_response = child.interact(count_rect, id.with(("count", index)), Sense::hover());
-        count_response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &count_text));
+        widget_info(&count_response, &|| {
+            WidgetInfo::labeled(egui::Role::Label, true, &count_text)
+        });
         child.painter().galley(header.min, title, theme.text());
         child.painter().galley(
             egui::pos2(header.max.x - count.size().x, count_top),
@@ -636,9 +652,9 @@ impl<'a> TransferList<'a> {
             .shown
             .iter()
             .map(|item| {
-                let mut row = ListViewItem::new(item.id.clone(), item.label.clone());
+                let mut row = ListViewItem::new(item.id.as_str(), item.label.as_str());
                 if let Some(meta) = &item.description {
-                    row = row.meta(meta.clone());
+                    row = row.meta(meta.as_str());
                 }
                 if let Some(glyph) = item.glyph {
                     row = row.glyph(glyph);

@@ -1,5 +1,6 @@
 //! Loading card, loading overlay and loading region (`specs/LOADING-OVERLAY.md`).
 
+use crate::common::access::{accesskit_node, info_labeled};
 use egui::{
     Align2, Area, Id, Margin, Order, Rect, Response, Sense, Stroke, Ui, UiBuilder,
     accesskit::{Live, Role},
@@ -138,7 +139,7 @@ impl egui::Widget for LoadingCard {
                     .unwrap_or_else(|| self.label.clone());
                 // `showValueLabel={false}`: the overlay's label already says what is loading.
                 let bar = ui.add(bar.size(Size::Md).show_value(false));
-                bar.widget_info(|| egui::WidgetInfo::labeled(Role::ProgressIndicator, true, &name));
+                info_labeled(&bar, Role::ProgressIndicator, true, &name);
                 if let Some(description) = &self.description {
                     ui.add(
                         egui::Label::new(
@@ -186,9 +187,10 @@ impl egui::Widget for LoadingCard {
             Some(description) => format!("{} {description}", self.label),
             None => self.label.clone(),
         };
-        response.widget_info(|| egui::WidgetInfo::labeled(Role::Status, true, &announcement));
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_live(Live::Polite));
+        info_labeled(&response, Role::Status, true, &announcement);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_live(Live::Polite);
+        });
         response
     }
 }
@@ -331,8 +333,11 @@ impl LoadingRegion {
         });
         let rect = inner.response.rect;
         if blocking {
-            ui.ctx()
-                .accesskit_node_builder(inner.response.id, egui::accesskit::Node::set_busy);
+            accesskit_node(
+                ui.ctx(),
+                inner.response.id,
+                &mut egui::accesskit::Node::set_busy,
+            );
         }
         if opacity > 0.0 {
             if self.fullscreen {

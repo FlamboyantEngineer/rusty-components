@@ -3,9 +3,8 @@
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{
-    Align, Align2, Area, Context, CornerRadius, CursorIcon, EventFilter, Id, Key, Layout, Order,
-    Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape,
-    pos2, vec2,
+    Align, Context, CornerRadius, EventFilter, Id, Key, Layout, Rect, Role, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, epaint::TextShape, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight, radius};
 
@@ -13,6 +12,9 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
+use crate::overlay::Edge;
+use crate::split::{KeyStep, paint_handle};
+use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
 
 /// The frame edge a [`DockPanel`] sits against.
@@ -113,14 +115,6 @@ impl DockPane {
     pub fn id(&self) -> &str {
         &self.id
     }
-
-    fn count_text(&self) -> Option<String> {
-        match self.count {
-            0 => None,
-            1..=9 => Some(self.count.to_string()),
-            _ => Some("9+".to_owned()),
-        }
-    }
 }
 
 /// The selection, expansion and size a [`DockPanel`] keeps: what it restores and what a host may
@@ -191,6 +185,9 @@ const RAIL: f32 = 40.0;
 const HANDLE: f32 = 6.0;
 /// The tab strip's height (medium `Tabs`).
 const STRIP: f32 = 36.0;
+
+/// Tab counts above this show as `9+` (`dockPanelCountMax`).
+const COUNT_MAX: u32 = 9;
 
 /// A panel against an edge of an application frame, beside its main content: tabs over the
 /// selected pane while expanded, a rail of launchers while collapsed, a separator that resizes
@@ -353,14 +350,14 @@ impl<'a> DockPanel<'a> {
             .max_size
             .min(parent_length - self.min_main_size)
             .max(self.min_size);
-        let mut state = ui
-            .data_mut(|data| load(data, self.id))
-            .unwrap_or(DockState {
-                selected: None,
-                expanded: self.default_expanded,
-                size: self.default_size,
-                drawer_open: false,
-            });
+        let loaded = ui.data_mut(|data| load(data, self.id));
+        let fresh = loaded.is_none();
+        let mut state = loaded.unwrap_or(DockState {
+            selected: None,
+            expanded: self.default_expanded,
+            size: self.default_size,
+            drawer_open: false,
+        });
         let before = state.clone();
         self.fix_selection(&mut state);
         for command in ui
@@ -444,12 +441,13 @@ impl<'a> DockPanel<'a> {
             DockPosition::End => Rect::from_min_max(frame.min, pos2(rect.min.x, frame.max.y)),
             DockPosition::Bottom => Rect::from_min_max(frame.min, pos2(frame.max.x, rect.min.y)),
         };
-        if overlay && state.drawer_open {
-            self.drawer_ui(ui.ctx(), frame, &mut state, &mut content);
+        if overlay {
+            self.drawer_ui(ui.ctx(), &mut state, &mut content);
         }
-        let ctx = ui.ctx().clone();
-        ctx.data_mut(|data| store(data, self.id, state.clone(), self.persist));
-        let _ = panel_ui;
+        // The kept state is written only when it differs from what was read (B-23).
+        if fresh || state != before {
+            ui.data_mut(|data| store(data, self.id, state.clone(), self.persist));
+        }
         DockResponse {
             selection_changed: state.selected != before.selected,
             expanded_changed: state.expanded != before.expanded
@@ -543,17 +541,7 @@ impl<'a> DockPanel<'a> {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
-        // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
-        strip_ui.style_mut().always_scroll_the_only_direction = true;
-        let scrolled = ScrollArea::horizontal()
-            .id_salt("tabs")
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut strip_ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                self.tabs(ui, state);
-            });
-        // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends.
-        crate::common::hold_strip_wheel(ui, &scrolled, 0);
+        self.tabs(&mut strip_ui, state);
         let mut toggle_ui = ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(toggle_rect));
         let toggle = toggle_ui.add(
             Button::icon(
@@ -586,160 +574,22 @@ impl<'a> DockPanel<'a> {
         content(pane);
     }
 
-    /// The expanded strip's tabs: icon, label and count; arrows move and select.
+    /// The expanded strip's tabs: icon, label and count, drawn by [`Tabs`] as ui-components'
+    /// dock draws its `TabsList` (RC-DOCK-PANEL-1.2).
     fn tabs(&self, ui: &mut Ui, state: &mut DockState) {
-        let theme = Theme::of(ui);
-        let tokens = theme.tokens;
-        let font_size = tokens.font_size_md;
-        let enabled: Vec<usize> = (0..self.panes.len())
-            .filter(|&i| !self.panes[i].disabled)
-            .collect();
-        let mut pick = None;
-        let mut focus = None;
-        for (index, pane) in self.panes.iter().enumerate() {
-            let selected = state.selected.as_deref() == Some(pane.id.as_str());
-            // Each tab reserves its strong width, so selecting one never moves the others.
-            let label = galley(
-                ui,
-                pane.label.as_str(),
-                theme.font(font_size, Weight::Strong),
-            );
-            let count = pane
-                .count_text()
-                .map(|text| Badge::new(text).size(Size::Sm));
-            let icon = 16.0;
-            let gap = 6.0;
-            let mut width = 12.0 * 2.0 + label.size().x;
-            if pane.glyph.is_some() {
-                width += icon + gap;
-            }
-            if let Some(count) = &count {
-                width += gap + count.desired_size(ui).x;
-            }
-            let id = ui.scope_id().with(("tab", &pane.id));
-            let (rect, response) = ui.allocate_exact_size(
-                vec2(width, STRIP),
-                if pane.disabled {
-                    Sense::hover()
-                } else {
-                    Sense::click()
-                },
-            );
-            let response = response.with_new_rect(rect);
-            let response = ui.interact(rect, id, response.sense);
-            response.widget_info(|| {
-                WidgetInfo::selected(Role::Tab, !pane.disabled, selected, &pane.label)
-            });
-            if response.clicked() {
-                pick = Some(index);
-            }
-            if response.has_focus()
-                && let Some(position) = enabled.iter().position(|&i| i == index)
-            {
-                ui.memory_mut(|memory| {
-                    memory.set_focus_lock_filter(
-                        id,
-                        EventFilter {
-                            horizontal_arrows: true,
-                            ..EventFilter::default()
-                        },
-                    );
-                });
-                let target = ui.input(|input| {
-                    if input.key_pressed(Key::ArrowRight) {
-                        enabled.get(position + 1).copied()
-                    } else if input.key_pressed(Key::ArrowLeft) {
-                        position
-                            .checked_sub(1)
-                            .and_then(|p| enabled.get(p).copied())
-                    } else if input.key_pressed(Key::Home) {
-                        enabled.first().copied()
-                    } else if input.key_pressed(Key::End) {
-                        enabled.last().copied()
-                    } else {
-                        None
-                    }
-                });
-                if let Some(target) = target {
-                    pick = Some(target);
-                    focus = Some(ui.scope_id().with(("tab", &self.panes[target].id)));
-                }
-            }
-            // Reveal the selected tab when the selection changes, and on the first pass
-            // (RC-DOCK-PANEL-1.2).
-            let revealed = ui.scope_id().with("revealed");
-            if selected
-                && ui.data(|data| data.get_temp::<String>(revealed)).as_ref() != Some(&pane.id)
-            {
-                ui.scroll_to_rect(rect, Some(Align::Center));
-                ui.data_mut(|data| data.insert_temp(revealed, pane.id.clone()));
-            }
-            if !ui.is_rect_visible(rect) {
-                continue;
-            }
-            let hovered = response.hovered() && !pane.disabled;
-            let painter = ui.painter();
-            if hovered {
-                painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
-            }
-            let color = if selected || hovered {
-                theme.text()
-            } else {
-                theme.muted()
-            };
-            let color = if pane.disabled {
-                theme.disabled(color)
-            } else {
-                color
-            };
-            let mut x = rect.min.x + 12.0;
-            if let Some(glyph) = pane.glyph {
-                glyph.paint(
-                    painter,
-                    Rect::from_min_size(pos2(x, rect.center().y - icon / 2.0), Vec2::splat(icon)),
-                    color,
-                );
-                x += icon + gap;
-            }
-            let text = if selected {
-                label
-            } else {
-                galley(
-                    ui,
-                    pane.label.as_str(),
-                    theme.font(font_size, Weight::Regular),
-                )
-            };
-            let text_width = text.size().x;
-            painter.galley(
-                Align2::LEFT_CENTER
-                    .anchor_size(pos2(x, rect.center().y), text.size())
-                    .min,
-                text,
-                color,
-            );
-            x += text_width + gap;
-            if let Some(count) = count {
-                let size = count.desired_size(ui);
-                count.paint(
-                    ui,
-                    Rect::from_min_size(pos2(x, rect.center().y - size.y / 2.0), size),
-                );
-            }
-            if selected {
-                let bar = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
-                ui.painter()
-                    .rect_filled(bar, CornerRadius::ZERO, theme.accent());
-            }
-            if focus_visible(&response) {
-                paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, &theme);
-            }
-        }
-        if let Some(index) = pick {
-            state.selected = Some(self.panes[index].id.clone());
-        }
-        if let Some(focus) = focus {
-            ui.memory_mut(|memory| memory.request_focus(focus));
+        let mut selected = state.selected.clone();
+        let tabs = Tabs::new(
+            &mut selected,
+            self.panes
+                .iter()
+                .map(|pane| (Some(pane.id.clone()), pane.label.as_str())),
+        )
+        .icons(self.panes.iter().map(|pane| pane.glyph).collect())
+        .counts(self.panes.iter().map(|pane| pane.count).collect())
+        .count_max(COUNT_MAX)
+        .disabled(self.panes.iter().map(|pane| pane.disabled).collect());
+        if tabs.show(ui).response.changed() {
+            state.selected = selected;
         }
     }
 
@@ -812,7 +662,7 @@ impl<'a> DockPanel<'a> {
                 }),
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
-        strip_ui.response().widget_info(|| {
+        crate::common::access::widget_info(&strip_ui.response(), &|| {
             WidgetInfo::labeled(Role::Toolbar, true, format!("{} panes", self.label))
         });
         let scroll = if vertical {
@@ -891,8 +741,9 @@ impl<'a> DockPanel<'a> {
                 },
             );
             let selected = state.selected.as_deref() == Some(pane.id.as_str());
-            response
-                .widget_info(|| WidgetInfo::selected(Role::Button, usable, selected, &pane.label));
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::selected(Role::Button, usable, selected, &pane.label)
+            });
             if response.clicked() {
                 state.selected = Some(pane.id.clone());
                 if overlay {
@@ -1074,38 +925,16 @@ impl<'a> DockPanel<'a> {
         if response.drag_stopped() {
             events.size_changed_end = true;
         }
-        // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2.
+        // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2: the
+        // split's keys over a 200 px extent.
         if response.has_focus() && !collapsed {
-            ui.memory_mut(|memory| {
-                memory.set_focus_lock_filter(
-                    id,
-                    EventFilter {
-                        horizontal_arrows: axis == 0,
-                        vertical_arrows: axis == 1,
-                        ..EventFilter::default()
-                    },
-                );
-            });
             let growth = self.position.growth();
-            let next = ui.input(|input| {
-                let step = if input.modifiers.shift { 2.0 } else { 10.0 };
-                let (back, forward) = if axis == 0 {
-                    (Key::ArrowLeft, Key::ArrowRight)
-                } else {
-                    (Key::ArrowUp, Key::ArrowDown)
-                };
-                if input.key_pressed(forward) {
-                    Some(state.size + growth * step)
-                } else if input.key_pressed(back) {
-                    Some(state.size - growth * step)
-                } else if input.key_pressed(Key::Home) {
-                    Some(self.min_size)
-                } else if input.key_pressed(Key::End) {
-                    Some(max)
-                } else {
-                    None
-                }
-            });
+            let next = match crate::split::key_step(ui, id, axis, 200.0, 0.05, 0.01) {
+                Some(KeyStep::By(step)) => Some(state.size + growth * step),
+                Some(KeyStep::ToMin) => Some(self.min_size),
+                Some(KeyStep::ToMax) => Some(max),
+                Some(KeyStep::Toggle) | None => None,
+            };
             if let Some(next) = next {
                 state.size = next.clamp(self.min_size, max);
                 events.size_changed = true;
@@ -1115,58 +944,23 @@ impl<'a> DockPanel<'a> {
             ui.memory_mut(|memory| memory.surrender_focus(id));
         }
         let value = f64::from(state.size);
-        let label = format!("Resize {}", self.label);
-        response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
+        crate::common::access::widget_info(&response, &|| {
+            let mut info =
+                WidgetInfo::labeled(Role::Splitter, true, format!("Resize {}", self.label));
             info.value = Some(value);
             info
         });
-        // An opaque fill distinct from the surfaces beside it, a line along each long edge and a
-        // grip that turns accent while hovered, focused or dragged.
+        // An opaque fill distinct from the surfaces beside it, with the split's lines and grip.
         let fill = Theme::mix(theme.surface(), theme.text(), 0.06);
-        let painter = ui.painter();
-        painter.rect_filled(handle, CornerRadius::ZERO, fill);
-        let line = Stroke::new(1.0, theme.border());
-        if axis == 0 {
-            painter.vline(handle.min.x + 0.5, handle.y_range(), line);
-            painter.vline(handle.max.x - 0.5, handle.y_range(), line);
-        } else {
-            painter.hline(handle.x_range(), handle.min.y + 0.5, line);
-            painter.hline(handle.x_range(), handle.max.y - 0.5, line);
-        }
-        let active = response.hovered() || response.has_focus() || response.dragged();
-        let grip = if axis == 0 {
-            vec2(2.0, 40.0)
-        } else {
-            vec2(40.0, 2.0)
-        };
-        painter.rect_filled(
-            Rect::from_center_size(handle.center(), grip),
-            radius(theme.tokens.radius_xs),
-            if active && draggable {
-                theme.accent()
-            } else {
-                theme.border_strong()
-            },
-        );
-        if focus_visible(&response) {
-            paint_focus_inset(painter, handle, CornerRadius::ZERO, &theme);
-        }
-        if draggable && (response.hovered() || response.dragged()) {
-            ui.ctx().set_cursor_icon(if axis == 0 {
-                CursorIcon::ResizeColumn
-            } else {
-                CursorIcon::ResizeRow
-            });
-        }
+        paint_handle(ui, handle, axis, Size::Md, &response, fill, draggable);
     }
 
-    /// The drawer over a narrow frame: the selected pane under its title and a close button,
-    /// over a scrim; Escape or a press on the scrim closes it (RC-DOCK-PANEL-4).
+    /// The drawer over a narrow frame: the shared [`Drawer`](crate::overlay::drawer::Drawer) against the
+    /// panel's edge, titled by the selected pane, with a close button (RC-DOCK-PANEL-4). It slides
+    /// out after closing.
     fn drawer_ui(
         &self,
         ctx: &Context,
-        frame: Rect,
         state: &mut DockState,
         content: &mut impl FnMut(DockPaneUi<'_>),
     ) {
@@ -1176,100 +970,37 @@ impl<'a> DockPanel<'a> {
         let Some(pane) = self.panes.iter().find(|pane| pane.id == selected) else {
             return;
         };
-        let theme = Theme::of_ctx(ctx);
-        let size = state.size.clamp(self.min_size, self.max_size);
-        let drawer = match self.position {
-            DockPosition::Start => Rect::from_min_size(
-                frame.min,
-                vec2(size.min(frame.width() * 0.9), frame.height()),
-            ),
-            DockPosition::End => {
-                let width = size.min(frame.width() * 0.9);
-                Rect::from_min_size(
-                    pos2(frame.max.x - width, frame.min.y),
-                    vec2(width, frame.height()),
-                )
-            }
-            DockPosition::Bottom => {
-                let height = size.min(frame.height() * 0.9);
-                Rect::from_min_size(
-                    pos2(frame.min.x, frame.max.y - height),
-                    vec2(frame.width(), height),
-                )
-            }
+        let side = match self.position {
+            DockPosition::Start => Edge::Start,
+            DockPosition::End => Edge::End,
+            DockPosition::Bottom => Edge::Bottom,
         };
-        let mut close = ctx.input(|input| input.key_pressed(Key::Escape));
-        Area::new(self.id.with("drawer"))
-            .order(Order::Foreground)
-            .fixed_pos(frame.min)
-            .show(ctx, |ui| {
-                ui.set_clip_rect(frame);
-                let scrim = ui.interact(frame, self.id.with("scrim"), Sense::click());
-                ui.painter().rect_filled(
-                    frame,
-                    CornerRadius::ZERO,
-                    theme.tokens.scrim_weak.color(),
-                );
-                if scrim.clicked()
-                    && scrim
-                        .interact_pointer_pos()
-                        .is_some_and(|pos| !drawer.contains(pos))
-                {
-                    close = true;
-                }
-                ui.painter()
-                    .add(rusty_theme::shadow(&theme).as_shape(drawer, CornerRadius::ZERO));
-                ui.painter()
-                    .rect_filled(drawer, CornerRadius::ZERO, theme.raised());
-                let block = ui.interact(drawer, self.id.with("drawer-surface"), Sense::click());
-                let _ = block;
-                let mut drawer_ui = ui.new_child(
+        let mut open = state.drawer_open;
+        crate::overlay::drawer::Drawer::new(self.id.with("drawer"))
+            .title(pane.label.clone())
+            .side(side)
+            .show_close_button(true)
+            .show(ctx, &mut open, |ui, _| {
+                // The drawer's body scrolls; the pane fills what shows of it, less the body's
+                // 16 px bottom padding (`.ui-drawer__body`).
+                let top = ui.cursor().min;
+                let bottom = (ui.clip_rect().bottom() - 16.0).max(top.y);
+                let remaining = Rect::from_min_max(top, pos2(top.x + ui.available_width(), bottom));
+                let mut body = ui.new_child(
                     UiBuilder::new()
                         .id_salt(("drawer", &selected))
-                        .max_rect(drawer.shrink(16.0))
+                        .max_rect(remaining)
                         .layout(Layout::top_down(Align::Min)),
                 );
-                let title_rect = Rect::from_min_size(
-                    drawer_ui.cursor().min,
-                    vec2(drawer_ui.available_width(), 28.0),
-                );
-                drawer_ui.scope_builder(
-                    UiBuilder::new()
-                        .max_rect(title_rect)
-                        .layout(Layout::left_to_right(Align::Center)),
-                    |ui| {
-                        ui.label(
-                            egui::RichText::new(&pane.label)
-                                .font(theme.font(theme.tokens.font_size_lg, Weight::Strong))
-                                .color(theme.text()),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    Button::icon(Glyph::XMark, "Close")
-                                        .variant(Variant::Ghost)
-                                        .size(Size::Sm),
-                                )
-                                .clicked()
-                            {
-                                close = true;
-                            }
-                        });
-                    },
-                );
-                drawer_ui.add_space(8.0);
-                let remaining = drawer_ui.available_rect_before_wrap();
-                let pane_ui = DockPaneUi {
-                    ui: &mut drawer_ui,
+                content(DockPaneUi {
+                    ui: &mut body,
                     id: selected.clone(),
                     remaining,
                     drawer: true,
-                };
-                content(pane_ui);
+                });
+                ui.allocate_rect(remaining, Sense::hover());
             });
-        if close {
-            state.drawer_open = false;
-        }
+        state.drawer_open = open;
     }
 }
 

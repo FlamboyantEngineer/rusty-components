@@ -537,13 +537,13 @@ fn scrollbar_info(response: &Response, axis: usize, value: f32, range: f32) {
     } else {
         "Scroll horizontally"
     };
-    response.widget_info(|| {
+    crate::common::access::widget_info(response, &|| {
         let mut info = WidgetInfo::labeled(Role::ScrollBar, true, name);
         info.value = Some(f64::from(value.round()));
         info
     });
     let ctx = response.ctx.clone();
-    ctx.accesskit_node_builder(response.id, |node| {
+    crate::common::access::accesskit_node(&ctx, response.id, &mut |node| {
         node.set_orientation(if axis == 1 {
             egui::accesskit::Orientation::Vertical
         } else {

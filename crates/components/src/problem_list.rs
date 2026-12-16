@@ -9,6 +9,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Glyph, Heading, Problem, Severity,
     common::{focus_visible, galley, live_region, paint_focus_halo},
@@ -154,15 +155,18 @@ impl<'a> ProblemList<'a> {
                 );
                 let (rect, status) = ui.allocate_exact_size(text.size(), Sense::hover());
                 ui.painter().galley(rect.min, text, theme.muted());
-                status.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &summary));
+                widget_info(&status, &|| {
+                    WidgetInfo::labeled(egui::Role::Label, true, &summary)
+                });
                 live_region(
                     ui,
                     status.id,
                     accesskit::Role::Status,
                     accesskit::Live::Polite,
                 );
-                ui.ctx()
-                    .accesskit_node_builder(status.id, |node| node.set_label(summary));
+                accesskit_node(ui.ctx(), status.id, &mut |node| {
+                    node.set_label(summary.as_str());
+                });
                 if problems.is_empty() {
                     return;
                 }
@@ -254,7 +258,7 @@ impl<'a> ProblemList<'a> {
         } else {
             egui::Role::ListItem
         };
-        response.widget_info(|| WidgetInfo::labeled(role, true, &name));
+        widget_info(&response, &|| WidgetInfo::labeled(role, true, &name));
         let mut chosen = None;
         if pressable && response.clicked() {
             if let Some(target) = target {

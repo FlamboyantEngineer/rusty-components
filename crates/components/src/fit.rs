@@ -417,14 +417,12 @@ pub(crate) fn grid_target(
 
 /// How long typed letters keep adding to one typeahead search: React Aria's one second, which
 /// most of ui-components' collections use (the outline pauses half a second).
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) const TYPEAHEAD_PAUSE: f64 = 1.0;
 
 /// Typeahead over a collection (RC-LIST-ROW-3, RC-TREE-3): typed letters move focus to the next
 /// item whose label starts with them; letters typed within the pause add to one search. Keep it in
 /// the collection's memory.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) struct Typeahead {
     typed: String,
     typed_at: f64,
@@ -432,7 +430,6 @@ pub(crate) struct Typeahead {
 
 /// How typed text and labels are compared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) enum TypeaheadFold {
     /// Lowercase only.
     #[default]
@@ -441,7 +438,6 @@ pub(crate) enum TypeaheadFold {
     MatchText,
 }
 
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 impl Typeahead {
     /// Reads this pass's typed text (none while Command or Alt is held) and returns the item to
     /// focus, if one matches: searching from the item after `from` for a new single letter, from

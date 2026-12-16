@@ -1,5 +1,6 @@
 //! Sparkline (RC-CHART-12, RC-CHART-13): a word-sized line with no axes.
 
+use crate::common::access;
 use egui::{Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2};
 use rusty_theme::Theme;
 
@@ -144,7 +145,7 @@ impl Widget for Sparkline {
         let (rect, response) = ui.allocate_exact_size(self.size, Sense::hover());
         // The name and description are built only when a screen reader asks (egui calls these
         // closures only then).
-        response.widget_info(|| {
+        access::widget_info(&response, &|| {
             let name = if self.label.is_empty() {
                 self.summary()
             } else {
@@ -152,8 +153,9 @@ impl Widget for Sparkline {
             };
             WidgetInfo::labeled(Role::Image, true, name)
         });
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_description(self.summary()));
+        access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_description(self.summary());
+        });
         if !ui.is_rect_visible(rect) {
             return response;
         }

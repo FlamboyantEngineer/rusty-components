@@ -6,9 +6,10 @@ mod ean;
 
 use std::sync::Arc;
 
-use egui::{Align2, Id, Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
+use egui::{Align2, Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
+use crate::common::access::widget_info;
 use crate::qr_code::dark_runs;
 use crate::strings;
 use crate::symbol::{SymbolFrame, paint_symbol_frame};
@@ -225,15 +226,25 @@ impl Barcode {
         self
     }
 
-    /// The encoded value, encoded again only when the value or the format changes.
+    /// The encoded value, encoded again only when the value or the format changes. One symbol
+    /// is kept per barcode, so a barcode that follows typed text does not keep every value.
     fn encoded(&self, ui: &Ui) -> Encoded {
-        let key = Id::unique(("rusty-barcode", &self.value, self.format));
+        type Kept = (String, BarcodeFormat, Encoded);
+        let key = ui.next_auto_id().with("rusty-barcode");
         ui.ctx().memory_mut(|memory| {
-            memory.data.get_temp::<Encoded>(key).unwrap_or_else(|| {
-                let encoded = Arc::new(encode_barcode(&self.value, self.format));
-                memory.data.insert_temp(key, Arc::clone(&encoded));
-                encoded
-            })
+            if let Some((value, format, encoded)) =
+                memory.data.get_temp_mut_or_default::<Option<Kept>>(key)
+                && *value == self.value
+                && *format == self.format
+            {
+                return Arc::clone(encoded);
+            }
+            let encoded = Arc::new(encode_barcode(&self.value, self.format));
+            memory.data.insert_temp::<Option<Kept>>(
+                key,
+                Some((self.value.clone(), self.format, Arc::clone(&encoded))),
+            );
+            encoded
         })
     }
 
@@ -306,7 +317,7 @@ impl Widget for Barcode {
             }
         }
         let name = self.name(symbol.map(|s| s.text.as_str()));
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+        widget_info(&response, &|| WidgetInfo::labeled(Role::Image, true, &name));
         response
     }
 }

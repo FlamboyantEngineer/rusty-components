@@ -734,6 +734,14 @@ impl BarUi<'_> {
     /// Adds controls against the end of the row, in reading order. The group's width is measured
     /// as it is drawn, so a group that changes width settles on the next frame.
     pub fn trailing<R>(&mut self, content: impl FnOnce(&mut Ui) -> R) -> R {
+        let (mut child, width) = self.trailing_begin();
+        let inner = content(&mut child);
+        self.trailing_end(&child, width);
+        inner
+    }
+
+    /// The trailing group's own `Ui` at the end of the row, by last frame's width.
+    fn trailing_begin(&mut self) -> (Ui, f32) {
         let id = self.id.with("trailing");
         let width: f32 = self.ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
         let row = self.row;
@@ -748,7 +756,12 @@ impl BarUi<'_> {
         // A scrolling strip clips its content; the trailing group sits outside it.
         child.set_clip_rect(rect.expand(4.0).intersect(self.ui.ctx().content_rect()));
         child.spacing_mut().item_spacing.x = item;
-        let inner = content(&mut child);
+        (child, width)
+    }
+
+    /// Measures the trailing group drawn in `child` for the next frame and takes its room.
+    fn trailing_end(&mut self, child: &Ui, width: f32) {
+        let id = self.id.with("trailing");
         let used = child.min_rect().width();
         if (used - width).abs() > 0.5 {
             self.ui.data_mut(|data| data.insert_temp(id, used));
@@ -757,7 +770,6 @@ impl BarUi<'_> {
         if self.overflow != ToolbarOverflow::Scroll {
             self.ui.allocate_rect(child.min_rect(), Sense::hover());
         }
-        inner
     }
 
     /// Adds a vertical separator between groups (RC-LAYOUT-2.1).

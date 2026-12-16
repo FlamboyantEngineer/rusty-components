@@ -5,7 +5,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap},
-    hash::{DefaultHasher, Hash, Hasher},
+    hash::Hash,
     sync::Arc,
 };
 
@@ -18,7 +18,9 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, CompareTreeNode, ComparedTreeRow, Glyph, Switch, Tree, TreeChange, TreeChangeCounts,
-    TreeComparison, TreeNode, TreeRowLabel, TreeState, Variant, compare_trees_with, strings,
+    TreeComparison, TreeNode, TreeRowLabel, TreeState, Variant,
+    common::memory::memo,
+    compare_trees_with, strings,
     text_diff::{Step, change_navigation, paint_filler},
 };
 
@@ -72,9 +74,6 @@ pub struct TreeCompare<'a> {
 struct Memory {
     /// Names the compared trees.
     key: u64,
-    comparison: Arc<TreeComparison>,
-    /// The shown rows, their index and the tree's nodes, for `comparison`.
-    prepared: Option<Arc<Prepared>>,
     expanded: BTreeSet<String>,
     changes_only: bool,
     /// The row last focused, where steps start.
@@ -193,7 +192,6 @@ impl RowIndex {
 /// What the shown rows give the tree, built when the comparison or the filter changes instead
 /// of every frame.
 struct Prepared {
-    changes_only: bool,
     /// The rows that differ and their context, when only differences show.
     filtered: Option<Vec<ComparedTreeRow>>,
     index: RowIndex,
@@ -205,7 +203,6 @@ impl Prepared {
         let filtered = changes_only.then(|| changed_rows(&comparison.rows));
         let rows = filtered.as_deref().unwrap_or(&comparison.rows);
         Self {
-            changes_only,
             index: RowIndex::new(rows),
             nodes: tree_nodes(rows),
             filtered,
@@ -401,19 +398,15 @@ impl<'a> TreeCompare<'a> {
     pub fn show(mut self, ui: &mut Ui) -> TreeCompareResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(("rusty-tree-compare", &self.id_salt));
-        let mut memory = self.load(ui, id);
+        let (mut memory, comparison) = self.load(ui, id);
         if let Some(on) = self.changes_only.as_deref() {
             memory.changes_only = *on;
         }
-        let comparison = Arc::clone(&memory.comparison);
-        let prepared = match &memory.prepared {
-            Some(prepared) if prepared.changes_only == memory.changes_only => Arc::clone(prepared),
-            _ => {
-                let prepared = Arc::new(Prepared::new(&comparison, memory.changes_only));
-                memory.prepared = Some(Arc::clone(&prepared));
-                prepared
-            }
-        };
+        // The shown rows, their index and the tree's nodes, for the comparison and the filter.
+        let filter = (memory.key, memory.changes_only);
+        let prepared = memo(ui.ctx(), id.with("prepared"), &filter, || {
+            Arc::new(Prepared::new(&comparison, memory.changes_only))
+        });
         let rows: &[ComparedTreeRow] = prepared.filtered.as_deref().unwrap_or(&comparison.rows);
         let index = &prepared.index;
         let mut expanded = self
@@ -562,32 +555,31 @@ impl<'a> TreeCompare<'a> {
         }
     }
 
-    /// The memory for these trees: last frame's, or a fresh comparison when either tree changed,
-    /// its expansion starting over (RC-TREE-COMPARE-3.1, 3.3).
-    fn load(&self, ui: &Ui, id: Id) -> Memory {
-        let mut hasher = DefaultHasher::new();
-        (self.left, self.right).hash(&mut hasher);
-        let key = hasher.finish();
+    /// The comparison of these trees, from the shared memo, and the memory for them: last
+    /// frame's, or a fresh one when either tree changed, its expansion starting over
+    /// (RC-TREE-COMPARE-3.1, 3.3).
+    fn load(&self, ui: &Ui, id: Id) -> (Memory, Arc<TreeComparison>) {
+        let key = egui::util::hash((self.left, self.right));
+        let comparison = memo(ui.ctx(), id.with("comparison"), &key, || {
+            Arc::new(match self.is_equal {
+                Some(is_equal) => compare_trees_with(self.left, self.right, is_equal),
+                None => compare_trees_with(self.left, self.right, |left, right| {
+                    left.label == right.label
+                }),
+            })
+        });
         let memory: Option<Memory> = ui.data(|data| data.get_temp(id));
-        match memory {
+        let memory = match memory {
             Some(memory) if memory.key == key => memory,
-            last => {
-                let comparison = match self.is_equal {
-                    Some(is_equal) => compare_trees_with(self.left, self.right, is_equal),
-                    None => compare_trees_with(self.left, self.right, |left, right| {
-                        left.label == right.label
-                    }),
-                };
-                Memory {
-                    key,
-                    expanded: rows_above_changes(&comparison.rows),
-                    comparison: Arc::new(comparison),
-                    changes_only: last.as_ref().is_some_and(|last| last.changes_only),
-                    steps: last.map_or(64.0, |last| last.steps),
-                    ..Memory::default()
-                }
-            }
-        }
+            last => Memory {
+                key,
+                expanded: rows_above_changes(&comparison.rows),
+                changes_only: last.as_ref().is_some_and(|last| last.changes_only),
+                steps: last.map_or(64.0, |last| last.steps),
+                ..Memory::default()
+            },
+        };
+        (memory, comparison)
     }
 
     /// `.ui-tree-compare__toolbar`: the summary, the filter switch and the step buttons
@@ -859,27 +851,31 @@ mod tests {
         let right = vec![node("a", vec![node("a2", vec![])]), node("b", vec![])];
         let ctx = egui::Context::default();
         let prepared = |mut changes_only: bool| {
-            let mut kept = None;
+            let mut kept: Option<Arc<Prepared>> = None;
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 let id = ui.make_persistent_id(("rusty-tree-compare", &IdSalt::new("t")));
                 let _ = TreeCompare::new("t", &left, &right)
                     .changes_only(&mut changes_only)
                     .show(ui);
-                kept = ui
-                    .data(|data| data.get_temp::<Memory>(id))
-                    .and_then(|memory| memory.prepared);
+                let key = egui::util::hash((left.as_slice(), right.as_slice()));
+                kept = Some(memo(
+                    ui.ctx(),
+                    id.with("prepared"),
+                    &(key, changes_only),
+                    || unreachable!("the comparison keeps its prepared rows"),
+                ));
             });
             output.textures_delta.clear();
-            kept.expect("the comparison keeps its prepared rows")
+            kept.expect("the frame ran")
         };
         let first = prepared(false);
         let second = prepared(false);
         assert!(Arc::ptr_eq(&first, &second));
-        assert!(!second.changes_only);
+        assert!(second.filtered.is_none());
         assert_eq!(second.nodes.len(), 2);
         let filtered = prepared(true);
         assert!(!Arc::ptr_eq(&second, &filtered));
-        assert!(filtered.changes_only);
+        assert!(filtered.filtered.is_some());
         assert_eq!(filtered.nodes.len(), 1);
     }
 }

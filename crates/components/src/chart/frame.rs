@@ -1,6 +1,7 @@
 //! The frame every chart shares (RC-CHART-1): header, summary, legend, body or table, and the
 //! axes and references drawn in the body.
 
+use crate::common::access;
 use std::sync::Arc;
 
 use egui::{
@@ -140,9 +141,10 @@ pub(crate) fn show(
         }
     });
     let figure = ui.interact(inner.response.rect, id, Sense::hover());
-    figure.widget_info(|| WidgetInfo::labeled(Role::Figure, true, label));
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.set_description(summary));
+    access::widget_info(&figure, &|| WidgetInfo::labeled(Role::Figure, true, label));
+    access::accesskit_node(ui.ctx(), id, &mut |node| {
+        node.set_description(summary.clone());
+    });
     let hidden_changed = before.0 != memory.hidden;
     let view_changed = before.1 != memory.table;
     if hidden_changed || view_changed {
@@ -194,8 +196,9 @@ fn header(ui: &mut Ui, id: Id, label: &str, memory: &mut Memory, theme: &Theme) 
     let response = ui
         .interact(rect, id.with("view-toggle"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
-    response
-        .widget_info(|| WidgetInfo::selected(Role::Button, true, memory.table, "Show as table"));
+    access::widget_info(&response, &|| {
+        WidgetInfo::selected(Role::Button, true, memory.table, "Show as table")
+    });
     if response.clicked() {
         memory.table = !memory.table;
     }
@@ -247,7 +250,9 @@ fn empty(ui: &mut Ui, theme: &Theme) {
         vec2(ui.available_width(), text.size().y + 48.0),
         Sense::hover(),
     );
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "No data"));
+    access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::Label, true, "No data")
+    });
     ui.painter()
         .galley(rect.center() - text.size() / 2.0, text, theme.muted());
 }
@@ -281,7 +286,9 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
     }
     let (bar, group) = ui.allocate_exact_size(vec2(width, y + row_height), Sense::hover());
     let group_id = id.with("legend");
-    group.widget_info(|| WidgetInfo::labeled(Role::Toolbar, true, "Legend"));
+    access::widget_info(&group, &|| {
+        WidgetInfo::labeled(Role::Toolbar, true, "Legend")
+    });
     let count = items.len();
     memory.legend_focus = memory.legend_focus.min(count.saturating_sub(1));
     let focused = (0..count).find(|index| ui.memory(|m| m.has_focus(group_id.with(index))));
@@ -326,7 +333,9 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
             .interact(rect, group_id.with(index), sense)
             .on_hover_cursor(CursorIcon::PointingHand);
         let shown = !memory.is_hidden(&item.id);
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, &item.label));
+        access::widget_info(&response, &|| {
+            WidgetInfo::selected(Role::Button, true, shown, &item.label)
+        });
         if response.clicked() {
             memory.legend_focus = index;
             let shown_count = items
@@ -448,7 +457,7 @@ fn table(ui: &mut Ui, id: Id, label: &str, table: &Table, theme: &Theme) {
         .id_salt(id.with("table-scroll"))
         .show(ui, |ui| {
             let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Table, true, label));
+            access::widget_info(&response, &|| WidgetInfo::labeled(Role::Table, true, label));
             let painter = ui.painter();
             let border = Stroke::new(1.0, theme.border());
             painter.rect_filled(
@@ -469,8 +478,11 @@ fn table(ui: &mut Ui, id: Id, label: &str, table: &Table, theme: &Theme) {
                             (_, 0) => Role::RowHeader,
                             _ => Role::Cell,
                         };
-                        ui.interact(cell, id.with(("cell", row_index, column)), Sense::hover())
-                            .widget_info(|| WidgetInfo::labeled(role, true, text.text()));
+                        let response =
+                            ui.interact(cell, id.with(("cell", row_index, column)), Sense::hover());
+                        access::widget_info(&response, &|| {
+                            WidgetInfo::labeled(role, true, text.text())
+                        });
                         painter.galley(
                             pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),
                             text.clone(),
