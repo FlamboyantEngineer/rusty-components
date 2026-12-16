@@ -141,17 +141,12 @@ impl<'a> MaskedTextField<'a> {
         let committed_text = self.committed.map(|committed| mask.format(committed));
         let check_mask = mask.clone();
         let validate = self.validate;
-        let options = self.options;
-        let mut field = TextField::new(options.label.clone(), &mut text)
+        let mut options = self.options;
+        let description = options.description.take();
+        options.id_salt = Some(egui::IdSalt::new(salt));
+        let mut field = TextField::new(String::new(), &mut text)
+            .with_options(options)
             .placeholder(self.placeholder.unwrap_or_else(|| mask.placeholder()))
-            .label_layout(options.layout)
-            .required(options.required)
-            .read_only(options.read_only)
-            .enabled(options.enabled)
-            .size(options.size)
-            .density(options.density)
-            .show_restore_button(options.show_restore_button)
-            .id_salt(salt)
             .validate(move |text| {
                 let characters = check_mask.unmask(text);
                 if !characters.is_empty() && !check_mask.is_complete(&characters) {
@@ -164,17 +159,11 @@ impl<'a> MaskedTextField<'a> {
                     .as_ref()
                     .map_or_else(Vec::new, |validate| validate(&characters))
             });
-        if let Some(mode) = options.validation_mode {
-            field = field.validation_mode(mode);
-        }
-        if let Some(width) = options.width {
-            field = field.width(width);
-        }
         // A refused paste says so in place of the description until the next edit.
         if memory.refused {
             field = field.description(strings::MASK_TOO_LONG);
-        } else if let Some(description) = &options.description {
-            field = field.description(description.clone());
+        } else if let Some(description) = description {
+            field = field.description(description);
         }
         if let Some(committed) = &committed_text {
             field = field.committed(committed);

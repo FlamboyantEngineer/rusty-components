@@ -2,7 +2,7 @@
 //! with a search box for long lists and chips for several values (`specs/SELECT-FIELD.md`).
 
 use egui::{
-    Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
+    Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use std::borrow::Cow;
@@ -10,12 +10,12 @@ use std::borrow::Cow;
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Field, FieldReport, Glyph, Issue, LabelLayout, PickerEntry, PickerOption, PickerSection,
-    TreeNode, Validation, ValidationMode,
+    FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
+    field_value::{FieldOptions, field_option_setters},
     picker::{
-        Row, RowKey, chips, entry_rows, list, picker_options, step_key,
+        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key,
         tree::{TreeIndex, ValueDisplay},
     },
     strings,
@@ -32,31 +32,8 @@ pub enum ChipPlacement {
     Inside,
 }
 
-/// What a select field holds.
-#[derive(Debug)]
-pub enum SelectValue<'a> {
-    /// One option or none.
-    Single(&'a mut Option<String>),
-    /// Several options (`selectionMode="multiple"`).
-    Multiple(&'a mut Vec<String>),
-}
-
-impl SelectValue<'_> {
-    fn ids(&self) -> Vec<String> {
-        match self {
-            Self::Single(value) => value.iter().cloned().collect(),
-            Self::Multiple(values) => {
-                let mut seen: Vec<String> = Vec::new();
-                for id in values.iter() {
-                    if !seen.contains(id) {
-                        seen.push(id.clone());
-                    }
-                }
-                seen
-            }
-        }
-    }
-}
+/// What a select field holds: one option or several.
+pub type SelectValue<'a> = crate::PickValue<'a>;
 
 /// What a select field reports.
 #[derive(Debug)]
@@ -100,20 +77,10 @@ const EMPTY_ID: &str = "\u{0}empty";
 /// RC-SELECT-FIELD-8).
 #[must_use = "show it with `.show(ui)`"]
 pub struct SelectField<'a> {
-    id_salt: IdSalt,
-    label: String,
+    options: FieldOptions,
     value: SelectValue<'a>,
-    options: Cow<'a, [PickerEntry]>,
+    entries: Cow<'a, [PickerEntry]>,
     placeholder: Option<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    density: crate::Density,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     filterable: Option<bool>,
     clearable: bool,
     max_values: Option<usize>,
@@ -121,7 +88,6 @@ pub struct SelectField<'a> {
     chip_placement: ChipPlacement,
     committed: Option<Vec<String>>,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
     tree: Option<Vec<TreeNode>>,
     propagation: bool,
     selectable_branches: bool,
@@ -129,23 +95,20 @@ pub struct SelectField<'a> {
 }
 
 impl<'a> SelectField<'a> {
+    field_option_setters!(no_restore);
+
+    /// Takes a wrapping field's props whole.
+    pub(crate) fn with_options(mut self, options: FieldOptions) -> Self {
+        self.options = options;
+        self
+    }
+
     fn new(label: impl Into<String>, value: SelectValue<'a>) -> Self {
-        let label = label.into();
         Self {
-            id_salt: IdSalt::new(&label),
-            label,
+            options: FieldOptions::new(label.into()),
             value,
-            options: Cow::Borrowed(&[]),
+            entries: Cow::Borrowed(&[]),
             placeholder: None,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::default(),
-            density: crate::Density::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
-            enabled: true,
-            read_only: false,
             filterable: None,
             clearable: false,
             max_values: None,
@@ -153,7 +116,6 @@ impl<'a> SelectField<'a> {
             chip_placement: ChipPlacement::Below,
             committed: None,
             error: None,
-            validation_mode: None,
             tree: None,
             propagation: true,
             selectable_branches: false,
@@ -171,89 +133,22 @@ impl<'a> SelectField<'a> {
         Self::new(label, SelectValue::Multiple(values))
     }
 
-    /// Keys the field's state when two fields share a label.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
-
     /// The options and groups (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
     pub fn options(mut self, entries: impl IntoIterator<Item = impl Into<PickerEntry>>) -> Self {
-        self.options = Cow::Owned(entries.into_iter().map(Into::into).collect());
+        self.entries = Cow::Owned(entries.into_iter().map(Into::into).collect());
         self
     }
 
     /// The options and groups, borrowed: an owner that keeps its list hands it over without a
     /// copy each frame (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
     pub fn options_ref(mut self, entries: &'a [PickerEntry]) -> Self {
-        self.options = Cow::Borrowed(entries);
+        self.entries = Cow::Borrowed(entries);
         self
     }
 
     /// What the trigger shows without a choice; "Select an option" by default.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// How much room the field keeps for its message (`Compact` for dense rows).
-    pub fn density(mut self, density: crate::Density) -> Self {
-        self.density = density;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// No value is invalid with "A value is required."
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The field's width; 280 pixels by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// `false` disables it.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the value without letting it change.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
         self
     }
 
@@ -297,12 +192,6 @@ impl<'a> SelectField<'a> {
     /// An error from outside, such as a form's.
     pub fn error(mut self, message: Option<&str>) -> Self {
         self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// When the field shows its validation.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
         self
     }
 
@@ -358,27 +247,9 @@ fn filter_entries<'e>(entries: &'e [PickerEntry], filter: &str) -> Cow<'e, [Pick
     if needle.is_empty() {
         return Cow::Borrowed(entries);
     }
-    let filter = needle.as_str();
-    entries
-        .iter()
-        .filter_map(|entry| match entry {
-            PickerEntry::Option(option) => matches_filter(option, filter).then(|| entry.clone()),
-            PickerEntry::Section(section) => {
-                let options: Vec<PickerOption> = section
-                    .options
-                    .iter()
-                    .filter(|option| matches_filter(option, filter))
-                    .cloned()
-                    .collect();
-                (!options.is_empty()).then(|| {
-                    PickerEntry::Section(PickerSection {
-                        options,
-                        ..section.clone()
-                    })
-                })
-            }
-        })
-        .collect()
+    Cow::Owned(keep_entries(entries, |option| {
+        matches_filter(option, &needle)
+    }))
 }
 
 /// What the control decided, for the field's response.
@@ -393,21 +264,9 @@ struct Outcome {
 impl SelectField<'_> {
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> SelectFieldResponse {
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .density(self.density)
-            .required(self.required)
-            .size(self.size);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let salt = self.id_salt;
+        let (field, salt) = self.options.field();
         let response = field.show(ui, salt, |ui, context| {
-            let read_only = self.read_only;
+            let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
                 validation,
@@ -442,9 +301,9 @@ impl SelectField<'_> {
         let tokens = theme.tokens;
         let memory_id = id.with("select");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
-        let editable = self.enabled && !self.read_only && ui.is_enabled();
+        let editable = self.options.enabled && !self.options.read_only && ui.is_enabled();
         let multiple = matches!(self.value, SelectValue::Multiple(_));
-        let options = std::mem::take(&mut self.options);
+        let options = std::mem::take(&mut self.entries);
         let mut entries: Cow<'_, [PickerEntry]> = match (&self.empty_label, multiple) {
             (Some(label), false) => {
                 let mut with_empty = Vec::with_capacity(options.len() + 1);
@@ -516,8 +375,8 @@ impl SelectField<'_> {
             set_open(&mut memory, false, &mut open_changed);
         }
         let find = |chosen: &str| picker_options(&lookup).find(|option| option.id == chosen);
-        let height = self.size.control_height(tokens);
-        let font = theme.control_font(self.size, Weight::Regular);
+        let height = self.options.size.control_height(tokens);
+        let font = theme.control_font(self.options.size, Weight::Regular);
         let has_icons = picker_options(&lookup).any(|option| option.icon.is_some());
         let placeholder = self
             .placeholder
@@ -576,7 +435,7 @@ impl SelectField<'_> {
             }
         };
         let icon_room = if has_icons { 16.0 + 6.0 } else { 0.0 };
-        let clear_shown = self.clearable && editable && !self.required && !ids.is_empty();
+        let clear_shown = self.clearable && editable && !self.options.required && !ids.is_empty();
         let clear_side = height - 8.0;
         let room = ui.available_width() - if clear_shown { clear_side + 4.0 } else { 0.0 };
         let inside = multiple && self.chip_placement == ChipPlacement::Inside;
@@ -761,7 +620,14 @@ impl SelectField<'_> {
             child.spacing_mut().item_spacing = vec2(4.0, 4.0);
             child.set_row_height(height - 6.0);
             if !named.is_empty() {
-                removed = chips::chips(&mut child, id, &named, self.size, editable, trigger_id);
+                removed = chips::chips(
+                    &mut child,
+                    id,
+                    &named,
+                    self.options.size,
+                    editable,
+                    trigger_id,
+                );
             }
             let used = if named.is_empty() {
                 height
@@ -778,16 +644,17 @@ impl SelectField<'_> {
         let trigger = ui.interact(
             trigger_rect,
             trigger_id,
-            if self.enabled && ui.is_enabled() {
+            if self.options.enabled && ui.is_enabled() {
                 Sense::click()
             } else {
                 Sense::hover()
             },
         );
-        let label = self.label.clone();
+        let label = self.options.label.clone();
         let shown_for_info = shown.clone();
         trigger.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::ComboBox, editable || self.read_only, &label);
+            let mut info =
+                WidgetInfo::labeled(Role::ComboBox, editable || self.options.read_only, &label);
             info.current_text_value = Some(shown_for_info.clone());
             info
         });
@@ -801,7 +668,7 @@ impl SelectField<'_> {
                 Vec2::splat(clear_side),
             );
             let response = ui.interact(rect, id.with("clear"), Sense::click());
-            let name = strings::clear_value(&self.label);
+            let name = strings::clear_value(&self.options.label);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
             response
         });
@@ -840,7 +707,7 @@ impl SelectField<'_> {
             let mut filter = std::mem::take(&mut memory.filter);
             let focus_search = std::mem::take(&mut memory.focus_search);
             let mut filter_changed = false;
-            let filter_label = strings::filter_label(&self.label);
+            let filter_label = strings::filter_label(&self.options.label);
             let header: Option<list::Header<'_>> = filterable.then(|| {
                 let filter = &mut filter;
                 let changed = &mut filter_changed;
@@ -873,7 +740,9 @@ impl SelectField<'_> {
                         indexed.depth as f32 * 20.0
                             + 20.0
                             + if multiple { 24.0 } else { 0.0 }
-                            + node.icon.map_or(0.0, |_| self.size.icon_size(tokens) + 8.0)
+                            + node
+                                .icon
+                                .map_or(0.0, |_| self.options.size.icon_size(tokens) + 8.0)
                             + galley(ui, node.label.as_str(), font.clone()).size().x
                             + 4.0
                             + 8.0
@@ -886,10 +755,10 @@ impl SelectField<'_> {
                 id: id.with("list"),
                 anchor,
                 rows: &rows,
-                size: self.size,
+                size: self.options.size,
                 selected: &selected,
                 multiple,
-                label: &self.label,
+                label: &self.options.label,
                 query: None,
                 header,
                 checkboxes: multiple,
@@ -1023,7 +892,7 @@ impl SelectField<'_> {
                     .id_salt(id.with("chips"))
                     .max_rect(Rect::from_min_size(
                         pos2(top_left.x, chips_top),
-                        vec2(ui.available_width(), chips::chip_height(self.size)),
+                        vec2(ui.available_width(), chips::chip_height(self.options.size)),
                     ))
                     .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)),
             );
@@ -1032,7 +901,7 @@ impl SelectField<'_> {
                 &mut child,
                 id.with("below"),
                 &named,
-                self.size,
+                self.options.size,
                 editable,
                 trigger_id,
             ));
@@ -1056,19 +925,19 @@ impl SelectField<'_> {
         let value = self.value.ids();
         let dirty = value != committed;
         let left = open_changed == Some(false) || trigger.lost_focus();
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
         let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
         let (validation, actual) = crate::form::split(
             crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.required, value.is_empty(), issues, false),
+            Validation::decide(self.options.required, value.is_empty(), issues, false),
         );
 
         // Painting the trigger.
         let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
-        let disabled = !self.enabled || !ui.is_enabled();
+        let disabled = !self.options.enabled || !ui.is_enabled();
         ui.painter().set(
             frame_shape,
             Shape::Vec(control_frame_shapes(
@@ -1078,7 +947,7 @@ impl SelectField<'_> {
                     focused,
                     dirty,
                     status: validation.status,
-                    read_only: self.read_only,
+                    read_only: self.options.read_only,
                     disabled,
                 },
             )),
@@ -1135,7 +1004,7 @@ impl SelectField<'_> {
                 ui.painter(),
                 Rect::from_center_size(
                     clear.rect.center(),
-                    Vec2::splat(self.size.icon_size(tokens)),
+                    Vec2::splat(self.options.size.icon_size(tokens)),
                 ),
                 theme.muted(),
             );

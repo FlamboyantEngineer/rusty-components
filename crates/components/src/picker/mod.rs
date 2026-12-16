@@ -152,6 +152,38 @@ impl From<PickerSection> for PickerEntry {
     }
 }
 
+/// What a picker holds: one picked id or none, or several in the order picked
+/// (`selectionMode`). [`crate::SelectValue`] and [`crate::ComboboxValue`] name it.
+#[derive(Debug)]
+pub enum PickValue<'a> {
+    /// One option or none.
+    Single(&'a mut Option<String>),
+    /// Several options, in the order picked (`selectionMode="multiple"`).
+    Multiple(&'a mut Vec<String>),
+}
+
+impl PickValue<'_> {
+    /// The picked ids, each once.
+    pub(crate) fn ids(&self) -> Vec<String> {
+        match self {
+            Self::Single(value) => value.iter().cloned().collect(),
+            Self::Multiple(values) => {
+                let mut seen: Vec<String> = Vec::new();
+                for id in values.iter() {
+                    if !seen.contains(id) {
+                        seen.push(id.clone());
+                    }
+                }
+                seen
+            }
+        }
+    }
+
+    pub(crate) fn is_multiple(&self) -> bool {
+        matches!(self, Self::Multiple(_))
+    }
+}
+
 /// Every option of `entries`, sections opened, in list order.
 pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOption> {
     entries.iter().flat_map(|entry| match entry {
@@ -176,6 +208,14 @@ pub(crate) fn filtered_entries<'e>(
         return std::borrow::Cow::Borrowed(entries);
     }
     let keeps = |option: &PickerOption| option.label.to_lowercase().contains(&needle);
+    keep_entries(entries, keeps).into()
+}
+
+/// The entries whose options `keeps` holds; sections left empty are dropped.
+pub(crate) fn keep_entries(
+    entries: &[PickerEntry],
+    keeps: impl Fn(&PickerOption) -> bool,
+) -> Vec<PickerEntry> {
     entries
         .iter()
         .filter_map(|entry| match entry {
@@ -195,8 +235,7 @@ pub(crate) fn filtered_entries<'e>(
                 })
             }
         })
-        .collect::<Vec<_>>()
-        .into()
+        .collect()
 }
 
 /// `text` folded for comparing labels: case and composition ignored.
