@@ -31,7 +31,8 @@ pub(super) fn question(
 ) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    let (title, body) = split_question(&item.question);
+    let split = split_question(ui.ctx(), &item.question);
+    let title: &str = &split.title;
     let mut enter = false;
     ui.scope(|ui| {
         // .ui-chat-question__item { gap: 8px } and the title's own 8px below it.
@@ -39,14 +40,14 @@ pub(super) fn question(
         // .ui-chat-question__question { font-size: xl; strong; line-height: 1.3 }
         let title_response = ui.add(
             egui::Label::new(
-                egui::RichText::new(&title)
+                egui::RichText::new(title)
                     .font(theme.font(tokens.font_size_xl, Weight::Strong))
                     .color(theme.text()),
             )
             .wrap(),
         );
-        title_response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &title));
-        if let Some(body) = &body {
+        title_response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+        if let Some(body) = &split.body {
             Markdown::new("body", body).show(ui);
         }
         let focus_answer = std::mem::take(&mut kept.focus_answer);
@@ -56,7 +57,7 @@ pub(super) fn question(
                 let field = answer_field(
                     ui,
                     "text",
-                    &title,
+                    title,
                     &mut draft.other_text,
                     editable,
                     asked,
@@ -72,7 +73,7 @@ pub(super) fn question(
                     ui,
                     card,
                     item,
-                    &title,
+                    title,
                     &mut draft,
                     kept,
                     editable,

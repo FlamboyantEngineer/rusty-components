@@ -983,8 +983,10 @@ impl<'a> CommentThread<'a> {
             }
             _ => None,
         };
-        let highlight_changed = self.highlighted.map(str::to_owned) != memory.highlighted;
-        memory.highlighted = self.highlighted.map(str::to_owned);
+        let highlight_changed = memory.highlighted.as_deref() != self.highlighted;
+        if highlight_changed {
+            memory.highlighted = self.highlighted.map(str::to_owned);
+        }
         if !comments.is_empty() {
             ui.scope(|ui| {
                 // `.ui-comment-thread__comments { gap: 10px }`.
@@ -1097,11 +1099,7 @@ impl<'a> CommentThread<'a> {
                     .as_ref()
                     .is_none_or(|reply| !reply.only_when_selected || self.selected);
             if open {
-                let top = ui.cursor().min.y;
-                let line = ui.max_rect().x_range();
-                ui.painter()
-                    .hline(line, top, Stroke::new(1.0, theme.border()));
-                ui.add_space(8.0 - ui.spacing().item_spacing.y + 8.0);
+                composer_divider(ui, &theme);
                 composer(ui);
             }
             return;
@@ -1112,12 +1110,7 @@ impl<'a> CommentThread<'a> {
             let open =
                 !self.resolved && !self.read_only && (!reply.only_when_selected || self.selected);
             if open {
-                let top = ui.cursor().min.y;
-                let line = ui.max_rect().x_range();
-                // `.ui-comment-thread__composer { padding-top: 8px; border-top: 1px }`.
-                ui.painter()
-                    .hline(line, top, Stroke::new(1.0, theme.border()));
-                ui.add_space(8.0 - ui.spacing().item_spacing.y + 8.0);
+                composer_divider(ui, &theme);
                 let new_thread = self.comments.is_empty();
                 let label = reply.label.clone().unwrap_or_else(|| {
                     if new_thread {
@@ -1480,9 +1473,22 @@ fn comment_menu(
     chosen
 }
 
+/// The line above the composer and the room under it
+/// (`.ui-comment-thread__composer { padding-top: 8px; border-top: 1px }`).
+fn composer_divider(ui: &mut Ui, theme: &Theme) {
+    let top = ui.cursor().min.y;
+    let line = ui.max_rect().x_range();
+    ui.painter()
+        .hline(line, top, Stroke::new(1.0, theme.border()));
+    ui.add_space(8.0 - ui.spacing().item_spacing.y + 8.0);
+}
+
 /// Sees reported saves and deletions through: an accepted save closes its unchanged editor, a
 /// failed one keeps it with the error; a deletion closes its confirmation.
 fn settle(memory: &mut Memory, comments: &[ThreadComment]) {
+    if memory.editors.is_empty() && memory.deleting.is_none() && memory.delete_failed.is_empty() {
+        return;
+    }
     let by_id: HashMap<&str, &ThreadComment> =
         comments.iter().map(|c| (c.id.as_str(), c)).collect();
     memory.editors.retain(|id, editor| {
