@@ -252,6 +252,28 @@ struct Options {
     default_table: bool,
 }
 
+impl Options {
+    /// The legend's items, one per `(id, label, tone)` series in slot order, when the legend
+    /// shows: as set, else `by_default` (RC-CHART-2.1).
+    fn legend(
+        &self,
+        theme: &Theme,
+        by_default: bool,
+        series: &mut dyn Iterator<Item = (&str, &str, Option<Tone>)>,
+    ) -> Option<Vec<frame::LegendItem>> {
+        self.show_legend.unwrap_or(by_default).then(|| {
+            series
+                .enumerate()
+                .map(|(slot, (id, label, tone))| frame::LegendItem {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                    color: series_color(theme, slot, tone),
+                })
+                .collect()
+        })
+    }
+}
+
 /// Adds the shared frame options to a chart builder.
 macro_rules! frame_options {
     () => {

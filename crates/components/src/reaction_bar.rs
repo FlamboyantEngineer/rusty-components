@@ -435,6 +435,7 @@ impl<'a> ReactionBar<'a> {
     }
 }
 
+#[cfg(feature = "conversation")]
 /// A row of emoji buttons, 32 px each, named by their emoji; returns the one pressed. With
 /// `focus_first`, the first takes focus.
 pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Option<String> {
