@@ -378,7 +378,11 @@ impl<'a> PeoplePicker<'a> {
                 .iter_mut()
                 .find(|known| known.id == person.id)
             {
-                Some(known) => known.clone_from(person),
+                Some(known) => {
+                    if known != person {
+                        known.clone_from(person);
+                    }
+                }
                 None => memory.learned.push(person.clone()),
             }
         }
@@ -402,7 +406,12 @@ impl<'a> PeoplePicker<'a> {
             }
         }
         let searching = !memory.query.trim().is_empty();
-        let mut combobox = Combobox::new(salt, self.value)
+        let mut value = self.value;
+        let reborrowed = match &mut value {
+            ComboboxValue::Single(chosen) => ComboboxValue::Single(chosen),
+            ComboboxValue::Multiple(chosen) => ComboboxValue::Multiple(chosen),
+        };
+        let mut combobox = Combobox::new(salt, reborrowed)
             .items(entries)
             .known_options(known)
             .loading(self.loading && searching)
@@ -435,6 +444,12 @@ impl<'a> PeoplePicker<'a> {
             }
             None => {}
         }
+        // Only the chosen people and this search's results stay learned, so the list does not
+        // grow with every search.
+        let chosen = value.ids();
+        memory.learned.retain(|person| {
+            chosen.contains(&person.id) || self.results.iter().any(|found| found.id == person.id)
+        });
         let query_changed = memory.query != before;
         let query = memory.query.clone();
         ui.data_mut(|data| data.insert_temp(memory_id, memory));

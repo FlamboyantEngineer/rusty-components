@@ -396,6 +396,7 @@ fn custom_emoji_have_a_tab() {
 }
 
 /// Chooses the dark waving hand and finds a joined sequence, as a picker that draws tones does.
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
 fn choose_toned_hand_and_find_a_sequence(mut harness: Harness<'_, Lab>) {
     harness.run();
     harness.get_by_role_and_label(Role::RadioGroup, "Skin tone");

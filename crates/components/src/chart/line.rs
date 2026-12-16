@@ -2,10 +2,10 @@
 
 use std::hash::Hash;
 
-use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Pos2, Shape, Stroke, Ui, pos2};
 use rusty_theme::Theme;
 
-use super::frame::{self, LegendItem, Parts, RefAxis, Side, Table, Tick};
+use super::frame::{self, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
@@ -211,6 +211,22 @@ impl LineChart {
     }
 
     fn table(&self, dates: bool) -> Table {
+        // Each series' points by x, earlier points first among equal x, so a row takes the first
+        // point at its x as a search from the start would.
+        let sorted: Vec<Vec<(f64, f64)>> = self
+            .series
+            .iter()
+            .map(|series| {
+                let mut points: Vec<(f64, usize, f64)> = series
+                    .points
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(at, (x, y))| x.read(dates).map(|read| (read, at, *y)))
+                    .collect();
+                points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                points.into_iter().map(|(read, _, y)| (read, y)).collect()
+            })
+            .collect();
         let mut xs: Vec<(f64, XValue)> = self
             .series
             .iter()
@@ -219,25 +235,31 @@ impl LineChart {
             .collect();
         xs.sort_by(|a, b| a.0.total_cmp(&b.0));
         xs.dedup_by(|a, b| super::same(a.0, b.0));
+        // Walks every series alongside the rows: one pass, not a search per cell.
+        let mut next = vec![0; sorted.len()];
+        let rows = xs
+            .iter()
+            .map(|(read, x)| {
+                let cells = sorted.iter().zip(next.iter_mut()).map(|(points, at)| {
+                    while points.get(*at).is_some_and(|point| point.0 < *read) {
+                        *at += 1;
+                    }
+                    points
+                        .get(*at)
+                        .filter(|(other, y)| {
+                            other.partial_cmp(read) == Some(std::cmp::Ordering::Equal)
+                                && y.is_finite()
+                        })
+                        .map_or_else(String::new, |(_, y)| format::number(*y))
+                });
+                std::iter::once(x.text()).chain(cells).collect()
+            })
+            .collect();
         Table {
             columns: std::iter::once(self.category_label.clone())
                 .chain(self.series.iter().map(|series| series.label.clone()))
                 .collect(),
-            rows: xs
-                .iter()
-                .map(|(read, x)| {
-                    std::iter::once(x.text())
-                        .chain(self.series.iter().map(|series| {
-                            series
-                                .points
-                                .iter()
-                                .find(|(other, _)| other.read(dates) == Some(*read))
-                                .filter(|(_, y)| y.is_finite())
-                                .map_or_else(String::new, |(_, y)| format::number(*y))
-                        }))
-                        .collect()
-                })
-                .collect(),
+            rows,
         }
     }
 
@@ -251,21 +273,14 @@ impl LineChart {
         let values = read
             .iter()
             .fold(Spread::EMPTY, |spread, series| spread.merge(series.values));
-        let legend = self
-            .options
-            .show_legend
-            .unwrap_or(self.series.len() > 1 || !memory.hidden.is_empty())
-            .then(|| {
-                self.series
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, series)| LegendItem {
-                        id: series.id.clone(),
-                        label: series.label.clone(),
-                        color: series_color(&theme, slot, series.tone),
-                    })
-                    .collect()
-            });
+        let legend = self.options.legend(
+            &theme,
+            self.series.len() > 1 || !memory.hidden.is_empty(),
+            &mut self
+                .series
+                .iter()
+                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
+        );
         let mut summary = values_summary(read.len(), values, &self.references, false);
         let marked: Vec<String> = self
             .x_references
@@ -308,7 +323,6 @@ impl LineChart {
         dates: bool,
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let width = ui.available_width();
         // The plot leaves 8 above, 24 below and 24 to the right (RC-CHART-4.6).
         let (top, bottom, right) = (8.0, 24.0, 24.0);
         let length = self.height - top - bottom;
@@ -324,14 +338,7 @@ impl LineChart {
         );
         let left =
             frame::widest_label(ui, values.ticks().into_iter().map(|t| values.label(t))) + 12.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, self.height), Sense::hover());
-        let plot = Rect::from_min_max(
-            pos2(rect.min.x + left, rect.min.y + top),
-            pos2(
-                (rect.max.x - right).max(rect.min.x + left),
-                rect.max.y - bottom,
-            ),
-        );
+        let (rect, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
         let values = Linear {
             range: (plot.max.y, plot.min.y),
             ..values
@@ -361,23 +368,9 @@ impl LineChart {
                 })
                 .collect()
         } else {
-            xscale
-                .ticks()
-                .into_iter()
-                .map(|x| Tick {
-                    position: xscale.map(x),
-                    label: xscale.label(x),
-                })
-                .collect()
+            xscale.tick_marks()
         };
-        let y_ticks: Vec<Tick> = values
-            .ticks()
-            .into_iter()
-            .map(|y| Tick {
-                position: values.map(y),
-                label: values.label(y),
-            })
-            .collect();
+        let y_ticks = values.tick_marks();
         frame::paint_axis(ui, plot, Side::Left, &y_ticks, true);
         frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, false);
         frame::paint_references(ui, plot, RefAxis::Up, &self.references, &|value| {
@@ -405,26 +398,39 @@ impl LineChart {
                 );
                 for index in kept {
                     let point = &series.points[index];
-                    let at = point.2.text();
-                    let text = format::number(point.1);
                     marks.push(Mark {
                         key: (series.series.id.clone(), index),
                         row,
                         along: point.0,
                         hit: Hit::Circle(place(point), 3.0),
-                        name: format!("{}, {at}: {text}", series.series.label),
-                        tip: Tip {
-                            title: Some(at),
-                            color,
-                            label: series.series.label.clone(),
-                            value: text,
-                        },
+                        color,
                     });
                 }
             }
             drawn.push((color, series.series.tone == Some(Tone::Neutral), lines));
         }
-        let state = marks::interact(ui, id, memory, &marks, Nav::Series { swap: false }, plot);
+        let describe = |at: usize| {
+            let mark: &Mark = &marks[at];
+            let series = &read[mark.row];
+            let point = &series.points[mark.key.1];
+            let (place, text) = (point.2.text(), format::number(point.1));
+            let name = format!("{}, {place}: {text}", series.series.label);
+            let tip = Tip {
+                title: Some(place),
+                label: series.series.label.clone(),
+                value: text,
+            };
+            (name, tip)
+        };
+        let state = marks::interact(
+            ui,
+            id,
+            memory,
+            &marks,
+            Nav::Series { swap: false },
+            plot,
+            &describe,
+        );
         let painter = ui.painter_at(rect);
         if self.variant == LineVariant::Area {
             for (color, _, lines) in &drawn {
@@ -448,14 +454,14 @@ impl LineChart {
                 continue;
             };
             let fill = if state.is_active(index) {
-                mark.tip.color
+                mark.color
             } else {
                 theme.canvas()
             };
             let stroke = if state.has_ring(index) {
                 Stroke::new(3.0, theme.focus())
             } else {
-                Stroke::new(2.0, mark.tip.color)
+                Stroke::new(2.0, mark.color)
             };
             painter.circle(centre, radius, fill, stroke);
         }

@@ -3,7 +3,7 @@
 use egui::{Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2};
 use rusty_theme::Theme;
 
-use super::{format, path};
+use super::{Spread, format, path};
 use crate::Tone;
 
 /// Line or area.
@@ -101,19 +101,18 @@ impl Sparkline {
 
     /// `Low 4, high 18, last 15`, or `No data` (RC-CHART-13.2).
     pub fn summary(&self) -> String {
-        let finite: Vec<(usize, f64)> = self.finite().collect();
-        let Some(&(_, last)) = finite.last() else {
+        let mut last = None;
+        let spread = Spread::of(self.finite().map(|(_, value)| {
+            last = Some(value);
+            value
+        }));
+        let Some(last) = last else {
             return "No data".to_owned();
         };
-        let low = finite.iter().map(|(_, v)| *v).fold(f64::INFINITY, f64::min);
-        let high = finite
-            .iter()
-            .map(|(_, v)| *v)
-            .fold(f64::NEG_INFINITY, f64::max);
         format!(
             "Low {}, high {}, last {}",
-            format::number(low),
-            format::number(high),
+            format::number(spread.low),
+            format::number(spread.high),
             format::number(last)
         )
     }
@@ -143,15 +142,18 @@ impl Sparkline {
 impl Widget for Sparkline {
     fn ui(self, ui: &mut Ui) -> Response {
         let (rect, response) = ui.allocate_exact_size(self.size, Sense::hover());
-        let name = if self.label.is_empty() {
-            self.summary()
-        } else {
-            self.label.clone()
-        };
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
-        let summary = self.summary();
+        // The name and description are built only when a screen reader asks (egui calls these
+        // closures only then).
+        response.widget_info(|| {
+            let name = if self.label.is_empty() {
+                self.summary()
+            } else {
+                self.label.clone()
+            };
+            WidgetInfo::labeled(Role::Image, true, name)
+        });
         ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_description(summary));
+            .accesskit_node_builder(response.id, |node| node.set_description(self.summary()));
         if !ui.is_rect_visible(rect) {
             return response;
         }

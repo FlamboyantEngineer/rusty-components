@@ -2,10 +2,10 @@
 
 use std::hash::Hash;
 
-use egui::{CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{CornerRadius, Rect, Stroke, StrokeKind, Ui};
 use rusty_theme::Theme;
 
-use super::frame::{self, LegendItem, Parts, RefAxis, Side, Table, Tick};
+use super::frame::{self, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Band, Linear, tick_count};
 use super::{Options, Reference, Spread, format, frame_options, series_color, values_summary};
@@ -183,21 +183,14 @@ impl BarChart {
                 .copied()
                 .filter(|value| value.is_finite()),
         );
-        let legend = self
-            .options
-            .show_legend
-            .unwrap_or(self.series.len() > 1 || !memory.hidden.is_empty())
-            .then(|| {
-                self.series
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, series)| LegendItem {
-                        id: series.id.clone(),
-                        label: series.label.clone(),
-                        color: series_color(&theme, slot, series.tone),
-                    })
-                    .collect()
-            });
+        let legend = self.options.legend(
+            &theme,
+            self.series.len() > 1 || !memory.hidden.is_empty(),
+            &mut self
+                .series
+                .iter()
+                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
+        );
         let table = |_: &frame::Memory| Table {
             columns: std::iter::once(self.category_label.clone())
                 .chain(self.series.iter().map(|series| series.label.clone()))
@@ -288,14 +281,7 @@ impl BarChart {
             let scale = Linear::bounded(extent, fixed, (0.0, length), tick_count(length, 80.0));
             (scale, left)
         };
-        let (rect, _) = ui.allocate_exact_size(vec2(width, self.height), Sense::hover());
-        let plot = Rect::from_min_max(
-            pos2(rect.min.x + left, rect.min.y + top),
-            pos2(
-                (rect.max.x - right).max(rect.min.x + left),
-                rect.max.y - bottom,
-            ),
-        );
+        let (_, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
         let values = Linear {
             range: if vertical {
                 (plot.max.y, plot.min.y)
@@ -314,14 +300,7 @@ impl BarChart {
             0.2,
         );
         let groups = Band::new(shown.len(), (0.0, bands.bandwidth), 0.1);
-        let value_ticks: Vec<Tick> = values
-            .ticks()
-            .into_iter()
-            .map(|value| Tick {
-                position: values.map(value),
-                label: values.label(value),
-            })
-            .collect();
+        let value_ticks = values.tick_marks();
         let category_ticks: Vec<Tick> = self
             .categories
             .iter()
@@ -347,8 +326,7 @@ impl BarChart {
             value.read(false).map(|value| values.map(value))
         });
         let mut marks = Vec::new();
-        let mut colors = Vec::new();
-        for (index, category) in self.categories.iter().enumerate() {
+        for index in 0..self.categories.len() {
             let (mut above, mut below) = (0.0, 0.0);
             for (row, (slot, series)) in shown.iter().enumerate() {
                 let Some(value) = series.values.get(index).copied().filter(|v| v.is_finite())
@@ -376,24 +354,32 @@ impl BarChart {
                 } else {
                     Rect::from_x_y_ranges(a.min(b)..=a.max(b), start..=start + breadth)
                 };
-                let color = series_color(&theme, *slot, series.tone);
-                let text = format::number(value);
                 marks.push(Mark {
                     key: (series.id.clone(), index),
                     row,
                     along: index as f64,
                     hit: Hit::Rect(bar),
-                    name: format!("{}, {category}: {text}", series.label),
-                    tip: Tip {
-                        title: Some(category.clone()),
-                        color,
-                        label: series.label.clone(),
-                        value: text,
-                    },
+                    color: series_color(&theme, *slot, series.tone),
                 });
-                colors.push(color);
             }
         }
+        let describe = |at: usize| {
+            let mark: &Mark = &marks[at];
+            let (series, index) = (shown[mark.row].1, mark.key.1);
+            let category = &self.categories[index];
+            let text = series
+                .values
+                .get(index)
+                .copied()
+                .map_or_else(String::new, format::number);
+            let name = format!("{}, {category}: {text}", series.label);
+            let tip = Tip {
+                title: Some(category.clone()),
+                label: series.label.clone(),
+                value: text,
+            };
+            (name, tip)
+        };
         let state = marks::interact(
             ui,
             id,
@@ -401,9 +387,11 @@ impl BarChart {
             &marks,
             Nav::Series { swap: !vertical },
             plot,
+            &describe,
         );
         let painter = ui.painter();
-        for (index, (mark, color)) in marks.iter().zip(colors).enumerate() {
+        for (index, mark) in marks.iter().enumerate() {
+            let color = mark.color;
             let Hit::Rect(bar) = mark.hit else { continue };
             let fill = if state.is_active(index) {
                 color.gamma_multiply(0.8)

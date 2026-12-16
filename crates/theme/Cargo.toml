@@ -8,9 +8,11 @@ license = "MIT AND OFL-1.1"
 repository.workspace = true
 
 [features]
-default = ["geist"]
+default = ["geist", "fallback-fonts"]
 ## Embeds Geist and Geist Mono (SIL Open Font License, fonts/OFL.txt) and installs them.
 geist = []
+## Keeps egui's own text fonts (Hack and Ubuntu Light) as fallbacks for the glyphs Geist lacks.
+fallback-fonts = ["egui/default_fonts"]
 
 [dependencies]
 egui.workspace = true

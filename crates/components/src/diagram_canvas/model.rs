@@ -376,10 +376,23 @@ pub fn node_links(
     nodes: &[DiagramNode],
     edges: &[DiagramEdge],
 ) -> (Vec<DiagramLink>, Vec<DiagramLink>) {
-    let labels: HashMap<&str, &str> = nodes
+    links_by_label(id, &node_labels(nodes), edges)
+}
+
+/// Each node's label by id, for [`links_by_label`].
+pub(crate) fn node_labels(nodes: &[DiagramNode]) -> HashMap<&str, &str> {
+    nodes
         .iter()
         .map(|node| (node.id.as_str(), node.label.as_str()))
-        .collect();
+        .collect()
+}
+
+/// [`node_links`] with the labels already gathered, for callers that list every node.
+pub(crate) fn links_by_label(
+    id: &str,
+    labels: &HashMap<&str, &str>,
+    edges: &[DiagramEdge],
+) -> (Vec<DiagramLink>, Vec<DiagramLink>) {
     let link = |edge: &DiagramEdge, other: &str| {
         labels.get(other).map(|label| DiagramLink {
             edge: edge.id.clone(),

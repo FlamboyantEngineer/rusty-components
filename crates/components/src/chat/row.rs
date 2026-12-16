@@ -1,6 +1,8 @@
 //! One message of the chat: its view, parts, actions, reactions, readers and thinking line
 //! (RC-CHAT-1.2 to 1.5, RC-CHAT-2, RC-CHAT-3).
 
+use std::borrow::Cow;
+
 use egui::Ui;
 
 use super::model::{awaits_reader, has_written_text, read_message_text, to_excerpt};
@@ -138,8 +140,15 @@ pub(super) fn draw(
         );
     }
 
+    let held = actions.has_commands() && actions.is_open(ui.ctx());
+    if held {
+        if state.actions_open.as_deref() != Some(message.id.as_str()) {
+            state.actions_open = Some(message.id.clone());
+        }
+    } else if state.actions_open.as_deref() == Some(message.id.as_str()) {
+        state.actions_open = None;
+    }
     if actions.has_commands() {
-        let held = actions.is_open(ui.ctx());
         view = view
             .actions_held(held)
             .actions(|ui| bar = Some(actions.bar(ui)));
@@ -283,29 +292,32 @@ fn preset_width(chat: &Chat<'_>, sent: bool) -> Option<ChatWidth> {
 
 /// The parts a message shows: a standard chat draws no reasoning, tool calls, questions or
 /// plans (RC-CHAT-1.6).
-fn shown_parts(chat: &Chat<'_>, message: &ChatMessageData) -> Vec<ChatPart> {
-    if drives_assistant(chat) {
-        return message.parts.clone();
+fn shown_parts<'m>(chat: &Chat<'_>, message: &'m ChatMessageData) -> Cow<'m, [ChatPart]> {
+    let hidden = |part: &ChatPart| {
+        matches!(
+            part,
+            ChatPart::Reasoning(_)
+                | ChatPart::ToolCall(_)
+                | ChatPart::Question(_)
+                | ChatPart::Plan(_)
+        )
+    };
+    if drives_assistant(chat) || !message.parts.iter().any(hidden) {
+        return Cow::Borrowed(&message.parts);
     }
-    message
-        .parts
-        .iter()
-        .filter(|part| {
-            !matches!(
-                part,
-                ChatPart::Reasoning(_)
-                    | ChatPart::ToolCall(_)
-                    | ChatPart::Question(_)
-                    | ChatPart::Plan(_)
-            )
-        })
-        .cloned()
-        .collect()
+    Cow::Owned(
+        message
+            .parts
+            .iter()
+            .filter(|part| !hidden(part))
+            .cloned()
+            .collect(),
+    )
 }
 
 /// The commands a message offers (RC-CHAT-2.1).
 fn actions_of<'m>(
-    chat: &Chat<'_>,
+    chat: &'m Chat<'_>,
     message: &'m ChatMessageData,
     text: &'m str,
     assistant: bool,
@@ -331,7 +343,7 @@ fn actions_of<'m>(
     if offered && commands.ratings && complete && author_is_assistant && drives_assistant(chat) {
         actions = actions
             .ratings(true)
-            .feedback_reasons(chat.feedback_reasons.iter().cloned());
+            .feedback_reasons_of(&chat.feedback_reasons);
     }
     if !assistant && offered {
         actions = actions

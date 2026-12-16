@@ -46,51 +46,59 @@ fn describe(selection: &EmojiSelection) -> String {
     }
 }
 
+/// The note of the first section: the web labs bundle no Twemoji images (RC-LABS-2.2).
+#[cfg(not(target_arch = "wasm32"))]
+const NOTE: &str = "Color emoji from the system's emoji font, as ui-components draws them, falling back to the bundled Twemoji images (CC-BY 4.0, Twitter and contributors) for an emoji the font lacks; switch to compare. Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.";
+#[cfg(target_arch = "wasm32")]
+const NOTE: &str = "Color emoji from the browser's emoji font, as ui-components draws them; switch to compare with the font's monochrome glyphs. The web labs bundle no Twemoji images: the native labs show them. Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.";
+
+/// The art switch: the native labs also offer the bundled Twemoji images.
+#[cfg(not(target_arch = "wasm32"))]
+const ARTS: [(EmojiArt, &str); 3] = [
+    (EmojiArt::System, "System font"),
+    (EmojiArt::Twemoji, "Twemoji"),
+    (EmojiArt::Font, "Monochrome"),
+];
+#[cfg(target_arch = "wasm32")]
+const ARTS: [(EmojiArt, &str); 2] = [
+    (EmojiArt::System, "System font"),
+    (EmojiArt::Font, "Monochrome"),
+];
+
 /// Emoji pickers: inline with recent and custom emoji, from a button, and narrowed.
 pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
     install_lab_images(ui.ctx());
-    section(
-        ui,
-        "Choose an emoji",
-        "Color emoji from the system's emoji font, as ui-components draws them, falling back to the bundled Twemoji images (CC-BY 4.0, Twitter and contributors) for an emoji the font lacks; switch to compare. Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.",
-        |ui| {
-            ui.add(
-                SegmentedChoice::new(
-                    &mut state.art,
-                    [
-                        (EmojiArt::System, "System font"),
-                        (EmojiArt::Twemoji, "Twemoji"),
-                        (EmojiArt::Font, "Monochrome"),
-                    ],
-                )
-                .size(Size::Sm),
-            );
-            let font = system_emoji_font();
-            caption(
-                ui,
-                &match (state.art, font) {
-                    (EmojiArt::System, Some(font)) => format!("Drawn in {font}"),
-                    (EmojiArt::System, None) => {
+    section(ui, "Choose an emoji", NOTE, |ui| {
+        ui.add(SegmentedChoice::new(&mut state.art, ARTS).size(Size::Sm));
+        let font = system_emoji_font();
+        caption(
+            ui,
+            &match (state.art, font) {
+                (EmojiArt::System, Some(font)) => format!("Drawn in {font}"),
+                (EmojiArt::System, None) => {
+                    if cfg!(target_arch = "wasm32") {
+                        "No color emoji font: drawn in the font's monochrome glyphs".to_owned()
+                    } else {
                         "No system color emoji font: drawn from Twemoji".to_owned()
                     }
-                    (EmojiArt::Twemoji, _) => "Drawn from the bundled Twemoji images".to_owned(),
-                    (EmojiArt::Font, _) => "Drawn in the font's monochrome glyphs".to_owned(),
-                },
-            );
-            ui.add_space(8.0);
-            let picker = EmojiPicker::new("inline")
-                .art(state.art)
-                .custom_emoji(custom_emoji())
-                .recent(&mut state.recent)
-                .skin_tone(&mut state.tone)
-                .show(ui);
-            if let Some(selection) = &picker.chosen {
-                state.chosen.push_str(&selection.text());
-                caption(ui, &format!("Last chosen: {}", describe(selection)));
-            }
-            caption(ui, &format!("Chosen: {}", state.chosen));
-        },
-    );
+                }
+                (EmojiArt::Twemoji, _) => "Drawn from the bundled Twemoji images".to_owned(),
+                (EmojiArt::Font, _) => "Drawn in the font's monochrome glyphs".to_owned(),
+            },
+        );
+        ui.add_space(8.0);
+        let picker = EmojiPicker::new("inline")
+            .art(state.art)
+            .custom_emoji(custom_emoji())
+            .recent(&mut state.recent)
+            .skin_tone(&mut state.tone)
+            .show(ui);
+        if let Some(selection) = &picker.chosen {
+            state.chosen.push_str(&selection.text());
+            caption(ui, &format!("Last chosen: {}", describe(selection)));
+        }
+        caption(ui, &format!("Chosen: {}", state.chosen));
+    });
     section(
         ui,
         "From a button",

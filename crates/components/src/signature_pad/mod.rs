@@ -101,6 +101,39 @@ struct Memory {
     message: Option<String>,
     /// The typed name before it is committed.
     typing: bool,
+    /// The held image's source as last registered with egui's loaders, so a steady frame
+    /// neither decodes nor hashes the data URL again.
+    image: Option<ShownImage>,
+}
+
+/// A held image source registered with egui's loaders under `uri`.
+#[derive(Clone, Debug)]
+struct ShownImage {
+    key: SourceKey,
+    uri: String,
+}
+
+/// A cheap identity of a data URL: where its text lives, its length and a hash of its two ends.
+/// The full hash (in the URI) is taken only when this key changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SourceKey {
+    address: usize,
+    len: usize,
+    ends: u64,
+}
+
+impl SourceKey {
+    fn of(src: &str) -> Self {
+        const END: usize = 256;
+        let bytes = src.as_bytes();
+        let head = &bytes[..bytes.len().min(END)];
+        let tail = &bytes[bytes.len().saturating_sub(END)..];
+        Self {
+            address: src.as_ptr() as usize,
+            len: src.len(),
+            ends: hash_bytes(&[head, tail]),
+        }
+    }
 }
 
 /// A field for a signature: drawn with the pointer as smoothed strokes with Undo stroke and
@@ -227,9 +260,12 @@ impl<'a> SignaturePad<'a> {
                     let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
                     let was_shown = validation_was_shown(ui, id, options.validation_mode);
                     let status = decide(value, was_shown).status;
-                    let dirty_before = committed
-                        .as_ref()
-                        .is_some_and(|committed| committed != value);
+                    let differs = |value: &Option<SignatureValue>| {
+                        committed
+                            .as_ref()
+                            .is_some_and(|committed| committed != value)
+                    };
+                    let dirty_before = differs(value);
                     let mut outcome = Outcome::default();
                     let mode = shown_mode(value.as_ref(), &modes, &memory);
                     let control = ui
@@ -282,9 +318,11 @@ impl<'a> SignaturePad<'a> {
                                 };
                                 let control = match chosen {
                                     SignatureMode::Draw => {
+                                        forget_image(ui, &mut memory);
                                         draw_mode(ui, id, value, &look, &mut memory, &mut outcome)
                                     }
                                     SignatureMode::Type => {
+                                        forget_image(ui, &mut memory);
                                         type_mode(ui, id, value, &look, &mut memory, &mut outcome)
                                     }
                                     SignatureMode::Image => {
@@ -323,11 +361,13 @@ impl<'a> SignaturePad<'a> {
                         )
                         .inner;
                     let (control, chosen) = control;
-                    let restore = (options.show_restore_button
-                        && committed
-                            .as_ref()
-                            .is_some_and(|committed| committed != value)
-                        && !locked)
+                    // Unchanged this frame, the value is as dirty as it was before.
+                    let dirty_now = if outcome.changed {
+                        differs(value)
+                    } else {
+                        dirty_before
+                    };
+                    let restore = (options.show_restore_button && dirty_now && !locked)
                         .then(|| restore_button(ui, id, &options.label, options.size));
                     if let Some(restore) = &restore {
                         outcome.focus_within |= restore.has_focus();
@@ -347,6 +387,11 @@ impl<'a> SignaturePad<'a> {
                         outcome.focus_within,
                     );
                     let (validation, actual) = crate::form::split(shown, decide(value, true));
+                    let dirty = if outcome.changed {
+                        differs(value)
+                    } else {
+                        dirty_now
+                    };
                     let mut response = control;
                     if outcome.changed {
                         response.mark_changed();
@@ -366,9 +411,7 @@ impl<'a> SignaturePad<'a> {
                             response,
                             changed: outcome.changed,
                             committed: outcome.committed,
-                            dirty: committed
-                                .as_ref()
-                                .is_some_and(|committed| committed != value),
+                            dirty,
                             validation,
                             mode: chosen,
                             upload_requested: outcome.upload,
@@ -673,25 +716,20 @@ fn image_mode(
 ) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    let held = match value {
-        Some(SignatureValue::Image(image)) if !image.src.is_empty() => Some(image.clone()),
+    let held = match &*value {
+        Some(SignatureValue::Image(image)) if !image.src.is_empty() => Some(image),
         _ => None,
     };
     let (rect, area) = ui.allocate_exact_size(area_size(ui), Sense::hover());
     paint_control_frame(ui.painter(), rect, &theme, look.state);
     // `.ui-signature-pad__image-surface { padding: 8px }`, the image fitted inside it.
     let inner = rect.shrink(8.0);
-    let mut description = strings::SIGNATURE_IMAGE_EMPTY.to_owned();
-    if let Some(image) = &held {
-        description = format!("{} × {}", image.width, image.height);
+    let has_image = held.is_some();
+    let description = if let Some(image) = held {
+        let description = format!("{} × {}", image.width, image.height);
         let fitted = fit(inner, image.width, image.height);
-        let shown = image::data_url_bytes(&image.src).and_then(|bytes| {
-            let uri = format!(
-                "bytes://signature-{}.{}",
-                hash(&image.src),
-                extension(&image.mime)
-            );
-            let picture = egui::Image::from_bytes(uri, bytes);
+        let shown = registered_image(ui, image, memory).and_then(|uri| {
+            let picture = egui::Image::from_uri(uri);
             picture
                 .load_for_size(ui.ctx(), fitted.size())
                 .is_ok()
@@ -704,9 +742,12 @@ fn image_mode(
             let text = format!("{} · {description}", image.mime);
             hint(ui, inner, &text, &theme);
         }
+        description
     } else {
+        forget_image(ui, memory);
         hint(ui, inner, strings::SIGNATURE_IMAGE_EMPTY, &theme);
-    }
+        strings::SIGNATURE_IMAGE_EMPTY.to_owned()
+    };
     let label = look.label.to_owned();
     area.widget_info(|| WidgetInfo::labeled(Role::Image, look.enabled, &label));
     ui.ctx()
@@ -726,7 +767,7 @@ fn image_mode(
             look,
             false,
         );
-        let clear = action(ui, Glyph::Trash, strings::CLEAR, look, held.is_none());
+        let clear = action(ui, Glyph::Trash, strings::CLEAR, look, !has_image);
         outcome.focus_within |= upload.has_focus() || paste.has_focus() || clear.has_focus();
         outcome.upload = upload.clicked();
         outcome.paste = paste.clicked();
@@ -768,10 +809,43 @@ fn fit(area: Rect, width: u32, height: u32) -> Rect {
     Rect::from_center_size(area.center(), vec2(width * scale, height * scale))
 }
 
-fn hash(text: &str) -> u64 {
+/// The URI under which `image` is registered with egui's bytes loader. The data URL is decoded
+/// and hashed only when its source changed or the loader no longer holds it; the previous
+/// source is then forgotten, so replaced images do not stay in egui's caches.
+fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Option<String> {
+    let key = SourceKey::of(&image.src);
+    if let Some(shown) = &memory.image
+        && shown.key == key
+        && ui.ctx().try_load_bytes(&shown.uri).is_ok()
+    {
+        return Some(shown.uri.clone());
+    }
+    forget_image(ui, memory);
+    let bytes = image::data_url_bytes(&image.src)?;
+    let uri = format!(
+        "bytes://signature-{}.{}",
+        hash_bytes(&[image.src.as_bytes()]),
+        extension(&image.mime)
+    );
+    ui.ctx().include_bytes(uri.clone(), bytes);
+    memory.image = Some(ShownImage {
+        key,
+        uri: uri.clone(),
+    });
+    Some(uri)
+}
+
+/// Releases the image last registered, if any.
+fn forget_image(ui: &Ui, memory: &mut Memory) {
+    if let Some(shown) = memory.image.take() {
+        ui.ctx().forget_image(&shown.uri);
+    }
+}
+
+fn hash_bytes(parts: &[&[u8]]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hasher);
+    parts.hash(&mut hasher);
     hasher.finish()
 }
 

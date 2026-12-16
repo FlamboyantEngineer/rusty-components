@@ -210,6 +210,7 @@ pub(crate) fn entrance<R>(
     inner
 }
 
+#[cfg(feature = "conversation")]
 /// Shows `content` while `open`, its height easing open and closed over `seconds` with the
 /// content clipped to it, as a panel with `transition: height` does (RC-MOTION-1.6). Returns
 /// what `content` returned while it is drawn.

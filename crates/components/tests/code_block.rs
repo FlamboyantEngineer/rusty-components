@@ -114,3 +114,57 @@ fn overflowing_code_takes_focus() {
     short.run();
     assert!(!short.get_by_label(long).accesskit_node().is_focused());
 }
+
+/// Every painted text section of the last frame: its text, colour and whether it is italic.
+fn painted_sections(harness: &Harness<'_, Host>) -> Vec<(String, egui::Color32, bool)> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32, bool)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
+            egui::Shape::Text(text) => {
+                let job = &text.galley.job;
+                for section in &job.sections {
+                    out.push((
+                        job.text[section.byte_range.start.0..section.byte_range.end.0].to_owned(),
+                        section.format.color,
+                        section.format.italics,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &harness.output().shapes {
+        collect(&clipped.shape, &mut out);
+    }
+    out
+}
+
+// RC-CODE-BLOCK-1.4: code is coloured by its tokens' types, on every line a token reaches:
+// keywords in the accent ink, strings in the success tone, numbers in the warning tone and
+// comments muted and italic, also across a line break.
+#[test]
+fn colours_tokens_by_type() {
+    let code = "const a = \"text\"; /* one\n two */ 42\nlet b = 7;\n";
+    let mut harness = harness(|code| CodeBlock::new(code).language("javascript"), code);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let sections = painted_sections(&harness);
+    let style = |text: &str| {
+        sections
+            .iter()
+            .find(|(section, _, _)| section == text)
+            .map(|(_, color, italics)| (*color, *italics))
+    };
+    let warning = theme.tokens.warning.color();
+    assert_eq!(style("const"), Some((theme.accent_ink(), false)));
+    assert_eq!(style("let"), Some((theme.accent_ink(), false)));
+    assert_eq!(
+        style("\"text\""),
+        Some((theme.tokens.success.color(), false))
+    );
+    assert_eq!(style("/* one"), Some((theme.muted(), true)));
+    assert_eq!(style(" two */"), Some((theme.muted(), true)));
+    assert_eq!(style("42"), Some((warning, false)));
+    assert_eq!(style("7"), Some((warning, false)));
+}

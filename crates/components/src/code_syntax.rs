@@ -160,10 +160,7 @@ impl<'a> Reader<'a> {
         if language == "json" {
             return Some(Reader::Json);
         }
-        presets()
-            .iter()
-            .find(|(name, _)| *name == language)
-            .map(|(_, syntax)| Reader::Syntax(syntax))
+        preset_syntax(language).map(Reader::Syntax)
     }
 
     fn step(self, source: &str, offset: usize) -> (usize, Option<&'a str>) {
@@ -497,39 +494,37 @@ pub fn is_plain_text_language(name: &str) -> bool {
     )
 }
 
-/// The compiled presets, made once.
-fn presets() -> &'static [(&'static str, CodeSyntax)] {
-    static PRESETS: OnceLock<Vec<(&'static str, CodeSyntax)>> = OnceLock::new();
-    PRESETS.get_or_init(|| {
-        [
-            "javascript",
-            "typescript",
-            "html",
-            "css",
-            "sql",
-            "python",
-            "java",
-            "c",
-            "cpp",
-            "yaml",
-            "xml",
-            "shell",
-            "markdown",
-        ]
-        .into_iter()
-        .filter_map(|language| {
-            preset(language).map(|rules| {
-                (
-                    language,
-                    CodeSyntax {
-                        rules,
-                        word_starts: true,
-                    },
-                )
+/// The languages with a preset, in the order of their compiled rules below.
+const PRESET_LANGUAGES: [&str; 13] = [
+    "javascript",
+    "typescript",
+    "html",
+    "css",
+    "sql",
+    "python",
+    "java",
+    "c",
+    "cpp",
+    "yaml",
+    "xml",
+    "shell",
+    "markdown",
+];
+
+/// The compiled preset for `language`, made the first time that language is read, so showing
+/// one language never compiles the others' rules.
+fn preset_syntax(language: &str) -> Option<&'static CodeSyntax> {
+    static PRESETS: [OnceLock<Option<CodeSyntax>>; PRESET_LANGUAGES.len()] =
+        [const { OnceLock::new() }; PRESET_LANGUAGES.len()];
+    let at = PRESET_LANGUAGES.iter().position(|name| *name == language)?;
+    PRESETS[at]
+        .get_or_init(|| {
+            preset(language).map(|rules| CodeSyntax {
+                rules,
+                word_starts: true,
             })
         })
-        .collect()
-    })
+        .as_ref()
 }
 
 /// The tokens of `code` in the preset `language` names, or `None` for plain text or an unknown
@@ -547,6 +542,15 @@ fn json_step(source: &str, at: usize) -> (usize, Option<&'static str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-CODE-BLOCK-1.4: every preset compiles on its own, and a name without one has none.
+    #[test]
+    fn compiles_each_preset_on_its_own() {
+        for language in PRESET_LANGUAGES {
+            assert!(preset_syntax(language).is_some(), "{language}");
+        }
+        assert!(preset_syntax("klingon").is_none());
+    }
 
     // RC-CODE-EDITOR-1.2: reading again around an edit gives exactly the tokens a whole reading
     // gives, for presets, custom syntax and JSON, across lines and multi-line forms.
