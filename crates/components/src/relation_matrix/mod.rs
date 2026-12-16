@@ -669,18 +669,18 @@ impl Run<'_, '_> {
             Sense::CLICK
         };
         let response = ui.interact(rect, id, sense);
-        let (label, value) = self.cell_text(part);
         let role = match part {
             Part::Corner | Part::Column(_) => accesskit::Role::ColumnHeader,
             Part::Row(_) => accesskit::Role::RowHeader,
             Part::Body(..) => accesskit::Role::Cell,
         };
-        response.widget_info(|| WidgetInfo::labeled(role, true, &label));
+        // The name and value are built only when egui asks for them (a screen reader or an event).
+        response.widget_info(|| WidgetInfo::labeled(role, true, self.cell_text(part).0));
         ui.ctx().accesskit_node_builder(id, |node| {
             node.set_row_index(spot.row);
             node.set_column_index(spot.column);
-            if let Some(value) = &value {
-                node.set_value(value.clone());
+            if let Some(value) = self.cell_text(part).1 {
+                node.set_value(value);
             }
         });
         if is_current && self.refocus {
