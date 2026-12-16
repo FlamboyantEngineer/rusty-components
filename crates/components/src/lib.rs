@@ -90,6 +90,8 @@ mod comment_thread;
 mod common;
 mod compare_blocks;
 mod compare_trees;
+#[cfg(feature = "conversation")]
+mod completion;
 mod completion_list;
 mod condition_builder;
 mod content;

@@ -8,6 +8,7 @@ mod filter;
 mod group;
 mod history;
 mod layout;
+mod order;
 mod reorder;
 mod rows;
 mod sizing;
@@ -445,6 +446,7 @@ pub struct Table<'a, T> {
     tree_column: Option<String>,
     reorder: Option<DragTrigger>,
     can_move: Option<RowTest<'a, T>>,
+    revision: Option<u64>,
 }
 
 impl<'a, T> Table<'a, T> {
@@ -498,6 +500,7 @@ impl<'a, T> Table<'a, T> {
             tree_column: None,
             reorder: None,
             can_move: None,
+            revision: None,
         }
     }
 
@@ -671,6 +674,15 @@ impl<'a, T> Table<'a, T> {
     /// Bounds the scroll area's height; the table grows to its rows without it.
     pub fn max_height(mut self, height: f32) -> Self {
         self.max_height = Some(height);
+        self
+    }
+
+    /// The owner's revision of the rows: a number that changes whenever the rows, or what the
+    /// columns' closures return for them, change. While it holds, the table keeps the rows'
+    /// filtered and sorted order between passes instead of working it out on every frame;
+    /// without it the table works it out on every frame.
+    pub fn revision(mut self, revision: u64) -> Self {
+        self.revision = Some(revision);
         self
     }
 
