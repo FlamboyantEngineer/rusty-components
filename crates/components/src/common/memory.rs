@@ -66,13 +66,11 @@ pub(crate) fn remove<T: Temp + Default>(ctx: &Context, id: Id) -> Option<T> {
 
 /// Moves the state under `id` out, leaving the default in its slot: no clone of its maps or
 /// strings. Give it back with [`put_state`] on every path, early returns included.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn take_state<T: Temp + Default>(ctx: &Context, id: Id) -> T {
     ctx.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<T>(id)))
 }
 
 /// Puts state taken with [`take_state`] back into its slot (no new allocation for the slot).
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn put_state<T: Temp + Default>(ctx: &Context, id: Id, state: T) {
     ctx.data_mut(|data| *data.get_temp_mut_or_default::<T>(id) = state);
 }

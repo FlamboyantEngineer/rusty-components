@@ -273,7 +273,7 @@ impl<'a> DashboardGrid<'a> {
         mut content: impl FnMut(&mut Ui, &DashboardItem),
     ) -> DashboardGridResponse {
         let id = ui.make_persistent_id(("dashboard-grid", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let theme = Theme::of(ui);
         let announcer = self
             .announcer
@@ -391,7 +391,7 @@ impl<'a> DashboardGrid<'a> {
         if out.repaint {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        crate::common::memory::put_state(ui.ctx(), id, memory);
         DashboardGridResponse {
             response,
             changed: out.changed,

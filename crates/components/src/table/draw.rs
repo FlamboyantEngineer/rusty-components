@@ -25,7 +25,7 @@ use super::{
     reorder,
     rows::next_sort,
     sizing::{ColumnWidth, Track, track_widths},
-    tree::{Forest, Node, NodeKind, RowPin, lay_out},
+    tree::{Forest, Node, NodeKind, RowPin, detail_key, lay_out},
 };
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
@@ -246,7 +246,7 @@ pub(super) fn show<T>(
     mut cell: impl FnMut(&mut Ui, &T, TableSlot<'_>),
 ) -> TableResponse {
     let id = table.id(ui);
-    let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
     let theme = Theme::of(ui);
     let mut query_changed = false;
     let mut layout_changed = false;
@@ -341,7 +341,7 @@ pub(super) fn show<T>(
     if memory.refocus {
         ui.ctx().request_repaint();
     }
-    ui.data_mut(|data| data.insert_temp(id, memory));
+    crate::common::memory::put_state(ui.ctx(), id, memory);
     TableResponse {
         response,
         sort_changed: done.sort_changed,
@@ -1568,6 +1568,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let known = self.memory.detail_heights.get(&key).copied().unwrap_or(0.0);
         if (height - known).abs() > 0.5 {
             self.memory.detail_heights.insert(key, height);
+            // Forget the heights of rows the table no longer presents, so the map stays bounded.
+            if self.memory.detail_heights.len() > self.presented.len() {
+                let kept: BTreeSet<String> =
+                    self.presented.iter().map(|key| detail_key(key)).collect();
+                self.memory
+                    .detail_heights
+                    .retain(|key, _| kept.contains(key));
+            }
             ui.ctx().request_repaint();
         }
         if is_current {

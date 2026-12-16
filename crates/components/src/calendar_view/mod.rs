@@ -406,7 +406,7 @@ impl<'a> CalendarView<'a> {
     /// Shows the calendar.
     pub fn show(self, ui: &mut Ui) -> CalendarViewResponse {
         let id = ui.make_persistent_id(("calendar-view", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         // A view that is not allowed draws the default view, else the first allowed one.
         let view = if self.views.contains(&self.state.view) {
             self.state.view
@@ -505,7 +505,7 @@ impl<'a> CalendarView<'a> {
         if view_changed {
             self.state.view = chosen;
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        crate::common::memory::put_state(ui.ctx(), id, memory);
         if date_changed || view_changed || out.change.is_some() {
             ui.ctx().request_repaint();
         }
