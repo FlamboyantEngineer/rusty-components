@@ -5,6 +5,8 @@ use egui::{
     Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
+use std::borrow::Cow;
+
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
@@ -86,6 +88,9 @@ struct Memory {
     shown: bool,
     /// The expanded branches of an open tree.
     expanded: Vec<String>,
+    /// The widest label's width and the key of the labels it was measured on
+    /// (RC-SELECT-FIELD-2.2).
+    widest: Option<(u64, f32)>,
 }
 
 /// The id that stands for no value in a single select's list (`emptyLabel`).
@@ -98,7 +103,7 @@ pub struct SelectField<'a> {
     id_salt: IdSalt,
     label: String,
     value: SelectValue<'a>,
-    options: Vec<PickerEntry>,
+    options: Cow<'a, [PickerEntry]>,
     placeholder: Option<String>,
     description: Option<String>,
     help: crate::FieldHelp,
@@ -130,7 +135,7 @@ impl<'a> SelectField<'a> {
             id_salt: IdSalt::new(&label),
             label,
             value,
-            options: Vec::new(),
+            options: Cow::Borrowed(&[]),
             placeholder: None,
             description: None,
             help: crate::FieldHelp::default(),
@@ -174,7 +179,14 @@ impl<'a> SelectField<'a> {
 
     /// The options and groups (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
     pub fn options(mut self, entries: impl IntoIterator<Item = impl Into<PickerEntry>>) -> Self {
-        self.options = entries.into_iter().map(Into::into).collect();
+        self.options = Cow::Owned(entries.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// The options and groups, borrowed: an owner that keeps its list hands it over without a
+    /// copy each frame (RC-SELECT-FIELD-3.2, RC-SELECT-FIELD-7.1).
+    pub fn options_ref(mut self, entries: &'a [PickerEntry]) -> Self {
+        self.options = Cow::Borrowed(entries);
         self
     }
 
@@ -322,22 +334,31 @@ impl<'a> SelectField<'a> {
 }
 
 /// `true` when the option's label or description holds `filter`, ignoring case and accents.
-fn matches_filter(option: &PickerOption, filter: &str) -> bool {
-    let options = MatchOptions {
-        ignore_accents: true,
-        ..MatchOptions::default()
-    };
-    let needle = normalize_match_text(filter.trim(), options);
+const FILTER_MATCH: MatchOptions = MatchOptions {
+    match_words: false,
+    ignore_accents: true,
+};
+
+/// `true` when the option's label or description holds `needle` (already normalized), ignoring
+/// case and accents.
+fn matches_filter(option: &PickerOption, needle: &str) -> bool {
+    let options = FILTER_MATCH;
     needle.is_empty()
-        || normalize_match_text(&option.label, options).contains(&needle)
+        || normalize_match_text(&option.label, options).contains(needle)
         || option
             .description
             .as_deref()
-            .is_some_and(|text| normalize_match_text(text, options).contains(&needle))
+            .is_some_and(|text| normalize_match_text(text, options).contains(needle))
 }
 
-/// The entries left by `filter`; groups none of whose options match are hidden.
-fn filter_entries(entries: &[PickerEntry], filter: &str) -> Vec<PickerEntry> {
+/// The entries left by `filter`; groups none of whose options match are hidden. Without a
+/// filter the entries are borrowed as they are.
+fn filter_entries<'e>(entries: &'e [PickerEntry], filter: &str) -> Cow<'e, [PickerEntry]> {
+    let needle = normalize_match_text(filter.trim(), FILTER_MATCH);
+    if needle.is_empty() {
+        return Cow::Borrowed(entries);
+    }
+    let filter = needle.as_str();
     entries
         .iter()
         .filter_map(|entry| match entry {
@@ -423,17 +444,23 @@ impl SelectField<'_> {
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
         let editable = self.enabled && !self.read_only && ui.is_enabled();
         let multiple = matches!(self.value, SelectValue::Multiple(_));
-        let mut entries = self.options.clone();
-        if let (Some(label), false) = (&self.empty_label, multiple) {
-            entries.insert(0, PickerOption::new(EMPTY_ID, label.clone()).into());
-        }
+        let options = std::mem::take(&mut self.options);
+        let mut entries: Cow<'_, [PickerEntry]> = match (&self.empty_label, multiple) {
+            (Some(label), false) => {
+                let mut with_empty = Vec::with_capacity(options.len() + 1);
+                with_empty.push(PickerOption::new(EMPTY_ID, label.clone()).into());
+                with_empty.extend(options.iter().cloned());
+                Cow::Owned(with_empty)
+            }
+            _ => Cow::Borrowed(&options),
+        };
         let ids = self.value.ids();
         // A tree lists its visible nodes as options; every node, read as the value display
         // asks, names the chosen ones (RC-SELECT-FIELD-9.2, RC-SELECT-FIELD-9.4).
         let tree_nodes = self.tree.take();
         let index = tree_nodes.as_deref().map(TreeIndex::new);
         let mut tree_looks = None;
-        let mut lookup = entries.clone();
+        let mut lookup: Cow<'_, [PickerEntry]> = Cow::Borrowed(&entries);
         if let Some(index) = &index {
             if !memory.open {
                 memory.expanded = index.expanded_for(&ids);
@@ -441,7 +468,7 @@ impl SelectField<'_> {
             let visible = index.visible(&memory.expanded, &memory.filter);
             let chosen = index.chosen(&ids, multiple && self.propagation);
             let (options, looks) = index.row_options(&visible, &chosen);
-            entries = options.into_iter().map(PickerEntry::from).collect();
+            entries = Cow::Owned(options.into_iter().map(PickerEntry::from).collect());
             tree_looks = Some(looks);
             lookup = index
                 .nodes
@@ -458,7 +485,8 @@ impl SelectField<'_> {
                     option.disabled = node.disabled;
                     option.into()
                 })
-                .collect();
+                .collect::<Vec<_>>()
+                .into();
         }
         let option_count = picker_options(&lookup).count();
         let filterable = index.is_some() || self.filterable.unwrap_or(option_count > 10);
@@ -514,16 +542,39 @@ impl SelectField<'_> {
 
         // Width: the widest label, the padding, the 6 px gap, the chevron and the border
         // (RC-SELECT-FIELD-2.2).
-        let widest = picker_options(&lookup)
-            .map(|option| option.label.as_str())
-            .chain([placeholder.as_str()])
-            .map(|label| galley(ui, label, font.clone()).size().x)
-            .chain(multiple.then(|| {
-                galley(ui, strings::selected_count(option_count), font.clone())
-                    .size()
-                    .x
-            }))
-            .fold(0.0, f32::max);
+        // Measured again only when a label, the font or the count changes, as ui-components'
+        // `useWidestTextWidth` memoizes it.
+        let widest_key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for option in picker_options(&lookup) {
+                option.label.hash(&mut hasher);
+            }
+            placeholder.hash(&mut hasher);
+            multiple.hash(&mut hasher);
+            option_count.hash(&mut hasher);
+            font.size.to_bits().hash(&mut hasher);
+            font.family.hash(&mut hasher);
+            ui.ctx().pixels_per_point().to_bits().hash(&mut hasher);
+            hasher.finish()
+        };
+        let widest = match memory.widest {
+            Some((key, width)) if key == widest_key => width,
+            _ => {
+                let width = picker_options(&lookup)
+                    .map(|option| option.label.as_str())
+                    .chain([placeholder.as_str()])
+                    .map(|label| galley(ui, label, font.clone()).size().x)
+                    .chain(multiple.then(|| {
+                        galley(ui, strings::selected_count(option_count), font.clone())
+                            .size()
+                            .x
+                    }))
+                    .fold(0.0, f32::max);
+                memory.widest = Some((widest_key, width));
+                width
+            }
+        };
         let icon_room = if has_icons { 16.0 + 6.0 } else { 0.0 };
         let clear_shown = self.clearable && editable && !self.required && !ids.is_empty();
         let clear_side = height - 8.0;
