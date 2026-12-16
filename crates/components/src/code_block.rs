@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
+use egui::cache::{ComputerMut, FrameCache};
 use egui::{
     Color32, CornerRadius, FontId, Galley, Id, IdSalt, Margin, Rect, Response, RichText, Sense,
     Stroke, Ui, WidgetInfo,
@@ -68,7 +69,7 @@ pub struct CodeBlock<'a> {
     first_line_number: usize,
     wrap: bool,
     small: bool,
-    tokens: Option<Vec<CodeToken>>,
+    tokens: Option<&'a [CodeToken]>,
     apply: Option<String>,
     marks: BTreeMap<usize, CodeLineMark>,
     footer: Option<String>,
@@ -161,7 +162,7 @@ impl<'a> CodeBlock<'a> {
 
     /// The caller's tokens of the code, covering it exactly in order, in place of the language's
     /// highlighting (`tokenize`).
-    pub fn tokens(mut self, tokens: Vec<CodeToken>) -> Self {
+    pub fn tokens(mut self, tokens: &'a [CodeToken]) -> Self {
         self.tokens = Some(tokens);
         self
     }
@@ -285,13 +286,17 @@ impl<'a> CodeBlock<'a> {
             (CodeBlockVariant::Terminal, 0) => strings::CODE_BLOCK_COPY_OUTPUT.to_owned(),
             (CodeBlockVariant::Terminal, count) => strings::code_block_copy_commands(count),
         };
-        let tokens = match (&self.tokens, self.variant) {
+        let highlighted_tokens;
+        let tokens = match (self.tokens, self.variant) {
             (_, CodeBlockVariant::Terminal) => None,
-            (Some(tokens), _) => Some(tokens.clone()),
-            (None, _) => self
-                .language
-                .as_deref()
-                .and_then(|language| tokenize_code(language, self.code)),
+            (Some(tokens), _) => Some(tokens),
+            (None, _) => {
+                highlighted_tokens = self
+                    .language
+                    .as_deref()
+                    .and_then(|language| highlighted(ui.ctx(), language, self.code));
+                highlighted_tokens.as_deref()
+            }
         };
         let query = published_query(ui.ctx());
         let mut applied = None;
@@ -349,7 +354,7 @@ impl<'a> CodeBlock<'a> {
                             {
                                 applied = Some(value.clone());
                             }
-                            copied = CopyButton::new(value.clone())
+                            copied = CopyButton::new(value)
                                 .label(copy_label.clone())
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
@@ -364,7 +369,7 @@ impl<'a> CodeBlock<'a> {
                 rule.bottom(),
                 Stroke::new(1.0, theme.border()),
             );
-            self.code_area(ui, &theme, id, &lines, tokens.as_deref(), query.as_ref());
+            self.code_area(ui, &theme, id, &lines, tokens, query.as_ref());
             if let Some(footer) = &self.footer {
                 let top = ui.cursor().top();
                 ui.painter().hline(
@@ -471,8 +476,7 @@ impl<'a> CodeBlock<'a> {
         if overflowing {
             offset = scroll_sideways(ui, &scroller, scroll_id, max_offset);
         }
-        let code_text = self.code.to_owned();
-        scroller.widget_info(|| WidgetInfo::labeled(Role::Label, true, &code_text));
+        scroller.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.code));
         let painter = ui.painter_at(area);
         let mut y = area.top() + pad_y;
         let code_painter = painter.with_clip_rect(view.intersect(area));
@@ -563,7 +567,13 @@ impl<'a> CodeBlock<'a> {
             )),
             None => match tokens {
                 Some(tokens) => {
-                    for token in tokens {
+                    // Tokens are in order and do not overlap: start at the first that reaches
+                    // the line and stop at the first past it.
+                    let first = tokens.partition_point(|token| token.range.end <= line.range.start);
+                    for token in tokens[first..]
+                        .iter()
+                        .take_while(|token| token.range.start < line.range.end)
+                    {
                         let start = token.range.start.max(line.range.start);
                         let end = token.range.end.min(line.range.end);
                         if start >= end {
@@ -628,5 +638,28 @@ impl<'a> CodeBlock<'a> {
             job.append("", 0.0, plain);
         }
         job
+    }
+}
+
+/// Highlights `code` in `language` once while the block keeps showing the same text: the tokens
+/// stay in egui's frame cache, which forgets them once no block asks for them in a frame
+/// (RC-CODE-BLOCK-1.4).
+fn highlighted(ctx: &egui::Context, language: &str, code: &str) -> Option<Arc<[CodeToken]>> {
+    ctx.memory_mut(|memory| {
+        memory
+            .caches
+            .cache::<FrameCache<Option<Arc<[CodeToken]>>, Highlighter>>()
+            .get((language, code))
+            .clone()
+    })
+}
+
+/// Computes the tokens for [`highlighted`].
+#[derive(Default)]
+struct Highlighter;
+
+impl ComputerMut<(&str, &str), Option<Arc<[CodeToken]>>> for Highlighter {
+    fn compute(&mut self, (language, code): (&str, &str)) -> Option<Arc<[CodeToken]>> {
+        tokenize_code(language, code).map(Arc::from)
     }
 }

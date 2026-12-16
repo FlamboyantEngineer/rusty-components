@@ -159,7 +159,10 @@ fn colours_tokens_by_type() {
     let warning = theme.tokens.warning.color();
     assert_eq!(style("const"), Some((theme.accent_ink(), false)));
     assert_eq!(style("let"), Some((theme.accent_ink(), false)));
-    assert_eq!(style("\"text\""), Some((theme.tokens.success.color(), false)));
+    assert_eq!(
+        style("\"text\""),
+        Some((theme.tokens.success.color(), false))
+    );
     assert_eq!(style("/* one"), Some((theme.muted(), true)));
     assert_eq!(style(" two */"), Some((theme.muted(), true)));
     assert_eq!(style("42"), Some((warning, false)));
