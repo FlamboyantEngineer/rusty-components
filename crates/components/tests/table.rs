@@ -2132,14 +2132,14 @@ fn display_text_names_cells_while_values_sort_and_custom_cells_align() {
     assert!(header.max.x - tag.max.x < 16.0, "{tag:?} in {header:?}");
 }
 
+/// A harness over a table's state and its numbered rows.
+type Numbers = Harness<'static, (TableState, Vec<u32>)>;
+
 /// A table of `count` numbered rows sorted by a column whose value closure counts its calls.
 fn counted_table(
     count: usize,
     revision: Option<u64>,
-) -> (
-    Harness<'static, (TableState, Vec<u32>)>,
-    std::rc::Rc<std::cell::Cell<usize>>,
-) {
+) -> (Numbers, std::rc::Rc<std::cell::Cell<usize>>) {
     let calls = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = std::rc::Rc::clone(&calls);
     let rows: Vec<u32> = (0..u32::try_from(count).unwrap_or(u32::MAX)).collect();
@@ -2166,7 +2166,7 @@ fn counted_table(
                     }),
                 ];
                 let mut table =
-                    Table::new("Numbers", rows, &columns, |row| row.to_string()).max_height(300.0);
+                    Table::new("Numbers", rows, &columns, ToString::to_string).max_height(300.0);
                 if let Some(revision) = revision {
                     table = table.revision(revision);
                 }

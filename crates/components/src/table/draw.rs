@@ -807,11 +807,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.table.columns
     }
 
-    fn lane_key(&self, lane: Lane) -> String {
+    fn lane_key(&self, lane: Lane) -> &str {
         match lane {
-            Lane::Select => "\u{0}select".to_owned(),
-            Lane::Actions => "\u{0}actions".to_owned(),
-            Lane::Data(at) => self.columns()[at].id.clone(),
+            Lane::Select => "\u{0}select",
+            Lane::Actions => "\u{0}actions",
+            Lane::Data(at) => &self.columns()[at].id,
         }
     }
 
@@ -1066,7 +1066,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let lane = remembered.lane.as_ref().and_then(|key| {
             self.lanes
                 .iter()
-                .position(|lane| &self.lane_key(*lane) == key)
+                .position(|lane| self.lane_key(*lane) == key)
         });
         let row = match &remembered.row {
             RowRef::Header => 0,
@@ -1248,7 +1248,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         self.memory.current = Some(Current {
             row,
-            lane: spot.lane.map(|lane| self.lane_key(self.lanes[lane])),
+            lane: spot
+                .lane
+                .map(|lane| self.lane_key(self.lanes[lane]).to_owned()),
             part: spot.part,
             at: spot.row,
         });
@@ -2230,24 +2232,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         selected: bool,
         disabled: bool,
     ) {
-        let (role, label, toggled) = match kind {
-            Lane::Select => (
-                accesskit::Role::CheckBox,
-                strings::SELECT_ROW.to_owned(),
-                Some(selected),
-            ),
-            Lane::Actions => (accesskit::Role::Cell, String::new(), None),
-            Lane::Data(at) => {
-                let text = self.columns()[at].text_of(row).unwrap_or_default();
-                let role = if at == self.row_header {
-                    accesskit::Role::RowHeader
-                } else {
-                    accesskit::Role::Cell
-                };
-                (role, text, None)
-            }
+        let (role, toggled) = match kind {
+            Lane::Select => (accesskit::Role::CheckBox, Some(selected)),
+            Lane::Data(at) if at == self.row_header => (accesskit::Role::RowHeader, None),
+            Lane::Actions | Lane::Data(_) => (accesskit::Role::Cell, None),
         };
-        response.widget_info(|| WidgetInfo::labeled(role, !disabled, &label));
+        // The name is read only when egui asks for it (a screen reader or an event).
+        response.widget_info(|| {
+            let label = match kind {
+                Lane::Select => strings::SELECT_ROW.to_owned(),
+                Lane::Actions => String::new(),
+                Lane::Data(at) => self.columns()[at].text_of(row).unwrap_or_default(),
+            };
+            WidgetInfo::labeled(role, !disabled, label)
+        });
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(role);
             node.set_row_index(spot_row);
