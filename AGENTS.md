@@ -39,42 +39,11 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   against a ui-components checkout.
 - Every behaviour change updates its spec (`specs/`) and its tests, which name the `RC-` ids.
   Tests drive widgets through `egui_kittest` by role and label, as a user would.
-- Every widget has a lab in `labs/src/labs.rs` (layouts in `labs/src/layout_labs.rs`, charts in
-  `labs/src/chart_labs.rs`, overlays in `labs/src/overlay_labs.rs`, fields in
-  `labs/src/field_labs.rs`, simple fields in `labs/src/simple_field_labs.rs`, inline edit and
-  tags in `labs/src/editing_labs.rs`, pickers in `labs/src/picker_labs.rs` (file upload, file
-  field and signature pad in `labs/src/file_labs.rs`, the asset picker in
-  `labs/src/asset_lab.rs`), forms and commands in
-  `labs/src/form_labs.rs`, scrolling collections and trees in `labs/src/scroll_labs.rs`,
-  transfer lists, facet lists, relation columns and step list editors in
-  `labs/src/arrange_labs.rs`, QR codes and barcodes in `labs/src/code_labs.rs`, character
-  grids in `labs/src/character_labs.rs`, emoji pickers in `labs/src/emoji_labs.rs`, the data
-  views (timeline, calendar view, board, dashboard grid, relation matrix, table, pivot table) in
-  `labs/src/data_view_labs.rs`, text and comparison in `labs/src/text_labs.rs`, comment
-  composers and threads, chat transcripts, message scrollers, message composers and the chat in
-  `labs/src/conversation_labs.rs`, the annotation layer, diagram canvas and state machine view
-  in `labs/src/canvas_labs.rs`, the PDF viewer in `labs/src/pdf_labs.rs`, the code editor and
-  completion list in `labs/src/code_editor_labs.rs`, the expression field in
-  `labs/src/expression_labs.rs`, the rich text editor in
-  `labs/src/rich_text_labs.rs`), registered in `labs/src/labs.rs` (`Lab`); a widget change
-  updates its lab in the same pull request.
-- Keep the scope to basic widgets, layouts (stacks, rows, split views, dock panels), the chart
-  family, overlays (popovers, dialogs, drawers, toasts, tours and the like) and the fields asked
-  for (input, text field, number field, and the simple fields from textarea to pin input, masked
-  text field, color swatches, grid size picker, inline edit, tag group and tags input) and the
-  pickers (combobox, select field, date, color and file fields and the like) and the forms and
-  commands (find bar, search pane, forms, wizards, filter bars, command palette and the like)
-  and the collections (scroll regions, trees, transfer lists, character grids, emoji pickers,
-  QR codes, barcodes and the like) and the data views (timeline, calendar view, board,
-  dashboard grid, relation matrix, table and pivot table) and the text and comparison widgets
-  (code blocks, math previews, attachments, image hotspots, media viewers, text diffs, tree
-  compares, merge views, redline compares and markdown) and the conversation components
-  (comment composers, comment threads, chat transcripts, message scrollers, message composers
-  and the chat) and the canvases (annotation layer, diagram canvas and state machine view)
-  and the PDF viewer and the code editor (with its completion list and the expression field) and
-  the editors asked for (the rich text editor on the canvist engine, whose every use goes through
-  `crates/components/src/rich_text/engine/`) unless asked: no other complex components without
-  an explicit request.
+- Every widget has a lab under `labs/src/`, registered in `labs/src/labs.rs` (`Lab`); a widget
+  change updates its lab in the same pull request.
+- Keep the scope to the widgets [specs/README.md](specs/README.md) lists (the rich text editor
+  goes through `crates/components/src/rich_text/engine/` for every use of canvist): no other
+  complex components without an explicit request.
 - Never name a host application or its domain terms anywhere in the repository, including
   commit messages and pull request text. Use neutral sample data in labs and tests.
 

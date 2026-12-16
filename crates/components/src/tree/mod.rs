@@ -3,6 +3,7 @@
 
 mod model;
 
+use crate::fit::{Typeahead, TypeaheadFold};
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{
@@ -23,7 +24,7 @@ pub use model::RevealMiss;
 use model::{Visit, filter_shown, indeterminate, match_ancestors, preorder, propagate, sections};
 
 /// Seconds within which typed letters search together.
-const TYPEAHEAD_SECONDS: f64 = 1.0;
+const TYPEAHEAD_SECONDS: f64 = crate::fit::TYPEAHEAD_PAUSE;
 
 /// A tree holding more items than this virtualizes by itself (RC-TREE-4.5).
 pub const TREE_AUTO_VIRTUALIZE: usize = 100;
@@ -216,8 +217,7 @@ type MenuFn<'a> = Box<dyn Fn(&TreeNode) -> Vec<(String, String)> + 'a>;
 struct TreeMemory {
     stop: Option<String>,
     pending_focus: Option<String>,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     requested: BTreeSet<String>,
     filter: Option<String>,
     filter_expanded: BTreeSet<String>,
@@ -668,9 +668,9 @@ impl<'a> Tree<'a> {
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading && !empty;
-        ui.ctx().accesskit_node_builder(id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(Role::Tree);
-            node.set_label(label);
+            node.set_label(label.as_str());
             if multiple {
                 node.set_multiselectable();
             }
@@ -768,7 +768,9 @@ impl<'a> Tree<'a> {
             theme.muted(),
         );
         let heading = ui.interact(rect, tree.with(("heading", label)), Sense::hover());
-        heading.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, label));
+        crate::common::access::widget_info(&heading, &|| {
+            WidgetInfo::labeled(Role::RowHeader, true, label)
+        });
     }
 
     fn loader(&self, ui: &mut Ui, pass: &mut Pass<'_, '_>, visit: &Visit<'_>, rect: Rect) {
@@ -844,19 +846,19 @@ impl<'a> Tree<'a> {
         let selected = pass.state.selected.contains(&node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();
-        let name = node.text().to_owned();
+        let name = node.text();
         let selects = self.selects();
-        row.widget_info(|| {
+        crate::common::access::widget_info(&row, &|| {
             if selects {
-                WidgetInfo::selected(Role::TreeItem, !node.disabled, selected, &name)
+                WidgetInfo::selected(Role::TreeItem, !node.disabled, selected, name)
             } else {
-                WidgetInfo::labeled(Role::TreeItem, !node.disabled, &name)
+                WidgetInfo::labeled(Role::TreeItem, !node.disabled, name)
             }
         });
         let level = visit.level;
         let is_new = node.new;
         let link = node.link;
-        ui.ctx().accesskit_node_builder(row.id, |builder| {
+        crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
             builder.set_level(level);
             if selects {
                 builder.set_selected(selected);
@@ -933,8 +935,9 @@ impl<'a> Tree<'a> {
                 },
             );
             let verb = if expanded { "Collapse" } else { "Expand" };
-            let label = format!("{verb} {name}");
-            expand.widget_info(|| WidgetInfo::labeled(Role::Button, !node.disabled, &label));
+            crate::common::access::widget_info(&expand, &|| {
+                WidgetInfo::labeled(Role::Button, !node.disabled, format!("{verb} {name}"))
+            });
             if expand.hovered() && !node.disabled {
                 painter.rect_filled(
                     expand_rect,
@@ -968,9 +971,13 @@ impl<'a> Tree<'a> {
                 },
             );
             let indeterminate = pass.mixed.contains(&node.id);
-            let label = format!("Select {name}");
-            check.widget_info(|| {
-                WidgetInfo::selected(Role::CheckBox, !node.disabled, selected, &label)
+            crate::common::access::widget_info(&check, &|| {
+                WidgetInfo::selected(
+                    Role::CheckBox,
+                    !node.disabled,
+                    selected,
+                    format!("Select {name}"),
+                )
             });
             if check.clicked() {
                 self.toggle_selected(pass, &node.id);
@@ -1235,9 +1242,9 @@ impl<'a> Tree<'a> {
             Stroke::new(1.0, theme.accent()),
             StrokeKind::Inside,
         );
-        output
-            .response
-            .widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Rename"));
+        crate::common::access::widget_info(&output.response, &|| {
+            WidgetInfo::labeled(Role::TextInput, true, "Rename")
+        });
         if !rename.focused {
             rename.focused = true;
             ui.memory_mut(|m| m.request_focus(edit_id));
@@ -1276,16 +1283,7 @@ impl<'a> Tree<'a> {
         focused: usize,
     ) {
         let row_id = pass.id.with(("row", &visits[focused].node.id));
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                row_id,
-                egui::EventFilter {
-                    horizontal_arrows: true,
-                    vertical_arrows: true,
-                    ..egui::EventFilter::default()
-                },
-            );
-        });
+        crate::fit::hold_arrows_of(ui, row_id);
         let node = visits[focused].node;
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
@@ -1362,37 +1360,23 @@ impl<'a> Tree<'a> {
         rows: &[usize],
         place: usize,
     ) -> Option<usize> {
-        let typed: String = ui.input(|input| {
-            input
-                .events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Text(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect()
-        });
-        if typed.trim().is_empty() || pass.memory.rename.is_some() {
+        if pass.memory.rename.is_some() {
             return None;
         }
-        let now = ui.input(|input| input.time);
-        if now - pass.memory.typed_at > TYPEAHEAD_SECONDS {
-            pass.memory.typed.clear();
-        }
-        pass.memory.typed.push_str(&typed.to_lowercase());
-        pass.memory.typed_at = now;
-        let search = pass.memory.typed.clone();
-        let start = if search.chars().count() > 1 {
-            place
-        } else {
-            place + 1
-        };
-        (0..rows.len())
-            .map(|offset| rows[(start + offset) % rows.len()])
-            .find(|row| {
-                !visits[*row].node.disabled
-                    && visits[*row].node.text().to_lowercase().starts_with(&search)
-            })
+        pass.memory
+            .typeahead
+            .step(
+                ui,
+                TYPEAHEAD_SECONDS,
+                TypeaheadFold::Lowercase,
+                place,
+                rows.len(),
+                |index| {
+                    let node = visits[rows[index]].node;
+                    (!node.disabled).then(|| node.text())
+                },
+            )
+            .map(|index| rows[index])
     }
 }
 

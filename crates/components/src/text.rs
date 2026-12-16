@@ -100,7 +100,9 @@ impl Widget for Link {
                 Sense::hover()
             },
         );
-        response.widget_info(|| WidgetInfo::labeled(Role::Link, enabled, &self.text));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Link, enabled, &self.text)
+        });
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let color = if !enabled {
@@ -431,7 +433,9 @@ impl Widget for Badge {
         let spoken = self
             .count
             .map_or_else(|| self.text.clone(), BadgeCount::spoken);
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, &spoken)
+        });
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect);
         }
@@ -478,7 +482,9 @@ impl Widget for Shortcut {
                 theme.font(tokens.font_size_sm, Weight::Regular),
             );
             let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.label()));
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::labeled(Role::Label, true, self.label())
+            });
             ui.painter().galley(rect.min, text, theme.muted());
             return response;
         }
@@ -495,7 +501,9 @@ impl Widget for Shortcut {
             .collect();
         let total = widths.iter().sum::<f32>() + 2.0 * widths.len().saturating_sub(1) as f32;
         let (rect, response) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.label()));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, self.label())
+        });
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let corner = rusty_theme::radius(tokens.radius_sm);
@@ -583,7 +591,7 @@ impl Widget for Separator {
         let height = label.as_ref().map_or(1.0, |galley| galley.size().y) + self.spacing * 2.0;
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        response.widget_info(|| WidgetInfo::new(Role::Splitter));
+        crate::common::access::widget_info(&response, &|| WidgetInfo::new(Role::Splitter));
         let y = rect.center().y;
         match label {
             None => {

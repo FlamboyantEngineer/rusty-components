@@ -204,7 +204,7 @@ impl egui::Widget for DescriptionList {
                     if !row.secondary.is_empty() {
                         name = format!("{name} {}", row.secondary);
                     }
-                    response.widget_info(|| {
+                    crate::common::access::widget_info(&response, &|| {
                         egui::WidgetInfo::labeled(Role::ListItem, true, name.trim())
                     });
                     bottom = bottom.max(end);

@@ -1,10 +1,11 @@
 //! The outline of a document's headings and outline numbers (`specs/OUTLINE.md`).
 
+use crate::fit::{Typeahead, TypeaheadFold};
 use std::collections::HashMap;
 
 use egui::{
-    CornerRadius, EventFilter, FontSelection, Key, Response, Role, Sense, Stroke, StrokeKind,
-    TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2,
+    CornerRadius, FontSelection, Key, Response, Role, Sense, Stroke, StrokeKind, TextWrapMode, Ui,
+    WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -12,7 +13,6 @@ use crate::{
     ExpandToggle,
     common::{focus_visible, paint_focus_inset},
     feedback::{EmptyState, EmptyVariant},
-    text_match::{MatchOptions, normalize_match_text},
 };
 
 /// A heading in document order: what the outline links to and how deep it sits.
@@ -222,8 +222,7 @@ struct OutlineState {
     hold_tracking: bool,
     toggled: HashMap<String, bool>,
     focus: Option<String>,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
 }
 
 /// A document's headings as nested links that mark the heading being read, follow a heading,
@@ -398,9 +397,9 @@ impl<'a> Outline<'a> {
         let response = ui.interact(rect, id, Sense::hover());
         let busy = self.loading;
         let label = self.label.clone();
-        ui.ctx().accesskit_node_builder(id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(Role::Navigation);
-            node.set_label(label);
+            node.set_label(label.as_str());
             if busy {
                 node.set_busy();
             }
@@ -510,16 +509,7 @@ impl<'a> Outline<'a> {
                 .find(|index| link_id(*index) == focus_id)
         });
         if let Some(focused) = focused {
-            ui.memory_mut(|m| {
-                m.set_focus_lock_filter(
-                    link_id(focused),
-                    EventFilter {
-                        horizontal_arrows: true,
-                        vertical_arrows: true,
-                        ..EventFilter::default()
-                    },
-                );
-            });
+            crate::fit::hold_arrows_of(ui, link_id(focused));
             let place = visible
                 .iter()
                 .position(|index| *index == focused)
@@ -597,7 +587,7 @@ impl<'a> Outline<'a> {
                     .as_ref()
                     .map(|options| format_outline_number(&node.path, options));
                 let is_current = current_index == Some(index);
-                response.widget_info(|| {
+                crate::common::access::widget_info(&response, &|| {
                     let name = match &number {
                         Some(number) => format!("{number} {}", heading.label),
                         None => heading.label.clone(),
@@ -606,7 +596,7 @@ impl<'a> Outline<'a> {
                 });
                 let has_children = node.has_children;
                 let open = expanded[index];
-                ui.ctx().accesskit_node_builder(response.id, |builder| {
+                crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |builder| {
                     if is_current {
                         builder.set_aria_current(egui::accesskit::AriaCurrent::Location);
                     }
@@ -696,42 +686,18 @@ impl<'a> Outline<'a> {
         visible: &[usize],
         place: usize,
     ) -> Option<usize> {
-        let typed: String = ui.input(|input| {
-            input
-                .events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Text(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect()
-        });
-        if typed.trim().is_empty() {
-            return None;
-        }
-        let now = ui.input(|input| input.time);
-        let continuing = now - state.typed_at < 0.5;
-        if !continuing {
-            state.typed.clear();
-        }
-        state.typed.push_str(&typed);
-        state.typed_at = now;
-        let options = MatchOptions::default();
-        let needle = normalize_match_text(&state.typed, options);
-        let starts = |index: &usize| {
-            normalize_match_text(&self.headings[*index].label, options).starts_with(&needle)
-        };
-        // A new search starts after the focused entry; a continued one may stay on it.
-        let from = if continuing && state.typed.chars().count() > 1 {
-            place
-        } else {
-            place + 1
-        };
-        visible[from.min(visible.len())..]
-            .iter()
-            .chain(&visible[..from.min(visible.len())])
-            .copied()
-            .find(|index| starts(index))
+        state
+            .typeahead
+            .step(
+                ui,
+                // ui-components' outline pauses half a second (RC-OUTLINE-5.1).
+                0.5,
+                TypeaheadFold::MatchText,
+                place,
+                visible.len(),
+                |index| Some(self.headings[visible[index]].label.as_str()),
+            )
+            .map(|index| visible[index])
     }
 }
 

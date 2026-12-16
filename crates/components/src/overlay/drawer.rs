@@ -1,5 +1,7 @@
 //! Drawer (`specs/DRAWER.md`).
 
+use crate::common::access::widget_info;
+use crate::strings;
 use egui::{
     Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
     accesskit::Role, pos2, vec2,
@@ -135,6 +137,24 @@ impl<'a> Drawer<'a> {
         open: &mut bool,
         content: impl FnOnce(&mut Ui, &mut Close) -> R,
     ) -> DrawerResponse<R> {
+        let mut content = Some(content);
+        let mut inner = None;
+        let shown = self.show_dyn(ctx, open, &mut |ui, close| {
+            inner = content.take().map(|content| content(ui, close));
+        });
+        DrawerResponse {
+            closed: shown.closed,
+            inner: shown.inner.and(inner),
+        }
+    }
+
+    /// [`Drawer::show`]'s body, compiled once.
+    fn show_dyn(
+        self,
+        ctx: &Context,
+        open: &mut bool,
+        content: &mut dyn FnMut(&mut Ui, &mut Close),
+    ) -> DrawerResponse<()> {
         let id = self.id;
         let theme = Theme::of_ctx(ctx);
         let focus = Focus::new(id);
@@ -248,7 +268,7 @@ impl<'a> Drawer<'a> {
                     &mut close,
                     &mut close_clicked,
                     content,
-                )
+                );
             },
         );
         let mut closed = None;
@@ -270,19 +290,19 @@ impl<'a> Drawer<'a> {
         }
         DrawerResponse {
             closed,
-            inner: Some(response.inner),
+            inner: Some(()),
         }
     }
 
-    fn panel<R>(
+    fn panel(
         self,
         ui: &mut Ui,
         focus: &Focus,
         name: &str,
         close: &mut Close,
         close_clicked: &mut bool,
-        content: impl FnOnce(&mut Ui, &mut Close) -> R,
-    ) -> R {
+        content: &mut dyn FnMut(&mut Ui, &mut Close),
+    ) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let panel = ui.max_rect();
@@ -308,7 +328,7 @@ impl<'a> Drawer<'a> {
                                 )
                                 .wrap(),
                             );
-                            response.widget_info(|| {
+                            widget_info(&response, &|| {
                                 egui::WidgetInfo::labeled(Role::Heading, true, title)
                             });
                         }
@@ -318,7 +338,7 @@ impl<'a> Drawer<'a> {
                                 |ui| {
                                     *close_clicked = ui
                                         .add(
-                                            Button::icon(Glyph::XMark, "Close")
+                                            Button::icon(Glyph::XMark, strings::CLOSE)
                                                 .variant(Variant::Ghost)
                                                 .size(Size::Sm)
                                                 .enabled(self.dismiss),
@@ -337,7 +357,7 @@ impl<'a> Drawer<'a> {
             .unwrap_or(0.0);
         let body_height = (panel.bottom() - ui.cursor().min.y - footer_height).max(0.0);
         // `.ui-drawer__body`: padding 8px 16px 16px, scrolling.
-        let inner = ScrollArea::vertical()
+        ScrollArea::vertical()
             .id_salt(self.id.with("body"))
             .max_height(body_height)
             .min_scrolled_height(body_height)
@@ -352,11 +372,9 @@ impl<'a> Drawer<'a> {
                     })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        content(ui, close)
-                    })
-                    .inner
-            })
-            .inner;
+                        content(ui, close);
+                    });
+            });
         if let Some(footer) = self.footer {
             let top = ui.cursor().min.y;
             ui.painter()
@@ -374,7 +392,6 @@ impl<'a> Drawer<'a> {
             let height = ui.min_rect().bottom() - top;
             ui.data_mut(|data| data.insert_temp(footer_id, height));
         }
-        inner
     }
 }
 

@@ -1,6 +1,7 @@
 //! Unsaved changes guard: one confirmation before leaving dirty editors
 //! (`specs/UNSAVED-CHANGES-GUARD.md`).
 
+use crate::strings;
 use egui::{Context, Id, ViewportCommand};
 use rusty_theme::Theme;
 
@@ -92,7 +93,7 @@ impl UnsavedChangesGuard {
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id: Id::unique(id_salt).with("unsaved-changes-guard"),
-            title: "Unsaved changes".to_owned(),
+            title: strings::UNSAVED_CHANGES.to_owned(),
             message: None,
             confirm_close: true,
         }
@@ -237,15 +238,15 @@ impl UnsavedChangesGuard {
         let mut open = true;
         let mut dialog = ConfirmDialog::new(self.id.with("dialog"), self.title.clone())
             .message(message)
-            .cancel_label(Some("Stay"))
+            .cancel_label(Some(strings::STAY))
             .error(question.error.clone())
             .pending(question.saving);
         dialog = if can_save {
             dialog
-                .confirm_label("Save")
-                .secondary_action_label("Discard")
+                .confirm_label(strings::SAVE)
+                .secondary_action_label(strings::DISCARD)
         } else {
-            dialog.confirm_label("Discard").tone(Tone::Danger)
+            dialog.confirm_label(strings::DISCARD).tone(Tone::Danger)
         };
         if !list.is_empty() {
             dialog = dialog.content(move |ui| {

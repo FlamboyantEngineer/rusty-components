@@ -282,7 +282,9 @@ impl<'a> ZoomControl<'a> {
         });
         let response = inner.response;
         let name = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, enabled, &name));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Group, enabled, &name)
+        });
         if enabled && self.wheel && requested.is_none() {
             requested = wheel_step(ui, id, &response, &levels, value);
         }
@@ -357,7 +359,7 @@ impl<'a> ZoomControl<'a> {
             target = Some((t * last as f32).round() as usize);
         }
         let shown = format_zoom(value);
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::slider(enabled, index as f64, "Zoom level");
             info.current_text_value = Some(shown.clone());
             info
@@ -409,7 +411,9 @@ impl<'a> ZoomControl<'a> {
         let (rect, response) =
             ui.allocate_exact_size(vec2(text.size().x.max(min), text.size().y), Sense::hover());
         let shown = text.text().to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, enabled, &shown));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, enabled, &shown)
+        });
         let color = if enabled { theme.text() } else { theme.muted() };
         ui.painter()
             .galley(pos2(rect.max.x - text.size().x, rect.min.y), text, color);
