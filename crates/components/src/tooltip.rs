@@ -33,17 +33,22 @@ pub fn tooltip_with(
     let engaged = response.hovered() || response.has_focus();
     let escape = keyboard_focus && response.ctx.input(|input| input.key_pressed(Key::Escape));
     let pressed = response.clicked() || response.is_pointer_button_down_on();
-    if pressed || escape {
-        response
-            .ctx
-            .data_mut(|data| data.insert_temp(hidden_id, true));
-    } else if !engaged {
-        response.ctx.data_mut(|data| data.remove::<bool>(hidden_id));
-    }
-    if response
+    let mut hidden = response
         .ctx
-        .data(|data| data.get_temp::<bool>(hidden_id).unwrap_or(false))
-    {
+        .data(|data| data.get_temp::<bool>(hidden_id).unwrap_or(false));
+    if pressed || escape {
+        if !hidden {
+            response
+                .ctx
+                .data_mut(|data| data.insert_temp(hidden_id, true));
+        }
+        hidden = true;
+    } else if !engaged && hidden {
+        // Only a set flag is cleared: an idle widget costs a read, not a write.
+        response.ctx.data_mut(|data| data.remove::<bool>(hidden_id));
+        hidden = false;
+    }
+    if hidden {
         return response;
     }
     if !keyboard_focus && !EguiTooltip::should_show_tooltip(&response, false) {

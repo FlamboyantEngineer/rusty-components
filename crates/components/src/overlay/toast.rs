@@ -1,5 +1,6 @@
 //! Toast queue, region and list (`specs/TOAST.md`).
 
+use crate::strings;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use egui::{
@@ -385,7 +386,9 @@ impl<'q> ToastRegion<'q> {
         let keys = self.queue.tick(now, expanded, exit);
         let mut response = ToastRegionResponse::default();
         if keys.is_empty() {
-            ctx.data_mut(|data| data.insert_temp(expanded_id, false));
+            if expanded {
+                ctx.data_mut(|data| data.insert_temp(expanded_id, false));
+            }
             return response;
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -642,7 +645,7 @@ fn draw_toast(
                     );
                     buttons.spacing_mut().item_spacing.x = 8.0;
                     let dismiss = buttons.add(
-                        Button::icon(Glyph::XMark, "Dismiss")
+                        Button::icon(Glyph::XMark, strings::DISMISS)
                             .variant(Variant::Ghost)
                             .size(Size::Sm),
                     );

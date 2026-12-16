@@ -133,7 +133,7 @@ impl<'a> Disclosure<'a> {
         if let Some(target) = self.expanded {
             *target = expanded;
         } else {
-            ui.data_mut(|data| data.insert_temp(state_id, expanded));
+            crate::common::memory::store_if_changed(ui.ctx(), state_id, expanded);
         }
         let inner = panel(ui, id, expanded, self.indicator, content);
         DisclosureResponse {
@@ -309,7 +309,9 @@ fn panel<R>(
     child.set_clip_rect(clip);
     let inner = content(&mut child);
     let measured = child.min_rect().height() + 8.0;
-    ui.data_mut(|data| data.insert_temp(height_id, measured));
+    if full.is_none_or(|full| (full - measured).abs() > 0.5) {
+        ui.data_mut(|data| data.insert_temp(height_id, measured));
+    }
     let shown = if openness < 1.0 {
         measured * openness
     } else {

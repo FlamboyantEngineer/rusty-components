@@ -456,11 +456,12 @@ impl Focus {
     pub(crate) fn close(&self, ctx: &Context, layer: Option<LayerId>) {
         let restore_id = self.id.with("restore");
         let pass = ctx.cumulative_pass_nr();
-        let Some(state) = ctx.data_mut(|data| {
-            let state = data.get_temp::<FocusState>(self.id);
-            data.remove::<FocusState>(self.id);
-            state
-        }) else {
+        // A closed overlay reads its state and finds none: no write lock while it stays closed.
+        let state = ctx.data(|data| data.get_temp::<FocusState>(self.id));
+        if state.is_some() {
+            ctx.data_mut(|data| data.remove::<FocusState>(self.id));
+        }
+        let Some(state) = state else {
             // egui may run a pass again with the same input (`request_discard`); an Escape
             // replayed then drops focus once more, so the pass after closing asks again.
             if let Some((opener, closed)) = ctx.data(|data| data.get_temp::<(Id, u64)>(restore_id))
@@ -505,6 +506,24 @@ pub(crate) fn blocking_layer<R>(
     block: bool,
     content: impl FnOnce(&mut Ui, Rect) -> R,
 ) -> (InnerResponse<R>, bool) {
+    let mut content = Some(content);
+    let mut inner = None;
+    let (response, clicked) = blocking_layer_dyn(ctx, id, order, scrim, block, &mut |ui, rect| {
+        inner = content.take().map(|content| content(ui, rect));
+    });
+    let inner = inner.expect("an area always draws its content");
+    (InnerResponse::new(inner, response), clicked)
+}
+
+/// [`blocking_layer`]'s body, compiled once.
+fn blocking_layer_dyn(
+    ctx: &Context,
+    id: Id,
+    order: Order,
+    scrim: Color32,
+    block: bool,
+    content: &mut dyn FnMut(&mut Ui, Rect),
+) -> (Response, bool) {
     let screen = ctx.content_rect();
     let area = Area::new(id)
         .order(order)
@@ -527,9 +546,9 @@ pub(crate) fn blocking_layer<R>(
             clicked = backdrop.clicked();
         }
         let mut child = ui.new_child(UiBuilder::new().max_rect(screen));
-        content(&mut child, screen)
+        content(&mut child, screen);
     });
-    (inner, clicked)
+    (inner.response, clicked)
 }
 
 /// Reads the size an overlay drew at last pass.
@@ -601,6 +620,22 @@ impl Float {
         known: bool,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> (R, Rect) {
+        let mut content = Some(content);
+        let mut inner = None;
+        let drawn = self.draw_dyn(ui, id, (rect, side, known), &mut |ui| {
+            inner = content.take().map(|content| content(ui));
+        });
+        (inner.expect("a frame always draws its content"), drawn)
+    }
+
+    /// [`Float::draw`]'s body, compiled once. Returns the drawn rectangle.
+    fn draw_dyn(
+        self,
+        ui: &mut Ui,
+        id: Id,
+        (rect, side, known): (Rect, Option<Side>, bool),
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> Rect {
         let theme = Theme::of(ui);
         // The panel takes presses on its own background, so they never reach a backdrop.
         ui.interact(rect, id.with("panel"), Sense::CLICK | Sense::DRAG);
@@ -621,7 +656,7 @@ impl Float {
         let min_width = self.min_width;
         let inner = self.frame.show(&mut child, |ui| {
             ui.set_min_width((min_width - self.frame.total_margin().sum().x).max(0.0));
-            content(ui)
+            content(ui);
         });
         let drawn = inner.response.rect;
         if known
@@ -631,7 +666,7 @@ impl Float {
             paint_arrow(&child, drawn, anchor, side, &theme);
         }
         remember_size(ui.ctx(), id, drawn.size());
-        (inner.inner, drawn)
+        drawn
     }
 
     /// Shows the panel on a layer of its own of `order`, which blocks nothing. Returns the
@@ -643,6 +678,23 @@ impl Float {
         order: Order,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> (R, Rect, Option<Side>, LayerId) {
+        let mut content = Some(content);
+        let mut inner = None;
+        let (drawn, side, layer) = self.show_dyn(ctx, id, order, &mut |ui| {
+            inner = content.take().map(|content| content(ui));
+        });
+        let inner = inner.expect("an area always draws its content");
+        (inner, drawn, side, layer)
+    }
+
+    /// [`Float::show`]'s body, compiled once.
+    fn show_dyn(
+        self,
+        ctx: &Context,
+        id: Id,
+        order: Order,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> (Rect, Option<Side>, LayerId) {
         let (rect, side, known) = self.place(ctx, id);
         let area = Area::new(id)
             .order(order)
@@ -653,15 +705,14 @@ impl Float {
         let layer = area.layer();
         let inner = area.show(ctx, |ui| {
             let local = Rect::from_min_size(ui.max_rect().min, rect.size());
-            let (result, drawn) = self.draw(ui, id, local, side, known, content);
+            let drawn = self.draw_dyn(ui, id, (local, side, known), content);
             // The panel draws in a child that takes no room, so the area learns its size here:
             // egui finds the layer under the pointer by its areas' rectangles, and a scroll
             // area inside takes the wheel only on the top layer (RC-OVERLAY-1.4).
             ui.expand_to_include_rect(drawn);
-            (result, drawn)
+            drawn
         });
-        let (result, drawn) = inner.inner;
-        (result, drawn, side, layer)
+        (inner.inner, side, layer)
     }
 }
 

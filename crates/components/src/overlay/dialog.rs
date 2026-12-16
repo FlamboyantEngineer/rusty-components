@@ -1,5 +1,6 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
+use crate::strings;
 use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
     Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2,
@@ -376,6 +377,25 @@ impl<'a> Dialog<'a> {
         open: &mut bool,
         content: impl FnOnce(&mut Ui, &mut DialogControl) -> R,
     ) -> DialogResponse<R> {
+        let mut content = Some(content);
+        let mut inner = None;
+        let shown = self.show_dyn(ctx, open, &mut |ui, control| {
+            inner = content.take().map(|content| content(ui, control));
+        });
+        DialogResponse {
+            action: shown.action,
+            closed: shown.closed,
+            inner: shown.inner.and(inner),
+        }
+    }
+
+    /// [`Dialog::show`]'s body, compiled once.
+    fn show_dyn(
+        self,
+        ctx: &Context,
+        open: &mut bool,
+        content: &mut dyn FnMut(&mut Ui, &mut DialogControl),
+    ) -> DialogResponse<()> {
         let id = self.id;
         let focus = Focus::new(id);
         if !*open {
@@ -438,7 +458,7 @@ impl<'a> Dialog<'a> {
                     .max_rect(panel)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
-            let inner = self.panel(
+            self.panel(
                 &mut child,
                 &focus,
                 initial,
@@ -449,14 +469,13 @@ impl<'a> Dialog<'a> {
                 content,
             );
             remember_height(ui.ctx(), id, child.min_rect().height());
-            inner
         };
-        let (inner, layer, outside) = if block {
+        let (layer, outside) = if block {
             let (response, outside) =
                 blocking_layer(ctx, layer_id, Order::Foreground, scrim, true, |ui, _| {
-                    draw(ui, &mut control, &mut parts)
+                    draw(ui, &mut control, &mut parts);
                 });
-            (response.inner, response.response.layer_id, outside)
+            (response.response.layer_id, outside)
         } else {
             let area = Area::new(layer_id)
                 .order(Order::Foreground)
@@ -465,7 +484,7 @@ impl<'a> Dialog<'a> {
                 .constrain(false)
                 .interactable(true);
             let response = area.show(ctx, |ui| draw(ui, &mut control, &mut parts));
-            (response.inner, response.response.layer_id, false)
+            (response.response.layer_id, false)
         };
         let top = super::stack_touch(ctx, id);
         if top
@@ -496,12 +515,12 @@ impl<'a> Dialog<'a> {
         DialogResponse {
             action: parts.action,
             closed,
-            inner: Some(inner),
+            inner: Some(()),
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn panel<R>(
+    fn panel(
         mut self,
         ui: &mut Ui,
         focus: &Focus,
@@ -510,8 +529,8 @@ impl<'a> Dialog<'a> {
         panel: Rect,
         control: &mut DialogControl,
         parts: &mut Parts,
-        content: impl FnOnce(&mut Ui, &mut DialogControl) -> R,
-    ) -> R {
+        content: &mut dyn FnMut(&mut Ui, &mut DialogControl),
+    ) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let corner = if self.side.is_some() {
@@ -574,7 +593,7 @@ impl<'a> Dialog<'a> {
         // Body: `.ui-dialog__body`, padding 8px 16px 16px (4px on top under a header).
         let top = if has_header { 4 } else { 16 };
         let column = self.body_layout == BodyLayout::Column;
-        let inner = ScrollArea::vertical()
+        ScrollArea::vertical()
             .id_salt(self.id.with("body"))
             .max_height(body_max)
             .auto_shrink([false, true])
@@ -591,18 +610,15 @@ impl<'a> Dialog<'a> {
                         if column {
                             ui.spacing_mut().item_spacing.y = 12.0;
                         }
-                        content(ui, control)
-                    })
-                    .inner
-            })
-            .inner;
+                        content(ui, control);
+                    });
+            });
         if has_footer {
             let start = ui.cursor().min.y;
             self.footer(ui, &theme, focus_button, parts);
             let height = ui.min_rect().bottom() - start;
             ui.data_mut(|data| data.insert_temp(self.id.with("footer-height"), height));
         }
-        inner
     }
 
     fn header(&mut self, ui: &mut Ui, theme: &Theme, parts: &mut Parts) {
@@ -670,7 +686,7 @@ impl<'a> Dialog<'a> {
                 if close_button {
                     parts.close_clicked = ui
                         .add(
-                            Button::icon(Glyph::XMark, "Close")
+                            Button::icon(Glyph::XMark, strings::CLOSE)
                                 .variant(Variant::Ghost)
                                 .size(Size::Sm)
                                 .enabled(dismiss),
@@ -703,7 +719,7 @@ impl<'a> Dialog<'a> {
         let cancel = match &self.cancel {
             CancelSlot::Shown(cancel) => Some(cancel.clone()),
             CancelSlot::Default if self.primary.is_some() || self.secondary.is_some() => {
-                Some(DialogAction::new("Cancel"))
+                Some(DialogAction::new(strings::CANCEL))
             }
             CancelSlot::Default | CancelSlot::Hidden => None,
         };
@@ -962,7 +978,7 @@ impl<'a> ConfirmDialog<'a> {
             message: None,
             tone: Tone::Neutral,
             confirm_label: "Confirm".to_owned(),
-            cancel_label: Some("Cancel".to_owned()),
+            cancel_label: Some(strings::CANCEL.to_owned()),
             secondary_label: None,
             pending: false,
             secondary_pending: false,

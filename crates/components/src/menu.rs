@@ -438,13 +438,23 @@ impl<'u> Menu<'u> {
         item: MenuItem,
         content: impl FnOnce(&mut Menu<'_>) -> R,
     ) -> (Response, Option<R>) {
+        let mut content = Some(content);
+        let mut inner = None;
+        let response = self.submenu_dyn(item, &mut |menu| {
+            inner = content.take().map(|content| content(menu));
+        });
+        (response, inner)
+    }
+
+    /// [`Menu::submenu`]'s body, compiled once.
+    fn submenu_dyn(&mut self, item: MenuItem, content: &mut dyn FnMut(&mut Menu<'_>)) -> Response {
         let size = self.size;
         let response = self.ui.add(item.size(size).submenu());
         let theme = Theme::of(self.ui);
-        let inner = SubMenu::new()
+        SubMenu::new()
             .config(MenuConfig::new().style(menu_style(theme)))
             .show(self.ui, &response, |ui| content(&mut Menu::new(ui, size)));
-        (response, inner.map(|inner| inner.inner))
+        response
     }
 }
 
@@ -492,38 +502,80 @@ pub(crate) fn show_menu_closing<R>(
 pub(crate) fn show_menu_placed<R>(
     ui: &Ui,
     popup: Popup<'_>,
+    sizes: (Size, f32),
+    close: PopupCloseBehavior,
+    look: (f32, f32),
+    content: impl FnOnce(&mut Menu<'_>) -> R,
+) -> Option<InnerResponse<R>> {
+    let mut content = Some(content);
+    let mut inner = None;
+    let response = show_menu_placed_dyn(ui, popup, sizes, close, look, &mut |menu| {
+        inner = content.take().map(|content| content(menu));
+    })?;
+    inner.map(|inner| InnerResponse::new(inner, response))
+}
+
+/// [`show_menu_placed`]'s body, compiled once: egui's generic popup and scroll area are not
+/// copied per menu.
+fn show_menu_placed_dyn(
+    ui: &Ui,
+    popup: Popup<'_>,
     (size, min_width): (Size, f32),
     close: PopupCloseBehavior,
     (gap, opacity): (f32, f32),
-    content: impl FnOnce(&mut Menu<'_>) -> R,
-) -> Option<InnerResponse<R>> {
+    content: &mut dyn FnMut(&mut Menu<'_>),
+) -> Option<Response> {
     let theme = Theme::of(ui);
+    menu_popup(
+        popup,
+        overlay_frame(&theme).multiply_with_opacity(opacity),
+        theme,
+    )
+    .close_behavior(close)
+    .gap(gap)
+    .show(|ui| {
+        ui.multiply_opacity(opacity);
+        ui.set_min_width(min_width);
+        // The popover scrolls a menu taller than the room left in the viewport
+        // (`.ui-menu-popover { overflow: auto }`), keeping 8 px clear of its edge and the
+        // frame's 4 px padding and border.
+        let room = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 8.0 - 5.0)
+            .max(ui.spacing().interact_size.y * 3.0);
+        egui::ScrollArea::vertical()
+            .max_height(room)
+            .auto_shrink([true, true])
+            .show(ui, |ui| {
+                ui.set_min_width(min_width);
+                content(&mut Menu::new(ui, size));
+            });
+    })
+    .map(|inner| inner.response)
+}
+
+/// A menu popup's frame, style and the menu tag egui's menus read.
+fn menu_popup(popup: Popup<'_>, frame: egui::Frame, theme: Theme) -> Popup<'_> {
     popup
-        .frame(overlay_frame(&theme).multiply_with_opacity(opacity))
+        .frame(frame)
         .style(menu_style(theme))
-        .close_behavior(close)
         .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
             MenuConfig::MENU_CONFIG_TAG,
             MenuConfig::new().style(menu_style(theme)),
         ))
-        .gap(gap)
+}
+
+/// A context menu popup (by pointer or keys), at least 180 px wide, compiled once.
+fn show_context_dyn(
+    popup: Popup<'_>,
+    ctx: &egui::Context,
+    content: &mut dyn FnMut(&mut Menu<'_>),
+) -> Option<Response> {
+    let theme = Theme::of_ctx(ctx);
+    menu_popup(popup, overlay_frame(&theme), theme)
         .show(|ui| {
-            ui.multiply_opacity(opacity);
-            ui.set_min_width(min_width);
-            // The popover scrolls a menu taller than the room left in the viewport
-            // (`.ui-menu-popover { overflow: auto }`), keeping 8 px clear of its edge and the
-            // frame's 4 px padding and border.
-            let room = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 8.0 - 5.0)
-                .max(ui.spacing().interact_size.y * 3.0);
-            egui::ScrollArea::vertical()
-                .max_height(room)
-                .auto_shrink([true, true])
-                .show(ui, |ui| {
-                    ui.set_min_width(min_width);
-                    content(&mut Menu::new(ui, size))
-                })
-                .inner
+            ui.set_min_width(180.0);
+            content(&mut Menu::new(ui, Size::Md));
         })
+        .map(|inner| inner.response)
 }
 
 /// A button that opens a menu under it (RC-MENU-3). The trigger shows as selected while the
@@ -604,20 +656,12 @@ impl DropdownMenu {
 
 /// Opens a menu at the pointer when `response` is right-clicked (RC-MENU-4).
 pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) -> R) -> Option<R> {
-    let ctx = response.ctx.clone();
-    let theme = Theme::of_ctx(&ctx);
-    Popup::context_menu(response)
-        .frame(overlay_frame(&theme))
-        .style(menu_style(theme))
-        .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
-            MenuConfig::MENU_CONFIG_TAG,
-            MenuConfig::new().style(menu_style(theme)),
-        ))
-        .show(|ui| {
-            ui.set_min_width(180.0);
-            content(&mut Menu::new(ui, Size::Md))
-        })
-        .map(|inner| inner.inner)
+    let mut content = Some(content);
+    let mut inner = None;
+    show_context_dyn(Popup::context_menu(response), &response.ctx, &mut |menu| {
+        inner = content.take().map(|content| content(menu));
+    })?;
+    inner
 }
 
 /// The context menu of `response` opened from the keyboard (Shift+F10): below it rather than at
@@ -627,22 +671,15 @@ pub(crate) fn keyed_context_menu<R>(
     open: bool,
     content: impl FnOnce(&mut Menu<'_>) -> R,
 ) -> Option<R> {
-    let ctx = response.ctx.clone();
-    let theme = Theme::of_ctx(&ctx);
-    Popup::menu(response)
+    let mut content = Some(content);
+    let mut inner = None;
+    let popup = Popup::menu(response)
         .id(response.id.with("keyed-menu"))
-        .open_memory(open.then_some(egui::containers::SetOpenCommand::Bool(true)))
-        .frame(overlay_frame(&theme))
-        .style(menu_style(theme))
-        .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
-            MenuConfig::MENU_CONFIG_TAG,
-            MenuConfig::new().style(menu_style(theme)),
-        ))
-        .show(|ui| {
-            ui.set_min_width(180.0);
-            content(&mut Menu::new(ui, Size::Md))
-        })
-        .map(|inner| inner.inner)
+        .open_memory(open.then_some(egui::containers::SetOpenCommand::Bool(true)));
+    show_context_dyn(popup, &response.ctx, &mut |menu| {
+        inner = content.take().map(|content| content(menu));
+    })?;
+    inner
 }
 
 /// The context menu of `response`, opened by the pointer (a secondary click, at the pointer) or,

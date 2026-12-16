@@ -45,7 +45,6 @@ pub(crate) fn store<T: Temp>(ctx: &Context, id: Id, value: T) {
 
 /// Stores `value` under `id` unless the same value is there already; says whether it wrote. At
 /// rest this takes only the shared read lock.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn store_if_changed<T: Temp + PartialEq>(ctx: &Context, id: Id, value: T) -> bool {
     let same = ctx.data(|data| {
         data.get_temp_raw(RawKey::new::<T>(id))
