@@ -18,21 +18,6 @@ use crate::{
     strings,
 };
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
 /// The first and last years a period may fall in.
 const YEARS: (i64, i64) = (1, 9999);
 
@@ -121,7 +106,7 @@ impl PeriodGranularity {
         match self {
             Self::Month => format!(
                 "{} {}",
-                MONTHS[index.rem_euclid(12) as usize],
+                crate::date::MONTH_NAMES[index.rem_euclid(12) as usize],
                 index.div_euclid(12)
             ),
             Self::Year => index.to_string(),
@@ -131,7 +116,7 @@ impl PeriodGranularity {
     /// `Mar` or `2026`.
     fn short_name(self, index: i64) -> String {
         match self {
-            Self::Month => MONTHS[index.rem_euclid(12) as usize][..3].to_owned(),
+            Self::Month => crate::date::MONTH_NAMES[index.rem_euclid(12) as usize][..3].to_owned(),
             Self::Year => index.to_string(),
         }
     }
