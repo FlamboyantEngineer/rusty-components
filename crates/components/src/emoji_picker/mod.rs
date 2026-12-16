@@ -18,7 +18,7 @@ pub use art::{
 };
 
 use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use egui::{
@@ -89,7 +89,58 @@ const TONE_HAND: &str = "\u{270B}";
 #[derive(Clone, Debug, PartialEq)]
 struct PickerTab {
     id: &'static str,
-    entries: Vec<EmojiEntry>,
+    entries: Arc<Vec<EmojiEntry>>,
+}
+
+/// What the offered emoji and the tabs are built from: kept with them so an open picker
+/// rebuilds them only when one of these changes, not every frame.
+struct ListsKey {
+    /// The owner's set, `None` for the bundled one; compared by pointer, as the emoji in it
+    /// cannot change behind their `Arc`s.
+    set: Option<Vec<Arc<NativeEmoji>>>,
+    categories: Option<Vec<EmojiCategory>>,
+    max_version: Option<f32>,
+    hide_country_flags: bool,
+    custom: Vec<Arc<CustomEmoji>>,
+    recent: Vec<String>,
+    drawable: Arc<HashSet<String>>,
+}
+
+impl ListsKey {
+    fn matches(&self, picker: &EmojiPicker<'_>, recent: &[String], support: &Support) -> bool {
+        let same_set = match (&self.set, picker.emoji) {
+            (None, None) => true,
+            (Some(kept), Some(set)) => {
+                kept.len() == set.len() && kept.iter().zip(set).all(|(a, b)| Arc::ptr_eq(a, b))
+            }
+            _ => false,
+        };
+        let filter = &picker.filter;
+        same_set
+            && Arc::ptr_eq(&self.drawable, &support.drawable)
+            && self.categories == filter.categories
+            && self.max_version.map(f32::to_bits) == filter.max_version.map(f32::to_bits)
+            && self.hide_country_flags == filter.hide_country_flags
+            && self.recent == recent
+            && self.custom.len() == picker.custom.len()
+            && self.custom.iter().zip(&picker.custom).all(|(a, b)| a == b)
+    }
+}
+
+/// The offered emoji, the tabs and, once searched, the search index (RC-EMOJI-PICKER-4.2: the
+/// index is built once for its entries).
+struct Lists {
+    key: ListsKey,
+    offered: Vec<Arc<NativeEmoji>>,
+    tabs: Vec<PickerTab>,
+    index: std::sync::OnceLock<Arc<Vec<IndexedEmoji>>>,
+}
+
+/// The last search's results, kept while its query and lists stay the same.
+struct Found {
+    lists: Arc<Lists>,
+    query: String,
+    entries: Arc<Vec<EmojiEntry>>,
 }
 
 /// The icon each tab shows (`categoryIcons`), when the font draws it.
@@ -132,7 +183,7 @@ fn draws_as_one(ui: &Ui, font: &FontId, text: &str, width: f32) -> bool {
 }
 
 fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
-    let key = Id::unique(("emoji-support", art, format!("{:?}", font.family)));
+    let key = Id::unique(("emoji-support", art, &font.family));
     if let Some(known) = ui.data(|data| data.get_temp::<Support>(key)) {
         return known;
     }
@@ -206,8 +257,9 @@ struct PickerMemory {
     viewport: f32,
     max_offset: f32,
     focused_once: bool,
-    /// The search index and the signature of the entries it was built from.
-    index: Option<(u64, Arc<Vec<IndexedEmoji>>)>,
+    /// The offered emoji and the tabs while what they come from stays the same.
+    lists: Option<Arc<Lists>>,
+    found: Option<Arc<Found>>,
 }
 
 /// What [`EmojiPicker::show`] reports.
@@ -481,17 +533,18 @@ impl<'a> EmojiPicker<'a> {
         if !recent.is_empty() {
             tabs.push(PickerTab {
                 id: "recent",
-                entries: recent,
+                entries: Arc::new(recent),
             });
         }
         if !self.custom.is_empty() {
             tabs.push(PickerTab {
                 id: "custom",
-                entries: self
-                    .custom
-                    .iter()
-                    .map(|emoji| EmojiEntry::Custom(emoji.clone()))
-                    .collect(),
+                entries: Arc::new(
+                    self.custom
+                        .iter()
+                        .map(|emoji| EmojiEntry::Custom(emoji.clone()))
+                        .collect(),
+                ),
             });
         }
         let mut categories: Vec<EmojiCategory> = Vec::new();
@@ -503,14 +556,46 @@ impl<'a> EmojiPicker<'a> {
         for category in categories {
             tabs.push(PickerTab {
                 id: category.id(),
-                entries: offered
-                    .iter()
-                    .filter(|emoji| emoji.category == category)
-                    .map(|emoji| EmojiEntry::Native(emoji.clone()))
-                    .collect(),
+                entries: Arc::new(
+                    offered
+                        .iter()
+                        .filter(|emoji| emoji.category == category)
+                        .map(|emoji| EmojiEntry::Native(emoji.clone()))
+                        .collect(),
+                ),
             });
         }
         tabs
+    }
+
+    /// The offered emoji and the tabs, built again only when what they come from changed. A
+    /// caller's `keep` test may answer differently from one frame to the next, so a filter
+    /// with one is built every frame.
+    fn lists(&self, memory: &mut PickerMemory, recent: &[String], support: &Support) -> Arc<Lists> {
+        if self.filter.keep.is_none()
+            && let Some(lists) = &memory.lists
+            && lists.key.matches(self, recent, support)
+        {
+            return lists.clone();
+        }
+        let offered = self.offered(support);
+        let tabs = self.tabs(&offered, recent);
+        let lists = Arc::new(Lists {
+            key: ListsKey {
+                set: self.emoji.map(<[Arc<NativeEmoji>]>::to_vec),
+                categories: self.filter.categories.clone(),
+                max_version: self.filter.max_version,
+                hide_country_flags: self.filter.hide_country_flags,
+                custom: self.custom.clone(),
+                recent: recent.to_vec(),
+                drawable: support.drawable.clone(),
+            },
+            offered,
+            tabs,
+            index: std::sync::OnceLock::new(),
+        });
+        memory.lists = Some(lists.clone());
+        lists
     }
 
     /// How the picker draws, as this build and platform allow.
@@ -533,9 +618,9 @@ impl<'a> EmojiPicker<'a> {
             art::install(ui);
         }
         let support = support(ui, &cell_font, drawn_art);
-        let offered = self.offered(&support);
         let recent = self.recent.as_deref().unwrap_or(&memory.recent).clone();
-        let tabs = self.tabs(&offered, &recent);
+        let lists = self.lists(memory, &recent, &support);
+        let tabs = &lists.tabs;
         let mut out = Outcome::default();
 
         let before = memory.query.clone();
@@ -565,11 +650,7 @@ impl<'a> EmojiPicker<'a> {
             ),
         );
         let (list_id, entries) = if searching {
-            let index = self.search_index(memory, &offered);
-            (
-                "search".to_owned(),
-                search_emoji_index(&index, &memory.query, EMOJI_SEARCH_LIMIT),
-            )
+            ("search".to_owned(), self.found(memory, &lists))
         } else {
             let selected = memory
                 .tab
@@ -597,7 +678,7 @@ impl<'a> EmojiPicker<'a> {
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ui.set_min_size(body.size());
             if !searching && !tabs.is_empty() {
-                self.tab_list(ui, id, theme, memory, &tabs, &support);
+                self.tab_list(ui, id, theme, memory, tabs, &support);
             }
             if entries.is_empty() {
                 message(
@@ -616,36 +697,35 @@ impl<'a> EmojiPicker<'a> {
         out
     }
 
-    /// The search index of the offered and custom emoji, built again only when they change.
-    fn search_index(
-        &self,
-        memory: &mut PickerMemory,
-        offered: &[Arc<NativeEmoji>],
-    ) -> Arc<Vec<IndexedEmoji>> {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        for emoji in offered {
-            emoji.unicode.hash(&mut hasher);
-            emoji.label.hash(&mut hasher);
-        }
-        self.custom.hash(&mut hasher);
-        let signature = hasher.finish();
-        if let Some((known, index)) = &memory.index
-            && *known == signature
+    /// The search results for the query, ranked again only when the query or the lists change;
+    /// the index under them is built once per lists.
+    fn found(&self, memory: &mut PickerMemory, lists: &Arc<Lists>) -> Arc<Vec<EmojiEntry>> {
+        if let Some(found) = &memory.found
+            && Arc::ptr_eq(&found.lists, lists)
+            && found.query == memory.query
         {
-            return index.clone();
+            return found.entries.clone();
         }
-        let entries: Vec<EmojiEntry> = offered
-            .iter()
-            .map(|emoji| EmojiEntry::Native(emoji.clone()))
-            .chain(
-                self.custom
-                    .iter()
-                    .map(|emoji| EmojiEntry::Custom(emoji.clone())),
-            )
-            .collect();
-        let index = Arc::new(index_emoji(&entries));
-        memory.index = Some((signature, index.clone()));
-        index
+        let index = lists.index.get_or_init(|| {
+            let entries: Vec<EmojiEntry> = lists
+                .offered
+                .iter()
+                .map(|emoji| EmojiEntry::Native(emoji.clone()))
+                .chain(
+                    self.custom
+                        .iter()
+                        .map(|emoji| EmojiEntry::Custom(emoji.clone())),
+                )
+                .collect();
+            Arc::new(index_emoji(&entries))
+        });
+        let entries = Arc::new(search_emoji_index(index, &memory.query, EMOJI_SEARCH_LIMIT));
+        memory.found = Some(Arc::new(Found {
+            lists: lists.clone(),
+            query: memory.query.clone(),
+            entries: entries.clone(),
+        }));
+        entries
     }
 
     /// The category tabs: an icon each, named by the category, sharing the row's width.
