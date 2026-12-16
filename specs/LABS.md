@@ -20,6 +20,8 @@
 - **2.1** `tools/build-web.sh` builds the same labs for the web into `dist/web/`;
   `index.html?lab=<lab>&theme=<light|dark>&flavor=<reference|shadcn>` opens one. CI builds it on
   every pull request.
+- **2.2** The web labs leave out the bundled Twemoji images (`color-emoji`): the browser draws
+  emoji in its own font. The emoji lab offers the Twemoji drawing only natively.
 
 ## RC-LABS-3 Showcases
 
