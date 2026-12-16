@@ -317,33 +317,46 @@ impl ScatterChart {
             });
             for index in order {
                 let point = &series.points[index];
-                let coordinates = self.coordinates(point);
-                let name = match &point.label {
-                    Some(label) => format!("{}, {label}: {coordinates}", series.label),
-                    None => format!("{}: {coordinates}", series.label),
-                };
                 marks.push(Mark {
                     key: (series.id.clone(), index),
                     row,
                     along: point.x,
                     hit: Hit::Circle(pos2(xs.map_clamped(point.x), ys.map_clamped(point.y)), 4.0),
-                    name,
-                    tip: Tip {
-                        title: point.label.clone(),
-                        color,
-                        label: series.label.clone(),
-                        value: coordinates,
-                    },
+                    color,
                 });
             }
         }
-        let state = marks::interact(ui, id, memory, &marks, Nav::Series { swap: false }, plot);
+        let describe = |at: usize| {
+            let mark: &Mark = &marks[at];
+            let series = shown[mark.row].1;
+            let point = &series.points[mark.key.1];
+            let coordinates = self.coordinates(point);
+            let name = match &point.label {
+                Some(label) => format!("{}, {label}: {coordinates}", series.label),
+                None => format!("{}: {coordinates}", series.label),
+            };
+            let tip = Tip {
+                title: point.label.clone(),
+                label: series.label.clone(),
+                value: coordinates,
+            };
+            (name, tip)
+        };
+        let state = marks::interact(
+            ui,
+            id,
+            memory,
+            &marks,
+            Nav::Series { swap: false },
+            plot,
+            &describe,
+        );
         let painter = ui.painter();
         for (index, mark) in marks.iter().enumerate() {
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;
             };
-            let color = mark.tip.color;
+            let color = mark.color;
             let fill = if state.is_active(index) {
                 color
             } else {

@@ -441,9 +441,8 @@ fn table(ui: &mut Ui, id: Id, label: &str, table: &Table, theme: &Theme) {
                             (_, 0) => Role::RowHeader,
                             _ => Role::Cell,
                         };
-                        let name = text.text().to_owned();
                         ui.interact(cell, id.with(("cell", row_index, column)), Sense::hover())
-                            .widget_info(|| WidgetInfo::labeled(role, true, &name));
+                            .widget_info(|| WidgetInfo::labeled(role, true, text.text()));
                         painter.galley(
                             pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),
                             text.clone(),
