@@ -3,8 +3,7 @@
 //! (`specs/CHAT-SOURCES.md`).
 
 use egui::{
-    Align2, Frame, Margin, Pos2, Rect, Response, RichText, Sense, Ui, Vec2, WidgetInfo,
-    accesskit::Role, vec2,
+    Align2, Frame, Margin, Pos2, Rect, Response, RichText, Sense, Ui, Vec2, accesskit::Role, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -140,7 +139,7 @@ fn summary(ui: &mut Ui, source: &ChatSource) {
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
         ui.painter().galley(rect.min, galley, theme.text());
         let text = snippet.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        crate::common::access::info_labeled(&response, Role::Label, true, &text);
     }
 }
 
@@ -268,7 +267,7 @@ impl<'a> ChatSources<'a> {
             toggled = Some(*open);
         }
         let expanded = *open;
-        trigger.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        crate::common::access::info_labeled(&trigger, Role::Button, true, &label);
         ui.ctx()
             .accesskit_node_builder(trigger.id, |node| node.set_expanded(expanded));
         // `.ui-chat-sources__panel { transition: height var(--ref-duration) ease }`: the panel
@@ -296,13 +295,16 @@ impl<'a> ChatSources<'a> {
                             ui.vertical(|ui| summary(ui, source));
                         });
                         let name = source.title.clone();
-                        item.response
-                            .widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &name));
+                        crate::common::access::info_labeled(
+                            &item.response,
+                            Role::ListItem,
+                            true,
+                            &name,
+                        );
                     }
                 })
                 .response;
-            let list_label = label.clone();
-            list.widget_info(|| WidgetInfo::labeled(Role::List, true, &list_label));
+            crate::common::access::info_labeled(&list, Role::List, true, &label);
         });
         if !held {
             ui.data_mut(|data| data.insert_temp(id, own));
@@ -380,7 +382,7 @@ pub(crate) fn citation_card(
     } else {
         Role::Button
     };
-    response.widget_info(|| WidgetInfo::labeled(role, true, &name));
+    crate::common::access::info_labeled(response, role, true, &name);
     let pinned_id = response.id.with("pinned");
     let mut pinned: bool = ui.data(|data| data.get_temp(pinned_id)).unwrap_or(false);
     if response.clicked() {

@@ -3,7 +3,7 @@
 
 use egui::{
     EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2,
-    WidgetInfo, accesskit::Role, pos2, vec2,
+    accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -46,7 +46,7 @@ pub(super) fn question(
             )
             .wrap(),
         );
-        title_response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+        crate::common::access::info_labeled(&title_response, Role::Heading, true, title);
         if let Some(body) = &split.body {
             Markdown::new("body", body).show(ui);
         }
@@ -389,7 +389,7 @@ fn rows(
             } else {
                 Role::CheckBox
             };
-            response.widget_info(|| WidgetInfo::selected(role, true, is_chosen, &name));
+            crate::common::access::info_selected(&response, role, true, is_chosen, &name);
             ui.ctx().accesskit_node_builder(row_id, |node| {
                 node.set_role(role);
                 node.set_toggled(if is_chosen {
@@ -447,9 +447,7 @@ fn rows(
     } else {
         Role::Group
     };
-    group
-        .response
-        .widget_info(|| WidgetInfo::labeled(group_role, true, &label));
+    crate::common::access::info_labeled(&group.response, group_role, true, &label);
     if let Some((index, by_arrow)) = picked {
         let value = values[index].0.clone();
         if single {
@@ -527,8 +525,6 @@ fn preview_panel(ui: &mut Ui, option: &ChatQuestionOption) -> Response {
                     .show(ui);
                 });
         });
-    shown
-        .response
-        .widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+    crate::common::access::info_labeled(&shown.response, Role::Group, true, &name);
     shown.response
 }

@@ -1,8 +1,7 @@
 //! Chat plan: an ordered list of steps that each say where they stand (RC-CHAT-ACTIVITY-3).
 
 use egui::{
-    Align, Frame, Layout, Margin, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    accesskit::Role, vec2,
+    Align, Frame, Layout, Margin, Rect, Response, Sense, Stroke, Ui, Vec2, accesskit::Role, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -244,7 +243,7 @@ fn plan_step(ui: &mut Ui, step: &ChatPlanStep) {
         strings::chat_plan_step_status(step.status.key())
     );
     let current = step.status == PlanStepStatus::InProgress;
-    response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &name));
+    crate::common::access::info_labeled(&response, Role::ListItem, true, &name);
     if current {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_aria_current(egui::accesskit::AriaCurrent::Step);

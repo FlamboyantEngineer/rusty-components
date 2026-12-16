@@ -2,7 +2,7 @@
 //! (`specs/COMMENT-THREAD.md`, RC-COMMENT-THREAD-3.2, after ui-components' `CommentText`).
 
 use egui::{
-    Rect, Response, Sense, Ui, Widget, WidgetInfo,
+    Rect, Response, Sense, Ui, Widget,
     accesskit::Role,
     text::{CCursor, LayoutJob, TextFormat},
 };
@@ -189,7 +189,7 @@ fn mention_cards(
         let chip_id = label.id.with(("mention", index));
         let chip = ui.interact(rect, chip_id, Sense::click());
         let name = mention.name.clone();
-        chip.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        crate::common::access::info_labeled(&chip, Role::Button, true, &name);
         let held_id = chip_id.with("held");
         let mut held = ui
             .data(|data| data.get_temp::<bool>(held_id))

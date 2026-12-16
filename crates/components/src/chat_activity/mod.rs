@@ -159,11 +159,7 @@ impl Expansion<'_> {
             }
             None => &mut own,
         };
-        let focus_within = kept.panel.is_some_and(|panel| {
-            ui.memory(egui::Memory::focused)
-                .and_then(|focused| ui.ctx().read_response(focused))
-                .is_some_and(|response| panel.contains_rect(response.rect))
-        });
+        let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
         let mut open = choice.unwrap_or((automatic && active) || focus_within);
         let before = open;
         let mut panel_rect = None;

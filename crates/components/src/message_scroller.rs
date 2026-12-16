@@ -433,7 +433,7 @@ impl<'a> MessageScroller<'a> {
         let scroll = scope.inner;
         let response = scope.response;
         // The region's bounds come only from its widget info.
-        response.widget_info(|| egui::WidgetInfo::labeled(Role::Region, true, &label));
+        crate::common::access::info_labeled(&response, Role::Region, true, &label);
         let content = scroll.content_size.y;
         let at = scroll.state.clamped_offset().y;
         let limit = (content - viewport).max(0.0);

@@ -1,8 +1,6 @@
 //! The chat's header: who takes part, the title, a status line and actions (RC-CHAT-5).
 
-use egui::{
-    Id, Layout, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
-};
+use egui::{Id, Layout, Rect, Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{Avatar, AvatarGroup, fit::one_line, heading::next_level};
@@ -124,7 +122,7 @@ impl<'a> ChatHeader<'a> {
             let title_rect = Rect::from_min_size(pos2(x, text_top), galley.size());
             ui.painter().galley(title_rect.min, galley, theme.text());
             let heading = ui.interact(title_rect, id.with("title"), Sense::hover());
-            heading.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+            crate::common::access::info_labeled(&heading, Role::Heading, true, title);
             let level = usize::from(next_level(ui));
             ui.ctx()
                 .accesskit_node_builder(heading.id, |node| node.set_level(level));
