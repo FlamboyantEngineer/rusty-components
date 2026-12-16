@@ -86,10 +86,9 @@ pub(crate) fn request_submit(ui: &Ui) {
 }
 
 /// The problems the form around `ui` showed last frame, for a problem list inside it.
-pub(crate) fn problems(ui: &Ui) -> Option<Vec<Problem>> {
+pub(crate) fn problems(ui: &Ui) -> Option<Arc<Vec<Problem>>> {
     scope(ui).map(|form| {
         ui.data(|data| data.get_temp::<Arc<Vec<Problem>>>(form.id.with("problems")))
-            .map(|problems| problems.as_ref().clone())
             .unwrap_or_default()
     })
 }
@@ -377,7 +376,12 @@ impl Form {
                     .collect::<Vec<_>>()
             })
             .collect();
-        ui.data_mut(|data| data.insert_temp(id.with("problems"), Arc::new(problems.clone())));
+        // Stored again only when they changed: a quiet frame copies nothing.
+        let problems_id = id.with("problems");
+        let stored: Option<Arc<Vec<Problem>>> = ui.data(|data| data.get_temp(problems_id));
+        if stored.is_none_or(|stored| *stored != problems) {
+            ui.data_mut(|data| data.insert_temp(problems_id, Arc::new(problems.clone())));
+        }
         let response = ui.interact(inner.response.rect, id.with("area"), Sense::hover());
         FormResponse {
             inner: (),
