@@ -234,3 +234,30 @@ fn recent_list_is_ordered_and_bounded() {
         RECENT_CHARACTER_LIMIT
     );
 }
+
+// RC-CHARACTER-GRID-1.3: typed letters move focus to the next name starting with them; letters
+// typed within a second add to the search, which starts at the focused cell.
+#[test]
+fn typed_letters_move_to_a_name() {
+    let mut harness = harness(2, &[]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "Section sign")
+        .focus();
+    harness.run();
+    let focused = |harness: &Harness<'_, Lab>| {
+        harness
+            .get_all_by_role(Role::Row)
+            .find(|node| node.accesskit_node().is_focused())
+            .and_then(|node| node.accesskit_node().label())
+    };
+    harness.event(egui::Event::Text("P".into()));
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Pilcrow sign"));
+    harness.event(egui::Event::Text("lu".into()));
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Plus-minus sign"));
+    harness.event(egui::Event::Text("x".into()));
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Plus-minus sign"));
+}

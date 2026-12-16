@@ -17,6 +17,7 @@ pub use tree::{
 };
 use tree::{IdSource, copy_node};
 
+use crate::common::access::accesskit_node;
 use crate::{
     Button, Density, DropdownMenu, FilterCondition, FilterField, Glyph, LabelLayout, MenuItem,
     PickerOption, SegmentedChoice, SelectField, Variant,
@@ -157,7 +158,7 @@ impl<'a> ConditionBuilder<'a> {
         let root = self.root;
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                     node.set_role(egui::accesskit::Role::Group);
                     node.set_label(label.clone());
                 });
@@ -305,7 +306,7 @@ fn group(
     let inner = frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         if nested {
-            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                 node.set_role(egui::accesskit::Role::Group);
                 node.set_label(strings::CONDITION_GROUP);
             });
@@ -322,7 +323,7 @@ fn group(
             8.0,
             |ui| {
                 ui.scope(|ui| {
-                    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                         node.set_role(egui::accesskit::Role::RadioGroup);
                         node.set_label(strings::CONDITION_COMBINATOR);
                     });
@@ -434,12 +435,11 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
         });
     let take_field = takes(scope, &rule_id, &Target::Field);
     let inner = ui.scope(|ui| {
-        let message_for_node = message.clone();
-        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
             node.set_role(egui::accesskit::Role::Group);
             node.set_label(strings::condition_rule(place.position + 1));
-            if let Some(message) = message_for_node {
-                node.set_description(message);
+            if let Some(message) = &message {
+                node.set_description(message.as_str());
                 node.set_invalid(egui::accesskit::Invalid::True);
             }
         });

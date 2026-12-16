@@ -311,9 +311,13 @@ impl egui::Widget for ProseTable {
                     .layout(egui::Layout::left_to_right(Align::Min));
                 ui.scope_builder(row_builder, |ui| {
                     if current {
-                        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-                            node.set_aria_current(egui::accesskit::AriaCurrent::True);
-                        });
+                        crate::common::access::accesskit_node(
+                            ui.ctx(),
+                            ui.unique_id(),
+                            &mut |node| {
+                                node.set_aria_current(egui::accesskit::AriaCurrent::True);
+                            },
+                        );
                     }
                     let mut x = left;
                     for (column, galley) in galleys.iter().enumerate() {
@@ -327,7 +331,9 @@ impl egui::Widget for ProseTable {
                         };
                         let response = ui.allocate_rect(cell, Sense::hover());
                         let text = galley.text().to_owned();
-                        response.widget_info(|| WidgetInfo::labeled(role, true, &text));
+                        crate::common::access::widget_info(&response, &|| {
+                            WidgetInfo::labeled(role, true, &text)
+                        });
                         if paint && ui.is_rect_visible(cell) {
                             let painter = ui.painter();
                             if part == Part::Head {

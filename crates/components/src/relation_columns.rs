@@ -10,6 +10,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::breadcrumb::{Breadcrumb, Crumb};
+use crate::common::access::widget_info;
 use crate::common::galley;
 use crate::feedback::EmptyState;
 use crate::list_view::{ListView, ListViewEntry, ListViewItem, SelectionBehavior, SelectionMode};
@@ -326,9 +327,9 @@ impl<'a> RelationColumns<'a> {
             ui.ctx().request_repaint();
         }
         let label = self.label.clone();
-        inner
-            .response
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        widget_info(&inner.response, &|| {
+            WidgetInfo::labeled(Role::Group, true, &label)
+        });
         ui.data_mut(|data| data.insert_temp(id, memory));
         let path_changed = match next_path {
             Some(next) if next != *path => {
@@ -505,7 +506,9 @@ fn draw_column(
             } else {
                 format!("{count} items")
             };
-            count_response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &count_text));
+            widget_info(&count_response, &|| {
+                WidgetInfo::labeled(Role::Label, true, &count_text)
+            });
             if column.items.is_empty() {
                 let text = match column.direction {
                     Some(RelationDirection::Upstream) => "No upstream items",
@@ -525,7 +528,7 @@ fn draw_column(
                 .items
                 .iter()
                 .map(|item| {
-                    let mut row = ListViewItem::new(item.id.clone(), item.text.clone());
+                    let mut row = ListViewItem::new(item.id.as_str(), item.text.as_str());
                     if let Some(direction) = column.direction {
                         let further = related(item, direction).len();
                         row = row
@@ -571,6 +574,6 @@ fn draw_column(
         id.with(("column", column.direction, column.depth)),
         Sense::hover(),
     );
-    group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
+    widget_info(&group, &|| WidgetInfo::labeled(Role::Group, true, &title));
     out
 }

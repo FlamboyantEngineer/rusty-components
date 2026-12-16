@@ -1478,7 +1478,9 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
         "Pages",
         "240 rows, 10 at a time; sorting or searching returns to the first page. The summary row counts and totals every row the search keeps, on every page.",
         |ui| {
+            // The rows never change, so one revision keeps their order between frames.
             let _ = Table::new("Stock", &lab.paged_rows, &summed, |row| row.id.clone())
+                .revision(0)
                 .filterable(true)
                 .page_size(10)
                 .size(Size::Sm)
@@ -1494,6 +1496,7 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
             let _ = Table::new("Large stock", &lab.large_rows, &stock_columns, |row| {
                 row.id.clone()
             })
+            .revision(0)
             .sticky_header(true)
             .max_height(360.0)
             .selection_mode(SelectionMode::Multiple)
@@ -2050,7 +2053,9 @@ pub fn pivot_table(ui: &mut Ui, state: &mut DataViewState) {
         "Sales explorer",
         "Boxes sold by region and fruit, against the year. Drag a field card, or press Alt with an arrow on it, to move it between the zones; a value's card picks its aggregation. Regions expand into their fruit, the row totals close each row and the summary row totals each column. Every header sorts, at every level of the groups.",
         |ui| {
+            // The sales never change, so one revision keeps the pivot between frames.
             let shown = PivotTable::new("Fruit sales", &lab.sales, &fields, read_sale)
+                .revision(0)
                 .field_chooser(true)
                 .show(ui, &mut lab.explorer);
             let layout = &lab.explorer.layout;

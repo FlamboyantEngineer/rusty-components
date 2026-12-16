@@ -7,7 +7,10 @@ mod columns;
 mod fields;
 mod pivot;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
@@ -150,6 +153,50 @@ pub struct PivotTable<'a, T> {
     loading: bool,
     empty_text: Option<String>,
     field_chooser: bool,
+    revision: Option<u64>,
+}
+
+/// A pivot result kept between passes while the owner's revision holds.
+struct KeptPivot {
+    revision: u64,
+    records: usize,
+    layout: LayoutPrint,
+    result: Arc<PivotResult>,
+    /// Counts the results worked out, so the inner table keeps its order only with one.
+    generation: u64,
+}
+
+/// What a layout pivots by, for a layout without a caller's aggregation (whose function cannot
+/// be kept): its fields and each value's field, aggregation, label and id.
+#[derive(Clone, PartialEq)]
+struct LayoutPrint {
+    rows: Vec<String>,
+    columns: Vec<String>,
+    values: Vec<(String, &'static str, Option<String>, Option<String>)>,
+}
+
+impl LayoutPrint {
+    fn of(layout: &PivotLayout) -> Option<Self> {
+        let values = layout
+            .values
+            .iter()
+            .map(|value| {
+                (!matches!(value.aggregate, PivotAggregate::Custom(_))).then(|| {
+                    (
+                        value.field.clone(),
+                        value.aggregate.name(),
+                        value.label.clone(),
+                        value.id.clone(),
+                    )
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            rows: layout.rows.clone(),
+            columns: layout.columns.clone(),
+            values,
+        })
+    }
 }
 
 impl<'a, T> PivotTable<'a, T> {
@@ -172,7 +219,18 @@ impl<'a, T> PivotTable<'a, T> {
             loading: false,
             empty_text: None,
             field_chooser: false,
+            revision: None,
         }
+    }
+
+    /// The owner's revision of the records: a number that changes whenever the records, or
+    /// what `read` returns for them, change. While it holds, the pivot is kept between passes
+    /// and worked out again only when the revision, the record count or the layout changes;
+    /// without it, or while a value uses a caller's aggregation, the records are pivoted on every
+    /// pass (RC-PIVOT-TABLE-1.4).
+    pub fn revision(mut self, revision: u64) -> Self {
+        self.revision = Some(revision);
+        self
     }
 
     /// The row height, as the table's `size` (RC-PIVOT-TABLE-2.8).
@@ -222,9 +280,10 @@ impl<'a, T> PivotTable<'a, T> {
         if self.field_chooser {
             ui.add_space(12.0);
         }
-        let result = pivot(self.records, &self.read, &state.layout);
-        let built = PivotColumns::new(&result, &state.layout, self.fields);
-        let rows = lines(&result, &state.layout);
+        let (result, generation) = self.pivoted(ui, id, &state.layout);
+        let result = result.as_ref();
+        let built = PivotColumns::new(result, &state.layout, self.fields);
+        let rows = lines(result, &state.layout);
         let mut table_state = sync_in(ui, id, state);
         let mut sort_changed = release_sort(ui, id, state, &built, self.loading);
         table_state.sort = state
@@ -244,6 +303,9 @@ impl<'a, T> PivotTable<'a, T> {
         }
         if let Some(height) = self.max_height {
             table = table.max_height(height);
+        }
+        if let Some(generation) = generation {
+            table = table.revision(generation);
         }
         if let Some(text) = &self.empty_text {
             table = table.empty_text(text.as_str());
@@ -268,6 +330,37 @@ impl<'a, T> PivotTable<'a, T> {
             expanded_changed: shown.expanded_changed,
             layout_changed,
         }
+    }
+}
+
+impl<T> PivotTable<'_, T> {
+    /// The pivot of the records by `layout`: kept from an earlier pass while the owner's
+    /// revision, the record count and the layout hold, else worked out now. With a revision it
+    /// also gives the generation of the kept result, the inner table's revision. A layout with a
+    /// caller's aggregation pivots on every pass.
+    fn pivoted(&self, ui: &Ui, id: Id, layout: &PivotLayout) -> (Arc<PivotResult>, Option<u64>) {
+        let (Some(revision), Some(print)) = (self.revision, LayoutPrint::of(layout)) else {
+            return (Arc::new(pivot(self.records, &self.read, layout)), None);
+        };
+        let earlier: Option<Arc<KeptPivot>> = ui.data(|data| data.get_temp(id.with("pivot")));
+        if let Some(kept) = &earlier
+            && kept.revision == revision
+            && kept.records == self.records.len()
+            && kept.layout == print
+        {
+            return (Arc::clone(&kept.result), Some(kept.generation));
+        }
+        let generation = earlier.map_or(1, |kept| kept.generation.wrapping_add(1));
+        let result = Arc::new(pivot(self.records, &self.read, layout));
+        let kept = Arc::new(KeptPivot {
+            revision,
+            records: self.records.len(),
+            layout: print,
+            result: Arc::clone(&result),
+            generation,
+        });
+        ui.data_mut(|data| data.insert_temp(id.with("pivot"), kept));
+        (result, Some(generation))
     }
 }
 

@@ -1,10 +1,9 @@
 //! Card grid: cards as a navigable, selectable collection (`specs/CARD.md`, RC-CARD-5).
 
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use std::collections::BTreeSet;
 
-use egui::{
-    Event, IdSalt, Key, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2,
-};
+use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use rusty_theme::Theme;
 
 use crate::{CardSelection, SelectionMode, common::paint_focus_halo, fit::hold_arrows};
@@ -58,8 +57,7 @@ pub struct CardGridResponse {
 struct GridMemory {
     stop: Option<String>,
     pending_focus: Option<String>,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
 }
 
 /// Cards in a grid that the arrow keys move through in two dimensions, with selection and
@@ -178,7 +176,6 @@ impl CardGrid {
         let mut action = None;
         let mut focused: Option<usize> = None;
         let mut step: Option<Key> = None;
-        let mut typed = String::new();
         let top = ui.cursor().min;
         let mut y = top.y;
         let mut cell_rects = Vec::with_capacity(items.len());
@@ -203,7 +200,7 @@ impl CardGrid {
                 let response = ui.interact(cell, item_id, sense);
                 let selected = selection.contains(&item.key);
                 let text = item.text_value.clone();
-                response.widget_info(|| {
+                crate::common::access::widget_info(&response, &|| {
                     if toggles {
                         WidgetInfo::selected(Role::Row, enabled, selected, &text)
                     } else {
@@ -284,18 +281,6 @@ impl CardGrid {
                     } else if space && toggles {
                         selection_changed |= self.toggle(selection, &item.key);
                     }
-                    typed = ui.input(|input| {
-                        input
-                            .events
-                            .iter()
-                            .filter_map(|event| match event {
-                                Event::Text(text) if !input.modifiers.command => {
-                                    Some(text.as_str())
-                                }
-                                _ => None,
-                            })
-                            .collect()
-                    });
                     if crate::focus_visible(&response) {
                         paint_focus_halo(
                             ui.painter(),
@@ -331,30 +316,18 @@ impl CardGrid {
                 Some(Key::End) => (0..count).rev().find(|&i| usable(&items[i].key)),
                 _ => None,
             };
-            let target = if typed.trim().is_empty() {
-                target
-            } else {
-                let now = ui.input(|input| input.time);
-                if now - memory.typed_at > 1.0 {
-                    memory.typed.clear();
-                }
-                memory.typed.push_str(&typed.to_lowercase());
-                memory.typed_at = now;
-                let start = if memory.typed.chars().count() > 1 {
-                    from
-                } else {
-                    from + 1
-                };
-                (0..count)
-                    .map(|offset| (start + offset) % count)
-                    .find(|&i| {
-                        usable(&items[i].key)
-                            && items[i]
-                                .text_value
-                                .to_lowercase()
-                                .starts_with(&memory.typed)
-                    })
-            };
+            // Typeahead wins over a step pressed in the same pass.
+            let target = memory
+                .typeahead
+                .step(
+                    ui,
+                    TYPEAHEAD_PAUSE,
+                    TypeaheadFold::Lowercase,
+                    from,
+                    count,
+                    |i| usable(&items[i].key).then_some(&*items[i].text_value),
+                )
+                .or(target);
             if let Some(target) = target {
                 let key = items[target].key.clone();
                 ui.memory_mut(|m| m.request_focus(id.with(("item", &key))));
@@ -364,10 +337,10 @@ impl CardGrid {
         }
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if !label.is_empty() {
-                node.set_label(label);
+                node.set_label(label.as_str());
             }
             if multiple {
                 node.set_multiselectable();

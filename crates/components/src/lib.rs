@@ -90,6 +90,8 @@ mod comment_thread;
 mod common;
 mod compare_blocks;
 mod compare_trees;
+#[cfg(feature = "conversation")]
+mod completion;
 mod completion_list;
 mod condition_builder;
 mod content;
@@ -383,7 +385,11 @@ pub use comment_thread::{
     ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
     ThreadActivity, ThreadComment,
 };
-pub use common::{Tone, focus_visible};
+pub use common::{
+    Tone,
+    access::{accesskit_node, info_labeled, info_selected, widget_info},
+    focus_visible,
+};
 pub use compare_blocks::{
     BlockChange, BlockChangeCounts, BlockComparison, BlockId, BlockMove, ComparedBlockRow,
     DocumentBlock, DocumentBlockType, DocumentMark, DocumentMarkType, compare_blocks,
@@ -597,7 +603,9 @@ pub use people::{
 pub use people_picker::{PeoplePicker, PeoplePickerResponse, PickerPerson};
 pub use period_field::{PeriodField, PeriodFieldResponse, PeriodGranularity};
 pub use picker::tree::ValueDisplay;
-pub use picker::{PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options};
+pub use picker::{
+    PickValue, PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options,
+};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 pub use pivot_table::{
     PivotAggregate, PivotAggregateFn, PivotAggregates, PivotColumn, PivotField, PivotKey,

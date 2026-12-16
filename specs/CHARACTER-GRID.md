@@ -19,7 +19,7 @@ Picker.
 - **1.3** The grid is one Tab stop. The arrow keys move between cells by their positions across
   sections (Up and Down to the same column of the next row, or its last cell when the row is
   shorter); Home and End move to the first and last cell; typed letters move to the next name
-  that starts with them, forgetting them after a second. The arrows never leave the grid.
+  that starts with them (not while Command or Alt is held), forgetting them after a second. The arrows never leave the grid.
 - **1.4** The preview, under a 1 px border-top 6 px above it, shows the character last hovered
   or focused, or else the first shown (the one Enter in the search chooses): the character at the
   2xl size in a 32 px column, then its name (sm, truncated) over its code points in Unicode

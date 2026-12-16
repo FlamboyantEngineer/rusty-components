@@ -2,6 +2,7 @@
 //! or a marker per annotation that opens its card (`annotation-margin.tsx`,
 //! RC-ANNOTATION-LAYER-2).
 
+use crate::common::access;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
@@ -556,8 +557,10 @@ fn draw_marker(
         .interact(rect, id, sense)
         .on_hover_cursor(CursorIcon::PointingHand);
     let label = strings::annotation_marker(index + 1, total);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-    ui.ctx().accesskit_node_builder(id, |node| {
+    access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::Button, true, &label)
+    });
+    access::accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_expanded(state.open);
     });
     let painter = ui.painter();

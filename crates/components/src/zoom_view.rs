@@ -92,7 +92,9 @@ impl ZoomView<'_> {
             response.request_focus();
         }
         let label = self.label.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Group, true, &label)
+        });
         // `.ui-image-hotspots__viewport { border: 1px }`.
         let stage = if self.border { rect.shrink(1.0) } else { rect };
         let scale = fit_scale(self.natural, stage.size()) * (self.zoom / 100.0) as f32;

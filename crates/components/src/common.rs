@@ -1,4 +1,10 @@
-//! What several widgets share: tones, focus rings, overlay frames and text layout.
+//! What several widgets share: tones, focus rings, overlay frames and text layout, and the
+//! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
+//! memory and a keyed memo ([`memory`]), and a field's Enter and Escape ([`keys`]).
+
+pub(crate) mod access;
+pub(crate) mod keys;
+pub(crate) mod memory;
 
 use std::sync::Arc;
 
@@ -138,6 +144,101 @@ pub fn overlay_frame(theme: &Theme) -> Frame {
         .corner_radius(rusty_theme::radius(theme.tokens.radius))
         .shadow(rusty_theme::shadow(theme))
         .inner_margin(Margin::same(4))
+}
+
+/// A raised surface: `--ref-raised` fill, a 1 px `--ref-border`, `corner` and the token shadow,
+/// `padding` inside (menus, popovers, tooltips, toasts and toolbars differ only in these two).
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin) -> Frame {
+    Frame::new()
+        .fill(theme.raised())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(corner)
+        .shadow(rusty_theme::shadow(theme))
+        .inner_margin(padding)
+}
+
+/// [`raised_frame`]'s shadow and surface as one shape, for content already laid out: set it into
+/// a shape slot reserved before the content.
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) fn raised_shape(theme: &Theme, rect: Rect, corner: CornerRadius) -> egui::Shape {
+    egui::Shape::Vec(vec![
+        rusty_theme::shadow(theme).as_shape(rect, corner).into(),
+        egui::epaint::RectShape::new(
+            rect,
+            corner,
+            theme.raised(),
+            Stroke::new(1.0, theme.border()),
+            StrokeKind::Inside,
+        )
+        .into(),
+    ])
+}
+
+/// Whether the focused widget lies inside `rect` (as drawn last pass).
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
+    rect.is_some_and(|rect| {
+        ctx.memory(egui::Memory::focused)
+            .and_then(|focused| ctx.read_response(focused))
+            .is_some_and(|response| rect.contains_rect(response.rect))
+    })
+}
+
+/// Trailing controls laid out by the width they took last frame, so the content before them can
+/// be sized first and the reading and tab order stay start to end. The width lives under the
+/// row's key; a change of more than half a pixel is stored and asks for one more frame.
+#[derive(Clone, Copy, Debug)]
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) struct Trail {
+    key: egui::Id,
+    /// The width the controls took last frame, 0 when there were none.
+    pub(crate) width: f32,
+}
+
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+impl Trail {
+    /// The trail of `key` with the width it measured last frame.
+    pub(crate) fn remembered(ctx: &egui::Context, key: egui::Id) -> Self {
+        Self {
+            key,
+            width: memory::load(ctx, key).unwrap_or(0.0),
+        }
+    }
+
+    /// Draws the controls left to right in `rect`, centred across it, `gap` apart, measures them
+    /// and remembers the width for the next frame. Returns what `draw` returned.
+    pub(crate) fn show<R>(
+        self,
+        ui: &mut Ui,
+        rect: Rect,
+        gap: f32,
+        draw: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        let mut draw = Some(draw);
+        let mut inner = None;
+        self.show_dyn(ui, rect, gap, &mut |ui| {
+            inner = draw.take().map(|draw| draw(ui));
+        });
+        inner.expect("the trail draws its controls once")
+    }
+
+    fn show_dyn(self, ui: &mut Ui, rect: Rect, gap: f32, draw: &mut dyn FnMut(&mut Ui)) {
+        let mut trail = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(self.key)
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        trail.spacing_mut().item_spacing.x = gap;
+        draw(&mut trail);
+        let used = trail.min_rect().width();
+        let measured = if used > 0.5 { used } else { 0.0 };
+        if (measured - self.width).abs() > 0.5 {
+            memory::store(ui.ctx(), self.key, measured);
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// Lays out one line of text without wrapping; paint it with the widget's text color as the

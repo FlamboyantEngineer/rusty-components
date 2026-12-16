@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Glyph, PropertyRow,
     common::{focus_visible, galley, live_region, paint_focus_halo},
@@ -487,8 +488,8 @@ impl Strip<'_> {
             .show(&mut child)
             .response
             .response;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_label(name);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_label(name.as_str());
             if invalid {
                 node.set_invalid(accesskit::Invalid::True);
             }
@@ -595,7 +596,7 @@ impl Strip<'_> {
             Rect::from_center_size(button_rect.center(), vec2(16.0, 16.0)),
             glyph_color,
         );
-        response.widget_info(|| {
+        widget_info(&response, &|| {
             egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), linked, name)
         });
         response.clicked()

@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use egui::{Id, IdSalt, Ui};
-use rusty_theme::Size;
+use egui::{Id, Ui};
 
 use crate::{
-    LabelLayout, PickerEntry, PickerOption, SelectField, SelectFieldResponse, ValidationMode,
+    PickerEntry, PickerOption, SelectField, SelectFieldResponse,
+    field_value::{FieldOptions, field_option_setters},
     strings,
 };
 
@@ -85,53 +85,30 @@ fn zone_options(zones: &[String], instant: Option<f64>) -> Vec<PickerOption> {
 /// A select field choosing an IANA time zone, such as `Europe/Paris` (RC-TIME-ZONE-FIELD-1).
 #[must_use = "show it with `.show(ui)`"]
 pub struct TimeZoneField<'a> {
-    id_salt: IdSalt,
-    label: String,
+    options: FieldOptions,
     value: &'a mut Option<String>,
     zones: Option<Vec<String>>,
     reference: Option<f64>,
     placeholder: Option<String>,
-    description: Option<String>,
-    layout: LabelLayout,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     clearable: bool,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> TimeZoneField<'a> {
     /// A field named `label` choosing a zone identifier into `value`.
     pub fn new(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
-        let label = label.into();
         Self {
-            id_salt: IdSalt::new(&label),
-            label,
+            options: FieldOptions::new(label.into()),
             value,
             zones: None,
             reference: None,
             placeholder: None,
-            description: None,
-            layout: LabelLayout::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
-            enabled: true,
-            read_only: false,
             clearable: false,
             error: None,
-            validation_mode: None,
         }
     }
 
-    /// Keys the field's state when two fields share a label.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
+    field_option_setters!(no_restore);
 
     /// The zones offered; every geographic zone of the database and `UTC` by default.
     pub fn zones(mut self, zones: impl IntoIterator<Item = impl Into<String>>) -> Self {
@@ -152,48 +129,6 @@ impl<'a> TimeZoneField<'a> {
         self
     }
 
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a zone.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The field's width.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Disables the field.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the zone and changes nothing.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
     /// Adds a button that clears the zone.
     pub fn clearable(mut self, clearable: bool) -> Self {
         self.clearable = clearable;
@@ -203,12 +138,6 @@ impl<'a> TimeZoneField<'a> {
     /// Adds a caller's error message.
     pub fn error(mut self, message: Option<&str>) -> Self {
         self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// Sets when validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
         self
     }
 
@@ -264,28 +193,14 @@ impl<'a> TimeZoneField<'a> {
             .error
             .clone()
             .or_else(|| unknown.then(|| strings::TIME_ZONE_UNKNOWN.to_owned()));
-        let mut field = SelectField::single(self.label, self.value)
-            .id_salt(self.id_salt)
+        let mut field = SelectField::single(String::new(), self.value)
+            .with_options(self.options)
             .options_ref(&options)
             .filterable(true)
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(self.size)
-            .enabled(self.enabled)
-            .read_only(self.read_only)
             .clearable(self.clearable)
             .error(error.as_deref());
-        if let Some(mode) = self.validation_mode {
-            field = field.validation_mode(mode);
-        }
         if let Some(placeholder) = self.placeholder {
             field = field.placeholder(placeholder);
-        }
-        if let Some(description) = self.description {
-            field = field.description(description);
-        }
-        if let Some(width) = self.width {
-            field = field.width(width);
         }
         field.show(ui)
     }

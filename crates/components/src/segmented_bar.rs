@@ -641,7 +641,9 @@ impl egui::Widget for SegmentedBar {
                         Rect::from_min_size(legend_origin, Vec2::ZERO)
                     };
                     let response = ui.allocate_rect(area, Sense::hover());
-                    response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &entry.name));
+                    crate::common::access::widget_info(&response, &|| {
+                        WidgetInfo::labeled(Role::ListItem, true, &entry.name)
+                    });
                     if show_legend && ui.is_rect_visible(*item) {
                         paint_entry(ui, &theme, entry, *item);
                     }
