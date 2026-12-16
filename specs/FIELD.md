@@ -28,7 +28,7 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   shows. The text, number, select, combobox, date and time and people fields
   pass their `density` to their field.
 - **1.6** A field is 280 px wide by default, never wider than its space; `width` sets it.
-- **1.7** `help` shows inline under the control, after the description, in the same type, and
+- **1.7** `help` shows inline under the control, before the description, in the same type, and
   describes the control too. `help_button(true)` (`showHelpButton`, off by default, as in
   ui-components) instead draws a help button one size below the field's after the control,
   6 px apart and centred on its first line, named `Help for <label>`; its tooltip shows the

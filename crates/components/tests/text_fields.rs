@@ -463,7 +463,7 @@ fn validation_order() {
     assert_eq!(warning.message.as_deref(), Some("w"));
 }
 
-// RC-FIELD-1.7: help shows inline and describes the control by default; with a help button, the
+// RC-FIELD-1.7: help shows inline before the description and describes the control by default; with a help button, the
 // button named "Help for <label>" carries it instead and the control's description leaves it out.
 #[test]
 fn field_help_is_inline_unless_a_button_shows_it() {
@@ -471,6 +471,7 @@ fn field_help_is_inline_unless_a_button_shows_it() {
         |ui, values: &mut [String; 2]| {
             let [inline, button] = values;
             let _ = TextField::new("Street", inline)
+                .description("Where it goes.")
                 .help("No house number.")
                 .show(ui);
             let _ = TextField::new("Town", button)
@@ -485,7 +486,7 @@ fn field_help_is_inline_unless_a_button_shows_it() {
     let street = harness.get_by_role_and_label(Role::TextInput, "Street");
     assert_eq!(
         street.accesskit_node().description().as_deref(),
-        Some("No house number.")
+        Some("No house number. Where it goes.")
     );
     assert!(harness.query_by_label("Help for Street").is_none());
 

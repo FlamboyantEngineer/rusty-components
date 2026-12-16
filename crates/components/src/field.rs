@@ -528,24 +528,25 @@ impl Field {
                 theme.disabled(color)
             }
         };
-        // Help without a button shows inline after the description and describes the control too.
+        // Help without a button shows inline on its own line before the description, as
+        // ui-components draws it, and describes the control too.
         let inline_help = self.help.as_ref().filter(|_| !self.help_button);
-        let description = match (description, inline_help) {
-            (Some(text), Some(help)) => Some(format!("{text} {help}")),
-            (None, Some(help)) => Some(help.clone()),
-            (description, None) => description,
-        };
-        if let Some(description) = &description {
+        for text in [inline_help, description.as_ref()].into_iter().flatten() {
             ui.add_space(gap);
             ui.add(
                 egui::Label::new(
-                    RichText::new(description)
+                    RichText::new(text)
                         .font(font.clone())
                         .color(fade(theme.muted())),
                 )
                 .wrap(),
             );
         }
+        let description = match (inline_help, description) {
+            (Some(help), Some(text)) => Some(format!("{help} {text}")),
+            (Some(help), None) => Some(help.clone()),
+            (None, description) => description,
+        };
         let validation = &report.validation;
         let message_color = match validation.status {
             ValidationStatus::Invalid => theme.tokens.danger.color(),
