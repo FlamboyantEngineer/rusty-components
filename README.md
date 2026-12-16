@@ -123,7 +123,7 @@ cargo run -p rusty-labs -- select --theme dark   # all labs, opened on one
 tools/build-web.sh                               # the same labs for the web, in dist/web/
 ```
 
-Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `tooltip`,
+Every lab: `button`, `link`, `badge`, `checkbox`, `switch`, `segmented-choice`, `tabs`, `motion`, `tooltip`,
 `menu`, `dropdown-menu`, `context-menu`, `menubar`, `select`, `input`, `text-field`, `number-field`, `progress`, `shortcut`, `separator`,
 `layout`, `toolbar-row`, `split-view`, `dock-panel`, `chart`, `calendar-heatmap`, `sparkline`,
 `event-chart`, `linked-line-chart`, `marker`, `skeleton`, `label`, `meta-line`, `bubble`,

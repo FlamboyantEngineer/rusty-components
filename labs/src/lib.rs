@@ -28,6 +28,7 @@ mod form_labs;
 mod labs;
 mod layout_labs;
 mod list_labs;
+mod motion_lab;
 mod navigation_labs;
 mod number_field_lab;
 mod overlay_labs;
