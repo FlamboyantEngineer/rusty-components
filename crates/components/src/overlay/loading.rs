@@ -315,10 +315,13 @@ impl LoadingRegion {
                 .request_repaint_after(std::time::Duration::from_secs_f64(since + delay - now));
         }
         let theme = Theme::of(ui);
-        let opacity = ui.ctx().animate_bool_with_time(
+        // `.ui-loading-overlay { transition: opacity var(--ref-duration) }`.
+        let opacity = crate::motion::toggle(
+            ui.ctx(),
             id.with("cover"),
             blocking,
-            theme.tokens.duration_fast / 1000.0,
+            theme.tokens.duration,
+            crate::motion::Ease::Ease,
         );
         let inner = ui.scope(|ui| {
             if blocking {

@@ -426,7 +426,14 @@ fn choice_row<K>(
                     theme.disabled(color)
                 }
             };
-            let corner = paint_mark(ui, mark_rect, mark, response.hovered() && enabled, &theme);
+            let corner = paint_mark(
+                ui,
+                response.id,
+                mark_rect,
+                mark,
+                response.hovered() && enabled,
+                &theme,
+            );
             if has_label {
                 let pos = Align2::LEFT_CENTER
                     .anchor_size(pos2(mark_rect.max.x + 6.0, rect.center().y), label.size())
@@ -463,7 +470,14 @@ fn choice_row<K>(
 }
 
 /// Paints a choice's indicator and returns its corner for the focus outline.
-fn paint_mark(ui: &Ui, rect: Rect, mark: Mark, hovered: bool, theme: &Theme) -> CornerRadius {
+fn paint_mark(
+    ui: &Ui,
+    id: egui::Id,
+    rect: Rect,
+    mark: Mark,
+    hovered: bool,
+    theme: &Theme,
+) -> CornerRadius {
     match mark {
         Mark::Check(state) => paint_checkbox_mark(ui, rect, CheckMark { hovered, ..state }, theme),
         Mark::Radio {
@@ -481,10 +495,21 @@ fn paint_mark(ui: &Ui, rect: Rect, mark: Mark, hovered: bool, theme: &Theme) -> 
                 }
             };
             let painter = ui.painter();
+            // `transition: border-width var(--ref-duration-fast)`: the ring thickens from 1 px to
+            // 30% of the mark as it is selected, and thins back; colors change at once
+            // (RC-CHOICE-GROUP-1.5).
+            let thickness = crate::motion::toggle(
+                ui.ctx(),
+                id.with("ring"),
+                selected,
+                theme.tokens.duration_fast,
+                crate::motion::Ease::Ease,
+            );
+            let width = 1.0 + thickness * (side * 0.3 - 1.0);
             if selected {
                 // `border: calc(size * 0.3) solid var(--ref-accent); background: var(--ref-on-fill)`.
                 painter.circle_filled(rect.center(), side / 2.0, fade(theme.accent()));
-                painter.circle_filled(rect.center(), side * 0.2, fade(theme.on_fill()));
+                painter.circle_filled(rect.center(), side / 2.0 - width, fade(theme.on_fill()));
             } else {
                 let border = if invalid {
                     theme.tokens.danger.color()
@@ -494,18 +519,19 @@ fn paint_mark(ui: &Ui, rect: Rect, mark: Mark, hovered: bool, theme: &Theme) -> 
                     theme.border_strong()
                 };
                 painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
-                let stroke = Stroke::new(1.0, fade(border));
+                let stroke = Stroke::new(width, fade(border));
+                let radius = side / 2.0 - width / 2.0;
                 if read_only {
                     // `border-style: dashed` around the ring.
                     let points: Vec<_> = (0..=32)
                         .map(|step| {
                             let angle = step as f32 / 32.0 * std::f32::consts::TAU;
-                            rect.center() + (side / 2.0 - 0.5) * vec2(angle.cos(), angle.sin())
+                            rect.center() + radius * vec2(angle.cos(), angle.sin())
                         })
                         .collect();
                     painter.extend(egui::Shape::dashed_line(&points, stroke, 2.0, 2.0));
                 } else {
-                    painter.circle_stroke(rect.center(), side / 2.0 - 0.5, stroke);
+                    painter.circle_stroke(rect.center(), radius, stroke);
                 }
             }
             CornerRadius::from((side / 2.0) as u8)

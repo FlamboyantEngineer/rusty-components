@@ -247,7 +247,7 @@ pub(super) fn paint_row(ui: &mut Ui, rect: Rect, row: &RowPaint<'_>) {
         let time = ui.input(|input| input.time);
         // `ref-chat-list-activity`: each dot rests at 35% and peaks at 30% of the loop, a sixth
         // of the loop after the one before.
-        let duration = f64::from(tokens.duration_loop.max(0.001)) / 1000.0;
+        let duration = f64::from(tokens.duration_loop.max(0.001));
         for dot in 0..3u8 {
             let phase = ((time / duration) - f64::from(dot) / 6.0).rem_euclid(1.0);
             let peak = if phase < 0.3 {
