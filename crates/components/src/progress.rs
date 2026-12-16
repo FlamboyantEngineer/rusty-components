@@ -138,7 +138,7 @@ impl ProgressBar {
         Self {
             value: Some(value.clamp(0.0, 1.0)),
             label: None,
-            show_value: false,
+            show_value: true,
             size: Size::Md,
             tone: Tone::Neutral,
             width: None,
@@ -159,7 +159,8 @@ impl ProgressBar {
         self
     }
 
-    /// Shows the percentage beside the label.
+    /// Whether the percentage shows above the end of the bar; on by default, as `showValueLabel`
+    /// is for a linear bar in ui-components. An indeterminate bar never shows it.
     pub fn show_value(mut self, show: bool) -> Self {
         self.show_value = show;
         self

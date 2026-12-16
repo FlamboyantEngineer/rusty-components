@@ -381,6 +381,7 @@ impl ToolbarRow {
                     let mut bar = BarUi {
                         ui,
                         id: self.id_salt,
+                        wrap: !self.status,
                     };
                     content(&mut bar)
                 })
@@ -419,17 +420,42 @@ impl StatusBar {
 pub struct BarUi<'a> {
     ui: &'a mut Ui,
     id: Id,
+    /// Whether leading controls that do not fit wrap onto more rows (a toolbar row), rather than
+    /// running past the end (a status bar).
+    wrap: bool,
 }
 
 impl BarUi<'_> {
-    /// Adds controls after the ones before, from the start of the row.
+    /// Adds controls after the ones before, from the start of the row. In a [`ToolbarRow`],
+    /// controls that do not fit before the trailing group wrap onto more rows, as
+    /// `overflow="wrap"`, ui-components' default, does (RC-LAYOUT-2.3).
     pub fn leading<R>(&mut self, content: impl FnOnce(&mut Ui) -> R) -> R {
         let item = self.ui.spacing().item_spacing.x;
+        if !self.wrap {
+            return self
+                .ui
+                .horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = item;
+                    content(ui)
+                })
+                .inner;
+        }
+        let trailing: f32 = self
+            .ui
+            .data(|data| data.get_temp(self.id.with("trailing")))
+            .unwrap_or(0.0);
+        let room = if trailing > 0.0 { trailing + item } else { 0.0 };
+        let width = (self.ui.max_rect().max.x - room - self.ui.cursor().min.x).max(0.0);
+        let height = self.ui.spacing().interact_size.y;
         self.ui
-            .horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = item;
-                content(ui)
-            })
+            .allocate_ui_with_layout(
+                vec2(width, height),
+                Layout::left_to_right(Align::Center).with_main_wrap(true),
+                |ui| {
+                    ui.spacing_mut().item_spacing = vec2(item, item);
+                    content(ui)
+                },
+            )
             .inner
     }
 
@@ -440,7 +466,13 @@ impl BarUi<'_> {
         let width: f32 = self.ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
         let row = self.ui.max_rect();
         let left = (row.max.x - width).max(self.ui.cursor().min.x);
-        let rect = Rect::from_min_max(pos2(left, row.min.y), pos2(row.max.x.max(left), row.max.y));
+        // Against the first row: wrapped leading controls may have made the row taller.
+        let bottom = if self.wrap {
+            row.min.y + self.ui.spacing().interact_size.y
+        } else {
+            row.max.y
+        };
+        let rect = Rect::from_min_max(pos2(left, row.min.y), pos2(row.max.x.max(left), bottom));
         let item = self.ui.spacing().item_spacing.x;
         let mut child = self.ui.new_child(
             UiBuilder::new()

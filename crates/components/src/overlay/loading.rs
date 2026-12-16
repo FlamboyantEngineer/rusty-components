@@ -136,7 +136,8 @@ impl egui::Widget for LoadingCard {
                     .progress_label
                     .clone()
                     .unwrap_or_else(|| self.label.clone());
-                let bar = ui.add(bar.size(Size::Md));
+                // `showValueLabel={false}`: the overlay's label already says what is loading.
+                let bar = ui.add(bar.size(Size::Md).show_value(false));
                 bar.widget_info(|| egui::WidgetInfo::labeled(Role::ProgressIndicator, true, &name));
                 if let Some(description) = &self.description {
                     ui.add(

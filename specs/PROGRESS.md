@@ -9,5 +9,6 @@
 ## RC-PROGRESS-2 Progress bar
 
 - **2.1** A rounded border-colored track (4, 6 or 8 px) filled to the value with the accent, or
-  success once complete, or the tone's fill; an optional label and percentage above it.
+  success once complete, or the tone's fill; an optional label and, unless turned off, the
+  percentage above it (`showValueLabel` defaults to on for a linear bar).
 - **2.2** An indeterminate bar slides a 40% fill across the track every `--ref-duration-loop`.
