@@ -119,8 +119,14 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         sense |= Sense::DRAG;
     }
     let response = ui.interact(drawn.rect, id, sense);
-    let name = strings::calendar_event(&event.title, &layout::format_when(&drawn.placed));
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    response.widget_info(|| {
+        let when = layout::format_when(&drawn.placed);
+        WidgetInfo::labeled(
+            Role::Button,
+            true,
+            strings::calendar_event(&event.title, &when),
+        )
+    });
     let refocus = run.memory.refocus.clone();
     let covers_focus =
         drawn.placed.start_day <= run.focus && run.focus <= drawn.placed.end_day && drawn.tab_stop;

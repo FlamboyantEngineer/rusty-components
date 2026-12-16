@@ -118,8 +118,8 @@ Only the theme, without the widgets: depend on `rusty-theme` alone.
 ## Labs
 
 ```sh
-cargo run -p rusty-labs --bin button            # one lab on its own
-cargo run -p rusty-labs -- select --theme dark   # all labs, opened on one
+cargo run -p rusty-labs                          # all labs behind a picker
+cargo run -p rusty-labs -- select --theme dark   # opened on one lab
 tools/build-web.sh                               # the same labs for the web, in dist/web/
 ```
 

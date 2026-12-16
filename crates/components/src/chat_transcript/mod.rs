@@ -6,6 +6,7 @@
 mod grouping;
 mod message;
 mod parts;
+pub(crate) use parts::pulse_dots;
 mod state;
 
 use std::collections::HashSet;
@@ -601,7 +602,9 @@ impl<'a> ChatTranscript<'a> {
                                 )
                             });
                             Spinner::new().size(16.0).paint(ui, spot);
-                            ui.ctx().request_repaint();
+                            if ui.is_rect_visible(spot) {
+                                ui.ctx().request_repaint();
+                            }
                         }
                     }
                     if self.entries.is_empty() {
