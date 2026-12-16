@@ -1,6 +1,6 @@
 //! The chat's header: who takes part, the title, a status line and actions (RC-CHAT-5).
 
-use egui::{Id, Layout, Rect, Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2};
+use egui::{Layout, Rect, Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{Avatar, AvatarGroup, fit::one_line, heading::next_level};
@@ -67,8 +67,8 @@ impl<'a> ChatHeader<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat-header", &self.id_salt));
-        let actions_width_id: Id = id.with("actions-width");
-        let remembered: f32 = ui.data(|d| d.get_temp(actions_width_id)).unwrap_or(0.0);
+        let trail = crate::common::Trail::remembered(ui.ctx(), id.with("actions-width"));
+        let remembered = trail.width;
         // .ui-chat-header { padding: 4px 4px 8px; gap: 8px }
         let (pad_x, pad_top, pad_bottom, gap) = (4.0, 4.0, 8.0, 8.0);
         let width = ui.available_width();
@@ -139,20 +139,11 @@ impl<'a> ChatHeader<'a> {
             ui.painter().galley(pos2(x, top), galley, theme.muted());
         }
         if let Some(actions) = self.actions {
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_max(
-                        pos2(actions_left, inner.min.y),
-                        pos2(inner.max.x + remembered, inner.max.y),
-                    ))
-                    .layout(Layout::left_to_right(egui::Align::Center)),
+            let rect = Rect::from_min_max(
+                pos2(actions_left, inner.min.y),
+                pos2(inner.max.x + remembered, inner.max.y),
             );
-            actions(&mut child);
-            let used = child.min_rect().width();
-            if (used - remembered).abs() > 0.5 {
-                ui.data_mut(|d| d.insert_temp(actions_width_id, used));
-                ui.ctx().request_repaint();
-            }
+            trail.show(ui, rect, ui.spacing().item_spacing.x, actions);
         }
         response
     }
