@@ -1,83 +1,38 @@
-//! How charts write numbers and calendar dates, in English as ui-components' `en` strings do.
+//! The calendar day the crate's dates are made of: charts, calendars, timelines, tables and date
+//! fields share it, with its English month and weekday names.
 
-/// Writes `value` with thousands separators and at most three decimals, trailing zeros dropped,
-/// as `Intl.NumberFormat` does by default (`1,234.5`); a value too small for three decimals keeps
-/// three significant digits (`0.0000125`).
-pub fn number(value: f64) -> String {
-    let magnitude = value.abs();
-    if magnitude > 0.0 && magnitude < 0.001 && magnitude.is_finite() {
-        let decimals = (-magnitude.log10().floor()) as usize + 2;
-        return fixed(value, decimals.min(20), true);
-    }
-    fixed(value, 3, true)
-}
-
-/// Writes `value` with `decimals` decimals, all kept: an axis label for a step with that many.
-pub fn number_with(value: f64, decimals: usize) -> String {
-    fixed(value, decimals, false)
-}
-
-/// The decimals a tick step needs: 0 for 5, 1 for 0.5, 2 for 0.05.
-pub fn step_decimals(step: f64) -> usize {
-    if step.is_nan() || step <= 0.0 || !step.is_finite() {
-        return 0;
-    }
-    let decimals = -(step.log10() + 1e-9).floor();
-    if decimals <= 0.0 {
-        0
-    } else {
-        // At most 20 decimals; a step that fine reads as noise anyway.
-        (decimals as usize).min(20)
-    }
-}
-
-/// A share of a whole as a whole percentage (`50%`).
-pub fn percent(share: f64) -> String {
-    format!("{}%", fixed(share * 100.0, 0, true))
-}
-
-fn fixed(value: f64, decimals: usize, trim: bool) -> String {
-    if !value.is_finite() {
-        return if value.is_nan() {
-            "NaN".to_owned()
-        } else if value > 0.0 {
-            "∞".to_owned()
-        } else {
-            "-∞".to_owned()
-        };
-    }
-    if value.abs() >= 1e21 {
-        return format!("{value:.3e}").replace('e', "E");
-    }
-    let text = format!("{:.*}", decimals, value.abs());
-    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-    let fraction = if trim {
-        fraction.trim_end_matches('0')
-    } else {
-        fraction
-    };
-    let mut grouped = String::with_capacity(whole.len() + whole.len() / 3);
-    for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    let negative = value < 0.0
-        && (grouped.chars().any(|c| c != '0' && c != ',')
-            || !fraction.trim_matches('0').is_empty());
-    let sign = if negative { "-" } else { "" };
-    if fraction.is_empty() {
-        format!("{sign}{grouped}")
-    } else {
-        format!("{sign}{grouped}.{fraction}")
-    }
-}
-
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+/// The English month names, January first; the short name is the first three letters (`Jan`).
+pub(crate) const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
-const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/// The English weekday names, Sunday first, in [`Date::weekday`] order; the short name is the
+/// first three letters (`Sun`).
+pub(crate) const WEEKDAY_NAMES: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+
+/// `Jan` for month 1.
+fn short_month(month: u32) -> &'static str {
+    &MONTH_NAMES[month as usize - 1][..3]
+}
 
 /// A calendar day, never an instant, so no time zone moves it (`YYYY-MM-DD`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -151,29 +106,29 @@ impl Date {
     /// `Mar 5, 2026`, a medium date.
     pub fn medium(self) -> String {
         let (year, month, day) = self.ymd();
-        format!("{} {day}, {year}", MONTHS[month as usize - 1])
+        format!("{} {day}, {year}", short_month(month))
     }
 
     /// `Mar 5`.
     pub fn month_day(self) -> String {
         let (_, month, day) = self.ymd();
-        format!("{} {day}", MONTHS[month as usize - 1])
+        format!("{} {day}", short_month(month))
     }
 
     /// `Apr 2026`.
     pub fn month_year(self) -> String {
         let (year, month, _) = self.ymd();
-        format!("{} {year}", MONTHS[month as usize - 1])
+        format!("{} {year}", short_month(month))
     }
 
     /// `Apr`.
     pub fn month_name(self) -> &'static str {
-        MONTHS[self.ymd().1 as usize - 1]
+        short_month(self.ymd().1)
     }
 
     /// `Mon`.
     pub fn weekday_name(self) -> &'static str {
-        WEEKDAYS[self.weekday() as usize]
+        &WEEKDAY_NAMES[self.weekday() as usize][..3]
     }
 }
 
@@ -229,20 +184,6 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn numbers_group_and_trim() {
-        assert_eq!(number(1234.5), "1,234.5");
-        assert_eq!(number(42.0), "42");
-        assert_eq!(number(-0.0004), "-0.0004");
-        assert_eq!(number(0.000_012_54), "0.0000125");
-        assert_eq!(number(-1_000_000.125), "-1,000,000.125");
-        assert_eq!(number_with(2.5, 2), "2.50");
-        assert_eq!(step_decimals(0.25), 1);
-        assert_eq!(step_decimals(0.2), 1);
-        assert_eq!(step_decimals(5.0), 0);
-        assert_eq!(percent(0.5), "50%");
-    }
 
     #[test]
     fn dates_round_trip() {

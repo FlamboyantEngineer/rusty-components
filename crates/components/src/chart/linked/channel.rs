@@ -173,10 +173,9 @@ impl LinkedChannel {
 
     /// An amplitude as the channel writes it.
     pub(crate) fn write(&self, value: f64) -> String {
-        self.format_y.as_ref().map_or_else(
-            || crate::chart::format::number(value),
-            |format_y| format_y(value),
-        )
+        self.format_y
+            .as_ref()
+            .map_or_else(|| crate::format::number(value), |format_y| format_y(value))
     }
 
     /// The y axis's full range: `y_range`, else the samples, limits, reference, band, threshold

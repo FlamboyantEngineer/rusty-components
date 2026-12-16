@@ -8,10 +8,10 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use super::format::Date;
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::{Options, format, frame_options};
+use crate::Date;
 use crate::common::galley;
 
 /// A day's state.
