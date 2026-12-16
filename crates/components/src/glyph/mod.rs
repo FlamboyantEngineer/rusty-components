@@ -160,7 +160,7 @@ mod tests {
     // RC-GLYPH-2.1: every provider name has a glyph, once.
     #[test]
     fn provider_names_find_their_glyphs() {
-        assert_eq!(Glyph::NAMED.len(), 190);
+        assert_eq!(Glyph::NAMED.len(), 194);
         for (index, (name, _)) in Glyph::NAMED.iter().enumerate() {
             assert!(
                 !Glyph::NAMED[..index].iter().any(|(other, _)| other == name),
@@ -168,6 +168,11 @@ mod tests {
             );
         }
         assert_eq!(Glyph::named("file-pdf"), Some(Glyph::DocumentPdf));
+        assert_eq!(Glyph::named("map-pin"), Some(Glyph::MapPin));
+        assert_eq!(
+            Glyph::named("sign-out"),
+            Some(Glyph::ArrowRightStartOnRectangle)
+        );
         assert_eq!(
             Glyph::named("file-circuit-board"),
             Some(Glyph::CircuitBoard)

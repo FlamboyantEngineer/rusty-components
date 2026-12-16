@@ -189,7 +189,7 @@ struct Dock {
     overlay: bool,
 }
 
-fn dock(id: &str, position: DockPosition) -> DockPanel {
+fn dock(id: &str, position: DockPosition) -> DockPanel<'static> {
     DockPanel::new(id, "Details")
         .position(position)
         .pane(DockPane::new("properties", "Properties"))
@@ -197,7 +197,7 @@ fn dock(id: &str, position: DockPosition) -> DockPanel {
         .pane(DockPane::new("history", "History").disabled(true))
 }
 
-fn show_dock(panel: DockPanel, ui: &mut egui::Ui, dock: &mut Dock) {
+fn show_dock(panel: DockPanel<'_>, ui: &mut egui::Ui, dock: &mut Dock) {
     let mut shown = None;
     let response = panel.show(ui, |pane: DockPaneUi<'_>| {
         shown = Some(pane.id().to_owned());

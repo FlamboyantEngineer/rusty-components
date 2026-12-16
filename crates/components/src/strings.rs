@@ -2341,3 +2341,17 @@ pub const EXPRESSION_STALE: &str = "Out of date";
 
 /// `expressionUnavailable`: an expression field without a result.
 pub const EXPRESSION_UNAVAILABLE: &str = "No result";
+
+/// `userMenuFor`: the name of a collapsed dock panel's user menu button.
+pub fn user_menu_for(name: &str) -> String {
+    format!("Account menu for {name}")
+}
+
+/// `userActions`: the name of a dock panel's user menu.
+pub const USER_ACTIONS: &str = "Account actions";
+
+/// `appearance`: the label of a user menu's appearance row.
+pub const APPEARANCE: &str = "Theme";
+
+/// `appearanceModes`: the name of the appearance row's group of modes.
+pub const APPEARANCE_MODES: &str = "Appearance mode";

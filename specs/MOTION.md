@@ -20,6 +20,8 @@ Reference: ui-components `labs/reference/*.css` (every `transition` and `@keyfra
 - **1.5** An entrance (`[data-entering]` keyframes) plays when a part is drawn after a pass
   without it: it fades in from transparent and may slide in from an offset; layout does not move.
 - **1.6** A reveal eases a panel's height open and closed, its content clipped to it.
+- **1.7** A part that slides inside its parent (the tab bar, the segmented thumb) eases relative
+  to the parent, so scrolling or moving the parent carries it along with no delay.
 
 ## RC-MOTION-2 Inventory
 
