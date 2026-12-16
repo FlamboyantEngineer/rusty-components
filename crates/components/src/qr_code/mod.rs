@@ -7,7 +7,7 @@ mod penalty;
 
 use std::sync::Arc;
 
-use egui::{Id, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
+use egui::{Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
 use crate::strings;
@@ -147,16 +147,25 @@ impl QrCode {
         self
     }
 
-    /// The symbol for the value, encoded again only when the value or the level changes.
+    /// The symbol for the value, encoded again only when the value or the level changes. One
+    /// symbol is kept per code, so a code that follows typed text does not keep every value.
     fn symbol(&self, ui: &Ui) -> Option<Arc<QrSymbol>> {
-        let key = Id::unique(("rusty-qr-code", &self.value, self.error_correction));
+        type Kept = (String, QrErrorCorrection, Option<Arc<QrSymbol>>);
+        let key = ui.next_auto_id().with("rusty-qr-code");
         ui.ctx().memory_mut(|memory| {
-            let cache = memory.data.get_temp::<Option<Arc<QrSymbol>>>(key);
-            cache.unwrap_or_else(|| {
-                let symbol = encode_qr(&self.value, self.error_correction).map(Arc::new);
-                memory.data.insert_temp(key, symbol.clone());
-                symbol
-            })
+            if let Some((value, level, symbol)) =
+                memory.data.get_temp_mut_or_default::<Option<Kept>>(key)
+                && *value == self.value
+                && *level == self.error_correction
+            {
+                return symbol.clone();
+            }
+            let symbol = encode_qr(&self.value, self.error_correction).map(Arc::new);
+            memory.data.insert_temp::<Option<Kept>>(
+                key,
+                Some((self.value.clone(), self.error_correction, symbol.clone())),
+            );
+            symbol
         })
     }
 

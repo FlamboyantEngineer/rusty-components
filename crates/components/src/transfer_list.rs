@@ -1,7 +1,7 @@
 //! Transfer list: an ordered subset of items chosen between two lists side by side, as
 //! ui-components' `TransferList` (RC-TRANSFER-LIST).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use egui::{Align, Id, Layout, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme, Weight};
@@ -349,15 +349,26 @@ impl<'a> TransferList<'a> {
     /// The rows of `side`, filtered by `filter`.
     fn rows(&self, side: TransferSide, chosen: &[String], filter: &str) -> SideRows<'a> {
         let items = self.items;
+        // Looked up by id once per side rather than once per item and chosen key.
         let all: Vec<&TransferItem> = match side {
-            TransferSide::Available => items
-                .iter()
-                .filter(|item| !chosen.contains(&item.id))
-                .collect(),
-            TransferSide::Chosen => chosen
-                .iter()
-                .filter_map(|key| items.iter().find(|item| item.id == *key))
-                .collect(),
+            TransferSide::Available => {
+                let chosen: HashSet<&str> = chosen.iter().map(String::as_str).collect();
+                items
+                    .iter()
+                    .filter(|item| !chosen.contains(item.id.as_str()))
+                    .collect()
+            }
+            TransferSide::Chosen => {
+                let mut by_id: HashMap<&str, &TransferItem> = HashMap::with_capacity(items.len());
+                for item in items {
+                    // The first item of an id, as a search from the start finds.
+                    by_id.entry(item.id.as_str()).or_insert(item);
+                }
+                chosen
+                    .iter()
+                    .filter_map(|key| by_id.get(key.as_str()).copied())
+                    .collect()
+            }
         };
         let query = TextMatchQuery::with_options(
             filter,

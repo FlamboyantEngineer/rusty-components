@@ -2,6 +2,8 @@
 //! sections with the recently chosen characters first, and a preview (ui-components
 //! `CharacterGrid`; specs/CHARACTER-GRID.md).
 
+use std::borrow::Cow;
+
 use egui::{
     Align2, Color32, CornerRadius, EventFilter, FontFamily, FontId, Frame, Id, IdSalt, Key, Margin,
     Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetInfo,
@@ -187,6 +189,9 @@ fn recent_characters(recent: &[String], categories: &[CharacterCategory]) -> Vec
     }
     shown
 }
+
+/// A headed run of the grid: borrowed from the caller's categories where it can be.
+type Section<'c> = (Cow<'c, str>, Cow<'c, [GridCharacter]>);
 
 /// What a grid keeps between frames.
 #[derive(Clone, Debug, Default)]
@@ -433,7 +438,7 @@ impl<'a> CharacterGrid<'a> {
             .and_then(|char| {
                 sections
                     .iter()
-                    .flat_map(|(_, chars)| chars)
+                    .flat_map(|(_, chars)| chars.iter())
                     .find(|c| &c.char == char)
                     .cloned()
             })
@@ -445,7 +450,7 @@ impl<'a> CharacterGrid<'a> {
     }
 
     /// The sections shown: the recent characters, then every category, or a search's matches.
-    fn sections(&self, memory: &GridMemory, searching: bool) -> Vec<(String, Vec<GridCharacter>)> {
+    fn sections(&self, memory: &GridMemory, searching: bool) -> Vec<Section<'a>> {
         if searching {
             let mut left = CHARACTER_SEARCH_LIMIT;
             return filter_character_categories(self.categories, &memory.query)
@@ -456,7 +461,7 @@ impl<'a> CharacterGrid<'a> {
                     (take > 0).then(|| {
                         let mut characters = category.characters;
                         characters.truncate(take);
-                        (category.label, characters)
+                        (Cow::Owned(category.label), Cow::Owned(characters))
                     })
                 })
                 .collect();
@@ -467,13 +472,21 @@ impl<'a> CharacterGrid<'a> {
         );
         let mut sections = Vec::with_capacity(self.categories.len() + 1);
         if !recent.is_empty() {
-            sections.push((strings::RECENT_CHARACTERS.to_owned(), recent));
+            sections.push((
+                Cow::Borrowed(strings::RECENT_CHARACTERS),
+                Cow::Owned(recent),
+            ));
         }
         sections.extend(
             self.categories
                 .iter()
                 .filter(|category| !category.characters.is_empty())
-                .map(|category| (category.label.clone(), category.characters.clone())),
+                .map(|category| {
+                    (
+                        Cow::Borrowed(category.label.as_str()),
+                        Cow::Borrowed(category.characters.as_slice()),
+                    )
+                }),
         );
         sections
     }
@@ -506,7 +519,7 @@ impl<'a> CharacterGrid<'a> {
         theme: &Theme,
         memory: &mut GridMemory,
         label: &str,
-        sections: &[(String, Vec<GridCharacter>)],
+        sections: &[Section<'_>],
         focus_first: bool,
     ) -> Option<GridCharacter> {
         let columns = self.columns;
@@ -524,9 +537,10 @@ impl<'a> CharacterGrid<'a> {
             }
             row += chars.len().div_ceil(columns);
         }
+        let focus = ui.memory(egui::Memory::focused);
         let focused = places
             .iter()
-            .position(|p| ui.memory(|m| m.has_focus(cell_id(p.section, p.index))));
+            .position(|p| focus == Some(cell_id(p.section, p.index)));
         // One tab stop: the focused cell, else the first.
         let stop = focused.unwrap_or(0);
         if focus_first && let Some(place) = places.first() {
@@ -611,7 +625,7 @@ impl<'a> CharacterGrid<'a> {
         ui: &Ui,
         memory: &mut GridMemory,
         places: &[Place],
-        sections: &[(String, Vec<GridCharacter>)],
+        sections: &[Section<'_>],
         at: usize,
     ) -> Option<usize> {
         let place = places[at];
