@@ -415,7 +415,7 @@ fn copy_button_copies_and_announces() {
     assert_eq!(live(&status), Live::Polite);
 }
 
-// RC-COPY-BUTTON-1.1: two copy buttons with the same name keep their own "Copied" state.
+// RC-COPY-BUTTON-1.5: two copy buttons with the same name keep their own "Copied" state.
 #[test]
 fn copy_buttons_with_one_name_announce_apart() {
     let mut harness = Harness::new_ui_state(
