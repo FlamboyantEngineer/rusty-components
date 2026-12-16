@@ -569,12 +569,33 @@ impl<'a> ChatMessage<'a> {
     }
 
     /// Shows the message with `content` in its bubble.
-    #[allow(clippy::too_many_lines)]
     pub fn show<R>(
-        mut self,
+        self,
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> ChatMessageResponse<R> {
+        let mut content = Some(content);
+        let mut out = None;
+        let shown = self.show_content(ui, &mut |ui| {
+            if let Some(content) = content.take() {
+                out = Some(content(ui));
+            }
+        });
+        ChatMessageResponse {
+            response: shown.response,
+            inner: shown.inner.and(out),
+            retry: shown.retry,
+            quote_pressed: shown.quote_pressed,
+        }
+    }
+
+    // One copy of the body for every caller's closure (generic shell).
+    #[allow(clippy::too_many_lines)]
+    fn show_content(
+        mut self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> ChatMessageResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = Self::focus_id(self.row, &self.id, ui);
@@ -731,11 +752,11 @@ impl<'a> ChatMessage<'a> {
                             );
                             None
                         } else {
-                            let inner = content(ui);
+                            content(ui);
                             if caret {
                                 ui.label(egui::RichText::new("\u{258d}").color(theme.muted()));
                             }
-                            Some(inner)
+                            Some(())
                         }
                     };
                     if plain {
