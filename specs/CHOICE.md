@@ -25,6 +25,8 @@
 - **1.3** Equal segments share the widest label's width.
 - **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
   label, which shows in a tooltip on hover and keyboard focus.
+- **1.6** One selected-color thumb slides from the segment selected before to the new one over
+  `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)).
 
 ## RC-TABS-1 Tabs
 
@@ -39,6 +41,9 @@
 - **1.4** Tabs that do not fit scroll sideways by the wheel (vertical wheel included) or a
   trackpad, with no bar; the list brings the selected tab toward its middle whenever the
   selection changes and on first show (UIC-TABS-2.4).
+- **1.6** The accent bar slides from the tab selected before to the new one, easing its position
+  and width over `--ref-duration` (`.ui-tabs__indicator`, [MOTION](MOTION.md)); scrolling the
+  strip moves it with the tabs.
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 

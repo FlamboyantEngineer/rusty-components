@@ -120,6 +120,7 @@ mod menu_entries;
 mod merge_view;
 mod message_composer;
 mod message_scroller;
+mod motion;
 mod navigation_menu;
 mod navigation_rail;
 mod number_field;

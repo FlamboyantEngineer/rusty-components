@@ -350,9 +350,14 @@ impl Widget for Switch<'_> {
                 paint_focus_inset(painter, track, corner, &theme);
             }
             let inset = (track_height - 2.0 - thumb) / 2.0;
-            let travel =
-                ui.ctx()
-                    .animate_bool_with_time(response.id, on, theme.tokens.duration_fast);
+            // `.ui-switch__thumb { transition: inset-inline-start var(--ref-duration-fast) }`.
+            let travel = crate::motion::toggle(
+                ui.ctx(),
+                response.id.with("thumb"),
+                on,
+                theme.tokens.duration_fast,
+                crate::motion::Ease::Ease,
+            );
             let left =
                 track.min.x + 1.0 + inset + travel * (track_width - 2.0 - thumb - 2.0 * inset);
             let center = pos2(left + thumb / 2.0, track.center().y);
@@ -476,13 +481,39 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
             .options
             .iter()
             .position(|(value, _)| value == self.current);
-        let mut x = frame.min.x + 1.0;
         let count = self.options.len();
+        // One thumb slides between the segments over `--ref-duration`
+        // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
+        // RC-SEGMENTED-1.6).
+        if let Some(index) = selected_index {
+            let left = frame.min.x + 1.0 + widths[..index].iter().sum::<f32>();
+            let target = Rect::from_min_size(
+                pos2(left, frame.min.y + 1.0),
+                vec2(widths[index], height - 2.0),
+            );
+            let thumb = crate::motion::tween(
+                ui.ctx(),
+                group.id.with("thumb"),
+                target,
+                tokens.duration,
+                crate::motion::Ease::Ease,
+            );
+            let inner = corner.at_least(1) - 1;
+            let thumb_corner = CornerRadius {
+                nw: if index == 0 { inner.nw } else { 0 },
+                sw: if index == 0 { inner.sw } else { 0 },
+                ne: if index + 1 == count { inner.ne } else { 0 },
+                se: if index + 1 == count { inner.se } else { 0 },
+            };
+            ui.painter()
+                .rect_filled(thumb, thumb_corner, fade(theme.selected()));
+        }
+        let mut x = frame.min.x + 1.0;
         let mut pick = None;
         for (index, ((value, label_text), (label, width))) in self
             .options
             .iter()
-            .zip(labels.into_iter().zip(widths))
+            .zip(labels.into_iter().zip(widths.iter().copied()))
             .enumerate()
         {
             let rect = Rect::from_min_size(pos2(x, frame.min.y + 1.0), vec2(width, height - 2.0));
@@ -550,9 +581,7 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
                 },
             };
             let painter = ui.painter();
-            if selected {
-                painter.rect_filled(rect, segment_corner, fade(theme.selected()));
-            } else if response.hovered() && enabled {
+            if !selected && response.hovered() && enabled {
                 painter.rect_filled(rect, segment_corner, theme.hover());
             }
             if index > 0 {

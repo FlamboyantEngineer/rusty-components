@@ -138,8 +138,13 @@ impl<'a> Drawer<'a> {
         let id = self.id;
         let theme = Theme::of_ctx(ctx);
         let focus = Focus::new(id);
-        let shown =
-            ctx.animate_bool_with_time(id.with("slide"), *open, theme.tokens.duration / 1000.0);
+        let shown = crate::motion::toggle(
+            ctx,
+            id.with("slide"),
+            *open,
+            theme.tokens.duration,
+            crate::motion::Ease::Out,
+        );
         let layer_id = id.with("layer");
         if !*open && shown <= 0.0 {
             focus.close(ctx, Some(egui::LayerId::new(Order::Foreground, layer_id)));

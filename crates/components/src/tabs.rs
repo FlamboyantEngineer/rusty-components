@@ -292,6 +292,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                 let mut keyed_removal = false;
                 let mut focus_next = None;
                 let mut drag = None;
+                let mut selected_rect = None;
                 for (index, ((_, label_text), reserved)) in
                     self.items.iter().zip(&strong).enumerate()
                 {
@@ -534,13 +535,13 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                         );
                     }
                     if selected {
-                        let bar = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
-                        painter.rect_filled(bar, CornerRadius::ZERO, theme.accent());
+                        selected_rect = Some(rect);
                     }
                     if focus_visible(&response) {
                         paint_focus_inset(&painter, rect, CornerRadius::ZERO, &theme);
                     }
                 }
+                paint_tab_indicator(ui, group.id, selected_rect, inner.min, &theme);
                 if let Some((index, dropped)) = drag {
                     ui.ctx().set_cursor_icon(if dropped {
                         CursorIcon::Default
@@ -721,4 +722,34 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
     fn ui(self, ui: &mut Ui) -> Response {
         self.show(ui).response
     }
+}
+
+/// The selected tab's 2 px accent bar, sliding from the tab selected before over
+/// `--ref-duration` (`.ui-tabs__indicator { transition: translate, width }`, RC-TABS-1.6).
+/// `selected` is the selected tab's rect, or `None` when no tab is selected; `origin` is the
+/// strip's scrolled start, so scrolling moves the bar with its tab instead of easing it.
+fn paint_tab_indicator(
+    ui: &Ui,
+    id: egui::Id,
+    selected: Option<Rect>,
+    origin: egui::Pos2,
+    theme: &Theme,
+) {
+    let Some(rect) = selected else {
+        return;
+    };
+    // `.ui-tabs__indicator { bottom: -1px; height: 2px }` over the list's 1 px bottom border.
+    let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
+    let bar = crate::motion::tween(
+        ui.ctx(),
+        id.with("indicator"),
+        target.translate(-origin.to_vec2()),
+        theme.tokens.duration,
+        crate::motion::Ease::Ease,
+    );
+    ui.painter().rect_filled(
+        bar.translate(origin.to_vec2()),
+        CornerRadius::ZERO,
+        theme.accent(),
+    );
 }

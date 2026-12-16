@@ -390,18 +390,23 @@ impl NavigationMenuUi<'_> {
         let pos = pos2(rect.min.x + 10.0, rect.center().y - text.size().y / 2.0);
         let text_width = text.size().x;
         self.ui.painter().galley(pos, text, color);
-        let glyph = if is_open_now {
-            Glyph::ChevronUp
-        } else {
-            Glyph::ChevronDown
-        };
-        glyph.paint(
+        // `.ui-navigation-menu__indicator { transition: rotate var(--ref-duration-fast) }`: the
+        // chevron turns half a turn while the panel is open (RC-NAVIGATION-MENU-1.4).
+        let turn = crate::motion::toggle(
+            self.ui.ctx(),
+            trigger_id.with("indicator"),
+            is_open_now,
+            tokens.duration_fast,
+            crate::motion::Ease::Ease,
+        );
+        Glyph::ChevronDown.paint_turned(
             self.ui.painter(),
             Rect::from_center_size(
                 pos2(pos.x + text_width + 4.0 + indicator / 2.0, rect.center().y),
                 Vec2::splat(indicator),
             ),
             color,
+            turn / 2.0,
         );
         response.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::Button, enabled, &label);

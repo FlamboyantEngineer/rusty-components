@@ -35,6 +35,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **3.3** A submenu row ends in a chevron and opens its menu beside it while hovered.
 - **3.4** `close_on_select(false)` keeps the menu open as rows are chosen (`shouldCloseOnSelect`),
   for options turned on and off one after another; a click outside and Escape still close it.
+- **3.5** The trigger's chevron turns half a turn while the menu is open, over
+  `--ref-duration-fast` (`.ui-dropdown-menu__caret`, [MOTION](MOTION.md)).
 
 ## RC-MENU-4 Context menu
 
