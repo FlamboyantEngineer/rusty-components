@@ -491,10 +491,11 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
                 pos2(left, frame.min.y + 1.0),
                 vec2(widths[index], height - 2.0),
             );
-            let thumb = crate::motion::tween(
+            let thumb = crate::motion::tween_within(
                 ui.ctx(),
                 group.id.with("thumb"),
                 target,
+                frame.min,
                 tokens.duration,
                 crate::motion::Ease::Ease,
             );
@@ -814,7 +815,7 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
             }
             x += tab_width;
         }
-        paint_tab_indicator(ui, group.id, selected_rect, &theme);
+        paint_tab_indicator(ui, group.id, group.rect.min, selected_rect, &theme);
         if let Some(index) = pick
             && let Some((value, _)) = self.items.get(index)
             && *self.current != *value
@@ -828,17 +829,25 @@ impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
 
 /// The selected tab's 2 px accent bar, sliding from the tab selected before over
 /// `--ref-duration` (`.ui-tabs__indicator { transition: translate, width }`, RC-TABS-1.6).
-/// `selected` is the selected tab's rect, or `None` when no tab is selected.
-pub(crate) fn paint_tab_indicator(ui: &Ui, id: egui::Id, selected: Option<Rect>, theme: &Theme) {
+/// `selected` is the selected tab's rect, or `None` when no tab is selected; the bar eases
+/// relative to `origin`, the list's top-left, so it scrolls with the list.
+pub(crate) fn paint_tab_indicator(
+    ui: &Ui,
+    id: egui::Id,
+    origin: egui::Pos2,
+    selected: Option<Rect>,
+    theme: &Theme,
+) {
     let Some(rect) = selected else {
         return;
     };
     // `.ui-tabs__indicator { bottom: -1px; height: 2px }` over the list's 1 px bottom border.
     let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
-    let bar = crate::motion::tween(
+    let bar = crate::motion::tween_within(
         ui.ctx(),
         id.with("indicator"),
         target,
+        origin,
         theme.tokens.duration,
         crate::motion::Ease::Ease,
     );
