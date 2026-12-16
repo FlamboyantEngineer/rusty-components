@@ -236,7 +236,9 @@ fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layo
     let results: Vec<PickerPerson> = field
         .options
         .iter()
-        .filter(|option| normalize_match_text(&option.label, options).contains(&needle))
+        .filter(|option| {
+            needle.is_empty() || normalize_match_text(&option.label, options).contains(&needle)
+        })
         .map(person)
         .collect();
     let known: Vec<PickerPerson> = field
