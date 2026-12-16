@@ -35,7 +35,9 @@ use self::catalog::{
     resolve_emoji_keys, to_emoji_selection,
 };
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
 
@@ -80,8 +82,6 @@ const TONE_SIZE: f32 = 22.0;
 const TONE_GAP: f32 = 1.0;
 /// `.ui-emoji-picker__message { padding: 16px }`
 const MESSAGE_PADDING: f32 = 16.0;
-/// React Aria's typeahead forgets typed letters after a second.
-const TYPEAHEAD_TIMEOUT: f64 = 1.0;
 /// The raised hand each skin tone radio shows.
 const TONE_HAND: &str = "\u{270B}";
 
@@ -249,8 +249,7 @@ struct PickerMemory {
     /// The picker's own recent list and tone, when the owner holds none.
     recent: Vec<String>,
     tone: SkinTone,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     /// Scroll the active emoji into view when the grid draws.
     reveal: bool,
     offset: f32,
@@ -486,7 +485,7 @@ impl<'a> EmojiPicker<'a> {
         });
         let mut response = inner.response;
         if !self.nested {
-            ui.ctx().accesskit_node_builder(response.id, |node| {
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
                 node.set_role(Role::Dialog);
                 node.set_label(label.clone());
             });
@@ -740,7 +739,9 @@ impl<'a> EmojiPicker<'a> {
     ) {
         let width = ui.available_width();
         let (list, group) = ui.allocate_exact_size(vec2(width, TAB_HEIGHT), Sense::hover());
-        group.widget_info(|| WidgetInfo::labeled(Role::TabList, true, strings::EMOJI_CATEGORIES));
+        widget_info(&group, &|| {
+            WidgetInfo::labeled(Role::TabList, true, strings::EMOJI_CATEGORIES)
+        });
         ui.painter().hline(
             list.x_range(),
             list.max.y - 0.5,
@@ -767,9 +768,10 @@ impl<'a> EmojiPicker<'a> {
             };
             let response = ui.interact(rect, tab_id, sense);
             let name = strings::emoji_category(tab.id);
-            response.widget_info(|| WidgetInfo::labeled(Role::Tab, true, name));
-            ui.ctx()
-                .accesskit_node_builder(tab_id, |node| node.set_selected(index == selected));
+            widget_info(&response, &|| WidgetInfo::labeled(Role::Tab, true, name));
+            accesskit_node(ui.ctx(), tab_id, &mut |node| {
+                node.set_selected(index == selected);
+            });
             if response.clicked() {
                 pick = Some(index);
             }
@@ -1023,9 +1025,9 @@ impl<'a> EmojiPicker<'a> {
         memory.viewport = output.inner_rect.height();
         memory.max_offset = (output.content_size.y - memory.viewport).max(0.0);
         let label_text = name.to_owned();
-        ui.ctx().accesskit_node_builder(grid_id, |node| {
+        accesskit_node(ui.ctx(), grid_id, &mut |node| {
             node.set_role(Role::Grid);
-            node.set_label(label_text);
+            node.set_label(label_text.as_str());
             if let Some(active) = active_node {
                 node.set_active_descendant(active.accesskit_id());
             }
@@ -1151,7 +1153,9 @@ impl<'a> EmojiPicker<'a> {
     ) {
         let drawn_art = self.drawn_art();
         let group = ui.interact(rect, id.with("tones"), Sense::hover());
-        group.widget_info(|| WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE));
+        widget_info(&group, &|| {
+            WidgetInfo::labeled(Role::RadioGroup, true, strings::SKIN_TONE)
+        });
         let font = self.font(theme.tokens.font_size_lg);
         let current = memory.tone;
         let count = SkinTone::ALL.len();
@@ -1172,7 +1176,7 @@ impl<'a> EmojiPicker<'a> {
             };
             let response = ui.interact(cell, tone_id, sense);
             let name = strings::skin_tone_name(tone.id());
-            response.widget_info(|| {
+            widget_info(&response, &|| {
                 WidgetInfo::selected(Role::RadioButton, true, tone == current, name)
             });
             if response.clicked() {
@@ -1265,7 +1269,7 @@ fn paint_cell(
 ) -> bool {
     let CellLook { art, ring } = look;
     let label = entry.label();
-    response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &label));
+    widget_info(response, &|| WidgetInfo::labeled(Role::Row, true, &label));
     let rect = response.rect;
     let corner = CornerRadius::from(theme.tokens.radius_sm);
     let painter = ui.painter();
@@ -1316,15 +1320,7 @@ fn paint_cell(
 fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Option<usize> {
     let at = memory.active;
     let last = entries.len().checked_sub(1)?;
-    let (left, right, up, down, home, end, now, typed) = ui.input(|i| {
-        let typed: String = i
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                egui::Event::Text(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
+    let (left, right, up, down, home, end) = ui.input(|i| {
         (
             i.key_pressed(Key::ArrowLeft),
             i.key_pressed(Key::ArrowRight),
@@ -1332,8 +1328,6 @@ fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Opt
             i.key_pressed(Key::ArrowDown),
             i.key_pressed(Key::Home),
             i.key_pressed(Key::End),
-            i.time,
-            typed,
         )
     });
     if left {
@@ -1356,28 +1350,21 @@ fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Opt
     if end {
         return Some(last);
     }
-    if typed.trim().is_empty() {
+    // Labels are built only on a pass with typed text.
+    if !ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_)))) {
         return None;
     }
-    if now - memory.typed_at > TYPEAHEAD_TIMEOUT {
-        memory.typed.clear();
-    }
-    memory.typed.push_str(&typed.to_lowercase());
-    memory.typed_at = now;
-    let starts = |index: usize| {
-        entries[index]
-            .label()
-            .to_lowercase()
-            .starts_with(&memory.typed)
-    };
-    let from = if memory.typed.chars().count() == 1 {
-        at + 1
-    } else {
-        at
-    };
-    (from..entries.len())
-        .chain(0..from.min(entries.len()))
-        .find(|&index| starts(index))
+    let labels: Vec<String> = entries.iter().map(EmojiEntry::label).collect();
+    memory
+        .typeahead
+        .step(
+            ui,
+            TYPEAHEAD_PAUSE,
+            TypeaheadFold::Lowercase,
+            at,
+            labels.len(),
+            |index| Some(labels[index].as_str()),
+        )
         .filter(|&index| index != at)
 }
 
@@ -1387,8 +1374,9 @@ fn message(ui: &mut Ui, id: Id, theme: &Theme, text: &str) {
     let response = ui.interact(rect, id.with("message"), Sense::hover());
     crate::common::live_region(ui, response.id, Role::Status, accesskit::Live::Polite);
     let text = text.to_owned();
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_label(text.clone()));
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
+        node.set_label(text.clone());
+    });
     let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
     let galley = ui.painter().layout_no_wrap(text, font, theme.muted());
     let at = Align2::CENTER_CENTER

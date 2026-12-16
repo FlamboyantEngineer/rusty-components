@@ -18,6 +18,7 @@ pub use tree::{
     update_form_layout_node, validate_form_layout,
 };
 
+use crate::common::access::widget_info;
 use crate::{
     common::galley,
     layout::{Columns, Grid, Space},
@@ -167,7 +168,7 @@ fn draw_node<D>(
         );
     });
     // A container is a group named by its label.
-    inner
-        .response
-        .widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, &label));
+    widget_info(&inner.response, &|| {
+        WidgetInfo::labeled(egui::Role::Group, true, &label)
+    });
 }

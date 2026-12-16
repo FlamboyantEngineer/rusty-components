@@ -7,6 +7,7 @@ use egui::{Align, Id, Layout, Rect, Response, Sense, Ui, UiBuilder, Vec2, Widget
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
+use crate::common::access::widget_info;
 use crate::common::galley;
 use crate::glyph::Glyph;
 use crate::list_view::{
@@ -468,7 +469,9 @@ impl<'a> TransferList<'a> {
         );
         let response = ui.allocate_rect(rect, Sense::hover());
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(egui::Role::Group, self.enabled, &label));
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(egui::Role::Group, self.enabled, &label)
+        });
 
         let changed = self.apply(&rows, &mut chosen, &mut memory, &out);
         let transferred = out.transfer.as_ref().and_then(|(from, keys)| {
@@ -602,7 +605,9 @@ impl<'a> TransferList<'a> {
             count.size(),
         );
         let count_response = child.interact(count_rect, id.with(("count", index)), Sense::hover());
-        count_response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &count_text));
+        widget_info(&count_response, &|| {
+            WidgetInfo::labeled(egui::Role::Label, true, &count_text)
+        });
         child.painter().galley(header.min, title, theme.text());
         child.painter().galley(
             egui::pos2(header.max.x - count.size().x, count_top),

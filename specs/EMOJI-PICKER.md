@@ -38,7 +38,7 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   focus inset while the keyboard moved focus there. Left, Right, Up and Down move the active
   emoji in two dimensions (Down from a row above a shorter last row lands on its last emoji),
   Home and End to the first and last, typed letters to the next label starting with them
-  (forgotten after a second); a click or Enter chooses. The arrows never leave the grid.
+  (not while Command or Alt is held; forgotten after a second); a click or Enter chooses. The arrows never leave the grid.
 - **1.4** Choosing reports the selection once in `chosen`: for a standard emoji its record, the
   glyph and hexcode in the current tone and the tone applied (`Default` for one that takes
   none); for a custom emoji its record. The emoji's key then leads the recent list, at most 24

@@ -13,10 +13,17 @@ Before every commit, all must pass:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p rusty-components --all-targets --features persistence -- -D warnings
+cargo clippy -p rusty-components --lib --features persistence -- -D warnings
+cargo clippy -p rusty-components --no-default-features --all-targets -- -D warnings
 cargo test --workspace
 cargo build -p rusty-labs --lib --target wasm32-unknown-unknown   # the web labs still build
 ```
+
+CI also lints the library with each feature alone, builds the web labs with `tools/build-web.sh`
+and fails when the bundle passes `tools/wasm-budget`; the built labs are the run's `web-labs`
+artifact. A change that touches a feature gate runs
+`cargo clippy -p rusty-components --lib --no-default-features --features <feature> -- -D warnings`
+for that feature.
 
 Never weaken a lint, allow a warning crate-wide or skip a test to get green.
 

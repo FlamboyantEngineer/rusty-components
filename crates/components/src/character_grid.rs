@@ -12,7 +12,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
 use crate::{SearchField, strings};
 
@@ -201,9 +203,8 @@ struct GridMemory {
     preview: Option<String>,
     /// The grid's own recent list, when the owner holds none.
     recent: Vec<String>,
-    /// Typed letters that move focus to a name, and when the last one came.
-    typed: String,
-    typed_at: f64,
+    /// Typed letters that move focus to a name.
+    typeahead: Typeahead,
     /// A cell that focus moved to by key, to scroll into view when drawn.
     reveal: Option<Id>,
     focused_once: bool,
@@ -251,8 +252,6 @@ const PREVIEW_PADDING_TOP: f32 = 6.0;
 const MESSAGE_PADDING: f32 = 16.0;
 /// `grid-template-columns: repeat(8, minmax(0, 1fr))`
 const DEFAULT_COLUMNS: usize = 8;
-/// React Aria's typeahead forgets typed letters after a second.
-const TYPEAHEAD_TIMEOUT: f64 = 1.0;
 
 /// Chooses a character from the caller's categories: a search field, one grid of headed
 /// sections with the recently chosen characters first, and a preview naming the character under
@@ -375,7 +374,7 @@ impl<'a> CharacterGrid<'a> {
             chosen = self.contents(ui, id, &theme, &mut memory, &label);
         });
         let response = inner.response;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Group);
             node.set_label(label.clone());
         });
@@ -502,8 +501,9 @@ impl<'a> CharacterGrid<'a> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let message = ui.interact(rect, id.with("message"), Sense::hover());
         crate::common::live_region(ui, message.id, Role::Status, accesskit::Live::Polite);
-        ui.ctx()
-            .accesskit_node_builder(message.id, |node| node.set_label(strings::NO_RESULTS));
+        accesskit_node(ui.ctx(), message.id, &mut |node| {
+            node.set_label(strings::NO_RESULTS);
+        });
         let at = Align2::CENTER_CENTER
             .anchor_size(rect.center(), galley.size())
             .min;
@@ -606,9 +606,9 @@ impl<'a> CharacterGrid<'a> {
             });
         let grid = ui.interact(output.inner_rect, grid_id, Sense::hover());
         let name = label.to_owned();
-        ui.ctx().accesskit_node_builder(grid.id, |node| {
+        accesskit_node(ui.ctx(), grid.id, &mut |node| {
             node.set_role(Role::Grid);
-            node.set_label(name);
+            node.set_label(name.as_str());
         });
         if let Some(target) = move_to {
             let place = places[target];
@@ -629,15 +629,7 @@ impl<'a> CharacterGrid<'a> {
         at: usize,
     ) -> Option<usize> {
         let place = places[at];
-        let (left, right, up, down, home, end, now, typed) = ui.input(|i| {
-            let typed: String = i
-                .events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Text(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect();
+        let (left, right, up, down, home, end) = ui.input(|i| {
             (
                 i.key_pressed(Key::ArrowLeft),
                 i.key_pressed(Key::ArrowRight),
@@ -645,8 +637,6 @@ impl<'a> CharacterGrid<'a> {
                 i.key_pressed(Key::ArrowDown),
                 i.key_pressed(Key::Home),
                 i.key_pressed(Key::End),
-                i.time,
-                typed,
             )
         });
         let row_target = |row: usize| {
@@ -677,30 +667,20 @@ impl<'a> CharacterGrid<'a> {
         if end {
             return places.len().checked_sub(1);
         }
-        if typed.trim().is_empty() {
-            return None;
-        }
-        if now - memory.typed_at > TYPEAHEAD_TIMEOUT {
-            memory.typed.clear();
-        }
-        memory.typed.push_str(&typed.to_lowercase());
-        memory.typed_at = now;
-        let starts = |p: usize| {
-            let place = places[p];
-            sections[place.section].1[place.index]
-                .name
-                .to_lowercase()
-                .starts_with(&memory.typed)
-        };
         // From the focused cell on, wrapping, so the same letter steps through the names.
-        let from = if memory.typed.chars().count() == 1 {
-            at + 1
-        } else {
-            at
-        };
-        (from..places.len())
-            .chain(0..from)
-            .find(|&p| starts(p))
+        memory
+            .typeahead
+            .step(
+                ui,
+                TYPEAHEAD_PAUSE,
+                TypeaheadFold::Lowercase,
+                at,
+                places.len(),
+                |p| {
+                    let place = places[p];
+                    Some(sections[place.section].1[place.index].name.as_str())
+                },
+            )
             .filter(|&p| p != at)
     }
 
@@ -709,7 +689,9 @@ impl<'a> CharacterGrid<'a> {
         let (rect, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), HEADING_HEIGHT), Sense::hover());
         let response = ui.interact(rect, id, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, heading));
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::RowHeader, true, heading)
+        });
         // `padding: 4px 0 2px`.
         let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
         let text_rect = Rect::from_min_max(rect.min + vec2(0.0, 4.0), rect.max - vec2(0.0, 2.0));
@@ -732,7 +714,9 @@ impl<'a> CharacterGrid<'a> {
         character: &GridCharacter,
         memory: &mut GridMemory,
     ) -> bool {
-        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &character.name));
+        widget_info(response, &|| {
+            WidgetInfo::labeled(Role::Row, true, &character.name)
+        });
         if response.has_focus() {
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(

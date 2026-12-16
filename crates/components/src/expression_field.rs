@@ -8,6 +8,7 @@ use std::fmt;
 use egui::{Id, Key, Modifiers, Response, RichText, Ui, WidgetInfo, vec2};
 use rusty_theme::Theme;
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     CodeDiagnostic, CodeEditor, CodeTokenizer, Completion, FieldContext, FieldReport, Issue,
     Validation,
@@ -367,7 +368,7 @@ impl<'a> ExpressionField<'a> {
         if let Some(result) = result {
             // The result describes the editor.
             let shown = show_result(ui, &theme, context.id, result, value);
-            ui.ctx().accesskit_node_builder(context.control_id, |node| {
+            accesskit_node(ui.ctx(), context.control_id, &mut |node| {
                 node.push_described_by(shown.id.accesskit_id());
             });
         }
@@ -450,6 +451,8 @@ fn show_result(
     if stale {
         name = format!("{name} ({})", strings::EXPRESSION_STALE);
     }
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &name));
+    widget_info(&response, &|| {
+        WidgetInfo::labeled(egui::Role::Label, true, &name)
+    });
     response
 }

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use egui::{Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
+use crate::common::access::widget_info;
 use crate::strings;
 use crate::symbol::{SymbolFrame, paint_symbol_frame};
 
@@ -207,7 +208,7 @@ impl Widget for QrCode {
             }
         }
         let name = self.name(symbol.is_some());
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+        widget_info(&response, &|| WidgetInfo::labeled(Role::Image, true, &name));
         response
     }
 }
