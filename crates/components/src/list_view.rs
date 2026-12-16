@@ -167,6 +167,10 @@ impl ListViewItem {
 /// A titled group of rows (`ListViewSection`, RC-LIST-ROW-3.4).
 #[derive(Clone, Debug)]
 pub struct ListViewSection {
+    #[expect(
+        dead_code,
+        reason = "the section's key in ui-components' API; nothing here reads it yet"
+    )]
     key: String,
     title: String,
     items: Vec<ListViewItem>,
@@ -284,8 +288,8 @@ struct Pass<'s> {
     step: Option<(usize, Step)>,
     typed: Option<(usize, String)>,
     focused: Option<String>,
-    order: Vec<String>,
-    row_rects: Vec<(String, Rect)>,
+    order: Vec<&'s str>,
+    row_rects: Vec<(&'s str, Rect)>,
     drop_line: Option<(f32, f32, f32)>,
 }
 
@@ -477,7 +481,7 @@ impl ListView {
             step: None,
             typed: None,
             focused: None,
-            order: items.iter().map(|item| item.key.clone()).collect(),
+            order: items.iter().map(|&item| item.key.as_str()).collect(),
             row_rects: Vec::new(),
             drop_line: None,
         };
@@ -662,13 +666,13 @@ impl ListView {
     }
 
     #[allow(clippy::too_many_arguments)] // One line of the list, with the frame's shared state.
-    fn draw_line(
+    fn draw_line<'s>(
         &self,
         ui: &mut Ui,
-        pass: &mut Pass<'_>,
-        lines: &[Line<'_>],
+        pass: &mut Pass<'s>,
+        lines: &[Line<'s>],
         index: usize,
-        line: &Line<'_>,
+        line: &Line<'s>,
         fixed: Option<f32>,
         trailing: &mut dyn FnMut(&mut Ui, &ListViewItem),
         theme: &Theme,
@@ -683,12 +687,12 @@ impl ListView {
     }
 
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // A row's parts in order.
-    fn draw_item(
+    fn draw_item<'s>(
         &self,
         ui: &mut Ui,
-        pass: &mut Pass<'_>,
+        pass: &mut Pass<'s>,
         index: usize,
-        item: &ListViewItem,
+        item: &'s ListViewItem,
         divided: bool,
         fixed: Option<f32>,
         trailing: &mut dyn FnMut(&mut Ui, &ListViewItem),
@@ -764,7 +768,7 @@ impl ListView {
                 WidgetInfo::labeled(Role::Row, !disabled, &name)
             }
         });
-        pass.row_rects.push((item.key.clone(), rect));
+        pass.row_rects.push((item.key.as_str(), rect));
         let asked = ui.input(|input| {
             input.has_accesskit_action_request(row_id, egui::accesskit::Action::Focus)
         });
@@ -1044,7 +1048,7 @@ impl ListView {
     }
 
     /// The next drop spot from `from` that is not on or beside a dragged row.
-    fn next_spot(order: &[String], keys: &[String], from: usize, forward: bool) -> usize {
+    fn next_spot(order: &[&str], keys: &[String], from: usize, forward: bool) -> usize {
         let allowed = |spot: usize| spot_allowed(order, keys, spot);
         let candidates: Vec<usize> = if forward {
             (from + 1..=order.len()).collect()
@@ -1077,16 +1081,16 @@ impl ListView {
         }
         let moved: Vec<String> = order
             .iter()
-            .filter(|key| keys.contains(key) && !self.is_disabled(key))
-            .cloned()
+            .filter(|key| keys.iter().any(|dragged| dragged == **key) && !self.is_disabled(key))
+            .map(|key| (*key).to_owned())
             .collect();
         if moved.is_empty() {
             return None;
         }
         let (target, position) = if spot < order.len() {
-            (order[spot].clone(), DropPosition::Before)
+            (order[spot].to_owned(), DropPosition::Before)
         } else {
-            (order.last()?.clone(), DropPosition::After)
+            ((*order.last()?).to_owned(), DropPosition::After)
         };
         Some(ListMove {
             keys: moved,
@@ -1134,7 +1138,7 @@ impl ListView {
             .order
             .iter()
             .filter(|key| !self.is_disabled(key))
-            .cloned()
+            .map(|key| (*key).to_owned())
             .collect();
         if *pass.selection != all {
             *pass.selection = all;
@@ -1178,8 +1182,8 @@ impl ListView {
         let order = pass.memory_items().to_vec();
         let anchor = pass.memory.anchor.clone().unwrap_or_else(|| key.to_owned());
         let (Some(from), Some(to)) = (
-            order.iter().position(|k| k == &anchor),
-            order.iter().position(|k| k == key),
+            order.iter().position(|k| *k == anchor),
+            order.iter().position(|k| *k == key),
         ) else {
             return self.replace(pass, key);
         };
@@ -1187,7 +1191,7 @@ impl ListView {
         pass.selection.clear();
         for key in &order[low..=high] {
             if !self.is_disabled(key) {
-                pass.selection.insert(key.clone());
+                pass.selection.insert((*key).to_owned());
             }
         }
         pass.selection_changed = true;
@@ -1196,8 +1200,8 @@ impl ListView {
     /// After every row drew: arrow moves, typeahead, the pointer drag's landing spot and the
     /// tab stop.
     fn finish(&self, ui: &Ui, pass: &mut Pass<'_>, items: &[&ListViewItem]) {
-        let keys: Vec<String> = items.iter().map(|item| item.key.clone()).collect();
-        let usable = |index: usize| !self.is_disabled(&keys[index]);
+        let keys: Vec<&str> = items.iter().map(|item| item.key.as_str()).collect();
+        let usable = |index: usize| !self.is_disabled(keys[index]);
         let mut target: Option<usize> = None;
         if let Some(focused) = &pass.focused {
             let from = keys.iter().position(|key| key == focused);
@@ -1226,7 +1230,7 @@ impl ListView {
             }
         }
         if let Some(target) = target {
-            let key = keys[target].clone();
+            let key = keys[target].to_owned();
             if self.selection_behavior == SelectionBehavior::Replace
                 && self.selection_mode != SelectionMode::None
                 && !ui.input(|input| input.modifiers.command)
@@ -1254,7 +1258,7 @@ impl ListView {
         if !stop_usable {
             pass.memory.stop = (0..keys.len())
                 .find(|&index| usable(index))
-                .map(|index| keys[index].clone());
+                .map(|index| keys[index].to_owned());
         }
         pass.memory.focused.clone_from(&pass.focused);
         // Where a pointer drag would land, or the keyboard drag's spot.
@@ -1273,14 +1277,14 @@ impl ListView {
         if let (Some(spot), Some(dragged)) = (spot, dragged)
             && spot_allowed(&keys, &dragged, spot)
         {
-            pass.drop_line = spot_line(pass, &keys, items, spot);
+            pass.drop_line = spot_line(pass, &keys, spot);
         }
     }
 }
 
-impl Pass<'_> {
+impl<'s> Pass<'s> {
     /// The keys of this frame's rows, in order.
-    fn memory_items(&self) -> &[String] {
+    fn memory_items(&self) -> &[&'s str] {
         self.order.as_slice()
     }
 }
@@ -1301,9 +1305,10 @@ fn flatten(entries: &[ListViewEntry]) -> Vec<Line<'_>> {
 }
 
 /// Whether dropping `keys` at `spot` is allowed: not on or beside a dragged row.
-fn spot_allowed(order: &[String], keys: &[String], spot: usize) -> bool {
-    let on = order.get(spot).is_some_and(|key| keys.contains(key));
-    let after = spot > 0 && order.get(spot - 1).is_some_and(|key| keys.contains(key));
+fn spot_allowed(order: &[&str], keys: &[String], spot: usize) -> bool {
+    let dragged = |key: &&str| keys.iter().any(|dragged| dragged == key);
+    let on = order.get(spot).is_some_and(dragged);
+    let after = spot > 0 && order.get(spot - 1).is_some_and(dragged);
     !on && !after
 }
 
@@ -1321,16 +1326,11 @@ fn pointer_spot(pass: &Pass<'_>, y: f32) -> Option<usize> {
 }
 
 /// The drop line of `spot`: its height and horizontal extent, from the drawn rows.
-fn spot_line(
-    pass: &Pass<'_>,
-    keys: &[String],
-    _items: &[&ListViewItem],
-    spot: usize,
-) -> Option<(f32, f32, f32)> {
-    let rect_of = |key: &String| {
+fn spot_line(pass: &Pass<'_>, keys: &[&str], spot: usize) -> Option<(f32, f32, f32)> {
+    let rect_of = |key: &str| {
         pass.row_rects
             .iter()
-            .find(|(drawn, _)| drawn == key)
+            .find(|(drawn, _)| *drawn == key)
             .map(|(_, rect)| *rect)
     };
     if let Some(key) = keys.get(spot) {
@@ -1358,7 +1358,6 @@ fn header(ui: &mut Ui, section: &ListViewSection, fixed: Option<f32>, theme: &Th
     let height = fixed.unwrap_or(galley.size().y + 8.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, &section.title));
-    let _ = &section.key;
     if ui.is_rect_visible(rect) {
         paint_header(ui.painter(), rect, &galley, fixed.is_some(), theme);
     }
