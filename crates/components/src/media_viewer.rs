@@ -247,9 +247,12 @@ impl<'a> MediaViewer<'a> {
             return out;
         };
         if !*open {
-            memory.open_passes = 0;
-            memory.shown = None;
-            ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+            // Stores only on the frame that closes it, not on every closed frame.
+            if memory.open_passes != 0 || memory.shown.is_some() {
+                memory.open_passes = 0;
+                memory.shown = None;
+                ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+            }
             let _ = Dialog::new(self.id).show(ctx, open, |_, _| ());
             return out;
         }
@@ -787,6 +790,11 @@ fn thumbnail(ui: &mut Ui, id: Id, item: &MediaItem, current: bool, theme: &Theme
     if current {
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_aria_current(AriaCurrent::True));
+    }
+    // A thumbnail scrolled out of the strip neither loads nor paints, as the reference's
+    // `loading="lazy"` images do.
+    if !ui.is_rect_visible(rect) {
+        return response;
     }
     let corner = radius(theme.tokens.radius);
     let painter = ui.painter();

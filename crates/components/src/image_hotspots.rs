@@ -247,7 +247,7 @@ impl<'a> ImageHotspots<'a> {
         };
         let theme = Theme::of(ui);
         let hotspots = self.hotspots;
-        let source = self.source.trim().to_owned();
+        let source = self.source.trim();
         let alt = self.alt;
         let natural = self.natural;
         let label = self.label;
@@ -276,7 +276,7 @@ impl<'a> ImageHotspots<'a> {
                 zoom_keys: true,
             }
             .show(ui, |ui, canvas| {
-                status = paint_image(ui, id, &source, &alt, canvas, &theme);
+                status = paint_image(ui, id, source, &alt, canvas, &theme);
                 for hotspot in hotspots {
                     if hotspot_button(ui, id, hotspot, canvas, &theme) {
                         action = Some(hotspot.id.clone());
@@ -313,7 +313,7 @@ fn paint_image(
     let status = if source.is_empty() {
         ImageStatus::Error
     } else {
-        match egui::Image::new(source.to_owned()).load_for_size(ui.ctx(), canvas.size()) {
+        match egui::Image::new(source).load_for_size(ui.ctx(), canvas.size()) {
             Ok(TexturePoll::Ready { texture }) => {
                 let image = egui::Image::new((texture.id, texture.size));
                 image.paint_at(ui, canvas);
