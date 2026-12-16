@@ -1,8 +1,8 @@
 //! Menu items, dropdown menu, context menu, menubar and select (`specs/MENU.md`).
 
 use egui::{
-    Align2, Color32, Id, InnerResponse, Popup, PopupCloseBehavior, Rect, Response, Role, Sense, Ui,
-    UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
+    Align2, Color32, Id, InnerResponse, Key, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
+    Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, SubMenu},
     pos2, vec2,
 };
@@ -645,6 +645,37 @@ pub(crate) fn keyed_context_menu<R>(
         .map(|inner| inner.inner)
 }
 
+/// The context menu of `response`, opened by the pointer (a secondary click, at the pointer) or,
+/// while `focused`, by Shift+F10 or the Context Menu key (below it), which it consumes
+/// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once, so `content`
+/// (and the entries it builds) runs only while a menu is shown. Returns what `content` returned
+/// while a menu is open.
+#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+pub(crate) fn context_menu_keyed<R>(
+    response: &Response,
+    focused: bool,
+    mut content: impl FnMut(&mut Menu<'_>) -> R,
+) -> Option<R> {
+    let ctx = &response.ctx;
+    let keyed_id = response.id.with("keyed-menu");
+    let open_keys = focused
+        && ctx.input_mut(|input| {
+            input.consume_key(Modifiers::SHIFT, Key::F10)
+                || input.consume_key(Modifiers::NONE, Key::Menu)
+        });
+    let pointer_open = Popup::is_id_open(ctx, Popup::default_response_id(response));
+    let keyed_open = Popup::is_id_open(ctx, keyed_id);
+    if !(response.secondary_clicked() || open_keys || pointer_open || keyed_open) {
+        return None;
+    }
+    let by_pointer = context_menu(response, &mut content);
+    let by_keys = keyed_context_menu(response, open_keys, &mut content);
+    match (by_pointer, by_keys) {
+        (Some(chosen), _) | (None, Some(chosen)) => Some(chosen),
+        (None, None) => None,
+    }
+}
+
 /// A row of menus, as at the top of a window: hovering another title while one menu is open
 /// switches to it (RC-MENU-5).
 #[derive(Default)]
@@ -856,5 +887,38 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             response.mark_changed();
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use egui::Key;
+    use egui_kittest::{Harness, kittest::Queryable as _};
+
+    use super::*;
+
+    // RC-MENU-4: Shift+F10 on the focused widget opens its menu; while no menu is open the
+    // entries are never built.
+    #[test]
+    fn keyed_context_menu_builds_entries_only_while_open() {
+        let built = Cell::new(0);
+        let mut harness = Harness::new_ui(|ui| {
+            let target = ui.button("Target");
+            context_menu_keyed(&target, target.has_focus(), |menu| {
+                built.set(built.get() + 1);
+                menu.item("Rename");
+            });
+        });
+        harness.run();
+        assert_eq!(built.get(), 0, "a closed menu builds nothing");
+        harness.get_by_label("Target").focus();
+        harness.run();
+        assert_eq!(built.get(), 0);
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::F10);
+        harness.run();
+        assert!(built.get() > 0);
+        assert!(harness.query_by_label("Rename").is_some());
     }
 }
