@@ -5,6 +5,11 @@ use rusty_components::{Theme, theme::Weight};
 
 /// A titled section: its title, a one-line note, then `content` on a framed stage.
 pub fn section(ui: &mut Ui, title: &str, note: &str, content: impl FnOnce(&mut Ui)) {
+    // One compiled body for the 440 sections, not one per closure.
+    section_dyn(ui, title, note, Box::new(content));
+}
+
+fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mut Ui) + '_>) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     ui.add_space(12.0);
