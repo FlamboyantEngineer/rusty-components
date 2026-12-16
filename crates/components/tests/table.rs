@@ -2193,7 +2193,7 @@ fn a_revision_keeps_the_order_between_idle_passes() {
     afresh.run();
     // Both present the same rows in the same order.
     assert_eq!(order(&kept), order(&afresh));
-    assert!(!order(&kept).is_empty());
+    assert!(order(&kept).len() > 1);
     kept_calls.set(0);
     afresh_calls.set(0);
     kept.run();
