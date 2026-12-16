@@ -746,7 +746,7 @@ pub fn loading_overlay(ui: &mut Ui, state: &mut OverlayState) {
     section(
         ui,
         "Loading region",
-        "Blocks its content while loading: the content is disabled and busy, and the overlay covers it.",
+        "Blocks its content while loading: the content is disabled and busy, and the overlay covers it and blurs it.",
         |ui| {
             row(ui, |ui| {
                 if ui.add(Switch::new(&mut state.loading, "Loading")).changed() && state.loading {
