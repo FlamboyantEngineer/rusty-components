@@ -195,8 +195,13 @@ impl<'a> MessageScroller<'a> {
     }
 
     /// Shows the scroller, drawing row `index` with `row`.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui, mut row: impl FnMut(&mut Ui, usize)) -> ScrollerResponse {
+        self.show_rows(ui, &mut row)
+    }
+
+    // One copy of the body for every caller's closure (generic shell).
+    #[allow(clippy::too_many_lines)]
+    fn show_rows(self, ui: &mut Ui, row: &mut dyn FnMut(&mut Ui, usize)) -> ScrollerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let ctx = ui.ctx().clone();
         let theme = Theme::of(ui);

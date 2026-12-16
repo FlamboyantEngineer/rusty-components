@@ -11,7 +11,6 @@ use std::hash::Hash;
 use egui::{
     Event, Id, IdSalt, ImeEvent, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape,
     Stroke, TextEdit, Ui, UiBuilder,
-    accesskit::HasPopup,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
@@ -25,10 +24,11 @@ pub use controls::{
 pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind};
 
+use crate::completion::set_caret;
 use crate::{
     Announcer, Politeness, Submission,
     field::{FrameState, ValidationStatus, control_frame_shapes},
-    picker::{PickerAvatar, PickerOption, Row, RowKey, list},
+    picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
         Token, TokenLook, byte_index, char_index, pill_shapes, repair_edit, snap_range, token_job,
@@ -600,7 +600,7 @@ impl<'a> MessageComposer<'a> {
         let mut chord = None;
         let mut escape = false;
         let mut arrow = None;
-        let mut list_keys = ListKeys::default();
+        let mut list_keys = crate::completion::ListKeys::default();
         let mut wrap = None;
         crate::common::replay_typing(ui, &mut memory.deferred);
         if memory.text_focused && enabled {
@@ -819,7 +819,12 @@ impl<'a> MessageComposer<'a> {
             }
             message.follow_edit(&text);
         }
-        let pills = pill_tokens(&message);
+        // The pills follow an edit; unchanged text keeps last pass's.
+        let pills = if message.text == text_before {
+            pills
+        } else {
+            pill_tokens(&message)
+        };
         let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
         if let Some(range) = state.cursor.char_range() {
             let snapped = snap_range(&message.text, &pills, range, memory.selection);
@@ -835,16 +840,12 @@ impl<'a> MessageComposer<'a> {
             .map(|range| byte_index(&message.text, range.primary.index.0));
 
         // Mention and command completions (RC-MESSAGE-COMPOSER-4.4).
-        if list_keys.dismiss {
-            memory.dismissed = caret.map(|at| (message.text.clone(), at));
-        }
-        if memory
-            .dismissed
-            .as_ref()
-            .is_some_and(|(shown, at)| Some(*at) != caret || *shown != message.text)
-        {
-            memory.dismissed = None;
-        }
+        crate::completion::hold_dismissal(
+            &mut memory.dismissed,
+            list_keys.dismiss,
+            &message.text,
+            caret,
+        );
         let query = caret
             .filter(|_| text_focused && enabled && memory.dismissed.is_none() && !kinds.is_empty())
             .and_then(|caret| trigger_query(&message, caret, &kinds).map(|q| (q, caret)));
@@ -864,63 +865,28 @@ impl<'a> MessageComposer<'a> {
                 list_shown = true;
                 let options: Vec<PickerOption> =
                     found.iter().map(|s| suggestion_option(s, kind)).collect();
-                let keys: Vec<String> = found.iter().map(|s| s.id.clone()).collect();
-                let mut active = memory
-                    .active
-                    .clone()
-                    .filter(|key| keys.contains(key))
-                    .or_else(|| keys.first().cloned());
-                if list_keys.step != 0 {
-                    let now = active
-                        .as_ref()
-                        .and_then(|key| keys.iter().position(|k| k == key))
-                        .unwrap_or(0);
-                    let len = keys.len().cast_signed();
-                    let next = (now.cast_signed() + list_keys.step).rem_euclid(len);
-                    active = keys.get(next.cast_unsigned()).cloned();
-                }
-                let rows: Vec<Row<'_>> = options.iter().map(Row::Option).collect();
-                let mut highlight = active.clone().map(RowKey::Option);
                 let anchor = if memory.root.is_finite() {
                     memory.root
                 } else {
                     input.rect
                 };
-                let shown = list::List {
-                    id: list_id,
+                let shown = crate::completion::suggestions(
+                    ui,
+                    control_id,
+                    list_id,
                     anchor,
-                    rows: &rows,
-                    size: Size::Md,
-                    selected: &[],
-                    multiple: false,
-                    label: strings::SUGGESTIONS,
-                    query: None,
-                    header: None,
-                    checkboxes: false,
-                    blocked: &[],
-                    tree: None,
-                }
-                .show(ui.ctx(), &mut highlight, list_keys.step != 0);
-                if let Some(RowKey::Option(key)) = highlight {
-                    active = Some(key);
-                }
-                let picked = match shown.activated {
-                    Some(RowKey::Option(key)) => Some(key),
-                    _ if list_keys.choose => active.clone(),
-                    _ => None,
-                };
-                if shown.pressed_inside {
-                    ui.memory_mut(|m| m.request_focus(control_id));
-                }
+                    &options,
+                    None,
+                    &mut memory.active,
+                    list_keys,
+                );
+                let picked = shown.picked;
                 if let Some(key) = picked
                     && let Some(found) = found.iter().find(|s| s.id == key)
                 {
                     chosen = Some((at, caret, MessageToken::new(kind, &found.id, &found.label)));
                 }
-                active_row = active
-                    .clone()
-                    .map(|key| list::row_id(list_id, &RowKey::Option(key)));
-                memory.active = active;
+                active_row = shown.active_row;
             }
         }
         if !list_shown {
@@ -939,23 +905,15 @@ impl<'a> MessageComposer<'a> {
             memory.selection = None;
             ui.memory_mut(|m| m.request_focus(control_id));
         }
-        {
-            let label = label.clone();
-            let rich = !kinds.is_empty();
-            ui.ctx().accesskit_node_builder(control_id, |node| {
-                node.set_label(label);
-                if rich {
-                    node.set_has_popup(HasPopup::Listbox);
-                    node.set_expanded(list_shown);
-                    if let Some(row) = active_row.filter(|_| list_shown) {
-                        node.set_active_descendant(row.accesskit_id());
-                    }
-                }
-                if !enabled {
-                    node.set_disabled();
-                }
-            });
-        }
+        crate::completion::describe(
+            ui.ctx(),
+            control_id,
+            label.clone(),
+            !kinds.is_empty(),
+            list_shown,
+            active_row,
+            enabled,
+        );
 
         // The row of controls (RC-MESSAGE-COMPOSER-1.5, 6).
         let has_text = !message.is_blank();
@@ -1235,14 +1193,6 @@ fn rect_outline(rect: Rect) -> Vec<egui::Pos2> {
     ]
 }
 
-/// Keys the open completion list takes.
-#[derive(Default)]
-struct ListKeys {
-    step: isize,
-    choose: bool,
-    dismiss: bool,
-}
-
 /// The pills of a message as `token_text` draws them: their whole text shown.
 fn pill_tokens(message: &ComposerMessage) -> Vec<Token> {
     message
@@ -1287,15 +1237,6 @@ fn selection_bytes(ui: &Ui, control_id: Id, text: &str) -> (usize, usize) {
             let [a, b] = range.sorted_cursors();
             (byte_index(text, a.index.0), byte_index(text, b.index.0))
         })
-}
-
-/// Places the caret at byte `at`.
-fn set_caret(ui: &Ui, control_id: Id, text: &str, at: usize) {
-    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    state
-        .cursor
-        .set_char_range(Some(CCursorRange::one(CCursor::new(char_index(text, at)))));
-    state.store(ui.ctx(), control_id);
 }
 
 /// Selects bytes `from..to`.
