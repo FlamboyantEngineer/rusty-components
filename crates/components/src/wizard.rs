@@ -207,12 +207,37 @@ impl<'a> Wizard<'a> {
     }
 
     /// Draws the wizard; `content` draws the shown step's panel.
-    #[allow(clippy::too_many_lines)]
     pub fn show<R>(
-        mut self,
+        self,
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui, &WizardStep) -> R,
     ) -> WizardResponse<R> {
+        let mut content = Some(content);
+        let mut inner = None;
+        let response = self.show_dyn(ui, &mut |ui, step| {
+            if let Some(content) = content.take() {
+                inner = Some(content(ui, step));
+            }
+        });
+        WizardResponse {
+            inner,
+            response: response.response,
+            current: response.current,
+            moved: response.moved,
+            cancelled: response.cancelled,
+            finished: response.finished,
+            aborted: response.aborted,
+            pending: response.pending,
+        }
+    }
+
+    /// The body of [`Self::show`], compiled once.
+    #[allow(clippy::too_many_lines)]
+    fn show_dyn(
+        mut self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui, &WizardStep),
+    ) -> WizardResponse<()> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: WizardMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
@@ -341,7 +366,7 @@ impl<'a> Wizard<'a> {
                         pressed_step = Some(action);
                     }
                 };
-                let draw_form = |ui: &mut Ui| {
+                let mut draw_form = |ui: &mut Ui| {
                     let Some(step) = steps.get(index) else {
                         cancelled = footer(ui, &theme, Footer::default()).cancel;
                         return;
@@ -365,7 +390,8 @@ impl<'a> Wizard<'a> {
                                 memory.focus = None;
                             }
                             panel_heading(ui, &theme, &step.label, level, take);
-                            inner = Some(content(ui, step));
+                            content(ui, step);
+                            inner = Some(());
                         });
                         let used = ui.cursor().min.y - top;
                         if used < 64.0 {
