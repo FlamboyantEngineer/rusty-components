@@ -143,7 +143,22 @@ pub(crate) struct ScaleCell {
     /// The cell's offset from the axis's start, in pixels.
     pub x: f32,
     pub width: f32,
-    pub label: String,
+}
+
+/// The label of a `tier` unit starting at `start` (RC-TIMELINE-1.3), built only for the cells
+/// that show.
+pub(crate) fn scale_label(start: Date, scale: TimelineScale, tier: Tier) -> String {
+    let (year, month, day) = start.ymd();
+    match (tier, scale) {
+        (Tier::Major, TimelineScale::Day | TimelineScale::Week) => start.month_year(),
+        (Tier::Major, _) => year.to_string(),
+        (Tier::Minor, TimelineScale::Day) => day.to_string(),
+        (Tier::Minor, TimelineScale::Week) => start.month_day(),
+        (Tier::Minor, TimelineScale::Month) => start.month_name().to_owned(),
+        (Tier::Minor, TimelineScale::Quarter) => {
+            crate::strings::timeline_quarter((month - 1) / 3 + 1)
+        }
+    }
 }
 
 /// The units of `tier` over the days `first` to `last` (RC-TIMELINE-1.3).
@@ -171,19 +186,6 @@ pub(crate) fn scale_cells(
             }
         }
     };
-    let label_of = |start: Date| -> String {
-        let (year, month, day) = start.ymd();
-        match (tier, scale) {
-            (Tier::Major, TimelineScale::Day | TimelineScale::Week) => start.month_year(),
-            (Tier::Major, _) => year.to_string(),
-            (Tier::Minor, TimelineScale::Day) => day.to_string(),
-            (Tier::Minor, TimelineScale::Week) => start.month_day(),
-            (Tier::Minor, TimelineScale::Month) => start.month_name().to_owned(),
-            (Tier::Minor, TimelineScale::Quarter) => {
-                crate::strings::timeline_quarter((month - 1) / 3 + 1)
-            }
-        }
-    };
     let mut cells = Vec::new();
     let mut at = first;
     while at <= last {
@@ -194,12 +196,7 @@ pub(crate) fn scale_cells(
             (at.days() - first.days()) as f32 * pixels,
             (end.days() - at.days()) as f32 * pixels,
         );
-        cells.push(ScaleCell {
-            start,
-            x,
-            width,
-            label: label_of(start),
-        });
+        cells.push(ScaleCell { start, x, width });
         at = next;
     }
     cells
@@ -318,7 +315,10 @@ mod tests {
             1,
             Tier::Minor,
         );
-        let labels: Vec<&str> = cells.iter().map(|cell| cell.label.as_str()).collect();
+        let labels: Vec<String> = cells
+            .iter()
+            .map(|cell| scale_label(cell.start, TimelineScale::Week, Tier::Minor))
+            .collect();
         assert_eq!(labels, vec!["Mar 30", "Apr 6"]);
         assert!((cells[1].x - 7.0 * 16.0).abs() < 1e-3);
         let months = scale_cells(
@@ -328,7 +328,10 @@ mod tests {
             1,
             Tier::Major,
         );
-        assert_eq!(months[0].label, "Mar 2026");
+        assert_eq!(
+            scale_label(months[0].start, TimelineScale::Week, Tier::Major),
+            "Mar 2026"
+        );
         assert!((months[0].width - 2.0 * 16.0).abs() < 1e-3);
         let quarters = scale_cells(
             day("2026-01-01"),
@@ -337,7 +340,10 @@ mod tests {
             0,
             Tier::Minor,
         );
-        assert_eq!(quarters[1].label, "Q2");
+        assert_eq!(
+            scale_label(quarters[1].start, TimelineScale::Quarter, Tier::Minor),
+            "Q2"
+        );
     }
 
     #[test]

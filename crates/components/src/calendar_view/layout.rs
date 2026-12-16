@@ -94,11 +94,26 @@ pub(crate) fn place(index: usize, event: &CalendarEvent) -> Placed {
 }
 
 /// Every event, read.
+#[cfg(test)]
 pub(crate) fn place_all(events: &[CalendarEvent]) -> Vec<Placed> {
     events
         .iter()
         .enumerate()
         .map(|(index, event)| place(index, event))
+        .collect()
+}
+
+/// The events that touch a day any view of `focus` can show, placed, in the owner's order: the
+/// weeks of its month hold its week, its day and its agenda month. Every later pass of a frame
+/// then runs over the events of the period, not over the owner's whole list.
+pub(crate) fn place_all_near(events: &[CalendarEvent], focus: Date, first_day: u32) -> Vec<Placed> {
+    let from = week_start(focus.month_start(0), first_day);
+    let to = week_start(focus.month_start(1).add_days(-1), first_day).add_days(6);
+    events
+        .iter()
+        .enumerate()
+        .map(|(index, event)| place(index, event))
+        .filter(|placed| placed.start_day <= to && from <= placed.end_day)
         .collect()
 }
 
@@ -563,6 +578,24 @@ mod tests {
         let monday = month_weeks(day("2026-03-11"), 1);
         assert_eq!(monday[0][0], day("2026-02-23"));
         assert_eq!(monday.len(), 6);
+    }
+
+    #[test]
+    fn only_events_near_the_focused_period_are_placed() {
+        // RC-CALENDAR-VIEW-1.1, 2.1: the month grid of March 2026 (weeks from Sunday) shows
+        // 2026-03-01 to 2026-04-04; an event that touches it is kept with its owner index.
+        let events = vec![
+            CalendarEvent::all_day("a", "Before", day("2026-02-10"), day("2026-02-12")),
+            CalendarEvent::all_day("b", "Into", day("2026-02-27"), day("2026-03-01")),
+            CalendarEvent::all_day("c", "Inside", day("2026-03-11"), day("2026-03-11")),
+            CalendarEvent::all_day("d", "Spill", day("2026-04-04"), day("2026-04-08")),
+            CalendarEvent::all_day("e", "After", day("2026-04-05"), day("2026-04-06")),
+        ];
+        let near: Vec<usize> = place_all_near(&events, day("2026-03-11"), 0)
+            .iter()
+            .map(|placed| placed.index)
+            .collect();
+        assert_eq!(near, vec![1, 2, 3]);
     }
 
     #[test]
