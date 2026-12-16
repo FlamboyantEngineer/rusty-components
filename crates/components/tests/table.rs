@@ -2131,3 +2131,70 @@ fn display_text_names_cells_while_values_sort_and_custom_cells_align() {
         .rect();
     assert!(header.max.x - tag.max.x < 16.0, "{tag:?} in {header:?}");
 }
+
+/// A table of `count` numbered rows sorted by a column whose value closure counts its calls.
+fn counted_table(
+    count: usize,
+    revision: Option<u64>,
+) -> (
+    Harness<'static, (TableState, Vec<u32>)>,
+    std::rc::Rc<std::cell::Cell<usize>>,
+) {
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..u32::try_from(count).unwrap_or(u32::MAX)).collect();
+    let state = TableState {
+        sort: vec![SortDescriptor::ascending("number")],
+        ..TableState::default()
+    };
+    let harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 400.0))
+        .build_ui_state(
+            move |ui, (state, rows): &mut (TableState, Vec<u32>)| {
+                let seen = std::rc::Rc::clone(&seen);
+                let columns = vec![
+                    TableColumn::new("number", "Number", move |row: &u32| {
+                        seen.set(seen.get() + 1);
+                        CellValue::from(f64::from(*row % 7))
+                    })
+                    .sortable(true),
+                ];
+                let mut table =
+                    Table::new("Numbers", rows, &columns, |row| row.to_string()).max_height(300.0);
+                if let Some(revision) = revision {
+                    table = table.revision(revision);
+                }
+                let _ = table.show(ui, state);
+            },
+            (state, rows),
+        );
+    (harness, calls)
+}
+
+#[test]
+fn a_revision_keeps_the_order_between_idle_passes() {
+    // RC-TABLE-7.4
+    let order = |harness: &Harness<'_, (TableState, Vec<u32>)>| {
+        harness
+            .query_all_by_role(Role::Row)
+            .take(6)
+            .filter_map(|row| row.accesskit_node().label())
+            .collect::<Vec<_>>()
+    };
+    let (mut kept, kept_calls) = counted_table(2_000, Some(1));
+    let (mut afresh, afresh_calls) = counted_table(2_000, None);
+    kept.run();
+    afresh.run();
+    // Both present the same rows in the same order.
+    assert_eq!(order(&kept), order(&afresh));
+    assert!(!order(&kept).is_empty());
+    kept_calls.set(0);
+    afresh_calls.set(0);
+    kept.run();
+    afresh.run();
+    // Without a revision every pass sorts every row again; with one, an idle pass reads only
+    // the drawn cells.
+    assert!(afresh_calls.get() >= 2_000, "{}", afresh_calls.get());
+    assert!(kept_calls.get() < 200, "{}", kept_calls.get());
+    assert_eq!(order(&kept), order(&afresh));
+}

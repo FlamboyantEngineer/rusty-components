@@ -17,19 +17,20 @@ use rusty_theme::{Size, Theme, Weight};
 use super::{
     CellChange, CellWrap, ColumnFilter, RowMark, SortDirection, Table, TableColumn, TableResponse,
     TableSlot, TableState,
-    filter::{column_filter_matches, filter_fields, prune, set_options},
+    filter::{filter_fields, prune, set_options},
     group::{GroupBy, GroupHead, Grouped, Grouping, group_rows},
     history::Step,
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
+    order::{OrderCache, order_rows},
     reorder,
-    rows::{next_sort, sort_order},
+    rows::next_sort,
     sizing::{ColumnWidth, Track, track_widths},
     tree::{Forest, Node, NodeKind, RowPin, lay_out},
 };
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
-    InlineError, MatchOptions, Pagination, Placement, PlacementAlign, Popover, SearchField,
-    SelectionBehavior, SelectionMode, TextMatchQuery,
+    InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
+    SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset},
     fit::{hold_arrows, one_line},
@@ -152,6 +153,8 @@ struct Memory {
     load_asked: Option<usize>,
     /// The cell being edited (RC-TABLE-11).
     editing: Option<editing::Editing>,
+    /// The rows' filtered and sorted order, kept while the owner's revision holds.
+    order: Option<Arc<OrderCache>>,
 }
 
 #[derive(Debug, Default)]
@@ -282,7 +285,7 @@ pub(super) fn show<T>(
             });
         }
 
-        let presented = present(&table, state);
+        let presented = present(&table, state, &mut memory.order);
         let page_count = presented.pages;
         let mut run = Run::new(
             &mut table,
@@ -406,61 +409,13 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
 /// current page's drawn rows, the keys of every presented row on any page, the top-level
 /// presented rows on every page (for the summary row, RC-TABLE-12.1), and the page count
 /// when the table pages (RC-TABLE-10.1, RC-TABLE-10.2); a page past the last shows the last.
-fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a, T> {
+fn present<'a, T>(
+    table: &Table<'a, T>,
+    state: &mut TableState,
+    cache: &mut Option<Arc<OrderCache>>,
+) -> Presented<'a, T> {
     let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
-    // Pinned rows stand outside filtering, sorting, paging and grouping (RC-TABLE-18.2).
-    let (pinned_top, pinned_bottom) = pinned_roots(table, &forest);
-    forest
-        .roots
-        .retain(|at| !pinned_top.contains(at) && !pinned_bottom.contains(at));
-    if table.filterable && !table.owner_filters {
-        let query = TextMatchQuery::with_options(
-            &state.query,
-            MatchOptions {
-                match_words: false,
-                ignore_accents: true,
-            },
-        );
-        if !query.terms().is_empty() {
-            forest.retain(|row| {
-                let parts: Vec<String> = table
-                    .columns
-                    .iter()
-                    .filter_map(|column| column.text_of(row))
-                    .collect();
-                let text = if parts.is_empty() {
-                    (table.key)(row)
-                } else {
-                    parts.join(" ")
-                };
-                query.matches(&text)
-            });
-        }
-    }
-    if !table.owner_filters && !state.filters.is_empty() {
-        // Column filters apply while their column is in the table (RC-TABLE-2.8).
-        let filters: Vec<(&TableColumn<'_, T>, &_)> = state
-            .filters
-            .iter()
-            .filter_map(|(id, value)| {
-                let column = table.columns.iter().find(|column| &column.id == id)?;
-                column.filter.is_some().then_some((column, value))
-            })
-            .collect();
-        forest.retain(|row| {
-            filters
-                .iter()
-                .all(|(column, value)| column_filter_matches(&(column.value)(row), value))
-        });
-    }
-    if !table.owner_sorts && !state.sort.is_empty() {
-        forest.sort(|siblings| {
-            sort_order(siblings.len(), &state.sort, |at, column| {
-                let column = table.columns.iter().find(|known| known.id == column)?;
-                Some((column.value)(siblings[at]))
-            })
-        });
-    }
+    let (pinned_top, pinned_bottom) = order_rows(table, state, &mut forest, cache);
     let roots = forest.roots.clone();
     let (page_roots, pages) = match table.page_size {
         None => (roots.clone(), None),
@@ -596,29 +551,6 @@ fn present<'a, T>(table: &Table<'a, T>, state: &mut TableState) -> Presented<'a,
         pages,
         groups,
     }
-}
-
-/// The top-level rows `pinned_rows` names at each edge, in each list's order, once each: a row
-/// named at both edges stays at the top, and an id naming no top-level row is skipped
-/// (RC-TABLE-18.1).
-fn pinned_roots<T>(table: &Table<'_, T>, forest: &Forest<'_, T>) -> (Vec<usize>, Vec<usize>) {
-    if table.pinned_top.is_empty() && table.pinned_bottom.is_empty() {
-        return (Vec::new(), Vec::new());
-    }
-    let mut by_key: BTreeMap<String, usize> = BTreeMap::new();
-    for at in forest.roots.iter().rev() {
-        by_key.insert((table.key)(forest.rows[*at]), *at);
-    }
-    let mut taken = BTreeSet::new();
-    let mut pick = |keys: &[String]| -> Vec<usize> {
-        keys.iter()
-            .filter_map(|key| by_key.get(key).copied())
-            .filter(|at| taken.insert(*at))
-            .collect()
-    };
-    let top = pick(&table.pinned_top);
-    let bottom = pick(&table.pinned_bottom);
-    (top, bottom)
 }
 
 /// The table's groupings: columns by id with their values and headers, computed groupings as
