@@ -86,10 +86,9 @@ pub(crate) fn request_submit(ui: &Ui) {
 }
 
 /// The problems the form around `ui` showed last frame, for a problem list inside it.
-pub(crate) fn problems(ui: &Ui) -> Option<Vec<Problem>> {
+pub(crate) fn problems(ui: &Ui) -> Option<Arc<Vec<Problem>>> {
     scope(ui).map(|form| {
         ui.data(|data| data.get_temp::<Arc<Vec<Problem>>>(form.id.with("problems")))
-            .map(|problems| problems.as_ref().clone())
             .unwrap_or_default()
     })
 }
@@ -271,6 +270,29 @@ impl Form {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui, &mut FormActions) -> R,
     ) -> FormResponse<R> {
+        let mut content = Some(content);
+        let mut inner = None;
+        let response = self.show_dyn(ui, &mut |ui, actions| {
+            if let Some(content) = content.take() {
+                inner = Some(content(ui, actions));
+            }
+        });
+        FormResponse {
+            inner: inner.unwrap_or_else(|| unreachable!("the form always draws its content")),
+            response: response.response,
+            submitted: response.submitted,
+            blocked: response.blocked,
+            blockers: response.blockers,
+            problems: response.problems,
+        }
+    }
+
+    /// The body of [`Self::show`], compiled once.
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui, &mut FormActions),
+    ) -> FormResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
         let revealed_id = id.with("revealed");
         let revealed: bool = ui.data(|data| data.get_temp(revealed_id)).unwrap_or(false);
@@ -354,10 +376,15 @@ impl Form {
                     .collect::<Vec<_>>()
             })
             .collect();
-        ui.data_mut(|data| data.insert_temp(id.with("problems"), Arc::new(problems.clone())));
+        // Stored again only when they changed: a quiet frame copies nothing.
+        let problems_id = id.with("problems");
+        let stored: Option<Arc<Vec<Problem>>> = ui.data(|data| data.get_temp(problems_id));
+        if stored.is_none_or(|stored| *stored != problems) {
+            ui.data_mut(|data| data.insert_temp(problems_id, Arc::new(problems.clone())));
+        }
         let response = ui.interact(inner.response.rect, id.with("area"), Sense::hover());
         FormResponse {
-            inner: inner.inner,
+            inner: (),
             response,
             submitted,
             blocked,
