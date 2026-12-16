@@ -562,6 +562,7 @@ impl<'a> ToggleButton<'a> {
         }
     }
 
+    #[cfg(feature = "conversation")]
     /// A toggle drawn as `button`.
     pub(crate) fn from_button(on: &'a mut bool, button: Button) -> Self {
         Self { on, button }

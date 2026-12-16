@@ -371,6 +371,7 @@ pub(crate) fn row_scope<R>(
     )
 }
 
+#[cfg(feature = "conversation")]
 /// Takes out the typing (text, keys, pastes) that came after the event at `index` this pass, so a
 /// completion list's choice lands first and what was typed after it lands next pass, as a
 /// browser handles the keys in order: Enter on a suggestion, then "and" typed before the next
@@ -393,6 +394,7 @@ pub(crate) fn defer_typing_after(ui: &Ui, index: usize) -> Vec<egui::Event> {
     })
 }
 
+#[cfg(feature = "conversation")]
 /// Puts typing [`defer_typing_after`] took out back before this pass's events.
 pub(crate) fn replay_typing(ui: &Ui, deferred: &mut Vec<egui::Event>) {
     if deferred.is_empty() {
