@@ -55,11 +55,10 @@ pub struct Options {
 }
 
 impl Options {
-    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn]`; `lab` wins over
-    /// the lab named in the arguments, which a lab's own binary uses.
-    pub fn from_args(args: impl Iterator<Item = String>, lab: Option<Lab>) -> Self {
+    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn]`.
+    pub fn from_args(args: impl Iterator<Item = String>) -> Self {
         let mut options = Self {
-            lab: lab.unwrap_or_default(),
+            lab: Lab::default(),
             theme: ThemePreference::Light,
             flavor: Flavor::Reference,
         };
@@ -79,12 +78,11 @@ impl Options {
                         _ => Flavor::Reference,
                     };
                 }
-                name if lab.is_none() => {
+                name => {
                     if let Some(found) = Lab::from_id(name) {
                         options.lab = found;
                     }
                 }
-                _ => {}
             }
         }
         options
@@ -196,7 +194,7 @@ mod tests {
     use super::*;
 
     fn read(args: &[&str]) -> Options {
-        Options::from_args(args.iter().map(|arg| (*arg).to_owned()), None)
+        Options::from_args(args.iter().map(|arg| (*arg).to_owned()))
     }
 
     // RC-LABS-1.1, RC-LABS-1.2: the lab, theme and stylesheet come from the command line.
@@ -220,7 +218,10 @@ mod tests {
     // RC-LABS-1.1: an unknown lab name keeps the default lab.
     #[test]
     fn an_unknown_lab_keeps_the_default() {
-        assert_eq!(read(&["no-such-lab", "--theme", "system"]).lab, Lab::default());
+        assert_eq!(
+            read(&["no-such-lab", "--theme", "system"]).lab,
+            Lab::default()
+        );
         assert_eq!(read(&["--theme", "system"]).theme, ThemePreference::System);
     }
 }
