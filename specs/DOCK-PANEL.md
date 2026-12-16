@@ -16,7 +16,8 @@ each pane's state in its own data.
   disabled tabs dimmed and refused), over a border line, and the collapse toggle after the strip,
   outside it, so the strip scrolls without it. Tabs that do not fit scroll sideways by wheel or
   trackpad, with no bar, and the strip brings the selected tab toward its middle whenever the
-  selection changes and on first show (UIC-TABS-2.4). The selected pane fills the body below.
+  selection changes and on first show (UIC-TABS-2.4); like Tabs it keeps the wheel at both ends
+  while it overflows (RC-TABS-1.4), as does a bottom rail of launchers. The selected pane fills the body below.
 - **1.3** Collapsed, the panel is a 40 px rail: the expand toggle, then a toolbar of launchers,
   one per pane, 2 px apart, vertical beside a side edge and horizontal at the bottom. A launcher
   is 32 px across, `--ref-radius-sm`, muted small text that turns `--ref-text` on `--ref-hover`
