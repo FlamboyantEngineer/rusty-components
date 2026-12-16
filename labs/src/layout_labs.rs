@@ -5,9 +5,9 @@ use egui::{Rect, RichText, Sense, Stroke, Ui, UiBuilder, vec2};
 use rusty_components::{
     AppearanceMode, Badge, BadgeVariant, Button, Cluster, Columns, DockPane, DockPaneUi, DockPanel,
     DockPosition, DockUserAppearance, DockUserMenu, Glyph, Grid, Menu, MenuItem, Orientation, Pane,
-    Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitView, Stack, StatusBar, Theme,
-    ToggleButton, Tone, ToolbarItem, ToolbarOverflow, ToolbarRow, Variant, fixed_split,
-    theme::Weight,
+    Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitTabs, SplitTabsNode, SplitView, Stack,
+    StatusBar, Theme, ToggleButton, Tone, ToolbarItem, ToolbarOverflow, ToolbarRow, Variant,
+    fixed_split, theme::Weight,
 };
 
 use crate::section::{caption, row, section};
@@ -23,6 +23,8 @@ pub struct LayoutState {
     handle: f32,
     narrow_width: f32,
     appearance: AppearanceMode,
+    workspace: SplitTabsNode<&'static str>,
+    stacked: SplitTabsNode<&'static str>,
 }
 
 impl Default for LayoutState {
@@ -36,6 +38,22 @@ impl Default for LayoutState {
             handle: 220.0,
             narrow_width: 520.0,
             appearance: AppearanceMode::System,
+            workspace: SplitTabsNode::split(
+                "workspace",
+                Orientation::Horizontal,
+                vec![
+                    SplitTabsNode::group("left", vec!["Harbour", "Lighthouse", "Ferry"]),
+                    SplitTabsNode::group("right", vec!["Orchard", "Meadow"]),
+                ],
+            ),
+            stacked: SplitTabsNode::split(
+                "stacked",
+                Orientation::Vertical,
+                vec![
+                    SplitTabsNode::group("top", vec!["Summary", "Details"]),
+                    SplitTabsNode::group("bottom", vec![]),
+                ],
+            ),
         }
     }
 }
@@ -1011,6 +1029,72 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                         );
                     });
                 });
+            });
+        },
+    );
+}
+
+/// The note a split tabs sample shows for `tab`.
+fn tab_note(tab: &str) -> &'static [&'static str] {
+    match tab {
+        "Harbour" => &["Boats rest along the quay.", "The tide turns at noon."],
+        "Lighthouse" => &["The lamp turns every ten seconds."],
+        "Ferry" => &["Crossings every half hour."],
+        "Orchard" => &["Apples, pears and plums in rows."],
+        "Meadow" => &["Tall grass and wild flowers."],
+        "Summary" => &["Three sections, one figure."],
+        _ => &["Drag a tab onto a view's edge to split it."],
+    }
+}
+
+/// Split tabs: views side by side or stacked, tabs dragged between them.
+pub fn split_tabs(ui: &mut Ui, state: &mut LayoutState) {
+    section(
+        ui,
+        "Side by side",
+        "Drag a tab to the other view, onto a tab to place it beside, or onto a view's edge to split it; a view's last tab leaving closes the view. Each tab's menu splits right or down and moves it between views. Tabs close by their mark.",
+        |ui| {
+            app_frame(ui, 300.0, |ui| {
+                let response = SplitTabs::new("lab-workspace", &mut state.workspace)
+                    .label("Notes")
+                    .closable(true)
+                    .show(
+                        ui,
+                        |tab| (*tab).into(),
+                        |ui, tab| {
+                            egui::Frame::NONE
+                                .inner_margin(12)
+                                .show(ui, |ui| pane_text(ui, tab, tab_note(tab)));
+                        },
+                    );
+                if let Some(moved) = response.moved {
+                    state.log(format!("Moved {}", moved.key));
+                }
+                for tab in response.removed {
+                    state.log(format!("Closed {tab}"));
+                }
+            });
+        },
+    );
+    section(
+        ui,
+        "Stacked, with an empty view",
+        "A view without tabs shows its empty state and still takes drops.",
+        |ui| {
+            app_frame(ui, 300.0, |ui| {
+                let _ = SplitTabs::new("lab-stacked-tabs", &mut state.stacked)
+                    .label("Sections")
+                    .size(Size::Sm)
+                    .empty("Drop a tab here")
+                    .show(
+                        ui,
+                        |tab| (*tab).into(),
+                        |ui, tab| {
+                            egui::Frame::NONE
+                                .inner_margin(12)
+                                .show(ui, |ui| pane_text(ui, tab, tab_note(tab)));
+                        },
+                    );
             });
         },
     );

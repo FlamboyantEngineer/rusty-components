@@ -100,6 +100,7 @@ same pull request.
 | [PROGRESS.md](PROGRESS.md) | Spinner, progress bar |
 | [LAYOUT.md](LAYOUT.md) | Stack, cluster, grid, toolbar row, status bar |
 | [SPLIT.md](SPLIT.md) | Resize handle, split view, fixed split |
+| [SPLIT-TABS.md](SPLIT-TABS.md) | Split tabs: tabs in views side by side or stacked, dragged between views |
 | [DOCK-PANEL.md](DOCK-PANEL.md) | Dock panel |
 | [OVERLAY.md](OVERLAY.md) | Shared overlay placement, Escape order and focus |
 | [DISCLOSURE.md](DISCLOSURE.md) | Disclosure, accordion |

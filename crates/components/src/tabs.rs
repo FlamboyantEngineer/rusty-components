@@ -60,6 +60,20 @@ pub struct TabsResponse<T> {
     pub moved: Option<TabMove<T>>,
     /// A close mark, Delete or a Close entry asked to close tabs.
     pub removal: Option<TabRemoval<T>>,
+    /// The tab being dragged this frame, while the tabs reorder: for a surface that also takes
+    /// it elsewhere, such as another row of tabs (RC-SPLIT-TABS-2).
+    pub dragging: Option<TabDrag<T>>,
+    /// Each tab's place on screen, in tab order, for a surface that drops tabs beside them.
+    pub tab_rects: Vec<Rect>,
+}
+
+/// A tab being dragged (RC-SPLIT-TABS-2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabDrag<T> {
+    /// The tab dragged.
+    pub key: T,
+    /// The pointer let go of it this frame.
+    pub released: bool,
 }
 
 /// More entries for a tab's menu, after the standard ones.
@@ -242,6 +256,8 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             removal,
             keyed_removal,
             mut focus_next,
+            drag,
+            rects,
         } = out;
         let key = |index: usize| items[index].0.clone();
         if let Some(index) = pick
@@ -274,6 +290,11 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             response: group,
             moved,
             removal,
+            dragging: drag.map(|(index, released)| TabDrag {
+                key: key(index),
+                released,
+            }),
+            tab_rects: rects,
         }
     }
 }
@@ -323,6 +344,8 @@ struct StripResponse {
     removal: Option<(TabRemovalKind, usize, Vec<usize>)>,
     keyed_removal: bool,
     focus_next: Option<usize>,
+    drag: Option<(usize, bool)>,
+    rects: Vec<Rect>,
 }
 
 /// The tab strip's drawing and keys, shared by every tab value type: it works on indices and
@@ -798,12 +821,21 @@ impl Strip<'_> {
                         }
                     }
                 }
-                (pick, moved, removal, keyed_removal, focus_next)
+                let visible = rects.iter().map(|rect| rect.intersect(list)).collect();
+                (
+                    pick,
+                    moved,
+                    removal,
+                    keyed_removal,
+                    focus_next,
+                    drag,
+                    visible,
+                )
             });
         // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends
         // (UIC-TABS-2.4).
         crate::common::hold_strip_wheel(ui, &strip, 0);
-        let (pick, moved, removal, keyed_removal, focus_next) = strip.inner;
+        let (pick, moved, removal, keyed_removal, focus_next, drag, rects) = strip.inner;
         StripResponse {
             response: group,
             pick,
@@ -811,6 +843,8 @@ impl Strip<'_> {
             removal,
             keyed_removal,
             focus_next,
+            drag,
+            rects,
         }
     }
 }
