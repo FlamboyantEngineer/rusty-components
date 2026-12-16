@@ -19,9 +19,10 @@ pub use blocks::{ConflictMarkers, MergeConflictResolution, MergeViewResult, merg
 
 use crate::{
     Button, Glyph, MergeChunkKind, Textarea, Variant,
-    code_block::scroll_sideways,
     common::{focus_visible, paint_focus_inset},
-    merge_three_way, strings,
+    merge_three_way,
+    sideways_scroll::scroll_sideways,
+    strings,
 };
 use blocks::{LineChange, MergeBlock, clean_lines, conflict_text, merge_blocks, merge_result};
 

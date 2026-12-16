@@ -14,7 +14,8 @@ egui = { version = "0.38", default-features = false, features = ["default_fonts"
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"] }
 egui_kittest = "0.38"
 rusty-theme = { path = "crates/theme", version = "0.1.0" }
-rusty-components = { path = "crates/components", version = "0.1.0" }
+# Members ask for the features they need (a member cannot turn defaults off by itself).
+rusty-components = { path = "crates/components", version = "0.1.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -31,3 +32,15 @@ cast_sign_loss = "allow"
 # Widgets paint in one pass, and builders carry flags: these pedantic lints fight both.
 too_many_lines = "allow"
 struct_excessive_bools = "allow"
+
+# The web labs' build (`tools/build-web.sh`): small code, one codegen unit, no unwinding. A
+# workspace profile does not reach applications that depend on these crates.
+[profile.web]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+# `strip = true` would also drop the target_features section wasm-bindgen reads; the function
+# names go in wasm-bindgen instead.
+strip = "debuginfo"

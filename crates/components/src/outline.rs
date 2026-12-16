@@ -329,9 +329,13 @@ impl<'a> Outline<'a> {
         let mut state: OutlineState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let headings = self.headings;
         // Forget toggles of headings that left (RC-OUTLINE-4.2).
-        state
-            .toggled
-            .retain(|key, _| headings.iter().any(|heading| &heading.id == key));
+        if !state.toggled.is_empty() {
+            let present: std::collections::HashSet<&str> =
+                headings.iter().map(|heading| heading.id.as_str()).collect();
+            state
+                .toggled
+                .retain(|key, _| present.contains(key.as_str()));
+        }
         if !state.started {
             state.started = true;
             state.current.clone_from(&self.default_current);
@@ -438,21 +442,19 @@ impl<'a> Outline<'a> {
         let mut expanded: Vec<bool> = (0..headings.len())
             .map(|index| nodes[index].has_children && self.expanded(state, index))
             .collect();
-        let shown = |expanded: &[bool]| -> Vec<usize> {
-            (0..headings.len())
-                .filter(|index| {
-                    let mut parent = nodes[*index].parent;
-                    while let Some(at) = parent {
-                        if !expanded[at] {
-                            return false;
-                        }
-                        parent = nodes[at].parent;
-                    }
-                    true
-                })
-                .collect()
+        // An entry shows when its parent shows and is expanded; parents come first, so one pass
+        // fills the mask.
+        let shown = |expanded: &[bool]| -> (Vec<usize>, Vec<bool>) {
+            let mut mask = vec![false; headings.len()];
+            for index in 0..headings.len() {
+                mask[index] = nodes[index]
+                    .parent
+                    .is_none_or(|at| mask[at] && expanded[at]);
+            }
+            let list = (0..headings.len()).filter(|&index| mask[index]).collect();
+            (list, mask)
         };
-        let visible = shown(&expanded);
+        let (visible, visible_mask) = shown(&expanded);
         let current_index = current.and_then(|key| headings.iter().position(|h| h.id == key));
         let within: Vec<bool> = {
             let mut within = vec![false; headings.len()];
@@ -463,10 +465,10 @@ impl<'a> Outline<'a> {
             }
             within
         };
-        let closest_shown = |index: usize, visible: &[usize]| -> Option<usize> {
+        let closest_shown = |index: usize| -> Option<usize> {
             let mut at = Some(index);
             while let Some(here) = at {
-                if visible.contains(&here) {
+                if visible_mask[here] {
                     return Some(here);
                 }
                 at = nodes[here].parent;
@@ -481,11 +483,11 @@ impl<'a> Outline<'a> {
             .and_then(|key| headings.iter().position(|h| h.id == key));
         let mut stop = focus_index
             .and_then(|index| {
-                if visible.contains(&index) {
+                if visible_mask[index] {
                     Some(index)
                 } else {
                     // Focus hidden under a collapsed section moves to its shown ancestor (4.1).
-                    let moved = closest_shown(index, &visible);
+                    let moved = closest_shown(index);
                     if let Some(moved) = moved
                         && ui.memory(|m| m.has_focus(link_id(index)))
                     {
@@ -494,16 +496,19 @@ impl<'a> Outline<'a> {
                     moved
                 }
             })
-            .or_else(|| current_index.and_then(|index| closest_shown(index, &visible)))
+            .or_else(|| current_index.and_then(closest_shown))
             .or_else(|| visible.first().copied())
             .unwrap_or(0);
         let mut followed = None;
         let mut expanded_change = None;
         // Keys on the focused link.
-        let focused = visible
-            .iter()
-            .copied()
-            .find(|index| ui.memory(|m| m.has_focus(link_id(*index))));
+        let focus_id = ui.memory(egui::Memory::focused);
+        let focused = focus_id.and_then(|focus_id| {
+            visible
+                .iter()
+                .copied()
+                .find(|index| link_id(*index) == focus_id)
+        });
         if let Some(focused) = focused {
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(
@@ -555,7 +560,7 @@ impl<'a> Outline<'a> {
                 ui.memory_mut(|m| m.request_focus(link_id(target)));
             }
         }
-        let visible = shown(&expanded);
+        let (visible, _) = shown(&expanded);
         let toggle_size = Size::Xs.control_height(theme.tokens);
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         // line-height: 1.4, padding-block: 3px
@@ -591,12 +596,14 @@ impl<'a> Outline<'a> {
                     .numbers
                     .as_ref()
                     .map(|options| format_outline_number(&node.path, options));
-                let name = match &number {
-                    Some(number) => format!("{number} {}", heading.label),
-                    None => heading.label.clone(),
-                };
                 let is_current = current_index == Some(index);
-                response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &name));
+                response.widget_info(|| {
+                    let name = match &number {
+                        Some(number) => format!("{number} {}", heading.label),
+                        None => heading.label.clone(),
+                    };
+                    WidgetInfo::labeled(Role::Link, true, &name)
+                });
                 let has_children = node.has_children;
                 let open = expanded[index];
                 ui.ctx().accesskit_node_builder(response.id, |builder| {

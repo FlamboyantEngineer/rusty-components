@@ -1,6 +1,8 @@
 //! List row: a list of rows with one tab stop, and the row text they share with the list view
 //! (`specs/LIST-ROW.md`).
 
+use std::borrow::Cow;
+
 use std::sync::Arc;
 
 use egui::{
@@ -62,10 +64,10 @@ pub enum ListLoading {
 /// (RC-LIST-ROW-2.2).
 #[must_use = "show it with `content.show(ui)`"]
 #[derive(Clone, Debug)]
-pub struct ListRowContent {
-    title: String,
-    meta: String,
-    spoken_meta: Option<String>,
+pub struct ListRowContent<'a> {
+    title: Cow<'a, str>,
+    meta: Cow<'a, str>,
+    spoken_meta: Option<Cow<'a, str>>,
     glyph: Option<Glyph>,
     leading: Option<Leading>,
     leading_variant: LeadingVariant,
@@ -89,12 +91,12 @@ enum Lead {
     Image(TextureId),
 }
 
-impl ListRowContent {
-    /// Row text titled `title`.
-    pub fn new(title: impl Into<String>) -> Self {
+impl<'a> ListRowContent<'a> {
+    /// Row text titled `title`, owned or borrowed.
+    pub fn new(title: impl Into<Cow<'a, str>>) -> Self {
         Self {
             title: title.into(),
-            meta: String::new(),
+            meta: Cow::Borrowed(""),
             spoken_meta: None,
             glyph: None,
             leading: None,
@@ -105,14 +107,14 @@ impl ListRowContent {
     }
 
     /// The muted line under the title; an empty one draws nothing.
-    pub fn meta(mut self, meta: impl Into<String>) -> Self {
+    pub fn meta(mut self, meta: impl Into<Cow<'a, str>>) -> Self {
         self.meta = meta.into();
         self
     }
 
     /// What assistive technology reads for the meta line in place of its drawn text, as a count
     /// drawn as digits is read as words (RC-LIST-ROW-2.4).
-    pub fn spoken_meta(mut self, spoken: impl Into<String>) -> Self {
+    pub fn spoken_meta(mut self, spoken: impl Into<Cow<'a, str>>) -> Self {
         self.spoken_meta = Some(spoken.into());
         self
     }
@@ -159,7 +161,7 @@ impl ListRowContent {
     pub(crate) fn name(&self) -> String {
         let meta = self.spoken_meta.as_deref().unwrap_or(&self.meta);
         if meta.is_empty() {
-            self.title.clone()
+            self.title.to_string()
         } else {
             format!("{}, {meta}", self.title)
         }
@@ -314,9 +316,9 @@ impl ListRowContent {
 /// [`ListRow::action`] a button, and otherwise a focusable read-only body (RC-LIST-ROW-2.1).
 #[must_use = "add it with `list.row(row)`"]
 #[derive(Clone, Debug)]
-pub struct ListRow {
+pub struct ListRow<'a> {
     key: String,
-    content: ListRowContent,
+    content: ListRowContent<'a>,
     url: Option<String>,
     action: bool,
     current: bool,
@@ -334,9 +336,9 @@ enum Kind {
     Static,
 }
 
-impl ListRow {
+impl<'a> ListRow<'a> {
     /// A read-only row keyed by `key` (unique in its list), titled `title`.
-    pub fn new(key: impl Into<String>, title: impl Into<String>) -> Self {
+    pub fn new(key: impl Into<String>, title: impl Into<Cow<'a, str>>) -> Self {
         Self {
             key: key.into(),
             content: ListRowContent::new(title),
@@ -351,7 +353,7 @@ impl ListRow {
     }
 
     /// The muted line under the title.
-    pub fn meta(mut self, meta: impl Into<String>) -> Self {
+    pub fn meta(mut self, meta: impl Into<Cow<'a, str>>) -> Self {
         self.content = self.content.meta(meta);
         self
     }
@@ -486,17 +488,31 @@ pub struct ListUi<'a> {
 
 impl ListUi<'_> {
     /// Adds a row with no trailing controls; returns its primary control.
-    pub fn row(&mut self, row: ListRow) -> Response {
+    pub fn row(&mut self, row: ListRow<'_>) -> Response {
         self.row_with(row, |_| ()).0
     }
 
     /// Adds a row with `trailing` controls after its primary control, as its sibling
     /// (RC-LIST-ROW-2.2); returns the primary control and what `trailing` returned.
+    ///
+    /// # Panics
+    ///
+    /// Never: the row calls `trailing` exactly once.
     pub fn row_with<R>(
         &mut self,
-        row: ListRow,
+        row: ListRow<'_>,
         trailing: impl FnOnce(&mut Ui) -> R,
     ) -> (Response, R) {
+        let (mut trailing, mut inner) = (Some(trailing), None);
+        let response = self.row_dyn(row, &mut |ui| inner = trailing.take().map(|draw| draw(ui)));
+        (
+            response,
+            inner.expect("a row draws its trailing controls once"),
+        )
+    }
+
+    /// [`ListUi::row_with`]'s body, compiled once for every caller's `trailing`.
+    fn row_dyn(&mut self, row: ListRow<'_>, trailing: &mut dyn FnMut(&mut Ui)) -> Response {
         let index = self.drawn.len();
         let theme = Theme::of(self.ui);
         let tokens = theme.tokens;
@@ -596,7 +612,7 @@ impl ListUi<'_> {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         trail_ui.spacing_mut().item_spacing.x = 4.0;
-        let inner = trailing(&mut trail_ui);
+        trailing(&mut trail_ui);
         let used = trail_ui.min_rect();
         let measured = if used.width() > 0.5 {
             used.width()
@@ -722,7 +738,7 @@ impl ListUi<'_> {
             id: primary_id,
             enabled,
         });
-        (response, inner)
+        response
     }
 
     /// Adds a decorative rule between rows (RC-LIST-ROW-1.8).
@@ -820,11 +836,28 @@ impl List {
     }
 
     /// Shows the list; `content` adds its rows.
+    ///
+    /// # Panics
+    ///
+    /// Never: the list calls `content` exactly once.
     pub fn show<R>(
         self,
         ui: &mut Ui,
         content: impl FnOnce(&mut ListUi<'_>) -> R,
     ) -> ListResponse<R> {
+        let (mut content, mut inner) = (Some(content), None);
+        let response = self.show_dyn(ui, &mut |list| inner = content.take().map(|add| add(list)));
+        ListResponse {
+            response: response.response,
+            inner: inner.expect("a list adds its rows once"),
+            pressed: response.pressed,
+            aux_pressed: response.aux_pressed,
+            navigated_past_start: response.navigated_past_start,
+        }
+    }
+
+    /// [`List::show`]'s body, compiled once for every caller's `content`.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut ListUi<'_>)) -> ListResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
         let memory: ListMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let focus_first: bool = ui
@@ -857,7 +890,7 @@ impl List {
                 if list.stop.is_none() {
                     list.stop = memory.keys.first().cloned();
                 }
-                let inner = content(&mut list);
+                content(&mut list);
                 let ListUi {
                     drawn,
                     step,
@@ -932,7 +965,7 @@ impl List {
                     next.focused = None;
                 }
                 ui.data_mut(|data| data.insert_temp(id, next));
-                (inner, pressed, aux_pressed, past_start)
+                ((), pressed, aux_pressed, past_start)
             },
         );
         let (inner_value, pressed, aux_pressed, navigated_past_start) = inner.inner;

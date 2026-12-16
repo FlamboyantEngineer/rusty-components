@@ -150,7 +150,7 @@ struct View {
     load_more: bool,
 }
 
-fn fruit_items() -> Vec<ListViewEntry> {
+fn fruit_items() -> Vec<ListViewEntry<'static>> {
     ["Apples", "Pears", "Quinces", "Plums"]
         .iter()
         .map(|title| ListViewItem::new(title.to_lowercase(), *title).into())

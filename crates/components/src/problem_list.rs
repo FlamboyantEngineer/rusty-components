@@ -90,9 +90,12 @@ impl<'a> ProblemList<'a> {
     pub fn show(self, ui: &mut Ui) -> ProblemListResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let problems: Vec<Problem> = match self.problems {
-            Some(problems) => problems.to_vec(),
-            None => crate::form::problems(ui).unwrap_or_default(),
+        let form_problems;
+        let problems: &[Problem] = if let Some(problems) = self.problems {
+            problems
+        } else {
+            form_problems = crate::form::problems(ui).unwrap_or_default();
+            &form_problems
         };
         let id = ui.make_persistent_id(self.id_salt.unwrap_or_else(|| IdSalt::new("problem-list")));
         let pending: Option<egui::Id> = ui.data_mut(|data| {
@@ -165,7 +168,7 @@ impl<'a> ProblemList<'a> {
                 }
                 // `.ui-problem-list__items { margin-top: 8px; gap: 2px }`.
                 ui.add_space(8.0);
-                for problem in &problems {
+                for problem in problems {
                     if let Some(chosen) = self.item(ui, &theme, id, problem) {
                         action = Some(chosen);
                     }
