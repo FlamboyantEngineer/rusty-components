@@ -42,6 +42,11 @@ fn continues_cluster(c: char) -> bool {
 }
 
 fn fold_cluster(cluster: &str, options: MatchOptions, out: &mut String) {
+    // One byte is one ASCII character: it composes to itself and has no accent to drop.
+    if let [byte] = cluster.as_bytes() {
+        push_folded_char(char::from(*byte), out);
+        return;
+    }
     let composed: String = cluster.nfc().collect();
     if options.ignore_accents {
         for c in composed.nfd().filter(|c| !is_combining_mark(*c)) {
@@ -80,6 +85,21 @@ fn clusters(text: &str) -> Vec<Range<usize>> {
 /// Lower-cases `text`, composes its letters with their marks, folds a final sigma and turns
 /// `/`, `_` and `-` into spaces; with `ignore_accents` it also drops accents (RC-TEXT-MATCH-1.1).
 pub fn normalize_match_text(text: &str, options: MatchOptions) -> String {
+    if text.is_ascii() {
+        // ASCII folds byte by byte: lower case, and `/`, `_` and `-` to spaces.
+        return text
+            .bytes()
+            .map(|byte| match byte {
+                b'/' | b'_' | b'-' => ' ',
+                _ => char::from(byte.to_ascii_lowercase()),
+            })
+            .collect();
+    }
+    normalize_clusters(text, options)
+}
+
+/// [`normalize_match_text`] cluster by cluster, for any text.
+fn normalize_clusters(text: &str, options: MatchOptions) -> String {
     let mut out = String::with_capacity(text.len());
     for cluster in clusters(text) {
         fold_cluster(&text[cluster], options, &mut out);
@@ -439,5 +459,52 @@ impl Widget for TextMatch {
             ui.painter().galley(rect.min, galley, color);
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-TEXT-MATCH-1.1: the ASCII fast path folds exactly as the cluster by cluster path.
+    #[test]
+    fn ascii_fast_path_equals_the_general_path() {
+        let mut seed: u64 = 0x5eed;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as u8
+        };
+        for _ in 0..2_000 {
+            let length = usize::from(next() % 24);
+            let text: String = (0..length).map(|_| char::from(next() % 128)).collect();
+            for ignore_accents in [false, true] {
+                let options = MatchOptions {
+                    ignore_accents,
+                    ..MatchOptions::default()
+                };
+                assert_eq!(
+                    normalize_match_text(&text, options),
+                    normalize_clusters(&text, options),
+                    "{text:?}"
+                );
+            }
+        }
+    }
+
+    // The one-byte cluster shortcut folds as composing and decomposing would.
+    #[test]
+    fn one_byte_clusters_fold_as_composed_text() {
+        for byte in 0..128_u8 {
+            let cluster = char::from(byte).to_string();
+            let mut composed = String::new();
+            for c in cluster.nfc().collect::<String>().nfd() {
+                push_folded_char(c, &mut composed);
+            }
+            let mut fast = String::new();
+            fold_cluster(&cluster, MatchOptions::default(), &mut fast);
+            assert_eq!(fast, composed, "{byte}");
+        }
     }
 }
