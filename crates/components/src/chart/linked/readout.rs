@@ -1,5 +1,6 @@
 //! The cursor readings table under a linked chart (RC-CHART-15.2).
 
+use crate::common::access;
 use egui::{
     CornerRadius, Id, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
@@ -197,7 +198,9 @@ pub(super) fn show(
         .id_salt(id.with("readings-scroll"))
         .show(ui, |ui| {
             let (rect, table) = ui.allocate_exact_size(size, Sense::hover());
-            table.widget_info(|| WidgetInfo::labeled(Role::Table, true, "Cursor readings"));
+            access::widget_info(&table, &|| {
+                WidgetInfo::labeled(Role::Table, true, "Cursor readings")
+            });
             let border = Stroke::new(1.0, theme.border());
             let painter = ui.painter().clone();
             painter.rect_filled(
@@ -210,8 +213,10 @@ pub(super) fn show(
             for (column, (head, width)) in heads.iter().zip(&widths).enumerate() {
                 let cell = Rect::from_min_size(pos2(x, rect.min.y), vec2(*width, row_height));
                 painter.rect_stroke(cell, CornerRadius::ZERO, border, StrokeKind::Middle);
-                ui.interact(cell, id.with(("reading-head", column)), Sense::hover())
-                    .widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, head));
+                let response = ui.interact(cell, id.with(("reading-head", column)), Sense::hover());
+                access::widget_info(&response, &|| {
+                    WidgetInfo::labeled(Role::ColumnHeader, true, head)
+                });
                 let text = galley(ui, head, strong.clone());
                 painter.galley(
                     pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),
@@ -237,7 +242,9 @@ pub(super) fn show(
                     id.with(("reading-name", &row.key)),
                     Sense::click(),
                 );
-                name.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &row.name));
+                access::widget_info(&name, &|| {
+                    WidgetInfo::selected(Role::Button, true, selected, &row.name)
+                });
                 if whole.clicked() || name.clicked() {
                     linked.selected = Some(row.key.clone());
                 }
@@ -291,12 +298,14 @@ pub(super) fn show(
                             );
                         }
                     } else if let Some(text) = row.cells.get(column - 1) {
-                        ui.interact(
+                        let response = ui.interact(
                             cell,
                             id.with(("reading-cell", &row.key, column)),
                             Sense::hover(),
-                        )
-                        .widget_info(|| WidgetInfo::labeled(Role::Cell, true, text));
+                        );
+                        access::widget_info(&response, &|| {
+                            WidgetInfo::labeled(Role::Cell, true, text)
+                        });
                         let text = galley(ui, text, regular.clone());
                         painter.galley(
                             pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),

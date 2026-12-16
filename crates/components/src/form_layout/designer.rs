@@ -19,6 +19,7 @@ use super::tree::{
     remove_form_layout_node, validate_form_layout,
 };
 use super::{FormLayoutMode, arrange};
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, Glyph,
     common::{focus_visible, galley, live_region, paint_focus_halo},
@@ -330,8 +331,9 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             } else {
                 memory.announced.clone()
             };
-            ui.ctx()
-                .accesskit_node_builder(status.id, |node| node.set_label(text));
+            accesskit_node(ui.ctx(), status.id, &mut |node| {
+                node.set_label(text.as_str());
+            });
             live_region(
                 ui,
                 status.id,
@@ -408,7 +410,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
                 }
             }
         });
-        inner.response.widget_info(|| {
+        widget_info(&inner.response, &|| {
             WidgetInfo::labeled(egui::Role::Group, true, strings::FORM_LAYOUT_PALETTE)
         });
     }
@@ -442,7 +444,9 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         if memory.focus == Some(FocusTarget::Canvas) && empty {
             hit.request_focus();
         }
-        hit.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, &label));
+        widget_info(&hit, &|| {
+            WidgetInfo::labeled(egui::Role::Group, true, &label)
+        });
         let tab_stop = self
             .selected
             .as_deref()
@@ -891,7 +895,9 @@ impl Canvas<'_> {
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::hover());
         let label = strings::form_layout_drop_at_end(name);
-        response.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, &label));
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(egui::Role::Group, true, &label)
+        });
         let parent = parent.map(str::to_owned);
         if self.mark == Some(&DropMark::Slot(parent.clone())) {
             let mut shapes = Vec::new();
@@ -936,8 +942,10 @@ impl Canvas<'_> {
         if self.focus == Some(&FocusTarget::Node(node.id.clone())) {
             hit.request_focus();
         }
-        hit.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, &label));
-        ui.ctx().accesskit_node_builder(hit.id, |builder| {
+        widget_info(&hit, &|| {
+            WidgetInfo::labeled(egui::Role::Group, true, &label)
+        });
+        accesskit_node(ui.ctx(), hit.id, &mut |builder| {
             builder.set_description(strings::FORM_LAYOUT_KEYS);
             if selected {
                 builder.set_selected(true);

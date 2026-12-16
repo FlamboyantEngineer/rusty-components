@@ -111,7 +111,9 @@ impl RailUi<'_> {
             let text = galley(self.ui, title.to_uppercase(), font);
             let size = vec2(self.ui.available_width(), text.size().y + 8.0); // padding: 4px 8px
             let (rect, response) = self.ui.allocate_exact_size(size, Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, title));
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::labeled(Role::Label, true, title)
+            });
             self.ui.painter().galley(
                 pos2(rect.min.x + 8.0, rect.min.y + 4.0),
                 text,
@@ -132,7 +134,7 @@ impl RailUi<'_> {
         } = item;
         let id = self.rail.with(("item", &label, self.in_panel));
         let response = self.entry(id, &label, icon, count, current, None);
-        self.ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
             if current {
                 node.set_aria_current(egui::accesskit::AriaCurrent::Page);
             }
@@ -220,11 +222,11 @@ impl RailUi<'_> {
         } else {
             Role::Link
         };
-        response.widget_info(|| WidgetInfo::labeled(role, true, &name));
+        crate::common::access::widget_info(&response, &|| WidgetInfo::labeled(role, true, &name));
         if let Some(open) = group_open {
-            self.ui
-                .ctx()
-                .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+            crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
+                node.set_expanded(open);
+            });
         }
         if self.ui.is_rect_visible(rect) {
             let painter = self.ui.painter();
@@ -437,9 +439,13 @@ impl<'a> NavigationRail<'a> {
                                     .size(Size::Sm),
                             );
                             let expanded = !collapsed;
-                            ui.ctx().accesskit_node_builder(toggle.id, |node| {
-                                node.set_expanded(expanded);
-                            });
+                            crate::common::access::accesskit_node(
+                                ui.ctx(),
+                                toggle.id,
+                                &mut |node| {
+                                    node.set_expanded(expanded);
+                                },
+                            );
                             let toggle = tooltip(toggle, label);
                             if toggle.clicked() {
                                 toggled = true;
@@ -544,9 +550,9 @@ impl<'a> NavigationRail<'a> {
         });
         let label = self.label;
         let landmark = ui.interact(rect, id, Sense::hover());
-        ui.ctx().accesskit_node_builder(landmark.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), landmark.id, &mut |node| {
             node.set_role(Role::Navigation);
-            node.set_label(label);
+            node.set_label(label.as_str());
         });
         ui.advance_cursor_after_rect(rect);
         std::mem::take(&mut rail.0)

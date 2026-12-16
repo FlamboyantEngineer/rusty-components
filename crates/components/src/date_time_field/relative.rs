@@ -3,10 +3,10 @@
 //! (`specs/RELATIVE-DATE-FIELD.md`, after ui-components' `RelativeDateField`).
 
 use egui::{
-    Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Id, Key, Modifiers, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo, accesskit::Role, pos2,
+    vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Theme, Weight};
 
 use super::{
     DateRange, DateTimeMode, PresetValue,
@@ -15,11 +15,12 @@ use super::{
     value::{date_bound, parse},
 };
 use crate::{
-    Date, Field, FieldReport, Glyph, Issue, LabelLayout, PickerOption, Placement, PlacementAlign,
-    Relation, Validation, ValidationMode, Validity,
+    Date, FieldReport, Glyph, Issue, PickerOption, Placement, PlacementAlign, Relation, Validation,
+    Validity,
     common::galley,
     describe_relative_time,
     field::{FrameState, control_frame_shapes},
+    field_value::{FieldOptions, field_option_setters},
     picker::{Row, RowKey, list, step_key},
     strings,
 };
@@ -227,56 +228,37 @@ struct Memory {
 /// RC-RELATIVE-DATE-FIELD-2).
 #[must_use = "show it with `.show(ui)`"]
 pub struct RelativeDateField<'a> {
-    id_salt: IdSalt,
-    label: String,
+    options: FieldOptions,
     value: Value<'a>,
     mode: DateTimeMode,
     presets: Option<Vec<RelativePreset<'a>>>,
     show_calendar: bool,
     fallback_after_days: i64,
     placeholder: Option<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    required: bool,
-    size: Size,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     min: Option<String>,
     max: Option<String>,
     now: Option<f64>,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> RelativeDateField<'a> {
     fn new(label: impl Into<String>, value: Value<'a>, mode: DateTimeMode) -> Self {
-        let label = label.into();
         Self {
-            id_salt: IdSalt::new(&label),
-            label,
+            options: FieldOptions::new(label.into()),
             value,
             mode,
             presets: None,
             show_calendar: false,
             fallback_after_days: 7,
             placeholder: None,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::default(),
-            required: false,
-            size: Size::Md,
-            width: None,
-            enabled: true,
-            read_only: false,
             min: None,
             max: None,
             now: None,
             error: None,
-            validation_mode: None,
         }
     }
+
+    field_option_setters!(no_restore);
 
     /// A field named `label` setting a `YYYY-MM-DD` date in `value`.
     pub fn date(label: impl Into<String>, value: &'a mut Option<String>) -> Self {
@@ -291,12 +273,6 @@ impl<'a> RelativeDateField<'a> {
     /// A field named `label` setting a range of `YYYY-MM-DD` dates in `value`.
     pub fn date_range(label: impl Into<String>, value: &'a mut Option<DateRange>) -> Self {
         Self::new(label, Value::Range(value), DateTimeMode::DateRange)
-    }
-
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
     }
 
     /// The presets; by default today, tomorrow, yesterday, next week and last week, or for a
@@ -322,61 +298,6 @@ impl<'a> RelativeDateField<'a> {
     /// The trigger's text without a value; "Select an option" by default.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a value.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The field's width.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Disables the trigger.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Keeps the trigger focusable but never opens the presets.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
         self
     }
 
@@ -406,27 +327,10 @@ impl<'a> RelativeDateField<'a> {
         self
     }
 
-    /// Sets when validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
-    }
-
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> RelativeDateFieldResponse {
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .required(self.required)
-            .size(self.size);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        if let Some(width) = self.width {
-            field = field.width(width);
-        }
-        let salt = self.id_salt;
-        let read_only = self.read_only;
+        let (field, salt) = self.options.field();
+        let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
             let report = FieldReport {
@@ -585,8 +489,8 @@ impl<'a> RelativeDateField<'a> {
         let tokens = theme.tokens;
         let memory_id = id.with("relative-date");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
-        let disabled = !self.enabled || !ui.is_enabled();
-        let editable = !disabled && !self.read_only;
+        let disabled = !self.options.enabled || !ui.is_enabled();
+        let editable = !disabled && !self.options.read_only;
         let range = self.mode == DateTimeMode::DateRange;
         let mut open_changed = None;
         let set_open = |memory: &mut Memory, open: bool, open_changed: &mut Option<bool>| {
@@ -693,8 +597,8 @@ impl<'a> RelativeDateField<'a> {
         }
 
         // The trigger: the words, then the chevron; the absolute preview after it.
-        let height = self.size.control_height(tokens);
-        let font = theme.control_font(self.size, Weight::Regular);
+        let height = self.options.size.control_height(tokens);
+        let font = theme.control_font(self.options.size, Weight::Regular);
         let widest = options
             .iter()
             .map(|option| option.label.as_str())
@@ -716,7 +620,7 @@ impl<'a> RelativeDateField<'a> {
                 Sense::click()
             },
         );
-        let label = self.label.clone();
+        let label = self.options.label.clone();
         let named = format!("{shown} {label}");
         trigger.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, !disabled, &named);
@@ -761,10 +665,10 @@ impl<'a> RelativeDateField<'a> {
                 id: id.with("list"),
                 anchor: trigger_rect,
                 rows: &rows,
-                size: self.size,
+                size: self.options.size,
                 selected: &[],
                 multiple: false,
-                label: &self.label,
+                label: &self.options.label,
                 query: None,
                 header: None,
                 checkboxes: false,
@@ -791,7 +695,7 @@ impl<'a> RelativeDateField<'a> {
                     id: id.with("calendar"),
                     anchor: shown_list.rect,
                     placement: Placement::END.align(PlacementAlign::Start),
-                    label: &self.label,
+                    label: &self.options.label,
                     view: memory.view.unwrap_or(Date::from_days(0)),
                     focus: memory.focus_day.unwrap_or(Date::from_days(0)),
                     focus_now: std::mem::take(&mut memory.focus_day_now),
@@ -887,13 +791,13 @@ impl<'a> RelativeDateField<'a> {
             }
         }
         issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         if crate::form::starts_showing(mode, changed, trigger.lost_focus()) {
             memory.shown = true;
         }
         let (validation, actual) = crate::form::split(
             crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.required, current.is_none(), issues, false),
+            Validation::decide(self.options.required, current.is_none(), issues, false),
         );
 
         // Painting.
@@ -908,7 +812,7 @@ impl<'a> RelativeDateField<'a> {
                     focused,
                     dirty: false,
                     status: validation.status,
-                    read_only: self.read_only,
+                    read_only: self.options.read_only,
                     disabled,
                 },
             )),

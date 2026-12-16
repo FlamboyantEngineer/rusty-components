@@ -2,6 +2,8 @@
 //! sections with the recently chosen characters first, and a preview (ui-components
 //! `CharacterGrid`; specs/CHARACTER-GRID.md).
 
+use std::borrow::Cow;
+
 use egui::{
     Align2, Color32, CornerRadius, EventFilter, FontFamily, FontId, Frame, Id, IdSalt, Key, Margin,
     Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetInfo,
@@ -10,7 +12,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
 use crate::{SearchField, strings};
 
@@ -188,6 +192,9 @@ fn recent_characters(recent: &[String], categories: &[CharacterCategory]) -> Vec
     shown
 }
 
+/// A headed run of the grid: borrowed from the caller's categories where it can be.
+type Section<'c> = (Cow<'c, str>, Cow<'c, [GridCharacter]>);
+
 /// What a grid keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct GridMemory {
@@ -196,9 +203,8 @@ struct GridMemory {
     preview: Option<String>,
     /// The grid's own recent list, when the owner holds none.
     recent: Vec<String>,
-    /// Typed letters that move focus to a name, and when the last one came.
-    typed: String,
-    typed_at: f64,
+    /// Typed letters that move focus to a name.
+    typeahead: Typeahead,
     /// A cell that focus moved to by key, to scroll into view when drawn.
     reveal: Option<Id>,
     focused_once: bool,
@@ -246,8 +252,6 @@ const PREVIEW_PADDING_TOP: f32 = 6.0;
 const MESSAGE_PADDING: f32 = 16.0;
 /// `grid-template-columns: repeat(8, minmax(0, 1fr))`
 const DEFAULT_COLUMNS: usize = 8;
-/// React Aria's typeahead forgets typed letters after a second.
-const TYPEAHEAD_TIMEOUT: f64 = 1.0;
 
 /// Chooses a character from the caller's categories: a search field, one grid of headed
 /// sections with the recently chosen characters first, and a preview naming the character under
@@ -370,7 +374,7 @@ impl<'a> CharacterGrid<'a> {
             chosen = self.contents(ui, id, &theme, &mut memory, &label);
         });
         let response = inner.response;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Group);
             node.set_label(label.clone());
         });
@@ -433,7 +437,7 @@ impl<'a> CharacterGrid<'a> {
             .and_then(|char| {
                 sections
                     .iter()
-                    .flat_map(|(_, chars)| chars)
+                    .flat_map(|(_, chars)| chars.iter())
                     .find(|c| &c.char == char)
                     .cloned()
             })
@@ -445,7 +449,7 @@ impl<'a> CharacterGrid<'a> {
     }
 
     /// The sections shown: the recent characters, then every category, or a search's matches.
-    fn sections(&self, memory: &GridMemory, searching: bool) -> Vec<(String, Vec<GridCharacter>)> {
+    fn sections(&self, memory: &GridMemory, searching: bool) -> Vec<Section<'a>> {
         if searching {
             let mut left = CHARACTER_SEARCH_LIMIT;
             return filter_character_categories(self.categories, &memory.query)
@@ -456,7 +460,7 @@ impl<'a> CharacterGrid<'a> {
                     (take > 0).then(|| {
                         let mut characters = category.characters;
                         characters.truncate(take);
-                        (category.label, characters)
+                        (Cow::Owned(category.label), Cow::Owned(characters))
                     })
                 })
                 .collect();
@@ -467,13 +471,21 @@ impl<'a> CharacterGrid<'a> {
         );
         let mut sections = Vec::with_capacity(self.categories.len() + 1);
         if !recent.is_empty() {
-            sections.push((strings::RECENT_CHARACTERS.to_owned(), recent));
+            sections.push((
+                Cow::Borrowed(strings::RECENT_CHARACTERS),
+                Cow::Owned(recent),
+            ));
         }
         sections.extend(
             self.categories
                 .iter()
                 .filter(|category| !category.characters.is_empty())
-                .map(|category| (category.label.clone(), category.characters.clone())),
+                .map(|category| {
+                    (
+                        Cow::Borrowed(category.label.as_str()),
+                        Cow::Borrowed(category.characters.as_slice()),
+                    )
+                }),
         );
         sections
     }
@@ -489,8 +501,9 @@ impl<'a> CharacterGrid<'a> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let message = ui.interact(rect, id.with("message"), Sense::hover());
         crate::common::live_region(ui, message.id, Role::Status, accesskit::Live::Polite);
-        ui.ctx()
-            .accesskit_node_builder(message.id, |node| node.set_label(strings::NO_RESULTS));
+        accesskit_node(ui.ctx(), message.id, &mut |node| {
+            node.set_label(strings::NO_RESULTS);
+        });
         let at = Align2::CENTER_CENTER
             .anchor_size(rect.center(), galley.size())
             .min;
@@ -506,7 +519,7 @@ impl<'a> CharacterGrid<'a> {
         theme: &Theme,
         memory: &mut GridMemory,
         label: &str,
-        sections: &[(String, Vec<GridCharacter>)],
+        sections: &[Section<'_>],
         focus_first: bool,
     ) -> Option<GridCharacter> {
         let columns = self.columns;
@@ -524,9 +537,10 @@ impl<'a> CharacterGrid<'a> {
             }
             row += chars.len().div_ceil(columns);
         }
+        let focus = ui.memory(egui::Memory::focused);
         let focused = places
             .iter()
-            .position(|p| ui.memory(|m| m.has_focus(cell_id(p.section, p.index))));
+            .position(|p| focus == Some(cell_id(p.section, p.index)));
         // One tab stop: the focused cell, else the first.
         let stop = focused.unwrap_or(0);
         if focus_first && let Some(place) = places.first() {
@@ -592,9 +606,9 @@ impl<'a> CharacterGrid<'a> {
             });
         let grid = ui.interact(output.inner_rect, grid_id, Sense::hover());
         let name = label.to_owned();
-        ui.ctx().accesskit_node_builder(grid.id, |node| {
+        accesskit_node(ui.ctx(), grid.id, &mut |node| {
             node.set_role(Role::Grid);
-            node.set_label(name);
+            node.set_label(name.as_str());
         });
         if let Some(target) = move_to {
             let place = places[target];
@@ -611,19 +625,11 @@ impl<'a> CharacterGrid<'a> {
         ui: &Ui,
         memory: &mut GridMemory,
         places: &[Place],
-        sections: &[(String, Vec<GridCharacter>)],
+        sections: &[Section<'_>],
         at: usize,
     ) -> Option<usize> {
         let place = places[at];
-        let (left, right, up, down, home, end, now, typed) = ui.input(|i| {
-            let typed: String = i
-                .events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Text(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect();
+        let (left, right, up, down, home, end) = ui.input(|i| {
             (
                 i.key_pressed(Key::ArrowLeft),
                 i.key_pressed(Key::ArrowRight),
@@ -631,8 +637,6 @@ impl<'a> CharacterGrid<'a> {
                 i.key_pressed(Key::ArrowDown),
                 i.key_pressed(Key::Home),
                 i.key_pressed(Key::End),
-                i.time,
-                typed,
             )
         });
         let row_target = |row: usize| {
@@ -663,30 +667,20 @@ impl<'a> CharacterGrid<'a> {
         if end {
             return places.len().checked_sub(1);
         }
-        if typed.trim().is_empty() {
-            return None;
-        }
-        if now - memory.typed_at > TYPEAHEAD_TIMEOUT {
-            memory.typed.clear();
-        }
-        memory.typed.push_str(&typed.to_lowercase());
-        memory.typed_at = now;
-        let starts = |p: usize| {
-            let place = places[p];
-            sections[place.section].1[place.index]
-                .name
-                .to_lowercase()
-                .starts_with(&memory.typed)
-        };
         // From the focused cell on, wrapping, so the same letter steps through the names.
-        let from = if memory.typed.chars().count() == 1 {
-            at + 1
-        } else {
-            at
-        };
-        (from..places.len())
-            .chain(0..from)
-            .find(|&p| starts(p))
+        memory
+            .typeahead
+            .step(
+                ui,
+                TYPEAHEAD_PAUSE,
+                TypeaheadFold::Lowercase,
+                at,
+                places.len(),
+                |p| {
+                    let place = places[p];
+                    Some(sections[place.section].1[place.index].name.as_str())
+                },
+            )
             .filter(|&p| p != at)
     }
 
@@ -695,7 +689,9 @@ impl<'a> CharacterGrid<'a> {
         let (rect, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), HEADING_HEIGHT), Sense::hover());
         let response = ui.interact(rect, id, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, heading));
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::RowHeader, true, heading)
+        });
         // `padding: 4px 0 2px`.
         let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
         let text_rect = Rect::from_min_max(rect.min + vec2(0.0, 4.0), rect.max - vec2(0.0, 2.0));
@@ -718,7 +714,9 @@ impl<'a> CharacterGrid<'a> {
         character: &GridCharacter,
         memory: &mut GridMemory,
     ) -> bool {
-        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &character.name));
+        widget_info(response, &|| {
+            WidgetInfo::labeled(Role::Row, true, &character.name)
+        });
         if response.has_focus() {
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(
