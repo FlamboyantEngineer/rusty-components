@@ -12,11 +12,12 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Glyph, SelectionBehavior, SelectionMode,
+    Glyph, MenuEntry, SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, galley, paint_focus_inset},
     feedback::{EmptyState, EmptyVariant, InlineError},
-    menu::context_menu,
+    menu::{context_menu, keyed_context_menu, keyed_context_menu_id},
+    menu_entries::show_entries_with_focus,
 };
 
 pub use model::RevealMiss;
@@ -208,8 +209,8 @@ pub struct TreeResponse {
     pub focused: Option<String>,
 }
 
-/// A row's menu: its entries as (key, label).
-type MenuFn<'a> = Box<dyn Fn(&TreeNode) -> Vec<(String, String)> + 'a>;
+/// Build only the menu of the row being acted on.
+type MenuFn<'a> = Box<dyn Fn(&TreeNode) -> Vec<MenuEntry> + 'a>;
 
 /// What the tree keeps between frames.
 #[derive(Clone, Debug, Default)]
@@ -444,7 +445,19 @@ impl<'a> Tree<'a> {
     }
 
     /// Entries of each row's context menu, as (key, label) (RC-TREE-3.9).
-    pub fn item_menu(mut self, menu: impl Fn(&TreeNode) -> Vec<(String, String)> + 'a) -> Self {
+    pub fn item_menu(self, menu: impl Fn(&TreeNode) -> Vec<(String, String)> + 'a) -> Self {
+        self.item_menu_entries(move |node| {
+            menu(node)
+                .into_iter()
+                .map(|(key, label)| MenuEntry::item(key, label).into())
+                .collect()
+        })
+    }
+
+    /// A row's context menu with glyphs, disabled commands, groups and submenus.
+    /// Secondary click, Shift+F10 or the Menu key opens it. The chosen entry's id
+    /// and the row id are reported in [`TreeResponse::menu_action`] (RC-TREE-3.9).
+    pub fn item_menu_entries(mut self, menu: impl Fn(&TreeNode) -> Vec<MenuEntry> + 'a) -> Self {
         self.menu = Some(Box::new(menu));
         self
     }
@@ -1054,18 +1067,12 @@ impl<'a> Tree<'a> {
             ui.ctx().request_repaint();
         }
         if custom.is_none() {
-            let mut text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
-            // Meta after the label, muted and small.
-            let meta = node.meta.as_ref().map(|meta| {
-                galley(
-                    ui,
-                    meta.as_str(),
-                    theme.font(tokens.font_size_sm, Weight::Regular),
-                )
-            });
-            if let Some(meta) = &meta {
-                text_right -= meta.size().x + 4.0;
-            }
+            let text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
+            // The label takes priority. Reserve only the fixed mark and controls.
+            let painter = painter.with_clip_rect(Rect::from_min_max(
+                pos2(x, rect.min.y),
+                pos2(text_right.max(x), rect.max.y),
+            ));
             let new_width = if node.new { 6.0 + 4.0 } else { 0.0 };
             // Label, or the rename field (RC-TREE-7).
             let renaming = pass
@@ -1110,12 +1117,26 @@ impl<'a> Tree<'a> {
                 );
                 label_end += new_width;
             }
-            if let Some(meta) = meta {
-                painter.galley(
-                    pos2(label_end + 4.0, center - meta.size().y / 2.0),
-                    meta,
-                    theme.muted(),
+            let meta_left = label_end + 4.0; // .ui-tree__row gap
+            if let Some(meta) = node.meta.as_deref()
+                && !meta.is_empty()
+                && meta_left < text_right
+            {
+                let room = text_right - meta_left;
+                let text = WidgetText::from(meta).into_galley(
+                    ui,
+                    Some(TextWrapMode::Truncate),
+                    room,
+                    FontSelection::FontId(theme.font(tokens.font_size_sm, Weight::Regular)),
                 );
+                // Even an ellipsis can be wider than the remaining space.
+                if text.size().x <= room {
+                    painter.galley(
+                        pos2(meta_left, center - text.size().y / 2.0),
+                        text,
+                        theme.muted(),
+                    );
+                }
             }
         }
         if focus_visible(&row) {
@@ -1135,28 +1156,60 @@ impl<'a> Tree<'a> {
         if !node.disabled && row.double_clicked() && self.replaces() && self.actions {
             pass.response.action = Some(node.id.clone());
         }
-        // Context menu (RC-TREE-3.9).
-        // The entries are asked for only while the row's menu opens or is open.
-        if let Some(menu) = &self.menu
-            && !node.disabled
-            && (row.secondary_clicked()
-                || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&row)))
-        {
-            let entries = menu(node);
-            if !entries.is_empty()
-                && let Some(Some(chosen)) = context_menu(&row, |menu| {
-                    let mut chosen = None;
-                    for (key, label) in &entries {
-                        if menu.item(label.as_str()).clicked() {
-                            chosen = Some(key.clone());
-                        }
-                    }
-                    chosen
-                })
-            {
-                pass.response.menu_action = Some((node.id.clone(), chosen));
-                ui.memory_mut(|m| m.request_focus(row_id));
-            }
+        self.row_menu(ui, pass, node, &row);
+    }
+
+    // A context action targets the row without activating it or replacing a selection.
+    fn row_menu(&self, ui: &Ui, pass: &mut Pass<'_, '_>, node: &TreeNode, row: &Response) {
+        let Some(menu) = &self.menu else {
+            return;
+        };
+        if node.disabled {
+            return;
+        }
+        let open_keys = row.has_focus()
+            && ui.input_mut(|input| {
+                input.consume_key(Modifiers::SHIFT, Key::F10)
+                    || input.consume_key(Modifiers::NONE, Key::Menu)
+            });
+        let secondary = row.secondary_clicked();
+        let keyed = open_keys
+            || (!secondary && egui::Popup::is_id_open(ui.ctx(), keyed_context_menu_id(row)));
+        let popup = if keyed {
+            keyed_context_menu_id(row)
+        } else {
+            egui::Popup::default_response_id(row)
+        };
+        let opening = open_keys || secondary;
+        if !opening && !egui::Popup::is_id_open(ui.ctx(), popup) {
+            return;
+        }
+        let entries = menu(node);
+        if entries.is_empty() {
+            egui::Popup::close_id(ui.ctx(), popup);
+            return;
+        }
+        if opening {
+            // Also keeps a virtualized row around while its popup has focus.
+            pass.memory.stop = Some(node.id.clone());
+            *pass.focused = None;
+        }
+        let content = |menu: &mut crate::Menu<'_>| show_entries_with_focus(menu, &entries, opening);
+        let chosen = if keyed {
+            keyed_context_menu(row, open_keys, content)
+        } else {
+            context_menu(row, content)
+        }
+        .flatten();
+        let escape = ui.input(|input| input.key_pressed(Key::Escape));
+        if chosen.is_some() || escape {
+            egui::Popup::close_id(ui.ctx(), popup);
+            pass.memory.stop = Some(node.id.clone());
+            pass.memory.pending_focus = Some(node.id.clone());
+            ui.ctx().request_repaint();
+        }
+        if let Some(key) = chosen {
+            pass.response.menu_action = Some((node.id.clone(), key));
         }
     }
 

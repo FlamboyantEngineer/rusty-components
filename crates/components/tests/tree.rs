@@ -370,3 +370,191 @@ fn row_menus_are_built_only_when_opened() {
     harness.run();
     assert!(asked.get() > 0);
 }
+
+// RC-TREE-1.2: a long secondary string cannot push the primary label out of a narrow row.
+#[test]
+fn labels_have_priority_over_metadata_and_keep_trailing_space() {
+    const META: &str = "the-complete-beginners-guide-to-irrigating-the-garden.md";
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut TreeState| {
+            ui.set_width(220.0);
+            let rows = [TreeNode::new("guide", "Getting started")
+                .meta(META)
+                .new_mark(true)];
+            let _ = Tree::new("files", "Files").show(ui, &rows, state, |ui, _| {
+                ui.label("More");
+            });
+        },
+        TreeState::default(),
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeItem, "Getting started");
+    let find = |name: &str| {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == name => Some((
+                    text.pos.x,
+                    text.pos.x + text.galley.size().x,
+                    text.galley.elided,
+                )),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing text {name}"))
+    };
+    let label = find("Getting started");
+    let meta = find(META);
+    let trailing = find("More");
+    assert!(!label.2);
+    assert!(meta.2);
+    assert!(label.1 < meta.0);
+    assert!(meta.1 < trailing.0);
+}
+
+// RC-TREE-3.9: targeting an unselected, non-link row leaves the existing selection intact.
+#[test]
+fn pointer_and_keyboard_menus_preserve_selection_and_return_row_focus() {
+    use rusty_components::{Glyph, MenuEntry};
+    let mut harness = harness(|tree| {
+        tree.selection_mode(SelectionMode::Multiple)
+            .selection_behavior(SelectionBehavior::Replace)
+            .actions(true)
+            .item_menu_entries(|node| {
+                vec![
+                    MenuEntry::item("blocked", "Unavailable")
+                        .enabled(false)
+                        .into(),
+                    MenuEntry::item("info", format!("Details for {}", node.text()))
+                        .glyph(Glyph::Document)
+                        .into(),
+                    MenuEntry::Separator,
+                    MenuEntry::item("other", "Other").into(),
+                ]
+            })
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Fruit")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Roots")
+        .click_secondary();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Unavailable")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Details for Roots")
+            .is_focused()
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().menu,
+        [("roots".to_owned(), "info".to_owned())]
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Roots")
+            .is_focused()
+    );
+    assert_eq!(
+        harness.state().state.selected,
+        std::collections::BTreeSet::from(["fruit".to_owned()])
+    );
+    assert_eq!(harness.state().actions, Vec::<String>::new());
+    for (modifiers, key) in [
+        (egui::Modifiers::SHIFT, Key::F10),
+        (egui::Modifiers::NONE, Key::Menu),
+    ] {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+        assert!(
+            harness
+                .get_by_role_and_label(Role::MenuItem, "Details for Roots")
+                .is_focused()
+        );
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert!(
+            harness
+                .query_by_role_and_label(Role::MenuItem, "Details for Roots")
+                .is_none()
+        );
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TreeItem, "Roots")
+                .is_focused()
+        );
+    }
+    assert_eq!(harness.state().menu.len(), 1);
+}
+
+// RC-TREE-3.9: the simple pair-based menu supports keyboard action on ordinary rows.
+#[test]
+fn keyboard_menu_chooses_a_command_without_expanding_a_branch() {
+    let mut harness = harness(|tree| {
+        tree.item_menu(|node| vec![("inspect".into(), format!("Inspect {}", node.text()))])
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::F10);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Inspect Fruit")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().menu,
+        [("fruit".to_owned(), "inspect".to_owned())]
+    );
+    assert!(!harness.state().state.expanded.contains("fruit"));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Fruit")
+            .is_focused()
+    );
+}
+
+// RC-TREE-3.9: disabled and empty rows and nested buttons have no row menu.
+#[test]
+fn menus_skip_empty_disabled_and_nested_controls() {
+    let mut harness = harness(|tree| {
+        tree.item_menu(|node| {
+            if node.id == "roots" {
+                vec![]
+            } else {
+                vec![("inspect".into(), "Inspect".into())]
+            }
+        })
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Expand Fruit")
+        .click();
+    harness.run();
+    for (role, name) in [
+        (Role::TreeItem, "Roots"),
+        (Role::TreeItem, "Plum"),
+        (Role::Button, "Collapse Fruit"),
+    ] {
+        harness.get_by_role_and_label(role, name).click_secondary();
+        harness.run();
+        assert!(
+            harness
+                .query_by_role_and_label(Role::MenuItem, "Inspect")
+                .is_none(),
+            "{name}"
+        );
+    }
+}

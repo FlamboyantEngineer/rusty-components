@@ -15,7 +15,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   selected rows are marked by a glyph, the icon, the label (truncated), the new mark, muted small
   metadata and the owner's trailing controls, 4 px apart, 6 px from the end. Rows are 28, 32 or
   40 px tall at `Sm`, `Md` and `Lg`, with the radius; hover takes the hover fill, a press the
-  pressed fill.
+  pressed fill. The label has priority over metadata. Metadata truncates to the remaining space
+  and disappears if even an ellipsis would overlap the trailing controls.
 - **1.3** The expand button draws a chevron to the end (down when expanded) or, with
   `ExpandGlyph::PlusMinus`, plus and minus, in the muted color.
 - **1.4** `.label_painter(&mut paint)` hands each row's rect, level, indent and expansion to the
@@ -53,8 +54,12 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   underlined label, or an accent dot or caret, and selected rows with the selected fill (the
   default) or a muted dot or caret; dots and carets sit in a slot every row reserves. A `new` row
   is described as "New" and draws a 6 px success dot after its label.
-- **3.9** `item_menu` lists a row's context-menu entries; choosing one reports `(row, entry)` in
-  `menu_action`.
+- **3.9** A secondary click opens the row menu at the pointer. Shift+F10 or the Menu key opens
+  it below the focused row. `item_menu` takes key and label pairs. `item_menu_entries` also takes
+  glyphs, disabled commands, groups and submenus. Opening a menu preserves selection and skips
+  disabled rows and empty menus. The first enabled command receives focus. Choosing a command
+  reports `(row, entry)` in `menu_action`. Choosing or pressing Escape returns focus to the row
+  without activating it.
 
 ## RC-TREE-4 States and options
 

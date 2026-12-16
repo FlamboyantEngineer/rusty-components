@@ -620,6 +620,10 @@ pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) 
         .map(|inner| inner.inner)
 }
 
+pub(crate) fn keyed_context_menu_id(response: &Response) -> egui::Id {
+    response.id.with("keyed-menu")
+}
+
 /// The context menu of `response` opened from the keyboard (Shift+F10): below it rather than at
 /// the pointer; `open` opens it this pass (RC-MENU-4).
 pub(crate) fn keyed_context_menu<R>(
@@ -630,7 +634,7 @@ pub(crate) fn keyed_context_menu<R>(
     let ctx = response.ctx.clone();
     let theme = Theme::of_ctx(&ctx);
     Popup::menu(response)
-        .id(response.id.with("keyed-menu"))
+        .id(keyed_context_menu_id(response))
         .open_memory(open.then_some(egui::containers::SetOpenCommand::Bool(true)))
         .frame(overlay_frame(&theme))
         .style(menu_style(theme))

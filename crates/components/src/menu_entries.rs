@@ -122,6 +122,15 @@ impl From<MenuEntryItem> for MenuEntry {
 /// Draws `entries` into `menu`; returns the id of the row chosen this frame, after opening its
 /// link.
 pub(crate) fn show_entries(menu: &mut Menu<'_>, entries: &[MenuEntry]) -> Option<String> {
+    show_entries_with_focus(menu, entries, false)
+}
+
+/// When a context menu opens, put keyboard focus on the first available command.
+pub(crate) fn show_entries_with_focus(
+    menu: &mut Menu<'_>,
+    entries: &[MenuEntry],
+    mut focus_first: bool,
+) -> Option<String> {
     let mut chosen = None;
     for entry in entries {
         match entry {
@@ -138,7 +147,12 @@ pub(crate) fn show_entries(menu: &mut Menu<'_>, entries: &[MenuEntry]) -> Option
                 if let Some(shortcut) = &item.shortcut {
                     row = row.shortcut(shortcut.as_str());
                 }
-                if menu.add(row).clicked() {
+                let response = menu.add(row);
+                if focus_first && item.enabled {
+                    response.request_focus();
+                    focus_first = false;
+                }
+                if response.clicked() {
                     if let Some(url) = &item.url {
                         menu.ui().ctx().open_url(egui::OpenUrl::same_tab(url));
                     }
@@ -156,7 +170,11 @@ pub(crate) fn show_entries(menu: &mut Menu<'_>, entries: &[MenuEntry]) -> Option
                 if let Some(glyph) = glyph {
                     row = row.glyph(*glyph);
                 }
-                let (_, inner) = menu.submenu(row, |menu| show_entries(menu, entries));
+                let (response, inner) = menu.submenu(row, |menu| show_entries(menu, entries));
+                if focus_first {
+                    response.request_focus();
+                    focus_first = false;
+                }
                 if let Some(Some(id)) = inner {
                     chosen = Some(id);
                 }

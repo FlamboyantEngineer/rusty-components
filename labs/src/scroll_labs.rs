@@ -9,8 +9,8 @@ use rusty_components::{
     series_color,
 };
 use rusty_components::{
-    CurrentMark as TreeCurrentMark, ExpandGlyph, SearchField, SelectedMark, Tree, TreeNode,
-    TreeState,
+    CurrentMark as TreeCurrentMark, ExpandGlyph, MenuEntry, SearchField, SelectedMark, Tree,
+    TreeNode, TreeState,
 };
 
 use crate::section::{caption, section};
@@ -619,7 +619,9 @@ fn file_nodes() -> Vec<TreeNode> {
         TreeNode::new("docs", "docs")
             .icon(Glyph::Folder)
             .children(vec![
-                TreeNode::new("docs/guide", "Guide.md").icon(Glyph::BookOpen),
+                TreeNode::new("docs/guide", "Getting started")
+                    .icon(Glyph::BookOpen)
+                    .meta("installation-and-configuration-guide.md"),
                 TreeNode::new("docs/cafe", "Café notes.md").icon(Glyph::BookOpen),
             ]),
         TreeNode::new("readme", "README.md")
@@ -759,14 +761,18 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                     .renamable(true)
                     .filter(&state.query)
                     .empty_text("No matching files")
-                    .item_menu(|node| {
+                    .item_menu_entries(|node| {
                         if node.children.is_empty() {
                             vec![
-                                ("open".to_owned(), "Open".to_owned()),
-                                ("rename".to_owned(), "Rename".to_owned()),
+                                MenuEntry::item("open", "Open")
+                                    .glyph(Glyph::Document)
+                                    .into(),
+                                MenuEntry::item("rename", "Rename")
+                                    .glyph(Glyph::PencilSquare)
+                                    .into(),
                             ]
                         } else {
-                            vec![("new".to_owned(), "New file".to_owned())]
+                            vec![MenuEntry::item("new", "New file").glyph(Glyph::Plus).into()]
                         }
                     })
                     .show(ui, &state.files, &mut state.files_state, |ui, node| {
