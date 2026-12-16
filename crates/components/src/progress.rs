@@ -71,7 +71,8 @@ impl Spinner {
         // The ring of ui-components' spinner: r 13 with a 4 wide stroke in a 32 box.
         let radius = side * 13.0 / 32.0;
         let width = side * 4.0 / 32.0;
-        let (start, sweep) = if self.still {
+        // Reduced motion rests the spinner as its still ring (RC-MOTION-1.3).
+        let (start, sweep) = if self.still || crate::motion::reduced(ui.ctx()) {
             (0.0, 0.25)
         } else {
             let period = theme.tokens.duration_spin.max(0.1);
@@ -249,7 +250,18 @@ impl Widget for ProgressBar {
             (tone, _) => tone.fill(&theme),
         };
         let fill = if let Some(value) = self.value {
+            // `.ui-progress-bar__fill { transition: width var(--ref-duration) }` (RC-PROGRESS-2.3).
+            let value = crate::motion::tween(
+                ui.ctx(),
+                response.id.with("fill"),
+                value.clamp(0.0, 1.0),
+                tokens.duration,
+                crate::motion::Ease::Ease,
+            );
             Rect::from_min_size(track_rect.min, vec2(track_rect.width() * value, track))
+        } else if crate::motion::reduced(ui.ctx()) {
+            // Reduced motion: the 40% fill rests at the start (RC-MOTION-1.3).
+            Rect::from_min_size(track_rect.min, vec2(track_rect.width() * 0.4, track))
         } else {
             {
                 // ref-progress-slide: a 40% fill crossing the track, eased in and out.

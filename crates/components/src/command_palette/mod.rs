@@ -198,7 +198,7 @@ impl<'a> CommandPalette<'a> {
         stack_touch(ctx, id);
         let mut state: PaletteState = ctx.data(|data| data.get_temp(state_id)).unwrap_or_default();
         let theme = Theme::of_ctx(ctx);
-        let opacity = fade(ctx, id, true);
+        let opacity = fade(ctx, id);
         let scrim = theme.tokens.scrim.color().gamma_multiply(opacity);
         let mut run: Option<String> = None;
         let mut close: Option<CloseReason> = None;

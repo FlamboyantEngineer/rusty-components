@@ -22,6 +22,8 @@ instead), an external-link mark after an outbound marker, hook classes and calle
 - **1.3** Summary: each source shows its title (a link when its URL is safe: http, https, mailto
   or tel; plain text otherwise), then its site name, else its URL's host, small and muted, then
   its snippet, clamped to two lines.
+- **1.4** The panel opens and closes by easing its height over `--ref-duration`, its list
+  clipped to it ([MOTION](MOTION.md)).
 
 ## RC-CHAT-SOURCES-2 Citation
 

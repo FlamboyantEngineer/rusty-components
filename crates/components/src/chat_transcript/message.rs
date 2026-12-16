@@ -1004,7 +1004,18 @@ impl<'a> ChatMessage<'a> {
                 parts.push(Box::new(move |ui: &mut Ui| {
                     // Shown while the message is hovered or holds focus; its line stays.
                     if open {
-                        ui.add(RelativeTime::new(time, now).font_size(tokens.font_size_xs));
+                        // `transition: opacity var(--ref-duration) ease-out`: the time fades in
+                        // (RC-CHAT-TRANSCRIPT-2.14).
+                        let shown = crate::motion::enter(
+                            ui.ctx(),
+                            ui.scope_id().with("footer-time"),
+                            tokens.duration,
+                            crate::motion::Ease::Out,
+                        );
+                        ui.scope(|ui| {
+                            ui.multiply_opacity(shown);
+                            ui.add(RelativeTime::new(time, now).font_size(tokens.font_size_xs));
+                        });
                     } else {
                         let size =
                             galley(ui, "0", theme.font(tokens.font_size_xs, Weight::Regular))
@@ -1167,6 +1178,14 @@ impl<'a> ChatMessage<'a> {
                 .max_rect(rect)
                 .layout(Layout::left_to_right(Align::Center)),
         );
+        // `.ui-chat-message-actions { transition: opacity var(--ref-duration-fast) ease-out }`:
+        // the bar fades in as it shows (RC-CHAT-TRANSCRIPT-2.14).
+        child.multiply_opacity(crate::motion::enter(
+            ui.ctx(),
+            ui.scope_id().with("actions-bar"),
+            tokens.duration_fast,
+            crate::motion::Ease::Out,
+        ));
         let background = child.painter().add(egui::Shape::Noop);
         child.spacing_mut().item_spacing.x = 2.0;
         let shown = Frame::new()

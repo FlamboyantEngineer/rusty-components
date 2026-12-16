@@ -13,9 +13,13 @@ Reference: ui-components `labs/reference/*.css` (every `transition` and `@keyfra
 - **1.2** A loop (a spinner, a pulse, a shimmer) repeats over `--ref-duration-loop` (1.2 s) or
   `--ref-duration-spin` (2.4 s) and keeps frames coming only while it is drawn.
 - **1.3** Reduced motion: a host sets the egui style's `animation_time` to 0 (the counterpart of
-  `prefers-reduced-motion: reduce`); every transition then jumps to its target and every loop
-  rests.
+  `prefers-reduced-motion: reduce`; `egui_kittest` does so by default); every transition then
+  jumps to its target and every loop rests in its still state (a still spinner ring, an unlit
+  skeleton, a resting indeterminate fill, dots at 35%).
 - **1.4** Durations are seconds, as egui takes them.
+- **1.5** An entrance (`[data-entering]` keyframes) plays when a part is drawn after a pass
+  without it: it fades in from transparent and may slide in from an offset; layout does not move.
+- **1.6** A reveal eases a panel's height open and closed, its content clipped to it.
 
 ## RC-MOTION-2 Inventory
 
@@ -42,3 +46,22 @@ Every animation of the reference stylesheet and where it lives here.
 | `ref-chat-list-activity` | [Chat list](CHAT-LIST.md) |
 | `ref-chat-transcript-typing` | [Chat transcript](CHAT-TRANSCRIPT.md) |
 | `ref-chat-status-shimmer`, `ref-chat-status-pulse` | [Chat activity](CHAT-ACTIVITY.md) |
+| `ref-banner-enter` | [Banner](FEEDBACK.md) RC-BANNER-1.5 |
+| `ref-toast-enter`, toast exit opacity | [Toast](TOAST.md) RC-TOAST-1.6 |
+| Save status `ref-fade` | [Save status](FEEDBACK.md) RC-SAVE-STATUS-1.5 |
+| `.ui-progress-bar__fill` width | [Progress bar](PROGRESS.md) RC-PROGRESS-2.3 |
+| `.ui-tour__spotlight` top, left, width, height | [Tour](TOUR.md) RC-TOUR-1.4 |
+| `.ui-annotation-layer__card` top | [Annotation layer](ANNOTATION-LAYER.md) RC-ANNOTATION-LAYER-2.12 |
+| `.ui-inline-edit__icon` opacity | [Inline edit](INLINE-EDIT.md) RC-INLINE-EDIT-1.9 |
+| `.ui-image__img` opacity | [Image](CONTENT-MEDIA.md) RC-IMAGE-1.6 |
+| Chat message actions and footer time opacity | [Chat transcript](CHAT-TRANSCRIPT.md) RC-CHAT-TRANSCRIPT-2.14 |
+| `.ui-chat-sources__panel` height | [Chat sources](CHAT-SOURCES.md) RC-CHAT-SOURCES-1.4 |
+| `.ui-navigation-menu__viewport` width, height | [Navigation menu](NAVIGATION-MENU.md) RC-NAVIGATION-MENU-1.5 |
+| `.ui-dashboard-grid__tile` box-shadow, opacity | [Dashboard grid](DASHBOARD-GRID.md) RC-DASHBOARD-GRID-2.8 |
+| `ref-fade` on popovers, selects, pickers, hover cards, tours; `ref-fade-in` on dialogs; `ref-command-palette-in` | [Overlay](OVERLAY.md) RC-OVERLAY-1.3 |
+
+Not ported, because the component is not in this port or draws differently: the status light
+pulse (`ref-status-light-pulse`; no status light here), the meter, progress ring and segmented
+progress (`stroke-dashoffset`, segment colors), the number field's slider thumb label, the
+collapsing footer time's height (`max-block-size`), the overlays' exit fades (egui stops drawing
+a closed overlay) and the shadcn flavor's hover color transitions on fields.
