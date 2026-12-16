@@ -58,7 +58,17 @@ impl Glyph {
     /// Paints the glyph with a stroke of `width` on the 24 pixel view box; checkboxes draw their
     /// check at 2.5 (RC-GLYPH-1.3). Strokes of their own width keep it.
     pub fn paint_with_width(self, painter: &Painter, rect: Rect, color: Color32, width: f32) {
-        let view = ViewBox::new(rect);
+        self.paint_stroked(painter, rect, color, width, 0.0);
+    }
+
+    /// Paints the glyph turned clockwise by `turns` of a full turn about its center, as a CSS
+    /// `rotate` on the icon does (a chevron turned half a turn while its menu is open).
+    pub fn paint_turned(self, painter: &Painter, rect: Rect, color: Color32, turns: f32) {
+        self.paint_stroked(painter, rect, color, STROKE, turns);
+    }
+
+    fn paint_stroked(self, painter: &Painter, rect: Rect, color: Color32, width: f32, turns: f32) {
+        let view = ViewBox::new(rect).turned(turns);
         let caps = !self.has_butt_caps();
         for stroke in self.strokes() {
             let stroke_color = stroke.color.unwrap_or(color);

@@ -19,6 +19,11 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
   explain why it is unavailable; it still ignores clicks.
 - **1.9** `tooltip` shows its own text on hover and focus, in place of an icon-only button's
   label.
+- **1.10** Fill and border ease between their resting, hovered and pressed colors over
+  `--ref-duration-fast` (`.ui-button { transition: background-color, border-color }`); the
+  label color changes at once ([MOTION](MOTION.md)).
+- **1.11** A button whose glyph shows an open state (a dropdown's caret, a card's chevron) turns
+  that glyph half a turn while open, over `--ref-duration-fast`.
 
 ## RC-BUTTON-2 Toggle button
 

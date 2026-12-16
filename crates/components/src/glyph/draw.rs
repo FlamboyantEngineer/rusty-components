@@ -10,6 +10,8 @@ pub(crate) struct ViewBox {
     pub origin: Pos2,
     /// Screen points per view box unit.
     pub scale: f32,
+    /// A turn about the view box's center, clockwise.
+    pub rotation: egui::emath::Rot2,
 }
 
 impl ViewBox {
@@ -18,12 +20,20 @@ impl ViewBox {
         Self {
             origin: rect.center() - Vec2::splat(side / 2.0),
             scale: side / 24.0,
+            rotation: egui::emath::Rot2::IDENTITY,
         }
+    }
+
+    /// The same view box turned clockwise by `turns` of a full turn about its center.
+    pub fn turned(mut self, turns: f32) -> Self {
+        self.rotation = egui::emath::Rot2::from_angle(turns * std::f32::consts::TAU);
+        self
     }
 
     /// A view box point on the screen.
     pub fn point(self, point: Pos2) -> Pos2 {
-        self.origin + point.to_vec2() * self.scale
+        let center = self.origin + Vec2::splat(12.0 * self.scale);
+        center + self.rotation * ((point.to_vec2() - Vec2::splat(12.0)) * self.scale)
     }
 
     pub fn points(self, points: &[Pos2]) -> Vec<Pos2> {
@@ -35,7 +45,7 @@ impl ViewBox {
         width * self.scale
     }
 
-    /// A view box rect on the screen.
+    /// A view box rect on the screen (unturned view boxes only).
     pub fn rect(self, rect: Rect) -> Rect {
         Rect::from_min_max(self.point(rect.min), self.point(rect.max))
     }

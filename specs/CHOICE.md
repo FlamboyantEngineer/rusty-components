@@ -25,6 +25,8 @@
 - **1.3** Equal segments share the widest label's width.
 - **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
   label, which shows in a tooltip on hover and keyboard focus.
+- **1.6** One selected-color thumb slides from the segment selected before to the new one over
+  `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)).
 
 ## RC-TABS-1 Tabs
 
@@ -34,3 +36,5 @@
 - **1.2** Home and End select the first and last tab; the arrow keys wrap at the ends.
 - **1.3** Icons and descriptions: `.icons` puts a glyph (icon size small, 6 px before the label)
   in a tab, and `.descriptions` describes a tab to assistive technology.
+- **1.6** The accent bar slides from the tab selected before to the new one, easing its position
+  and width over `--ref-duration` (`.ui-tabs__indicator`, [MOTION](MOTION.md)).
