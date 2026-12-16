@@ -263,6 +263,8 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                 .max_rect(list)
                 .layout(Layout::left_to_right(Align::Min)),
         );
+        // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
+        strip_ui.style_mut().always_scroll_the_only_direction = true;
         let (pick, moved, removal, keyed_removal, mut focus_next) = ScrollArea::horizontal()
             .id_salt(group.id.with("scroll"))
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)

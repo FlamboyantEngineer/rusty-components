@@ -325,3 +325,39 @@ fn overflowing_tabs_reveal_the_selected_tab() {
     let last = harness.get_by_role_and_label(Role::Tab, "Section 7").rect();
     assert!(last.right() <= 260.0 && last.left() >= 0.0, "{last:?}");
 }
+
+// RC-TABS-1.4: the vertical wheel over an overflowing strip scrolls it sideways.
+#[test]
+fn vertical_wheel_scrolls_overflowing_tabs() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(260.0, 120.0))
+        .build_ui_state(
+            |ui, current: &mut usize| {
+                let _ = ui.add(Tabs::new(
+                    current,
+                    (0..8).map(|index| (index, format!("Section {index}"))),
+                ));
+            },
+            0,
+        );
+    harness.run();
+    let before = harness.get_by_role_and_label(Role::Tab, "Section 3").rect();
+    harness.event(Event::PointerMoved(pos2(130.0, before.center().y)));
+    harness.run();
+    for _ in 0..4 {
+        harness.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+    harness.run_steps(30);
+    let after = harness.get_by_role_and_label(Role::Tab, "Section 3").rect();
+    assert!(
+        after.left() < before.left() - 100.0,
+        "{before:?} -> {after:?}"
+    );
+}

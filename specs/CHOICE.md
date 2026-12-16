@@ -38,7 +38,7 @@
   in a tab, and `.descriptions` describes a tab to assistive technology. `Tabs` lives in
   `crates/components/src/tabs.rs`; `ui.add(tabs)` shows it, `tabs.show(ui)` also reports moves
   and close requests.
-- **1.4** Tabs that do not fit scroll sideways by the wheel (vertical wheel included) or a
+- **1.4** Tabs that do not fit scroll sideways by the wheel (the vertical wheel too) or a
   trackpad, with no bar; the list brings the selected tab toward its middle whenever the
   selection changes and on first show (UIC-TABS-2.4).
 - **1.6** The accent bar slides from the tab selected before to the new one, easing its position
