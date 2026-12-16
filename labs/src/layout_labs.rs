@@ -1061,11 +1061,7 @@ pub fn split_tabs(ui: &mut Ui, state: &mut LayoutState) {
                     .show(
                         ui,
                         |tab| (*tab).into(),
-                        |ui, tab| {
-                            egui::Frame::NONE
-                                .inner_margin(12)
-                                .show(ui, |ui| pane_text(ui, tab, tab_note(tab)));
-                        },
+                        |ui, tab| pane_text(ui, tab, tab_note(tab)),
                     );
                 if let Some(moved) = response.moved {
                     state.log(format!("Moved {}", moved.key));
@@ -1089,11 +1085,7 @@ pub fn split_tabs(ui: &mut Ui, state: &mut LayoutState) {
                     .show(
                         ui,
                         |tab| (*tab).into(),
-                        |ui, tab| {
-                            egui::Frame::NONE
-                                .inner_margin(12)
-                                .show(ui, |ui| pane_text(ui, tab, tab_note(tab)));
-                        },
+                        |ui, tab| pane_text(ui, tab, tab_note(tab)),
                     );
             });
         },
