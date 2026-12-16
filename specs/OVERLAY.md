@@ -11,6 +11,9 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   and it is invisible on the first pass that does not know it yet.
 - **1.2** An arrow is a 45° square of the panel's fill and border on the edge facing the anchor,
   pointing at the anchor's centre and kept clear of the panel's rounded corners.
+- **1.3** An opening overlay (a floating panel from its first visible pass, a dialog and its
+  scrim, the command palette) fades in over `--ref-duration-fast`, easing out (`ref-fade`,
+  `ref-fade-in`, [MOTION](MOTION.md)).
 
 ## RC-OVERLAY-2 Escape
 

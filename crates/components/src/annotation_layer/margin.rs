@@ -314,7 +314,16 @@ impl<'a> AnnotationMargin<'a> {
                     || place.origin.x + place.width - width,
                     |inset| place.origin.x + inset,
                 );
-            let top = place.origin.y + placement.top;
+            // `.ui-annotation-layer__card { transition: top var(--ref-duration-fast) ease }`: a
+            // card pushed by its neighbours glides to its new place (RC-ANNOTATION-LAYER-2.12).
+            let top = place.origin.y
+                + crate::motion::tween(
+                    &ctx,
+                    entry_id(key).with("top"),
+                    placement.top,
+                    place.theme.tokens.duration_fast,
+                    crate::motion::Ease::Ease,
+                );
             let sense = match (icons, is_tab) {
                 (false, true) => Sense::FOCUSABLE | Sense::CLICK,
                 _ => Sense::CLICK,

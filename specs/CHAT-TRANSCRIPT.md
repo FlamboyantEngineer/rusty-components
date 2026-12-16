@@ -88,6 +88,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   focus, tooltip, none), `collapse_footer_time`, `streaming_caret` (a muted `▍` after a streaming
   received message's text), `variant` (`Plain`: no bubble; a plain received message takes the
   whole width) and `width`.
+- **2.14** The actions bar fades in over `--ref-duration-fast` and a footer time over
+  `--ref-duration`, both easing out ([MOTION](MOTION.md)).
 
 ## RC-CHAT-TRANSCRIPT-3 Navigation and announcements
 

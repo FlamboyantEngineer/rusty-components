@@ -89,6 +89,8 @@ margins, the card slide transition.
   inside a card or entry (on the margin's own layer, with no popup open) makes its annotation
   current on release; nothing moves while the press is held, so the press acts on the control it
   started on. Focus from the keyboard activates at once.
+- **2.12** A card whose place changes (a neighbour grows, the current card is drawn to its
+  anchor) glides there over `--ref-duration-fast` ([MOTION](MOTION.md)).
 
 ## RC-ANNOTATION-LAYER-3 Accessibility
 

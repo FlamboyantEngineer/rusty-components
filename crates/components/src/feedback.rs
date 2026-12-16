@@ -341,56 +341,63 @@ impl Banner {
         let mut action = None;
         let mut dismissed = false;
         let has_icon = self.pending || glyph.is_some();
-        let frame = Frame::new()
-            .fill(fill)
-            .stroke(Stroke::new(if self.inline { 0.0 } else { 1.0 }, border))
-            .corner_radius(rusty_theme::radius(tokens.radius))
-            .inner_margin(margin)
-            .show(ui, |ui| {
-                if self.pending {
-                    ui.ctx()
-                        .accesskit_node_builder(ui.unique_id(), egui::accesskit::Node::set_busy);
-                }
-                // gap: 8px, 4px inline.
-                let gap = if self.inline { 4.0 } else { 8.0 };
-                let row = row_with_trail(
-                    ui,
-                    id,
-                    Align::Center,
-                    if has_icon { icon } else { 0.0 },
-                    gap,
-                    |ui| self.content(ui),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        for link in &self.actions {
-                            let button = Button::new(link.label.as_str())
-                                .size(Size::Sm)
-                                .pending(link.pending)
-                                .enabled(link.enabled);
-                            if ui.add(button).clicked() {
-                                action = Some(link.id.clone());
+        // `.ui-banner[data-entering] { animation: ref-banner-enter var(--ref-duration) ease-out }`:
+        // from transparent, 4 px up (RC-BANNER-1.5).
+        let frame = crate::motion::entrance(ui, id, tokens.duration, vec2(0.0, -4.0), |ui| {
+            Frame::new()
+                .fill(fill)
+                .stroke(Stroke::new(if self.inline { 0.0 } else { 1.0 }, border))
+                .corner_radius(rusty_theme::radius(tokens.radius))
+                .inner_margin(margin)
+                .show(ui, |ui| {
+                    if self.pending {
+                        ui.ctx().accesskit_node_builder(
+                            ui.unique_id(),
+                            egui::accesskit::Node::set_busy,
+                        );
+                    }
+                    // gap: 8px, 4px inline.
+                    let gap = if self.inline { 4.0 } else { 8.0 };
+                    let row = row_with_trail(
+                        ui,
+                        id,
+                        Align::Center,
+                        if has_icon { icon } else { 0.0 },
+                        gap,
+                        |ui| self.content(ui),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            for link in &self.actions {
+                                let button = Button::new(link.label.as_str())
+                                    .size(Size::Sm)
+                                    .pending(link.pending)
+                                    .enabled(link.enabled);
+                                if ui.add(button).clicked() {
+                                    action = Some(link.id.clone());
+                                }
                             }
-                        }
-                        if self.dismissible {
-                            // margin: -4px -6px -4px 0.
-                            let button = Button::icon(Glyph::XMark, self.dismiss_label.as_str())
-                                .variant(Variant::Ghost)
-                                .size(Size::Sm);
-                            dismissed = ui.add(button).clicked();
-                        }
-                    },
-                );
-                let at = Rect::from_center_size(
-                    pos2(row.min.x + icon / 2.0, row.center().y),
-                    Vec2::splat(icon),
-                );
-                let tone = self.tone.color(&theme);
-                if self.pending {
-                    Spinner::new().size(icon).color(tone).paint(ui, at);
-                } else if let Some(glyph) = glyph {
-                    glyph.paint(ui.painter(), at, tone);
-                }
-            });
+                            if self.dismissible {
+                                // margin: -4px -6px -4px 0.
+                                let button =
+                                    Button::icon(Glyph::XMark, self.dismiss_label.as_str())
+                                        .variant(Variant::Ghost)
+                                        .size(Size::Sm);
+                                dismissed = ui.add(button).clicked();
+                            }
+                        },
+                    );
+                    let at = Rect::from_center_size(
+                        pos2(row.min.x + icon / 2.0, row.center().y),
+                        Vec2::splat(icon),
+                    );
+                    let tone = self.tone.color(&theme);
+                    if self.pending {
+                        Spinner::new().size(icon).color(tone).paint(ui, at);
+                    } else if let Some(glyph) = glyph {
+                        glyph.paint(ui.painter(), at, tone);
+                    }
+                })
+        });
         FeedbackResponse {
             response: frame.response,
             retry: false,
@@ -591,6 +598,15 @@ impl SaveStatus {
             }
             _ => 1.0,
         };
+        // `.ui-save-status[data-entering] { animation: ref-fade var(--ref-duration) ease-out }`:
+        // each new phase fades in (RC-SAVE-STATUS-1.5).
+        let opacity = opacity
+            * crate::motion::enter(
+                ui.ctx(),
+                id.with(("phase", self.phase)),
+                tokens.duration,
+                crate::motion::Ease::Out,
+            );
         let shown = self.phase != SavePhase::Idle && opacity > 0.0;
         let label = self
             .labels

@@ -37,6 +37,7 @@ value drawing (`renderValue`), and values other than text. The caller saves: a p
 - **1.8** `enabled(false)` makes the read view a disabled button without the pencil that never
   opens. An open editor stays open with its draft, saves nothing and takes no typing; Escape still
   closes it.
+- **1.9** The pencil fades in and out over `--ref-duration-fast` ([MOTION](MOTION.md)).
 
 ## RC-INLINE-EDIT-2 Accessibility
 

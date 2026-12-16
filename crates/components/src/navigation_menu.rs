@@ -2,8 +2,8 @@
 //! other content (`specs/NAVIGATION-MENU.md`).
 
 use egui::{
-    Align, Area, CursorIcon, Frame, Id, Key, Layout, Margin, Order, Rect, Response, Role, Sense,
-    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Area, CursorIcon, Id, Key, Layout, Order, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -496,29 +496,79 @@ impl NavigationMenuUi<'_> {
         let pos = pos2(self.origin.x, trigger.max.y + 8.0);
         let max_width = self.width.min(560.0);
         let mut followed = None;
+        // The panel box eases its width and height to the open panel's over `--ref-duration`
+        // (`.ui-navigation-menu__viewport { transition: width, height }`, RC-NAVIGATION-MENU-1.5):
+        // moving between items resizes one box rather than swapping two.
+        let size_id = self.id.with(("panel-size", key));
+        let measured: Option<Vec2> = self.ui.data(|data| data.get_temp(size_id));
+        let ctx = self.ui.ctx().clone();
         let area = Area::new(self.id.with(("panel", key)))
             .order(Order::Foreground)
             .fixed_pos(pos)
-            .show(self.ui.ctx(), |ui| {
-                Frame::new()
-                    .fill(theme.raised())
-                    .stroke(Stroke::new(1.0, theme.border()))
-                    .corner_radius(rusty_theme::radius(tokens.radius_lg))
-                    .shadow(rusty_theme::shadow(&theme))
-                    .inner_margin(Margin::same(16))
-                    .show(ui, |ui| {
-                        ui.set_max_width(max_width - 32.0);
-                        ui.with_layout(
-                            Layout::left_to_right(Align::Min).with_main_wrap(true),
-                            |ui| {
-                                // flex-wrap: wrap; gap: 24px
-                                ui.spacing_mut().item_spacing = vec2(24.0, 24.0);
-                                let mut panel = NavigationPanel { ui, followed: None };
-                                content(&mut panel);
-                                followed = panel.followed;
-                            },
-                        );
-                    });
+            .show(&ctx, |ui| {
+                // A panel not measured yet lays out once, unseen, before the box moves to it.
+                let size = measured.map_or(Vec2::ZERO, |target| {
+                    crate::motion::tween(
+                        ui.ctx(),
+                        self.id.with("panel-box"),
+                        Rect::from_min_size(pos, target),
+                        tokens.duration,
+                        crate::motion::Ease::Ease,
+                    )
+                    .size()
+                });
+                let corner = rusty_theme::radius(tokens.radius_lg);
+                let frame_rect = Rect::from_min_size(pos, size);
+                let background = ui.painter().add(egui::Shape::Noop);
+                let mut inner = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(Rect::from_min_size(
+                            pos + vec2(16.0, 16.0),
+                            vec2(max_width - 32.0, f32::INFINITY),
+                        ))
+                        .layout(Layout::left_to_right(Align::Min).with_main_wrap(true)),
+                );
+                if measured.is_some() {
+                    inner.shrink_clip_rect(frame_rect.shrink(1.0));
+                }
+                // flex-wrap: wrap; gap: 24px
+                inner.spacing_mut().item_spacing = vec2(24.0, 24.0);
+                let mut panel = NavigationPanel {
+                    ui: &mut inner,
+                    followed: None,
+                };
+                content(&mut panel);
+                followed = panel.followed;
+                let natural = inner.min_rect().size() + vec2(32.0, 32.0);
+                if measured.is_none_or(|last| (last - natural).length() > 0.5) {
+                    ui.data_mut(|data| data.insert_temp(size_id, natural));
+                    if measured.is_none() {
+                        ui.ctx().request_discard("navigation panel measured");
+                    }
+                    ui.ctx().request_repaint();
+                }
+                let frame_rect = if measured.is_some() {
+                    frame_rect
+                } else {
+                    Rect::from_min_size(pos, natural)
+                };
+                ui.painter().set(
+                    background,
+                    egui::Shape::Vec(vec![
+                        rusty_theme::shadow(&theme)
+                            .as_shape(frame_rect, corner)
+                            .into(),
+                        egui::epaint::RectShape::new(
+                            frame_rect,
+                            corner,
+                            theme.raised(),
+                            Stroke::new(1.0, theme.border()),
+                            egui::StrokeKind::Inside,
+                        )
+                        .into(),
+                    ]),
+                );
+                ui.allocate_rect(frame_rect, egui::Sense::hover());
             });
         let rect = area.response.rect;
         area.response
