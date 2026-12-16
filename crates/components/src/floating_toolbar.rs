@@ -159,7 +159,9 @@ impl FloatingToolbar {
                 })
             });
             let row = inner.response.interact(Sense::hover());
-            row.widget_info(|| WidgetInfo::labeled(Role::Toolbar, true, &label));
+            crate::common::access::widget_info(&row, &|| {
+                WidgetInfo::labeled(Role::Toolbar, true, &label)
+            });
             result.inner = Some(inner.inner);
             result.response = Some(row);
             result.has_focus = shown && (has_focus_now || focus_in_layer(&ctx, layer));

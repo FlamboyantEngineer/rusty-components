@@ -296,7 +296,9 @@ impl<'a> ListRowContent<'a> {
         let color = theme.text();
         let layout = self.layout(ui, ui.available_width(), color);
         let (rect, response) = ui.allocate_exact_size(layout.size, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.name()));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, self.name())
+        });
         if ui.is_rect_visible(rect) {
             Self::paint(
                 &layout,
@@ -584,14 +586,14 @@ impl ListUi<'_> {
             (true, _) => Sense::CLICK,
         };
         let response = self.ui.interact(primary_rect, primary_id, sense);
-        let name = row.content.name();
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
+            let name = row.content.name();
             let role = match kind {
                 Kind::Link if enabled => Role::Link,
                 Kind::Action => Role::Button,
                 _ => Role::ListItem,
             };
-            let mut info = WidgetInfo::labeled(role, enabled, &name);
+            let mut info = WidgetInfo::labeled(role, enabled, name);
             if row.current {
                 info.selected = Some(true);
             }
@@ -971,10 +973,10 @@ impl List {
         let (inner_value, pressed, aux_pressed, navigated_past_start) = inner.inner;
         let response = inner.response;
         let label = self.label;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::List);
             if !label.is_empty() {
-                node.set_label(label);
+                node.set_label(label.as_str());
             }
             if busy {
                 node.set_busy();

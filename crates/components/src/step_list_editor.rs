@@ -10,6 +10,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
+use crate::common::access::widget_info;
 use crate::common::{Tone, galley};
 use crate::drag_handle::DragHandle;
 use crate::feedback::EmptyState;
@@ -351,9 +352,9 @@ impl<'a> StepListEditor<'a> {
             announcer.show(ui);
         }
         let label = self.label.clone();
-        inner
-            .response
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        widget_info(&inner.response, &|| {
+            WidgetInfo::labeled(Role::Group, true, &label)
+        });
         let dirty = self
             .committed
             .is_some_and(|committed| is_step_list_dirty(steps, committed, self.columns));
@@ -571,7 +572,7 @@ impl<'a> StepListEditor<'a> {
             Sense::hover(),
         );
         let label = format!("Step {number}");
-        named.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        widget_info(&named, &|| WidgetInfo::labeled(Role::Group, true, &label));
         edited
     }
 

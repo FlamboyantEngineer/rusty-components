@@ -445,10 +445,12 @@ impl Steps {
         } else {
             Role::ListItem
         };
-        response.widget_info(|| WidgetInfo::labeled(role, can_press && enabled, &name));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(role, can_press && enabled, &name)
+        });
         let current_step = current == Some(index);
         if current_step {
-            ui.ctx().accesskit_node_builder(response.id, |node| {
+            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
                 node.set_aria_current(egui::accesskit::AriaCurrent::Step);
             });
         }

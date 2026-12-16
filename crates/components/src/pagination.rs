@@ -120,9 +120,13 @@ impl<'a> Pagination<'a> {
                                 .enabled(enabled),
                         );
                         if page == current {
-                            ui.ctx().accesskit_node_builder(button.id, |node| {
-                                node.set_aria_current(egui::accesskit::AriaCurrent::Page);
-                            });
+                            crate::common::access::accesskit_node(
+                                ui.ctx(),
+                                button.id,
+                                &mut |node| {
+                                    node.set_aria_current(egui::accesskit::AriaCurrent::Page);
+                                },
+                            );
                         }
                         if button.clicked() && page != current {
                             target = Some(page);

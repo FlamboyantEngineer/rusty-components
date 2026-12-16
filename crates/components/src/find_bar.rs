@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, DropdownMenu, Glyph, SearchField, Variant,
     common::{galley, live_region},
@@ -471,9 +472,9 @@ impl<'a> FindBar<'a> {
         let id = ui.scope_id();
         if self.landmark {
             let name = label.to_owned();
-            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                 node.set_role(accesskit::Role::Search);
-                node.set_label(name);
+                node.set_label(name.as_str());
             });
         }
         let memory_id = id.with("memory");
@@ -629,8 +630,9 @@ impl<'a> FindBar<'a> {
         );
         let status_id = id.with("status");
         let status_response = ui.interact(status_rect, status_id, Sense::hover());
-        status_response
-            .widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, status_galley.text()));
+        widget_info(&status_response, &|| {
+            WidgetInfo::labeled(egui::Role::Label, true, status_galley.text())
+        });
         live_region(
             ui,
             status_id,
@@ -638,8 +640,9 @@ impl<'a> FindBar<'a> {
             accesskit::Live::Polite,
         );
         let read = status.clone();
-        ui.ctx()
-            .accesskit_node_builder(status_id, |node| node.set_label(read));
+        accesskit_node(ui.ctx(), status_id, &mut |node| {
+            node.set_label(read.as_str());
+        });
         ui.painter().galley(
             pos2(
                 status_rect.min.x,
@@ -760,8 +763,9 @@ impl<'a> FindBar<'a> {
             if hit.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(edit_id));
             }
-            ui.ctx()
-                .accesskit_node_builder(edit_id, |node| node.set_label(strings::REPLACE_WITH));
+            accesskit_node(ui.ctx(), edit_id, &mut |node| {
+                node.set_label(strings::REPLACE_WITH);
+            });
             let focused = edit.has_focus();
             ui.painter().set(
                 frame,

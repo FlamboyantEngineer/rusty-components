@@ -113,7 +113,9 @@ impl Widget for Spinner {
             .size
             .unwrap_or_else(|| Theme::of(ui).tokens.spinner_size);
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, "Loading"));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::ProgressIndicator, true, "Loading")
+        });
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect);
         }
@@ -219,7 +221,7 @@ impl Widget for ProgressBar {
         let gap = if head > 0.0 { 4.0 } else { 0.0 };
         let (rect, response) =
             ui.allocate_exact_size(vec2(width, head + gap + track), Sense::hover());
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(
                 Role::ProgressIndicator,
                 true,
