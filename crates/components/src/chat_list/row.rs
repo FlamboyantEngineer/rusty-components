@@ -244,33 +244,14 @@ pub(super) fn paint_row(ui: &mut Ui, rect: Rect, row: &RowPaint<'_>) {
     if conversation.activity.is_some() {
         let width = 3.0 * DOT + 2.0 * DOT_GAP;
         let start = right - width;
-        let time = ui.input(|input| input.time);
-        // `ref-chat-list-activity`: each dot rests at 35% and peaks at 30% of the loop, a sixth
-        // of the loop after the one before.
-        let duration = f64::from(tokens.duration_loop.max(0.001));
-        // Reduced motion rests every dot at 35% (RC-MOTION-1.3).
-        let still = crate::motion::reduced(ui.ctx());
-        for dot in 0..3u8 {
-            let phase = ((time / duration) - f64::from(dot) / 6.0).rem_euclid(1.0);
-            let peak = if still {
-                0.0
-            } else if phase < 0.3 {
-                phase / 0.3
-            } else if phase < 0.6 {
-                (0.6 - phase) / 0.3
-            } else {
-                0.0
-            };
-            let opacity = 0.35 + 0.65 * peak as f32;
-            let center = pos2(
-                start + f32::from(dot) * (DOT + DOT_GAP) + DOT / 2.0,
-                title_mid,
-            );
-            painter.circle_filled(center, DOT / 2.0, muted_text.gamma_multiply(opacity));
-        }
-        if !still {
-            ui.ctx().request_repaint();
-        }
+        crate::chat_transcript::pulse_dots(
+            ui,
+            &painter,
+            pos2(start, title_mid),
+            DOT,
+            DOT_GAP,
+            muted_text,
+        );
         right = start - ACTIVITY_GAP;
     }
     if let Some(status) = &conversation.status {
