@@ -84,7 +84,7 @@ impl Skeleton {
     fn fill(self, ui: &Ui) -> Color32 {
         let theme = Theme::of(ui);
         let color = theme.border();
-        if !self.animated {
+        if !self.animated || crate::motion::reduced(ui.ctx()) {
             return color;
         }
         let period = theme.tokens.duration_loop.max(0.1);

@@ -32,6 +32,8 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
 - **1.3** `dismissible` draws a small ghost `XMark` button named "Dismiss" (or `dismiss_label`),
   reported by `FeedbackResponse::dismissed`; removing the banner is the caller's choice.
 - **1.4** `inline` drops the chrome: glyph, title and description flow as one line, 4 px apart.
+- **1.5** A banner that appears fades in from 4 px above over `--ref-duration`, easing out
+  (`ref-banner-enter`, [MOTION](MOTION.md)).
 
 ## RC-BANNER-2 Announcements
 
@@ -54,6 +56,8 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
 - **1.4** With `hide_saved_after(seconds)`, the saved label fades over `--ref-duration-slow` once
   that long has passed since the phase became saved, then leaves; another phase restarts the
   count.
+- **1.5** Each new phase fades in over `--ref-duration`, easing out (`ref-fade`,
+  [MOTION](MOTION.md)).
 
 ## RC-EMPTY-STATE-1 Empty state
 

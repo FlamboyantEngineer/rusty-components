@@ -219,6 +219,10 @@ pub(crate) fn shimmer(
     muted: Color32,
     bright: Color32,
 ) {
+    if crate::motion::reduced(ui.ctx()) {
+        // Reduced motion: no band crosses the text (RC-MOTION-1.3).
+        return;
+    }
     let tokens = Theme::of(ui).tokens;
     let period = f64::from(tokens.duration_loop * 2.0);
     let time = ui.input(|input| input.time);

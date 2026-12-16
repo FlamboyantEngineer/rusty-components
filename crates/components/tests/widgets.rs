@@ -267,3 +267,53 @@ fn long_select_scrolls_to_its_last_option() {
     harness.run();
     assert_eq!(*harness.state(), 39);
 }
+
+// RC-TOOLTIP-1.1, 1.3: a tooltip shows while the keyboard focuses its widget, and a press or
+// Escape hides it until the focus leaves, as `shouldCloseOnPress` does in ui-components.
+#[test]
+fn tooltip_hides_on_press_and_escape() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ui.add(Button::new("Save").tooltip("Saves the draft"));
+        let _ = ui.add(Button::new("Other"));
+    });
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.get_by_label("Saves the draft");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.query_by_label("Saves the draft").is_none());
+
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    harness.run();
+    harness.get_by_label("Saves the draft");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Saves the draft").is_none());
+}
+
+// RC-PROGRESS-2.1: a measured bar shows its percentage above the track by default
+// (`showValueLabel`); one that turns it off, and an indeterminate bar, draw the track alone.
+#[test]
+fn progress_bar_shows_its_percentage_by_default() {
+    let mut harness = Harness::new_ui_state(
+        |ui, heights: &mut Vec<f32>| {
+            heights.clear();
+            for bar in [
+                rusty_components::ProgressBar::new(0.4),
+                rusty_components::ProgressBar::new(0.4).show_value(false),
+                rusty_components::ProgressBar::indeterminate(),
+            ] {
+                heights.push(ui.add(bar).rect.height());
+            }
+        },
+        Vec::new(),
+    );
+    // The indeterminate bar keeps repainting, so step instead of waiting to settle.
+    harness.step();
+    let heights = harness.state();
+    assert!(heights[0] > 6.0, "the percentage takes a line: {heights:?}");
+    assert!((heights[1] - 6.0).abs() < 0.01, "{heights:?}");
+    assert!((heights[2] - 6.0).abs() < 0.01, "{heights:?}");
+}
