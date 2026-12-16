@@ -3203,7 +3203,6 @@ dependencies = [
  "eframe",
  "egui",
  "egui_extras",
- "egui_kittest",
  "image",
  "rusty-components",
  "rusty-theme",

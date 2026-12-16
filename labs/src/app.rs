@@ -11,7 +11,7 @@ use crate::labs::{Lab, State};
 
 /// The lab picker: a select of every lab under the headings of ui-components' lab index, with a
 /// search box that narrows it by title (RC-LABS-1.4). Returns whether the lab changed.
-pub fn lab_picker(ui: &mut Ui, lab: &mut Lab) -> bool {
+fn lab_picker(ui: &mut Ui, lab: &mut Lab) -> bool {
     let sections = LabGroup::ALL.iter().map(|group| {
         PickerSection::new(
             group.title(),

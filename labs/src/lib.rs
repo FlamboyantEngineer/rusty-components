@@ -41,7 +41,7 @@ mod section;
 mod simple_field_labs;
 mod text_labs;
 
-pub use app::{LabApp, Options, lab_picker};
+pub use app::{LabApp, Options};
 pub use lab_groups::LabGroup;
 pub use labs::Lab;
 

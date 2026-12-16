@@ -1,27 +1,8 @@
-//! The lab picker, driven through its accessibility tree by role and label as a user would.
+//! The lab picker's groups. Its search box is the select field's own (RC-SELECT-FIELD-3.5,
+//! `crates/components/tests/select_field.rs`); the screenshots of `tools/interactions/lab-picker.mjs`
+//! show it in the labs bar.
 
-use egui::Role;
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
-use rusty_labs::{Lab, LabGroup, lab_picker};
-
-fn picker(lab: Lab) -> Harness<'static, Lab> {
-    Harness::new_ui_state(
-        |ui, lab: &mut Lab| {
-            lab_picker(ui, lab);
-        },
-        lab,
-    )
-}
-
-fn options(harness: &Harness<'_, Lab>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
-}
+use rusty_labs::{Lab, LabGroup};
 
 // RC-LABS-1.4: every lab sits in one group, and the groups follow ui-components' lab index.
 #[test]
@@ -50,26 +31,12 @@ fn every_lab_is_listed_under_one_group() {
     );
     assert_eq!(Lab::Button.group().title(), "Actions");
     assert_eq!(Lab::LinkedLineChart.group().title(), "Charts and diagrams");
-}
-
-// RC-LABS-1.4: the picker names the current lab, and its search box narrows the list by title;
-// picking a match opens that lab.
-#[test]
-fn searching_narrows_the_labs_and_picking_opens_one() {
-    let mut harness = picker(Lab::Button);
-    let trigger = harness.get_by_role_and_label(Role::ComboBox, "Lab");
-    assert_eq!(trigger.accesskit_node().value().as_deref(), Some("Button"));
-    trigger.click();
-    harness.run();
-    harness.get_by_label("Filter Lab").type_text("chart");
-    harness.run();
-    assert_eq!(
-        options(&harness),
-        ["Chart", "Event chart", "Linked line chart"]
-    );
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Event chart")
-        .click();
-    harness.run();
-    assert_eq!(*harness.state(), Lab::EventChart);
+    let charts: Vec<&str> = LabGroup::ChartsAndDiagrams
+        .labs()
+        .iter()
+        .map(|lab| lab.title())
+        .collect();
+    let mut sorted = charts.clone();
+    sorted.sort_by_key(|title| title.to_lowercase());
+    assert_eq!(charts, sorted);
 }
