@@ -10,7 +10,7 @@ mod status_line;
 use egui::{Id, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
-use crate::{Glyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
+use crate::{AnimatedGlyph, Glyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
 
 pub use plan::{ChatPlan, ChatPlanStep, PlanStepStatus};
 pub use status_line::{ChatStatusLine, StatusLineActivity, StatusLineIcon};
@@ -39,12 +39,26 @@ impl ChatToolKind {
     #[must_use]
     pub fn glyph(self) -> Glyph {
         match self {
-            Self::Read => Glyph::Document,
+            Self::Read => Glyph::FileBadgeText,
             Self::Edit => Glyph::PencilSquare,
             Self::Command => Glyph::CommandLine,
             Self::Search => Glyph::MagnifyingGlass,
             Self::Fetch => Glyph::GlobeAlt,
             Self::Other => Glyph::Wrench,
+        }
+    }
+
+    /// The kind's animated glyph, shown while a call of the kind runs: every kind's but `Edit`'s,
+    /// which keeps the spinner (`animatedKindGlyphs`, RC-GLYPH-3.4).
+    #[must_use]
+    pub fn animated_glyph(self) -> Option<AnimatedGlyph> {
+        match self {
+            Self::Read => Some(AnimatedGlyph::FileText),
+            Self::Edit => None,
+            Self::Command => Some(AnimatedGlyph::Terminal),
+            Self::Search => Some(AnimatedGlyph::Search),
+            Self::Fetch => Some(AnimatedGlyph::Globe),
+            Self::Other => Some(AnimatedGlyph::Wrench),
         }
     }
 
@@ -339,6 +353,8 @@ pub struct ChatSteps<'a> {
     title: Option<&'a str>,
     duration_ms: Option<u64>,
     actions: &'a [StepsAction],
+    running_kind: Option<ChatToolKind>,
+    animates_glyph: bool,
     choice: Option<&'a mut Option<bool>>,
     default_expanded: Option<bool>,
     automatic: bool,
@@ -353,10 +369,25 @@ impl<'a> ChatSteps<'a> {
             title: None,
             duration_ms: None,
             actions: &[],
+            running_kind: None,
+            animates_glyph: true,
             choice: None,
             default_expanded: None,
             automatic: true,
         }
+    }
+
+    /// The kind of the latest running tool call: while the group runs, its busy indicator is that
+    /// kind's animated glyph in place of the spinner (`runningKind`, RC-GLYPH-3.4).
+    pub fn running_kind(mut self, kind: Option<ChatToolKind>) -> Self {
+        self.running_kind = kind;
+        self
+    }
+
+    /// Unless false, the running kind's animated glyph replaces the spinner (`animatesGlyph`).
+    pub fn animates_glyph(mut self, animates: bool) -> Self {
+        self.animates_glyph = animates;
+        self
     }
 
     /// The run goes on: open and busy.
@@ -399,7 +430,13 @@ impl<'a> ChatSteps<'a> {
                 .collect();
             strings::chat_steps_complete(&phrases, whole_seconds(self.duration_ms))
         };
-        let busy = self.running.then_some(TraceIcon::Spinner);
+        let animated = self
+            .running_kind
+            .and_then(ChatToolKind::animated_glyph)
+            .filter(|_| self.animates_glyph && !crate::glyph::animated::is_reduced_motion(ui));
+        let busy = self
+            .running
+            .then_some(animated.map_or(TraceIcon::Spinner, TraceIcon::Animated));
         let mut line = activity_line(ui, &label, self.running).trailing(busy);
         if let Some(first) = self.actions.first() {
             line = line.glyph(first.kind.glyph());
