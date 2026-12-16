@@ -258,7 +258,7 @@ mod tests {
         let ctx = Context::default();
         let id = Id::unique("memory");
         let mut state: Vec<String> = take_state(&ctx, id);
-        assert!(state.is_empty());
+        assert_eq!(state, Vec::<String>::new());
         state.push("kept".to_owned());
         put_state(&ctx, id, state);
         assert_eq!(load::<Vec<String>>(&ctx, id), Some(vec!["kept".to_owned()]));
