@@ -341,11 +341,12 @@ fn more(ui: &mut Ui, run: &mut Run<'_>, day: Date, hidden: usize, rect: Rect) {
     {
         run.move_focus(ui, next);
     }
-    let listed = layout::day_events(day, run.events, &run.placed);
     let _ = Popover::new(("calendar-more", day.days()))
         .title(day_name(day))
         .show_close_button(true)
         .show(&response, |ui, _close| {
+            // Listed only while open.
+            let listed = layout::day_events(day, run.events, &run.placed);
             // `.ui-calendar-view__more-list { gap: 4px; min-width: 220px }`.
             ui.spacing_mut().item_spacing.y = 4.0;
             for placed in &listed {
