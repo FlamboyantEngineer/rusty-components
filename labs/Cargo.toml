@@ -6,10 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-default-run = "rusty-labs"
-
-[lib]
-crate-type = ["cdylib", "rlib"]
+# The web build asks for a cdylib itself (`tools/build-web.sh`), so native builds link no
+# shared library.
 
 [dependencies]
 egui.workspace = true
