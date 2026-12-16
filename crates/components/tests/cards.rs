@@ -228,6 +228,22 @@ fn arrows_move_through_the_grid() {
     assert_eq!(focused_label(&harness).as_deref(), Some("North"));
 }
 
+// RC-CARD-5.1: a typed letter moves to the next card whose text starts with it.
+#[test]
+fn typed_letters_move_through_the_grid() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(340.0, 400.0))
+        .build_ui_state(bed_grid, Grid::default());
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "North").focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "North")
+        .type_text("w");
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("West"));
+}
+
 // RC-CARD-5.3, RC-CARD-5.4: a press opens a card while none is selected; the checkbox selects,
 // and then presses select.
 #[test]
