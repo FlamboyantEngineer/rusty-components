@@ -431,6 +431,17 @@ impl ListView {
         selection: &mut BTreeSet<String>,
         mut trailing: impl FnMut(&mut Ui, &ListViewItem),
     ) -> ListViewResponse {
+        self.show_dyn(ui, entries, selection, &mut trailing)
+    }
+
+    /// [`ListView::show`]'s body, compiled once for every caller's `trailing`.
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        entries: &[ListViewEntry],
+        selection: &mut BTreeSet<String>,
+        trailing: &mut dyn FnMut(&mut Ui, &ListViewItem),
+    ) -> ListViewResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let lines = flatten(entries);
         let items: Vec<&ListViewItem> = lines
@@ -517,7 +528,7 @@ impl ListView {
                                 index,
                                 line,
                                 Some(self.row_height),
-                                &mut trailing,
+                                trailing,
                                 &theme,
                             );
                         } else {
@@ -534,16 +545,8 @@ impl ListView {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let mut headers = Vec::new();
                 for (index, line) in lines.iter().enumerate() {
-                    let rect = self.draw_line(
-                        ui,
-                        &mut pass,
-                        &lines,
-                        index,
-                        line,
-                        None,
-                        &mut trailing,
-                        &theme,
-                    );
+                    let rect =
+                        self.draw_line(ui, &mut pass, &lines, index, line, None, trailing, &theme);
                     if let Line::Header(section) = line {
                         headers.push((section, rect));
                     }
@@ -667,7 +670,7 @@ impl ListView {
         index: usize,
         line: &Line<'_>,
         fixed: Option<f32>,
-        trailing: &mut impl FnMut(&mut Ui, &ListViewItem),
+        trailing: &mut dyn FnMut(&mut Ui, &ListViewItem),
         theme: &Theme,
     ) -> Rect {
         match line {
@@ -688,7 +691,7 @@ impl ListView {
         item: &ListViewItem,
         divided: bool,
         fixed: Option<f32>,
-        trailing: &mut impl FnMut(&mut Ui, &ListViewItem),
+        trailing: &mut dyn FnMut(&mut Ui, &ListViewItem),
         theme: &Theme,
     ) -> Rect {
         let tokens = theme.tokens;

@@ -1,6 +1,7 @@
 //! Scales: numbers and calendar days to positions, with round ticks (ui-components SCALES.md).
 
-use super::format::{self, Date};
+use super::format;
+use crate::Date;
 
 /// A linear scale from a domain of numbers to a range of positions.
 #[derive(Clone, Copy, Debug, PartialEq)]

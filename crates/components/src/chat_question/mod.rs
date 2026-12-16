@@ -7,9 +7,11 @@ mod model;
 mod summary;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
+use egui::cache::{ComputerMut, FrameCache};
 use egui::{
-    Align, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, WidgetInfo,
+    Align, Context, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, WidgetInfo,
     accesskit::Role, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -86,20 +88,49 @@ struct Kept {
 /// The value standing for Other among a question's options.
 pub(crate) const OTHER: &str = "\u{0}other";
 
-/// The title of a question: the words of its opening paragraph or heading, and the blocks after
-/// it, which say more (RC-CHAT-QUESTION-1.6).
-pub(crate) fn split_question(question: &str) -> (String, Option<MarkdownDocument>) {
-    let document = parse_markdown(question);
-    let mut blocks = document.children.iter();
-    match blocks.next() {
-        Some(MarkdownBlock::Paragraph(children) | MarkdownBlock::Heading { children, .. }) => {
-            let rest: Vec<MarkdownBlock> = blocks.cloned().collect();
-            let title = markdown_plain_text(children).replace('\n', " ");
-            let body = (!rest.is_empty()).then_some(MarkdownDocument { children: rest });
-            (title, body)
-        }
-        _ => (question.trim().to_owned(), None),
+/// A question split into its title and the blocks after it.
+pub(crate) struct SplitQuestion {
+    /// The words of its opening paragraph or heading.
+    pub title: String,
+    /// The blocks after it, which say more.
+    pub body: Option<MarkdownDocument>,
+}
+
+/// Splits questions for [`split_question`]'s frame cache.
+#[derive(Default)]
+struct Splitter;
+
+impl<'a> ComputerMut<&'a str, Arc<SplitQuestion>> for Splitter {
+    fn compute(&mut self, question: &'a str) -> Arc<SplitQuestion> {
+        let document = parse_markdown(question);
+        let mut blocks = document.children.into_iter();
+        Arc::new(match blocks.next() {
+            Some(MarkdownBlock::Paragraph(children) | MarkdownBlock::Heading { children, .. }) => {
+                let rest: Vec<MarkdownBlock> = blocks.collect();
+                SplitQuestion {
+                    title: markdown_plain_text(&children).replace('\n', " "),
+                    body: (!rest.is_empty()).then_some(MarkdownDocument { children: rest }),
+                }
+            }
+            _ => SplitQuestion {
+                title: question.trim().to_owned(),
+                body: None,
+            },
+        })
     }
+}
+
+/// The title of a question: the words of its opening paragraph or heading, and the blocks after
+/// it, which say more (RC-CHAT-QUESTION-1.2). Parsed once while the question is drawn.
+pub(crate) fn split_question(ctx: &Context, question: &str) -> Arc<SplitQuestion> {
+    ctx.memory_mut(|memory| {
+        Arc::clone(
+            memory
+                .caches
+                .cache::<FrameCache<Arc<SplitQuestion>, Splitter>>()
+                .get(question),
+        )
+    })
 }
 
 /// A card of questions (RC-CHAT-QUESTION-1): one question at a time under tabs, answered by
@@ -167,7 +198,7 @@ impl<'a> ChatQuestion<'a> {
             .data
             .questions
             .first()
-            .map(|item| split_question(&item.question).0)
+            .map(|item| split_question(ui.ctx(), &item.question).title.clone())
             .unwrap_or_default();
         let name = strings::question_asked(&first, self.data.questions.len());
         // Focus that the card held, or lost with a pressed button, lands on the card once it
@@ -469,5 +500,26 @@ impl<'a> ChatQuestion<'a> {
                     .collect(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-CHAT-QUESTION-1.2: the title and body, parsed once while the question is drawn.
+    #[test]
+    fn splits_a_question_once_while_drawn() {
+        let ctx = Context::default();
+        let mut split = Vec::new();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                split.push(split_question(ui.ctx(), "**Which** one?\n\nPick *one*."));
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(split[0].title, "Which one?");
+        assert!(split[0].body.is_some());
+        assert!(Arc::ptr_eq(&split[0], &split[1]));
     }
 }

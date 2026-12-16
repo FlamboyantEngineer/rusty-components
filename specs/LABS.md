@@ -2,9 +2,9 @@
 
 ## RC-LABS-1 Standalone labs
 
-- **1.1** Every widget has a lab showing it in each variant, size and state. Each lab is its own
-  binary: `cargo run -p rusty-labs --bin <lab>`; `cargo run -p rusty-labs` opens all of them
-  behind a picker.
+- **1.1** Every widget has a lab showing it in each variant, size and state. Each lab opens on its
+  own with `cargo run -p rusty-labs -- <lab>`; `cargo run -p rusty-labs` opens the first one.
+  Either way the picker reaches all of them.
 - **1.2** A lab's bar switches the flavor (Reference, shadcn/ui) and the theme (light, dark,
   system) live. `--theme` and `--flavor` set them at launch.
 - **1.3** A widget change updates its lab in the same pull request.
