@@ -430,7 +430,6 @@ pub(crate) struct Typeahead {
 
 /// How typed text and labels are compared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) enum TypeaheadFold {
     /// Lowercase only.
     #[default]

@@ -447,11 +447,20 @@ impl<'a> Carousel<'a> {
                                 Sense::hover()
                             };
                             let group = ui.interact(group_rect, slide_id, sense);
-                            let name = format!("{} of {count}", slide_index + 1);
-                            group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
-                            ui.ctx().accesskit_node_builder(group.id, |node| {
-                                node.set_role_description("slide");
+                            crate::common::access::widget_info(&group, &|| {
+                                WidgetInfo::labeled(
+                                    Role::Group,
+                                    true,
+                                    format!("{} of {count}", slide_index + 1),
+                                )
                             });
+                            crate::common::access::accesskit_node(
+                                ui.ctx(),
+                                group.id,
+                                &mut |node| {
+                                    node.set_role_description("slide");
+                                },
+                            );
                             if focus_visible(&group) {
                                 paint_focus_inset(
                                     ui.painter(),
@@ -482,10 +491,14 @@ impl<'a> Carousel<'a> {
                     } else {
                         egui::accesskit::Live::Polite
                     };
-                    ui.ctx().accesskit_node_builder(swipe_response.id, |node| {
-                        node.set_role(Role::Group);
-                        node.set_live(live);
-                    });
+                    crate::common::access::accesskit_node(
+                        ui.ctx(),
+                        swipe_response.id,
+                        &mut |node| {
+                            node.set_role(Role::Group);
+                            node.set_live(live);
+                        },
+                    );
                     // Pickers (RC-CAROUSEL-1.3).
                     if several && self.pagination != CarouselPagination::None {
                         self.pickers(ui, id, count, per_page, &mut index, &theme);
@@ -520,9 +533,9 @@ impl<'a> Carousel<'a> {
             *target = index;
         }
         let label = self.label.clone();
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Region);
-            node.set_label(label);
+            node.set_label(label.as_str());
             node.set_role_description("carousel");
         });
         ui.data_mut(|data| {
@@ -562,15 +575,18 @@ impl<'a> Carousel<'a> {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
         let mut x = row.center().x - total / 2.0;
         let group = ui.interact(row, id.with("pickers"), Sense::hover());
-        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Choose a slide"));
+        crate::common::access::widget_info(&group, &|| {
+            WidgetInfo::labeled(Role::Group, true, "Choose a slide")
+        });
         for picker in 0..pickers {
             let rect = Rect::from_min_size(pos2(x, row.min.y), size);
             x += size.x + gap;
             let response = ui.interact(rect, id.with(("picker", picker)), Sense::click());
-            let name = format!("Slide {}", picker + 1);
             let current = picker == *index;
-            response.widget_info(|| WidgetInfo::selected(Role::Button, true, current, &name));
-            ui.ctx().accesskit_node_builder(response.id, |node| {
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::selected(Role::Button, true, current, format!("Slide {}", picker + 1))
+            });
+            crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
                 if current {
                     node.set_aria_current(egui::accesskit::AriaCurrent::True);
                 }

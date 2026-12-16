@@ -236,7 +236,9 @@ impl NavigationMenu {
         ui.data_mut(|data| data.insert_temp(id, state));
         let response = inner.response;
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Navigation, true, &label));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Navigation, true, &label)
+        });
         NavigationMenuResponse {
             response,
             open: open.clone(),
@@ -298,7 +300,7 @@ impl NavigationMenuUi<'_> {
             );
         }
         let current = link.current;
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Link, true, &link.label);
             if current {
                 info.selected = Some(true);
@@ -408,7 +410,7 @@ impl NavigationMenuUi<'_> {
             color,
             turn / 2.0,
         );
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Button, enabled, &label);
             info.selected = Some(is_open_now);
             info
@@ -571,8 +573,9 @@ impl NavigationMenuUi<'_> {
                 ui.allocate_rect(frame_rect, egui::Sense::hover());
             });
         let rect = area.response.rect;
-        area.response
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, key));
+        crate::common::access::widget_info(&area.response, &|| {
+            WidgetInfo::labeled(Role::Group, true, key)
+        });
         self.state.panel_rect = Some(rect);
         if followed.is_some() {
             self.followed = followed;
@@ -647,7 +650,7 @@ impl NavigationPanel<'_> {
             paint_focus_halo(painter, rect, rusty_theme::radius(tokens.radius_sm), &theme);
         }
         let current = link.current;
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Link, true, &link.label);
             if current {
                 info.selected = Some(true);

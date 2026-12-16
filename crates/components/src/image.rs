@@ -248,8 +248,9 @@ impl Image {
                 // RC-IMAGE-1.2, RC-IMAGE-2.4: named by alt while loading, loaded or failed; the
                 // placeholder and fallback text stay hidden. A decorative image has no node.
                 if !decorative {
-                    response
-                        .widget_info(|| WidgetInfo::labeled(Role::Image, true, self.alt.trim()));
+                    crate::common::access::widget_info(&response, &|| {
+                        WidgetInfo::labeled(Role::Image, true, self.alt.trim())
+                    });
                 }
                 if status == ImageStatus::Error && self.show_retry {
                     // .ui-image__retry { margin-top: 6px }
