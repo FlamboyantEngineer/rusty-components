@@ -19,6 +19,14 @@
   and, for the full-color file glyphs, its own stroke and fill colors, the same in every theme;
   its other strokes take the drawing color. `Glyph::is_full_color` names those glyphs.
 
+- **1.5** `Glyph::outline(name, path)` accepts a static SVG path in the same view box as
+  built-ins. It follows the widget's stroke and color. `Glyph::ALL` lists only built-ins.
+- **1.6** `Glyph::image(uri, bytes)` accepts a unique static bytes URI with a file extension
+  and encoded image data. The caller installs the matching egui loader. The image fits the
+  glyph square, centered with its aspect ratio and colors intact. While loading or on decode
+  failure, the slot remains empty. Its name is the URI and its path is empty. Both sources
+  remain decorative in labeled controls, as in UIC-ICON-1.1 through 1.3.
+
 ## RC-GLYPH-2 Names
 
 - **2.1** `Glyph::NAMED` pairs every provider name of ui-components' `GlyphName` (`chevron-down`,

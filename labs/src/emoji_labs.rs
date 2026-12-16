@@ -74,7 +74,12 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
         caption(
             ui,
             &match (state.art, font) {
-                (EmojiArt::System, Some(font)) => format!("Drawn in {font}"),
+                (EmojiArt::System, Some(font)) if cfg!(target_arch = "wasm32") => {
+                    format!("Drawn in {font}")
+                }
+                (EmojiArt::System, Some(font)) => {
+                    format!("Color glyphs from {font} with Twemoji fallback")
+                }
                 (EmojiArt::System, None) => {
                     if cfg!(target_arch = "wasm32") {
                         "No color emoji font: drawn in the font's monochrome glyphs".to_owned()

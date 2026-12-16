@@ -37,10 +37,14 @@ use egui::Color32;
 
 use super::GlyphStroke;
 
-/// A built-in glyph of ui-components: a 24 by 24 outline icon drawn with a 1.5 stroke, or one
+/// A built-in or custom glyph: a 24 by 24 outline icon drawn with a 1.5 stroke, or one
 /// drawn from several strokes of their own width, dashes and colors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Glyph {
+    /// A name and an SVG path drawn with the widget's stroke and color.
+    Outline(&'static str, &'static str),
+    /// A bytes URI and an encoded image drawn in its original colors.
+    Image(&'static str, &'static [u8]),
     #[allow(missing_docs)]
     AdjustmentsHorizontal,
     #[allow(missing_docs)]
@@ -422,7 +426,7 @@ pub enum Glyph {
 }
 
 impl Glyph {
-    /// Every glyph, in source order.
+    /// Every built-in glyph, in source order.
     pub const ALL: [Self; 189] = [Self::AdjustmentsHorizontal, Self::ArrowDown, Self::ArrowDownTray, Self::ArrowLeft, Self::ArrowPath, Self::ArrowRight, Self::ArrowTopRightOnSquare, Self::ArrowTurnUpRight, Self::ArrowUp, Self::ArrowUpTray, Self::ArrowUturnLeft, Self::ArrowUturnRight, Self::ArrowsPointingIn, Self::ArrowsPointingOut, Self::ArrowsRightLeft, Self::ArrowsUpDown, Self::Bars3BottomLeft, Self::MapPin, Self::BugAnt, Self::Cog6Tooth, Self::ArrowRightStartOnRectangle, Self::Bell, Self::BellSlash, Self::BookOpen, Self::Bold, Self::Calendar, Self::ChatBubbleLeft, Self::ChatBubbleBottomCenterText, Self::Check, Self::CheckCircle, Self::ChevronDoubleLeft, Self::ChevronDoubleRight, Self::ChevronDown, Self::ChevronLeft, Self::ChevronRight, Self::ChevronUp, Self::ComputerDesktop, Self::Clipboard, Self::ClipboardDocumentCheck, Self::Clock, Self::CodeBracket, Self::CodeBracketSquare, Self::CommandLine, Self::Document, Self::DocumentDuplicate, Self::Bars3, Self::EllipsisHorizontal, Self::EllipsisHorizontalCircle, Self::EllipsisVertical, Self::Envelope, Self::EnvelopeOpen, Self::ExclamationCircle, Self::Eye, Self::EyeDropper, Self::EyeSlash, Self::FaceSmile, Self::Folder, Self::Funnel, Self::GlobeAlt, Self::Hashtag, Self::H1, Self::H2, Self::H3, Self::HandRaised, Self::HandThumbDown, Self::HandThumbUp, Self::InformationCircle, Self::Italic, Self::Link, Self::LinkSlash, Self::ListBullet, Self::LockClosed, Self::MagnifyingGlass, Self::Minus, Self::MinusCircle, Self::Moon, Self::MusicalNote, Self::NoSymbol, Self::NumberedList, Self::PaperAirplane, Self::PaperClip, Self::Pause, Self::PencilSquare, Self::Photo, Self::Play, Self::Plus, Self::QuestionMarkCircle, Self::Scissors, Self::SignalSlash, Self::Sparkles, Self::Star, Self::Sun, Self::Stop, Self::Strikethrough, Self::TableCells, Self::Trash, Self::Underline, Self::Users, Self::ViewColumns, Self::Wrench, Self::XCircle, Self::XMark, Self::Function, Self::History, Self::ArrowsDiagonal, Self::Bars3Bar, Self::Bars3CenterMiddle, Self::ChatBubble, Self::ChatBubbleLeftPlus, Self::ChatBubbleCheck, Self::ChatBubblePlus, Self::ChatBubbleXMark, Self::Disk, Self::GripVertical, Self::LayoutAddBelow, Self::LayoutHalves, Self::LayoutSingle, Self::LayoutThirdTwoThirds, Self::LayoutThirds, Self::LayoutTwoThirdsThird, Self::Library, Self::PageFitHeight, Self::PageFitWidth, Self::PageLandscape, Self::PagePortrait, Self::Subscript, Self::Superscript, Self::Symbol, Self::TableMerge, Self::TableUnmerge, Self::WarningTriangle, Self::Footnote, Self::CrossReference, Self::Abbreviation, Self::PageBreak, Self::TableOfContents, Self::BorderAll, Self::Pan, Self::ZoomPerspective, Self::DocumentPdf, Self::FileBadge, Self::FileBadgeText, Self::FileBadgeDocument, Self::FileBadgeArchive, Self::FileBadgeAudio, Self::FileBadgeData, Self::FileBadgeSpreadsheet, Self::FileBadgeVideo, Self::FileBadgeImage, Self::FileBadgeMarkdown, Self::FileBadgeGerber, Self::FileBadge3dModel, Self::TextAlignLeft, Self::TextAlignCenter, Self::TextAlignRight, Self::TextAlignJustify, Self::FontFamily, Self::FontSize, Self::Percent, Self::Banknote, Self::ScientificNotation, Self::Fraction, Self::Ruler, Self::IncreaseDecimals, Self::DecreaseDecimals, Self::WrapText, Self::AlignTopLeft, Self::AlignTopCenter, Self::AlignTopRight, Self::AlignMiddleLeft, Self::AlignMiddleCenter, Self::AlignMiddleRight, Self::AlignBottomLeft, Self::AlignBottomCenter, Self::AlignBottomRight, Self::CellAlignment, Self::FontColor, Self::BackgroundColor, Self::IncreaseFontSize, Self::DecreaseFontSize, Self::BorderNone, Self::BorderBottom, Self::BorderLeft, Self::BorderRight, Self::BorderTop, Self::BorderOutside, Self::Orbit, Self::CircuitBoard, Self::Schematic];
 
     /// Every provider name of ui-components' `GlyphName` with the glyph it draws, in source order.
@@ -623,9 +627,10 @@ impl Glyph {
         ("chat-bubble-left-plus", Self::ChatBubbleLeftPlus),
     ];
 
-    /// The strokes the glyph draws, on a 24 by 24 view box.
+    /// The built-in strokes (empty for custom artwork), on a 24 by 24 view box.
     pub fn strokes(self) -> &'static [GlyphStroke] {
         match self {
+            Self::Outline(..) | Self::Image(..) => &[],
             Self::AdjustmentsHorizontal => const { &[GlyphStroke { d: "M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None }] },
             Self::ArrowDown => const { &[GlyphStroke { d: "M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None }] },
             Self::ArrowDownTray => const { &[GlyphStroke { d: "M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3", width: None, dashes: &[], dash_offset: 0.0, color: None, fill: None }] },
@@ -821,6 +826,7 @@ impl Glyph {
     /// The glyph's name, as ui-components exports it, without the `Path` or `Strokes` suffix.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Outline(name, _) | Self::Image(name, _) => name,
             Self::AdjustmentsHorizontal => "adjustmentsHorizontal",
             Self::ArrowDown => "arrowDown",
             Self::ArrowDownTray => "arrowDownTray",
@@ -1015,7 +1021,7 @@ impl Glyph {
 
     /// Whether the glyph is drawn from strokes of its own colors, the same in every theme.
     pub fn is_full_color(self) -> bool {
-        matches!(self, Self::CircuitBoard | Self::Schematic)
+        matches!(self, Self::Image(..) | Self::CircuitBoard | Self::Schematic)
     }
 
     /// Whether the glyph's strokes end square (`butt`) rather than round.

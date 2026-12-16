@@ -295,15 +295,19 @@ use egui::Color32;
 
 use super::GlyphStroke;
 
-/// A built-in glyph of ui-components: a 24 by 24 outline icon drawn with a 1.5 stroke, or one
+/// A built-in or custom glyph: a 24 by 24 outline icon drawn with a 1.5 stroke, or one
 /// drawn from several strokes of their own width, dashes and colors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Glyph {
+    /// A name and an SVG path drawn with the widget's stroke and color.
+    Outline(&'static str, &'static str),
+    /// A bytes URI and an encoded image drawn in its original colors.
+    Image(&'static str, &'static [u8]),
 ${glyphs.map(({ name }) => `    #[allow(missing_docs)]\n    ${name},`).join('\n')}
 }
 
 impl Glyph {
-    /// Every glyph, in source order.
+    /// Every built-in glyph, in source order.
     pub const ALL: [Self; ${glyphs.length}] = [${glyphs.map(({ name }) => `Self::${name}`).join(', ')}];
 
     /// Every provider name of ui-components' \`GlyphName\` with the glyph it draws, in source order.
@@ -311,9 +315,10 @@ impl Glyph {
 ${named.map(([key, name]) => `        (${JSON.stringify(key)}, Self::${name}),`).join('\n')}
     ];
 
-    /// The strokes the glyph draws, on a 24 by 24 view box.
+    /// The built-in strokes (empty for custom artwork), on a 24 by 24 view box.
     pub fn strokes(self) -> &'static [GlyphStroke] {
         match self {
+            Self::Outline(..) | Self::Image(..) => &[],
 ${glyphs.map(({ name, strokes }) => `            Self::${name} => const { &[${strokes.map(strokeRust).join(', ')}] },`).join('\n')}
         }
     }
@@ -321,13 +326,14 @@ ${glyphs.map(({ name, strokes }) => `            Self::${name} => const { &[${st
     /// The glyph's name, as ui-components exports it, without the \`Path\` or \`Strokes\` suffix.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Outline(name, _) | Self::Image(name, _) => name,
 ${glyphs.map(({ name, source }) => `            Self::${name} => "${source.replace(/(Path|Strokes)$/, '')}",`).join('\n')}
         }
     }
 
     /// Whether the glyph is drawn from strokes of its own colors, the same in every theme.
     pub fn is_full_color(self) -> bool {
-        matches!(self, ${glyphs.filter(({ strokes }) => strokes.some((stroke) => stroke.color !== undefined)).map(({ name }) => `Self::${name}`).join(' | ') || 'Self::Check if false'})
+        matches!(self, Self::Image(..) | ${glyphs.filter(({ strokes }) => strokes.some((stroke) => stroke.color !== undefined)).map(({ name }) => `Self::${name}`).join(' | ') || 'Self::Check if false'})
     }
 
     /// Whether the glyph's strokes end square (\`butt\`) rather than round.

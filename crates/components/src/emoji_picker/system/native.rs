@@ -85,7 +85,22 @@ impl SystemFont {
 
     /// Whether the font draws `text` as one color glyph.
     pub fn draws(&mut self, text: &str) -> bool {
-        self.glyph(text).is_some()
+        // Segoe UI Emoji also shapes ordinary letters, which have no color artwork.
+        let Some(id) = self.glyph(text) else {
+            return false;
+        };
+        let font = FontRef {
+            data: &self.data,
+            offset: self.offset,
+            key: self.key,
+        };
+        font.color_strikes().find_by_largest_ppem(id).is_some()
+            || self
+                .scaler
+                .builder(font)
+                .build()
+                .scale_color_outline(id)
+                .is_some()
     }
 
     /// `text` drawn in color at `px` pixels per em, its em box centred in a square 1.25 em

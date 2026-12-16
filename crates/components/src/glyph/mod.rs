@@ -35,6 +35,17 @@ pub struct GlyphStroke {
 }
 
 impl Glyph {
+    /// A custom SVG path on a 24 by 24 view box. Uses the widget's ink and stroke width.
+    pub const fn outline(name: &'static str, path: &'static str) -> Self {
+        Self::Outline(name, path)
+    }
+
+    /// A full-color image. Supply a unique bytes URI with the file extension
+    /// and install the matching egui image loader on the application context.
+    pub const fn image(uri: &'static str, bytes: &'static [u8]) -> Self {
+        Self::Image(uri, bytes)
+    }
+
     /// The glyph ui-components' provider name `name` stands for, such as `"file-pdf"`
     /// (RC-GLYPH-2.1).
     pub fn named(name: &str) -> Option<Self> {
@@ -46,7 +57,54 @@ impl Glyph {
 
     /// The SVG path data of all the glyph's strokes, on a 24 by 24 view box.
     pub fn path(self) -> String {
+        if let Self::Outline(_, path) = self {
+            return path.to_owned();
+        }
         self.strokes().iter().map(|stroke| stroke.d).collect()
+    }
+
+    fn paint_image(
+        painter: &Painter,
+        rect: Rect,
+        turns: f32,
+        uri: &'static str,
+        bytes: &'static [u8],
+    ) {
+        use egui::{Pos2, Vec2};
+        let side = rect.width().min(rect.height());
+        let center = rect.center();
+        let rotation = egui::emath::Rot2::from_angle(turns * std::f32::consts::TAU);
+        let bounds = Vec2::splat(side);
+        let image = egui::Image::from_bytes(uri, bytes).fit_to_exact_size(bounds);
+        if let Ok(egui::load::TexturePoll::Ready { texture }) =
+            image.load_for_size(painter.ctx(), bounds)
+            && texture.size.min_elem() > 0.0
+        {
+            let fitted = texture.size * (side / texture.size.max_elem());
+            let mut mesh = egui::Mesh::with_texture(texture.id);
+            mesh.add_rect_with_uv(
+                Rect::from_center_size(center, fitted),
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            mesh.rotate(rotation, center);
+            painter.add(egui::Shape::mesh(mesh));
+        }
+    }
+
+    fn drawing_strokes(self) -> impl Iterator<Item = GlyphStroke> {
+        let custom = match self {
+            Self::Outline(_, d) => Some(GlyphStroke {
+                d,
+                width: None,
+                dashes: &[],
+                dash_offset: 0.0,
+                color: None,
+                fill: None,
+            }),
+            _ => None,
+        };
+        self.strokes().iter().copied().chain(custom)
     }
 
     /// Paints the glyph into `rect` (square, or centered in it), stroked in `color`. Strokes of a
@@ -68,9 +126,13 @@ impl Glyph {
     }
 
     fn paint_stroked(self, painter: &Painter, rect: Rect, color: Color32, width: f32, turns: f32) {
+        if let Self::Image(uri, bytes) = self {
+            Self::paint_image(painter, rect, turns, uri, bytes);
+            return;
+        }
         let view = ViewBox::new(rect).turned(turns);
         let caps = !self.has_butt_caps();
-        for stroke in self.strokes() {
+        for stroke in self.drawing_strokes() {
             let stroke_color = stroke.color.unwrap_or(color);
             let stroke_width = stroke.width.unwrap_or(width);
             for subpath in path::flatten(stroke.d, 0.25) {
@@ -110,7 +172,7 @@ impl Glyph {
     /// circles, hearts.
     pub fn paint_filled(self, painter: &Painter, rect: Rect, color: Color32) {
         let view = ViewBox::new(rect);
-        for stroke in self.strokes() {
+        for stroke in self.drawing_strokes() {
             for subpath in path::flatten(stroke.d, 0.25) {
                 if subpath.closed && subpath.points.len() >= 3 {
                     draw::fan(painter, &view.points(&subpath.points), color);

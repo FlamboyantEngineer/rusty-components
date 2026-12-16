@@ -177,6 +177,7 @@ mod tests {
             "a joined sequence draws as one glyph"
         );
         assert!(!draws("A"));
+        assert!(!draws("z"));
         assert!(!draws("\u{1F600}\u{200D}\u{1F600}"));
         assert!(image("A").is_none());
     }
