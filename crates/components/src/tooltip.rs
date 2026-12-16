@@ -1,6 +1,6 @@
 //! Tooltip (`specs/TOOLTIP.md`).
 
-use egui::{Frame, Margin, Response, WidgetText, containers::Tooltip as EguiTooltip};
+use egui::{Frame, Key, Margin, Response, WidgetText, containers::Tooltip as EguiTooltip};
 use rusty_theme::{Theme, Weight};
 
 /// How a tooltip draws (`data-variant` in ui-components).
@@ -27,6 +27,25 @@ pub fn tooltip_with(
 ) -> Response {
     let text = text.into();
     let keyboard_focus = crate::common::focus_visible(&response);
+    // RC-TOOLTIP-1.3: a press of the widget (`shouldCloseOnPress`) or Escape hides the hint until
+    // the pointer and the keyboard focus have both left the widget.
+    let hidden_id = response.id.with("rusty-tooltip-hidden");
+    let engaged = response.hovered() || response.has_focus();
+    let escape = keyboard_focus && response.ctx.input(|input| input.key_pressed(Key::Escape));
+    let pressed = response.clicked() || response.is_pointer_button_down_on();
+    if pressed || escape {
+        response
+            .ctx
+            .data_mut(|data| data.insert_temp(hidden_id, true));
+    } else if !engaged {
+        response.ctx.data_mut(|data| data.remove::<bool>(hidden_id));
+    }
+    if response
+        .ctx
+        .data(|data| data.get_temp::<bool>(hidden_id).unwrap_or(false))
+    {
+        return response;
+    }
     if !keyboard_focus && !EguiTooltip::should_show_tooltip(&response, false) {
         return response;
     }
@@ -56,7 +75,10 @@ pub fn tooltip_with(
     egui::Popup::from_response(&response)
         .kind(egui::PopupKind::Tooltip)
         .open(true)
-        .gap(6.0)
+        // `placement = 'top'` and `TOOLTIP_OFFSET` (8 px) in ui-components; egui flips the
+        // tooltip below the widget when there is no room above.
+        .align(egui::RectAlign::TOP)
+        .gap(8.0)
         .frame(frame)
         .interactable(false)
         .width(280.0)

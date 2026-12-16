@@ -403,3 +403,57 @@ fn dock_panel_follows_commands() {
     harness.run();
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
 }
+
+#[derive(Default)]
+struct RowRects {
+    leading: Vec<egui::Rect>,
+    trailing: Option<egui::Rect>,
+}
+
+// RC-LAYOUT-2.3: a toolbar row's leading controls that do not fit before the trailing group wrap
+// onto more rows, as ui-components' default `overflow="wrap"` does; the trailing group keeps the
+// end of the first row.
+#[test]
+fn toolbar_row_wraps_what_does_not_fit() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(320.0, 200.0))
+        .build_ui_state(
+            |ui, rects: &mut RowRects| {
+                rects.leading.clear();
+                rusty_components::ToolbarRow::new("wrap").show(ui, |row| {
+                    row.leading(|ui| {
+                        for name in ["Bold", "Italic", "Underline", "Strike", "Code", "Link"] {
+                            rects
+                                .leading
+                                .push(ui.add(rusty_components::Button::new(name)).rect);
+                        }
+                    });
+                    row.trailing(|ui| {
+                        rects.trailing = Some(ui.add(rusty_components::Button::new("Done")).rect);
+                    });
+                });
+            },
+            RowRects::default(),
+        );
+    harness.run();
+    let rects = harness.state();
+    let trailing = rects.trailing.expect("the trailing group draws");
+    let first = rects.leading[0];
+    assert!(
+        rects.leading.iter().any(|rect| rect.min.y > first.max.y),
+        "some controls wrap: {:?}",
+        rects.leading
+    );
+    for rect in &rects.leading {
+        assert!(
+            rect.max.x <= trailing.min.x,
+            "{rect:?} runs into {trailing:?}"
+        );
+    }
+    assert!(
+        (trailing.center().y - first.center().y).abs() < 1.0,
+        "{trailing:?} {:?}",
+        rects.leading
+    );
+    harness.get_by_role_and_label(Role::Button, "Link");
+}

@@ -611,7 +611,11 @@ impl Float {
                 .max_rect(max)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        if !known {
+        if known {
+            // `[data-entering] { animation: ref-fade var(--ref-duration-fast) ease-out }`: the
+            // panel fades in from its first visible pass (RC-OVERLAY-1.3).
+            child.multiply_opacity(fade(ui.ctx(), id));
+        } else {
             child.set_invisible();
         }
         let min_width = self.min_width;
@@ -715,14 +719,13 @@ pub(crate) fn muted_text(ui: &mut Ui, text: &str, size: f32) -> Response {
     )
 }
 
-/// Ratio of an animation from 0 to 1 at `--ref-duration-fast`.
-pub(crate) fn fade(ctx: &Context, id: Id, open: bool) -> f32 {
+/// How far an opening overlay is through its fade in, 0 to 1 over `--ref-duration-fast`, easing
+/// out (`[data-entering] { animation: ref-fade-in }`, RC-OVERLAY-1.3).
+pub(crate) fn fade(ctx: &Context, id: Id) -> f32 {
     let theme = Theme::of_ctx(ctx);
-    // `ref-fade var(--ref-duration-fast) ease-out` in, reversed out.
-    crate::motion::toggle(
+    crate::motion::enter(
         ctx,
         id.with("fade"),
-        open,
         theme.tokens.duration_fast,
         crate::motion::Ease::Out,
     )

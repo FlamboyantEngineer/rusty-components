@@ -364,8 +364,16 @@ impl<'a> InlineEdit<'a> {
             rect.center().y - text_galley.size().y / 2.0,
         );
         painter.galley(text_pos, text_galley.clone(), theme.text());
-        // The pencil shows on hover and keyboard focus only.
-        if enabled && (hovered || keyboard_focus) {
+        // The pencil shows on hover and keyboard focus only, fading in and out over
+        // `--ref-duration-fast` (`.ui-inline-edit__icon { transition: opacity }`, RC-INLINE-EDIT-1.7).
+        let pencil = crate::motion::toggle(
+            ui.ctx(),
+            response.id.with("pencil"),
+            enabled && (hovered || keyboard_focus),
+            theme.tokens.duration_fast,
+            crate::motion::Ease::Ease,
+        );
+        if pencil > 0.0 {
             let at = Rect::from_center_size(
                 egui::pos2(
                     text_pos.x + text_galley.size().x + gap + icon / 2.0,
@@ -373,7 +381,7 @@ impl<'a> InlineEdit<'a> {
                 ),
                 vec2(icon, icon),
             );
-            Glyph::PencilSquare.paint(painter, at, theme.muted());
+            Glyph::PencilSquare.paint(painter, at, theme.muted().gamma_multiply(pencil));
         }
         if enabled && response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);

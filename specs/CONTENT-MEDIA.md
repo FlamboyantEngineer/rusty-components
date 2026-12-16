@@ -10,6 +10,7 @@
 - **1.5** `size` reserves the box before the picture loads, scaled down to the available width;
   without it the placeholder and fallback take the width and 48 px. A loaded picture without a
   size draws at its own size, scaled down to the width, with the small radius.
+- **1.6** A loaded picture fades in over `--ref-duration` ([MOTION](MOTION.md)).
 
 ## RC-IMAGE-2 Requests
 

@@ -296,7 +296,7 @@ impl Widget for ChatTypingIndicator {
         let painter = ui.painter();
         let time = ui.input(|i| i.time) as f32;
         let period = tokens.duration_loop.max(0.1);
-        let reduce = ui.style().animation_time <= 0.0;
+        let reduce = crate::motion::reduced(ui.ctx());
         for dot in 0..3 {
             // Opacity .35 to 1 and back over the first 60% of the loop, each dot later.
             let phase = ((time - dot as f32 * period / 6.0) / period).rem_euclid(1.0);

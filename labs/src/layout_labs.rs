@@ -298,6 +298,27 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
     );
     section(
         ui,
+        "Wrapping row",
+        "In a narrow space, the controls that do not fit before the trailing group wrap onto more rows, as ui-components' default overflow does.",
+        |ui| {
+            ui.allocate_ui(egui::vec2(300.0_f32.min(ui.available_width()), 0.0), |ui| {
+                ToolbarRow::new("wrapping").surface(true).show(ui, |row| {
+                    row.leading(|ui| {
+                        for name in ["Heading", "Bold", "Italic", "Underline", "Link", "Quote"] {
+                            let _ =
+                                ui.add(Button::new(name).variant(Variant::Ghost).size(Size::Sm));
+                        }
+                    });
+                    row.trailing(|ui| {
+                        let _ =
+                            ui.add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
+                    });
+                });
+            });
+        },
+    );
+    section(
+        ui,
         "Status bar",
         "A strip of status items along the bottom of a view, in muted small text.",
         |ui| {

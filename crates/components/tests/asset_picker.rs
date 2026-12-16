@@ -113,6 +113,8 @@ fn picker(owner: Owner) -> Harness<'static, Owner> {
                 if owner.slow {
                     owner.state = AssetSearchState::Loading;
                     owner.waiting = Some(query);
+                    // The host answers on the next pass and wakes the window to show it.
+                    ui.ctx().request_repaint();
                 } else {
                     owner.search(&query);
                 }
