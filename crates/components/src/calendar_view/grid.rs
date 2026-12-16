@@ -29,16 +29,6 @@ const TIMED_HEIGHT: f32 = 960.0;
 /// `grid-template-columns: 52px repeat(7, 1fr)`.
 const GUTTER: f32 = 52.0;
 
-const WEEKDAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-
 /// One day cell: the grid's one tab stop when it is the focused day; the day keys move from it
 /// (RC-CALENDAR-VIEW-4.1, 4.2).
 fn cell(ui: &mut Ui, run: &mut Run<'_>, date: Date, rect: Rect) -> Response {
@@ -198,7 +188,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         #[allow(clippy::cast_precision_loss)] // Seven columns.
         let left = frame.min.x + column as f32 * column_width;
         let rect = Rect::from_min_size(pos2(left, frame.min.y), vec2(column_width, header_height));
-        let long = WEEKDAYS[day.weekday() as usize];
+        let long = crate::date::WEEKDAY_NAMES[day.weekday() as usize];
         column_header(ui, run, rect, long, i64::from(day.weekday()));
         let text = galley(ui, &long[..3], head_font.clone());
         ui.painter_at(rect).galley(
