@@ -91,12 +91,11 @@ impl<'a> ProblemList<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let form_problems;
-        let problems: &[Problem] = match self.problems {
-            Some(problems) => problems,
-            None => {
-                form_problems = crate::form::problems(ui).unwrap_or_default();
-                &form_problems
-            }
+        let problems: &[Problem] = if let Some(problems) = self.problems {
+            problems
+        } else {
+            form_problems = crate::form::problems(ui).unwrap_or_default();
+            &form_problems
         };
         let id = ui.make_persistent_id(self.id_salt.unwrap_or_else(|| IdSalt::new("problem-list")));
         let pending: Option<egui::Id> = ui.data_mut(|data| {
