@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use egui::cache::{ComputerMut, FrameCache};
 use egui::{
-    Align, Context, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, WidgetInfo,
-    accesskit::Role, vec2,
+    Align, Context, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, accesskit::Role,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -236,7 +236,7 @@ impl<'a> ChatQuestion<'a> {
                 Sense::hover()
             },
         );
-        root.widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
+        crate::common::access::info_labeled(&root, Role::Group, true, &name);
         if settle {
             root.request_focus();
         }
@@ -250,11 +250,7 @@ impl<'a> ChatQuestion<'a> {
         }
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;
-        kept.focus_inside = ui
-            .ctx()
-            .memory(egui::Memory::focused)
-            .and_then(|focused| ui.ctx().read_response(focused))
-            .is_some_and(|response| rect.contains_rect(response.rect));
+        kept.focus_inside = crate::common::focus_within(ui.ctx(), Some(rect));
         kept.rect = Some(rect);
         ui.data_mut(|data| data.insert_temp(id, kept));
         out.response = root;
@@ -371,7 +367,7 @@ impl<'a> ChatQuestion<'a> {
                 theme.muted(),
             );
             let progress = strings::question_progress(*step + 1, count);
-            counter_response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &progress));
+            crate::common::access::info_labeled(&counter_response, Role::Label, true, &progress);
         });
     }
 

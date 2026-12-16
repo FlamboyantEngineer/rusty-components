@@ -622,7 +622,7 @@ impl<'a> ChatTranscript<'a> {
                                 ui.unique_id().with("history"),
                                 egui::Sense::hover(),
                             );
-                            spinner.widget_info(|| {
+                            crate::common::access::widget_info(&spinner, &|| {
                                 egui::WidgetInfo::labeled(
                                     Role::ProgressIndicator,
                                     true,
