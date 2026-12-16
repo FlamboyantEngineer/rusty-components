@@ -14,7 +14,8 @@ egui = { version = "0.38", default-features = false, features = ["default_fonts"
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"] }
 egui_kittest = "0.38"
 rusty-theme = { path = "crates/theme", version = "0.1.0" }
-rusty-components = { path = "crates/components", version = "0.1.0" }
+# Members ask for the features they need (a member cannot turn defaults off by itself).
+rusty-components = { path = "crates/components", version = "0.1.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

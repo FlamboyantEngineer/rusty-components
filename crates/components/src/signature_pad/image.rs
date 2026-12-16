@@ -133,6 +133,19 @@ pub(crate) fn encode_base64(bytes: &[u8]) -> String {
     out
 }
 
+const INVALID: u8 = 0xFF;
+
+/// Each byte's value in [`ALPHABET`], or [`INVALID`].
+const DECODE: [u8; 256] = {
+    let mut table = [INVALID; 256];
+    let mut six = 0u8;
+    while (six as usize) < ALPHABET.len() {
+        table[ALPHABET[six as usize] as usize] = six;
+        six += 1;
+    }
+    table
+};
+
 /// The bytes of a base64 `data:` URL, to show the image.
 pub(crate) fn data_url_bytes(src: &str) -> Option<Vec<u8>> {
     let (_, data) = src.strip_prefix("data:")?.split_once(";base64,")?;
@@ -140,8 +153,11 @@ pub(crate) fn data_url_bytes(src: &str) -> Option<Vec<u8>> {
     let mut buffer = 0u32;
     let mut bits = 0;
     for byte in data.bytes().filter(|byte| *byte != b'=') {
-        let six = ALPHABET.iter().position(|letter| *letter == byte)?;
-        buffer = (buffer << 6) | u32::try_from(six).ok()?;
+        let six = DECODE[usize::from(byte)];
+        if six == INVALID {
+            return None;
+        }
+        buffer = (buffer << 6) | u32::from(six);
         bits += 6;
         if bits >= 8 {
             bits -= 8;
@@ -185,6 +201,15 @@ mod tests {
             read_image(b"not a png", "image/png", 100),
             Err(strings::SIGNATURE_IMAGE_UNREADABLE.to_owned())
         );
+    }
+
+    #[test]
+    fn decodes_what_it_encodes_and_refuses_other_letters() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        let src = format!("data:image/png;base64,{}", encode_base64(&bytes));
+        assert_eq!(data_url_bytes(&src), Some(bytes));
+        assert_eq!(data_url_bytes("data:image/png;base64,ab$d"), None);
+        assert_eq!(data_url_bytes("image/png;base64,abcd"), None);
     }
 
     #[test]

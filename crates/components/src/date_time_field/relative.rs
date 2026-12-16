@@ -12,7 +12,7 @@ use super::{
     DateRange, DateTimeMode, PresetValue,
     calendar::{Calendar, same_day_in},
     clock_date,
-    value::{parse, parse_bound},
+    value::{date_bound, parse},
 };
 use crate::{
     Date, Field, FieldReport, Glyph, Issue, LabelLayout, PickerOption, Placement, PlacementAlign,
@@ -451,10 +451,10 @@ impl<'a> RelativeDateField<'a> {
     }
 
     fn bound(&self, maximum: bool) -> Option<Date> {
-        let text = if maximum { &self.max } else { &self.min };
-        text.as_deref()
-            .and_then(|text| parse_bound(text, DateTimeMode::Date, maximum))
-            .and_then(|bound| bound.date)
+        date_bound(
+            if maximum { &self.max } else { &self.min }.as_deref(),
+            maximum,
+        )
     }
 
     /// The days of a value: one, or a range's two; `None` when the mode cannot read it.
