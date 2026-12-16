@@ -17,7 +17,9 @@ each pane's state in its own data.
   outside it, so the strip scrolls without it. Tabs that do not fit scroll sideways by wheel or
   trackpad, with no bar, and the strip brings the selected tab toward its middle whenever the
   selection changes and on first show (UIC-TABS-2.4); like Tabs it keeps the wheel at both ends
-  while it overflows (RC-TABS-1.4), as does a bottom rail of launchers. The selected pane fills the body below.
+  while it overflows (RC-TABS-1.4), as does a bottom rail of launchers. The strip is a `Tabs`
+  (RC-TABS-1), as ui-components' dock draws its `TabsList`, so its keys and sliding underline are
+  the tabs'. The selected pane fills the body below.
 - **1.3** Collapsed, the panel is a 40 px rail: the expand toggle, then a toolbar of launchers,
   one per pane, 2 px apart, vertical beside a side edge and horizontal at the bottom. A launcher
   is 32 px across, `--ref-radius-sm`, muted small text that turns `--ref-text` on `--ref-hover`
@@ -73,9 +75,10 @@ each pane's state in its own data.
 
 - **4.1** While the frame is narrower than `overlay_below`, the panel keeps only its rail of
   launchers, without the toggle or the separator. A launcher selects its pane and opens it in a
-  drawer at the panel's edge over the frame: the raised surface with the token shadow, at most
-  90 % of the frame, over the weak scrim, titled by the pane's label with a "Close" button.
-  Escape, the close button or a press on the scrim closes it.
+  drawer at the panel's edge: the shared `Drawer` (specs/DRAWER.md) at its default size on the
+  panel's side, titled by the pane's label with a "Close" button, as ui-components' dock panel
+  uses its `Drawer`. It slides in and out; Escape (only while nothing opened above it holds
+  Escape, RC-OVERLAY-2), the close button, a press on the scrim or a swipe closes it.
 
 ## RC-DOCK-PANEL-5 User menu
 

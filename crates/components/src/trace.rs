@@ -314,7 +314,9 @@ impl TraceUi<'_> {
         let size = line.paint(ui, ui.cursor().min, max, false);
         let (_, response) = ui.allocate_exact_size(size, Sense::hover());
         let name = line.into_name();
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, &name)
+        });
         response
     }
 
@@ -397,7 +399,7 @@ impl TraceUi<'_> {
         }
         let open = *expanded;
         let name = line.into_name();
-        trigger.widget_info(|| {
+        crate::common::access::widget_info(&trigger, &|| {
             let mut info = WidgetInfo::labeled(Role::Button, true, &name);
             info.selected = Some(open);
             info

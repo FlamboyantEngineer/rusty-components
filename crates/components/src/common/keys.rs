@@ -23,7 +23,6 @@ pub(crate) struct CommitKeys {
 
 /// Reads this pass's Enter and Escape by `rule`, outside an input method composition, and keeps
 /// `composing` (the field's own memory of it) up to date with the composition events, in order.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn commit_keys(ui: &Ui, composing: &mut bool, rule: CommitRule) -> CommitKeys {
     ui.input(|input| read_commit_keys(&input.events, composing, rule))
 }

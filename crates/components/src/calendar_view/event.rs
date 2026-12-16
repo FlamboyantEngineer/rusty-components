@@ -2,8 +2,8 @@
 //! (`calendar-event.tsx`, `calendar-event-handles.tsx`, `calendar-event-menu.tsx`).
 
 use egui::{
-    Color32, CornerRadius, Key, Modifiers, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Key, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -315,20 +315,12 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     }
 
     // The menu (RC-CALENDAR-VIEW-5.1).
-    let entries = run.menu_entries(event);
-    if !entries.is_empty() {
-        let open_keys = response.has_focus()
-            && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10));
-        let chosen = crate::context_menu(&response, |menu| {
-            crate::menu_entries::show_entries(menu, &entries)
+    if run.has_menu(event) {
+        // The entries are built only while the menu shows.
+        let chosen = crate::menu::context_menu_keyed(&response, response.has_focus(), |menu| {
+            crate::menu_entries::show_entries(menu, &run.menu_entries(event))
         })
-        .flatten()
-        .or_else(|| {
-            crate::menu::keyed_context_menu(&response, open_keys, |menu| {
-                crate::menu_entries::show_entries(menu, &entries)
-            })
-            .flatten()
-        });
+        .flatten();
         if let Some(action) = chosen {
             run.out.menu_action = Some(CalendarMenuAction {
                 event: event.id.clone(),
@@ -502,7 +494,8 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
                 );
                 left += width + 4.0;
             }
-            let galley = truncated(ui, &event.title, font, text, rect.max.x - 6.0 - left);
+            let galley =
+                crate::fit::one_line(ui, &event.title, font, text, rect.max.x - 6.0 - left).0;
             clip.galley(
                 pos2(left, rect.center().y - galley.size().y / 2.0),
                 galley,
@@ -540,22 +533,6 @@ fn wrapped(
     width: f32,
 ) -> std::sync::Arc<egui::Galley> {
     ui.fonts_mut(|fonts| fonts.layout(text.to_owned(), font, color, width.max(1.0)))
-}
-
-/// `text` on one line, cut at `width`.
-fn truncated(
-    ui: &Ui,
-    text: &str,
-    font: egui::FontId,
-    color: Color32,
-    width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
-        egui::TextFormat::simple(font, color),
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// Minutes in a day, as drawn on a time grid.

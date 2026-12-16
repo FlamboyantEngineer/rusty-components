@@ -366,7 +366,7 @@ impl ActionRow {
             }
             if action.selected.is_some() {
                 let on = action.selected == Some(true);
-                response.widget_info(|| {
+                crate::common::access::widget_info(&response, &|| {
                     let mut info = WidgetInfo::labeled(Role::Button, action.enabled, &action.label);
                     info.selected = Some(on);
                     info
@@ -501,7 +501,9 @@ impl ActionRow {
         if let Some(label) = &self.toolbar {
             let rect = strip.min_rect();
             let toolbar = ui.interact(rect, id.with("toolbar"), Sense::hover());
-            toolbar.widget_info(|| WidgetInfo::labeled(Role::Toolbar, true, label));
+            crate::common::access::widget_info(&toolbar, &|| {
+                WidgetInfo::labeled(Role::Toolbar, true, label)
+            });
         }
         ActionRowResponse {
             response,

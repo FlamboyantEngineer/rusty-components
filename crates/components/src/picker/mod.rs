@@ -152,6 +152,38 @@ impl From<PickerSection> for PickerEntry {
     }
 }
 
+/// What a picker holds: one picked id or none, or several in the order picked
+/// (`selectionMode`). [`crate::SelectValue`] and [`crate::ComboboxValue`] name it.
+#[derive(Debug)]
+pub enum PickValue<'a> {
+    /// One option or none.
+    Single(&'a mut Option<String>),
+    /// Several options, in the order picked (`selectionMode="multiple"`).
+    Multiple(&'a mut Vec<String>),
+}
+
+impl PickValue<'_> {
+    /// The picked ids, each once.
+    pub(crate) fn ids(&self) -> Vec<String> {
+        match self {
+            Self::Single(value) => value.iter().cloned().collect(),
+            Self::Multiple(values) => {
+                let mut seen: Vec<String> = Vec::new();
+                for id in values.iter() {
+                    if !seen.contains(id) {
+                        seen.push(id.clone());
+                    }
+                }
+                seen
+            }
+        }
+    }
+
+    pub(crate) fn is_multiple(&self) -> bool {
+        matches!(self, Self::Multiple(_))
+    }
+}
+
 /// Every option of `entries`, sections opened, in list order.
 pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOption> {
     entries.iter().flat_map(|entry| match entry {
@@ -176,6 +208,14 @@ pub(crate) fn filtered_entries<'e>(
         return std::borrow::Cow::Borrowed(entries);
     }
     let keeps = |option: &PickerOption| option.label.to_lowercase().contains(&needle);
+    keep_entries(entries, keeps).into()
+}
+
+/// The entries whose options `keeps` holds; sections left empty are dropped.
+pub(crate) fn keep_entries(
+    entries: &[PickerEntry],
+    keeps: impl Fn(&PickerOption) -> bool,
+) -> Vec<PickerEntry> {
     entries
         .iter()
         .filter_map(|entry| match entry {
@@ -195,8 +235,7 @@ pub(crate) fn filtered_entries<'e>(
                 })
             }
         })
-        .collect::<Vec<_>>()
-        .into()
+        .collect()
 }
 
 /// `text` folded for comparing labels: case and composition ignored.
@@ -280,6 +319,8 @@ pub(crate) struct RowLook<'q> {
     pub query: Option<&'q TextMatchQuery>,
     /// Indents the row and draws its expand button: a tree select's row.
     pub tree: Option<tree::TreeLook>,
+    /// Shown disabled although the option is not: a multiple select at its cap.
+    pub blocked: bool,
 }
 
 /// What a press on an option row reached.
@@ -304,9 +345,29 @@ pub(crate) fn option_row(
     option: &PickerOption,
     look: &RowLook<'_>,
 ) -> RowParts {
+    let disabled = option.disabled || look.blocked;
+    let width = ui.available_width();
+    // A row scrolled out of the list keeps the height it last had and its accessibility node,
+    // but lays out no text (RC-SELECT-FIELD-3.1, RC-COMBOBOX-2.1).
+    let kept_id = id.with("height");
+    let kept_key = row_height_key(option, look, width);
+    if let Some((key, height)) = ui.data(|data| data.get_temp::<(u64, f32)>(kept_id))
+        && key == kept_key
+    {
+        let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
+        if !ui.is_rect_visible(rect) {
+            ui.allocate_exact_size(rect.size(), Sense::hover());
+            let response = ui.interact(rect, id, row_sense(disabled));
+            describe_row(ui, &response, option, look, disabled);
+            return RowParts {
+                row: response,
+                expand: None,
+                check: None,
+            };
+        }
+    }
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    let width = ui.available_width();
     let min_height = look.size.control_height(tokens);
     let font = theme.control_font(look.size, Weight::Regular);
     let icon = look.size.icon_size(tokens);
@@ -333,7 +394,7 @@ pub(crate) fn option_row(
         theme.text()
     };
     let fade = |color: Color32| {
-        if option.disabled {
+        if disabled {
             theme.disabled(color)
         } else {
             color
@@ -379,40 +440,9 @@ pub(crate) fn option_row(
         label.size().y + description.as_ref().map_or(0.0, |galley| galley.size().y);
     let height = (content_height + 4.0).max(min_height);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let sense = if option.disabled {
-        Sense::hover()
-    } else {
-        Sense::CLICK
-    };
-    let response = ui.interact(rect, id, sense);
-    response.widget_info(|| {
-        let mut name = option.label.clone();
-        if let Some(suffix) = &option.suffix {
-            name.push(' ');
-            name.push_str(suffix);
-        }
-        if let Some(description) = &option.description {
-            name.push(' ');
-            name.push_str(description);
-        }
-        let role = if look.tree.is_some() {
-            Role::TreeItem
-        } else {
-            Role::ListBoxOption
-        };
-        WidgetInfo::selected(role, !option.disabled, look.selected, name)
-    });
-    // A list option reports its choice as `aria-selected`, which egui leaves out.
-    let tree = look.tree;
-    ui.ctx().accesskit_node_builder(id, |node| {
-        node.set_selected(look.selected);
-        if let Some(tree) = tree {
-            node.set_level(tree.depth + 1);
-            if let Some(expanded) = tree.branch {
-                node.set_expanded(expanded);
-            }
-        }
-    });
+    ui.data_mut(|data| data.insert_temp(kept_id, (kept_key, height)));
+    let response = ui.interact(rect, id, row_sense(disabled));
+    describe_row(ui, &response, option, look, disabled);
     let top = rect.center().y - content_height / 2.0;
     let first_line = top + label.size().y / 2.0;
     let mut x = rect.left() + 8.0;
@@ -427,7 +457,7 @@ pub(crate) fn option_row(
         }
         x += 20.0 + 4.0;
     }
-    if look.tree.is_some() && look.checkbox.is_some() && !option.disabled {
+    if look.tree.is_some() && look.checkbox.is_some() && !disabled {
         let box_rect = Rect::from_min_size(pos2(x, first_line - 10.0), vec2(16.0, 20.0));
         check = Some(ui.interact(box_rect, id.with("check"), Sense::CLICK));
     }
@@ -468,7 +498,7 @@ pub(crate) fn option_row(
                     indeterminate: look.tree.is_some_and(|tree| tree.partial),
                     invalid: false,
                     hovered: look.highlighted,
-                    enabled: !option.disabled,
+                    enabled: !disabled,
                 },
                 &theme,
             );
@@ -516,6 +546,69 @@ pub(crate) fn option_row(
         expand,
         check,
     }
+}
+
+/// The sense of an option row.
+fn row_sense(disabled: bool) -> Sense {
+    if disabled {
+        Sense::hover()
+    } else {
+        Sense::CLICK
+    }
+}
+
+/// What a row's kept height was measured for: the option's texts and the list's width.
+fn row_height_key(option: &PickerOption, look: &RowLook<'_>, width: f32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    option.label.hash(&mut hasher);
+    option.suffix.hash(&mut hasher);
+    option.description.hash(&mut hasher);
+    option.icon.is_some().hash(&mut hasher);
+    option.avatar.is_some().hash(&mut hasher);
+    look.size.hash(&mut hasher);
+    look.checkbox.is_some().hash(&mut hasher);
+    look.tree.map(|tree| tree.depth).hash(&mut hasher);
+    width.to_bits().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Names an option row and reports its choice, drawn or not.
+fn describe_row(
+    ui: &Ui,
+    response: &Response,
+    option: &PickerOption,
+    look: &RowLook<'_>,
+    disabled: bool,
+) {
+    response.widget_info(|| {
+        let mut name = option.label.clone();
+        if let Some(suffix) = &option.suffix {
+            name.push(' ');
+            name.push_str(suffix);
+        }
+        if let Some(description) = &option.description {
+            name.push(' ');
+            name.push_str(description);
+        }
+        let role = if look.tree.is_some() {
+            Role::TreeItem
+        } else {
+            Role::ListBoxOption
+        };
+        WidgetInfo::selected(role, !disabled, look.selected, name)
+    });
+    // A list option reports its choice as `aria-selected`, which egui leaves out.
+    let tree = look.tree;
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_selected(look.selected);
+        if let Some(tree) = tree {
+            node.set_level(tree.depth + 1);
+            if let Some(expanded) = tree.branch {
+                node.set_expanded(expanded);
+            }
+        }
+    });
 }
 
 /// `.ui-combobox__section-header`: `padding: 4px 8px 2px`, xs strong muted.

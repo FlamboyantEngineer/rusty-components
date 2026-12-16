@@ -273,7 +273,7 @@ impl<'a> DashboardGrid<'a> {
         mut content: impl FnMut(&mut Ui, &DashboardItem),
     ) -> DashboardGridResponse {
         let id = ui.make_persistent_id(("dashboard-grid", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let theme = Theme::of(ui);
         let announcer = self
             .announcer
@@ -391,7 +391,7 @@ impl<'a> DashboardGrid<'a> {
         if out.repaint {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        crate::common::memory::put_state(ui.ctx(), id, memory);
         DashboardGridResponse {
             response,
             changed: out.changed,
@@ -756,17 +756,9 @@ impl Run<'_> {
         self.commit(ui, tile, &next, kind);
     }
 
-    /// The tile's context menu (RC-DASHBOARD-GRID-5.1).
-    fn tile_menu(
-        &mut self,
-        ui: &Ui,
-        tile: &DashboardTile,
-        item: &DashboardItem,
-        group: &Response,
-        rect: Rect,
-    ) {
-        let entries: Vec<MenuEntry> = self
-            .menu
+    /// The entries of `tile`'s menu: the built-in actions while editable, then the owner's.
+    fn tile_entries(&self, tile: &DashboardTile) -> Vec<MenuEntry> {
+        self.menu
             .iter()
             .filter_map(|entry| match entry {
                 DashboardTileMenuEntry::Builtin(action) if self.editable => {
@@ -784,32 +776,38 @@ impl Run<'_> {
                 DashboardTileMenuEntry::Builtin(_) => None,
                 DashboardTileMenuEntry::Entry(entry) => Some(entry.clone()),
             })
-            .collect();
-        if entries.is_empty() {
+            .collect()
+    }
+
+    /// The tile's context menu (RC-DASHBOARD-GRID-5.1).
+    fn tile_menu(
+        &mut self,
+        ui: &Ui,
+        tile: &DashboardTile,
+        item: &DashboardItem,
+        group: &Response,
+        rect: Rect,
+    ) {
+        let has_entries = self.menu.iter().any(|entry| {
+            matches!(entry, DashboardTileMenuEntry::Entry(_))
+                || (self.editable && matches!(entry, DashboardTileMenuEntry::Builtin(_)))
+        });
+        if !has_entries {
             return;
         }
 
-        // Shift+F10 or the Context Menu key with focus inside the tile.
+        // Shift+F10 or the Context Menu key with focus inside the tile. The entries are built
+        // only while the menu shows.
         let focus_inside = ui.memory(egui::Memory::focused).is_some_and(|focused| {
             ui.ctx()
                 .read_response(focused)
                 .is_some_and(|response| rect.contains(response.rect.center()))
         });
-        let open_keys = focus_inside
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::SHIFT, Key::F10)
-                    || input.consume_key(Modifiers::NONE, Key::Menu)
-            });
-        let chosen = crate::context_menu(group, |menu| {
+        let chosen = crate::menu::context_menu_keyed(group, focus_inside, |menu| {
+            let entries = self.tile_entries(tile);
             crate::menu_entries::show_entries(menu, &entries)
         })
-        .flatten()
-        .or_else(|| {
-            crate::menu::keyed_context_menu(group, open_keys, |menu| {
-                crate::menu_entries::show_entries(menu, &entries)
-            })
-            .flatten()
-        });
+        .flatten();
         let Some(action) = chosen else {
             return;
         };

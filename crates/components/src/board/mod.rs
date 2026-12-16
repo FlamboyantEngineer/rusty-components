@@ -303,7 +303,7 @@ impl<T> Board<'_, T> {
     #[allow(clippy::too_many_lines)] // One pass over headers, lanes and cells.
     pub fn show(mut self, ui: &mut Ui, mut card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
         let id = ui.make_persistent_id(("board", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         if !memory.seeded {
             memory.seeded = true;
             memory.collapsed_columns = self.collapsed_columns.iter().cloned().collect();
@@ -638,7 +638,7 @@ impl<T> Board<'_, T> {
         let label = self.label.clone();
         response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
         out.response = response;
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        crate::common::memory::put_state(ui.ctx(), id, memory);
         self.column_actions = None;
         out
     }
@@ -1034,6 +1034,12 @@ impl<T> Board<'_, T> {
         };
         if (measured - height).abs() > 0.5 {
             memory.heights.insert(key.to_owned(), measured);
+            // Forget the heights of cards the board no longer holds, so the map stays bounded.
+            if memory.heights.len() > place.keys.len() {
+                let kept: std::collections::HashSet<&str> =
+                    place.keys.iter().map(String::as_str).collect();
+                memory.heights.retain(|key, _| kept.contains(key.as_str()));
+            }
             ui.ctx().request_repaint();
         }
         if focus_visible(&response) {

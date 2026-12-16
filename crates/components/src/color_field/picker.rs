@@ -148,7 +148,7 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
         response.request_focus();
     }
     if response.has_focus() {
-        lock_arrows(ui, id);
+        crate::fit::hold_arrows_of(ui, id);
         let (x, y) = ui.input_mut(|input| {
             let mut x = 0.0;
             let mut y = 0.0;
@@ -249,7 +249,7 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
         response.request_focus();
     }
     if response.has_focus() {
-        lock_arrows(ui, id);
+        crate::fit::hold_arrows_of(ui, id);
         ui.input_mut(|input| {
             for (key, step) in [
                 (Key::ArrowRight, 1.0),
@@ -466,7 +466,7 @@ impl Panel {
         };
         if response.has_focus() {
             if channel.is_some() {
-                lock_arrows(ui, response.id);
+                crate::fit::hold_arrows_of(ui, response.id);
             }
             let (enter, step) = ui.input_mut(|input| {
                 let mut step = 0.0;
@@ -515,20 +515,6 @@ impl Panel {
 /// Where `at` falls between `start` and `end`, from 0 to 1.
 fn fraction(at: f32, start: f32, end: f32) -> f32 {
     ((at - start) / (end - start)).clamp(0.0, 1.0)
-}
-
-/// Keeps the arrow keys on a focused control rather than egui's directional focus moves.
-fn lock_arrows(ui: &Ui, id: Id) {
-    ui.memory_mut(|memory| {
-        memory.set_focus_lock_filter(
-            id,
-            egui::EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                ..Default::default()
-            },
-        );
-    });
 }
 
 /// Indexes a mesh of `rows + 1` rows of `columns + 1` vertices into triangles.

@@ -1,5 +1,6 @@
 //! Hover card (`specs/HOVER-CARD.md`).
 
+use crate::common::access::accesskit_node;
 use std::time::Duration;
 
 use egui::{Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
@@ -24,7 +25,7 @@ enum Phase {
 }
 
 /// The cards' shared state: the open one, and until when a neighbour opens without the delay.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Shared {
     current: Option<Id>,
     warm_until: f64,
@@ -137,6 +138,25 @@ impl HoverCard {
         trigger: &Response,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> HoverCardResponse<R> {
+        let mut content = Some(content);
+        let mut inner = None;
+        let shown = self.show_dyn(trigger, &mut |ui| {
+            inner = content.take().map(|content| content(ui));
+        });
+        HoverCardResponse {
+            open: shown.open,
+            changed: shown.changed,
+            placement: shown.placement,
+            inner: shown.inner.and(inner),
+        }
+    }
+
+    /// [`HoverCard::show`]'s body, compiled once.
+    fn show_dyn(
+        self,
+        trigger: &Response,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> HoverCardResponse<()> {
         let ctx = trigger.ctx.clone();
         let id = trigger.id.with(self.id);
         let phase_id = id.with("phase");
@@ -216,13 +236,12 @@ impl HoverCard {
                 min_width: 0.0,
                 frame: panel_frame(&theme, Margin::same(12)),
             };
-            let (result, rect, side, _) =
-                float.show(&ctx, id.with("card"), Order::Foreground, |ui| {
-                    focus.anchor(ui, Role::Dialog, &label, InitialFocus::None);
-                    content(ui)
-                });
+            let ((), rect, side, _) = float.show(&ctx, id.with("card"), Order::Foreground, |ui| {
+                focus.anchor(ui, Role::Dialog, &label, InitialFocus::None);
+                content(ui);
+            });
             ctx.data_mut(|data| data.insert_temp(card_rect_id, rect));
-            inner = Some(result);
+            inner = Some(());
             placement = side;
             if take_escape(&ctx, id) {
                 phase = Phase::Dismissed;
@@ -242,14 +261,13 @@ impl HoverCard {
             ctx.data_mut(|data| data.remove::<Rect>(card_rect_id));
         }
         if open {
-            ctx.accesskit_node_builder(trigger.id, |node| {
+            accesskit_node(&ctx, trigger.id, &mut |node| {
                 node.set_expanded(true);
             });
         }
-        ctx.data_mut(|data| {
-            data.insert_temp(phase_id, phase);
-            data.insert_temp(shared_id(), shared);
-        });
+        // At rest (closed, nothing changing) the card writes nothing.
+        crate::common::memory::store_if_changed(&ctx, phase_id, phase);
+        crate::common::memory::store_if_changed(&ctx, shared_id(), shared);
         HoverCardResponse {
             open,
             changed: open != was_open,

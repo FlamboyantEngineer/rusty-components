@@ -9,6 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
 use crate::choice::{CheckMark, paint_checkbox_mark, paint_focus_outline};
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::{focus_visible, galley};
 use crate::heading::next_level;
 use crate::search_field::SearchField;
@@ -286,7 +287,7 @@ impl<'a> FacetList<'a> {
                 );
                 let group = ui.interact(options.response.rect, id.with("group"), Sense::hover());
                 let label = self.label.clone();
-                group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+                widget_info(&group, &|| WidgetInfo::labeled(Role::Group, true, &label));
                 if page.matches == 0 {
                     let empty = galley(
                         ui,
@@ -294,7 +295,7 @@ impl<'a> FacetList<'a> {
                         theme.font(theme.tokens.font_size_md, Weight::Regular),
                     );
                     let (rect, response) = ui.allocate_exact_size(empty.size(), Sense::hover());
-                    response.widget_info(|| {
+                    widget_info(&response, &|| {
                         WidgetInfo::labeled(Role::Label, true, crate::strings::NO_RESULTS)
                     });
                     ui.painter().galley(rect.min, empty, theme.muted());
@@ -311,8 +312,7 @@ impl<'a> FacetList<'a> {
                             .size(Size::Sm),
                     );
                     let expanded = page.next == 0;
-                    ui.ctx()
-                        .accesskit_node_builder(toggle.id, |node| node.set_expanded(expanded));
+                    accesskit_node(ui.ctx(), toggle.id, &mut |node| node.set_expanded(expanded));
                     focus_inside |= toggle.has_focus();
                     if toggle.clicked() {
                         let pages = if page.next > 0 { pages + 1 } else { 0 };
@@ -348,9 +348,12 @@ impl<'a> FacetList<'a> {
         let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
         let level = next_level(ui);
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &label));
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_level(usize::from(level)));
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Heading, true, &label)
+        });
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_level(usize::from(level));
+        });
         ui.painter().galley(rect.min, text, theme.muted());
     }
 }
@@ -397,7 +400,9 @@ fn facet_option(
         Some(count) => format!("{}, {count}", option.label),
         None => option.label.clone(),
     };
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, checked, &name));
+    widget_info(&response, &|| {
+        WidgetInfo::selected(Role::CheckBox, enabled, checked, &name)
+    });
     if ui.is_rect_visible(rect) {
         let mark = Rect::from_min_size(
             pos2(rect.min.x, rect.center().y - mark_side / 2.0),

@@ -8,6 +8,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{Button, Checkbox, Input, Radio, Variant, common::row_with_trail, strings};
 
 /// One option of a [`QuestionAnswer::Choices`] question.
@@ -323,7 +324,7 @@ impl<'a> Questionnaire<'a> {
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 if let Some(label) = &label {
-                    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                         node.set_role(egui::accesskit::Role::Form);
                         node.set_label(label.clone());
                     });
@@ -500,16 +501,16 @@ fn progress(ui: &mut Ui, theme: &Theme, position: usize, count: usize) {
         )
         .selectable(false),
     );
-    response.widget_info(|| {
+    widget_info(&response, &|| {
         WidgetInfo::labeled(egui::Role::ProgressIndicator, true, strings::QUESTION_STEPS)
     });
     #[allow(clippy::cast_precision_loss)]
-    ui.ctx().accesskit_node_builder(response.id, |node| {
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_label(strings::QUESTION_STEPS);
         node.set_min_numeric_value(1.0);
         node.set_max_numeric_value(count as f64);
         node.set_numeric_value(position as f64);
-        node.set_value(text);
+        node.set_value(text.as_str());
     });
 }
 
@@ -548,7 +549,7 @@ fn item(
     let mut drawn = Drawn::default();
     let enabled = !question.disabled;
     ui.scope_builder(UiBuilder::new().id_salt(id), |ui| {
-        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
             node.set_role(egui::accesskit::Role::Group);
             node.set_label(question.title.clone());
             if let Some(description) = &question.description {
@@ -650,7 +651,7 @@ fn choices(
 ) {
     let tokens = theme.tokens;
     ui.scope(|ui| {
-        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
             node.set_role(if multiple {
                 egui::accesskit::Role::Group
             } else {

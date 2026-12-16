@@ -304,7 +304,7 @@ impl PersonPart<'_> {
         } else {
             Role::Label
         };
-        response.widget_info(|| WidgetInfo::labeled(role, true, &name));
+        crate::common::access::widget_info(&response, &|| WidgetInfo::labeled(role, true, &name));
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             if let Some(person) = avatar {
@@ -350,7 +350,7 @@ impl PersonPart<'_> {
                     .open
             }
         };
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_expanded(open);
         });
         (response, open)

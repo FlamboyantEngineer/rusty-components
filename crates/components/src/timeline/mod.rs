@@ -421,7 +421,7 @@ impl<'a> Timeline<'a> {
             // (RC-TIMELINE-3.2).
             return table::show(self, ui, id);
         }
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let shown = visible_rows(self.rows, &memory.collapsed);
         let row_index: HashMap<&str, usize> = shown
             .iter()
@@ -523,13 +523,14 @@ impl<'a> Timeline<'a> {
                 Weight::Regular
             };
             let name_left = toggle_rect.max.x + 4.0;
-            let name = truncated(
+            let name = crate::fit::one_line(
                 &list_ui,
                 &row.row.label,
                 theme.font(tokens.font_size_md, weight),
                 theme.text(),
                 rect.max.x - 8.0 - name_left,
-            );
+            )
+            .0;
             list_ui.painter().galley(
                 pos2(name_left, rect.center().y - name.size().y / 2.0),
                 name,
@@ -934,7 +935,7 @@ impl<'a> Timeline<'a> {
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let label = self.label.clone();
         response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
             response,
             change,
@@ -1039,22 +1040,6 @@ fn describe(
     parts.join(". ")
 }
 
-/// `text` laid out on one line, cut with an ellipsis at `width`.
-fn truncated(
-    ui: &Ui,
-    text: &str,
-    font: egui::FontId,
-    color: Color32,
-    width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        text.to_owned(),
-        egui::TextFormat::simple(font, color),
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
-}
-
 /// Draws a bar or a milestone (`.ui-timeline__item`).
 #[allow(clippy::fn_params_excessive_bools)] // Its states.
 fn paint_item(
@@ -1095,7 +1080,8 @@ fn paint_item(
             };
             painter.rect_stroke(rect, radius, stroke, kind);
             // `padding: 0 8px`, the label cut at the bar's end.
-            let galley = truncated(ui, &item.label, font, theme.text(), rect.width() - 16.0);
+            let galley =
+                crate::fit::one_line(ui, &item.label, font, theme.text(), rect.width() - 16.0).0;
             ui.painter_at(rect).galley(
                 pos2(rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0),
                 galley,

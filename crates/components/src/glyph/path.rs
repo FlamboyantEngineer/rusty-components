@@ -1,6 +1,11 @@
 //! A small SVG path reader: the commands the glyph paths use (M L H V C S Q T A Z, absolute and
 //! relative), flattened into polylines.
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+};
+
 use egui::{Pos2, Vec2, pos2, vec2};
 
 /// One subpath, flattened.
@@ -211,6 +216,23 @@ impl Builder {
 }
 
 /// Flattens SVG path data into subpaths, with curve segments no longer than about `tolerance`.
+/// Flattened path data by the address and length of its text.
+type Flattened = HashMap<(usize, usize), Arc<[Subpath]>>;
+
+/// The path data `data`, built into the binary, flattened at the glyphs' tolerance (a quarter of
+/// a view box unit) once and kept: painting a glyph maps the kept points into its rect instead of
+/// reading the path text again (the flattening does not depend on the rect).
+pub(crate) fn flattened(data: &'static str) -> Arc<[Subpath]> {
+    static FLAT: Mutex<Option<Flattened>> = Mutex::new(None);
+    let key = (data.as_ptr() as usize, data.len());
+    let mut flat = FLAT.lock().unwrap_or_else(PoisonError::into_inner);
+    Arc::clone(
+        flat.get_or_insert_with(HashMap::new)
+            .entry(key)
+            .or_insert_with(|| flatten(data, 0.25).into()),
+    )
+}
+
 pub(crate) fn flatten(data: &str, tolerance: f32) -> Vec<Subpath> {
     let mut reader = Reader {
         bytes: data.as_bytes(),

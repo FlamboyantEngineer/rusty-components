@@ -3,9 +3,10 @@
 
 use std::fmt;
 
+use crate::common::keys::{CommitKeys, CommitRule, commit_keys};
 use egui::{
-    Event, Frame, IdSalt, ImeEvent, Key, Margin, Modifiers, Response, RichText, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, Widget as _, vec2,
+    Frame, IdSalt, Key, Margin, Modifiers, Response, RichText, Sense, Stroke, StrokeKind, TextEdit,
+    Ui, Widget as _, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -137,31 +138,11 @@ impl<'a> InlineTextField<'a> {
         }
 
         // Enter and Escape, read before the text edit; an input method's own Enter is left alone.
-        let mut enter = false;
-        let mut escape = false;
-        if draft.focused && !self.read_only {
-            ui.input(|input| {
-                for event in &input.events {
-                    match event {
-                        Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                            draft.composing = !text.is_empty();
-                        }
-                        Event::Ime(ImeEvent::Commit(_)) => draft.composing = false,
-                        Event::Key {
-                            key: Key::Enter,
-                            pressed: true,
-                            ..
-                        } if !draft.composing => enter = true,
-                        Event::Key {
-                            key: Key::Escape,
-                            pressed: true,
-                            ..
-                        } if !draft.composing => escape = true,
-                        _ => {}
-                    }
-                }
-            });
-        }
+        let CommitKeys { enter, escape } = if draft.focused && !self.read_only {
+            commit_keys(ui, &mut draft.composing, CommitRule::default())
+        } else {
+            CommitKeys::default()
+        };
         // The keys are the field's: a host reading them after it sees nothing
         // (RC-INLINE-TEXT-FIELD-1.5).
         if enter || escape {
