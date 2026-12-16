@@ -1,7 +1,10 @@
 //! The parts around chat messages: quotes, date separators, the unread divider, typing indicators
 //! and read receipts (RC-CHAT-TRANSCRIPT-5).
 
-use egui::{Align, Rect, Response, Role, Sense, Stroke, Ui, Widget, WidgetInfo, pos2, vec2};
+use egui::{
+    Align, Color32, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, Widget, WidgetInfo,
+    pos2, vec2,
+};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
@@ -293,24 +296,14 @@ impl Widget for ChatTypingIndicator {
             return response;
         }
         let color = theme.muted();
-        let painter = ui.painter();
-        let time = ui.input(|i| i.time) as f32;
-        let period = tokens.duration_loop.max(0.1);
-        let reduce = crate::motion::reduced(ui.ctx());
-        for dot in 0..3 {
-            // Opacity .35 to 1 and back over the first 60% of the loop, each dot later.
-            let phase = ((time - dot as f32 * period / 6.0) / period).rem_euclid(1.0);
-            let opacity = if reduce || phase > 0.6 {
-                0.35
-            } else {
-                0.35 + 0.65 * (1.0 - (phase - 0.3).abs() / 0.3)
-            };
-            let center = pos2(rect.min.x + 2.5 + dot as f32 * 8.0, rect.center().y);
-            painter.circle_filled(center, 2.5, color.gamma_multiply(opacity));
-        }
-        if !reduce {
-            ui.ctx().request_repaint();
-        }
+        pulse_dots(
+            ui,
+            ui.painter(),
+            pos2(rect.min.x, rect.center().y),
+            5.0,
+            3.0,
+            color,
+        );
         let x = rect.min.x + 3.0 * 5.0 + 2.0 * 3.0 + 6.0;
         let mut job = egui::text::LayoutJob::single_section(
             words.clone(),
@@ -384,5 +377,49 @@ impl Widget for ChatReadReceipts {
                 });
             });
         button.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+}
+
+/// Three dots pulsing in turn from `start`, the middle of their left edge (`ref-chat-typing`,
+/// `ref-chat-list-activity`): each rests at 35% and peaks at 30% of the loop, a sixth of the
+/// loop after the one before, and rests under reduced motion (RC-MOTION-1.3). Off screen they
+/// neither paint nor ask for frames.
+pub(crate) fn pulse_dots(
+    ui: &Ui,
+    painter: &Painter,
+    start: Pos2,
+    dot: f32,
+    gap: f32,
+    color: Color32,
+) {
+    let rect = Rect::from_min_size(
+        pos2(start.x, start.y - dot / 2.0),
+        vec2(3.0 * dot + 2.0 * gap, dot),
+    );
+    if !painter.is_visible() || !painter.clip_rect().intersects(rect) {
+        return;
+    }
+    let time = ui.input(|input| input.time);
+    let duration = f64::from(Theme::of(ui).tokens.duration_loop.max(0.001));
+    let still = crate::motion::reduced(ui.ctx());
+    for index in 0..3u8 {
+        let phase = ((time / duration) - f64::from(index) / 6.0).rem_euclid(1.0);
+        let peak = if still || phase > 0.6 {
+            0.0
+        } else {
+            1.0 - (phase - 0.3).abs() / 0.3
+        };
+        let center = pos2(
+            start.x + f32::from(index) * (dot + gap) + dot / 2.0,
+            start.y,
+        );
+        painter.circle_filled(
+            center,
+            dot / 2.0,
+            color.gamma_multiply(0.35 + 0.65 * peak as f32),
+        );
+    }
+    if !still {
+        ui.ctx().request_repaint();
     }
 }
