@@ -176,8 +176,6 @@ impl DonutChart {
                     let share = segment.amount() / total;
                     let end = (start + share as f32).min(1.0);
                     let color = series_color(&theme, *slot, segment.tone);
-                    let value = format::number(segment.amount());
-                    let percent = format::percent(share);
                     marks.push(Mark {
                         key: (segment.id.clone(), 0),
                         row: 0,
@@ -189,27 +187,40 @@ impl DonutChart {
                             start,
                             end,
                         },
-                        name: format!("{}: {value}, {percent}", segment.label),
-                        tip: Tip {
-                            title: None,
-                            color,
-                            label: segment.label.clone(),
-                            value: format!("{value} ({percent})"),
-                        },
+                        color,
                     });
                     start = end;
                 }
-                let state =
-                    marks::interact(ui, id, memory, &marks, Nav::Series { swap: false }, rect);
+                let describe = |at: usize| {
+                    let segment = shown[at].1;
+                    let value = format::number(segment.amount());
+                    let percent = format::percent(segment.amount() / total);
+                    let name = format!("{}: {value}, {percent}", segment.label);
+                    let tip = Tip {
+                        title: None,
+                        label: segment.label.clone(),
+                        value: format!("{value} ({percent})"),
+                    };
+                    (name, tip)
+                };
+                let state = marks::interact(
+                    ui,
+                    id,
+                    memory,
+                    &marks,
+                    Nav::Series { swap: false },
+                    rect,
+                    &describe,
+                );
                 let painter = ui.painter();
                 for (index, mark) in marks.iter().enumerate() {
                     let Hit::Slice { start, end, .. } = mark.hit else {
                         continue;
                     };
                     let fill = if state.is_active(index) {
-                        mark.tip.color.gamma_multiply(0.8)
+                        mark.color.gamma_multiply(0.8)
                     } else {
-                        mark.tip.color
+                        mark.color
                     };
                     let stroke = if state.has_ring(index) {
                         Stroke::new(3.0, theme.focus())

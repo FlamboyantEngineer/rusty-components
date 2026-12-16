@@ -304,19 +304,12 @@ impl CalendarHeatmap {
                 ),
                 _ => theme.canvas(),
             };
-            let text = Self::day_text(state);
             marks.push(Mark {
                 key: (String::new(), offset as usize),
                 row: 0,
                 along: offset as f64,
                 hit: Hit::Rect(Rect::from_min_size(at, Vec2::splat(cell))),
-                name: format!("{}: {text}", date.medium()),
-                tip: Tip {
-                    title: Some(date.medium()),
-                    color: fill,
-                    label: String::new(),
-                    value: text,
-                },
+                color: fill,
             });
             states.push(state);
         }
@@ -331,7 +324,18 @@ impl CalendarHeatmap {
                 );
             }
         }
-        let state = marks::interact(ui, id, memory, &marks, Nav::Calendar, rect);
+        let describe = |at: usize| {
+            let date = first.add_days(i64::try_from(marks[at].key.1).unwrap_or_default());
+            let text = Self::day_text(states[at]);
+            let name = format!("{}: {text}", date.medium());
+            let tip = Tip {
+                title: Some(date.medium()),
+                label: String::new(),
+                value: text,
+            };
+            (name, tip)
+        };
+        let state = marks::interact(ui, id, memory, &marks, Nav::Calendar, rect, &describe);
         let painter = ui.painter();
         for (index, (mark, day)) in marks.iter().zip(&states).enumerate() {
             let Hit::Rect(square) = mark.hit else {
@@ -344,7 +348,7 @@ impl CalendarHeatmap {
             } else {
                 Stroke::new(1.0, theme.border())
             };
-            paint_square(painter, square, mark.tip.color, border, *day, &theme);
+            paint_square(painter, square, mark.color, border, *day, &theme);
         }
         if self.show_scale {
             Self::scale(ui, &levels, &states, &theme);

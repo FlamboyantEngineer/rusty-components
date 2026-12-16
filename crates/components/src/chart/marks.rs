@@ -80,24 +80,27 @@ impl Hit {
     }
 }
 
-/// What a value's tooltip shows (RC-CHART-4.4).
+/// What a value's tooltip shows beside its color swatch (RC-CHART-4.4).
 pub(crate) struct Tip {
     pub title: Option<String>,
-    pub color: Color32,
     pub label: String,
     pub value: String,
 }
 
 /// A drawn value: its identity, its series row for the keyboard, where it sits along the shared
-/// axis, its shape, its name and its tooltip.
+/// axis, its shape and its color. Its name and tooltip text come from the chart's `describe`,
+/// asked only for a screen reader and for the one active value (UIC-CHART-1.5).
 pub(crate) struct Mark {
     pub key: Key2,
     pub row: usize,
     pub along: f64,
     pub hit: Hit,
-    pub name: String,
-    pub tip: Tip,
+    pub color: Color32,
 }
+
+/// A value's name (`<series>, <place>: <value>`, RC-CHART-4.2) and tooltip, by its index among
+/// the marks.
+pub(crate) type Describe<'a> = &'a dyn Fn(usize) -> (String, Tip);
 
 /// How the arrow keys move between values.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -231,6 +234,7 @@ pub(crate) fn interact(
     marks: &[Mark],
     nav: Nav,
     area: Rect,
+    describe: Describe<'_>,
 ) -> State {
     if marks.is_empty() {
         memory.current = None;
@@ -280,7 +284,7 @@ pub(crate) fn interact(
             Sense::hover()
         };
         let response = ui.interact(mark.hit.bounds(), value_id(chart, &mark.key), sense);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &mark.name));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, describe(index).0));
         if index == current && response.has_focus() {
             focused = Some((index, focus_visible(&response)));
         }
@@ -296,7 +300,7 @@ pub(crate) fn interact(
     if let Some(index) = active
         && memory.dismissed.is_none()
     {
-        tooltip(ui, chart, &marks[index]);
+        tooltip(ui, chart, &marks[index], &describe(index).1);
     }
     State {
         active,
@@ -314,7 +318,7 @@ pub(crate) fn active_ref(marks: &[Mark], state: State) -> Option<ValueRef> {
 
 /// The tooltip: the place, a swatch in the series' color, the series and the value in strong
 /// (RC-CHART-4.4). Drawn as the default (label) tooltip: canvas text on the text color.
-fn tooltip(ui: &Ui, chart: Id, mark: &Mark) {
+fn tooltip(ui: &Ui, chart: Id, mark: &Mark, tip: &Tip) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let frame = Frame::new()
@@ -339,7 +343,7 @@ fn tooltip(ui: &Ui, chart: Id, mark: &Mark) {
     .show(|ui| {
         ui.style_mut().interaction.selectable_labels = false;
         ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-        if let Some(title) = &mark.tip.title {
+        if let Some(title) = &tip.title {
             ui.label(
                 egui::RichText::new(title)
                     .color(color.gamma_multiply(0.85))
@@ -352,19 +356,76 @@ fn tooltip(ui: &Ui, chart: Id, mark: &Mark) {
             ui.painter().rect_filled(
                 Rect::from_min_size(pos2(rect.min.x, rect.min.y), Vec2::splat(8.0)),
                 rusty_theme::radius(tokens.radius_xs),
-                mark.tip.color,
+                mark.color,
             );
-            ui.label(
-                egui::RichText::new(&mark.tip.label)
-                    .color(color)
-                    .font(regular),
-            );
+            ui.label(egui::RichText::new(&tip.label).color(color).font(regular));
             ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(&mark.tip.value)
-                    .color(color)
-                    .font(strong),
-            );
+            ui.label(egui::RichText::new(&tip.value).color(color).font(strong));
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use egui::{Pos2, RawInput, Rect, vec2};
+
+    use super::*;
+
+    /// Runs `interact` over `count` marks for one frame and counts the `describe` calls.
+    fn described(count: usize, accessibility: bool) -> usize {
+        let ctx = egui::Context::default();
+        if accessibility {
+            ctx.enable_accesskit();
+        }
+        let calls = Cell::new(0);
+        let marks: Vec<Mark> = (0..count)
+            .map(|index| Mark {
+                key: ("s".to_owned(), index),
+                row: 0,
+                along: index as f64,
+                hit: Hit::Circle(Pos2::new(10.0 + index as f32, 10.0), 3.0),
+                color: Color32::RED,
+            })
+            .collect();
+        let describe = |index: usize| {
+            calls.set(calls.get() + 1);
+            (
+                format!("s, {index}"),
+                Tip {
+                    title: None,
+                    label: "s".to_owned(),
+                    value: index.to_string(),
+                },
+            )
+        };
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+            ..RawInput::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let mut memory = Memory::default();
+            let area = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
+            interact(
+                ui,
+                Id::NULL.with("chart"),
+                &mut memory,
+                &marks,
+                Nav::Series { swap: false },
+                area,
+                &describe,
+            );
+        });
+        output.textures_delta.clear();
+        calls.get()
+    }
+
+    // RC-CHART-4.2, 4.4, UIC-CHART-1.5: names and tooltips are built only when read: none
+    // without a screen reader and nothing active, one per value with one.
+    #[test]
+    fn names_are_built_only_when_read() {
+        assert_eq!(described(1_000, false), 0);
+        assert_eq!(described(50, true), 50);
+    }
 }
