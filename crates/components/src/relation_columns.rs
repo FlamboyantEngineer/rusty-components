@@ -525,7 +525,7 @@ fn draw_column(
                 .items
                 .iter()
                 .map(|item| {
-                    let mut row = ListViewItem::new(item.id.clone(), item.text.clone());
+                    let mut row = ListViewItem::new(item.id.as_str(), item.text.as_str());
                     if let Some(direction) = column.direction {
                         let further = related(item, direction).len();
                         row = row

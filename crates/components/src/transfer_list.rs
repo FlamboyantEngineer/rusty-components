@@ -647,9 +647,9 @@ impl<'a> TransferList<'a> {
             .shown
             .iter()
             .map(|item| {
-                let mut row = ListViewItem::new(item.id.clone(), item.label.clone());
+                let mut row = ListViewItem::new(item.id.as_str(), item.label.as_str());
                 if let Some(meta) = &item.description {
-                    row = row.meta(meta.clone());
+                    row = row.meta(meta.as_str());
                 }
                 if let Some(glyph) = item.glyph {
                     row = row.glyph(glyph);
