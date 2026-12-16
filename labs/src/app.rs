@@ -55,11 +55,10 @@ pub struct Options {
 }
 
 impl Options {
-    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn]`; `lab` wins over
-    /// the lab named in the arguments, which a lab's own binary uses.
-    pub fn from_args(args: impl Iterator<Item = String>, lab: Option<Lab>) -> Self {
+    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn]`.
+    pub fn from_args(args: impl Iterator<Item = String>) -> Self {
         let mut options = Self {
-            lab: lab.unwrap_or_default(),
+            lab: Lab::default(),
             theme: ThemePreference::Light,
             flavor: Flavor::Reference,
         };
@@ -79,12 +78,11 @@ impl Options {
                         _ => Flavor::Reference,
                     };
                 }
-                name if lab.is_none() => {
+                name => {
                     if let Some(found) = Lab::from_id(name) {
                         options.lab = found;
                     }
                 }
-                _ => {}
             }
         }
         options
@@ -188,5 +186,42 @@ impl eframe::App for LabApp {
                         });
                 });
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(args: &[&str]) -> Options {
+        Options::from_args(args.iter().map(|arg| (*arg).to_owned()))
+    }
+
+    // RC-LABS-1.1, RC-LABS-1.2: the lab, theme and stylesheet come from the command line.
+    #[test]
+    fn reads_the_lab_theme_and_flavor() {
+        let options = read(&["select", "--theme", "dark", "--flavor", "shadcn"]);
+        assert_eq!(options.lab, Lab::Select);
+        assert_eq!(options.theme, ThemePreference::Dark);
+        assert_eq!(options.flavor, Flavor::Shadcn);
+    }
+
+    // RC-LABS-1.2: light and the reference stylesheet are the defaults.
+    #[test]
+    fn defaults_to_the_first_lab_in_light_reference() {
+        let options = read(&[]);
+        assert_eq!(options.lab, Lab::default());
+        assert_eq!(options.theme, ThemePreference::Light);
+        assert_eq!(options.flavor, Flavor::Reference);
+    }
+
+    // RC-LABS-1.1: an unknown lab name keeps the default lab.
+    #[test]
+    fn an_unknown_lab_keeps_the_default() {
+        assert_eq!(
+            read(&["no-such-lab", "--theme", "system"]).lab,
+            Lab::default()
+        );
+        assert_eq!(read(&["--theme", "system"]).theme, ThemePreference::System);
     }
 }

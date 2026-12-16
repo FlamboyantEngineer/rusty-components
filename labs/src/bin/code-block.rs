@@ -1,5 +1,0 @@
-//! The code block lab on its own: `cargo run -p rusty-labs --bin code-block`.
-
-fn main() -> eframe::Result {
-    rusty_labs::run_native(Some(rusty_labs::Lab::CodeBlock))
-}

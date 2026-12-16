@@ -138,7 +138,7 @@ impl<'a> ChatStatusLine<'a> {
                         scaled,
                         theme.muted().gamma_multiply(1.0 - 0.45 * eased),
                     );
-                    if !crate::motion::reduced(ui.ctx()) {
+                    if !crate::motion::reduced(ui.ctx()) && ui.is_rect_visible(icon_rect) {
                         ui.ctx().request_repaint();
                     }
                 }

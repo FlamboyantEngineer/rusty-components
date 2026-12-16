@@ -7,8 +7,8 @@ mod body;
 mod format;
 
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Frame, Id, Margin, Pos2, Rect, Response, Sense, Stroke,
-    Ui, Vec2, WidgetInfo, accesskit::Role, text::LayoutJob, vec2,
+    Align2, Color32, CornerRadius, FontId, Frame, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, accesskit::Role, text::LayoutJob, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -451,18 +451,26 @@ impl<'a> ChatToolCall<'a> {
 /// The trigger's accessible name: the label, the target, the status, the long duration and the
 /// badge.
 fn accessible_name(data: &ToolCallData, label: &str) -> String {
-    let mut parts = vec![label.to_owned()];
-    parts.extend(data.target.clone().filter(|target| !target.is_empty()));
-    parts.push(strings::tool_call_status(data.status.key()).to_owned());
-    parts.extend(data.duration_ms.map(duration_long));
+    let mut name = label.to_owned();
+    let mut add = |part: &str| {
+        name.push(' ');
+        name.push_str(part);
+    };
+    if let Some(target) = data.target.as_deref().filter(|target| !target.is_empty()) {
+        add(target);
+    }
+    add(strings::tool_call_status(data.status.key()));
+    if let Some(duration) = data.duration_ms {
+        add(&duration_long(duration));
+    }
     if data
         .approval
         .as_ref()
         .is_some_and(|approval| approval.auto_approved)
     {
-        parts.push(strings::TOOL_CALL_AUTO_APPROVED.to_owned());
+        add(strings::TOOL_CALL_AUTO_APPROVED);
     }
-    parts.join(" ")
+    name
 }
 
 /// The status glyph's look: a glyph or the spinner, in a color.
@@ -714,10 +722,7 @@ fn trigger(
         ),
         Sense::hover(),
     );
-    let name = name.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-    let _ = Margin::ZERO;
-    let _ = Id::NULL;
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

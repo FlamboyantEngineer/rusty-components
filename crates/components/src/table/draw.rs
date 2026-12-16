@@ -708,6 +708,8 @@ struct Run<'r, 'a, T> {
     handle_lane: Option<usize>,
     /// The keys of the page's top-level rows, the rows that move and the drop targets.
     order: Vec<String>,
+    /// The page index of each key of `order`.
+    order_at: Vec<usize>,
     /// Where the body starts on screen while the grid draws.
     body_top: f32,
     /// The top-level rows the table presents on every page, for the summary row.
@@ -813,6 +815,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             reorders: false,
             handle_lane: None,
             order: Vec::new(),
+            order_at: Vec::new(),
             body_top: 0.0,
             footer_rows: Vec::new(),
             groups: Vec::new(),
@@ -829,11 +832,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .lanes
                 .iter()
                 .position(|lane| matches!(lane, Lane::Data(_)));
-            run.order = run
+            run.order_at = run
                 .page
                 .iter()
-                .filter(|node| node.level == 1 && node.kind == NodeKind::Data && node.pin.is_none())
-                .map(|node| node.key.clone())
+                .enumerate()
+                .filter(|(_, node)| {
+                    node.level == 1 && node.kind == NodeKind::Data && node.pin.is_none()
+                })
+                .map(|(at, _)| at)
+                .collect();
+            run.order = run
+                .order_at
+                .iter()
+                .map(|&at| run.page[at].key.clone())
                 .collect();
         } else {
             run.memory.row_drag = None;
@@ -1687,13 +1698,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Whether the row `key` may move: a top-level row of the page, enabled and accepted by
     /// `can_move` (RC-TABLE-5.2).
     fn movable(&self, key: &str) -> bool {
-        if !self.reorders || self.is_disabled(key) || !self.order.iter().any(|known| known == key) {
+        if !self.reorders || self.is_disabled(key) {
             return false;
         }
-        let Some(node) = self.page.iter().find(|node| node.key == key) else {
+        let Some(at) = self.order.iter().position(|known| known == key) else {
             return false;
         };
-        self.table.can_move.as_ref().is_none_or(|can| can(node.row))
+        let row = self.page[self.order_at[at]].row;
+        self.table.can_move.as_ref().is_none_or(|can| can(row))
     }
 
     /// Whether body row `row` (from 1) draws a drag handle: a top-level row while reordering.
@@ -1841,15 +1853,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// While rows drag: the spot under the pointer, the drop when the pointer lets go, and the
     /// accent line where they would land (RC-TABLE-5.1).
     fn drag_feedback(&mut self, ui: &Ui, body_end: f32) {
+        if self.memory.row_drag.is_none() && self.memory.key_drag.is_none() {
+            return;
+        }
         let tops: Vec<(f32, f32)> = self
-            .order
+            .order_at
             .iter()
-            .filter_map(|key| {
-                let at = self.page.iter().position(|node| &node.key == key)?;
-                Some((
+            .map(|&at| {
+                (
                     self.body_top + self.tops[at],
                     self.body_top + self.tops[at + 1],
-                ))
+                )
             })
             .collect();
         if let Some(keys) = self.memory.row_drag.clone() {
@@ -2593,7 +2607,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             accesskit::Role::ColumnHeader
         };
-        let (all, some) = self.select_all_state();
+        // Only the selection lane reads the select-all state (RC-TABLE-3.1, 3.2).
+        let (all, some) = if kind == Lane::Select {
+            self.select_all_state()
+        } else {
+            (false, false)
+        };
         response.widget_info(|| WidgetInfo::labeled(role, true, &label));
         ui.ctx().accesskit_node_builder(id, |node| {
             node.set_role(role);
@@ -3148,17 +3167,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn select_all_state(&self) -> (bool, bool) {
-        let enabled: Vec<String> = self
-            .presented
-            .iter()
-            .filter(|key| !self.is_disabled(key))
-            .cloned()
-            .collect();
-        let count = enabled
-            .iter()
-            .filter(|key| self.state.selected.contains(*key))
-            .count();
-        (!enabled.is_empty() && count == enabled.len(), count > 0)
+        let (mut enabled, mut selected) = (0usize, 0usize);
+        for key in self.presented.iter().filter(|key| !self.is_disabled(key)) {
+            enabled += 1;
+            selected += usize::from(self.state.selected.contains(key));
+        }
+        (enabled > 0 && selected == enabled, selected > 0)
     }
 
     fn activate_header(&mut self, ui: &Ui, kind: Lane) {

@@ -5,7 +5,9 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/dist/web"
-cargo build --manifest-path "$root/Cargo.toml" -p rusty-labs --lib --release --target wasm32-unknown-unknown
+# The lab library is a plain rlib; only the web build asks for a cdylib.
+cargo rustc --manifest-path "$root/Cargo.toml" -p rusty-labs --lib --release \
+  --target wasm32-unknown-unknown --crate-type cdylib
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" \
   "$root/target/wasm32-unknown-unknown/release/rusty_labs.wasm"
