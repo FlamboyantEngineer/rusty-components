@@ -207,7 +207,12 @@ impl<'a> DockUserMenu<'a> {
         if expand {
             ctx.request_discard("dock user menu expands its panel");
         }
-        let opacity = crate::overlay::fade(&ctx, popup_id, open || response.clicked());
+        // Counted only on the passes the menu shows, so each opening fades in again.
+        let opacity = if open || response.clicked() {
+            crate::overlay::fade(&ctx, popup_id)
+        } else {
+            1.0
+        };
         // Opened from a rail that stays collapsed, the menu keeps its own width.
         let min_width = if compact && !placement.can_expand {
             220.0
