@@ -340,3 +340,33 @@ fn row_menu_reports_the_entry() {
         [("roots".to_owned(), "rename".to_owned())]
     );
 }
+
+// RC-TREE-3.9: a row's menu entries are asked for only while its menu opens or is open, not on
+// every frame of every row.
+#[test]
+fn row_menus_are_built_only_when_opened() {
+    use std::{cell::Cell, rc::Rc};
+    let asked = Rc::new(Cell::new(0));
+    let counter = Rc::clone(&asked);
+    let nodes = nodes();
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut TreeState| {
+            let counter = Rc::clone(&counter);
+            Tree::new("tree", "Produce")
+                .item_menu(move |node| {
+                    counter.set(counter.get() + 1);
+                    vec![("rename".to_owned(), format!("Rename {}", node.text()))]
+                })
+                .show(ui, &nodes, state, |_, _| {});
+        },
+        TreeState::default(),
+    );
+    harness.run();
+    harness.run();
+    assert_eq!(asked.get(), 0);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Roots")
+        .click_secondary();
+    harness.run();
+    assert!(asked.get() > 0);
+}
