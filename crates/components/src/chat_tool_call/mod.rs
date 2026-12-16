@@ -6,9 +6,10 @@ mod approval;
 mod body;
 mod format;
 
+use crate::common::focus_within;
 use egui::{
     Align2, Color32, CornerRadius, FontId, Frame, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
-    WidgetInfo, accesskit::Role, text::LayoutJob, vec2,
+    accesskit::Role, text::LayoutJob, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -208,15 +209,6 @@ struct Kept {
     held: bool,
     /// Focus was inside the card at the end of last frame.
     focus_inside: bool,
-}
-
-/// Whether the focused widget lies inside `rect`.
-fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
-    rect.is_some_and(|rect| {
-        ctx.memory(egui::Memory::focused)
-            .and_then(|focused| ctx.read_response(focused))
-            .is_some_and(|response| rect.contains_rect(response.rect))
-    })
 }
 
 /// One tool call: a disclosure whose trigger shows the call's status glyph, label, target,
@@ -722,7 +714,7 @@ fn trigger(
         ),
         Sense::hover(),
     );
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    crate::common::access::info_labeled(&response, Role::Button, true, name);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

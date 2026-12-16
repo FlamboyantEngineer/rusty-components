@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use egui::{
     Align, Frame, IdSalt, Layout, Margin, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder,
-    WidgetInfo, accesskit, pos2, vec2,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -940,7 +940,7 @@ impl<'a> CommentThread<'a> {
                 id.with("status"),
                 Sense::FOCUSABLE | Sense::hover(),
             );
-            chip.widget_info(|| WidgetInfo::labeled(Role::Image, true, strings::RESOLVED));
+            crate::common::access::info_labeled(&chip, Role::Image, true, strings::RESOLVED);
             crate::tooltip(chip, strings::RESOLVED);
         } else {
             ui.add(
@@ -1080,7 +1080,7 @@ impl<'a> CommentThread<'a> {
                 .join(" ");
             let (rect, _) = ui.allocate_exact_size(vec2(0.0, 0.0), Sense::hover());
             let status_response = ui.interact(rect, id.with("activity-status"), Sense::hover());
-            status_response.widget_info(|| WidgetInfo::labeled(Role::Status, true, &status));
+            crate::common::access::info_labeled(&status_response, Role::Status, true, &status);
             ui.ctx().accesskit_node_builder(status_response.id, |node| {
                 node.set_live(accesskit::Live::Polite);
             });

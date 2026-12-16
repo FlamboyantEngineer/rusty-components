@@ -79,9 +79,12 @@ pub(super) fn show(
                 }
             }
         });
-    response
-        .response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::List, true, &label));
+    crate::common::access::info_labeled(
+        &response.response,
+        egui::accesskit::Role::List,
+        true,
+        &label,
+    );
     ui.ctx()
         .accesskit_node_builder(response.response.id, |node| {
             node.set_role(egui::accesskit::Role::List);

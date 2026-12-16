@@ -55,7 +55,7 @@ impl Search {
         });
         let response = response.inner;
         let open = self.open;
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             egui::WidgetInfo::selected(
                 egui::accesskit::Role::Button,
                 true,

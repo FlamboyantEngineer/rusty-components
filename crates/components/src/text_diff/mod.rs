@@ -5,11 +5,7 @@
 mod inline;
 mod rows;
 
-use std::{
-    collections::BTreeSet,
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
-};
+use std::{collections::BTreeSet, hash::Hash, sync::Arc};
 
 use egui::{
     Align, Color32, CornerRadius, FontId, Id, IdSalt, Key, Layout, Margin, Modifiers, Rect,
@@ -29,7 +25,7 @@ pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 
 use crate::{
     Button, Glyph, Variant,
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, memory::memo, paint_focus_inset},
     sideways_scroll::scroll_sideways,
     strings,
 };
@@ -77,9 +73,6 @@ pub struct TextDiff<'a> {
 struct State {
     /// Names the pair of texts the rest belongs to.
     key: u64,
-    blocks: Arc<Vec<DiffBlock>>,
-    /// The largest line number in `blocks`, which sizes the number columns.
-    last_number: usize,
     expanded: BTreeSet<usize>,
     current: Option<usize>,
     /// A line to focus once drawn: its id and whether it sits in the new pane.
@@ -91,6 +84,13 @@ struct State {
     widgets: Vec<Rect>,
     /// The navigation's width last frame, to lay it out from the right.
     navigation: f32,
+}
+
+/// The diff of the two texts, kept in the shared memo while they stay the same.
+struct Diffed {
+    blocks: Vec<DiffBlock>,
+    /// The largest line number in `blocks`, which sizes the number columns.
+    last_number: usize,
 }
 
 /// A pane's columns, in screen points.
@@ -174,7 +174,8 @@ impl<'a> TextDiff<'a> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("rusty-text-diff", &self.id_salt));
         let mut state = self.load(ui, id);
-        let counts = count_changes(&state.blocks);
+        let diffed = self.diffed(ui, id, state.key);
+        let counts = count_changes(&diffed.blocks);
         let mut target = Self::navigation_keys(ui, &state, counts.changes);
         let root = egui::Frame::new()
             .fill(theme.canvas())
@@ -186,17 +187,16 @@ impl<'a> TextDiff<'a> {
                 Self::header(ui, &theme, &mut state, counts, &mut target);
                 if let Some(change) = target {
                     state.current = Some(change);
-                    state.focus = first_line_of(&state.blocks, change, self.layout);
+                    state.focus = first_line_of(&diffed.blocks, change, self.layout);
                 }
                 let max_height = self.max_height;
-                let blocks = Arc::clone(&state.blocks);
                 egui::ScrollArea::vertical()
                     .id_salt(id.with("scroll"))
                     .max_height(max_height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        self.body(ui, &theme, id, &blocks, &mut state);
+                        self.body(ui, &theme, id, &diffed, &mut state);
                     });
             });
         let response = root.response;
@@ -217,27 +217,31 @@ impl<'a> TextDiff<'a> {
     /// The state for these texts: the last frame's, or a fresh one when either text changed, so
     /// opened folds and the current change reset (RC-TEXT-DIFF-1.6, 2.2).
     fn load(&self, ui: &Ui, id: Id) -> State {
-        let mut hasher = DefaultHasher::new();
-        (self.old_text, self.new_text).hash(&mut hasher);
-        let key = hasher.finish();
+        let key = egui::util::hash((self.old_text, self.new_text));
         let state: Option<State> = ui.data(|data| data.get_temp(id));
         match state {
-            Some(state) if state.key == key && !state.blocks.is_empty() => state,
-            _ => {
-                let blocks = diff_blocks(self.old_text, self.new_text);
-                let last_number = blocks.iter().flat_map(block_lines).fold(0, |most, line| {
-                    most.max(line.line.old_number.unwrap_or(0))
-                        .max(line.line.new_number.unwrap_or(0))
-                });
-                State {
-                    key,
-                    blocks: Arc::new(blocks),
-                    last_number,
-                    navigation: 64.0,
-                    ..State::default()
-                }
-            }
+            Some(state) if state.key == key && state.navigation > 0.0 => state,
+            _ => State {
+                key,
+                navigation: 64.0,
+                ..State::default()
+            },
         }
+    }
+
+    /// The diff of the texts `key` names, from the shared memo.
+    fn diffed(&self, ui: &Ui, id: Id, key: u64) -> Arc<Diffed> {
+        memo(ui.ctx(), id.with("diff"), &key, || {
+            let blocks = diff_blocks(self.old_text, self.new_text);
+            let last_number = blocks.iter().flat_map(block_lines).fold(0, |most, line| {
+                most.max(line.line.old_number.unwrap_or(0))
+                    .max(line.line.new_number.unwrap_or(0))
+            });
+            Arc::new(Diffed {
+                blocks,
+                last_number,
+            })
+        })
     }
 
     /// `n` and `p` while focus is inside the diff, outside its line widgets and text inputs
@@ -323,20 +327,14 @@ impl<'a> TextDiff<'a> {
     }
 
     /// The rows inside the scrolling body: the panes' groups, lines, folds and widgets.
-    fn body(
-        &mut self,
-        ui: &mut Ui,
-        theme: &Theme,
-        id: Id,
-        blocks: &[DiffBlock],
-        state: &mut State,
-    ) {
+    fn body(&mut self, ui: &mut Ui, theme: &Theme, id: Id, diffed: &Diffed, state: &mut State) {
+        let blocks = diffed.blocks.as_slice();
         let tokens = theme.tokens;
         let split = self.layout == TextDiffLayout::Split;
         let font = theme.mono(tokens.font_size_sm);
         let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
         // `.ui-text-diff__number { min-width: 3ch; padding: 0 8px }`.
-        let digits = state.last_number.to_string().len().max(3);
+        let digits = diffed.last_number.to_string().len().max(3);
         let metrics = Metrics {
             number_width: digits as f32 * char_width + 16.0,
             font,

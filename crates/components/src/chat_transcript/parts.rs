@@ -2,8 +2,7 @@
 //! and read receipts (RC-CHAT-TRANSCRIPT-5).
 
 use egui::{
-    Align, Color32, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, Widget, WidgetInfo,
-    pos2, vec2,
+    Align, Color32, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, Widget, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -80,10 +79,10 @@ impl ChatQuote {
         let (rect, response) = ui.allocate_exact_size(size, sense);
         if self.pressable {
             let label = strings::chat_quote_label(&author, &self.excerpt);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+            crate::common::access::info_labeled(&response, Role::Button, true, &label);
         } else {
             let label = format!("{author}: {}", self.excerpt);
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
+            crate::common::access::info_labeled(&response, Role::Label, true, &label);
         }
         let fill = if self.pressable && response.is_pointer_button_down_on() {
             theme.pressed()
@@ -192,7 +191,7 @@ fn marker_line(ui: &mut Ui, words: &str, color: egui::Color32, weight: Weight) -
     let text = galley(ui, words, theme.font(tokens.font_size_xs, weight));
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, text.size().y), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
+    crate::common::access::info_labeled(&response, Role::Label, true, words);
     // `gap: 8px`; the lines take the rest.
     let x = rect.center().x - text.size().x / 2.0;
     let y = rect.center().y.round() + 0.5;
@@ -287,7 +286,7 @@ impl Widget for ChatTypingIndicator {
         let width = ui.available_width();
         // `min-height: 20px; gap: 6px`; dots 5px, 3px apart.
         let (rect, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &words));
+        crate::common::access::info_labeled(&response, Role::Label, true, &words);
         live_region(ui, response.id, Role::Status, egui::accesskit::Live::Polite);
         // A role change after the label drops it: name the status again.
         ui.ctx()
@@ -355,7 +354,7 @@ impl Widget for ChatReadReceipts {
         );
         let id = ui.make_persistent_id(("chat-read-receipts", &names));
         let button = ui.interact(group.rect, id, Sense::click());
-        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        crate::common::access::info_labeled(&button, Role::Button, true, &label);
         if focus_visible(&button) {
             let theme = Theme::of(ui);
             paint_focus_halo(

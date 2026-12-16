@@ -605,14 +605,8 @@ impl<'a> ChatMessage<'a> {
         let hovered = memory
             .rect
             .is_some_and(|rect| ui.rect_contains_pointer(rect));
-        let focus_within = focused.is_some_and(|focused| {
-            focused == id
-                || memory.rect.is_some_and(|rect| {
-                    ui.ctx()
-                        .read_response(focused)
-                        .is_some_and(|r| rect.contains_rect(r.rect))
-                })
-        });
+        let focus_within =
+            focused == Some(id) || crate::common::focus_within(ui.ctx(), memory.rect);
         let open = hovered || focus_within;
 
         let sent = self.origin == ChatOrigin::Sent;
@@ -1070,7 +1064,7 @@ impl<'a> ChatMessage<'a> {
                     // `.ui-chat-message__delivery { gap: 3px }`, a 14px glyph.
                     let size = vec2(14.0 + 3.0 + words.size().x, words.size().y.max(14.0));
                     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-                    response.widget_info(|| {
+                    crate::common::access::widget_info(&response, &|| {
                         egui::WidgetInfo::labeled(Role::Label, true, delivery.label())
                     });
                     let glyph = Rect::from_min_size(
