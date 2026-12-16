@@ -289,7 +289,7 @@ impl egui::Widget for ResizeHandle<'_> {
         }
         let value = f64::from(*self.value);
         let label = self.label.clone();
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Splitter, ui.is_enabled(), &label);
             info.value = Some(value);
             info
@@ -611,7 +611,7 @@ impl SplitView {
                 changed_end = true;
             }
             let value = separator_value(&state, &self.panes, index);
-            response.widget_info(|| {
+            crate::common::access::widget_info(&response, &|| {
                 let label = format!(
                     "Resize {} and {}",
                     self.panes[index].id,

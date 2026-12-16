@@ -355,8 +355,11 @@ impl<'a> Message<'a> {
             .accessibility_label(self.name.clone());
         ui.scope_builder(builder, |ui| {
             if self.streaming {
-                ui.ctx()
-                    .accesskit_node_builder(ui.unique_id(), egui::accesskit::Node::set_busy);
+                crate::common::access::accesskit_node(
+                    ui.ctx(),
+                    ui.unique_id(),
+                    &mut egui::accesskit::Node::set_busy,
+                );
             }
             // min-inline-size and min-block-size: 28px; gap: 8px.
             let avatar = 28.0;

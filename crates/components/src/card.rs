@@ -464,9 +464,9 @@ impl<'a> Card<'a> {
             let region = ui.unique_id();
             let label = self.title.clone();
             let busy = self.loading;
-            ui.ctx().accesskit_node_builder(region, |node| {
+            crate::common::access::accesskit_node(ui.ctx(), region, &mut |node| {
                 if !label.is_empty() {
-                    node.set_label(label);
+                    node.set_label(label.as_str());
                 }
                 if busy {
                     node.set_busy();
@@ -775,7 +775,7 @@ impl<'a> Card<'a> {
             };
             let check = ui.interact(mark.expand(2.0), selection.id, sense);
             let selected = selection.selected;
-            check.widget_info(|| {
+            crate::common::access::widget_info(&check, &|| {
                 WidgetInfo::selected(
                     Role::CheckBox,
                     selection.enabled,
@@ -863,10 +863,13 @@ impl<'a> Card<'a> {
             } else {
                 Role::Heading
             };
-            title.widget_info(|| WidgetInfo::labeled(role, true, &self.title));
+            crate::common::access::widget_info(&title, &|| {
+                WidgetInfo::labeled(role, true, &self.title)
+            });
             if role == Role::Heading {
-                ui.ctx()
-                    .accesskit_node_builder(title_id, |node| node.set_level(usize::from(level)));
+                crate::common::access::accesskit_node(ui.ctx(), title_id, &mut |node| {
+                    node.set_level(usize::from(level));
+                });
             }
             if title.clicked() {
                 result.activated = true;
@@ -915,7 +918,9 @@ impl<'a> Card<'a> {
                 block_y += 4.0;
                 let rect = Rect::from_min_size(pos2(x, block_y), galley.size());
                 let response = ui.allocate_rect(rect, Sense::hover());
-                response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+                crate::common::access::widget_info(&response, &|| {
+                    WidgetInfo::labeled(Role::Label, true, text)
+                });
                 ui.painter().galley(rect.min, galley.clone(), theme.muted());
                 block_y += galley.size().y;
             }
@@ -942,8 +947,9 @@ impl<'a> Card<'a> {
                     .selected(more_open),
             );
             let open = more_open;
-            ui.ctx()
-                .accesskit_node_builder(more.id, |node| node.set_expanded(open));
+            crate::common::access::accesskit_node(ui.ctx(), more.id, &mut |node| {
+                node.set_expanded(open);
+            });
             result.more_toggled = more.clicked();
         }
         ui.allocate_rect(
@@ -995,7 +1001,8 @@ fn toggle_button(
             )
         })
         .inner;
-    ui.ctx()
-        .accesskit_node_builder(toggle.id, |node| node.set_expanded(expanded));
+    crate::common::access::accesskit_node(ui.ctx(), toggle.id, &mut |node| {
+        node.set_expanded(expanded);
+    });
     toggle.clicked().then_some(!expanded)
 }

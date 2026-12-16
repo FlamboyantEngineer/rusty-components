@@ -398,9 +398,9 @@ impl<'a> Outline<'a> {
         let response = ui.interact(rect, id, Sense::hover());
         let busy = self.loading;
         let label = self.label.clone();
-        ui.ctx().accesskit_node_builder(id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(Role::Navigation);
-            node.set_label(label);
+            node.set_label(label.as_str());
             if busy {
                 node.set_busy();
             }
@@ -597,7 +597,7 @@ impl<'a> Outline<'a> {
                     .as_ref()
                     .map(|options| format_outline_number(&node.path, options));
                 let is_current = current_index == Some(index);
-                response.widget_info(|| {
+                crate::common::access::widget_info(&response, &|| {
                     let name = match &number {
                         Some(number) => format!("{number} {}", heading.label),
                         None => heading.label.clone(),
@@ -606,7 +606,7 @@ impl<'a> Outline<'a> {
                 });
                 let has_children = node.has_children;
                 let open = expanded[index];
-                ui.ctx().accesskit_node_builder(response.id, |builder| {
+                crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |builder| {
                     if is_current {
                         builder.set_aria_current(egui::accesskit::AriaCurrent::Location);
                     }

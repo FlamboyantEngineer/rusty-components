@@ -668,9 +668,9 @@ impl<'a> Tree<'a> {
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading && !empty;
-        ui.ctx().accesskit_node_builder(id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(Role::Tree);
-            node.set_label(label);
+            node.set_label(label.as_str());
             if multiple {
                 node.set_multiselectable();
             }
@@ -768,7 +768,9 @@ impl<'a> Tree<'a> {
             theme.muted(),
         );
         let heading = ui.interact(rect, tree.with(("heading", label)), Sense::hover());
-        heading.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, label));
+        crate::common::access::widget_info(&heading, &|| {
+            WidgetInfo::labeled(Role::RowHeader, true, label)
+        });
     }
 
     fn loader(&self, ui: &mut Ui, pass: &mut Pass<'_, '_>, visit: &Visit<'_>, rect: Rect) {
@@ -846,7 +848,7 @@ impl<'a> Tree<'a> {
         let expandable = node.expandable();
         let name = node.text();
         let selects = self.selects();
-        row.widget_info(|| {
+        crate::common::access::widget_info(&row, &|| {
             if selects {
                 WidgetInfo::selected(Role::TreeItem, !node.disabled, selected, name)
             } else {
@@ -856,7 +858,7 @@ impl<'a> Tree<'a> {
         let level = visit.level;
         let is_new = node.new;
         let link = node.link;
-        ui.ctx().accesskit_node_builder(row.id, |builder| {
+        crate::common::access::accesskit_node(ui.ctx(), row.id, &mut |builder| {
             builder.set_level(level);
             if selects {
                 builder.set_selected(selected);
@@ -933,7 +935,7 @@ impl<'a> Tree<'a> {
                 },
             );
             let verb = if expanded { "Collapse" } else { "Expand" };
-            expand.widget_info(|| {
+            crate::common::access::widget_info(&expand, &|| {
                 WidgetInfo::labeled(Role::Button, !node.disabled, format!("{verb} {name}"))
             });
             if expand.hovered() && !node.disabled {
@@ -969,7 +971,7 @@ impl<'a> Tree<'a> {
                 },
             );
             let indeterminate = pass.mixed.contains(&node.id);
-            check.widget_info(|| {
+            crate::common::access::widget_info(&check, &|| {
                 WidgetInfo::selected(
                     Role::CheckBox,
                     !node.disabled,
@@ -1240,9 +1242,9 @@ impl<'a> Tree<'a> {
             Stroke::new(1.0, theme.accent()),
             StrokeKind::Inside,
         );
-        output
-            .response
-            .widget_info(|| WidgetInfo::labeled(Role::TextInput, true, "Rename"));
+        crate::common::access::widget_info(&output.response, &|| {
+            WidgetInfo::labeled(Role::TextInput, true, "Rename")
+        });
         if !rename.focused {
             rename.focused = true;
             ui.memory_mut(|m| m.request_focus(edit_id));

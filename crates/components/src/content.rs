@@ -96,7 +96,9 @@ impl Widget for Marker {
             MarkerVariant::Separator | MarkerVariant::Border => ui.available_width(),
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.text));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, &self.text)
+        });
         if !ui.is_rect_visible(rect) {
             return response;
         }
@@ -262,7 +264,9 @@ impl Widget for Label {
             .y
             .max(if self.glyph.is_some() { icon } else { 0.0 });
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.text));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, &self.text)
+        });
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let mut x = rect.min.x;

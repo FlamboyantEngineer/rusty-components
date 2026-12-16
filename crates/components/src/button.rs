@@ -435,7 +435,7 @@ impl Widget for Button {
             Sense::CLICK
         };
         let (rect, response) = ui.allocate_exact_size(desired, sense);
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let name = this.name.as_deref().unwrap_or_else(|| this.label.text());
             let mut info = WidgetInfo::labeled(Role::Button, enabled, name);
             if this.selected {
@@ -582,8 +582,9 @@ impl Widget for ToggleButton<'_> {
             *self.on = !*self.on;
             response.mark_changed();
         }
-        response
-            .widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), *self.on, &label));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::selected(Role::Button, ui.is_enabled(), *self.on, &label)
+        });
         response
     }
 }

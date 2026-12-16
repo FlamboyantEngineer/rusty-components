@@ -627,7 +627,7 @@ impl<'a> DockPanel<'a> {
             );
             let response = response.with_new_rect(rect);
             let response = ui.interact(rect, id, response.sense);
-            response.widget_info(|| {
+            crate::common::access::widget_info(&response, &|| {
                 WidgetInfo::selected(Role::Tab, !pane.disabled, selected, &pane.label)
             });
             if response.clicked() {
@@ -812,7 +812,7 @@ impl<'a> DockPanel<'a> {
                 }),
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
-        strip_ui.response().widget_info(|| {
+        crate::common::access::widget_info(&strip_ui.response(), &|| {
             WidgetInfo::labeled(Role::Toolbar, true, format!("{} panes", self.label))
         });
         let scroll = if vertical {
@@ -891,8 +891,9 @@ impl<'a> DockPanel<'a> {
                 },
             );
             let selected = state.selected.as_deref() == Some(pane.id.as_str());
-            response
-                .widget_info(|| WidgetInfo::selected(Role::Button, usable, selected, &pane.label));
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::selected(Role::Button, usable, selected, &pane.label)
+            });
             if response.clicked() {
                 state.selected = Some(pane.id.clone());
                 if overlay {
@@ -1116,7 +1117,7 @@ impl<'a> DockPanel<'a> {
         }
         let value = f64::from(state.size);
         let label = format!("Resize {}", self.label);
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
             info.value = Some(value);
             info

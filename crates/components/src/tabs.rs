@@ -368,7 +368,7 @@ impl Strip<'_> {
             .collect();
         let width = ui.available_width();
         let (list, group) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        group.widget_info(|| WidgetInfo::new(Role::TabList));
+        crate::common::access::widget_info(&group, &|| WidgetInfo::new(Role::TabList));
         ui.painter().hline(
             list.x_range(),
             list.max.y - 0.5,
@@ -444,7 +444,7 @@ impl Strip<'_> {
                     };
                     let response = ui.interact(rect, id, sense);
                     let selected = selected_index == Some(index);
-                    response.widget_info(|| {
+                    crate::common::access::widget_info(&response, &|| {
                         WidgetInfo::selected(Role::Tab, enabled, selected, label_text.text())
                     });
                     let closes = self.closes(index) && enabled;
@@ -452,7 +452,7 @@ impl Strip<'_> {
                     let description = self.descriptions.get(index).and_then(Option::as_ref);
                     let any_shortcut = closes || reorder || has_menu;
                     if description.is_some() || any_shortcut {
-                        ui.ctx().accesskit_node_builder(id, |node| {
+                        crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
                             if let Some(description) = description {
                                 node.set_description(description.clone());
                             }

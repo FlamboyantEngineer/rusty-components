@@ -323,7 +323,9 @@ impl Widget for RelativeTime {
         };
         let text = galley(ui, words.as_str(), font);
         let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &words));
+        crate::common::access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Label, true, &words)
+        });
         ui.painter().galley(rect.min, text, color);
         let Some(description) = description.filter(|description| description.relative) else {
             return response;
@@ -331,7 +333,7 @@ impl Widget for RelativeTime {
         // Keep the words current: ask for a frame when they may change.
         ui.ctx()
             .request_repaint_after_secs(description.next_change.max(1.0) as f32);
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_description(description.absolute.clone());
         });
         if self.tooltip {

@@ -600,10 +600,10 @@ impl ListView {
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
         let busy = self.loading.is_some();
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if !label.is_empty() {
-                node.set_label(label);
+                node.set_label(label.as_str());
             }
             if multiple {
                 node.set_multiselectable();
@@ -767,7 +767,7 @@ impl ListView {
         };
         let response = ui.interact(rect, row_id, sense);
         let selectable = self.selection_mode != SelectionMode::None;
-        response.widget_info(|| {
+        crate::common::access::widget_info(&response, &|| {
             let name = item.content.name();
             if selectable {
                 WidgetInfo::selected(Role::Row, !disabled, selected, name)
@@ -816,7 +816,7 @@ impl ListView {
                     Sense::CLICK
                 },
             );
-            check.widget_info(|| {
+            crate::common::access::widget_info(&check, &|| {
                 WidgetInfo::selected(
                     Role::CheckBox,
                     !disabled,
@@ -1364,7 +1364,9 @@ fn header(ui: &mut Ui, section: &ListViewSection<'_>, fixed: Option<f32>, theme:
     );
     let height = fixed.unwrap_or(galley.size().y + 8.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, &section.title));
+    crate::common::access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::RowHeader, true, &section.title)
+    });
     if ui.is_rect_visible(rect) {
         paint_header(ui.painter(), rect, &galley, fixed.is_some(), theme);
     }

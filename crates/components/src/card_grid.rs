@@ -203,7 +203,7 @@ impl CardGrid {
                 let response = ui.interact(cell, item_id, sense);
                 let selected = selection.contains(&item.key);
                 let text = item.text_value.clone();
-                response.widget_info(|| {
+                crate::common::access::widget_info(&response, &|| {
                     if toggles {
                         WidgetInfo::selected(Role::Row, enabled, selected, &text)
                     } else {
@@ -364,10 +364,10 @@ impl CardGrid {
         }
         let label = self.label.clone();
         let multiple = self.selection_mode == SelectionMode::Multiple;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if !label.is_empty() {
-                node.set_label(label);
+                node.set_label(label.as_str());
             }
             if multiple {
                 node.set_multiselectable();
