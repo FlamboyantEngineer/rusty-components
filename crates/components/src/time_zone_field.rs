@@ -7,7 +7,10 @@ use std::sync::Arc;
 use egui::{Id, IdSalt, Ui};
 use rusty_theme::Size;
 
-use crate::{LabelLayout, PickerOption, SelectField, SelectFieldResponse, ValidationMode, strings};
+use crate::{
+    LabelLayout, PickerEntry, PickerOption, SelectField, SelectFieldResponse, ValidationMode,
+    strings,
+};
 
 /// The regions whose zones the field lists by default, beside `UTC`: the zone database's
 /// geographic names, which leaves out its older aliases (`US/Eastern`, `Etc/GMT+5`).
@@ -211,36 +214,50 @@ impl<'a> TimeZoneField<'a> {
 
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> SelectFieldResponse {
-        // The options are described once per zone list and quarter hour, and kept.
+        // The options are described once per zone list and quarter hour, and kept while they
+        // are shown: a small shared cache replaces its oldest list, so it never grows.
         let quarter = self.reference.map(|at| (at / 900.0).floor() * 900.0);
-        let mut zones = self.zones.clone().unwrap_or_else(|| {
+        let shared = self.zones.is_none().then(|| {
             let id = Id::unique("rusty-components/time-zone-names");
             ui.data_mut(|data| {
                 data.get_temp_mut_or_insert_with(id, || Arc::new(time_zone_names()))
                     .clone()
             })
-            .to_vec()
         });
+        let names: &[String] = match (&shared, &self.zones) {
+            (Some(shared), _) => shared,
+            (None, Some(zones)) => zones,
+            (None, None) => &[],
+        };
         // A chosen zone outside the list that the database reads, such as an alias, is offered
         // too (RC-TIME-ZONE-FIELD-1.3).
         let known = self
             .value
             .as_deref()
             .is_some_and(|zone| jiff::tz::TimeZone::get(zone).is_ok());
-        if let Some(zone) = self.value.as_deref()
-            && known
-            && !zones.iter().any(|listed| listed == zone)
-        {
-            zones.push(zone.to_owned());
-        }
-        let key = Id::unique((
-            "rusty-components/time-zone-options",
-            &zones,
-            quarter.map(f64::to_bits),
-        ));
-        let options: Arc<Vec<PickerOption>> = ui.data_mut(|data| {
-            data.get_temp_mut_or_insert_with(key, || Arc::new(zone_options(&zones, quarter)))
-                .clone()
+        let extra = self
+            .value
+            .as_deref()
+            .filter(|zone| known && !names.iter().any(|listed| listed == zone));
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            match &shared {
+                // The default list is one shared allocation: its address names it.
+                Some(shared) => (Arc::as_ptr(shared) as usize, shared.len()).hash(&mut hasher),
+                None => names.hash(&mut hasher),
+            }
+            extra.hash(&mut hasher);
+            quarter.map(f64::to_bits).hash(&mut hasher);
+            hasher.finish()
+        };
+        let options = cached_options(ui, key, || {
+            let mut zones = names.to_vec();
+            zones.extend(extra.map(str::to_owned));
+            zone_options(&zones, quarter)
+                .into_iter()
+                .map(PickerEntry::from)
+                .collect()
         });
         let unknown = self.value.is_some() && !known;
         let error = self
@@ -249,7 +266,7 @@ impl<'a> TimeZoneField<'a> {
             .or_else(|| unknown.then(|| strings::TIME_ZONE_UNKNOWN.to_owned()));
         let mut field = SelectField::single(self.label, self.value)
             .id_salt(self.id_salt)
-            .options(options.iter().cloned())
+            .options_ref(&options)
             .filterable(true)
             .label_layout(self.layout)
             .required(self.required)
@@ -272,6 +289,40 @@ impl<'a> TimeZoneField<'a> {
         }
         field.show(ui)
     }
+}
+
+/// How many described zone lists the shared cache keeps.
+const KEPT_LISTS: usize = 4;
+
+/// The described options under `key`, made by `describe` when the shared cache lacks them. The
+/// cache keeps the [`KEPT_LISTS`] lists used last.
+fn cached_options(
+    ui: &Ui,
+    key: u64,
+    describe: impl FnOnce() -> Vec<PickerEntry>,
+) -> Arc<Vec<PickerEntry>> {
+    type Kept = Vec<(u64, Arc<Vec<PickerEntry>>)>;
+    let id = Id::unique("rusty-components/time-zone-options");
+    let found = ui.data_mut(|data| {
+        let kept = data.get_temp_mut_or_default::<Kept>(id);
+        let at = kept.iter().position(|(kept_key, _)| *kept_key == key)?;
+        let entry = kept.remove(at);
+        let options = Arc::clone(&entry.1);
+        kept.push(entry);
+        Some(options)
+    });
+    if let Some(options) = found {
+        return options;
+    }
+    let options = Arc::new(describe());
+    ui.data_mut(|data| {
+        let kept = data.get_temp_mut_or_default::<Kept>(id);
+        if kept.len() >= KEPT_LISTS {
+            kept.remove(0);
+        }
+        kept.push((key, Arc::clone(&options)));
+    });
+    options
 }
 
 #[cfg(test)]

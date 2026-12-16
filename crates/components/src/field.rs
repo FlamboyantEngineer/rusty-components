@@ -236,6 +236,15 @@ pub struct FieldHelp {
     pub button: bool,
 }
 
+/// A field's control without its type: it runs once and reports to the field (`None` only if
+/// called again).
+type Control<'c> = &'c mut dyn FnMut(&mut Ui, &FieldContext) -> Option<FieldReport>;
+
+/// Runs the control once.
+fn run(control: Control<'_>, ui: &mut Ui, context: &FieldContext) -> FieldReport {
+    control(ui, context).unwrap_or_else(|| unreachable!("the field calls its control once"))
+}
+
 /// What [`Field::show`] returns.
 pub struct FieldResponse<R> {
     /// What the control closure returned.
@@ -348,8 +357,31 @@ impl Field {
         id_salt: impl Hash + std::fmt::Debug,
         control: impl FnOnce(&mut Ui, &FieldContext) -> (R, FieldReport),
     ) -> FieldResponse<R> {
-        let theme = Theme::of(ui);
+        // Only this shell depends on the control's type: the layout below is compiled once.
         let id = ui.make_persistent_id(id_salt);
+        let mut control = Some(control);
+        let mut inner = None;
+        let (validation, rect) = self.show_dyn(ui, id, &mut |ui, context| {
+            let control = control.take()?;
+            let (out, report) = control(ui, context);
+            inner = Some(out);
+            Some(report)
+        });
+        FieldResponse {
+            inner: inner.unwrap_or_else(|| unreachable!("the field calls its control once")),
+            validation,
+            rect,
+        }
+    }
+
+    /// [`Field::show`] without the control's type.
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        id: Id,
+        control: &mut dyn FnMut(&mut Ui, &FieldContext) -> Option<FieldReport>,
+    ) -> (Validation, Rect) {
+        let theme = Theme::of(ui);
         let context = FieldContext {
             id,
             control_id: id.with("control"),
@@ -380,7 +412,7 @@ impl Field {
                 }
             });
         let rect = inner.response.rect;
-        let (inner, report) = inner.inner;
+        let report = inner.inner;
         crate::form::register(
             ui,
             crate::form::FormEntry {
@@ -394,21 +426,17 @@ impl Field {
                 blocks: ui.is_enabled() && !report.read_only,
             },
         );
-        FieldResponse {
-            inner,
-            validation: report.validation,
-            rect,
-        }
+        (report.validation, rect)
     }
 
     /// Label and control on one row (`column-gap: 6px`), the label taking at most half the field.
-    fn row<R>(
+    fn row(
         &self,
         ui: &mut Ui,
         theme: &Theme,
         context: &FieldContext,
-        control: impl FnOnce(&mut Ui, &FieldContext) -> (R, FieldReport),
-    ) -> (R, FieldReport) {
+        control: Control<'_>,
+    ) -> FieldReport {
         let width = ui.available_width();
         let label_width = self.label_width(ui, theme).min(width / 2.0);
         let control_width = (width - label_width - 6.0).max(0.0);
@@ -488,17 +516,17 @@ impl Field {
     }
 
     /// The control, its description and its message line, then the control's names.
-    fn control_column<R>(
+    fn control_column(
         &self,
         ui: &mut Ui,
         theme: &Theme,
         context: &FieldContext,
-        control: impl FnOnce(&mut Ui, &FieldContext) -> (R, FieldReport),
-    ) -> (R, FieldReport) {
+        control: Control<'_>,
+    ) -> FieldReport {
         let help_button = self.help.as_ref().filter(|_| self.help_button);
-        let (inner, report) = match help_button {
+        let report = match help_button {
             Some(help) => self.control_with_help(ui, theme, context, help, control),
-            None => control(ui, context),
+            None => run(control, ui, context),
         };
         let small = matches!(self.size, Size::Xs | Size::Sm);
         // `.ui-field__description, .ui-field__message { font-size: var(--ref-font-size-sm) }`,
@@ -574,20 +602,20 @@ impl Field {
         if let Some(control_id) = report.control_id {
             self.describe(ui, control_id, description.as_deref(), &report);
         }
-        (inner, report)
+        report
     }
 
     /// The control and, after it (`column-gap: 6px`), the help button one size below the field's,
     /// centred on the control's first line; the button's tooltip shows the help, which also
     /// describes it.
-    fn control_with_help<R>(
+    fn control_with_help(
         &self,
         ui: &mut Ui,
         theme: &Theme,
         context: &FieldContext,
         help: &str,
-        control: impl FnOnce(&mut Ui, &FieldContext) -> (R, FieldReport),
-    ) -> (R, FieldReport) {
+        control: Control<'_>,
+    ) -> FieldReport {
         let button_size = crate::field_value::smaller(self.size);
         let button = button_size.control_height(theme.tokens);
         let height = self.size.control_height(theme.tokens);
@@ -601,7 +629,7 @@ impl Field {
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(control_width);
-                        control(ui, context)
+                        run(control, ui, context)
                     },
                 )
                 .inner;
