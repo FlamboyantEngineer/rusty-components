@@ -6,6 +6,8 @@
 mod menu;
 mod overlays;
 
+use std::borrow::Cow;
+
 use egui::{
     Context, Id, Rect, Response, Ui, WidgetInfo,
     accesskit::{HasPopup, Live, Role},
@@ -16,7 +18,6 @@ use rusty_theme::{Size, Theme};
 use crate::{
     Button, Glyph, Submission, Variant,
     common::{live_region, row_scope},
-    reaction_bar::QUICK_EMOJI,
     strings,
 };
 
@@ -140,15 +141,15 @@ pub struct ChatMessageActions<'a> {
     ratings: bool,
     feedback: Option<ChatFeedbackRating>,
     controlled: bool,
-    feedback_reasons: Option<Vec<String>>,
+    feedback_reasons: Option<Cow<'a, [String]>>,
     reply: bool,
     react: bool,
-    quick_emoji: Vec<String>,
+    quick_emoji: Option<Vec<String>>,
     edit: bool,
     delete: bool,
     delete_request: Submission,
     size: Size,
-    label: String,
+    label: Cow<'a, str>,
 }
 
 impl<'a> ChatMessageActions<'a> {
@@ -164,12 +165,12 @@ impl<'a> ChatMessageActions<'a> {
             feedback_reasons: None,
             reply: false,
             react: false,
-            quick_emoji: QUICK_EMOJI.iter().map(|e| (*e).to_owned()).collect(),
+            quick_emoji: None,
             edit: false,
             delete: false,
             delete_request: Submission::Idle,
             size: Size::Sm,
-            label: strings::MESSAGE_ACTIONS.to_owned(),
+            label: Cow::Borrowed(strings::MESSAGE_ACTIONS),
         }
     }
 
@@ -199,7 +200,13 @@ impl<'a> ChatMessageActions<'a> {
         mut self,
         reasons: impl IntoIterator<Item = S>,
     ) -> Self {
-        self.feedback_reasons = Some(reasons.into_iter().map(Into::into).collect());
+        self.feedback_reasons = Some(Cow::Owned(reasons.into_iter().map(Into::into).collect()));
+        self
+    }
+
+    /// The reasons, borrowed: [`Self::feedback_reasons`] without a copy per frame.
+    pub(crate) fn feedback_reasons_of(mut self, reasons: &'a [String]) -> Self {
+        self.feedback_reasons = Some(Cow::Borrowed(reasons));
         self
     }
 
@@ -217,7 +224,7 @@ impl<'a> ChatMessageActions<'a> {
 
     /// The emoji React offers; the reaction bar's quick emoji by default.
     pub fn quick_emoji<S: Into<String>>(mut self, emoji: impl IntoIterator<Item = S>) -> Self {
-        self.quick_emoji = emoji.into_iter().map(Into::into).collect();
+        self.quick_emoji = Some(emoji.into_iter().map(Into::into).collect());
         self
     }
 
@@ -247,7 +254,7 @@ impl<'a> ChatMessageActions<'a> {
     }
 
     /// Names the bar and the menu; "Message actions" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
+    pub fn label(mut self, label: impl Into<Cow<'a, str>>) -> Self {
         self.label = label.into();
         self
     }
@@ -265,8 +272,7 @@ impl<'a> ChatMessageActions<'a> {
     /// Whether one of its overlays is open (`data-open`), to keep the bar shown
     /// ([`crate::ChatMessage::actions_held`]).
     pub fn is_open(&self, ctx: &Context) -> bool {
-        ctx.data(|d| d.get_temp::<State>(self.id))
-            .is_some_and(|state| state.open.is_some())
+        ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(self.id).open.is_some())
     }
 
     /// Draws the action bar and the overlays it opens (`ChatMessageActions`).
@@ -395,8 +401,7 @@ impl<'a> ChatMessageActions<'a> {
             }
         });
         let response = inner.response;
-        let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Toolbar, true, &label));
+        response.widget_info(|| WidgetInfo::labeled(Role::Toolbar, true, &*self.label));
         if let Some((command, anchor)) = run {
             self.run(&ctx, &mut state, command, anchor, &mut out);
         }

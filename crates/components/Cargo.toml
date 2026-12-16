@@ -8,18 +8,17 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-# Reaction chips draw emoji as text.
-egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
-rusty-theme.workspace = true
+egui.workspace = true
+rusty-theme = { workspace = true, default-features = false }
 # Text match folds case and accents on composed text.
 unicode-normalization = "0.1"
 # A pin input and a masked field read decimal digits of every script as ASCII digits.
 unicode-general-category = "1"
 # A search pane cuts its snippets at word and grapheme boundaries.
 unicode-segmentation = "1"
-# A time zone field lists the IANA zones and their offsets from the bundled zone database, the
-# same on every platform and on the web.
-jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+# A time zone field lists the IANA zones and their offsets; chat and filters read dates in a
+# zone. The database is bundled (`time-zones`) or read from the system (`system-time-zones`).
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform"] }
 serde = { version = "1", features = ["derive"], optional = true }
 # The emoji picker draws the color Twemoji images (graphics CC-BY 4.0, Twitter and contributors),
 # decoded from PNG.
@@ -27,25 +26,30 @@ twemoji-assets = { version = "1.5", default-features = false, features = ["png"]
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 # A code block highlights its language's syntax with ui-components' preset rules, read one token
 # at a time with anchored matches.
-regex-automata = "0.4"
+# Without the lazy and full DFAs: the patterns are short and matched anchored, one token at a time.
+regex-automata = { version = "0.4", default-features = false, features = [
+  "std", "syntax", "meta", "nfa-pikevm", "nfa-backtrack", "dfa-onepass", "perf-inline",
+  "perf-literal-substring", "unicode",
+], optional = true }
 # A math preview typesets LaTeX to MathML, as ui-components does with KaTeX.
-pulldown-latex = "0.8"
+pulldown-latex = { version = "0.8", optional = true }
 # Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
-pulldown-cmark = { version = "0.13", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 # The PDF viewer parses and renders pages in pure Rust (also on the web): hayro draws a page to
 # pixels, hayro-interpret reads its glyphs for the text layer, hayro-syntax its links and outline.
 hayro = { version = "0.10", optional = true }
 hayro-interpret = { version = "0.10", optional = true }
 hayro-syntax = { version = "0.10", optional = true }
 # A code editor keeps the indentation on Enter, Tab, Shift+Tab, Backspace and closing brackets.
-alumina-code = "=0.1.1"
+alumina-code = { version = "=0.1.1", optional = true }
 # The rich text editor runs on the canvist engine (Unlicense): its ProseMirror-shaped document
 # model, commands, keymaps, history and input rules, and its layout (line breaking, hit testing,
 # caret motion, display lists), which this crate measures and paints with egui. canvist is young:
 # the exact version is pinned and every use goes through `rich_text/engine/`.
-canvist = { version = "=0.3.0", default-features = false, features = ["starter-kit", "layout"] }
-# The rich text editor's value is the document as ProseMirror JSON.
-serde_json = "1"
+canvist = { version = "=0.3.0", default-features = false, features = ["starter-kit", "layout"], optional = true }
+# The rich text editor's value is the document as ProseMirror JSON; the JSON editor completes
+# against a JSON schema.
+serde_json = { version = "1", optional = true }
 
 # The emoji picker draws emoji from the system's color emoji font, as ui-components does in the
 # browser: found with fontdb and drawn with swash natively, drawn on a canvas on the web.
@@ -58,7 +62,34 @@ web-sys = { version = "0.3", features = ["ContextAttributes2d", "OffscreenCanvas
 wasm-bindgen = { version = "0.2", optional = true }
 
 [features]
-default = ["color-emoji", "system-emoji", "pdf"]
+default = [
+  "rich-text", "math", "code", "conversation", "time-zones", "geist", "fallback-fonts",
+  "monochrome-emoji", "color-emoji", "system-emoji", "pdf",
+]
+# The rich text editor, on the canvist engine.
+rich-text = ["dep:canvist", "dep:serde_json"]
+# The math preview, typesetting LaTeX.
+math = ["dep:pulldown-latex"]
+# Code blocks, the code editor and its JSON editing, and the expression field.
+code = ["dep:regex-automata", "dep:alumina-code", "dep:serde_json"]
+# Markdown and the conversation family: chat, comments, composers, reactions and message
+# scrollers. Chat draws fenced code and tool calls with the code widgets.
+conversation = ["code", "dep:pulldown-cmark"]
+# Bundles the IANA time zone database (about 0.2 MB) on every platform, so zone names resolve the
+# same on every desktop and on the web. The web and Windows bundle it in any case.
+time-zones = ["jiff/tzdb-bundle-always"]
+# Reads the system's time zone database on Unix (/usr/share/zoneinfo) instead: turn `time-zones`
+# off with it, since the system's database wins where it exists. With neither on, a Unix desktop
+# knows only UTC.
+system-time-zones = ["jiff/tzdb-zoneinfo"]
+# Embeds and installs Geist and Geist Mono (about 0.5 MB).
+geist = ["rusty-theme/geist"]
+# egui's fallback text fonts, Hack and Ubuntu Light (about 0.7 MB), for code points the theme's
+# fonts lack.
+fallback-fonts = ["rusty-theme/fallback-fonts"]
+# egui's monochrome emoji fonts (about 0.7 MB), which reaction chips and the monochrome emoji
+# drawing use.
+monochrome-emoji = ["egui/monochrome_emoji_fonts"]
 # The PDF viewer, rendered by hayro with its embedded standard fonts and CMaps.
 pdf = ["dep:hayro", "dep:hayro-interpret", "dep:hayro-syntax"]
 # Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
@@ -69,6 +100,99 @@ color-emoji = ["dep:twemoji-assets", "dep:image"]
 system-emoji = ["dep:fontdb", "dep:swash", "dep:web-sys", "dep:wasm-bindgen"]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
 persistence = ["egui/persistence", "dep:serde"]
+
+# Tests of the widgets behind a feature run only with it (the defaults turn every one on).
+[[test]]
+name = "chat"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_activity"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_list"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_message_actions"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_model_picker"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_parts"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_question"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_stream"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_tool_call"
+required-features = ["conversation"]
+
+[[test]]
+name = "chat_transcript"
+required-features = ["conversation"]
+
+[[test]]
+name = "comment_composer"
+required-features = ["conversation"]
+
+[[test]]
+name = "comment_thread"
+required-features = ["conversation"]
+
+[[test]]
+name = "markdown"
+required-features = ["conversation"]
+
+[[test]]
+name = "message_composer"
+required-features = ["conversation"]
+
+[[test]]
+name = "message_scroller"
+required-features = ["conversation"]
+
+[[test]]
+name = "code_block"
+required-features = ["code"]
+
+[[test]]
+name = "code_editor"
+required-features = ["code"]
+
+[[test]]
+name = "code_field"
+required-features = ["code"]
+
+[[test]]
+name = "expression_field"
+required-features = ["code"]
+
+[[test]]
+name = "math_preview"
+required-features = ["math"]
+
+[[test]]
+name = "rich_text_blocks"
+required-features = ["rich-text"]
+
+[[test]]
+name = "rich_text_editor"
+required-features = ["rich-text"]
+
+[[test]]
+name = "rich_text_export"
+required-features = ["rich-text"]
 
 [dev-dependencies]
 egui_kittest.workspace = true

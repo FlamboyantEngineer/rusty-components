@@ -799,13 +799,16 @@ fn clean_block(ui: &mut Ui, theme: &Theme, font: &FontId, block: &MergeBlock) {
             .layout(Layout::top_down(Align::Min)),
     );
     let painter = child.painter_at(rect);
-    for (at, line) in lines.iter().enumerate() {
+    // Only the lines in view are laid out.
+    let clip = ui.clip_rect();
+    let first = ((clip.top() - rect.top()) / ROW).floor().max(0.0) as usize;
+    let end = (((clip.bottom() - rect.top()) / ROW).ceil().max(0.0) as usize).min(lines.len());
+    for (at, line) in lines.iter().enumerate().take(end).skip(first) {
         let galley = painter.layout_no_wrap(line.clone(), font.clone(), theme.text());
         let top = rect.top() + at as f32 * ROW + (ROW - galley.size().y) / 2.0;
         // `.ui-merge-view__text { padding: 0 12px }`.
         painter.galley(pos2(rect.left() + 12.0, top), galley, theme.text());
     }
-    let text = lines.join("\n");
     child.set_invisible();
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, lines.join("\n")));
 }
