@@ -635,6 +635,9 @@ impl<'a> ChatTranscript<'a> {
                     let mut index = 0;
                     while index < self.entries.len() {
                         if !shown[index] {
+                            // Only a row or the history line before the run left the layout's
+                            // own gap.
+                            let gap_before = index > 0 || history > 0.0;
                             let mut skip = 0.0;
                             while index < self.entries.len() && !shown[index] {
                                 skip += heights[index] + GAP;
@@ -642,7 +645,8 @@ impl<'a> ChatTranscript<'a> {
                             }
                             // A run of undrawn rows keeps its room, the last gap being the
                             // layout's own.
-                            ui.add_space((skip - GAP).round());
+                            let room = if gap_before { skip - GAP } else { skip };
+                            ui.add_space(room.round());
                             continue;
                         }
                         let entry = &self.entries[index];

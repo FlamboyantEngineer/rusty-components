@@ -178,6 +178,29 @@ fn virtualized_draws_the_rows_near_the_view() {
     assert!(harness.query_all_by_role(Role::Article).count() < 60);
 }
 
+// RC-CHAT-TRANSCRIPT-1.6: undrawn rows keep their room, so the view shows the same rows in the
+// same places with and without the window.
+#[test]
+fn virtualized_keeps_the_rows_in_place() {
+    let place = |virtualized: bool| {
+        let mut host = host(120);
+        host.virtualized = virtualized;
+        host.anchor = true;
+        let mut harness = harness(host);
+        harness.run_steps(12);
+        let tops: Vec<(usize, i32)> = (90..120)
+            .filter_map(|n| {
+                let rect = harness.query_by_label(&format!("Note {n}"))?.rect();
+                (rect.bottom() > 0.0 && rect.top() < 420.0).then(|| (n, rect.top().round() as i32))
+            })
+            .collect();
+        tops
+    };
+    let full = place(false);
+    assert!(!full.is_empty());
+    assert_eq!(place(true), full);
+}
+
 // RC-CHAT-TRANSCRIPT-3.4: Escape on a focused message reports it, for the composer.
 #[test]
 fn escape_leaves_for_the_composer() {
