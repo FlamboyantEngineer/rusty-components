@@ -162,7 +162,7 @@ pub(super) fn show(
     let small = theme.font(tokens.font_size_sm, Weight::Regular);
     let heads: Vec<String> = std::iter::once("Measurement".to_owned())
         .chain(std::iter::once(chart.view.label().to_owned()))
-        .chain(chart.channels.iter().map(super::LinkedChannel::title))
+        .chain(chart.channels.iter().map(|channel| channel.title()))
         .collect();
     // Columns size from their headings, so changing digits keep their boundaries
     // (.ui-linked-line-chart__measurements thead th: 9ch, the first 13ch).

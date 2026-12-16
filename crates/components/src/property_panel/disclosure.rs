@@ -10,7 +10,8 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    Actions, Columns, Level, Part, Sections, Tally, after_section, panel_info, report, space_before,
+    Actions, Columns, DynOnce, Level, Part, Sections, Tally, after_section, panel_info, report,
+    space_before,
 };
 use crate::{
     Badge, BadgeVariant, Glyph, TextMatch,
@@ -29,6 +30,18 @@ pub struct PropertyDisclosureResponse<R> {
     pub expanded: bool,
     /// The reader toggled it this frame (`onExpandedChange`).
     pub changed: bool,
+}
+
+impl PropertyDisclosureResponse<()> {
+    /// The same response carrying what the content returned.
+    fn with_inner<R>(self, inner: R) -> PropertyDisclosureResponse<R> {
+        PropertyDisclosureResponse {
+            inner,
+            trigger: self.trigger,
+            expanded: self.expanded,
+            changed: self.changed,
+        }
+    }
 }
 
 /// What a trigger row shows.
@@ -352,6 +365,17 @@ impl<'a> PropertySection<'a> {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyDisclosureResponse<R> {
+        let mut content = DynOnce::new(content);
+        let response = self.show_dyn(ui, &mut |ui| content.call(ui));
+        response.with_inner(content.into_inner())
+    }
+
+    /// The body of [`Self::show`], compiled once.
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> PropertyDisclosureResponse<()> {
         let theme = Theme::of(ui);
         let panel = panel_info(ui);
         let key = self.key.clone().unwrap_or_else(|| self.title.clone());
@@ -382,10 +406,10 @@ impl<'a> PropertySection<'a> {
         let mut changed = false;
         let mut trigger = None;
         let description = self.description.clone();
-        let inner = if hidden {
-            level.draw(ui, id.with("content"), false, |ui| {
-                heading::with_section_level(ui, heading_level, content)
-            })
+        if hidden {
+            level.draw(ui, id.with("content"), false, &mut |ui| {
+                heading::with_section_level(ui, heading_level, |ui| content(ui));
+            });
         } else {
             // `.ui-property-section:not([hidden]) ~ .ui-property-section { border-top }`.
             if after_section(ui, level.parent.as_ref()) {
@@ -416,8 +440,8 @@ impl<'a> PropertySection<'a> {
             );
             changed = response.clicked() && self.enabled && !filtering;
             trigger = Some(response);
-            level.draw(ui, id.with("content"), shown, |ui| {
-                let body = |ui: &mut Ui| {
+            level.draw(ui, id.with("content"), shown, &mut |ui| {
+                let mut body = |ui: &mut Ui| {
                     if let Some(description) = &description {
                         // `.ui-property-section__description { margin-bottom: 8px }`.
                         ui.label(
@@ -427,7 +451,7 @@ impl<'a> PropertySection<'a> {
                         );
                         ui.add_space(8.0);
                     }
-                    heading::with_section_level(ui, heading_level, content)
+                    heading::with_section_level(ui, heading_level, |ui| content(ui));
                 };
                 if shown {
                     egui::Frame::new()
@@ -439,14 +463,13 @@ impl<'a> PropertySection<'a> {
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            body(ui)
-                        })
-                        .inner
+                            body(ui);
+                        });
                 } else {
-                    body(ui)
+                    body(ui);
                 }
-            })
-        };
+            });
+        }
         let now_open = open != changed;
         if changed {
             match (sections, self.expanded) {
@@ -470,7 +493,7 @@ impl<'a> PropertySection<'a> {
             );
         }
         PropertyDisclosureResponse {
-            inner,
+            inner: (),
             trigger: trigger
                 .unwrap_or_else(|| ui.interact(Rect::NOTHING, id.with("trigger"), Sense::hover())),
             expanded: filtering || now_open,
@@ -550,6 +573,17 @@ impl<'a> PropertyCard<'a> {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyDisclosureResponse<R> {
+        let mut content = DynOnce::new(content);
+        let response = self.show_dyn(ui, &mut |ui| content.call(ui));
+        response.with_inner(content.into_inner())
+    }
+
+    /// The body of [`Self::show`], compiled once.
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> PropertyDisclosureResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("property-card", &self.title));
@@ -578,7 +612,7 @@ impl<'a> PropertyCard<'a> {
         let shown = if filtering { is_match } else { open };
         let mut changed = false;
         let mut trigger = None;
-        let inner = if is_match {
+        if is_match {
             ui.add_space(space_before(ui, level.parent.as_ref(), Part::Card));
             let frame = ui.painter().add(Shape::Noop);
             let top = ui.cursor().min;
@@ -602,7 +636,7 @@ impl<'a> PropertyCard<'a> {
             let header_bottom = response.rect.max.y;
             trigger = Some(response);
             let width = ui.available_width();
-            let inner = level.draw(ui, id.with("body"), shown, |ui| {
+            level.draw(ui, id.with("body"), shown, &mut |ui| {
                 if shown {
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
@@ -613,11 +647,10 @@ impl<'a> PropertyCard<'a> {
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            content(ui)
-                        })
-                        .inner
+                            content(ui);
+                        });
                 } else {
-                    content(ui)
+                    content(ui);
                 }
             });
             let rect = Rect::from_min_max(top, pos2(top.x + width, ui.cursor().min.y));
@@ -633,10 +666,9 @@ impl<'a> PropertyCard<'a> {
                 shapes.push(Shape::hline(rect.x_range(), header_bottom - 0.5, stroke));
             }
             ui.painter().set(frame, Shape::Vec(shapes));
-            inner
         } else {
-            level.draw(ui, id.with("body"), false, content)
-        };
+            level.draw(ui, id.with("body"), false, content);
+        }
         let now_open = open != changed;
         if changed {
             match self.expanded {
@@ -660,7 +692,7 @@ impl<'a> PropertyCard<'a> {
             );
         }
         PropertyDisclosureResponse {
-            inner,
+            inner: (),
             trigger: trigger
                 .unwrap_or_else(|| ui.interact(Rect::NOTHING, id.with("trigger"), Sense::hover())),
             expanded: if filtering { is_match } else { now_open },
