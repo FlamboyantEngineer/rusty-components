@@ -331,11 +331,20 @@ impl<'a> ChatTranscript<'a> {
     }
 
     /// Shows the transcript, drawing each row with `row`.
-    #[allow(clippy::too_many_lines)]
     pub fn show(
-        mut self,
+        self,
         ui: &mut Ui,
         mut row: impl FnMut(&mut Ui, &TranscriptRow),
+    ) -> TranscriptResponse {
+        self.show_rows(ui, &mut row)
+    }
+
+    // One copy of the body for every caller's closure (generic shell).
+    #[allow(clippy::too_many_lines)]
+    fn show_rows(
+        mut self,
+        ui: &mut Ui,
+        row: &mut dyn FnMut(&mut Ui, &TranscriptRow),
     ) -> TranscriptResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
