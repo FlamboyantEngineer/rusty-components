@@ -100,8 +100,10 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
 - **5.1** `art` chooses how the picker draws each standard emoji, the tab icons, the preview
   and the tone hands; `EmojiArt::available` resolves what the build and platform allow.
   `EmojiArt::System`, the default with the `system-emoji` feature, draws the system's color
-  emoji font. Natively that is the first installed of Apple Color Emoji, Segoe UI Emoji, Noto
-  Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels (found with fontdb, read once), and
+  emoji font. Natively that is the platform's own at its usual path (Apple Color Emoji on macOS,
+  Segoe UI Emoji on Windows, Noto Color Emoji elsewhere), else the first installed of Apple
+  Color Emoji, Segoe UI Emoji, Noto Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels
+  (found with fontdb once; the file is mapped for each glyph it shapes or draws, not copied), and
   an emoji is drawn when the font shapes its text (without variation selectors) to one glyph
   with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash. On the web it is
   the browser's emoji font stack, drawn on an offscreen canvas, and an emoji is drawn when
