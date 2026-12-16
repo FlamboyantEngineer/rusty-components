@@ -6,6 +6,7 @@ pub(crate) mod access;
 pub(crate) mod keys;
 pub(crate) mod memory;
 
+use self::access::accesskit_node;
 use std::sync::Arc;
 
 use egui::{
@@ -259,7 +260,7 @@ pub(crate) fn live_region(
     role: egui::accesskit::Role,
     live: egui::accesskit::Live,
 ) {
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(role);
         node.set_live(live);
         node.set_live_atomic();
@@ -286,6 +287,32 @@ pub(crate) fn row_with_trail(
     gap: f32,
     main: impl FnOnce(&mut Ui),
     trail: impl FnOnce(&mut Ui),
+) -> Rect {
+    let (mut main, mut trail) = (Some(main), Some(trail));
+    row_with_trail_dyn(
+        ui,
+        id,
+        (cross, lead, gap),
+        &mut |ui| {
+            if let Some(main) = main.take() {
+                main(ui);
+            }
+        },
+        &mut |ui| {
+            if let Some(trail) = trail.take() {
+                trail(ui);
+            }
+        },
+    )
+}
+
+/// [`row_with_trail`]'s body, compiled once.
+fn row_with_trail_dyn(
+    ui: &mut Ui,
+    id: egui::Id,
+    (cross, lead, gap): (egui::Align, f32, f32),
+    main: &mut dyn FnMut(&mut Ui),
+    trail: &mut dyn FnMut(&mut Ui),
 ) -> Rect {
     let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let width = ui.available_width();

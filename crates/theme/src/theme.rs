@@ -61,17 +61,19 @@ impl Theme {
     /// The theme a widget in `ui` draws with: the installed flavor, in the ui's light or dark
     /// visuals.
     pub fn of(ui: &Ui) -> Self {
+        let (flavor, weights) = installed(ui.ctx());
         Self {
-            weights: crate::weights_installed(ui.ctx()),
-            ..Self::new(flavor(ui.ctx()), ui.visuals().dark_mode)
+            weights,
+            ..Self::new(flavor, ui.visuals().dark_mode)
         }
     }
 
     /// The theme of the context as a whole.
     pub fn of_ctx(ctx: &Context) -> Self {
+        let (flavor, weights) = installed(ctx);
         Self {
-            weights: crate::weights_installed(ctx),
-            ..Self::new(flavor(ctx), ctx.theme() == egui::Theme::Dark)
+            weights,
+            ..Self::new(flavor, ctx.theme() == egui::Theme::Dark)
         }
     }
 
@@ -194,6 +196,17 @@ fn flavor_id() -> Id {
 pub fn flavor(ctx: &Context) -> Flavor {
     ctx.data(|data| data.get_temp(flavor_id()))
         .unwrap_or_default()
+}
+
+/// The installed flavor and whether the font weights are installed, read under one lock: every
+/// widget asks for both, often several times a pass.
+fn installed(ctx: &Context) -> (Flavor, bool) {
+    ctx.data(|data| {
+        (
+            data.get_temp(flavor_id()).unwrap_or_default(),
+            data.get_temp(crate::fonts::installed_id()).unwrap_or(false),
+        )
+    })
 }
 
 /// Switches the flavor: rebuilds the light and dark styles from its tokens.

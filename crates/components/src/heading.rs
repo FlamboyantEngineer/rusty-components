@@ -1,7 +1,8 @@
 //! Headings with automatic levels: a section publishes its level to its content, and a heading
 //! without a level takes one below it (RC-SECTION-HEADER-2.1).
 
-use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget, WidgetInfo};
+use crate::common::access::{accesskit_node, info_labeled};
+use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget};
 
 fn level_id() -> egui::Id {
     egui::Id::unique("rusty-components-heading-level")
@@ -20,17 +21,28 @@ pub fn next_level(ui: &Ui) -> u8 {
 /// Runs `content` inside a section whose heading has `level`, so headings in it take the next
 /// level; the outer level comes back afterwards.
 pub fn with_section_level<R>(ui: &mut Ui, level: u8, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let outer = enter_section(ui, level);
+    let result = content(ui);
+    leave_section(ui, outer);
+    result
+}
+
+/// Publishes `level` to the content; returns the outer level to restore.
+fn enter_section(ui: &Ui, level: u8) -> Option<u8> {
     let outer = section_level(ui);
     ui.ctx()
         .data_mut(|data| data.insert_temp(level_id(), level.clamp(1, 6)));
-    let result = content(ui);
+    outer
+}
+
+/// Restores the outer level after a section's content.
+fn leave_section(ui: &Ui, outer: Option<u8>) {
     ui.ctx().data_mut(|data| match outer {
         Some(level) => {
             data.insert_temp(level_id(), level);
         }
         None => data.remove::<u8>(level_id()),
     });
-    result
 }
 
 /// A line of text that is a heading of `level` to assistive technology; it wraps to the width.
@@ -78,10 +90,9 @@ impl Widget for Heading {
         job.halign = ui.layout().horizontal_placement();
         let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &self.text));
+        info_labeled(&response, Role::Heading, true, &self.text);
         let level = usize::from(self.level);
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_level(level));
+        accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
         if ui.is_rect_visible(rect) {
             let anchor = match ui.layout().horizontal_placement() {
                 egui::Align::Min => rect.min,

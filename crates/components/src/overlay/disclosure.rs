@@ -1,8 +1,9 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
+use crate::common::access::{accesskit_node, info_labeled};
 use egui::{
-    Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, WidgetText,
-    accesskit::Role, vec2,
+    Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -133,7 +134,7 @@ impl<'a> Disclosure<'a> {
         if let Some(target) = self.expanded {
             *target = expanded;
         } else {
-            ui.data_mut(|data| data.insert_temp(state_id, expanded));
+            crate::common::memory::store_if_changed(ui.ctx(), state_id, expanded);
         }
         let inner = panel(ui, id, expanded, self.indicator, content);
         DisclosureResponse {
@@ -236,8 +237,8 @@ fn trigger(
         glyph.paint(&painter, glyph_rect, color);
         painter.galley(title_pos, title_galley.clone(), color);
         let name = title.text().to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &name));
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        info_labeled(&response, Role::Button, enabled, &name);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_expanded(expanded);
             node.set_level(level);
         });
@@ -309,7 +310,9 @@ fn panel<R>(
     child.set_clip_rect(clip);
     let inner = content(&mut child);
     let measured = child.min_rect().height() + 8.0;
-    ui.data_mut(|data| data.insert_temp(height_id, measured));
+    if full.is_none_or(|full| (full - measured).abs() > 0.5) {
+        ui.data_mut(|data| data.insert_temp(height_id, measured));
+    }
     let shown = if openness < 1.0 {
         measured * openness
     } else {
