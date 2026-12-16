@@ -718,7 +718,14 @@ pub(crate) fn muted_text(ui: &mut Ui, text: &str, size: f32) -> Response {
 /// Ratio of an animation from 0 to 1 at `--ref-duration-fast`.
 pub(crate) fn fade(ctx: &Context, id: Id, open: bool) -> f32 {
     let theme = Theme::of_ctx(ctx);
-    ctx.animate_bool_with_time(id.with("fade"), open, theme.tokens.duration_fast / 1000.0)
+    // `ref-fade var(--ref-duration-fast) ease-out` in, reversed out.
+    crate::motion::toggle(
+        ctx,
+        id.with("fade"),
+        open,
+        theme.tokens.duration_fast,
+        crate::motion::Ease::Out,
+    )
 }
 
 /// Handed to an overlay's content so it can close this opening of the overlay (`close` in
