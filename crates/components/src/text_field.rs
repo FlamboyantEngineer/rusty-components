@@ -4,14 +4,15 @@
 use std::fmt;
 
 use egui::{
-    Align, Event, Frame, Id, IdSalt, ImeEvent, Key, Layout, Margin, Rect, Response, RichText, Role,
-    Sense, Shape, TextEdit, Ui, UiBuilder, Widget, WidgetInfo, pos2, vec2,
+    Align, Frame, Id, IdSalt, Key, Layout, Margin, Rect, Response, RichText, Role, Sense, Shape,
+    TextEdit, Ui, UiBuilder, Widget, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::{
     Button, Glyph, Variant,
     common::focus_visible,
+    common::keys::{CommitKeys, CommitRule, commit_keys},
     field::{
         FieldContext, FieldReport, FrameState, Issue, Validation, ValidationStatus, Validity,
         control_frame_shapes,
@@ -779,35 +780,16 @@ impl<'a> TextField<'a> {
 
         // Keys, read before the text edit sees them. An Enter or Escape inside an input method
         // composition is the input method's (RC-TEXT-FIELD-2.1).
-        let mut enter = false;
-        let mut escape = false;
         let had_focus = memory.control_focused;
-        ui.input(|input| {
-            for event in &input.events {
-                match event {
-                    Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                        memory.composing = !text.is_empty();
-                    }
-                    Event::Ime(ImeEvent::Commit(_)) => {
-                        memory.composing = false;
-                    }
-                    Event::Key {
-                        key: Key::Enter,
-                        pressed: true,
-                        repeat: false,
-                        modifiers,
-                        ..
-                    } if !memory.composing && modifiers.is_none() => enter = true,
-                    Event::Key {
-                        key: Key::Escape,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if !memory.composing && modifiers.is_none() => escape = true,
-                    _ => {}
-                }
-            }
-        });
+        let CommitKeys { enter, escape } = commit_keys(
+            ui,
+            &mut memory.composing,
+            CommitRule {
+                plain_enter: true,
+                first_enter: true,
+                plain_escape: true,
+            },
+        );
 
         let revealed_now = self.revealed.as_deref().copied().unwrap_or(memory.revealed);
         let show_reveal = masked_kind && self.allows_reveal;

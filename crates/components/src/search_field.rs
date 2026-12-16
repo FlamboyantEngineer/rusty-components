@@ -4,13 +4,14 @@
 use std::fmt;
 
 use egui::{
-    Align, Event, Id, IdSalt, ImeEvent, Key, Layout, Modifiers, Rect, Response, RichText, Sense,
-    Shape, TextEdit, Ui, UiBuilder, Widget as _, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Key, Layout, Modifiers, Rect, Response, RichText, Sense, Shape, TextEdit,
+    Ui, UiBuilder, Widget as _, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Glyph, Spinner, Variant,
+    common::keys::{CommitKeys, CommitRule, commit_keys},
     field::{
         Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, ValidationStatus,
         frame_shapes,
@@ -248,30 +249,18 @@ impl<'a> SearchField<'a> {
         let (mut composing, had_focus): (bool, bool) = ui
             .data(|data| data.get_temp(composing_id))
             .unwrap_or((false, false));
-        let mut enter = false;
-        let mut escape = false;
-        if had_focus {
-            ui.input(|input| {
-                for event in &input.events {
-                    match event {
-                        Event::Ime(ImeEvent::Preedit { text, .. }) => composing = !text.is_empty(),
-                        Event::Ime(ImeEvent::Commit(_)) => composing = false,
-                        Event::Key {
-                            key: Key::Enter,
-                            pressed: true,
-                            repeat: false,
-                            ..
-                        } if !composing => enter = true,
-                        Event::Key {
-                            key: Key::Escape,
-                            pressed: true,
-                            ..
-                        } if !composing => escape = true,
-                        _ => {}
-                    }
-                }
-            });
-        }
+        let CommitKeys { enter, escape } = if had_focus {
+            commit_keys(
+                ui,
+                &mut composing,
+                CommitRule {
+                    first_enter: true,
+                    ..CommitRule::default()
+                },
+            )
+        } else {
+            CommitKeys::default()
+        };
         let mut changed = false;
         let mut cleared = false;
         // Escape empties a query and stops there; an empty box lets it go on
