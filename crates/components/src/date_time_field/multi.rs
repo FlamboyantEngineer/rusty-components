@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Id, IdSalt, Response, Sense, Shape, Ui, accesskit::Role, vec2};
+use egui::{Id, Response, Sense, Shape, Ui, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
 use super::{
@@ -12,9 +12,9 @@ use super::{
     value::{date_bound, display_date},
 };
 use crate::{
-    Date, Field, FieldReport, Issue, LabelLayout, Tag, TagGroup, Validation, ValidationMode,
-    Validity,
+    Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
     field::{FrameState, control_frame_shapes},
+    field_value::{FieldOptions, field_option_setters},
     strings,
 };
 
@@ -45,16 +45,8 @@ struct Memory {
 /// as removable tags (RC-MULTI-DATE-FIELD-1).
 #[must_use = "show it with `.show(ui)`"]
 pub struct MultiDateField<'a> {
-    id_salt: IdSalt,
-    label: String,
+    options: FieldOptions,
     value: &'a mut Vec<String>,
-    description: Option<String>,
-    help: crate::FieldHelp,
-    layout: LabelLayout,
-    required: bool,
-    width: Option<f32>,
-    enabled: bool,
-    read_only: bool,
     min: Option<String>,
     max: Option<String>,
     unavailable: Option<Unavailable<'a>>,
@@ -62,24 +54,14 @@ pub struct MultiDateField<'a> {
     hide_tags: bool,
     now: Option<f64>,
     error: Option<String>,
-    validation_mode: Option<ValidationMode>,
 }
 
 impl<'a> MultiDateField<'a> {
     /// A field named `label` editing the dates in `value` (`[]` when none).
     pub fn new(label: impl Into<String>, value: &'a mut Vec<String>) -> Self {
-        let label = label.into();
         Self {
-            id_salt: IdSalt::new(&label),
-            label,
+            options: FieldOptions::new(label.into()),
             value,
-            description: None,
-            help: crate::FieldHelp::default(),
-            layout: LabelLayout::default(),
-            required: false,
-            width: None,
-            enabled: true,
-            read_only: false,
             min: None,
             max: None,
             unavailable: None,
@@ -87,64 +69,10 @@ impl<'a> MultiDateField<'a> {
             hide_tags: false,
             now: None,
             error: None,
-            validation_mode: None,
         }
     }
 
-    /// Names the kept state; the label by default.
-    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id_salt = IdSalt::new(id_salt);
-        self
-    }
-
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a date: an empty set is invalid.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The field's width; the calendar's by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Disables the calendar and the tags.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the set and changes nothing.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
+    field_option_setters!(no_restore);
 
     /// The earliest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
     pub fn min_value(mut self, min: impl Into<String>) -> Self {
@@ -186,12 +114,6 @@ impl<'a> MultiDateField<'a> {
     /// Adds a caller's error message.
     pub fn error(mut self, message: Option<&str>) -> Self {
         self.error = message.map(str::to_owned);
-        self
-    }
-
-    /// Sets when validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
         self
     }
 
@@ -246,17 +168,8 @@ impl<'a> MultiDateField<'a> {
 
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> MultiDateFieldResponse {
-        let mut field = Field::new(self.label.clone())
-            .label_layout(self.layout)
-            .required(self.required);
-        if let Some(description) = &self.description {
-            field = field.description(description.clone());
-        }
-        field = field.with_help(&self.help);
-        // The calendar's frame: seven 30 px days and 8 px padding on each side, 1 px border.
-        field = field.width(self.width.unwrap_or(7.0 * 30.0 + 2.0 * 9.0));
-        let salt = self.id_salt;
-        let read_only = self.read_only;
+        let (field, salt) = self.options.field();
+        let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id);
             let report = FieldReport {
@@ -284,8 +197,8 @@ impl<'a> MultiDateField<'a> {
         let theme = Theme::of(ui);
         let memory_id = id.with("multi-date");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
-        let disabled = !self.enabled || !ui.is_enabled();
-        let editable = !disabled && !self.read_only;
+        let disabled = !self.options.enabled || !ui.is_enabled();
+        let editable = !disabled && !self.options.read_only;
 
         // Each date once, earliest first; a text that is no date is reported, never kept.
         let mut unreadable = false;
@@ -337,7 +250,7 @@ impl<'a> MultiDateField<'a> {
                         id,
                         anchor: egui::Rect::NOTHING,
                         placement: crate::Placement::BOTTOM,
-                        label: &self.label,
+                        label: &self.options.label,
                         view,
                         focus,
                         focus_now: std::mem::take(&mut memory.focus_now),
@@ -357,14 +270,14 @@ impl<'a> MultiDateField<'a> {
         let frame = egui::Rect::from_min_max(top_left, inner.rect.max + vec2(9.0, 9.0));
         ui.allocate_rect(frame, Sense::hover());
         let response = ui.interact(frame, id.with("calendar"), Sense::hover());
-        let label = self.label.clone();
+        let label = self.options.label.clone();
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(Role::Grid);
             node.set_label(label);
             if disabled {
                 node.set_disabled();
             }
-            if self.read_only {
+            if self.options.read_only {
                 node.set_read_only();
             }
         });
@@ -395,7 +308,7 @@ impl<'a> MultiDateField<'a> {
                 .map(|date| Tag::new(date.to_string(), date.medium()))
                 .collect();
             let mut selection = BTreeSet::new();
-            let group = TagGroup::new(strings::selected_values(&self.label))
+            let group = TagGroup::new(strings::selected_values(&self.options.label))
                 .removable(editable)
                 .enabled(!disabled)
                 .id_salt(id.with("tags"))
@@ -416,7 +329,7 @@ impl<'a> MultiDateField<'a> {
         let has_focus = inner.has_focus || ui.memory(|m| m.focused().is_some_and(|f| f == id));
         let left = memory.had_focus && !has_focus;
         memory.had_focus = has_focus;
-        let mode = crate::form::field_mode(ui, self.validation_mode);
+        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
         }
@@ -427,7 +340,7 @@ impl<'a> MultiDateField<'a> {
         let (validation, actual) = crate::form::split(
             crate::form::shows(ui, mode, memory.shown),
             Validation::decide(
-                self.required,
+                self.options.required,
                 current.is_empty() && !unreadable,
                 issues,
                 false,
