@@ -347,8 +347,7 @@ impl BarChart {
             value.read(false).map(|value| values.map(value))
         });
         let mut marks = Vec::new();
-        let mut colors = Vec::new();
-        for (index, category) in self.categories.iter().enumerate() {
+        for index in 0..self.categories.len() {
             let (mut above, mut below) = (0.0, 0.0);
             for (row, (slot, series)) in shown.iter().enumerate() {
                 let Some(value) = series.values.get(index).copied().filter(|v| v.is_finite())
@@ -376,24 +375,32 @@ impl BarChart {
                 } else {
                     Rect::from_x_y_ranges(a.min(b)..=a.max(b), start..=start + breadth)
                 };
-                let color = series_color(&theme, *slot, series.tone);
-                let text = format::number(value);
                 marks.push(Mark {
                     key: (series.id.clone(), index),
                     row,
                     along: index as f64,
                     hit: Hit::Rect(bar),
-                    name: format!("{}, {category}: {text}", series.label),
-                    tip: Tip {
-                        title: Some(category.clone()),
-                        color,
-                        label: series.label.clone(),
-                        value: text,
-                    },
+                    color: series_color(&theme, *slot, series.tone),
                 });
-                colors.push(color);
             }
         }
+        let describe = |at: usize| {
+            let mark: &Mark = &marks[at];
+            let (series, index) = (shown[mark.row].1, mark.key.1);
+            let category = &self.categories[index];
+            let text = series
+                .values
+                .get(index)
+                .copied()
+                .map_or_else(String::new, format::number);
+            let name = format!("{}, {category}: {text}", series.label);
+            let tip = Tip {
+                title: Some(category.clone()),
+                label: series.label.clone(),
+                value: text,
+            };
+            (name, tip)
+        };
         let state = marks::interact(
             ui,
             id,
@@ -401,9 +408,11 @@ impl BarChart {
             &marks,
             Nav::Series { swap: !vertical },
             plot,
+            &describe,
         );
         let painter = ui.painter();
-        for (index, (mark, color)) in marks.iter().zip(colors).enumerate() {
+        for (index, mark) in marks.iter().enumerate() {
+            let color = mark.color;
             let Hit::Rect(bar) = mark.hit else { continue };
             let fill = if state.is_active(index) {
                 color.gamma_multiply(0.8)
