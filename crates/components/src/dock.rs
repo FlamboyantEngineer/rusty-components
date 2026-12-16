@@ -407,12 +407,12 @@ impl<'a> DockPanel<'a> {
             );
         }
         if let (Some(menu), Some((foot, root))) = (user_menu, foot) {
-            let line = Stroke::new(1.0, theme.border());
-            // `.ui-dock-panel__user`: a border between the panel's content and its foot.
-            if root.min.y > foot.min.y {
+            // `.ui-dock-panel__user`: a border between the expanded panel's content and its
+            // foot; the collapsed rail keeps the space above the avatar without a line
+            // (`[data-compact] { border-block-start: 0 }`).
+            if docked_expanded {
+                let line = Stroke::new(1.0, theme.border());
                 ui.painter().hline(foot.x_range(), foot.min.y + 0.5, line);
-            } else {
-                ui.painter().vline(foot.min.x + 0.5, foot.y_range(), line);
             }
             let mut foot_ui =
                 ui.new_child(UiBuilder::new().id_salt((self.id, "user")).max_rect(foot));
@@ -1372,7 +1372,7 @@ struct Events {
 }
 
 /// Splits the foot off a panel with a user menu: the rest of the panel, then the foot and, inside
-/// it under its border, the menu's anchor. Expanded, the foot is a full-width row at the bottom;
+/// it under its border or padding, the menu's anchor. Expanded, the foot is a full-width row at the bottom;
 /// in a side rail, a square at the bottom; in a bottom rail, a square at the inline end.
 fn split_foot(rect: Rect, position: DockPosition, expanded: bool) -> (Rect, Option<(Rect, Rect)>) {
     if expanded {
@@ -1384,18 +1384,18 @@ fn split_foot(rect: Rect, position: DockPosition, expanded: bool) -> (Rect, Opti
             Some((foot, root)),
         )
     } else if position.axis() == 0 {
-        // `padding-block-start: 4px` over the 32 px avatar.
-        let top = rect.max.y - RAIL_FOOT - 1.0;
+        // `padding-block-start: 4px` over the 32 px avatar, without a border.
+        let top = rect.max.y - RAIL_FOOT;
         let foot = Rect::from_min_max(pos2(rect.min.x, top), rect.max);
-        let root = Rect::from_min_max(pos2(rect.min.x, top + 5.0), rect.max);
+        let root = Rect::from_min_max(pos2(rect.min.x, top + 4.0), rect.max);
         (
             Rect::from_min_max(rect.min, pos2(rect.max.x, top)),
             Some((foot, root)),
         )
     } else {
-        let start = rect.max.x - RAIL_FOOT - 1.0;
+        let start = rect.max.x - RAIL_FOOT;
         let foot = Rect::from_min_max(pos2(start, rect.min.y), rect.max);
-        let root = Rect::from_min_max(pos2(start + 5.0, rect.min.y), rect.max);
+        let root = Rect::from_min_max(pos2(start + 4.0, rect.min.y), rect.max);
         (
             Rect::from_min_max(rect.min, pos2(start, rect.max.y)),
             Some((foot, root)),
