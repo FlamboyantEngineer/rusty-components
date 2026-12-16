@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::common::{focus_visible, paint_focus_inset};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
@@ -368,7 +369,7 @@ impl<'a> CharacterGrid<'a> {
             chosen = self.contents(ui, id, &theme, &mut memory, &label);
         });
         let response = inner.response;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Group);
             node.set_label(label.clone());
         });
@@ -487,8 +488,9 @@ impl<'a> CharacterGrid<'a> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let message = ui.interact(rect, id.with("message"), Sense::hover());
         crate::common::live_region(ui, message.id, Role::Status, accesskit::Live::Polite);
-        ui.ctx()
-            .accesskit_node_builder(message.id, |node| node.set_label(strings::NO_RESULTS));
+        accesskit_node(ui.ctx(), message.id, &mut |node| {
+            node.set_label(strings::NO_RESULTS);
+        });
         let at = Align2::CENTER_CENTER
             .anchor_size(rect.center(), galley.size())
             .min;
@@ -590,9 +592,9 @@ impl<'a> CharacterGrid<'a> {
             });
         let grid = ui.interact(output.inner_rect, grid_id, Sense::hover());
         let name = label.to_owned();
-        ui.ctx().accesskit_node_builder(grid.id, |node| {
+        accesskit_node(ui.ctx(), grid.id, &mut |node| {
             node.set_role(Role::Grid);
-            node.set_label(name);
+            node.set_label(name.as_str());
         });
         if let Some(target) = move_to {
             let place = places[target];
@@ -673,7 +675,9 @@ impl<'a> CharacterGrid<'a> {
         let (rect, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), HEADING_HEIGHT), Sense::hover());
         let response = ui.interact(rect, id, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, heading));
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::RowHeader, true, heading)
+        });
         // `padding: 4px 0 2px`.
         let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
         let text_rect = Rect::from_min_max(rect.min + vec2(0.0, 4.0), rect.max - vec2(0.0, 2.0));
@@ -696,7 +700,9 @@ impl<'a> CharacterGrid<'a> {
         character: &GridCharacter,
         memory: &mut GridMemory,
     ) -> bool {
-        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &character.name));
+        widget_info(response, &|| {
+            WidgetInfo::labeled(Role::Row, true, &character.name)
+        });
         if response.has_focus() {
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(

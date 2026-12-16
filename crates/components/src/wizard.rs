@@ -6,6 +6,7 @@ use std::fmt;
 use egui::{Align, Id, IdSalt, Layout, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, Form, InlineError, Step, StepStatus, Steps, Variant, common::galley, heading, strings,
 };
@@ -323,7 +324,7 @@ impl<'a> Wizard<'a> {
         let response = ui
             .scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 if let Some(label) = &label {
-                    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                         node.set_role(egui::accesskit::Role::Group);
                         node.set_label(label.clone());
                     });
@@ -381,7 +382,7 @@ impl<'a> Wizard<'a> {
                             if pending {
                                 ui.multiply_opacity(0.7);
                             }
-                            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                            accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                                 node.set_role(egui::accesskit::Role::Group);
                                 node.set_label(step.label.clone());
                             });
@@ -572,9 +573,12 @@ fn panel_heading(ui: &mut Ui, theme: &Theme, text: &str, level: u8, take: bool) 
     };
     let (rect, response) = ui.allocate_exact_size(text_galley.size(), sense);
     ui.painter().galley(rect.min, text_galley, theme.text());
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Heading, true, text));
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_level(usize::from(level)));
+    widget_info(&response, &|| {
+        WidgetInfo::labeled(egui::Role::Heading, true, text)
+    });
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
+        node.set_level(usize::from(level));
+    });
     if take {
         response.request_focus();
     }

@@ -10,6 +10,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Actions, DynOnce, Part, Tally, panel_info, raise_grid, report, scope, space_before};
+use crate::common::access::accesskit_node;
 use crate::{
     Button, Glyph, TextMatch, Variant,
     common::{galley, row_with_trail},
@@ -364,12 +365,14 @@ impl<'a> PropertyRow<'a> {
                 .max_rect(control_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        control_child
-            .ctx()
-            .accesskit_node_builder(control_child.unique_id(), |node| {
+        accesskit_node(
+            control_child.ctx(),
+            control_child.unique_id(),
+            &mut |node| {
                 node.set_role(accesskit::Role::Group);
-                node.set_label(label_text);
-            });
+                node.set_label(label_text.as_str());
+            },
+        );
         self.draw_control(&mut control_child, id, disabled, control);
         let control_used = control_child.min_rect();
         let control_height = control_used.height();
