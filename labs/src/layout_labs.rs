@@ -6,7 +6,8 @@ use rusty_components::{
     AppearanceMode, Badge, BadgeVariant, Button, Cluster, Columns, DockPane, DockPaneUi, DockPanel,
     DockPosition, DockUserAppearance, DockUserMenu, Glyph, Grid, Menu, MenuItem, Orientation, Pane,
     Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitView, Stack, StatusBar, Theme,
-    ToggleButton, Tone, ToolbarRow, Variant, fixed_split, theme::Weight,
+    ToggleButton, Tone, ToolbarItem, ToolbarOverflow, ToolbarRow, Variant, fixed_split,
+    theme::Weight,
 };
 
 use crate::section::{caption, row, section};
@@ -225,6 +226,19 @@ pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
     );
 }
 
+/// Tools the overflow samples lay out.
+const TOOLS: [&str; 9] = [
+    "Heading",
+    "Bold",
+    "Italic",
+    "Underline",
+    "Strike",
+    "Code",
+    "Quote",
+    "List",
+    "Link",
+];
+
 /// Toolbar rows and status bars.
 pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
     section(
@@ -314,6 +328,66 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                             ui.add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
                     });
                 });
+            });
+        },
+    );
+    section(
+        ui,
+        "Scrolling row",
+        "overflow(Scroll) keeps one row that scrolls sideways; paging buttons sit over the edges that hide tools.",
+        |ui| {
+            ui.allocate_ui(egui::vec2(360.0_f32.min(ui.available_width()), 0.0), |ui| {
+                ToolbarRow::new("scrolling")
+                    .surface(true)
+                    .overflow(ToolbarOverflow::Scroll)
+                    .show(ui, |row| {
+                        row.leading(|ui| {
+                            for name in TOOLS {
+                                let _ = ui
+                                    .add(Button::new(name).variant(Variant::Ghost).size(Size::Sm));
+                            }
+                        });
+                        row.trailing(|ui| {
+                            let _ = ui
+                                .add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
+                        });
+                    });
+            });
+        },
+    );
+    section(
+        ui,
+        "More menu",
+        "overflow(Menu) keeps the tools that fit, highest priority first (Link here), and lists the rest in a more menu.",
+        |ui| {
+            ui.allocate_ui(egui::vec2(360.0_f32.min(ui.available_width()), 0.0), |ui| {
+                let items: Vec<ToolbarItem> = TOOLS
+                    .iter()
+                    .map(|name| {
+                        ToolbarItem::new(name.to_lowercase(), *name)
+                            .priority(i32::from(*name == "Link"))
+                    })
+                    .collect();
+                ToolbarRow::new("more-menu")
+                    .surface(true)
+                    .overflow(ToolbarOverflow::Menu)
+                    .show(ui, |row| {
+                        let chosen = row.items(&items, |ui, item| {
+                            if ui
+                                .add(
+                                    Button::new(item.label.as_str())
+                                        .variant(Variant::Ghost)
+                                        .size(Size::Sm),
+                                )
+                                .clicked()
+                            {
+                                state.log(format!("{} pressed", item.label));
+                            }
+                        });
+                        if let Some(id) = chosen {
+                            state.log(format!("{id} chosen from the menu"));
+                        }
+                    });
             });
         },
     );

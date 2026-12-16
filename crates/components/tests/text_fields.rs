@@ -462,3 +462,42 @@ fn validation_order() {
     assert_eq!(warning.status, ValidationStatus::Warning);
     assert_eq!(warning.message.as_deref(), Some("w"));
 }
+
+// RC-FIELD-1.7: help shows inline before the description and describes the control by default; with a help button, the
+// button named "Help for <label>" carries it instead and the control's description leaves it out.
+#[test]
+fn field_help_is_inline_unless_a_button_shows_it() {
+    let mut harness = Harness::new_ui_state(
+        |ui, values: &mut [String; 2]| {
+            let [inline, button] = values;
+            let _ = TextField::new("Street", inline)
+                .description("Where it goes.")
+                .help("No house number.")
+                .show(ui);
+            let _ = TextField::new("Town", button)
+                .description("Where it goes.")
+                .help("The post town.")
+                .help_button(true)
+                .show(ui);
+        },
+        [String::new(), String::new()],
+    );
+    harness.run();
+    let street = harness.get_by_role_and_label(Role::TextInput, "Street");
+    assert_eq!(
+        street.accesskit_node().description().as_deref(),
+        Some("No house number. Where it goes.")
+    );
+    assert!(harness.query_by_label("Help for Street").is_none());
+
+    let town = harness.get_by_role_and_label(Role::TextInput, "Town");
+    assert_eq!(
+        town.accesskit_node().description().as_deref(),
+        Some("Where it goes.")
+    );
+    let help = harness.get_by_role_and_label(Role::Button, "Help for Town");
+    assert_eq!(
+        help.accesskit_node().description().as_deref(),
+        Some("The post town.")
+    );
+}

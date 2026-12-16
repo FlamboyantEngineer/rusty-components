@@ -2008,6 +2008,30 @@ fn badge(ui: &mut Ui) {
             let _ = ui.add(Badge::new("12").variant(BadgeVariant::Solid));
         });
     });
+    section(
+        ui,
+        "Counts",
+        "Count badges: subtle by default, capped with max, n+ with more, and zero shown unless show_zero(false).",
+        |ui| {
+            row(ui, |ui| {
+                for size in [Size::Sm, Size::Md, Size::Lg] {
+                    let _ = ui.add(Badge::count(3).size(size));
+                }
+                let _ = ui.add(Badge::count(7).tone(Tone::Info));
+                let _ = ui.add(
+                    Badge::count(12)
+                        .variant(BadgeVariant::Solid)
+                        .tone(Tone::Danger),
+                );
+                let _ = ui.add(Badge::count(1_250));
+                let _ = ui.add(Badge::count(240).max(99));
+                let _ = ui.add(Badge::count(40).more(true));
+                let _ = ui.add(Badge::count(0));
+                caption(ui, "zero hidden:");
+                let _ = ui.add(Badge::count(0).show_zero(false));
+            });
+        },
+    );
 }
 
 fn checkbox(ui: &mut Ui, state: &mut State) {

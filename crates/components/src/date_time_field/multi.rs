@@ -50,6 +50,7 @@ pub struct MultiDateField<'a> {
     label: String,
     value: &'a mut Vec<String>,
     description: Option<String>,
+    help: crate::FieldHelp,
     layout: LabelLayout,
     required: bool,
     width: Option<f32>,
@@ -74,6 +75,7 @@ impl<'a> MultiDateField<'a> {
             label,
             value,
             description: None,
+            help: crate::FieldHelp::default(),
             layout: LabelLayout::default(),
             required: false,
             width: None,
@@ -99,6 +101,19 @@ impl<'a> MultiDateField<'a> {
     /// Help text under the control.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+    /// button's tooltip (RC-FIELD-1.7).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help.text = Some(help.into());
+        self
+    }
+
+    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+    pub fn help_button(mut self, show: bool) -> Self {
+        self.help.button = show;
         self
     }
 
@@ -238,6 +253,7 @@ impl<'a> MultiDateField<'a> {
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }
+        field = field.with_help(&self.help);
         // The calendar's frame: seven 30 px days and 8 px padding on each side, 1 px border.
         field = field.width(self.width.unwrap_or(7.0 * 30.0 + 2.0 * 9.0));
         let salt = self.id_salt;

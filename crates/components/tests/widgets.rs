@@ -317,3 +317,26 @@ fn progress_bar_shows_its_percentage_by_default() {
     assert!((heights[1] - 6.0).abs() < 0.01, "{heights:?}");
     assert!((heights[2] - 6.0).abs() < 0.01, "{heights:?}");
 }
+
+// RC-BADGE-2.2, 2.3: a count badge caps at max and reads the uncapped count; more reads "n or
+// more"; a zero count shows by default and draws nothing with show_zero(false).
+#[test]
+fn count_badges_cap_read_and_show_zero() {
+    let mut harness = Harness::new_ui_state(
+        |ui, hidden_width: &mut f32| {
+            let _ = ui.add(rusty_components::Badge::count(240).max(99));
+            let _ = ui.add(rusty_components::Badge::count(40).more(true));
+            let _ = ui.add(rusty_components::Badge::count(0));
+            *hidden_width = ui
+                .add(rusty_components::Badge::count(0).show_zero(false))
+                .rect
+                .width();
+        },
+        1.0,
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "240");
+    harness.get_by_role_and_label(Role::Label, "40 or more");
+    assert_eq!(harness.get_all_by_label("0").count(), 1);
+    assert!(harness.state().abs() < f32::EPSILON);
+}

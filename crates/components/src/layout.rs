@@ -2,9 +2,10 @@
 //! `StatusBar` (specs/LAYOUT.md).
 
 use egui::{
-    Align, Frame, Id, InnerResponse, Layout, Margin, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
+    Align, Frame, Id, InnerResponse, Layout, Margin, Rect, Sense, Stroke, Ui, UiBuilder, Vec2,
+    pos2, vec2,
 };
-use rusty_theme::{Theme, radius};
+use rusty_theme::{Size, Theme, radius};
 
 /// One step of the layout spacing scale, used for gaps and gutters (RC-LAYOUT-1.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -318,6 +319,79 @@ impl GridUi<'_> {
     }
 }
 
+/// What a [`ToolbarRow`] does with controls that do not fit on one row (`overflow`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ToolbarOverflow {
+    /// Leading controls wrap onto more rows. The default, as in ui-components.
+    #[default]
+    Wrap,
+    /// Leading controls stay on one row that scrolls sideways, with paging buttons at the edges
+    /// that hide controls unless [`ToolbarRow::show_scroll_buttons`] turns them off.
+    Scroll,
+    /// The tools given to [`BarUi::items`] that fit stay in the row and the others go to a
+    /// "more" menu at its end; other leading controls keep one row.
+    Menu,
+    /// One row; overflow is left to the caller.
+    None,
+}
+
+/// A tool of a [`ToolbarRow`] given as data ([`BarUi::items`]), which the row draws or, with
+/// [`ToolbarOverflow::Menu`], moves into its "more" menu when it does not fit.
+#[must_use]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolbarItem {
+    /// The tool's key, which [`BarUi::items`] returns when its menu entry is chosen.
+    pub id: String,
+    /// The tool's name, and its text in the overflow menu.
+    pub label: String,
+    /// The tool's glyph in the overflow menu.
+    pub glyph: Option<crate::Glyph>,
+    /// Whether the tool can be used; its menu entry is disabled otherwise.
+    pub enabled: bool,
+    /// A toggle tool's state: its menu entry is checked while it is on.
+    pub selected: Option<bool>,
+    /// Tools with a higher priority stay in the row longer; 0 by default.
+    pub priority: i32,
+}
+
+impl ToolbarItem {
+    /// An enabled tool `id` named `label`.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            glyph: None,
+            enabled: true,
+            selected: None,
+            priority: 0,
+        }
+    }
+
+    /// The glyph its menu entry shows.
+    pub fn glyph(mut self, glyph: crate::Glyph) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
+
+    /// Whether it can be used.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// A toggle tool's state.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    /// How long it stays in the row as room runs out; higher stays longer.
+    pub fn priority(mut self, priority: i32) -> Self {
+        self.priority = priority;
+        self
+    }
+}
+
 /// A row of controls with a leading group at the start and a trailing group at the end
 /// (RC-LAYOUT-2.1). [`StatusBar`] is the same row along the bottom of a view.
 #[must_use = "call `show` to lay the row out"]
@@ -327,6 +401,8 @@ pub struct ToolbarRow {
     space: Space,
     surface: bool,
     status: bool,
+    overflow: ToolbarOverflow,
+    scroll_buttons: bool,
 }
 
 impl ToolbarRow {
@@ -337,6 +413,8 @@ impl ToolbarRow {
             space: Space::Md,
             surface: false,
             status: false,
+            overflow: ToolbarOverflow::Wrap,
+            scroll_buttons: true,
         }
     }
 
@@ -349,6 +427,20 @@ impl ToolbarRow {
     /// Draws the row on the surface color with a border, as `variant="surface"` does.
     pub fn surface(mut self, surface: bool) -> Self {
         self.surface = surface;
+        self
+    }
+
+    /// What happens to controls that do not fit; [`ToolbarOverflow::Wrap`] by default
+    /// (RC-LAYOUT-2.3 to 2.5).
+    pub fn overflow(mut self, overflow: ToolbarOverflow) -> Self {
+        self.overflow = overflow;
+        self
+    }
+
+    /// Whether a scrolling row draws paging buttons at the edges that hide controls; on by
+    /// default (`showScrollButtons`, RC-LAYOUT-2.4).
+    pub fn show_scroll_buttons(mut self, show: bool) -> Self {
+        self.scroll_buttons = show;
         self
     }
 
@@ -365,6 +457,11 @@ impl ToolbarRow {
         } else {
             Frame::NONE
         };
+        let overflow = if self.status {
+            ToolbarOverflow::None
+        } else {
+            self.overflow
+        };
         frame
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -378,16 +475,112 @@ impl ToolbarRow {
                         );
                         ui.visuals_mut().override_text_color = Some(theme.muted());
                     }
+                    let row =
+                        Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), height));
+                    if overflow == ToolbarOverflow::Scroll {
+                        return self.scroll_strip(ui, row, content);
+                    }
                     let mut bar = BarUi {
                         ui,
                         id: self.id_salt,
-                        wrap: !self.status,
+                        overflow,
+                        row,
                     };
                     content(&mut bar)
                 })
                 .inner
             })
             .inner
+    }
+
+    /// The leading controls on one row that scrolls sideways, before the trailing group, with a
+    /// paging button over each edge that hides controls (RC-LAYOUT-2.4).
+    fn scroll_strip<R>(
+        self,
+        ui: &mut Ui,
+        row: Rect,
+        content: impl FnOnce(&mut BarUi<'_>) -> R,
+    ) -> R {
+        let trailing: f32 = ui
+            .data(|data| data.get_temp(self.id_salt.with("trailing")))
+            .unwrap_or(0.0);
+        let gap = ui.spacing().item_spacing.x;
+        let room = if trailing > 0.0 { trailing + gap } else { 0.0 };
+        let width = (row.width() - room).max(0.0);
+        let strip_id = self.id_salt.with("strip");
+        let item = ui.spacing().item_spacing.x;
+        // A page a button asked for on the frame before.
+        let page_id = strip_id.with("page");
+        let page: Option<f32> = ui.data_mut(|data| data.remove_temp(page_id));
+        let mut area = egui::ScrollArea::horizontal();
+        if let Some(page) = page {
+            area = area.horizontal_scroll_offset(page);
+        }
+        let output = area
+            .id_salt(strip_id)
+            .max_width(width)
+            .min_scrolled_width(width)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = item;
+                    let mut bar = BarUi {
+                        ui,
+                        id: self.id_salt,
+                        overflow: ToolbarOverflow::Scroll,
+                        row,
+                    };
+                    content(&mut bar)
+                })
+                .inner
+            });
+        let view = output.inner_rect;
+        let offset = output.state.clamped_offset().x;
+        let range = (output.content_size.x - view.width()).max(0.0);
+        let hides = [offset > 0.5, offset < range - 0.5];
+        if self.scroll_buttons {
+            let mut moved = None;
+            for (index, (glyph, label)) in [
+                (crate::Glyph::ChevronLeft, crate::strings::SCROLL_BACKWARD),
+                (crate::Glyph::ChevronRight, crate::strings::SCROLL_FORWARD),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if !hides[index] {
+                    continue;
+                }
+                // `.ui-toolbar-row__scroll-button`: a small ghost button over the edge, on the
+                // canvas, out of the tab order.
+                let size = Size::Sm.control_height(Theme::of(ui).tokens);
+                let x = if index == 0 {
+                    view.min.x
+                } else {
+                    view.max.x - size
+                };
+                let rect =
+                    Rect::from_min_size(pos2(x, view.center().y - size / 2.0), Vec2::splat(size));
+                ui.painter().rect_filled(rect, 0.0, Theme::of(ui).canvas());
+                let button = crate::Button::icon(glyph, label)
+                    .variant(crate::Variant::Ghost)
+                    .size(Size::Sm)
+                    .tab_stop(false);
+                if ui.put(rect, button).clicked() {
+                    // `pageFraction`: 80% of the strip's width.
+                    let step = (view.width() * 0.8).max(1.0);
+                    moved = Some(if index == 0 {
+                        (offset - step).max(0.0)
+                    } else {
+                        (offset + step).min(range)
+                    });
+                }
+            }
+            if let Some(page) = moved {
+                ui.data_mut(|data| data.insert_temp(page_id, page));
+                ui.ctx().request_repaint();
+            }
+        }
+        output.inner
     }
 }
 
@@ -420,18 +613,20 @@ impl StatusBar {
 pub struct BarUi<'a> {
     ui: &'a mut Ui,
     id: Id,
-    /// Whether leading controls that do not fit wrap onto more rows (a toolbar row), rather than
-    /// running past the end (a status bar).
-    wrap: bool,
+    /// What the row does with controls that do not fit.
+    overflow: ToolbarOverflow,
+    /// The row's first line, which the trailing group sits against.
+    row: Rect,
 }
 
 impl BarUi<'_> {
     /// Adds controls after the ones before, from the start of the row. In a [`ToolbarRow`],
     /// controls that do not fit before the trailing group wrap onto more rows, as
-    /// `overflow="wrap"`, ui-components' default, does (RC-LAYOUT-2.3).
+    /// `overflow="wrap"`, ui-components' default, does (RC-LAYOUT-2.3), unless the row's
+    /// [`ToolbarOverflow`] says otherwise.
     pub fn leading<R>(&mut self, content: impl FnOnce(&mut Ui) -> R) -> R {
         let item = self.ui.spacing().item_spacing.x;
-        if !self.wrap {
+        if self.overflow != ToolbarOverflow::Wrap {
             return self
                 .ui
                 .horizontal(|ui| {
@@ -440,12 +635,7 @@ impl BarUi<'_> {
                 })
                 .inner;
         }
-        let trailing: f32 = self
-            .ui
-            .data(|data| data.get_temp(self.id.with("trailing")))
-            .unwrap_or(0.0);
-        let room = if trailing > 0.0 { trailing + item } else { 0.0 };
-        let width = (self.ui.max_rect().max.x - room - self.ui.cursor().min.x).max(0.0);
+        let width = (self.leading_end() - self.ui.cursor().min.x).max(0.0);
         let height = self.ui.spacing().interact_size.y;
         self.ui
             .allocate_ui_with_layout(
@@ -459,26 +649,104 @@ impl BarUi<'_> {
             .inner
     }
 
+    /// Where leading controls end: before the trailing group and a gap.
+    fn leading_end(&self) -> f32 {
+        let trailing: f32 = self
+            .ui
+            .data(|data| data.get_temp(self.id.with("trailing")))
+            .unwrap_or(0.0);
+        let item = self.ui.spacing().item_spacing.x;
+        let room = if trailing > 0.0 { trailing + item } else { 0.0 };
+        self.row.max.x - room
+    }
+
+    /// Adds tools given as data, each drawn by `render`. With [`ToolbarOverflow::Menu`] only the
+    /// tools that fit before the trailing group stay, highest priority first, and the others go
+    /// to a "more" menu at their end, named `N more items` (RC-LAYOUT-2.5); in the other modes
+    /// every tool is drawn as a leading group. Returns the id of a tool chosen from the menu,
+    /// which the caller runs as a press of that tool.
+    pub fn items(
+        &mut self,
+        items: &[ToolbarItem],
+        mut render: impl FnMut(&mut Ui, &ToolbarItem),
+    ) -> Option<String> {
+        if self.overflow != ToolbarOverflow::Menu {
+            self.leading(|ui| {
+                for item in items {
+                    render(ui, item);
+                }
+            });
+            return None;
+        }
+        let width = (self.leading_end() - self.ui.cursor().min.x).max(0.0);
+        let height = self.ui.spacing().interact_size.y;
+        let gap = self.ui.spacing().item_spacing.x;
+        let priorities: Vec<i32> = items.iter().map(|item| item.priority).collect();
+        let id = self.id;
+        let mut chosen = None;
+        self.ui.allocate_ui_with_layout(
+            vec2(width, height),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                let _ = crate::OverflowList::new(id.with("items"))
+                    .priorities(priorities)
+                    .gap(gap)
+                    .show(
+                        ui,
+                        items,
+                        |item| item.id.clone(),
+                        |ui, item, _| render(ui, item),
+                        |ui, hidden| {
+                            let trigger = crate::Button::icon(
+                                crate::Glyph::EllipsisHorizontal,
+                                crate::strings::more_items(hidden.len()),
+                            )
+                            .variant(crate::Variant::Ghost)
+                            .size(Size::Sm);
+                            let (_, picked) = crate::DropdownMenu::from_button(trigger)
+                                .chevron(false)
+                                .size(Size::Sm)
+                                .show(ui, |menu| {
+                                    let mut picked = None;
+                                    for item in hidden {
+                                        let mut entry = crate::MenuItem::new(item.label.as_str())
+                                            .enabled(item.enabled);
+                                        if let Some(glyph) = item.glyph {
+                                            entry = entry.glyph(glyph);
+                                        }
+                                        if let Some(selected) = item.selected {
+                                            entry = entry.checked(selected);
+                                        }
+                                        if menu.add(entry).clicked() {
+                                            picked = Some(item.id.clone());
+                                        }
+                                    }
+                                    picked
+                                });
+                            chosen = picked.flatten();
+                        },
+                    );
+            },
+        );
+        chosen
+    }
+
     /// Adds controls against the end of the row, in reading order. The group's width is measured
     /// as it is drawn, so a group that changes width settles on the next frame.
     pub fn trailing<R>(&mut self, content: impl FnOnce(&mut Ui) -> R) -> R {
         let id = self.id.with("trailing");
         let width: f32 = self.ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
-        let row = self.ui.max_rect();
-        let left = (row.max.x - width).max(self.ui.cursor().min.x);
-        // Against the first row: wrapped leading controls may have made the row taller.
-        let bottom = if self.wrap {
-            row.min.y + self.ui.spacing().interact_size.y
-        } else {
-            row.max.y
-        };
-        let rect = Rect::from_min_max(pos2(left, row.min.y), pos2(row.max.x.max(left), bottom));
+        let row = self.row;
+        let left = (row.max.x - width).max(row.min.x);
+        let rect = Rect::from_min_max(pos2(left, row.min.y), pos2(row.max.x.max(left), row.max.y));
         let item = self.ui.spacing().item_spacing.x;
         let mut child = self.ui.new_child(
             UiBuilder::new()
                 .max_rect(rect)
                 .layout(Layout::left_to_right(Align::Center)),
         );
+        // A scrolling strip clips its content; the trailing group sits outside it.
+        child.set_clip_rect(rect.expand(4.0).intersect(self.ui.ctx().content_rect()));
         child.spacing_mut().item_spacing.x = item;
         let inner = content(&mut child);
         let used = child.min_rect().width();
@@ -486,7 +754,9 @@ impl BarUi<'_> {
             self.ui.data_mut(|data| data.insert_temp(id, used));
             self.ui.ctx().request_discard("toolbar row trailing width");
         }
-        self.ui.allocate_rect(child.min_rect(), Sense::hover());
+        if self.overflow != ToolbarOverflow::Scroll {
+            self.ui.allocate_rect(child.min_rect(), Sense::hover());
+        }
         inner
     }
 

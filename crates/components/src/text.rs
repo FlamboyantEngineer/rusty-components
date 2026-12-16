@@ -185,7 +185,42 @@ impl BadgeVariant {
     }
 }
 
-/// A badge: a short status or count in a pill (RC-BADGE-1).
+/// A count a badge shows in place of a label (`count`, RC-BADGE-2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BadgeCount {
+    count: usize,
+    max: Option<usize>,
+    more: bool,
+    show_zero: bool,
+}
+
+impl BadgeCount {
+    /// What the badge shows: `max+` past the cap, `count+` with more beyond it, else the count,
+    /// thousands grouped.
+    fn visible(self) -> String {
+        match self.max {
+            Some(max) if self.count > max => format!("{}+", crate::strings::grouped(max)),
+            _ if self.more => format!("{}+", crate::strings::grouped(self.count)),
+            _ => crate::strings::grouped(self.count),
+        }
+    }
+
+    /// What assistive technology reads: the uncapped count, `count or more` with more beyond it.
+    fn spoken(self) -> String {
+        if self.more {
+            crate::strings::count_or_more(self.count)
+        } else {
+            crate::strings::grouped(self.count)
+        }
+    }
+
+    /// A zero count without more beyond it shows nothing unless `show_zero` (on by default).
+    fn hidden(self) -> bool {
+        self.count == 0 && !self.more && !self.show_zero
+    }
+}
+
+/// A badge: a short status or count in a pill (RC-BADGE-1, RC-BADGE-2).
 #[must_use = "add it with `ui.add(badge)`"]
 pub struct Badge {
     text: String,
@@ -193,6 +228,7 @@ pub struct Badge {
     variant: BadgeVariant,
     size: Size,
     glyph: Option<Glyph>,
+    count: Option<BadgeCount>,
 }
 
 impl Badge {
@@ -204,7 +240,50 @@ impl Badge {
             variant: BadgeVariant::Subtle,
             size: Size::Md,
             glyph: None,
+            count: None,
         }
+    }
+
+    /// A count badge: a whole number in a compact pill, quieter than a label badge in its subtle
+    /// variant (ui-components' `count`, RC-BADGE-2). A count of zero shows unless
+    /// [`Self::show_zero`] turns it off.
+    pub fn count(count: usize) -> Self {
+        let mut badge = Self::new(crate::strings::grouped(count));
+        badge.count = Some(BadgeCount {
+            count,
+            max: None,
+            more: false,
+            show_zero: true,
+        });
+        badge
+    }
+
+    /// Counts above `max` read as `max+`; assistive technology still reads the count.
+    pub fn max(mut self, max: usize) -> Self {
+        if let Some(count) = &mut self.count {
+            count.max = Some(max);
+            self.text = count.visible();
+        }
+        self
+    }
+
+    /// More entries exist beyond the counted ones: the count reads `count+`, and `count or more`
+    /// to assistive technology.
+    pub fn more(mut self, more: bool) -> Self {
+        if let Some(count) = &mut self.count {
+            count.more = more;
+            self.text = count.visible();
+        }
+        self
+    }
+
+    /// Whether a count of zero shows; on by default (`showZero`). Off, a zero count draws
+    /// nothing and takes no room.
+    pub fn show_zero(mut self, show: bool) -> Self {
+        if let Some(count) = &mut self.count {
+            count.show_zero = show;
+        }
+        self
     }
 
     /// Its tone.
@@ -241,6 +320,12 @@ impl Badge {
             Size::Md => (22.0, 8.0, tokens.font_size_sm),
             Size::Lg => (26.0, 10.0, tokens.font_size),
         };
+        // `.ui-badge[data-count] { padding: 0 6px }`, 4px when small.
+        let padding = match (self.count.is_some(), self.size) {
+            (false, _) => padding,
+            (true, Size::Xs | Size::Sm) => 4.0,
+            (true, _) => 6.0,
+        };
         (height, padding, font_size, font_size + 2.0)
     }
 
@@ -258,7 +343,12 @@ impl Badge {
         } else {
             0.0
         };
-        vec2(label.size().x + glyph_width + padding * 2.0, height)
+        // A count is at least as wide as it is tall (`min-width: 22px`, 18 and 26 px).
+        let min_width = if self.count.is_some() { height } else { 0.0 };
+        vec2(
+            (label.size().x + glyph_width + padding * 2.0).max(min_width),
+            height,
+        )
     }
 
     /// Paints the badge in `rect`.
@@ -275,7 +365,20 @@ impl Badge {
         let tone = self.tone.color(&theme);
         let tone_fill = self.tone.fill(&theme);
         let transparent = egui::Color32::TRANSPARENT;
+        let counted = self.count.is_some();
         let (fill, border, text) = match self.variant {
+            // `.ui-badge[data-count][data-variant='subtle']`: no border, a muted wash and muted
+            // text, or the tone's wash.
+            BadgeVariant::Subtle if counted && neutral => (
+                Theme::mix(theme.canvas(), theme.muted(), 0.12),
+                transparent,
+                theme.muted(),
+            ),
+            BadgeVariant::Subtle if counted => (
+                theme.tint(tone_fill, tokens.tint_subtle),
+                transparent,
+                theme.muted(),
+            ),
             BadgeVariant::Subtle if neutral => (theme.surface(), theme.border(), theme.text()),
             BadgeVariant::Subtle => (
                 theme.tint(tone_fill, tokens.tint_subtle),
@@ -306,17 +409,29 @@ impl Badge {
             );
             x += icon + 4.0;
         }
-        let pos = Align2::LEFT_CENTER
-            .anchor_size(pos2(x, rect.center().y), label.size())
-            .min;
+        let pos = if counted {
+            Align2::CENTER_CENTER
+                .anchor_size(rect.center(), label.size())
+                .min
+        } else {
+            Align2::LEFT_CENTER
+                .anchor_size(pos2(x, rect.center().y), label.size())
+                .min
+        };
         painter.galley(pos, label, text);
     }
 }
 
 impl Widget for Badge {
     fn ui(self, ui: &mut Ui) -> Response {
+        if self.count.is_some_and(BadgeCount::hidden) {
+            return ui.allocate_response(Vec2::ZERO, Sense::hover());
+        }
         let (rect, response) = ui.allocate_exact_size(self.desired_size(ui), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.text));
+        let spoken = self
+            .count
+            .map_or_else(|| self.text.clone(), BadgeCount::spoken);
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
         if ui.is_rect_visible(rect) {
             self.paint(ui, rect);
         }

@@ -101,6 +101,7 @@ pub struct NumberField<'a> {
     end_adornment: Option<String>,
     placeholder: Option<String>,
     description: Option<String>,
+    help: crate::FieldHelp,
     issues: Vec<Issue>,
     required: bool,
     read_only: bool,
@@ -127,6 +128,7 @@ impl<'a> NumberField<'a> {
             end_adornment: None,
             placeholder: None,
             description: None,
+            help: crate::FieldHelp::default(),
             issues: Vec::new(),
             required: false,
             read_only: false,
@@ -234,6 +236,19 @@ impl<'a> NumberField<'a> {
         self
     }
 
+    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+    /// button's tooltip (RC-FIELD-1.7).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help.text = Some(help.into());
+        self
+    }
+
+    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+    pub fn help_button(mut self, show: bool) -> Self {
+        self.help.button = show;
+        self
+    }
+
     /// An issue of the caller's (its `validate` or an external error), shown after the field's
     /// own; an error makes the field invalid.
     pub fn issue(mut self, issue: Issue) -> Self {
@@ -306,6 +321,7 @@ impl<'a> NumberField<'a> {
         if let Some(description) = self.description.take() {
             field = field.description(description);
         }
+        field = field.with_help(&self.help);
         if let Some(width) = self.width {
             field = field.width(width);
         }

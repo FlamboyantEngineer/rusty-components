@@ -404,9 +404,9 @@ pub use feedback::{
     InlineError, SavePhase, SaveStatus,
 };
 pub use field::{
-    Density, Field, FieldContext, FieldReport, FieldResponse, FrameState, Issue, LabelLayout,
-    Severity, Validation, ValidationMode, ValidationStatus, Validity, control_frame_shapes,
-    paint_control_frame,
+    Density, Field, FieldContext, FieldHelp, FieldReport, FieldResponse, FrameState, Issue,
+    LabelLayout, Severity, Validation, ValidationMode, ValidationStatus, Validity,
+    control_frame_shapes, paint_control_frame,
 };
 pub use field_value::PickResponse;
 pub use file_field::{FileField, FileFieldItem, FileFieldResponse, restore_file_item};
@@ -452,7 +452,8 @@ pub use layered_layout::{
     layout_layered_graph,
 };
 pub use layout::{
-    BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarRow, toolbar_separator,
+    BarUi, Cluster, Columns, Grid, GridUi, Space, Stack, StatusBar, ToolbarItem, ToolbarOverflow,
+    ToolbarRow, toolbar_separator,
 };
 pub use list_row::{
     Leading, LeadingVariant, List, ListLoading, ListResponse, ListRow, ListRowContent, ListUi,

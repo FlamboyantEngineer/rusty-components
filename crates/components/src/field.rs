@@ -226,6 +226,16 @@ pub struct FieldContext {
     pub required: bool,
 }
 
+/// The help a field control keeps for its [`Field`]: the text and whether a help button shows
+/// it (`help`, `showHelpButton`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldHelp {
+    /// The help text.
+    pub text: Option<String>,
+    /// Whether a help button after the control shows it; off by default.
+    pub button: bool,
+}
+
 /// What [`Field::show`] returns.
 pub struct FieldResponse<R> {
     /// What the control closure returned.
@@ -244,6 +254,8 @@ pub struct Field {
     label: String,
     layout: LabelLayout,
     description: Option<String>,
+    help: Option<String>,
+    help_button: bool,
     required: bool,
     size: Size,
     density: Density,
@@ -257,6 +269,8 @@ impl Field {
             label: label.into(),
             layout: LabelLayout::default(),
             description: None,
+            help: None,
+            help_button: false,
             required: false,
             size: Size::Md,
             density: Density::Default,
@@ -275,6 +289,30 @@ impl Field {
         let description = description.into();
         self.description = (!description.is_empty()).then_some(description);
         self
+    }
+
+    /// Help for the control: inline below it, after the description, which also describes the
+    /// control; or, with [`Self::help_button`], in a tooltip from a help button after the control
+    /// (`help`, RC-FIELD-1.7).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        let help = help.into();
+        self.help = (!help.is_empty()).then_some(help);
+        self
+    }
+
+    /// Draws the help as a help button after the control, named `Help for <label>`, whose tooltip
+    /// shows it (`showHelpButton`); off by default, so the help shows inline (RC-FIELD-1.7).
+    pub fn help_button(mut self, show: bool) -> Self {
+        self.help_button = show;
+        self
+    }
+
+    /// Sets the help and whether a help button shows it, as a control keeps them.
+    pub(crate) fn with_help(mut self, help: &FieldHelp) -> Self {
+        if let Some(text) = &help.text {
+            self = self.help(text.clone());
+        }
+        self.help_button(help.button)
     }
 
     /// Marks the field required: an asterisk after the label (RC-FIELD-1.3).
@@ -457,7 +495,11 @@ impl Field {
         context: &FieldContext,
         control: impl FnOnce(&mut Ui, &FieldContext) -> (R, FieldReport),
     ) -> (R, FieldReport) {
-        let (inner, report) = control(ui, context);
+        let help_button = self.help.as_ref().filter(|_| self.help_button);
+        let (inner, report) = match help_button {
+            Some(help) => self.control_with_help(ui, theme, context, help, control),
+            None => control(ui, context),
+        };
         let small = matches!(self.size, Size::Xs | Size::Sm);
         // `.ui-field__description, .ui-field__message { font-size: var(--ref-font-size-sm) }`,
         // xs for small fields; shadcn keeps md type for medium and large fields.
@@ -486,17 +528,25 @@ impl Field {
                 theme.disabled(color)
             }
         };
-        if let Some(description) = &description {
+        // Help without a button shows inline on its own line before the description, as
+        // ui-components draws it, and describes the control too.
+        let inline_help = self.help.as_ref().filter(|_| !self.help_button);
+        for text in [inline_help, description.as_ref()].into_iter().flatten() {
             ui.add_space(gap);
             ui.add(
                 egui::Label::new(
-                    RichText::new(description)
+                    RichText::new(text)
                         .font(font.clone())
                         .color(fade(theme.muted())),
                 )
                 .wrap(),
             );
         }
+        let description = match (inline_help, description) {
+            (Some(help), Some(text)) => Some(format!("{help} {text}")),
+            (Some(help), None) => Some(help.clone()),
+            (None, description) => description,
+        };
         let validation = &report.validation;
         let message_color = match validation.status {
             ValidationStatus::Invalid => theme.tokens.danger.color(),
@@ -525,6 +575,53 @@ impl Field {
             self.describe(ui, control_id, description.as_deref(), &report);
         }
         (inner, report)
+    }
+
+    /// The control and, after it (`column-gap: 6px`), the help button one size below the field's,
+    /// centred on the control's first line; the button's tooltip shows the help, which also
+    /// describes it.
+    fn control_with_help<R>(
+        &self,
+        ui: &mut Ui,
+        theme: &Theme,
+        context: &FieldContext,
+        help: &str,
+        control: impl FnOnce(&mut Ui, &FieldContext) -> (R, FieldReport),
+    ) -> (R, FieldReport) {
+        let button_size = crate::field_value::smaller(self.size);
+        let button = button_size.control_height(theme.tokens);
+        let height = self.size.control_height(theme.tokens);
+        let width = ui.available_width();
+        let control_width = (width - button - 6.0).max(0.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+            let out = ui
+                .allocate_ui_with_layout(
+                    vec2(control_width, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(control_width);
+                        control(ui, context)
+                    },
+                )
+                .inner;
+            ui.allocate_ui_with_layout(vec2(button, height), Layout::top_down(Align::Min), |ui| {
+                ui.add_space(((height - button) / 2.0).max(0.0));
+                let response = ui.add(
+                    crate::Button::icon(
+                        crate::Glyph::QuestionMarkCircle,
+                        strings::field_help(&self.label),
+                    )
+                    .size(button_size)
+                    .tooltip(help),
+                );
+                let help = help.to_owned();
+                ui.ctx()
+                    .accesskit_node_builder(response.id, |node| node.set_description(help));
+            });
+            out
+        })
+        .inner
     }
 
     /// Names the control by the label and describes it by the description and message
