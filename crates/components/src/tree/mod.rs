@@ -3,6 +3,7 @@
 
 mod model;
 
+use crate::fit::{Typeahead, TypeaheadFold};
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{
@@ -23,7 +24,7 @@ pub use model::RevealMiss;
 use model::{Visit, filter_shown, indeterminate, match_ancestors, preorder, propagate, sections};
 
 /// Seconds within which typed letters search together.
-const TYPEAHEAD_SECONDS: f64 = 1.0;
+const TYPEAHEAD_SECONDS: f64 = crate::fit::TYPEAHEAD_PAUSE;
 
 /// A tree holding more items than this virtualizes by itself (RC-TREE-4.5).
 pub const TREE_AUTO_VIRTUALIZE: usize = 100;
@@ -216,8 +217,7 @@ type MenuFn<'a> = Box<dyn Fn(&TreeNode) -> Vec<(String, String)> + 'a>;
 struct TreeMemory {
     stop: Option<String>,
     pending_focus: Option<String>,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     requested: BTreeSet<String>,
     filter: Option<String>,
     filter_expanded: BTreeSet<String>,
@@ -1369,37 +1369,23 @@ impl<'a> Tree<'a> {
         rows: &[usize],
         place: usize,
     ) -> Option<usize> {
-        let typed: String = ui.input(|input| {
-            input
-                .events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Text(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect()
-        });
-        if typed.trim().is_empty() || pass.memory.rename.is_some() {
+        if pass.memory.rename.is_some() {
             return None;
         }
-        let now = ui.input(|input| input.time);
-        if now - pass.memory.typed_at > TYPEAHEAD_SECONDS {
-            pass.memory.typed.clear();
-        }
-        pass.memory.typed.push_str(&typed.to_lowercase());
-        pass.memory.typed_at = now;
-        let search = pass.memory.typed.clone();
-        let start = if search.chars().count() > 1 {
-            place
-        } else {
-            place + 1
-        };
-        (0..rows.len())
-            .map(|offset| rows[(start + offset) % rows.len()])
-            .find(|row| {
-                !visits[*row].node.disabled
-                    && visits[*row].node.text().to_lowercase().starts_with(&search)
-            })
+        pass.memory
+            .typeahead
+            .step(
+                ui,
+                TYPEAHEAD_SECONDS,
+                TypeaheadFold::Lowercase,
+                place,
+                rows.len(),
+                |index| {
+                    let node = visits[rows[index]].node;
+                    (!node.disabled).then(|| node.text())
+                },
+            )
+            .map(|index| rows[index])
     }
 }
 

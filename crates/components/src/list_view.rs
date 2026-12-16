@@ -1,13 +1,14 @@
 //! List view: rows to select, act on, reorder, search by typing and scroll through at length
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
+use crate::fit::{Typeahead, TypeaheadFold};
 use std::borrow::Cow;
 
 use std::collections::BTreeSet;
 
 use egui::{
-    CursorIcon, Event, Id, IdSalt, Key, Rect, Response, Role, ScrollArea, Sense, Stroke, TextureId,
-    Ui, Vec2, WidgetInfo, pos2, vec2,
+    CursorIcon, Id, IdSalt, Key, Rect, Response, Role, ScrollArea, Sense, Stroke, TextureId, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -24,7 +25,7 @@ pub const AUTO_VIRTUALIZE_ROWS: usize = 100;
 
 /// Typed characters join one search while they come within this many seconds (React Aria's
 /// typeahead).
-const TYPEAHEAD_SECONDS: f64 = 1.0;
+const TYPEAHEAD_SECONDS: f64 = crate::fit::TYPEAHEAD_PAUSE;
 
 /// How many rows the reader may select (`selectionMode`, RC-LIST-ROW-3.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -247,8 +248,7 @@ struct ViewMemory {
     focused: Option<String>,
     pending_focus: Option<String>,
     anchor: Option<String>,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     handle_focus: Option<String>,
     key_drag: Option<KeyDrag>,
     pointer_drag: Option<Vec<String>>,
@@ -293,7 +293,8 @@ struct Pass<'s> {
     action: Option<String>,
     moved: Option<ListMove>,
     step: Option<(usize, Step)>,
-    typed: Option<(usize, String)>,
+    /// Whether the focused row was drawn this pass, so typed text searches from it.
+    typed: bool,
     focused: Option<String>,
     order: Vec<&'s str>,
     row_rects: Vec<(&'s str, Rect)>,
@@ -486,7 +487,7 @@ impl ListView {
             action: None,
             moved: None,
             step: None,
-            typed: None,
+            typed: false,
             focused: None,
             order: items.iter().map(|&item| &*item.key).collect(),
             row_rects: Vec::new(),
@@ -940,22 +941,7 @@ impl ListView {
                         .request_focus(handle_response.as_ref().map_or(row_id, |handle| handle.id));
                 });
             }
-            let typed: String = ui.input(|input| {
-                if input.modifiers.command || input.modifiers.alt {
-                    return String::new();
-                }
-                input
-                    .events
-                    .iter()
-                    .filter_map(|event| match event {
-                        Event::Text(text) => Some(text.as_str()),
-                        _ => None,
-                    })
-                    .collect()
-            });
-            if !typed.is_empty() && typed.trim() != "" {
-                pass.typed = Some((index, typed));
-            }
+            pass.typed = true;
         }
         if let Some(handle) = &handle_response {
             self.handle_keys(ui, pass, handle, item, row_id);
@@ -1215,24 +1201,19 @@ impl ListView {
             if let (Some(from), Some((_, step))) = (from, pass.step) {
                 target = crate::fit::step_target(step, from, keys.len(), usable);
             }
-            if let (Some(from), Some((_, typed))) = (from, pass.typed.clone()) {
-                let now = ui.input(|input| input.time);
-                if now - pass.memory.typed_at > TYPEAHEAD_SECONDS {
-                    pass.memory.typed.clear();
-                }
-                pass.memory.typed.push_str(&typed.to_lowercase());
-                pass.memory.typed_at = now;
-                let search = pass.memory.typed.clone();
-                let start = if search.chars().count() > 1 {
-                    from
-                } else {
-                    from + 1
-                };
-                target = (0..keys.len())
-                    .map(|offset| (start + offset) % keys.len())
-                    .find(|&index| {
-                        usable(index) && items[index].text().to_lowercase().starts_with(&search)
-                    })
+            if let (Some(from), true) = (from, pass.typed) {
+                // Typeahead wins over a step pressed in the same pass.
+                target = pass
+                    .memory
+                    .typeahead
+                    .step(
+                        ui,
+                        TYPEAHEAD_SECONDS,
+                        TypeaheadFold::Lowercase,
+                        from,
+                        keys.len(),
+                        |index| usable(index).then(|| items[index].text()),
+                    )
                     .or(target);
             }
         }

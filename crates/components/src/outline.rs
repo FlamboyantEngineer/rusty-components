@@ -1,5 +1,6 @@
 //! The outline of a document's headings and outline numbers (`specs/OUTLINE.md`).
 
+use crate::fit::{Typeahead, TypeaheadFold};
 use std::collections::HashMap;
 
 use egui::{
@@ -12,7 +13,6 @@ use crate::{
     ExpandToggle,
     common::{focus_visible, paint_focus_inset},
     feedback::{EmptyState, EmptyVariant},
-    text_match::{MatchOptions, normalize_match_text},
 };
 
 /// A heading in document order: what the outline links to and how deep it sits.
@@ -222,8 +222,7 @@ struct OutlineState {
     hold_tracking: bool,
     toggled: HashMap<String, bool>,
     focus: Option<String>,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
 }
 
 /// A document's headings as nested links that mark the heading being read, follow a heading,
@@ -696,42 +695,18 @@ impl<'a> Outline<'a> {
         visible: &[usize],
         place: usize,
     ) -> Option<usize> {
-        let typed: String = ui.input(|input| {
-            input
-                .events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Text(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect()
-        });
-        if typed.trim().is_empty() {
-            return None;
-        }
-        let now = ui.input(|input| input.time);
-        let continuing = now - state.typed_at < 0.5;
-        if !continuing {
-            state.typed.clear();
-        }
-        state.typed.push_str(&typed);
-        state.typed_at = now;
-        let options = MatchOptions::default();
-        let needle = normalize_match_text(&state.typed, options);
-        let starts = |index: &usize| {
-            normalize_match_text(&self.headings[*index].label, options).starts_with(&needle)
-        };
-        // A new search starts after the focused entry; a continued one may stay on it.
-        let from = if continuing && state.typed.chars().count() > 1 {
-            place
-        } else {
-            place + 1
-        };
-        visible[from.min(visible.len())..]
-            .iter()
-            .chain(&visible[..from.min(visible.len())])
-            .copied()
-            .find(|index| starts(index))
+        state
+            .typeahead
+            .step(
+                ui,
+                // ui-components' outline pauses half a second (RC-OUTLINE-5.1).
+                0.5,
+                TypeaheadFold::MatchText,
+                place,
+                visible.len(),
+                |index| Some(self.headings[visible[index]].label.as_str()),
+            )
+            .map(|index| visible[index])
     }
 }
 
