@@ -215,7 +215,7 @@ impl ToastQueue {
     }
 
     /// Changes a toast's content where it is; `timeout` gives it a new lifetime counted from now
-    /// (RC-TOAST-1.5). Does nothing for a toast closing or gone.
+    /// (RC-TOAST-1.6). Does nothing for a toast closing or gone.
     pub fn update(&self, key: ToastKey, content: ToastContent, timeout: Option<u64>) {
         let mut state = self.lock();
         let default = state.default_timeout;
@@ -381,7 +381,7 @@ impl<'q> ToastRegion<'q> {
         let now = ctx.input(|input| input.time);
         let expanded_id = self.id.with("expanded");
         let expanded = ctx.data(|data| data.get_temp::<bool>(expanded_id).unwrap_or(false));
-        let exit = f64::from(theme.tokens.duration_fast) / 1000.0;
+        let exit = f64::from(theme.tokens.duration_fast);
         let keys = self.queue.tick(now, expanded, exit);
         let mut response = ToastRegionResponse::default();
         if keys.is_empty() {
@@ -584,10 +584,19 @@ fn draw_toast(
             ))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
+    // `.ui-toast[data-exiting] { opacity: 0 }` under `transition: opacity var(--ref-duration)`,
+    // within the queue's exit time (RC-TOAST-1.6).
+    let shown = crate::motion::toggle(
+        ui.ctx(),
+        id.with("exit"),
+        !closing,
+        tokens.duration_fast,
+        crate::motion::Ease::Ease,
+    );
     if closing {
         child.disable();
-        child.set_opacity(0.4);
     }
+    child.multiply_opacity(shown);
     let (fill, border) = card_colors(content, &theme);
     let corner = rusty_theme::radius(tokens.radius);
     let mut focused = false;
@@ -603,109 +612,121 @@ fn draw_toast(
             top: 10,
             bottom: 10,
         });
-    let drawn = frame
-        .show(&mut child, |ui| {
-            let inner = ui.available_rect_before_wrap();
-            let icon = tokens.icon_size_lg;
-            // `.ui-toast`: align-items center on a row at least as tall as its small buttons.
-            // The text's height is known only once drawn, so the row uses the previous pass's.
-            let height_id = id.with("text-height");
-            let last: Option<f32> = ui.data(|data| data.get_temp(height_id));
-            let row = Size::Sm.control_height(tokens).max(last.unwrap_or(0.0));
-            let middle = inner.top() + row / 2.0;
-            let buttons_rect = Rect::from_min_max(
-                pos2(inner.left(), inner.top()),
-                pos2(inner.right(), inner.top() + row),
-            );
-            let mut buttons = ui.new_child(
-                UiBuilder::new()
-                    .id_salt("buttons")
-                    .max_rect(buttons_rect)
-                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            );
-            buttons.spacing_mut().item_spacing.x = 8.0;
-            let dismiss = buttons.add(
-                Button::icon(Glyph::XMark, "Dismiss")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm),
-            );
-            focused |= dismiss.has_focus();
-            if dismiss.clicked() && !closing {
-                queue.close(key);
-                response.dismissed.push(key);
-            }
-            if let Some(action) = &content.action {
-                let pressed = buttons.add(
-                    Button::new(action.as_str())
-                        .variant(Variant::Tertiary)
-                        .size(Size::Sm),
-                );
-                focused |= pressed.has_focus();
-                if pressed.clicked() && !closing {
-                    response.actions.push(key);
-                    queue.close(key);
-                }
-            }
-            let buttons_width = buttons.min_rect().width();
-            let text_left = inner.left() + icon + 8.0;
-            let text_width = (inner.right() - buttons_width - 8.0 - text_left).max(60.0);
-            let top = last.map_or(0.0, |height| ((row - height) / 2.0).max(0.0));
-            let mut lines = ui.new_child(
-                UiBuilder::new()
-                    .id_salt("text")
-                    .max_rect(Rect::from_min_size(
-                        pos2(text_left, inner.top() + top),
-                        vec2(text_width, f32::INFINITY),
-                    ))
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
-            text_lines(&mut lines, content, &theme);
-            let text = lines.min_rect();
-            if last.is_none_or(|last| (last - text.height()).abs() > 0.5) {
-                ui.data_mut(|data| data.insert_temp(height_id, text.height()));
-                ui.ctx().request_repaint();
-            }
-            let glyph_rect = Rect::from_center_size(
-                pos2(inner.left() + icon / 2.0, middle),
-                egui::Vec2::splat(icon),
-            );
-            if content.pending {
-                Spinner::new()
-                    .size(icon)
-                    .color(tokens.info.color())
-                    .paint(ui, glyph_rect);
-            } else {
-                content
-                    .glyph()
-                    .paint(ui.painter(), glyph_rect, tone_color(content, &theme));
-            }
-            // The content is an atomic live region: polite for info and success, assertive for
-            // warning and danger (RC-TOAST-2.2).
-            let live = ui.interact(text, id.with("content"), Sense::hover());
-            let (role, politeness) = if content.is_urgent() {
-                (Role::Alert, Live::Assertive)
-            } else {
-                (Role::Status, Live::Polite)
-            };
-            let name = match &content.description {
-                Some(description) => format!("{} {description}", content.title),
-                None => content.title.clone(),
-            };
-            live.widget_info(|| egui::WidgetInfo::labeled(role, true, &name));
-            ui.ctx().accesskit_node_builder(live.id, |node| {
-                node.set_live(politeness);
-                node.set_live_atomic();
-                if content.pending {
-                    node.set_busy();
-                }
-            });
-            let bottom = (inner.top() + row).max(text.bottom());
-            ui.advance_cursor_after_rect(Rect::from_min_max(
-                inner.min,
-                pos2(inner.right(), bottom),
-            ));
-        })
-        .response;
+    // `.ui-toast[data-entering] { animation: ref-toast-enter var(--ref-duration) ease-out }`:
+    // from transparent, 12 px down (RC-TOAST-1.6).
+    let drawn = crate::motion::entrance(
+        &mut child,
+        id.with("enter"),
+        tokens.duration,
+        vec2(0.0, 12.0),
+        |child| {
+            frame
+                .show(child, |ui| {
+                    let inner = ui.available_rect_before_wrap();
+                    let icon = tokens.icon_size_lg;
+                    // `.ui-toast`: align-items center on a row at least as tall as its small buttons.
+                    // The text's height is known only once drawn, so the row uses the previous pass's.
+                    let height_id = id.with("text-height");
+                    let last: Option<f32> = ui.data(|data| data.get_temp(height_id));
+                    let row = Size::Sm.control_height(tokens).max(last.unwrap_or(0.0));
+                    let middle = inner.top() + row / 2.0;
+                    let buttons_rect = Rect::from_min_max(
+                        pos2(inner.left(), inner.top()),
+                        pos2(inner.right(), inner.top() + row),
+                    );
+                    let mut buttons = ui.new_child(
+                        UiBuilder::new()
+                            .id_salt("buttons")
+                            .max_rect(buttons_rect)
+                            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                    );
+                    buttons.spacing_mut().item_spacing.x = 8.0;
+                    let dismiss = buttons.add(
+                        Button::icon(Glyph::XMark, "Dismiss")
+                            .variant(Variant::Ghost)
+                            .size(Size::Sm),
+                    );
+                    focused |= dismiss.has_focus();
+                    if dismiss.clicked() && !closing {
+                        queue.close(key);
+                        response.dismissed.push(key);
+                    }
+                    if let Some(action) = &content.action {
+                        let pressed = buttons.add(
+                            Button::new(action.as_str())
+                                .variant(Variant::Tertiary)
+                                .size(Size::Sm),
+                        );
+                        focused |= pressed.has_focus();
+                        if pressed.clicked() && !closing {
+                            response.actions.push(key);
+                            queue.close(key);
+                        }
+                    }
+                    let buttons_width = buttons.min_rect().width();
+                    let text_left = inner.left() + icon + 8.0;
+                    let text_width = (inner.right() - buttons_width - 8.0 - text_left).max(60.0);
+                    let top = last.map_or(0.0, |height| ((row - height) / 2.0).max(0.0));
+                    let mut lines = ui.new_child(
+                        UiBuilder::new()
+                            .id_salt("text")
+                            .max_rect(Rect::from_min_size(
+                                pos2(text_left, inner.top() + top),
+                                vec2(text_width, f32::INFINITY),
+                            ))
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    text_lines(&mut lines, content, &theme);
+                    let text = lines.min_rect();
+                    if last.is_none_or(|last| (last - text.height()).abs() > 0.5) {
+                        ui.data_mut(|data| data.insert_temp(height_id, text.height()));
+                        ui.ctx().request_repaint();
+                    }
+                    let glyph_rect = Rect::from_center_size(
+                        pos2(inner.left() + icon / 2.0, middle),
+                        egui::Vec2::splat(icon),
+                    );
+                    if content.pending {
+                        Spinner::new()
+                            .size(icon)
+                            .color(tokens.info.color())
+                            .paint(ui, glyph_rect);
+                    } else {
+                        content.glyph().paint(
+                            ui.painter(),
+                            glyph_rect,
+                            tone_color(content, &theme),
+                        );
+                    }
+                    // The content is an atomic live region: polite for info and success, assertive for
+                    // warning and danger (RC-TOAST-2.2).
+                    let live = ui.interact(text, id.with("content"), Sense::hover());
+                    let (role, politeness) = if content.is_urgent() {
+                        (Role::Alert, Live::Assertive)
+                    } else {
+                        (Role::Status, Live::Polite)
+                    };
+                    let name = match &content.description {
+                        Some(description) => format!("{} {description}", content.title),
+                        None => content.title.clone(),
+                    };
+                    live.widget_info(|| egui::WidgetInfo::labeled(role, true, &name));
+                    ui.ctx().accesskit_node_builder(live.id, |node| {
+                        node.set_live(politeness);
+                        node.set_live_atomic();
+                        if content.pending {
+                            node.set_busy();
+                        }
+                    });
+                    let bottom = (inner.top() + row).max(text.bottom());
+                    ui.advance_cursor_after_rect(Rect::from_min_max(
+                        inner.min,
+                        pos2(inner.right(), bottom),
+                    ));
+                })
+                .response
+        },
+    );
     if focus_visible(&card) {
         crate::common::paint_focus_halo(ui.painter(), drawn.rect, corner, &theme);
     }
@@ -753,7 +774,7 @@ impl<'q> ToastList<'q> {
     pub fn show(self, ui: &mut Ui) -> ToastRegionResponse {
         let theme = Theme::of(ui);
         let now = ui.input(|input| input.time);
-        let exit = f64::from(theme.tokens.duration_fast) / 1000.0;
+        let exit = f64::from(theme.tokens.duration_fast);
         let keys = self.queue.tick(now, false, exit);
         let mut response = ToastRegionResponse::default();
         if !keys.is_empty() {

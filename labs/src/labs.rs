@@ -59,6 +59,8 @@ pub enum Lab {
     SegmentedChoice,
     /// Tabs.
     Tabs,
+    /// Every transition and loop, with a reduced-motion switch.
+    Motion,
     /// Tooltips.
     Tooltip,
     /// Menu rows, drawn in place.
@@ -401,6 +403,7 @@ impl Lab {
         Self::Switch,
         Self::SegmentedChoice,
         Self::Tabs,
+        Self::Motion,
         Self::Tooltip,
         Self::Menu,
         Self::DropdownMenu,
@@ -578,6 +581,7 @@ impl Lab {
             Self::Switch => "switch",
             Self::SegmentedChoice => "segmented-choice",
             Self::Tabs => "tabs",
+            Self::Motion => "motion",
             Self::Tooltip => "tooltip",
             Self::Menu => "menu",
             Self::DropdownMenu => "dropdown-menu",
@@ -761,6 +765,7 @@ impl Lab {
             Self::Switch => "Switch",
             Self::SegmentedChoice => "Segmented choice",
             Self::Tabs => "Tabs",
+            Self::Motion => "Motion",
             Self::Tooltip => "Tooltip",
             Self::Menu => "Menu",
             Self::DropdownMenu => "Dropdown menu",
@@ -947,6 +952,9 @@ impl Lab {
                 "One value picked from a few, in one frame; arrow keys move the choice."
             }
             Self::Tabs => "A row of tabs over the selected tab's panel.",
+            Self::Motion => {
+                "Transitions and loops: sliding indicators, hover fades, turning chevrons, entrances, panels, fills and loops, with reduced motion."
+            }
             Self::Tooltip => "Short labels on hover or keyboard focus, and longer info tooltips.",
             Self::Menu => {
                 "Menu rows drawn in place: glyphs, shortcuts, checks, descriptions and sections."
@@ -1401,6 +1409,7 @@ impl Lab {
             Self::Switch => switch(ui, state),
             Self::SegmentedChoice => segmented(ui, state),
             Self::Tabs => tabs(ui, state),
+            Self::Motion => crate::motion_lab::motion(ui, &mut state.motion),
             Self::Tooltip => tooltips(ui),
             Self::Menu => menu(ui, state),
             Self::DropdownMenu => dropdown(ui, state),
@@ -1661,6 +1670,7 @@ pub struct State {
     rich_text: RichTextState,
     conversation: ConversationState,
     characters: CharacterState,
+    motion: crate::motion_lab::MotionState,
     emoji: EmojiState,
     overlay: OverlayState,
     pending_until: f64,
@@ -1714,6 +1724,7 @@ impl Default for State {
             rich_text: RichTextState::default(),
             conversation: ConversationState::default(),
             characters: CharacterState::default(),
+            motion: crate::motion_lab::MotionState::default(),
             emoji: EmojiState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,

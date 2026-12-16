@@ -64,6 +64,8 @@ cards as a navigable, selectable collection.
   it, from `default_expanded` (true).
 - **6.3** The header row holds the grid checkbox, the leading content, the title block (taking
   the room left), the toggle and More; actions follow on their own line.
+- **6.5** The toggle's chevron turns half a turn while expanded, over `--ref-duration-fast`
+  (`.ui-card__toggle svg`, [MOTION](MOTION.md)).
 
 ## RC-CARD-7 Adaptive presentation
 

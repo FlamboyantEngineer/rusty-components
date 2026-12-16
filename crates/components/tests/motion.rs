@@ -1,0 +1,225 @@
+//! Motion: the sliding tab bar and segmented thumb ease between their places over the theme's
+//! duration, and jump under reduced motion (specs/MOTION.md).
+
+use egui::{Color32, Rect, Role, Shape, epaint::ClippedShape};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{SegmentedChoice, Tabs};
+use rusty_theme::Theme;
+
+/// Every filled rectangle drawn this frame, in `color`.
+fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
+    fn walk(shape: &Shape, color: Color32, found: &mut Vec<Rect>) {
+        match shape {
+            Shape::Rect(rect) if rect.fill == color => found.push(rect.rect),
+            Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, color, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, color, &mut found);
+    }
+    found
+}
+
+fn tabs_harness(reduced: bool) -> Harness<'static, usize> {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, current: &mut usize| {
+            ui.add(Tabs::new(
+                current,
+                [(0, "Overview"), (1, "Activity"), (2, "Settings")],
+            ));
+        },
+        0,
+    );
+    set_motion(&harness, !reduced);
+    harness.step();
+    harness
+}
+
+/// `egui_kittest` turns motion off (`animation_time` 0, as reduced motion asks); the theme's
+/// `animation_time` turns it back on.
+fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
+    let time = if on {
+        Theme::of_ctx(&harness.ctx).tokens.duration_fast
+    } else {
+        0.0
+    };
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = time);
+}
+
+/// The 2 px accent bar under the selected tab.
+fn tab_bar(harness: &Harness<'_, usize>) -> Rect {
+    let accent = Theme::of_ctx(&harness.ctx).accent();
+    let bars: Vec<Rect> = filled_rects(&harness.output().shapes, accent)
+        .into_iter()
+        .filter(|rect| (rect.height() - 2.0).abs() < 0.01)
+        .collect();
+    assert_eq!(bars.len(), 1, "one indicator bar: {bars:?}");
+    bars[0]
+}
+
+fn tab_rect(harness: &Harness<'_, usize>, label: &str) -> Rect {
+    harness.get_by_role_and_label(Role::Tab, label).rect()
+}
+
+// RC-TABS-1.6, RC-MOTION-1.1: the bar slides from the tab selected before to the new one over
+// `--ref-duration`, easing its position and width.
+#[test]
+fn tab_bar_slides_to_the_selected_tab() {
+    let mut harness = tabs_harness(false);
+    let from = tab_rect(&harness, "Overview");
+    let to = tab_rect(&harness, "Settings");
+    assert_eq!(tab_bar(&harness).x_range(), from.x_range());
+
+    harness.get_by_role_and_label(Role::Tab, "Settings").click();
+    harness.step();
+    harness.step();
+    harness.step();
+    let mid = tab_bar(&harness);
+    assert!(
+        mid.min.x > from.min.x && mid.min.x < to.min.x,
+        "mid-way the bar is between the tabs: {mid:?} from {from:?} to {to:?}"
+    );
+    assert!(
+        (mid.max.y - to.max.y).abs() < 0.01,
+        "the bar stays on the border"
+    );
+
+    harness.run();
+    let end = tab_bar(&harness);
+    assert_eq!(end.x_range(), to.x_range());
+    assert_eq!(*harness.state(), 2);
+}
+
+// RC-MOTION-1.3: under reduced motion the bar jumps to the selected tab.
+#[test]
+fn tab_bar_jumps_under_reduced_motion() {
+    let mut harness = tabs_harness(true);
+    harness.get_by_role_and_label(Role::Tab, "Activity").click();
+    harness.step();
+    harness.step();
+    let to = tab_rect(&harness, "Activity");
+    assert_eq!(tab_bar(&harness).x_range(), to.x_range());
+}
+
+// RC-SEGMENTED-1.6: one thumb slides from the segment selected before to the new one.
+#[test]
+fn segmented_thumb_slides_between_segments() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, current: &mut usize| {
+            ui.add(SegmentedChoice::new(
+                current,
+                [(0, "Day"), (1, "Week"), (2, "Month")],
+            ));
+        },
+        0,
+    );
+    set_motion(&harness, true);
+    harness.step();
+    let selected = Theme::of_ctx(&harness.ctx).selected();
+    let thumb = |harness: &Harness<'_, usize>| {
+        let thumbs = filled_rects(&harness.output().shapes, selected);
+        assert_eq!(thumbs.len(), 1, "one thumb: {thumbs:?}");
+        thumbs[0]
+    };
+    let day = harness
+        .get_by_role_and_label(Role::RadioButton, "Day")
+        .rect();
+    let month = harness
+        .get_by_role_and_label(Role::RadioButton, "Month")
+        .rect();
+    assert_eq!(thumb(&harness).x_range(), day.x_range());
+
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Month")
+        .click();
+    harness.step();
+    harness.step();
+    harness.step();
+    let mid = thumb(&harness);
+    assert!(mid.min.x > day.min.x && mid.min.x < month.min.x, "{mid:?}");
+
+    harness.run();
+    assert_eq!(thumb(&harness).x_range(), month.x_range());
+}
+
+// RC-BANNER-1.5, RC-MOTION-1.5: a banner that appears fades in, then draws at full strength.
+#[test]
+fn banner_fades_in_as_it_appears() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, shown: &mut bool| {
+            if *shown {
+                let _ = rusty_components::Banner::new("saved")
+                    .title("Changes saved")
+                    .show(ui);
+            }
+        },
+        false,
+    );
+    set_motion(&harness, true);
+    harness.step();
+    let surface = Theme::of_ctx(&harness.ctx).surface();
+    harness.state_mut().clone_from(&true);
+    harness.step();
+    assert!(
+        filled_rects(&harness.output().shapes, surface).is_empty(),
+        "the first frame draws the banner faded"
+    );
+    harness.run();
+    assert_eq!(filled_rects(&harness.output().shapes, surface).len(), 1);
+}
+
+// RC-PROGRESS-2.3: a new value eases the fill's width.
+#[test]
+fn progress_fill_eases_to_a_new_value() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, value: &mut f32| {
+            ui.add(
+                rusty_components::ProgressBar::new(*value)
+                    .label("Upload")
+                    .width(200.0),
+            );
+        },
+        0.0,
+    );
+    set_motion(&harness, true);
+    harness.step();
+    let accent = Theme::of_ctx(&harness.ctx).accent();
+    *harness.state_mut() = 0.5;
+    harness.step();
+    harness.step();
+    let mid = filled_rects(&harness.output().shapes, accent);
+    assert_eq!(mid.len(), 1, "{mid:?}");
+    assert!(mid[0].width() > 0.0 && mid[0].width() < 100.0, "{mid:?}");
+    harness.run();
+    let end = filled_rects(&harness.output().shapes, accent);
+    assert!((end[0].width() - 100.0).abs() < 0.01, "{end:?}");
+}
+
+// RC-MOTION-1.3: under reduced motion an indeterminate bar's fill rests at the start, 40% wide.
+#[test]
+fn indeterminate_fill_rests_under_reduced_motion() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            rusty_components::ProgressBar::indeterminate()
+                .label("Loading")
+                .width(200.0),
+        );
+    });
+    harness.step();
+    let accent = Theme::of_ctx(&harness.ctx).accent();
+    let fills = filled_rects(&harness.output().shapes, accent);
+    let track = harness
+        .get_by_role_and_label(Role::ProgressIndicator, "Loading")
+        .rect();
+    assert_eq!(fills.len(), 1, "{fills:?}");
+    assert!((fills[0].min.x - track.min.x).abs() < 0.01);
+    assert!((fills[0].width() - 80.0).abs() < 0.01);
+}

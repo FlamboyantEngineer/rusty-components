@@ -271,7 +271,9 @@ impl<'a> ChatSources<'a> {
         trigger.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         ui.ctx()
             .accesskit_node_builder(trigger.id, |node| node.set_expanded(expanded));
-        if expanded {
+        // `.ui-chat-sources__panel { transition: height var(--ref-duration) ease }`: the panel
+        // opens and closes smoothly (RC-CHAT-SOURCES-1.4).
+        crate::motion::reveal(ui, id.with("panel"), expanded, tokens.duration, |ui| {
             // .ui-chat-sources__panel::before { height: 6px }
             ui.add_space(6.0);
             let list = ui
@@ -301,7 +303,7 @@ impl<'a> ChatSources<'a> {
                 .response;
             let list_label = label.clone();
             list.widget_info(|| WidgetInfo::labeled(Role::List, true, &list_label));
-        }
+        });
         if !held {
             ui.data_mut(|data| data.insert_temp(id, own));
         }

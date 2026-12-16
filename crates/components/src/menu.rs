@@ -553,7 +553,8 @@ impl DropdownMenu {
         let open = Popup::is_id_open(ui.ctx(), popup_id);
         let mut trigger = self.trigger.selected(open);
         if self.chevron && !trigger.is_icon_only() {
-            trigger = trigger.end_glyph(Glyph::ChevronDown);
+            // `.ui-dropdown-menu__caret` turns half a turn while open (RC-MENU-3.5).
+            trigger = trigger.end_glyph(Glyph::ChevronDown).turned(open);
         }
         let response = ui.add(trigger);
         let close = if self.close_on_select {

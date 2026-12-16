@@ -471,9 +471,20 @@ impl Run<'_> {
         let corner = rusty_theme::radius(tokens.radius);
 
         // Outside the tile: its shadow while it moves and its dashed outline in edit mode.
+        // `.ui-dashboard-grid__tile { transition: box-shadow, opacity var(--ref-duration) }`: the
+        // tile lifts as a move or resize starts and settles as it ends (RC-DASHBOARD-GRID-2.8).
+        let lift = crate::motion::toggle(
+            ui.ctx(),
+            ui.scope_id().with(("tile-lift", &placed.id)),
+            moving.is_some(),
+            tokens.duration,
+            crate::motion::Ease::Ease,
+        );
         let painter = ui.painter();
-        if moving.is_some() {
-            painter.add(rusty_theme::shadow(&self.theme).as_shape(rect, corner));
+        if lift > 0.0 {
+            let mut shadow = rusty_theme::shadow(&self.theme);
+            shadow.color = shadow.color.gamma_multiply(lift);
+            painter.add(shadow.as_shape(rect, corner));
         }
         if self.editable {
             // `outline: 1px dashed var(--ref-border-strong); outline-offset: 2px`.
@@ -504,8 +515,8 @@ impl Run<'_> {
         child
             .painter()
             .rect_filled(rect, corner, self.theme.surface());
-        if moving.is_some() {
-            child.multiply_opacity(MOVING_OPACITY);
+        if lift > 0.0 {
+            child.multiply_opacity(1.0 - (1.0 - MOVING_OPACITY) * lift);
         }
 
         // The move handle comes before the content in focus order, the resize handle after; both

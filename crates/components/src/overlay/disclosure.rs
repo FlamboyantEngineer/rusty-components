@@ -268,10 +268,13 @@ fn panel<R>(
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     let theme = Theme::of(ui);
-    let openness = ui.ctx().animate_bool_with_time(
+    // `.ui-disclosure__panel { transition: height var(--ref-duration) ease }`.
+    let openness = crate::motion::toggle(
+        ui.ctx(),
         id.with("openness"),
         expanded,
-        theme.tokens.duration / 1000.0,
+        theme.tokens.duration,
+        crate::motion::Ease::Ease,
     );
     if openness <= 0.0 {
         return None;
@@ -286,9 +289,11 @@ fn panel<R>(
     };
     let top = ui.cursor().min;
     let width = ui.available_width();
+    // A panel not measured yet shows nothing while it opens: this pass measures it.
     let clip_height = match full {
-        Some(full) if openness < 1.0 => full * openness,
-        _ => f32::INFINITY,
+        _ if openness >= 1.0 => f32::INFINITY,
+        Some(full) => full * openness,
+        None => 0.0,
     };
     let max = Rect::from_min_size(
         egui::pos2(top.x + start, top.y + 4.0),

@@ -1,0 +1,259 @@
+//! Motion: the transitions and loops of ui-components' reference stylesheet, at the theme's
+//! durations (specs/MOTION.md, RC-MOTION-1).
+//!
+//! A transition eases from where the value is now to its new target, as a CSS `transition` does,
+//! and a value seen for the first time takes its target at once. A host asks for reduced motion
+//! by setting the egui style's `animation_time` to 0, the counterpart of
+//! `prefers-reduced-motion: reduce`: every transition then jumps and every loop rests
+//! (RC-MOTION-1.3).
+
+use egui::{Color32, Context, Id, Rect, Ui, Vec2, emath::TSTransform, pos2};
+
+/// The timing function of a transition (CSS `transition-timing-function`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ease {
+    /// CSS `ease`, the default.
+    Ease,
+    /// CSS `ease-out`.
+    Out,
+}
+
+impl Ease {
+    /// Progress at `t` (0 to 1) along this curve.
+    pub(crate) fn at(self, t: f32) -> f32 {
+        let (x1, y1, x2, y2) = match self {
+            Self::Ease => (0.25, 0.1, 0.25, 1.0),
+            Self::Out => (0.0, 0.0, 0.58, 1.0),
+        };
+        cubic_bezier(x1, y1, x2, y2, t.clamp(0.0, 1.0))
+    }
+}
+
+/// The y of a CSS cubic Bézier timing curve at x, found by bisection (the curve is monotonic in x).
+fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
+    let along = |a: f32, b: f32, s: f32| {
+        let u = 1.0 - s;
+        3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
+    };
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for _ in 0..24 {
+        let mid = f32::midpoint(low, high);
+        if along(x1, x2, mid) < x {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    along(y1, y2, f32::midpoint(low, high))
+}
+
+/// Whether the host asked for reduced motion: the egui style's `animation_time` is 0
+/// (RC-MOTION-1.3).
+pub(crate) fn reduced(ctx: &Context) -> bool {
+    ctx.global_style().animation_time <= 0.0
+}
+
+/// A value a transition can carry.
+pub(crate) trait Tweenable: Copy + PartialEq + Send + Sync + 'static {
+    /// The value `t` of the way from `self` to `to`.
+    fn lerp(self, to: Self, t: f32) -> Self;
+}
+
+impl Tweenable for f32 {
+    fn lerp(self, to: Self, t: f32) -> Self {
+        self + (to - self) * t
+    }
+}
+
+impl Tweenable for Rect {
+    fn lerp(self, to: Self, t: f32) -> Self {
+        Rect::from_min_max(
+            pos2(self.min.x.lerp(to.min.x, t), self.min.y.lerp(to.min.y, t)),
+            pos2(self.max.x.lerp(to.max.x, t), self.max.y.lerp(to.max.y, t)),
+        )
+    }
+}
+
+impl Tweenable for Color32 {
+    fn lerp(self, to: Self, t: f32) -> Self {
+        mix(self, to, t)
+    }
+}
+
+/// `t` of the way from `from` to `to`, channel by channel (premultiplied, as egui paints).
+pub(crate) fn mix(from: Color32, to: Color32, t: f32) -> Color32 {
+    let channel = |a: u8, b: u8| {
+        let value = f32::from(a) + (f32::from(b) - f32::from(a)) * t.clamp(0.0, 1.0);
+        // The value lies between two u8 channels, so it fits.
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let byte = value.round() as u8;
+        byte
+    };
+    Color32::from_rgba_premultiplied(
+        channel(from.r(), to.r()),
+        channel(from.g(), to.g()),
+        channel(from.b(), to.b()),
+        channel(from.a(), to.a()),
+    )
+}
+
+#[derive(Clone, Copy)]
+struct Tween<T> {
+    from: T,
+    to: T,
+    start: f64,
+}
+
+/// Eases the value kept under `id` towards `target` over `seconds`, and returns where it is now
+/// (RC-MOTION-1.1). A new target starts a new transition from the current value; the first value
+/// seen under `id` is taken at once.
+pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32, ease: Ease) -> T {
+    let now = ctx.input(|input| input.time);
+    let id = id.with("rusty-components/tween");
+    let seconds = if reduced(ctx) { 0.0 } else { seconds };
+    let stored = ctx.data(|data| data.get_temp::<Tween<T>>(id));
+    let at = |tween: &Tween<T>| {
+        let elapsed = (now - tween.start) as f32;
+        if seconds <= 0.0 || elapsed >= seconds {
+            tween.to
+        } else {
+            tween.from.lerp(tween.to, ease.at(elapsed / seconds))
+        }
+    };
+    let tween = match stored {
+        Some(tween) if tween.to == target => tween,
+        Some(tween) => Tween {
+            from: at(&tween),
+            to: target,
+            start: now,
+        },
+        None => Tween {
+            from: target,
+            to: target,
+            start: now,
+        },
+    };
+    ctx.data_mut(|data| data.insert_temp(id, tween));
+    let value = at(&tween);
+    if value != target {
+        ctx.request_repaint();
+    }
+    value
+}
+
+/// 1 when `on`, 0 when not, eased between them over `seconds` (RC-MOTION-1.1).
+pub(crate) fn toggle(ctx: &Context, id: Id, on: bool, seconds: f32, ease: Ease) -> f32 {
+    tween(ctx, id, if on { 1.0 } else { 0.0 }, seconds, ease)
+}
+
+/// How far a part that just appeared is through its entrance, from 0 to 1 over `seconds`
+/// (a CSS `[data-entering]` animation from `opacity: 0`, RC-MOTION-1.5). A part counts as new when
+/// it was not drawn in the pass before; it then plays its entrance again.
+pub(crate) fn enter(ctx: &Context, id: Id, seconds: f32, ease: Ease) -> f32 {
+    let pass = ctx.cumulative_pass_nr();
+    let seen_id = id.with("rusty-components/entered");
+    let last = ctx.data(|data| data.get_temp::<u64>(seen_id));
+    ctx.data_mut(|data| data.insert_temp(seen_id, pass));
+    let tween_id = id.with("rusty-components/entrance");
+    if last.is_none_or(|last| last + 1 < pass) {
+        ctx.data_mut(|data| data.remove::<Tween<f32>>(tween_id.with("rusty-components/tween")));
+        let _ = tween(ctx, tween_id, 0.0, seconds, ease);
+    }
+    tween(ctx, tween_id, 1.0, seconds, ease)
+}
+
+/// Draws `content` through its entrance: fading in from transparent and sliding in from
+/// `from` (`translate`) over `seconds`, as a `[data-entering]` keyframe animation does
+/// (RC-MOTION-1.5). Layout is untouched; only the drawing moves.
+pub(crate) fn entrance<R>(
+    ui: &mut Ui,
+    id: Id,
+    seconds: f32,
+    from: Vec2,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let progress = enter(ui.ctx(), id, seconds, Ease::Out);
+    if progress >= 1.0 {
+        return content(ui);
+    }
+    let layer = ui.layer_id();
+    let start = ui
+        .ctx()
+        .graphics_mut(|graphics| graphics.entry(layer).next_idx());
+    let inner = ui
+        .scope(|ui| {
+            ui.multiply_opacity(progress);
+            content(ui)
+        })
+        .inner;
+    let offset = from * (1.0 - progress);
+    ui.ctx().graphics_mut(|graphics| {
+        let list = graphics.entry(layer);
+        let end = list.next_idx();
+        list.transform_range(start, end, TSTransform::from_translation(offset));
+    });
+    inner
+}
+
+/// Shows `content` while `open`, its height easing open and closed over `seconds` with the
+/// content clipped to it, as a panel with `transition: height` does (RC-MOTION-1.6). Returns
+/// what `content` returned while it is drawn.
+pub(crate) fn reveal<R>(
+    ui: &mut Ui,
+    id: Id,
+    open: bool,
+    seconds: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let openness = toggle(ui.ctx(), id.with("openness"), open, seconds, Ease::Ease);
+    if openness <= 0.0 {
+        return None;
+    }
+    let height_id = id.with("height");
+    let full: Option<f32> = ui.data(|data| data.get_temp(height_id));
+    let top = ui.cursor().min;
+    let width = ui.available_width();
+    // A panel not measured yet shows nothing while it opens: this pass measures it.
+    let clip = match full {
+        _ if openness >= 1.0 => f32::INFINITY,
+        Some(full) => full * openness,
+        None => 0.0,
+    };
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(top, egui::vec2(width, f32::INFINITY)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.shrink_clip_rect(Rect::from_min_size(top, egui::vec2(width, clip)));
+    let inner = content(&mut child);
+    let height = child.min_rect().height();
+    ui.data_mut(|data| data.insert_temp(height_id, height));
+    ui.advance_cursor_after_rect(Rect::from_min_size(
+        top,
+        egui::vec2(child.min_rect().width(), height.min(clip)),
+    ));
+    Some(inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ease_curves_keep_their_ends() {
+        for ease in [Ease::Ease, Ease::Out] {
+            assert!(ease.at(0.0).abs() < 1e-4);
+            assert!((ease.at(1.0) - 1.0).abs() < 1e-4);
+        }
+        // CSS `ease` is ahead of linear in the middle; `ease-out` more so early on.
+        assert!(Ease::Ease.at(0.5) > 0.75);
+        assert!(Ease::Out.at(0.25) > 0.35);
+    }
+
+    #[test]
+    fn mix_meets_both_ends() {
+        assert_eq!(mix(Color32::BLACK, Color32::WHITE, 0.0), Color32::BLACK);
+        assert_eq!(mix(Color32::BLACK, Color32::WHITE, 1.0), Color32::WHITE);
+        assert_eq!(mix(Color32::BLACK, Color32::WHITE, 0.5).r(), 128);
+    }
+}

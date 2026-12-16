@@ -1,5 +1,6 @@
 //! Button, icon button, toggle button and button group (`specs/BUTTON.md`).
 
+use crate::motion::{self, Ease};
 use egui::{
     Align2, Color32, CornerRadius, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
     WidgetInfo, WidgetText, pos2, vec2,
@@ -106,6 +107,7 @@ pub struct Button {
     current: bool,
     min_width: f32,
     name: Option<String>,
+    turned: Option<bool>,
 }
 
 impl Button {
@@ -122,6 +124,7 @@ impl Button {
             selected: false,
             full_width: false,
             enabled: true,
+            turned: None,
             focusable_when_disabled: false,
             tab_stop: true,
             tooltip: None,
@@ -226,6 +229,13 @@ impl Button {
     }
 
     /// The narrowest the button gets.
+    /// Turns the last glyph half a turn while `turned`, over `--ref-duration-fast` (a dropdown's
+    /// caret while its menu is open, a card's chevron while expanded; RC-BUTTON-1.11).
+    pub(crate) fn turned(mut self, turned: bool) -> Self {
+        self.turned = Some(turned);
+        self
+    }
+
     pub(crate) fn min_width(mut self, min_width: f32) -> Self {
         self.min_width = min_width;
         self
@@ -439,6 +449,17 @@ impl Widget for Button {
             let hovered = response.hovered() && enabled && !this.pending;
             let pressed = response.is_pointer_button_down_on() && enabled && !this.pending;
             let (fill, border, text) = this.colors(&theme, hovered, pressed);
+            // `.ui-button { transition: background-color, border-color var(--ref-duration-fast) }`
+            // (RC-BUTTON-1.10).
+            let fast = theme.tokens.duration_fast;
+            let fill = motion::tween(ui.ctx(), response.id.with("fill"), fill, fast, Ease::Ease);
+            let border = motion::tween(
+                ui.ctx(),
+                response.id.with("border"),
+                border,
+                fast,
+                Ease::Ease,
+            );
             let corner = this.corner(&theme);
             let painter = ui.painter();
             if !is_link {
@@ -460,7 +481,10 @@ impl Widget for Button {
                 text
             };
             let mut x = rect.center().x - content_width / 2.0;
-            let glyph_at = |glyph: Glyph, x: &mut f32| {
+            let turns = this.turned.map_or(0.0, |turned| {
+                motion::toggle(ui.ctx(), response.id.with("turn"), turned, fast, Ease::Ease) / 2.0
+            });
+            let glyph_at = |glyph: Glyph, x: &mut f32, turns: f32| {
                 let glyph_rect = egui::Rect::from_min_size(
                     pos2(*x, rect.center().y - icon / 2.0),
                     Vec2::splat(icon),
@@ -469,11 +493,12 @@ impl Widget for Button {
                     Some(color) if !this.pending && enabled => color,
                     _ => content_color,
                 };
-                glyph.paint(painter, glyph_rect, color);
+                glyph.paint_turned(painter, glyph_rect, color, turns);
                 *x += icon + gap;
             };
             if let Some(glyph) = this.start_glyph {
-                glyph_at(glyph, &mut x);
+                let turns = if this.end_glyph.is_none() { turns } else { 0.0 };
+                glyph_at(glyph, &mut x, turns);
             }
             if let Some(galley) = &label {
                 let pos = Align2::LEFT_CENTER
@@ -488,7 +513,7 @@ impl Widget for Button {
                 x += galley.size().x + gap;
             }
             if let Some(glyph) = this.end_glyph {
-                glyph_at(glyph, &mut x);
+                glyph_at(glyph, &mut x, turns);
             }
             if this.pending {
                 Spinner::new()
