@@ -141,12 +141,11 @@ fn fold(text: &str) -> String {
     )
 }
 
-/// How well one command matches one folded query, lower first: its whole label, the start of
-/// its label, the start of a word of it, anywhere in it, then the same for each keyword.
-fn score_text(command: &Command, query: &str) -> Option<u32> {
-    let texts = std::iter::once(&command.label).chain(&command.keywords);
-    for (position, text) in texts.enumerate() {
-        let text = fold(text);
+/// How well one command, its label and keywords folded, matches one folded query, lower first:
+/// its whole label, the start of its label, the start of a word of it, anywhere in it, then the
+/// same for each keyword.
+fn score_text(texts: &[String], query: &str) -> Option<u32> {
+    for (position, text) in texts.iter().enumerate() {
         let base = if position == 0 { 0 } else { 4 };
         if text.starts_with(query) {
             return Some(if text == query { base } else { base + 1 });
@@ -168,7 +167,12 @@ fn score_text(command: &Command, query: &str) -> Option<u32> {
 const WORDS_BASE: u32 = 8;
 
 fn score_command(command: &Command, phrase: &str, words: &[String]) -> Option<u32> {
-    if let Some(score) = score_text(command, phrase) {
+    // Folded once for the phrase and every word.
+    let texts: Vec<String> = std::iter::once(&command.label)
+        .chain(&command.keywords)
+        .map(|text| fold(text))
+        .collect();
+    if let Some(score) = score_text(&texts, phrase) {
         return Some(score);
     }
     if words.len() < 2 {
@@ -176,7 +180,7 @@ fn score_command(command: &Command, phrase: &str, words: &[String]) -> Option<u3
     }
     let mut best = u32::MAX;
     for word in words {
-        best = best.min(score_text(command, word)?);
+        best = best.min(score_text(&texts, word)?);
     }
     Some(WORDS_BASE + best)
 }

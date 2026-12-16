@@ -480,7 +480,6 @@ impl<'a> Tree<'a> {
 
     /// Shows the tree of `nodes`, keeping expansion and selection in `state`; `actions` draws a
     /// row's trailing controls.
-    #[allow(clippy::too_many_lines)] // one pass: lines, rows, keys and the responses
     pub fn show(
         self,
         ui: &mut Ui,
@@ -488,13 +487,29 @@ impl<'a> Tree<'a> {
         state: &mut TreeState,
         mut actions: impl FnMut(&mut Ui, &TreeNode),
     ) -> TreeResponse {
+        self.show_dyn(ui, nodes, state, &mut actions)
+    }
+
+    /// [`Tree::show`]'s body, compiled once for every caller's `actions`.
+    #[allow(clippy::too_many_lines)] // one pass: lines, rows, keys and the responses
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        nodes: &[TreeNode],
+        state: &mut TreeState,
+        actions: &mut dyn FnMut(&mut Ui, &TreeNode),
+    ) -> TreeResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: TreeMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let visits = preorder(nodes);
         // Forget requests for branches that left (RC-TREE-2.4).
-        memory
-            .requested
-            .retain(|requested| visits.iter().any(|visit| &visit.node.id == requested));
+        if !memory.requested.is_empty() {
+            let loaded: std::collections::HashSet<&str> =
+                visits.iter().map(|visit| visit.node.id.as_str()).collect();
+            memory
+                .requested
+                .retain(|requested| loaded.contains(requested.as_str()));
+        }
         // The filter opens the ancestors of its matches; its own expansion ends with the query.
         let filter = self.filter.trim().to_owned();
         let shown = filter_shown(&visits, &filter);
@@ -613,16 +628,7 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
-                        self.row(
-                            ui,
-                            pass,
-                            &visits,
-                            visit,
-                            expanded,
-                            rect,
-                            &theme,
-                            &mut actions,
-                        );
+                        self.row(ui, pass, &visits, visit, expanded, rect, &theme, actions);
                     }
                     Line::Loader { visit } => self.loader(ui, pass, &visits[visit], rect),
                 }
@@ -712,9 +718,7 @@ impl<'a> Tree<'a> {
                     {
                         lines.push(Line::Loader { visit: index });
                     }
-                    let children: Vec<usize> = (index + 1..visits.len())
-                        .filter(|child| visits[*child].parent == Some(index))
-                        .collect();
+                    let children: Vec<usize> = model::children(visits, index).collect();
                     stack.extend(children.into_iter().rev());
                 }
             }
@@ -803,7 +807,7 @@ impl<'a> Tree<'a> {
         expanded: bool,
         rect: Rect,
         theme: &Theme,
-        actions: &mut impl FnMut(&mut Ui, &TreeNode),
+        actions: &mut dyn FnMut(&mut Ui, &TreeNode),
     ) {
         let visit = &visits[index];
         let node = visit.node;
@@ -1132,8 +1136,11 @@ impl<'a> Tree<'a> {
             pass.response.action = Some(node.id.clone());
         }
         // Context menu (RC-TREE-3.9).
+        // The entries are asked for only while the row's menu opens or is open.
         if let Some(menu) = &self.menu
             && !node.disabled
+            && (row.secondary_clicked()
+                || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&row)))
         {
             let entries = menu(node);
             if !entries.is_empty()

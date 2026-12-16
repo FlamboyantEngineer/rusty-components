@@ -8,7 +8,7 @@ use rusty_theme::Theme;
 use super::frame::{self, LegendItem, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Band, Linear, tick_count};
-use super::{Options, Reference, format, frame_options, series_color, values_summary};
+use super::{Options, Reference, Spread, format, frame_options, series_color, values_summary};
 use crate::Tone;
 
 /// One series of a bar chart: a value per category; a value that is not finite draws no bar.
@@ -176,12 +176,13 @@ impl BarChart {
             .enumerate()
             .filter(|(_, series)| !memory.is_hidden(&series.id))
             .collect();
-        let values: Vec<f64> = shown
-            .iter()
-            .flat_map(|(_, series)| series.values.iter().take(self.categories.len()))
-            .copied()
-            .filter(|value| value.is_finite())
-            .collect();
+        let values = Spread::of(
+            shown
+                .iter()
+                .flat_map(|(_, series)| series.values.iter().take(self.categories.len()))
+                .copied()
+                .filter(|value| value.is_finite()),
+        );
         let legend = self
             .options
             .show_legend
@@ -219,8 +220,8 @@ impl BarChart {
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), &values, &self.references, false),
-            empty: values.is_empty(),
+            summary: values_summary(shown.len(), values, &self.references, false),
+            empty: values.count == 0,
             legend,
             table: &table,
         };

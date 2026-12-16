@@ -1,9 +1,11 @@
 //! Inline errors, banners, save statuses and empty states: telling the reader how an operation
 //! or a surface stands (`specs/FEEDBACK.md`).
 
+use std::borrow::Cow;
+
 use egui::{
-    Align, Color32, Frame, Layout, Margin, Rect, Response, RichText, Stroke, Ui, UiBuilder, Vec2,
-    accesskit::Live, accesskit::Role as AkRole, pos2, vec2,
+    Align, Color32, Frame, IdSalt, Layout, Margin, Rect, Response, RichText, Stroke, Ui, UiBuilder,
+    Vec2, accesskit::Live, accesskit::Role as AkRole, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -731,6 +733,16 @@ impl EmptyState {
 
     /// Shows the notice, with `actions` (such as buttons) under the description.
     pub fn show(self, ui: &mut Ui, actions: impl FnOnce(&mut Ui)) -> Response {
+        let mut actions = Some(actions);
+        self.show_dyn(ui, &mut |ui| {
+            if let Some(draw) = actions.take() {
+                draw(ui);
+            }
+        })
+    }
+
+    /// [`EmptyState::show`]'s body, compiled once for every caller's `actions`.
+    fn show_dyn(self, ui: &mut Ui, actions: &mut dyn FnMut(&mut Ui)) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let level = self
@@ -847,20 +859,23 @@ pub struct CopyResponse {
 /// and reads "Copied" in a status (RC-COPY-BUTTON-1).
 #[must_use = "show it with `copy_button.show(ui)`"]
 #[derive(Clone, Debug)]
-pub struct CopyButton {
-    value: String,
+pub struct CopyButton<'a> {
+    value: Cow<'a, str>,
     label: String,
+    id_salt: Option<IdSalt>,
     variant: Variant,
     size: Size,
     enabled: bool,
 }
 
-impl CopyButton {
-    /// A button that copies `value`, whitespace included.
-    pub fn new(value: impl Into<String>) -> Self {
+impl<'a> CopyButton<'a> {
+    /// A button that copies `value`, whitespace included. The value is read only when pressed,
+    /// so a borrowed one is never copied while the button idles.
+    pub fn new(value: impl Into<Cow<'a, str>>) -> Self {
         Self {
             value: value.into(),
             label: "Copy".to_owned(),
+            id_salt: None,
             variant: Variant::Ghost,
             size: Size::Md,
             enabled: true,
@@ -885,6 +900,13 @@ impl CopyButton {
         self
     }
 
+    /// Keys the "Copied" state by `id_salt` instead of the button's place in its parent, for a
+    /// button that moves between frames.
+    pub fn id_salt(mut self, id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.id_salt = Some(IdSalt::new(id_salt));
+        self
+    }
+
     /// Whether it can be pressed.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
@@ -895,7 +917,10 @@ impl CopyButton {
     /// (RC-COPY-BUTTON-1.2) never shows here.
     pub fn show(self, ui: &mut Ui) -> CopyResponse {
         let theme = Theme::of(ui);
-        let id = ui.make_persistent_id(("copy-button", &self.value, &self.label));
+        let id = match self.id_salt {
+            Some(salt) => ui.make_persistent_id(("copy-button", salt)),
+            None => ui.next_auto_id().with("copy-button"),
+        };
         let now = ui.input(|input| input.time);
         let memory = ui
             .data(|data| data.get_temp::<CopyMemory>(id))
@@ -942,7 +967,7 @@ impl CopyButton {
         let response = inner.inner;
         let copied = response.clicked();
         if copied {
-            ui.ctx().copy_text(self.value.clone());
+            ui.ctx().copy_text(self.value.into_owned());
             ui.data_mut(|data| {
                 data.insert_temp(
                     id,

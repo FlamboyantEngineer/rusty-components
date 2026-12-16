@@ -160,7 +160,7 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
                 .max_rect(button)
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        CopyButton::new(text.clone())
+        CopyButton::new(text.as_str())
             .label(copy)
             .size(Size::Sm)
             .show(&mut button_ui);
