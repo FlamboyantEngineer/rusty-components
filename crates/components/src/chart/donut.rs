@@ -6,7 +6,7 @@ use std::hash::Hash;
 use egui::{Align2, Color32, Mesh, Pos2, Sense, Shape, Stroke, Ui, vec2};
 use rusty_theme::{Theme, Weight};
 
-use super::frame::{self, LegendItem, Parts, Table};
+use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::{Options, format, frame_options, series_color};
 use crate::Tone;
@@ -116,17 +116,14 @@ impl DonutChart {
                     format::percent(largest.amount() / total)
                 )
             });
-        let legend = self.options.show_legend.unwrap_or(true).then(|| {
-            self.segments
+        let legend = self.options.legend(
+            &theme,
+            true,
+            &mut self
+                .segments
                 .iter()
-                .enumerate()
-                .map(|(slot, segment)| LegendItem {
-                    id: segment.id.clone(),
-                    label: segment.label.clone(),
-                    color: series_color(&theme, slot, segment.tone),
-                })
-                .collect()
-        });
+                .map(|segment| (segment.id.as_str(), segment.label.as_str(), segment.tone)),
+        );
         let whole: f64 = self.segments.iter().map(DonutSegment::amount).sum();
         let table = |_: &frame::Memory| Table {
             columns: vec![
@@ -176,8 +173,6 @@ impl DonutChart {
                     let share = segment.amount() / total;
                     let end = (start + share as f32).min(1.0);
                     let color = series_color(&theme, *slot, segment.tone);
-                    let value = format::number(segment.amount());
-                    let percent = format::percent(share);
                     marks.push(Mark {
                         key: (segment.id.clone(), 0),
                         row: 0,
@@ -189,27 +184,40 @@ impl DonutChart {
                             start,
                             end,
                         },
-                        name: format!("{}: {value}, {percent}", segment.label),
-                        tip: Tip {
-                            title: None,
-                            color,
-                            label: segment.label.clone(),
-                            value: format!("{value} ({percent})"),
-                        },
+                        color,
                     });
                     start = end;
                 }
-                let state =
-                    marks::interact(ui, id, memory, &marks, Nav::Series { swap: false }, rect);
+                let describe = |at: usize| {
+                    let segment = shown[at].1;
+                    let value = format::number(segment.amount());
+                    let percent = format::percent(segment.amount() / total);
+                    let name = format!("{}: {value}, {percent}", segment.label);
+                    let tip = Tip {
+                        title: None,
+                        label: segment.label.clone(),
+                        value: format!("{value} ({percent})"),
+                    };
+                    (name, tip)
+                };
+                let state = marks::interact(
+                    ui,
+                    id,
+                    memory,
+                    &marks,
+                    Nav::Series { swap: false },
+                    rect,
+                    &describe,
+                );
                 let painter = ui.painter();
                 for (index, mark) in marks.iter().enumerate() {
                     let Hit::Slice { start, end, .. } = mark.hit else {
                         continue;
                     };
                     let fill = if state.is_active(index) {
-                        mark.tip.color.gamma_multiply(0.8)
+                        mark.color.gamma_multiply(0.8)
                     } else {
-                        mark.tip.color
+                        mark.color
                     };
                     let stroke = if state.has_ring(index) {
                         Stroke::new(3.0, theme.focus())

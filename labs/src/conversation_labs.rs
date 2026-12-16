@@ -759,7 +759,7 @@ struct TranscriptSamples {
     loading_since: Option<f64>,
     highlight: Option<String>,
     long: Vec<Sample>,
-    long_entries: Vec<TranscriptEntry>,
+    long_entries: Vec<TranscriptEntry<'static>>,
     retried: bool,
 }
 
@@ -898,7 +898,7 @@ fn sequence(samples: &[Sample], first_unread: Option<&str>) -> Vec<ChatSequenceI
 }
 
 /// The transcript entries of `samples`.
-fn entries_of(samples: &[Sample], first_unread: Option<&str>) -> Vec<TranscriptEntry> {
+fn entries_of(samples: &[Sample], first_unread: Option<&str>) -> Vec<TranscriptEntry<'static>> {
     sequence(samples, first_unread)
         .iter()
         .map(|item| match item {
@@ -922,7 +922,7 @@ fn entries_of(samples: &[Sample], first_unread: Option<&str>) -> Vec<TranscriptE
                 }
                 TranscriptEntry::message(key.clone(), message)
             }
-            other => TranscriptEntry::part(other.key()),
+            other => TranscriptEntry::part(other.key().to_owned()),
         })
         .collect()
 }

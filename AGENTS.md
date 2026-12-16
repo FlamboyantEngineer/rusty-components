@@ -78,6 +78,8 @@ proof, in light and dark:
 
 1. Build the web labs: `tools/build-web.sh` (needs `rustup target add wasm32-unknown-unknown`
    and `cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock>`).
+   It builds on the small `web` profile without function names; `--debug` keeps the names for
+   reading a panic in the browser console.
 2. Screenshot them into one self-contained HTML showcase:
    `node tools/showcase.mjs --labs <lab,…> --flavors --out <file.html> --title "…" --note "…"`.
    Images are embedded as data URIs and open larger on click. Add

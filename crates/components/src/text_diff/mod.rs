@@ -78,6 +78,8 @@ struct State {
     /// Names the pair of texts the rest belongs to.
     key: u64,
     blocks: Arc<Vec<DiffBlock>>,
+    /// The largest line number in `blocks`, which sizes the number columns.
+    last_number: usize,
     expanded: BTreeSet<usize>,
     current: Option<usize>,
     /// A line to focus once drawn: its id and whether it sits in the new pane.
@@ -221,12 +223,20 @@ impl<'a> TextDiff<'a> {
         let state: Option<State> = ui.data(|data| data.get_temp(id));
         match state {
             Some(state) if state.key == key && !state.blocks.is_empty() => state,
-            _ => State {
-                key,
-                blocks: Arc::new(diff_blocks(self.old_text, self.new_text)),
-                navigation: 64.0,
-                ..State::default()
-            },
+            _ => {
+                let blocks = diff_blocks(self.old_text, self.new_text);
+                let last_number = blocks.iter().flat_map(block_lines).fold(0, |most, line| {
+                    most.max(line.line.old_number.unwrap_or(0))
+                        .max(line.line.new_number.unwrap_or(0))
+                });
+                State {
+                    key,
+                    blocks: Arc::new(blocks),
+                    last_number,
+                    navigation: 64.0,
+                    ..State::default()
+                }
+            }
         }
     }
 
@@ -297,7 +307,7 @@ impl<'a> TextDiff<'a> {
                         strings::TEXT_DIFF_PREVIOUS_CHANGE,
                         strings::TEXT_DIFF_NEXT_CHANGE,
                     ];
-                    match change_navigation(ui, labels, enabled, &mut state.navigation) {
+                    match change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true) {
                         Some(Step::Previous) => *target = previous_change(state.current),
                         Some(Step::Next) => *target = next_change(state.current, counts.changes),
                         None => {}
@@ -325,12 +335,8 @@ impl<'a> TextDiff<'a> {
         let split = self.layout == TextDiffLayout::Split;
         let font = theme.mono(tokens.font_size_sm);
         let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        let last = blocks.iter().flat_map(block_lines).fold(0, |most, line| {
-            most.max(line.line.old_number.unwrap_or(0))
-                .max(line.line.new_number.unwrap_or(0))
-        });
         // `.ui-text-diff__number { min-width: 3ch; padding: 0 8px }`.
-        let digits = last.to_string().len().max(3);
+        let digits = state.last_number.to_string().len().max(3);
         let metrics = Metrics {
             number_width: digits as f32 * char_width + 16.0,
             font,
@@ -411,7 +417,34 @@ impl<'a> TextDiff<'a> {
         let rows = diff_rows(blocks, split, self.context, &expanded);
         let mut widths = [0.0_f32; 2];
         state.widgets.clear();
+        // Without line widgets every line row has the same height, so a run of rows out of view
+        // takes one allocation of its height instead of one per row; the line to focus and the
+        // focused line are always drawn (RC-TEXT-DIFF-1.7).
+        let skip_hidden = self.line_widget.is_none();
+        let focused = ui.memory(egui::Memory::focused);
+        let mut hidden = 0.0_f32;
         for row in &rows {
+            if skip_hidden && let Row::Line { old, new, .. } = row {
+                let top = ui.cursor().min.y + hidden;
+                let rect = Rect::from_min_size(pos2(left, top), vec2(width, ROW_HEIGHT));
+                let kept = [*old, *new].into_iter().flatten().any(|line| {
+                    state
+                        .focus
+                        .as_ref()
+                        .is_some_and(|(focus, _)| *focus == line.line.id)
+                        || focused.is_some_and(|focused| {
+                            (0..2).any(|pane| focused == id.with(("line", pane, &line.line.id)))
+                        })
+                });
+                if !ui.is_rect_visible(rect) && !kept {
+                    hidden += ROW_HEIGHT;
+                    continue;
+                }
+            }
+            if hidden > 0.0 {
+                ui.allocate_exact_size(vec2(width, hidden), Sense::hover());
+                hidden = 0.0;
+            }
             match row {
                 Row::Fold(fold) => {
                     let (rect, _) =
@@ -438,6 +471,9 @@ impl<'a> TextDiff<'a> {
                     self.widgets(ui, theme, &sides, state);
                 }
             }
+        }
+        if hidden > 0.0 {
+            ui.allocate_exact_size(vec2(width, hidden), Sense::hover());
         }
         for (index, width) in widths.iter().enumerate() {
             state.widths[index] = state.widths[index].max(*width);
@@ -803,16 +839,20 @@ pub(crate) fn step_keys(ui: &Ui, inside: Option<Rect>, excluded: &[Rect]) -> Opt
 }
 
 /// The previous and next icon buttons at the end of a horizontal row
-/// (`.ui-text-diff__navigation`), laid out left to right after a space so Previous comes first
-/// in focus order; `width` remembers their width from the last frame.
+/// (`.ui-text-diff__navigation`, and the merge view's and tree comparison's), laid out left to
+/// right after a space of at least `gap` so Previous comes first in focus order; `width`
+/// remembers their width from the last frame. Disabled buttons stay in the tab order when
+/// `focusable_when_disabled`.
 pub(crate) fn change_navigation(
     ui: &mut Ui,
     labels: [&str; 2],
     enabled: [bool; 2],
     width: &mut f32,
+    gap: f32,
+    focusable_when_disabled: bool,
 ) -> Option<Step> {
     let room = ui.max_rect().right() - ui.cursor().min.x - *width;
-    ui.add_space(room.max(0.0));
+    ui.add_space(room.max(gap));
     let start = ui.cursor().min.x;
     ui.spacing_mut().item_spacing.x = 2.0;
     let mut step = None;
@@ -827,7 +867,7 @@ pub(crate) fn change_navigation(
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .enabled(enabled)
-            .focusable_when_disabled(true);
+            .focusable_when_disabled(focusable_when_disabled);
         if ui.add(button).clicked() {
             step = Some(kind);
         }

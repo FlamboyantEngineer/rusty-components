@@ -10,19 +10,20 @@ use std::{
 };
 
 use egui::{
-    Align, Color32, CornerRadius, FontId, Id, IdSalt, Layout, Margin, Rect, Response, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, CornerRadius, FontId, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 pub use blocks::{ConflictMarkers, MergeConflictResolution, MergeViewResult, merge_view_result};
 
 use crate::{
-    Button, Glyph, MergeChunkKind, Textarea, Variant,
+    Button, MergeChunkKind, Textarea, Variant,
     common::{focus_visible, paint_focus_inset},
     merge_three_way,
     sideways_scroll::scroll_sideways,
     strings,
+    text_diff::{Step, change_navigation, paint_filler},
 };
 use blocks::{LineChange, MergeBlock, clean_lines, conflict_text, merge_blocks, merge_result};
 
@@ -271,34 +272,28 @@ impl<'a> MergeView<'a> {
                         node.set_live(egui::accesskit::Live::Polite);
                         node.set_label(text.clone());
                     });
-                    let room = ui.max_rect().right() - ui.cursor().min.x - memory.navigation;
-                    ui.add_space(room.max(8.0));
-                    let start = ui.cursor().min.x;
-                    ui.spacing_mut().item_spacing.x = 2.0;
                     let previous = memory.current.and_then(|current| current.checked_sub(1));
                     let next = memory.current.map_or(0, |current| current + 1);
                     let next = (next < conflicts).then_some(next);
-                    for (glyph, label, target) in [
-                        (
-                            Glyph::ChevronUp,
+                    let target = match change_navigation(
+                        ui,
+                        [
                             strings::MERGE_VIEW_PREVIOUS_CONFLICT,
-                            previous,
-                        ),
-                        (Glyph::ChevronDown, strings::MERGE_VIEW_NEXT_CONFLICT, next),
-                    ] {
-                        let button = Button::icon(glyph, label)
-                            .variant(Variant::Ghost)
-                            .size(Size::Sm)
-                            .enabled(target.is_some())
-                            .focusable_when_disabled(true);
-                        if ui.add(button).clicked()
-                            && let Some(target) = target
-                        {
-                            memory.current = Some(target);
-                            memory.focus = Some(target);
-                        }
+                            strings::MERGE_VIEW_NEXT_CONFLICT,
+                        ],
+                        [previous.is_some(), next.is_some()],
+                        &mut memory.navigation,
+                        8.0,
+                        true,
+                    ) {
+                        Some(Step::Previous) => previous,
+                        Some(Step::Next) => next,
+                        None => None,
+                    };
+                    if let Some(target) = target {
+                        memory.current = Some(target);
+                        memory.focus = Some(target);
                     }
-                    memory.navigation = ui.min_rect().right() - start;
                 });
             });
         let rect = header.response.rect;
@@ -711,7 +706,7 @@ fn paint_chunk(
             continue;
         }
         let Some(line) = block.lines[column.side].get(row) else {
-            paint_hatch(ui, theme, cell);
+            paint_filler(ui, theme, cell);
             if current {
                 ui.painter()
                     .rect_filled(cell, CornerRadius::ZERO, theme.selected());
@@ -804,28 +799,16 @@ fn clean_block(ui: &mut Ui, theme: &Theme, font: &FontId, block: &MergeBlock) {
             .layout(Layout::top_down(Align::Min)),
     );
     let painter = child.painter_at(rect);
-    for (at, line) in lines.iter().enumerate() {
+    // Only the lines in view are laid out.
+    let clip = ui.clip_rect();
+    let first = ((clip.top() - rect.top()) / ROW).floor().max(0.0) as usize;
+    let end = (((clip.bottom() - rect.top()) / ROW).ceil().max(0.0) as usize).min(lines.len());
+    for (at, line) in lines.iter().enumerate().take(end).skip(first) {
         let galley = painter.layout_no_wrap(line.clone(), font.clone(), theme.text());
         let top = rect.top() + at as f32 * ROW + (ROW - galley.size().y) / 2.0;
         // `.ui-merge-view__text { padding: 0 12px }`.
         painter.galley(pos2(rect.left() + 12.0, top), galley, theme.text());
     }
-    let text = lines.join("\n");
     child.set_invisible();
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
-}
-
-/// An empty row: a hatch of thin lines at -45 degrees, every 5 points.
-fn paint_hatch(ui: &Ui, theme: &Theme, cell: Rect) {
-    let color: Color32 = theme.tint(theme.border(), theme.tokens.tint_border);
-    let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
-    let stroke = Stroke::new(1.0, color);
-    let mut x = cell.left() - cell.height();
-    while x < cell.right() {
-        painter.line_segment(
-            [pos2(x, cell.bottom()), pos2(x + cell.height(), cell.top())],
-            stroke,
-        );
-        x += 5.0;
-    }
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, lines.join("\n")));
 }

@@ -1,9 +1,11 @@
 //! The frame every chart shares (RC-CHART-1): header, summary, legend, body or table, and the
 //! axes and references drawn in the body.
 
+use std::sync::Arc;
+
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Pos2, Rect, Response, Role,
-    ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Galley, Id, Key, Painter, Pos2, Rect,
+    Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -313,7 +315,6 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
             ui.memory_mut(|m| m.request_focus(group_id.with(next)));
         }
     }
-    let corner = rusty_theme::radius(tokens.radius_sm);
     for (index, ((item, text), place)) in items.iter().zip(galleys).zip(places).enumerate() {
         let rect = place.translate(bar.min.to_vec2());
         let sense = if index == memory.legend_focus {
@@ -339,39 +340,66 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
             }
         }
         let shown = !memory.is_hidden(&item.id);
-        let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, corner, theme.hover());
-        }
-        let swatch = Rect::from_min_size(
-            pos2(rect.min.x + 4.0, rect.center().y - 4.0),
-            Vec2::splat(8.0),
-        );
         let swatch_corner = rusty_theme::radius(tokens.radius_xs);
-        if shown {
-            painter.rect_filled(swatch, swatch_corner, item.color);
-        } else {
-            painter.rect_stroke(
-                swatch,
-                swatch_corner,
-                Stroke::new(1.0, item.color),
-                StrokeKind::Inside,
-            );
-        }
-        let color = if shown { theme.text() } else { theme.muted() };
-        let text_pos = pos2(swatch.max.x + 4.0, rect.center().y - text.size().y / 2.0);
-        let text_rect = Rect::from_min_size(text_pos, text.size());
-        painter.galley(text_pos, text, color);
-        if !shown {
-            painter.hline(
-                text_rect.x_range(),
-                text_rect.center().y + 1.0,
-                Stroke::new(1.0, color),
-            );
-        }
-        if focus_visible(&response) {
-            paint_focus_halo(painter, rect.shrink(1.0), corner, theme);
-        }
+        paint_legend_item(
+            ui,
+            &response,
+            Vec2::splat(8.0),
+            text,
+            shown,
+            theme,
+            &|painter, swatch| {
+                if shown {
+                    painter.rect_filled(swatch, swatch_corner, item.color);
+                } else {
+                    painter.rect_stroke(
+                        swatch,
+                        swatch_corner,
+                        Stroke::new(1.0, item.color),
+                        StrokeKind::Inside,
+                    );
+                }
+            },
+        );
+    }
+}
+
+/// Paints one legend item (`.ui-chart-legend__item`, padding 2px 4px, the swatch and 4px after
+/// it) over its response: the hover fill, the swatch that `paint_swatch` draws in its box, the
+/// label (muted and struck through when the item is hidden) and the focus halo.
+pub(super) fn paint_legend_item(
+    ui: &Ui,
+    response: &Response,
+    swatch: Vec2,
+    text: Arc<Galley>,
+    shown: bool,
+    theme: &Theme,
+    paint_swatch: &dyn Fn(&Painter, Rect),
+) {
+    let rect = response.rect;
+    let painter = ui.painter();
+    let corner = rusty_theme::radius(theme.tokens.radius_sm);
+    if response.hovered() {
+        painter.rect_filled(rect, corner, theme.hover());
+    }
+    let swatch = Rect::from_min_size(
+        pos2(rect.min.x + 4.0, rect.center().y - swatch.y / 2.0),
+        swatch,
+    );
+    paint_swatch(painter, swatch);
+    let color = if shown { theme.text() } else { theme.muted() };
+    let text_pos = pos2(swatch.max.x + 4.0, rect.center().y - text.size().y / 2.0);
+    let text_rect = Rect::from_min_size(text_pos, text.size());
+    painter.galley(text_pos, text, color);
+    if !shown {
+        painter.hline(
+            text_rect.x_range(),
+            text_rect.center().y + 1.0,
+            Stroke::new(1.0, color),
+        );
+    }
+    if focus_visible(response) {
+        paint_focus_halo(painter, rect.shrink(1.0), corner, theme);
     }
 }
 
@@ -441,9 +469,8 @@ fn table(ui: &mut Ui, id: Id, label: &str, table: &Table, theme: &Theme) {
                             (_, 0) => Role::RowHeader,
                             _ => Role::Cell,
                         };
-                        let name = text.text().to_owned();
                         ui.interact(cell, id.with(("cell", row_index, column)), Sense::hover())
-                            .widget_info(|| WidgetInfo::labeled(role, true, &name));
+                            .widget_info(|| WidgetInfo::labeled(role, true, text.text()));
                         painter.galley(
                             pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),
                             text.clone(),
@@ -464,6 +491,25 @@ pub(crate) struct Tick {
 }
 
 /// The widest of `labels` in the axis font, for the left margin (RC-CHART-4.6).
+/// Allocates a chart body `height` tall across the available width and returns it with its plot, inset
+/// by `(top, right, bottom, left)`; the plot keeps its left edge when the body is too narrow
+/// (RC-CHART-4.6).
+pub(crate) fn plot_rect(
+    ui: &mut Ui,
+    height: f32,
+    (top, right, bottom, left): (f32, f32, f32, f32),
+) -> (Rect, Rect) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let plot = Rect::from_min_max(
+        pos2(rect.min.x + left, rect.min.y + top),
+        pos2(
+            (rect.max.x - right).max(rect.min.x + left),
+            rect.max.y - bottom,
+        ),
+    );
+    (rect, plot)
+}
+
 pub(crate) fn widest_label(ui: &Ui, labels: impl IntoIterator<Item = String>) -> f32 {
     let theme = Theme::of(ui);
     let font = theme.font(theme.tokens.font_size_xs, Weight::Regular);

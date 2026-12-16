@@ -2,13 +2,13 @@
 
 use std::hash::Hash;
 
-use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Stroke, Ui, pos2};
 use rusty_theme::Theme;
 
-use super::frame::{self, LegendItem, Parts, Side, Table, Tick};
+use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
-use super::{Options, format, frame_options, series_color, values_summary};
+use super::{Options, Spread, format, frame_options, series_color, values_summary};
 use crate::Tone;
 
 /// One observation: an x, a y and an optional label. A coordinate that is not a finite number
@@ -180,27 +180,21 @@ impl ScatterChart {
             .enumerate()
             .filter(|(_, series)| !memory.is_hidden(&series.id))
             .collect();
-        let ys: Vec<f64> = shown
-            .iter()
-            .flat_map(|(_, series)| series.points.iter())
-            .filter(|point| point.drawn())
-            .map(|point| point.y)
-            .collect();
-        let legend = self
-            .options
-            .show_legend
-            .unwrap_or(self.series.len() > 1 || !memory.hidden.is_empty())
-            .then(|| {
-                self.series
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, series)| LegendItem {
-                        id: series.id.clone(),
-                        label: series.label.clone(),
-                        color: series_color(&theme, slot, series.tone),
-                    })
-                    .collect()
-            });
+        let ys = Spread::of(
+            shown
+                .iter()
+                .flat_map(|(_, series)| series.points.iter())
+                .filter(|point| point.drawn())
+                .map(|point| point.y),
+        );
+        let legend = self.options.legend(
+            &theme,
+            self.series.len() > 1 || !memory.hidden.is_empty(),
+            &mut self
+                .series
+                .iter()
+                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
+        );
         let blank = |value: f64| {
             if value.is_finite() {
                 format::number(value)
@@ -234,8 +228,8 @@ impl ScatterChart {
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), &ys, &[], false),
-            empty: ys.is_empty(),
+            summary: values_summary(shown.len(), ys, &[], false),
+            empty: ys.count == 0,
             legend,
             table: &table,
         };
@@ -258,7 +252,6 @@ impl ScatterChart {
         shown: &[(usize, &ScatterSeries)],
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let width = ui.available_width();
         let (top, bottom, right) = (8.0, 24.0, 24.0);
         let drawn = || {
             shown
@@ -274,14 +267,7 @@ impl ScatterChart {
             tick_count(length, 40.0),
         );
         let left = frame::widest_label(ui, ys.ticks().into_iter().map(|t| ys.label(t))) + 12.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, self.height), Sense::hover());
-        let plot = Rect::from_min_max(
-            pos2(rect.min.x + left, rect.min.y + top),
-            pos2(
-                (rect.max.x - right).max(rect.min.x + left),
-                rect.max.y - bottom,
-            ),
-        );
+        let (_, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
         let ys = Linear {
             range: (plot.max.y, plot.min.y),
             ..ys
@@ -292,18 +278,8 @@ impl ScatterChart {
             (plot.min.x, plot.max.x),
             tick_count(plot.width(), 80.0),
         );
-        let ticks = |scale: &Linear| -> Vec<Tick> {
-            scale
-                .ticks()
-                .into_iter()
-                .map(|value| Tick {
-                    position: scale.map(value),
-                    label: scale.label(value),
-                })
-                .collect()
-        };
-        frame::paint_axis(ui, plot, Side::Left, &ticks(&ys), true);
-        frame::paint_axis(ui, plot, Side::Bottom, &ticks(&xs), true);
+        frame::paint_axis(ui, plot, Side::Left, &ys.tick_marks(), true);
+        frame::paint_axis(ui, plot, Side::Bottom, &xs.tick_marks(), true);
         let mut marks = Vec::new();
         for (row, (slot, series)) in shown.iter().enumerate() {
             let color = series_color(&theme, *slot, series.tone);
@@ -316,33 +292,46 @@ impl ScatterChart {
             });
             for index in order {
                 let point = &series.points[index];
-                let coordinates = self.coordinates(point);
-                let name = match &point.label {
-                    Some(label) => format!("{}, {label}: {coordinates}", series.label),
-                    None => format!("{}: {coordinates}", series.label),
-                };
                 marks.push(Mark {
                     key: (series.id.clone(), index),
                     row,
                     along: point.x,
                     hit: Hit::Circle(pos2(xs.map_clamped(point.x), ys.map_clamped(point.y)), 4.0),
-                    name,
-                    tip: Tip {
-                        title: point.label.clone(),
-                        color,
-                        label: series.label.clone(),
-                        value: coordinates,
-                    },
+                    color,
                 });
             }
         }
-        let state = marks::interact(ui, id, memory, &marks, Nav::Series { swap: false }, plot);
+        let describe = |at: usize| {
+            let mark: &Mark = &marks[at];
+            let series = shown[mark.row].1;
+            let point = &series.points[mark.key.1];
+            let coordinates = self.coordinates(point);
+            let name = match &point.label {
+                Some(label) => format!("{}, {label}: {coordinates}", series.label),
+                None => format!("{}: {coordinates}", series.label),
+            };
+            let tip = Tip {
+                title: point.label.clone(),
+                label: series.label.clone(),
+                value: coordinates,
+            };
+            (name, tip)
+        };
+        let state = marks::interact(
+            ui,
+            id,
+            memory,
+            &marks,
+            Nav::Series { swap: false },
+            plot,
+            &describe,
+        );
         let painter = ui.painter();
         for (index, mark) in marks.iter().enumerate() {
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;
             };
-            let color = mark.tip.color;
+            let color = mark.color;
             let fill = if state.is_active(index) {
                 color
             } else {

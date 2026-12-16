@@ -39,32 +39,53 @@ mod carousel;
 mod cascader_field;
 mod character_grid;
 mod chart;
+#[cfg(feature = "conversation")]
 mod chat;
+#[cfg(feature = "conversation")]
 mod chat_activity;
+#[cfg(feature = "conversation")]
 mod chat_conversation;
+#[cfg(feature = "conversation")]
 mod chat_list;
+#[cfg(feature = "conversation")]
 mod chat_message_actions;
+#[cfg(feature = "conversation")]
 mod chat_model_picker;
+#[cfg(feature = "conversation")]
 mod chat_parts;
+#[cfg(feature = "conversation")]
 mod chat_question;
+#[cfg(feature = "conversation")]
 mod chat_reactions;
+#[cfg(feature = "conversation")]
 mod chat_sources;
+#[cfg(feature = "conversation")]
 mod chat_stream;
+#[cfg(feature = "conversation")]
 mod chat_text_tokens;
+#[cfg(feature = "conversation")]
 mod chat_tool_call;
+#[cfg(feature = "conversation")]
 mod chat_transcript;
 mod choice;
 mod choice_group;
+#[cfg(feature = "code")]
 mod code_block;
+#[cfg(feature = "code")]
 mod code_editor;
+#[cfg(feature = "code")]
 mod code_syntax;
 mod color_field;
 mod color_swatch;
 mod combobox;
 mod command_palette;
+#[cfg(feature = "conversation")]
 mod comment_composer;
+#[cfg(feature = "conversation")]
 mod comment_mentions;
+#[cfg(feature = "conversation")]
 mod comment_text;
+#[cfg(feature = "conversation")]
 mod comment_thread;
 mod common;
 mod compare_blocks;
@@ -83,6 +104,7 @@ mod dock;
 mod dock_user_menu;
 mod drag_handle;
 mod emoji_picker;
+#[cfg(feature = "code")]
 mod expression_field;
 mod facet_list;
 mod feedback;
@@ -108,20 +130,25 @@ mod inline_edit;
 mod inline_links;
 mod inline_text_field;
 mod input_group;
+#[cfg(feature = "code")]
 mod json;
 mod layered_layout;
 mod layout;
 mod list_row;
 mod list_view;
 mod load_more;
+#[cfg(feature = "conversation")]
 mod markdown;
 mod masked_text_field;
+#[cfg(feature = "math")]
 mod math_preview;
 mod media_viewer;
 mod menu;
 mod menu_entries;
 mod merge_view;
+#[cfg(feature = "conversation")]
 mod message_composer;
+#[cfg(feature = "conversation")]
 mod message_scroller;
 mod motion;
 mod navigation_menu;
@@ -151,6 +178,7 @@ mod redline_compare;
 mod relation_columns;
 mod relation_matrix;
 mod relative_time;
+#[cfg(feature = "rich-text")]
 mod rich_text;
 mod safe_url;
 mod scroll_region;
@@ -247,50 +275,63 @@ pub use chart::{
     ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
     ValueRef, ViewResponse, XValue, series_color,
 };
+#[cfg(feature = "conversation")]
 pub use chat::{
     Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction,
     ChatQueueOperation, ChatQueuedMessage, ChatResponse, ParticipantKind, ThinkingUntil,
 };
+#[cfg(feature = "conversation")]
 pub use chat_activity::{
     ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,
     ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
     StatusLineIcon, StepsAction,
 };
+#[cfg(feature = "conversation")]
 pub use chat_conversation::{ChatMessageData, set_message_reaction};
+#[cfg(feature = "conversation")]
 pub use chat_list::{
     ChatConversation, ChatConversationStatus, ChatList, ChatListLoadingRows, ChatListParticipant,
     ChatListResponse,
 };
+#[cfg(feature = "conversation")]
 pub use chat_message_actions::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
 };
+#[cfg(feature = "conversation")]
 pub use chat_model_picker::{
     ChatEffortOption, ChatModelOption, ChatModelPicker, ChatModelPickerResponse,
 };
+#[cfg(feature = "conversation")]
 pub use chat_parts::{
     AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
     ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
     ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, RenderPartFn, TextStatus,
     ToolDecision, ToolGrouping, ToolRenderFn, ToolReplaces,
 };
+#[cfg(feature = "conversation")]
 pub use chat_question::{
     AnsweredMark, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, ChatQuestionResponse, ChatQuestionStatus, QuestionRequest,
     QuestionSelection,
 };
+#[cfg(feature = "conversation")]
 pub use chat_reactions::{
     ChatReaction, ChatReactionChange, chat_reaction_entries, is_reader_reaction, set_chat_reaction,
 };
+#[cfg(feature = "conversation")]
 pub use chat_sources::{ChatCitation, ChatSource, ChatSources, ChatSourcesResponse};
+#[cfg(feature = "conversation")]
 pub use chat_stream::{
     ChangedApprovedCall, ChatReplyOutcome, ChatStreamContext, ChatStreamEvent, ElapsedFn,
     ToolCallEvent, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
 };
+#[cfg(feature = "conversation")]
 pub use chat_tool_call::{
     ApprovalDecision, ChatToolCall, Denial, ToolApproval, ToolCallData, ToolCallResponse,
     ToolCallStatus, ToolCallVariant, duration_long, duration_short, format_tool_name,
     format_tool_value,
 };
+#[cfg(feature = "conversation")]
 pub use chat_transcript::{
     ChatAuthor, ChatDateSeparator, ChatDelivery, ChatMessage, ChatMessageResponse, ChatOrigin,
     ChatQuote, ChatQuoteData, ChatReadReceipts, ChatSequenceItem, ChatStatus, ChatTranscript,
@@ -301,12 +342,15 @@ pub use chat_transcript::{
 };
 pub use choice::{Checkbox, Radio, SegmentedChoice, Switch};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
+#[cfg(feature = "code")]
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
+#[cfg(feature = "code")]
 pub use code_editor::{
     CodeCompletionSource, CodeDiagnostic, CodeEditor, CodeEditorResponse, CodeField,
     CodeFieldResponse, CodeHover, CodeResize, CodeTokenizer, CodeWrap, CompletionAnswer,
     CompletionRequest,
 };
+#[cfg(feature = "code")]
 pub use code_syntax::{
     CodeSyntax, CodeToken, code_language, is_plain_text_language, tokenize_code,
 };
@@ -323,14 +367,18 @@ pub use combobox::{
 pub use command_palette::{
     Command, CommandEntry, CommandFilter, CommandPalette, CommandPaletteResponse, rank_commands,
 };
+#[cfg(feature = "conversation")]
 pub use comment_composer::{
     CommentComposer, CommentComposerResponse, MentionSearch, MentionSource, Submission,
 };
+#[cfg(feature = "conversation")]
 pub use comment_mentions::{
     CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
     parse_mentions, serialize_mention,
 };
+#[cfg(feature = "conversation")]
 pub use comment_text::{CommentFormat, CommentMention, CommentText, MentionCard};
+#[cfg(feature = "conversation")]
 pub use comment_thread::{
     ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
     ThreadActivity, ThreadComment,
@@ -397,6 +445,7 @@ pub use emoji_picker::{
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
     system_emoji_font,
 };
+#[cfg(feature = "code")]
 pub use expression_field::{ExpressionField, ExpressionFieldResponse, ExpressionResult};
 pub use facet_list::{
     FACET_FILTERABLE_ABOVE, FACET_PAGE_SIZE, FacetList, FacetListResponse, FacetOption, FacetPage,
@@ -449,6 +498,7 @@ pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsRespo
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
 pub use input_group::{AddonAlign, InputGroup, InputGroupButton, InputGroupText};
+#[cfg(feature = "code")]
 pub use json::schema::{JsonSchema, JsonSchemaType};
 pub use layered_layout::{
     DEFAULT_LAYER_GAP, DEFAULT_NODE_GAP, LayeredEdge, LayeredNode, LayeredPosition,
@@ -467,12 +517,14 @@ pub use list_view::{
     ListViewItem, ListViewResponse, ListViewSection, SelectionBehavior, SelectionMode,
 };
 pub use load_more::{LoadMore, LoadMoreResponse, load_more_text};
+#[cfg(feature = "conversation")]
 pub use markdown::{
     Markdown, MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList,
     MarkdownListItem, MarkdownRenderBlock, MarkdownResponse, MarkdownSource, MarkdownTable,
     MarkupImagePolicy, list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 pub use masked_text_field::{MaskedTextField, MaskedTextFieldResponse};
+#[cfg(feature = "math")]
 pub use math_preview::{
     DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathField, MathFieldResponse, MathNode,
     MathPreview, MathPreviewResponse, MathRenderer, MathStatus, MathTypeset, math_markup,
@@ -485,11 +537,13 @@ pub use merge_view::{
     ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
     merge_view_result,
 };
+#[cfg(feature = "conversation")]
 pub use message_composer::{
     ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
     ComposerMessage, ComposerOption, ComposerSelect, ComposerShortcuts, ComposerSuggestion,
     ComposerToggle, MessageComposer, MessageComposerResponse, MessageToken, TokenKind,
 };
+#[cfg(feature = "conversation")]
 pub use message_scroller::{
     MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, ScrollerResponse,
 };
@@ -586,6 +640,7 @@ pub use relation_matrix::{
     set_relation, toggle_relation,
 };
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
+#[cfg(feature = "rich-text")]
 pub use rich_text::{
     BlockDirection, BlockHandle, FormatItem, FormatToolbar, InsertMenu, InsertMenuButton,
     InsertMenuItem, RichTextCommand, RichTextController, RichTextDocument, RichTextEditor,

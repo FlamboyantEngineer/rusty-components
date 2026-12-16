@@ -246,3 +246,45 @@ fn inline_diff_reads_changes() {
     );
     assert!(harness.query_by_label("the slow fox").is_some());
 }
+
+// RC-TEXT-DIFF-1.7, 2.2: in a long diff, stepping to a change far below the view focuses its
+// line, and the rows in view still read their changes.
+#[test]
+fn steps_to_changes_far_below_the_view() {
+    let old = numbered(0..900);
+    let new: String = (0..900)
+        .map(|n| {
+            if n % 3 == 0 {
+                format!("changed {n}\n")
+            } else {
+                format!("line {n}\n")
+            }
+        })
+        .collect();
+    let mut harness = harness(host(&old, &new, TextDiffLayout::Unified));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Added, new line 1")
+            .is_some()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Next change")
+        .click();
+    harness.run();
+    for _ in 0..199 {
+        harness.key_press(Key::N);
+        harness.run();
+    }
+    assert_eq!(harness.state().current, Some(199));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("Added, new line 598")
+    );
+    harness.key_press(Key::P);
+    harness.run();
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("Added, new line 595")
+    );
+}

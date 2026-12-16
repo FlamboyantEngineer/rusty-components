@@ -2,13 +2,16 @@
 
 use std::hash::Hash;
 
-use egui::{Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Pos2, Shape, Stroke, Ui, pos2};
 use rusty_theme::Theme;
 
-use super::frame::{self, LegendItem, Parts, RefAxis, Side, Table, Tick};
+use super::frame::{self, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
+use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
-use super::{Options, Reference, XValue, format, frame_options, series_color, values_summary};
+use super::{
+    Options, Reference, Spread, XValue, format, frame_options, series_color, values_summary,
+};
 use crate::Date;
 use crate::Tone;
 
@@ -78,6 +81,10 @@ struct Read<'a> {
     slot: usize,
     series: &'a LineSeries,
     points: Vec<(f64, f64, XValue)>,
+    /// The finite values' count and range.
+    values: Spread,
+    /// The lowest and highest x.
+    xs: (f64, f64),
 }
 
 impl LineChart {
@@ -182,17 +189,44 @@ impl LineChart {
                     .iter()
                     .filter_map(|(x, y)| x.read(dates).map(|read| (read, *y, *x)))
                     .collect();
-                points.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // Values already in x order skip the sort (UIC-CHART-6.6).
+                if !points.is_sorted_by(|a, b| a.0.total_cmp(&b.0).is_le()) {
+                    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+                }
+                let values =
+                    Spread::of(points.iter().map(|point| point.1).filter(|y| y.is_finite()));
+                let xs = match (points.first(), points.last()) {
+                    (Some(first), Some(last)) => (first.0, last.0),
+                    _ => (f64::INFINITY, f64::NEG_INFINITY),
+                };
                 Read {
                     slot,
                     series,
                     points,
+                    values,
+                    xs,
                 }
             })
             .collect()
     }
 
     fn table(&self, dates: bool) -> Table {
+        // Each series' points by x, earlier points first among equal x, so a row takes the first
+        // point at its x as a search from the start would.
+        let sorted: Vec<Vec<(f64, f64)>> = self
+            .series
+            .iter()
+            .map(|series| {
+                let mut points: Vec<(f64, usize, f64)> = series
+                    .points
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(at, (x, y))| x.read(dates).map(|read| (read, at, *y)))
+                    .collect();
+                points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                points.into_iter().map(|(read, _, y)| (read, y)).collect()
+            })
+            .collect();
         let mut xs: Vec<(f64, XValue)> = self
             .series
             .iter()
@@ -201,25 +235,31 @@ impl LineChart {
             .collect();
         xs.sort_by(|a, b| a.0.total_cmp(&b.0));
         xs.dedup_by(|a, b| super::same(a.0, b.0));
+        // Walks every series alongside the rows: one pass, not a search per cell.
+        let mut next = vec![0; sorted.len()];
+        let rows = xs
+            .iter()
+            .map(|(read, x)| {
+                let cells = sorted.iter().zip(next.iter_mut()).map(|(points, at)| {
+                    while points.get(*at).is_some_and(|point| point.0 < *read) {
+                        *at += 1;
+                    }
+                    points
+                        .get(*at)
+                        .filter(|(other, y)| {
+                            other.partial_cmp(read) == Some(std::cmp::Ordering::Equal)
+                                && y.is_finite()
+                        })
+                        .map_or_else(String::new, |(_, y)| format::number(*y))
+                });
+                std::iter::once(x.text()).chain(cells).collect()
+            })
+            .collect();
         Table {
             columns: std::iter::once(self.category_label.clone())
                 .chain(self.series.iter().map(|series| series.label.clone()))
                 .collect(),
-            rows: xs
-                .iter()
-                .map(|(read, x)| {
-                    std::iter::once(x.text())
-                        .chain(self.series.iter().map(|series| {
-                            series
-                                .points
-                                .iter()
-                                .find(|(other, _)| other.read(dates) == Some(*read))
-                                .filter(|(_, y)| y.is_finite())
-                                .map_or_else(String::new, |(_, y)| format::number(*y))
-                        }))
-                        .collect()
-                })
-                .collect(),
+            rows,
         }
     }
 
@@ -230,27 +270,18 @@ impl LineChart {
         let theme = Theme::of(ui);
         let dates = self.dates();
         let read = self.read(&memory, dates);
-        let values: Vec<f64> = read
+        let values = read
             .iter()
-            .flat_map(|series| series.points.iter().map(|point| point.1))
-            .filter(|y| y.is_finite())
-            .collect();
-        let legend = self
-            .options
-            .show_legend
-            .unwrap_or(self.series.len() > 1 || !memory.hidden.is_empty())
-            .then(|| {
-                self.series
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, series)| LegendItem {
-                        id: series.id.clone(),
-                        label: series.label.clone(),
-                        color: series_color(&theme, slot, series.tone),
-                    })
-                    .collect()
-            });
-        let mut summary = values_summary(read.len(), &values, &self.references, false);
+            .fold(Spread::EMPTY, |spread, series| spread.merge(series.values));
+        let legend = self.options.legend(
+            &theme,
+            self.series.len() > 1 || !memory.hidden.is_empty(),
+            &mut self
+                .series
+                .iter()
+                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
+        );
+        let mut summary = values_summary(read.len(), values, &self.references, false);
         let marked: Vec<String> = self
             .x_references
             .iter()
@@ -267,7 +298,7 @@ impl LineChart {
         let table = |_: &frame::Memory| self.table(dates);
         let parts = Parts {
             summary,
-            empty: values.is_empty(),
+            empty: values.count == 0,
             legend,
             table: &table,
         };
@@ -292,15 +323,13 @@ impl LineChart {
         dates: bool,
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let width = ui.available_width();
         // The plot leaves 8 above, 24 below and 24 to the right (RC-CHART-4.6).
         let (top, bottom, right) = (8.0, 24.0, 24.0);
         let length = self.height - top - bottom;
-        let ys = read
+        let spread = read
             .iter()
-            .flat_map(|series| series.points.iter().map(|point| point.1))
-            .filter(|y| y.is_finite());
-        let (low, high) = ys.fold((0.0f64, 0.0f64), |(low, high), y| (low.min(y), high.max(y)));
+            .fold(Spread::EMPTY, |spread, series| spread.merge(series.values));
+        let (low, high) = (spread.low.min(0.0), spread.high.max(0.0));
         let values = Linear::bounded(
             (low, high),
             (self.min_value, self.max_value),
@@ -309,24 +338,16 @@ impl LineChart {
         );
         let left =
             frame::widest_label(ui, values.ticks().into_iter().map(|t| values.label(t))) + 12.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, self.height), Sense::hover());
-        let plot = Rect::from_min_max(
-            pos2(rect.min.x + left, rect.min.y + top),
-            pos2(
-                (rect.max.x - right).max(rect.min.x + left),
-                rect.max.y - bottom,
-            ),
-        );
+        let (rect, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
         let values = Linear {
             range: (plot.max.y, plot.min.y),
             ..values
         };
-        let xs = read
+        let (x_low, x_high) = read
             .iter()
-            .flat_map(|series| series.points.iter().map(|point| point.0));
-        let (x_low, x_high) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
-            (low.min(x), high.max(x))
-        });
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), series| {
+                (low.min(series.xs.0), high.max(series.xs.1))
+            });
         let count = tick_count(plot.width(), 80.0);
         let xscale = Linear {
             domain: (x_low, x_high),
@@ -347,23 +368,9 @@ impl LineChart {
                 })
                 .collect()
         } else {
-            xscale
-                .ticks()
-                .into_iter()
-                .map(|x| Tick {
-                    position: xscale.map(x),
-                    label: xscale.label(x),
-                })
-                .collect()
+            xscale.tick_marks()
         };
-        let y_ticks: Vec<Tick> = values
-            .ticks()
-            .into_iter()
-            .map(|y| Tick {
-                position: values.map(y),
-                label: values.label(y),
-            })
-            .collect();
+        let y_ticks = values.tick_marks();
         frame::paint_axis(ui, plot, Side::Left, &y_ticks, true);
         frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, false);
         frame::paint_references(ui, plot, RefAxis::Up, &self.references, &|value| {
@@ -391,26 +398,39 @@ impl LineChart {
                 );
                 for index in kept {
                     let point = &series.points[index];
-                    let at = point.2.text();
-                    let text = format::number(point.1);
                     marks.push(Mark {
                         key: (series.series.id.clone(), index),
                         row,
                         along: point.0,
                         hit: Hit::Circle(place(point), 3.0),
-                        name: format!("{}, {at}: {text}", series.series.label),
-                        tip: Tip {
-                            title: Some(at),
-                            color,
-                            label: series.series.label.clone(),
-                            value: text,
-                        },
+                        color,
                     });
                 }
             }
             drawn.push((color, series.series.tone == Some(Tone::Neutral), lines));
         }
-        let state = marks::interact(ui, id, memory, &marks, Nav::Series { swap: false }, plot);
+        let describe = |at: usize| {
+            let mark: &Mark = &marks[at];
+            let series = &read[mark.row];
+            let point = &series.points[mark.key.1];
+            let (place, text) = (point.2.text(), format::number(point.1));
+            let name = format!("{}, {place}: {text}", series.series.label);
+            let tip = Tip {
+                title: Some(place),
+                label: series.series.label.clone(),
+                value: text,
+            };
+            (name, tip)
+        };
+        let state = marks::interact(
+            ui,
+            id,
+            memory,
+            &marks,
+            Nav::Series { swap: false },
+            plot,
+            &describe,
+        );
         let painter = ui.painter_at(rect);
         if self.variant == LineVariant::Area {
             for (color, _, lines) in &drawn {
@@ -434,14 +454,14 @@ impl LineChart {
                 continue;
             };
             let fill = if state.is_active(index) {
-                mark.tip.color
+                mark.color
             } else {
                 theme.canvas()
             };
             let stroke = if state.has_ring(index) {
                 Stroke::new(3.0, theme.focus())
             } else {
-                Stroke::new(2.0, mark.tip.color)
+                Stroke::new(2.0, mark.color)
             };
             painter.circle(centre, radius, fill, stroke);
         }
@@ -461,75 +481,50 @@ impl LineChart {
         if !sample {
             return run.to_vec();
         }
-        let mut kept = Vec::new();
-        let mut column: Vec<usize> = Vec::new();
-        let flush = |column: &mut Vec<usize>, kept: &mut Vec<usize>| {
-            if column.is_empty() {
-                return;
-            }
-            let by_y = |a: &&usize, b: &&usize| points[**a].1.total_cmp(&points[**b].1);
-            let lowest = *column.iter().min_by(by_y).unwrap_or(&column[0]);
-            let highest = *column.iter().max_by(by_y).unwrap_or(&column[0]);
-            let mut chosen = vec![column[0], lowest, highest, column[column.len() - 1]];
-            chosen.sort_unstable();
-            chosen.dedup();
-            kept.extend(chosen);
-            column.clear();
-        };
-        let mut current = None;
-        for &index in run {
-            let pixel = xscale.map(points[index].0).floor();
-            if current != Some(pixel) {
-                flush(&mut column, &mut kept);
-                current = Some(pixel);
-            }
-            column.push(index);
-        }
-        flush(&mut column, &mut kept);
-        kept
+        path::decimate(
+            run.len(),
+            |at| xscale.map(points[run[at]].0).floor(),
+            |at| points[run[at]].1,
+        )
+        .into_iter()
+        .map(|at| run[at])
+        .collect()
     }
 }
 
 /// The runs of finite values between missing ones, or one run across them.
 fn runs(points: &[(f64, f64, XValue)], connects: bool) -> Vec<Vec<usize>> {
-    let mut runs = vec![Vec::new()];
-    for (index, point) in points.iter().enumerate() {
-        if point.1.is_finite() {
-            if let Some(run) = runs.last_mut() {
-                run.push(index);
-            }
-        } else if !connects && runs.last().is_some_and(|run| !run.is_empty()) {
-            runs.push(Vec::new());
-        }
+    let finite = |index: usize| points[index].1.is_finite();
+    if connects {
+        let all: Vec<usize> = (0..points.len()).filter(|&index| finite(index)).collect();
+        return if all.is_empty() {
+            Vec::new()
+        } else {
+            vec![all]
+        };
     }
-    runs.retain(|run| !run.is_empty());
-    runs
+    path::runs(points.len(), finite)
+        .into_iter()
+        .map(Iterator::collect)
+        .collect()
 }
 
 /// A filled area between `line` and the `baseline`, split where the line crosses it.
 fn area(line: &[Pos2], baseline: f32, color: Color32) -> Shape {
-    let mut mesh = Mesh::default();
-    let mut quad = |a: Pos2, b: Pos2| {
-        let base = mesh.vertices.len() as u32;
-        for point in [a, b, pos2(b.x, baseline), pos2(a.x, baseline)] {
-            mesh.colored_vertex(point, color);
-        }
-        mesh.add_triangle(base, base + 1, base + 2);
-        mesh.add_triangle(base, base + 2, base + 3);
-    };
+    let down = |point: Pos2| Some((point, pos2(point.x, baseline)));
+    let mut edges = Vec::with_capacity(line.len() * 2);
+    edges.extend(line.first().map(|point| down(*point)));
     for pair in line.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let (da, db) = (a.y - baseline, b.y - baseline);
         if da * db < 0.0 {
             let t = da / (da - db);
             let cross = pos2(a.x + (b.x - a.x) * t, baseline);
-            quad(a, cross);
-            quad(cross, b);
-        } else {
-            quad(a, b);
+            edges.push(Some((cross, cross)));
         }
+        edges.push(down(b));
     }
-    Shape::mesh(mesh)
+    path::strip(edges, color)
 }
 
 #[cfg(test)]

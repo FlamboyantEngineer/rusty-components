@@ -1,8 +1,8 @@
 //! Drawing a linked chart's plots, legends, cursors and menus (RC-CHART-15).
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Mesh, Pos2, Rect, Response,
-    Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Pos2, Rect, Response, Role,
+    Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -10,6 +10,7 @@ use super::channel::{LinkedChannel, Sample, Target};
 use super::{Layer, LinkedLayout, LinkedLineChart, LinkedMemory, YDrag};
 use crate::MenuItem;
 use crate::chart::frame::{self, RefAxis, Side, Tick};
+use crate::chart::path;
 use crate::chart::viewport::{self, Axis, AxisScale, ViewState};
 use crate::chart::{XValue, series_color};
 use crate::common::{focus_visible, galley};
@@ -56,7 +57,7 @@ fn layers(channel: &LinkedChannel) -> Vec<(Layer, String)> {
     if !channel.reference.is_empty() {
         layers.push((Layer::Reference, "Reference".to_owned()));
     }
-    if !channel.band.is_empty() || channel.samples.iter().any(|s| s.limits.is_some()) {
+    if !channel.band.is_empty() || channel.has_limits {
         layers.push((Layer::Band, "Band".to_owned()));
     }
     if channel.baseline.is_some() {
@@ -618,73 +619,59 @@ fn toggle(
         }
     }
     let shown = linked.shows(&channel.id, layer);
-    let painter = ui.painter();
-    let corner = rusty_theme::radius(theme.tokens.radius_sm);
-    if response.hovered() {
-        painter.rect_filled(rect, corner, theme.hover());
-    }
     let color = channel_color(chart, theme, index);
-    let swatch = Rect::from_min_size(
-        pos2(rect.min.x + 4.0, rect.center().y - 4.0),
-        vec2(16.0, 8.0),
-    );
     let alpha = if shown { 1.0 } else { 0.35 };
-    let mid = swatch.center().y;
-    let ends = [pos2(swatch.min.x, mid), pos2(swatch.max.x, mid)];
-    match layer {
-        Layer::Trace => {
-            painter.line_segment(ends, Stroke::new(2.0, color.gamma_multiply(alpha)));
-        }
-        Layer::Reference => painter.extend(Shape::dashed_line(
-            &ends,
-            Stroke::new(
-                2.0,
-                reference_color(chart, theme, color).gamma_multiply(alpha),
-            ),
-            5.0,
-            3.0,
-        )),
-        Layer::Band => {
-            painter.rect_filled(
-                swatch,
-                CornerRadius::ZERO,
-                color.gamma_multiply(0.3 * alpha),
-            );
-        }
-        Layer::Baseline => painter.extend(Shape::dotted_line(
-            &ends,
-            baseline_color(chart, theme, color).gamma_multiply(alpha),
-            3.0,
-            1.0,
-        )),
-        Layer::Threshold => painter.extend(Shape::dashed_line(
-            &ends,
-            Stroke::new(1.5, theme.text().gamma_multiply(alpha)),
-            4.0,
-            3.0,
-        )),
-    }
     let weight = if strong {
         Weight::Strong
     } else {
         Weight::Regular
     };
-    let font = theme.font(theme.tokens.font_size_sm, weight);
-    let text = galley(ui, label, font);
-    let text_color = if shown { theme.text() } else { theme.muted() };
-    let text_pos = pos2(swatch.max.x + 4.0, rect.center().y - text.size().y / 2.0);
-    let text_rect = Rect::from_min_size(text_pos, text.size());
-    painter.galley(text_pos, text, text_color);
-    if !shown {
-        painter.hline(
-            text_rect.x_range(),
-            text_rect.center().y + 1.0,
-            Stroke::new(1.0, text_color),
-        );
-    }
-    if focus_visible(&response) {
-        crate::common::paint_focus_halo(painter, rect.shrink(1.0), corner, theme);
-    }
+    let text = galley(ui, label, theme.font(theme.tokens.font_size_sm, weight));
+    frame::paint_legend_item(
+        ui,
+        &response,
+        vec2(16.0, 8.0),
+        text,
+        shown,
+        theme,
+        &|painter, swatch| {
+            let mid = swatch.center().y;
+            let ends = [pos2(swatch.min.x, mid), pos2(swatch.max.x, mid)];
+            match layer {
+                Layer::Trace => {
+                    painter.line_segment(ends, Stroke::new(2.0, color.gamma_multiply(alpha)));
+                }
+                Layer::Reference => painter.extend(Shape::dashed_line(
+                    &ends,
+                    Stroke::new(
+                        2.0,
+                        reference_color(chart, theme, color).gamma_multiply(alpha),
+                    ),
+                    5.0,
+                    3.0,
+                )),
+                Layer::Band => {
+                    painter.rect_filled(
+                        swatch,
+                        CornerRadius::ZERO,
+                        color.gamma_multiply(0.3 * alpha),
+                    );
+                }
+                Layer::Baseline => painter.extend(Shape::dotted_line(
+                    &ends,
+                    baseline_color(chart, theme, color).gamma_multiply(alpha),
+                    3.0,
+                    1.0,
+                )),
+                Layer::Threshold => painter.extend(Shape::dashed_line(
+                    &ends,
+                    Stroke::new(1.5, theme.text().gamma_multiply(alpha)),
+                    4.0,
+                    3.0,
+                )),
+            }
+        },
+    );
     response
 }
 
@@ -707,7 +694,7 @@ fn legend_width(chart: &LinkedLineChart, ui: &Ui) -> f32 {
     chart
         .channels
         .iter()
-        .flat_map(layers)
+        .flat_map(|channel| layers(channel))
         .map(|(_, label)| toggle_size(ui, &label, &theme).x)
         .fold(0.0, f32::max)
 }
@@ -813,6 +800,7 @@ fn paint_lane(
         order.push(index);
     }
     let painter = ui.painter_at(plot.expand(1.0));
+    let columns = plot.width();
     for index in order {
         let channel = &chart.channels[index];
         let y = y_axis(channel, linked, plot);
@@ -828,13 +816,13 @@ fn paint_lane(
                     Some((place(s.x, lower)?, place(s.x, upper)?))
                 })
                 .collect();
-            painter.add(envelope(&limits, fill));
+            painter.add(path::strip(thin_edges(&limits, columns), fill));
             let band: Vec<Option<(Pos2, Pos2)>> = channel
-                .band
+                .band_window(axis.domain)
                 .iter()
                 .map(|(x, lower, upper)| Some((place(*x, *lower)?, place(*x, *upper)?)))
                 .collect();
-            painter.add(envelope(&band, fill));
+            painter.add(path::strip(thin_edges(&band, columns), fill));
         }
         if linked.shows(&channel.id, Layer::Baseline)
             && let Some(level) = channel.baseline.and_then(|level| y.map(level))
@@ -857,15 +845,15 @@ fn paint_lane(
         }
         if linked.shows(&channel.id, Layer::Reference) {
             let points: Vec<Pos2> = channel
-                .reference
+                .reference_window(axis.domain)
                 .iter()
                 .filter_map(|(x, value)| place(*x, *value))
                 .collect();
             painter.extend(Shape::dashed_line(
-                &points,
+                &inside_dashes(thin_dense(&points, columns), plot),
                 Stroke::new(1.5, reference_color(chart, theme, color)),
-                5.0,
-                3.0,
+                DASH.0,
+                DASH.1,
             ));
         }
         if linked.shows(&channel.id, Layer::Trace) {
@@ -892,68 +880,103 @@ fn paint_lane(
     }
 }
 
-/// An area between lower and upper limits, broken where a limit is missing.
-fn envelope(limits: &[Option<(Pos2, Pos2)>], fill: Color32) -> Shape {
-    let mut mesh = Mesh::default();
-    for pair in limits.windows(2) {
-        let (Some((a_low, a_high)), Some((b_low, b_high))) = (pair[0], pair[1]) else {
-            continue;
-        };
-        let base = mesh.vertices.len() as u32;
-        for point in [a_low, a_high, b_high, b_low] {
-            mesh.colored_vertex(point, fill);
-        }
-        mesh.add_triangle(base, base + 1, base + 2);
-        mesh.add_triangle(base, base + 2, base + 3);
-    }
-    Shape::mesh(mesh)
-}
+/// Dash and gap of the reference trace, in points.
+const DASH: (f32, f32) = (5.0, 3.0);
 
 /// The trace's runs, keeping each pixel column's first, lowest, highest and last sample
 /// (RC-CHART-15.1).
 fn trace(window: &[Sample], x: &Axis, y: &Axis) -> Vec<Vec<Pos2>> {
-    let mut runs: Vec<Vec<Pos2>> = Vec::new();
-    let mut run: Vec<(f32, Pos2)> = Vec::new();
-    let flush = |run: &mut Vec<(f32, Pos2)>, runs: &mut Vec<Vec<Pos2>>| {
-        if run.len() > 1 {
-            runs.push(reduce(run));
-        }
-        run.clear();
-    };
-    for sample in window {
-        match (x.map(sample.x), y.map(sample.y)) {
-            (Some(px), Some(py)) if sample.y.is_finite() => run.push((px.floor(), pos2(px, py))),
-            _ => flush(&mut run, &mut runs),
-        }
-    }
-    flush(&mut run, &mut runs);
-    runs
+    let placed: Vec<Option<Pos2>> = window
+        .iter()
+        .map(|sample| {
+            let point = pos2(x.map(sample.x)?, y.map(sample.y)?);
+            sample.y.is_finite().then_some(point)
+        })
+        .collect();
+    path::runs(placed.len(), |index| placed[index].is_some())
+        .into_iter()
+        .filter(|run| run.len() > 1)
+        .map(|run| thin(&placed[run].iter().flatten().copied().collect::<Vec<_>>()))
+        .collect()
 }
 
-fn reduce(run: &[(f32, Pos2)]) -> Vec<Pos2> {
-    let mut kept = Vec::new();
-    let mut start = 0;
-    while start < run.len() {
-        let column = run[start].0;
-        let end = run[start..]
-            .iter()
-            .position(|(other, _)| (*other - column).abs() > 0.5)
-            .map_or(run.len(), |offset| start + offset);
-        let members = &run[start..end];
-        // Screen y grows downward: the lowest value has the largest y.
-        let low = (0..members.len())
-            .max_by(|a, b| members[*a].1.y.total_cmp(&members[*b].1.y))
-            .unwrap_or(0);
-        let high = (0..members.len())
-            .min_by(|a, b| members[*a].1.y.total_cmp(&members[*b].1.y))
-            .unwrap_or(0);
-        let mut chosen = vec![0, low, high, members.len() - 1];
-        chosen.sort_unstable();
-        chosen.dedup();
-        kept.extend(chosen.into_iter().map(|index| members[index].1));
-        start = end;
+/// Whether a layer of `len` points is dense enough to thin on a plot `columns` wide: more than
+/// four points to the column on average. A column keeps up to four, so a sparser layer would
+/// lose next to nothing and draws whole; the trace always thins (RC-CHART-15.1).
+fn dense(len: usize, columns: f32) -> bool {
+    len as f32 > 4.0 * columns
+}
+
+/// A dense line thinned as the trace is, a sparse one whole.
+fn thin_dense(line: &[Pos2], columns: f32) -> Vec<Pos2> {
+    if dense(line.len(), columns) {
+        thin(line)
+    } else {
+        line.to_vec()
     }
-    kept
+}
+
+/// A line's points with each pixel column's first, lowest, highest and last only.
+fn thin(line: &[Pos2]) -> Vec<Pos2> {
+    path::decimate(
+        line.len(),
+        |index| line[index].x.floor(),
+        |index| f64::from(line[index].y),
+    )
+    .into_iter()
+    .map(|index| line[index])
+    .collect()
+}
+
+/// An envelope's `(lower, upper)` edges, thinned per pixel column when dense on a plot `columns`
+/// wide: within each unbroken run, the edges either limit keeps (UIC-CHART-15.1), with a break
+/// between runs.
+fn thin_edges(edges: &[Option<(Pos2, Pos2)>], columns: f32) -> Vec<Option<(Pos2, Pos2)>> {
+    if !dense(edges.len(), columns) {
+        return edges.to_vec();
+    }
+    let mut thinned = Vec::with_capacity(edges.len().min(4096));
+    for run in path::runs(edges.len(), |index| edges[index].is_some()) {
+        let run: Vec<(Pos2, Pos2)> = edges[run].iter().flatten().copied().collect();
+        let column = |index: usize| run[index].0.x.floor();
+        let mut kept = path::decimate(run.len(), column, |index| f64::from(run[index].0.y));
+        kept.extend(path::decimate(run.len(), column, |index| {
+            f64::from(run[index].1.y)
+        }));
+        kept.sort_unstable();
+        kept.dedup();
+        if !thinned.is_empty() {
+            thinned.push(None);
+        }
+        thinned.extend(kept.into_iter().map(|index| Some(run[index])));
+    }
+    thinned
+}
+
+/// A dashed line's points with the parts well outside `plot` cut away, so a deep zoom dashes the
+/// plot's width only. The start moves by whole dash periods, so the dashes stay where they were.
+fn inside_dashes(mut line: Vec<Pos2>, plot: Rect) -> Vec<Pos2> {
+    let period = DASH.0 + DASH.1;
+    let (left, right) = (plot.min.x - period, plot.max.x + period);
+    if let [a, b, ..] = line[..]
+        && a.x < left
+        && b.x > a.x
+    {
+        let length = a.distance(b);
+        let before = length * (left - a.x) / (b.x - a.x);
+        let skipped = (before / period).floor() * period;
+        if skipped > 0.0 && skipped < length {
+            line[0] = a + (b - a) * (skipped / length);
+        }
+    }
+    if let [.., a, b] = line[..]
+        && b.x > right
+        && b.x > a.x
+    {
+        let last = line.len() - 1;
+        line[last] = a + (b - a) * ((right - a.x) / (b.x - a.x)).max(0.0);
+    }
+    line
 }
 
 /// A channel's fixed points: labelled circles that select their readout row.
@@ -1310,5 +1333,80 @@ fn move_by_keys(
     }
     if delete && !permanent {
         linked.delete(key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(x: f64, y: f64) -> Sample {
+        Sample { x, y, limits: None }
+    }
+
+    // RC-CHART-15.1: within each unbroken run the trace keeps each pixel column's first, lowest,
+    // highest and last sample; a missing sample breaks it.
+    #[test]
+    fn trace_keeps_each_columns_extremes_and_breaks_at_gaps() {
+        let axis = |range| Axis {
+            scale: AxisScale::Linear,
+            domain: (0.0, 10.0),
+            range,
+        };
+        let (x, y) = (axis((0.0, 10.0)), axis((10.0, 0.0)));
+        let mut window: Vec<Sample> = (0..10).map(|i| sample(f64::from(i) * 0.1, 5.0)).collect();
+        window[3].y = 9.0;
+        window[6].y = 1.0;
+        window.push(sample(1.5, f64::NAN));
+        window.extend([sample(2.0, 2.0), sample(3.0, 3.0)]);
+        let runs = trace(&window, &x, &y);
+        assert_eq!(runs.len(), 2);
+        // Column 0 keeps the first, the highest (y 9 at x 0.3), the lowest (y 1 at x 0.6) and
+        // the last; column 1 keeps its one sample.
+        let tenths: Vec<f32> = runs[0]
+            .iter()
+            .map(|point| (point.x * 10.0).round())
+            .collect();
+        assert_eq!(tenths, vec![0.0, 3.0, 6.0, 9.0]);
+        assert_eq!(runs[1], vec![pos2(2.0, 8.0), pos2(3.0, 7.0)]);
+    }
+
+    // RC-CHART-15.1: a deep zoom dashes the plot's width only, and the dashes stay in phase.
+    #[test]
+    fn dashes_are_bounded_and_keep_their_phase() {
+        let plot = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 50.0));
+        let line = vec![pos2(-1.0e6, 10.0), pos2(1.0e6, 10.0)];
+        let cut = inside_dashes(line.clone(), plot);
+        let skipped = cut[0].x - line[0].x;
+        assert!(skipped > 0.0 && (skipped % 8.0).abs() < 1e-3, "{skipped}");
+        assert!(cut[0].x <= -8.0 && cut[0].x > -16.0, "{:?}", cut[0]);
+        assert_eq!(cut[1], pos2(108.0, 10.0));
+        let dashes = Shape::dashed_line(&cut, Stroke::new(1.0, Color32::RED), DASH.0, DASH.1);
+        assert!(dashes.len() <= 16, "{}", dashes.len());
+        // A line inside the plot is left alone.
+        let inside = vec![pos2(0.0, 1.0), pos2(50.0, 2.0), pos2(100.0, 3.0)];
+        assert_eq!(inside_dashes(inside.clone(), plot), inside);
+    }
+
+    // RC-CHART-15.1: sparse envelopes keep every edge and break where a limit is missing; a dense
+    // column keeps the edges either limit needs.
+    #[test]
+    fn envelopes_thin_per_column_and_keep_breaks() {
+        let edge = |x: f32, low: f32, high: f32| Some((pos2(x, low), pos2(x, high)));
+        let sparse = vec![
+            edge(0.0, 9.0, 1.0),
+            edge(1.0, 8.0, 2.0),
+            None,
+            edge(2.0, 7.0, 3.0),
+        ];
+        assert_eq!(thin_edges(&sparse, 0.5), sparse);
+        let dense: Vec<_> = (0..10)
+            .map(|i| edge(0.05 * i as f32, 9.0 - i as f32 * 0.1, 1.0 + (i % 3) as f32))
+            .collect();
+        let thinned = thin_edges(&dense, 1.0);
+        assert_eq!(thin_edges(&dense, 100.0), dense);
+        assert!(thinned.len() < dense.len());
+        assert_eq!(thinned.first(), dense.first());
+        assert_eq!(thinned.last(), dense.last());
     }
 }

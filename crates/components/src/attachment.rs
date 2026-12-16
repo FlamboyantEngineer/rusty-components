@@ -147,27 +147,18 @@ pub fn attachment_kind(media_type: &str, name: &str) -> AttachmentKind {
 /// The schemes an attachment's addresses may use besides relative ones (RC-ATTACHMENT-1.8).
 const SCHEMES: [&str; 5] = ["http", "https", "blob", "data", "bytes"];
 
-/// Whether an address is relative or uses one of the safe schemes, or one of `extra`.
+/// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
+/// the shared check reads it (control characters ignored first). A blank address is none.
 fn is_safe_url(url: &str, extra: &[String]) -> bool {
-    let url = url.trim();
-    if url.is_empty() {
+    if url.trim().is_empty() {
         return false;
     }
-    let Some((scheme, _)) = url.split_once(':') else {
-        return true;
-    };
-    let is_scheme = scheme
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic())
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    if !is_scheme || scheme.contains('/') {
-        return true;
-    }
-    let scheme = scheme.to_ascii_lowercase();
-    SCHEMES.contains(&scheme.as_str()) || extra.contains(&scheme)
+    let schemes: Vec<&str> = SCHEMES
+        .iter()
+        .copied()
+        .chain(extra.iter().map(String::as_str))
+        .collect();
+    crate::safe_url::is_safe_url(url, &schemes)
 }
 
 /// The glyph of a kind; other files take their media family's (RC-ATTACHMENT-1.3).
@@ -1173,6 +1164,8 @@ mod tests {
         assert!(!is_safe_url("lab://scene/1", &[]));
         assert!(is_safe_url("lab://scene/1", &["lab".to_owned()]));
         assert!(!is_safe_url("  ", &[]));
+        assert!(!is_safe_url("java\tscript:alert(1)", &[]));
+        assert!(!is_safe_url(" javascript:alert(1)", &[]));
     }
 
     #[test]
