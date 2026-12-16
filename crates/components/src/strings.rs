@@ -1761,6 +1761,7 @@ pub fn chat_queue_actions(position: usize) -> String {
 }
 
 /// `chatProgress`: what the chat waits for.
+#[cfg(feature = "conversation")]
 pub fn chat_progress(action: crate::ChatProgressAction) -> &'static str {
     use crate::ChatProgressAction;
     match action {

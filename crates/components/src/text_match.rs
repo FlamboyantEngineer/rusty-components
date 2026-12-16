@@ -305,6 +305,7 @@ impl TextMatchQuery {
     }
 }
 
+#[cfg(feature = "code")]
 /// The query [`with_text_match`] published, if any.
 pub(crate) fn published_query(ctx: &egui::Context) -> Option<TextMatchQuery> {
     ctx.data(|data| data.get_temp::<TextMatchQuery>(query_id()))
