@@ -1,0 +1,755 @@
+//! Tabs: a row of tabs over the selected tab's panel. Tabs can reorder by dragging and from the
+//! keyboard, and close by their close mark, Delete or their menu (`specs/CHOICE.md`, RC-TABS).
+
+use egui::{
+    Align, Align2, CornerRadius, CursorIcon, EventFilter, Key, Layout, Modifiers, Rect, Response,
+    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetInfo, WidgetText, pos2,
+    scroll_area::ScrollBarVisibility, vec2,
+};
+use rusty_theme::{Size, Theme, Weight};
+
+use crate::{
+    DropPosition, Glyph,
+    common::{focus_visible, galley, paint_focus_inset},
+    menu::{Menu, MenuItem, keyed_context_menu},
+    strings,
+};
+
+/// A tab's move (`reorder.onMove`, RC-TABS-2). The tabs never reorder themselves: the owner
+/// applies the move and passes the tabs in their new order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabMove<T> {
+    /// The tab moved.
+    pub key: T,
+    /// The tab it lands beside.
+    pub target: T,
+    /// Before or after it, in reading order.
+    pub position: DropPosition,
+}
+
+/// Which tabs a close request names (`TabRemoval.type`, RC-TABS-3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TabRemovalKind {
+    /// The tab itself: its close mark, Delete, Backspace or Close in its menu.
+    Close,
+    /// Every tab that can close but this one (Close others).
+    CloseOthers,
+    /// Every tab that can close (Close all).
+    CloseAll,
+}
+
+/// A request to close tabs (`onRemoveTabs`, RC-TABS-3). The owner removes them; the tabs have
+/// already moved the selection off them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabRemoval<T> {
+    /// What asked.
+    pub kind: TabRemovalKind,
+    /// The tab whose mark, key or menu asked.
+    pub key: T,
+    /// The tabs to close, in tab order.
+    pub keys: Vec<T>,
+}
+
+/// What a pass of [`Tabs::show`] reports.
+#[derive(Debug)]
+pub struct TabsResponse<T> {
+    /// The tab list's response; `changed()` when the selection changed.
+    pub response: Response,
+    /// A drop, Alt+Arrow or Move entry asked to move a tab.
+    pub moved: Option<TabMove<T>>,
+    /// A close mark, Delete or a Close entry asked to close tabs.
+    pub removal: Option<TabRemoval<T>>,
+}
+
+/// More entries for a tab's menu, after the standard ones.
+type MenuExtra<'a, T> = Box<dyn FnMut(&mut Menu<'_>, &T) + 'a>;
+
+/// A row of tabs with an underline under the selected one; the caller shows the selected tab's
+/// panel below it (RC-TABS-1). Reordering and closing are opt-in (RC-TABS-2, RC-TABS-3).
+#[must_use = "show it with `tabs.show(ui)` or add it with `ui.add(tabs)`"]
+pub struct Tabs<'a, T: PartialEq + Clone> {
+    current: &'a mut T,
+    items: Vec<(T, WidgetText)>,
+    size: Size,
+    icons: Vec<Option<Glyph>>,
+    descriptions: Vec<Option<String>>,
+    reorder: bool,
+    closable: bool,
+    pinned: Vec<bool>,
+    menu: Option<MenuExtra<'a, T>>,
+}
+
+/// What a tab's menu entry asks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MenuAction {
+    Move(DropPosition),
+    Close(TabRemovalKind),
+}
+
+/// The state a tab's standard menu entries read.
+struct MenuFacts {
+    reorder: bool,
+    closable: bool,
+    first: bool,
+    last: bool,
+    this_closes: bool,
+    others_close: bool,
+}
+
+impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
+    /// Tabs for `tabs`, selecting into `current`.
+    pub fn new<L: Into<WidgetText>>(
+        current: &'a mut T,
+        tabs: impl IntoIterator<Item = (T, L)>,
+    ) -> Self {
+        Self {
+            current,
+            items: tabs
+                .into_iter()
+                .map(|(value, label)| (value, label.into()))
+                .collect(),
+            size: Size::Md,
+            icons: Vec::new(),
+            descriptions: Vec::new(),
+            reorder: false,
+            closable: false,
+            pinned: Vec::new(),
+            menu: None,
+        }
+    }
+
+    /// Small (30 px), medium (36 px) or large (42 px) tabs.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A glyph before each tab's label, by position (`.ui-tabs__icon`, RC-TABS-1.3).
+    pub fn icons(mut self, icons: Vec<Option<Glyph>>) -> Self {
+        self.icons = icons;
+        self
+    }
+
+    /// Describes each tab to assistive technology, by position (RC-TABS-1.3).
+    pub fn descriptions(mut self, descriptions: Vec<Option<String>>) -> Self {
+        self.descriptions = descriptions;
+        self
+    }
+
+    /// Tabs drag to a new place and move with Alt+Left and Alt+Right, reported as
+    /// [`TabsResponse::moved`] (`reorder`, RC-TABS-2). Off by default.
+    pub fn reorder(mut self, reorder: bool) -> Self {
+        self.reorder = reorder;
+        self
+    }
+
+    /// Each tab draws a close mark, closes with Delete or Backspace, and has a menu with Close,
+    /// Close others and Close all, reported as [`TabsResponse::removal`] (`onRemoveTabs`,
+    /// RC-TABS-3). Off by default.
+    pub fn closable(mut self, closable: bool) -> Self {
+        self.closable = closable;
+        self
+    }
+
+    /// Tabs that never close, by position (`isPinned`, RC-TABS-3.4): no close mark, and no
+    /// close request names them.
+    pub fn pinned(mut self, pinned: Vec<bool>) -> Self {
+        self.pinned = pinned;
+        self
+    }
+
+    /// Adds the caller's entries to each tab's menu, after the standard ones; gives every tab a
+    /// menu even without [`Tabs::closable`] (`getMenuItems`, RC-TABS-3.3).
+    pub fn menu(mut self, menu: impl FnMut(&mut Menu<'_>, &T) + 'a) -> Self {
+        self.menu = Some(Box::new(menu));
+        self
+    }
+
+    fn closes(&self, index: usize) -> bool {
+        self.closable && !self.pinned.get(index).copied().unwrap_or(false)
+    }
+
+    fn has_menu(&self) -> bool {
+        self.closable || self.menu.is_some()
+    }
+
+    /// The close request `kind` from the tab at `index`, if it names any tab.
+    fn removal(&self, kind: TabRemovalKind, index: usize) -> Option<TabRemoval<T>> {
+        let keys: Vec<T> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|&(at, _)| {
+                self.closes(at)
+                    && match kind {
+                        TabRemovalKind::Close => at == index,
+                        TabRemovalKind::CloseOthers => at != index,
+                        TabRemovalKind::CloseAll => true,
+                    }
+            })
+            .map(|(_, (value, _))| value.clone())
+            .collect();
+        (!keys.is_empty()).then(|| TabRemoval {
+            kind,
+            key: self.items[index].0.clone(),
+            keys,
+        })
+    }
+
+    /// The move of the tab at `index` beside `target`, unless it would stay where it is.
+    fn tab_move(&self, index: usize, target: usize, position: DropPosition) -> Option<TabMove<T>> {
+        let stays = target == index
+            || (position == DropPosition::Before && target == index + 1)
+            || (position == DropPosition::After && target + 1 == index);
+        (!stays && target < self.items.len()).then(|| TabMove {
+            key: self.items[index].0.clone(),
+            target: self.items[target].0.clone(),
+            position,
+        })
+    }
+
+    /// Shows the tabs and reports what the reader asked of them.
+    pub fn show(mut self, ui: &mut Ui) -> TabsResponse<T> {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let (height, padding, font_size) = match self.size {
+            Size::Xs | Size::Sm => (30.0, 10.0, tokens.font_size_sm),
+            Size::Md => (36.0, 12.0, tokens.font_size_md),
+            Size::Lg => (42.0, 16.0, tokens.font_size),
+        };
+        let selected_index = self
+            .items
+            .iter()
+            .position(|(value, _)| value == self.current);
+        // Each tab reserves its strong width, so selecting one never moves the others.
+        let strong: Vec<_> = self
+            .items
+            .iter()
+            .map(|(_, label)| galley(ui, label.clone(), theme.font(font_size, Weight::Strong)))
+            .collect();
+        let width = ui.available_width();
+        let (list, mut group) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        group.widget_info(|| WidgetInfo::new(Role::TabList));
+        ui.painter().hline(
+            list.x_range(),
+            list.max.y - 0.5,
+            Stroke::new(1.0, theme.border()),
+        );
+        let count = self.items.len();
+        let enabled = ui.is_enabled();
+        let reorder = self.reorder && enabled;
+        // .ui-tabs__tab { gap: 6px } before .ui-tabs__remove { width: 16px; margin-inline-end: -4px }
+        let mark_side = 16.0;
+        let mark_room = 6.0 + mark_side - 4.0;
+        // Lay the tabs out first: a drag reads every tab's place.
+        let widths: Vec<f32> = strong
+            .iter()
+            .enumerate()
+            .map(|(index, reserved)| {
+                let icon_room = if self.icons.get(index).copied().flatten().is_some() {
+                    tokens.icon_size_sm + 6.0
+                } else {
+                    0.0
+                };
+                let close = if self.closes(index) { mark_room } else { 0.0 };
+                reserved.size().x + icon_room + close + padding * 2.0
+            })
+            .collect();
+        let total: f32 = widths.iter().sum();
+        // Tabs that do not fit scroll sideways, by wheel or trackpad, without a bar (RC-TABS-1.4).
+        let mut strip_ui = ui.new_child(
+            UiBuilder::new()
+                .id_salt(group.id.with("strip"))
+                .max_rect(list)
+                .layout(Layout::left_to_right(Align::Min)),
+        );
+        // The vertical wheel scrolls the strip sideways too (UIC-TABS-2.4).
+        strip_ui.style_mut().always_scroll_the_only_direction = true;
+        let (pick, moved, removal, keyed_removal, mut focus_next) = ScrollArea::horizontal()
+            .id_salt(group.id.with("scroll"))
+            .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+            .show(&mut strip_ui, |ui| {
+                let (inner, _) =
+                    ui.allocate_exact_size(vec2(total.max(list.width()), height), Sense::hover());
+                let mut x = inner.min.x;
+                let rects: Vec<Rect> = widths
+                    .iter()
+                    .map(|width| {
+                        let rect = Rect::from_min_size(pos2(x, inner.min.y), vec2(*width, height));
+                        x += width;
+                        rect
+                    })
+                    .collect();
+                // Reveal the selected tab when the selection changes, and on the first pass.
+                let revealed = group.id.with("revealed");
+                if let Some(selected) = selected_index
+                    && ui.data(|data| data.get_temp::<usize>(revealed)) != Some(selected)
+                {
+                    ui.scroll_to_rect(rects[selected], Some(Align::Center));
+                    ui.data_mut(|data| data.insert_temp(revealed, selected));
+                }
+                let mut pick = None;
+                let mut moved = None;
+                let mut removal = None;
+                let mut keyed_removal = false;
+                let mut focus_next = None;
+                let mut drag = None;
+                let mut selected_rect = None;
+                for (index, ((_, label_text), reserved)) in
+                    self.items.iter().zip(&strong).enumerate()
+                {
+                    let rect = rects[index];
+                    let id = group.id.with(index);
+                    let sense = match (enabled, reorder) {
+                        (false, _) => Sense::hover(),
+                        (true, false) => Sense::click(),
+                        (true, true) => Sense::click_and_drag(),
+                    };
+                    let response = ui.interact(rect, id, sense);
+                    let selected = selected_index == Some(index);
+                    response.widget_info(|| {
+                        WidgetInfo::selected(Role::Tab, enabled, selected, label_text.text())
+                    });
+                    let closes = self.closes(index) && enabled;
+                    let has_menu = self.has_menu() && enabled;
+                    let shortcuts = [
+                        (closes, "Delete"),
+                        (reorder, "Alt+ArrowLeft Alt+ArrowRight"),
+                        (has_menu, "Shift+F10"),
+                    ]
+                    .iter()
+                    .filter(|(on, _)| *on)
+                    .map(|(_, keys)| *keys)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                    let description = self.descriptions.get(index).cloned().flatten();
+                    if description.is_some() || !shortcuts.is_empty() {
+                        ui.ctx().accesskit_node_builder(id, |node| {
+                            if let Some(description) = description {
+                                node.set_description(description);
+                            }
+                            if !shortcuts.is_empty() {
+                                node.set_keyboard_shortcut(shortcuts);
+                            }
+                        });
+                    }
+                    // The close mark sits over the tab, so a press on it never selects the tab. It is
+                    // hidden from assistive technology: Delete does the same (RC-TABS-3.1).
+                    let mark = closes.then(|| {
+                        let mark_rect = Rect::from_center_size(
+                            pos2(
+                                rect.max.x - padding + 4.0 - mark_side / 2.0,
+                                rect.center().y,
+                            ),
+                            Vec2::splat(mark_side),
+                        );
+                        ui.interact(mark_rect, id.with("close"), Sense::click())
+                    });
+                    if let Some(mark) = &mark
+                        && mark.clicked()
+                    {
+                        removal = self.removal(TabRemovalKind::Close, index);
+                    }
+                    if response.clicked() {
+                        pick = Some(index);
+                    }
+                    if response.secondary_clicked() && has_menu {
+                        response.request_focus();
+                    }
+                    let mut keyed_menu = false;
+                    if response.has_focus() && pick.is_none() {
+                        ui.memory_mut(|memory| {
+                            memory.set_focus_lock_filter(
+                                id,
+                                EventFilter {
+                                    horizontal_arrows: true,
+                                    ..EventFilter::default()
+                                },
+                            );
+                        });
+                        if reorder {
+                            let (back, forward) = ui.input_mut(|input| {
+                                (
+                                    input.consume_key(Modifiers::ALT, Key::ArrowLeft),
+                                    input.consume_key(Modifiers::ALT, Key::ArrowRight),
+                                )
+                            });
+                            // At either end the keys are claimed and nothing moves (RC-TABS-2.2).
+                            if back && index > 0 {
+                                moved = self.tab_move(index, index - 1, DropPosition::Before);
+                                focus_next = Some(index - 1);
+                            } else if forward && index + 1 < count {
+                                moved = self.tab_move(index, index + 1, DropPosition::After);
+                                focus_next = Some(index + 1);
+                            }
+                        }
+                        if closes
+                            && ui.input_mut(|input| {
+                                input.consume_key(Modifiers::NONE, Key::Delete)
+                                    || input.consume_key(Modifiers::NONE, Key::Backspace)
+                            })
+                        {
+                            removal = self.removal(TabRemovalKind::Close, index);
+                            keyed_removal = true;
+                        }
+                        keyed_menu = has_menu
+                            && ui.input_mut(|input| {
+                                input.consume_key(Modifiers::SHIFT, Key::F10)
+                                    || input.consume_key(Modifiers::NONE, Key::Menu)
+                            });
+                        let step = ui.input(|input| {
+                            if input.modifiers.alt {
+                                None
+                            } else if input.key_pressed(Key::ArrowRight) {
+                                Some((index + 1) % count)
+                            } else if input.key_pressed(Key::ArrowLeft) {
+                                Some((index + count - 1) % count)
+                            } else if input.key_pressed(Key::Home) {
+                                Some(0)
+                            } else if input.key_pressed(Key::End) {
+                                Some(count - 1)
+                            } else {
+                                None
+                            }
+                        });
+                        if let Some(next) = step {
+                            pick = Some(next);
+                            ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+                        }
+                    }
+                    let mut menu_open = false;
+                    if has_menu {
+                        let facts = MenuFacts {
+                            reorder,
+                            closable: self.closable,
+                            first: index == 0,
+                            last: index + 1 == count,
+                            this_closes: closes,
+                            others_close: (0..count).any(|at| at != index && self.closes(at)),
+                        };
+                        let value = &self.items[index].0;
+                        let by_pointer = crate::context_menu(&response, |menu| {
+                            tab_menu(menu, &facts, self.menu.as_mut(), value)
+                        });
+                        let by_keys = keyed_context_menu(&response, keyed_menu, |menu| {
+                            tab_menu(menu, &facts, self.menu.as_mut(), value)
+                        });
+                        menu_open = by_pointer.is_some() || by_keys.is_some();
+                        match by_pointer.flatten().or(by_keys.flatten()) {
+                            Some(MenuAction::Move(position)) => {
+                                let target = match position {
+                                    DropPosition::Before => index.saturating_sub(1),
+                                    DropPosition::After => index + 1,
+                                };
+                                moved = self.tab_move(index, target, position);
+                            }
+                            Some(MenuAction::Close(kind)) => {
+                                removal = self.removal(kind, index);
+                                keyed_removal = true;
+                            }
+                            None => {}
+                        }
+                    }
+                    if reorder && (response.dragged() || response.drag_stopped()) {
+                        drag = Some((index, response.drag_stopped()));
+                    }
+                    let dragging = reorder && response.dragged();
+                    let hovered = enabled
+                        && (response.hovered()
+                            || mark.as_ref().is_some_and(Response::hovered)
+                            || menu_open);
+                    let painter = ui.painter().clone();
+                    let painter = if dragging {
+                        // .ui-tabs__tab[data-dragging] { opacity: var(--ref-dragging-opacity) }
+                        let mut faded = painter;
+                        faded.multiply_opacity(tokens.dragging_opacity);
+                        faded
+                    } else {
+                        painter
+                    };
+                    if hovered && !dragging {
+                        painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
+                    }
+                    let color = if selected || hovered {
+                        theme.text()
+                    } else {
+                        theme.muted()
+                    };
+                    let color = if enabled {
+                        color
+                    } else {
+                        theme.disabled(color)
+                    };
+                    let label = if selected {
+                        reserved.clone()
+                    } else {
+                        galley(
+                            ui,
+                            label_text.clone(),
+                            theme.font(font_size, Weight::Regular),
+                        )
+                    };
+                    let icon = self.icons.get(index).copied().flatten();
+                    // .ui-tabs__icon { width: icon-size-sm; margin-inline-end: 6px }
+                    let icon_room = if icon.is_some() {
+                        tokens.icon_size_sm + 6.0
+                    } else {
+                        0.0
+                    };
+                    let close_room = if closes { mark_room } else { 0.0 };
+                    // The icon and label centre in the room left of the close mark.
+                    let room =
+                        Rect::from_min_max(rect.min, pos2(rect.max.x - close_room, rect.max.y));
+                    let content = vec2(label.size().x + icon_room, label.size().y);
+                    let start = Align2::CENTER_CENTER
+                        .anchor_size(room.center(), content)
+                        .min;
+                    if let Some(icon) = icon {
+                        icon.paint(
+                            &painter,
+                            Rect::from_center_size(
+                                pos2(start.x + tokens.icon_size_sm / 2.0, rect.center().y),
+                                Vec2::splat(tokens.icon_size_sm),
+                            ),
+                            color,
+                        );
+                    }
+                    painter.galley(pos2(start.x + icon_room, start.y), label, color);
+                    if let Some(mark) = &mark {
+                        // .ui-tabs__remove { color: muted; border-radius: sm } :hover { background: pressed; color: text }
+                        let mark_color = if mark.hovered() {
+                            painter.rect_filled(
+                                mark.rect,
+                                rusty_theme::radius(tokens.radius_sm),
+                                theme.pressed(),
+                            );
+                            theme.text()
+                        } else {
+                            theme.muted()
+                        };
+                        Glyph::XMark.paint(
+                            &painter,
+                            Rect::from_center_size(
+                                mark.rect.center(),
+                                Vec2::splat(tokens.icon_size_sm),
+                            ),
+                            mark_color,
+                        );
+                    }
+                    if selected {
+                        selected_rect = Some(rect);
+                    }
+                    if focus_visible(&response) {
+                        paint_focus_inset(&painter, rect, CornerRadius::ZERO, &theme);
+                    }
+                }
+                paint_tab_indicator(ui, group.id, selected_rect, inner.min, &theme);
+                if let Some((index, dropped)) = drag {
+                    ui.ctx().set_cursor_icon(if dropped {
+                        CursorIcon::Default
+                    } else {
+                        CursorIcon::Grabbing
+                    });
+                    let spot = ui
+                        .ctx()
+                        .pointer_latest_pos()
+                        .filter(|pointer| list.expand2(vec2(0.0, height / 2.0)).contains(*pointer))
+                        .and_then(|pointer| {
+                            let target = rects
+                                .iter()
+                                .position(|rect| rect.x_range().contains(pointer.x))?;
+                            let position = if pointer.x < rects[target].center().x {
+                                DropPosition::Before
+                            } else {
+                                DropPosition::After
+                            };
+                            Some((target, position))
+                        });
+                    let drop = spot.and_then(|(target, position)| {
+                        self.tab_move(index, target, position)
+                            .map(|tab_move| (target, position, tab_move))
+                    });
+                    if let Some((target, position, tab_move)) = drop {
+                        if dropped {
+                            moved = Some(tab_move);
+                        } else {
+                            // .ui-tabs__tab[data-drop-position] { box-shadow: inset 2px 0 0 accent }
+                            let edge = rects[target];
+                            let bar = match position {
+                                DropPosition::Before => {
+                                    Rect::from_min_max(edge.min, pos2(edge.min.x + 2.0, edge.max.y))
+                                }
+                                DropPosition::After => {
+                                    Rect::from_min_max(pos2(edge.max.x - 2.0, edge.min.y), edge.max)
+                                }
+                            };
+                            ui.painter()
+                                .rect_filled(bar, CornerRadius::ZERO, theme.accent());
+                        }
+                    }
+                }
+                (pick, moved, removal, keyed_removal, focus_next)
+            })
+            .inner;
+        if let Some(index) = pick
+            && let Some((value, _)) = self.items.get(index)
+            && *self.current != *value
+        {
+            *self.current = value.clone();
+            group.mark_changed();
+        }
+        if let Some(removal) = &removal {
+            self.select_survivor(removal, &mut group);
+            if keyed_removal {
+                focus_next = self.survivor_index(removal);
+            }
+        }
+        if let Some(next) = focus_next {
+            ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+        }
+        TabsResponse {
+            response: group,
+            moved,
+            removal,
+        }
+    }
+
+    /// Moves the selection off closing tabs: to the next tab that stays, else the one before it
+    /// (RC-TABS-3.5).
+    fn select_survivor(&mut self, removal: &TabRemoval<T>, group: &mut Response) {
+        if !removal.keys.contains(self.current) {
+            return;
+        }
+        let Some(at) = self
+            .items
+            .iter()
+            .position(|(value, _)| value == self.current)
+        else {
+            return;
+        };
+        let stays = |(value, _): &&(T, WidgetText)| !removal.keys.contains(value);
+        let next = self.items[at..]
+            .iter()
+            .find(stays)
+            .or_else(|| self.items[..at].iter().rev().find(stays));
+        if let Some((value, _)) = next {
+            *self.current = value.clone();
+            group.mark_changed();
+        }
+    }
+
+    /// Where the selected tab will sit once the closing tabs leave.
+    fn survivor_index(&self, removal: &TabRemoval<T>) -> Option<usize> {
+        self.items
+            .iter()
+            .filter(|(value, _)| !removal.keys.contains(value))
+            .position(|(value, _)| value == self.current)
+    }
+}
+
+/// The standard entries of a tab's menu, then the caller's (RC-TABS-3.3).
+fn tab_menu<T>(
+    menu: &mut Menu<'_>,
+    facts: &MenuFacts,
+    extra: Option<&mut MenuExtra<'_, T>>,
+    value: &T,
+) -> Option<MenuAction> {
+    let mut action = None;
+    if facts.reorder {
+        if menu
+            .add(
+                MenuItem::new(strings::MOVE_LEFT)
+                    .glyph(Glyph::ArrowLeft)
+                    .enabled(!facts.first),
+            )
+            .clicked()
+        {
+            action = Some(MenuAction::Move(DropPosition::Before));
+        }
+        if menu
+            .add(
+                MenuItem::new(strings::MOVE_RIGHT)
+                    .glyph(Glyph::ArrowRight)
+                    .enabled(!facts.last),
+            )
+            .clicked()
+        {
+            action = Some(MenuAction::Move(DropPosition::After));
+        }
+    }
+    if facts.closable {
+        if facts.reorder {
+            menu.separator();
+        }
+        let entries = [
+            (
+                TabRemovalKind::Close,
+                strings::CLOSE,
+                Some(Glyph::XMark),
+                facts.this_closes,
+            ),
+            (
+                TabRemovalKind::CloseOthers,
+                strings::CLOSE_OTHER_TABS,
+                None,
+                facts.others_close,
+            ),
+            (
+                TabRemovalKind::CloseAll,
+                strings::CLOSE_ALL_TABS,
+                None,
+                facts.this_closes || facts.others_close,
+            ),
+        ];
+        for (kind, label, glyph, on) in entries {
+            let mut item = MenuItem::new(label).enabled(on);
+            if let Some(glyph) = glyph {
+                item = item.glyph(glyph);
+            }
+            if menu.add(item).clicked() {
+                action = Some(MenuAction::Close(kind));
+            }
+        }
+    }
+    if let Some(extra) = extra {
+        if facts.reorder || facts.closable {
+            menu.separator();
+        }
+        extra(menu, value);
+    }
+    action
+}
+
+impl<T: PartialEq + Clone> Widget for Tabs<'_, T> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        self.show(ui).response
+    }
+}
+
+/// The selected tab's 2 px accent bar, sliding from the tab selected before over
+/// `--ref-duration` (`.ui-tabs__indicator { transition: translate, width }`, RC-TABS-1.6).
+/// `selected` is the selected tab's rect, or `None` when no tab is selected; `origin` is the
+/// strip's scrolled start, so scrolling moves the bar with its tab instead of easing it.
+fn paint_tab_indicator(
+    ui: &Ui,
+    id: egui::Id,
+    selected: Option<Rect>,
+    origin: egui::Pos2,
+    theme: &Theme,
+) {
+    let Some(rect) = selected else {
+        return;
+    };
+    // `.ui-tabs__indicator { bottom: -1px; height: 2px }` over the list's 1 px bottom border.
+    let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
+    let bar = crate::motion::tween_within(
+        ui.ctx(),
+        id.with("indicator"),
+        target,
+        origin,
+        theme.tokens.duration,
+        crate::motion::Ease::Ease,
+    );
+    ui.painter()
+        .rect_filled(bar, CornerRadius::ZERO, theme.accent());
+}

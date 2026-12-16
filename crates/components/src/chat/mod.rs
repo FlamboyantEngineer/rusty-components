@@ -232,6 +232,7 @@ pub struct Chat<'a> {
     apply_code: Option<String>,
     text_format: ChatTextFormat,
     expands_activity: Option<bool>,
+    animated_tool_glyphs: bool,
     thinking_text: Option<String>,
     thinking_until: Option<ThinkingUntil>,
     thinking_icon: StatusLineIcon,
@@ -311,6 +312,7 @@ impl<'a> Chat<'a> {
             apply_code: None,
             text_format: ChatTextFormat::default(),
             expands_activity: None,
+            animated_tool_glyphs: true,
             thinking_text: None,
             thinking_until: None,
             thinking_icon: StatusLineIcon::Auto,
@@ -634,6 +636,13 @@ impl<'a> Chat<'a> {
     /// Whether reasoning and running steps open on their own (`expandsActivity`).
     pub fn expands_activity(mut self, expands: bool) -> Self {
         self.expands_activity = Some(expands);
+        self
+    }
+
+    /// Unless false (the default is true), running tool calls show their kind's animated glyph
+    /// (`animatedToolGlyphs`, RC-GLYPH-3.4).
+    pub fn animated_tool_glyphs(mut self, animates: bool) -> Self {
+        self.animated_tool_glyphs = animates;
         self
     }
 

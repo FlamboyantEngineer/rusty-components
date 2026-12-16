@@ -167,6 +167,7 @@ pub mod strings;
 mod swatch_color;
 mod symbol;
 mod table;
+mod tabs;
 mod tag_group;
 mod tags_input;
 mod text;
@@ -294,7 +295,7 @@ pub use chat_transcript::{
     TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptResponse, TranscriptRow,
     chat_day_label, group_chat_messages,
 };
-pub use choice::{Checkbox, Radio, SegmentedChoice, Switch, Tabs};
+pub use choice::{Checkbox, Radio, SegmentedChoice, Switch};
 pub use choice_group::{Choice, ChoiceGroup, ChoiceOrientation, MultiChoiceGroup, RadioGroup};
 pub use code_block::{CodeBlock, CodeBlockResponse, CodeBlockVariant, CodeLineMark};
 pub use code_editor::{
@@ -325,7 +326,7 @@ pub use comment_mentions::{
     CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
     parse_mentions, serialize_mention,
 };
-pub use comment_text::{CommentFormat, CommentText};
+pub use comment_text::{CommentFormat, CommentMention, CommentText, MentionCard};
 pub use comment_thread::{
     ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
     ThreadActivity, ThreadComment,
@@ -387,7 +388,7 @@ pub use emoji_picker::{
         bundled_emoji, filter_native_emoji, is_country_flag, parse_emoji_data, plain_glyph,
         resolve_emoji_keys, to_emoji_selection, to_hexcode,
     },
-    emoji_image_uri, install_emoji_images,
+    emoji_image_uri, install_color_emoji, install_emoji_images,
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
     system_emoji_font,
 };
@@ -433,7 +434,7 @@ pub use form_layout::{
 pub use four_side_property_strip::{
     BoxSide, FourSideLink, FourSidePropertyStrip, FourSideResponse, FourSideValueAlign, FourSides,
 };
-pub use glyph::Glyph;
+pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{
     GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
 };
@@ -629,6 +630,7 @@ pub use table::{
     filter_order, filter_set_text, format_csv, format_table_csv, move_column, next_sort,
     ordered_columns, read_cell_text, sort_order, step_column,
 };
+pub use tabs::{TabMove, TabRemoval, TabRemovalKind, Tabs, TabsResponse};
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};

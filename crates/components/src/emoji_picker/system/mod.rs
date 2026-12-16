@@ -130,6 +130,18 @@ pub(super) fn image(text: &str) -> Option<Arc<ColorImage>> {
     })
 }
 
+/// `text` drawn by the system font at `px` pixels per em, [`BOX`] ems square, or `None` when it
+/// does not draw it. Not kept: egui keeps the glyphs its text rasterizer asks for.
+pub(super) fn draw(text: &str, px: f32) -> Option<Bitmap> {
+    with_state(|state| {
+        state
+            .font
+            .as_mut()?
+            .draw(text, px)
+            .filter(|bitmap| !bitmap.is_blank())
+    })
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;

@@ -9,10 +9,10 @@ comments and their saving: egui has no promises, so the response reports what th
 for (a reply, a resolve, an edit, a deletion, a menu entry, a close) and the host shows the
 outcome in the comments it passes on the next frames.
 
-Not ported: uncontrolled resolution (the host always passes `resolved`), a custom composer or
-reply slot (the thread draws a `CommentComposer`), the `reply` render prop's caller parts (the
-`body` and `reactions` closures stand in), focus recovery after a deleted comment beyond egui's
-own, comment-text link cards and chip cards for mentions, inline Markdown editing (Markdown
+Not ported: uncontrolled resolution (the host always passes `resolved`), the `reply` render
+prop's caller parts (the `body` and `reactions` closures stand in), focus recovery after a deleted
+comment beyond egui's own, comment-text link cards and cards for mentions in Markdown comments,
+inline Markdown editing (Markdown
 comments are read-only text drawn by `Markdown`), virtualized long threads, hook classes and
 caller attributes.
 
@@ -60,6 +60,11 @@ caller attributes.
 - **1.19** `collapsible` leads the header with an expand toggle; folded, only the header shows.
   `expanded(&mut bool)` holds the state for the host, else `default_expanded` (true) seeds the
   thread's own; `expanded` in the response reports a toggle.
+- **1.20** Folded, the quote keeps to one line, cut with an ellipsis, and shows whole in a tooltip
+  while it is cut; expanded, it wraps. (ui-components' quote wraps either way.)
+- **1.21** `composer` draws the host's own composer in place of the reply box (`composer`), under
+  the same line and while a reply box would show, such as a `MessageComposer` with mention pills
+  and its emoji button; the host posts what it sends.
 
 ## RC-COMMENT-THREAD-2 Comments
 
@@ -86,5 +91,12 @@ caller attributes.
   comment composer does (RC-COMMENT-COMPOSER-2).
 - **3.2** `CommentText` draws stored comment text: each mention token as a chip with the name in
   the medium weight on the accent tinted subtly, the small radius and 4 px padding.
-- **3.3** `CommentFormat::Markdown` draws the text as Markdown, each mention as its name in
-  strong text; `Plain` (the default) keeps line breaks and wraps.
+- **3.3** `CommentFormat::Markdown` draws the text as Markdown, each mention as a chip with its
+  name that Markdown never reads; `Plain` (the default) keeps line breaks and wraps.
+- **3.4** `mention_card` (on `CommentText` and the thread) gives a mention's chip a card
+  (`renderCard`): the chip becomes a button named by the name that opens the card as a hover card
+  while the pointer rests on it or focus reaches it, and holds it open after a press until a second
+  press, Escape or a press elsewhere. Called without a `Ui` it answers whether the mention has a
+  card; a mention without one stays a plain chip. Plain text only: Markdown chips open no card.
+- **3.5** Emoji in comments, in the reply box and in reactions draw in color
+  (RC-EMOJI-PICKER-5.5).

@@ -13,7 +13,9 @@ pub mod search;
 #[cfg(feature = "system-emoji")]
 mod system;
 
-pub use art::{EmojiArt, emoji_image_uri, install_emoji_images, system_emoji_font};
+pub use art::{
+    EmojiArt, emoji_image_uri, install_color_emoji, install_emoji_images, system_emoji_font,
+};
 
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -122,7 +124,7 @@ fn draws_as_one(ui: &Ui, font: &FontId, text: &str, width: f32) -> bool {
     ui.fonts_mut(|fonts| {
         fonts.has_glyphs(font, text)
             && fonts
-                .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE)
+                .layout_no_wrap(art::font_text(text), font.clone(), Color32::WHITE)
                 .size()
                 .x
                 <= width * 1.25
@@ -153,7 +155,7 @@ fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
     let width = if ui.fonts_mut(|fonts| fonts.has_glyphs(font, &one)) {
         ui.fonts_mut(|fonts| {
             fonts
-                .layout_no_wrap(one, font.clone(), Color32::WHITE)
+                .layout_no_wrap(art::font_text(&one), font.clone(), Color32::WHITE)
                 .size()
                 .x
         })
@@ -398,6 +400,7 @@ impl<'a> EmojiPicker<'a> {
 
     /// Draws the picker.
     pub fn show(mut self, ui: &mut Ui) -> EmojiPickerResponse {
+        crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory = load_memory(ui, id);
@@ -1024,7 +1027,7 @@ impl<'a> EmojiPicker<'a> {
                 side
             }
             EmojiEntry::Native(emoji) => {
-                let text = art::drawn_text(catalog::apply_skin_tone(emoji, tone));
+                let text = art::font_text(catalog::apply_skin_tone(emoji, tone));
                 let galley = painter.layout_no_wrap(text, glyph_font, theme.text());
                 let width = galley.size().x;
                 painter.galley(

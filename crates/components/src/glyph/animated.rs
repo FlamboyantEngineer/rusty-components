@@ -1,0 +1,582 @@
+//! The animated glyphs of ui-components' tool calls (`tool-call-animated-*.tsx`, UIC-CHAT-39.10):
+//! a document that breaks up and assembles, a terminal printing, a magnifier reading, a globe
+//! turning with links leaping off it and a wrench at work (RC-GLYPH-3). ui-components moves them
+//! with SVG animation elements; here each frame is computed from the same key times, values and
+//! splines, and its masks and clips are cut from the strokes.
+
+use egui::{Color32, Painter, Pos2, Rect, Ui, Vec2, pos2, vec2};
+
+use super::Glyph;
+use super::draw::{self, ViewBox};
+use super::path;
+
+/// The glyphs' stroke width on the view box.
+const STROKE: f32 = 1.5;
+/// An ease in and out, the spline of a move that starts and ends at rest.
+const EASE: [f32; 4] = [0.45, 0.0, 0.55, 1.0];
+/// A constant pace, the spline of a hold.
+const HOLD: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// A glyph that moves while a tool call runs (RC-GLYPH-3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AnimatedGlyph {
+    /// The document (`file-text`) breaks up into pixels, then assembles from the top down.
+    FileText,
+    /// The terminal (`terminal`) prints three chunks of text and its prompt comes back.
+    Terminal,
+    /// The magnifier (`search`) shrinks toward lines of text and reads them sharp in its lens.
+    Search,
+    /// The globe (`globe`) turns while links leap off its face and land on it again.
+    Globe,
+    /// The wrench (`wrench`) shrinks, swings twice about its jaw and grows back.
+    Wrench,
+}
+
+impl AnimatedGlyph {
+    /// Every animated glyph.
+    pub const ALL: [Self; 5] = [
+        Self::FileText,
+        Self::Terminal,
+        Self::Search,
+        Self::Globe,
+        Self::Wrench,
+    ];
+
+    /// The provider name of the drawn glyph it stands for.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::FileText => "file-text",
+            Self::Terminal => "terminal",
+            Self::Search => "search",
+            Self::Globe => "globe",
+            Self::Wrench => "wrench",
+        }
+    }
+
+    /// The still glyph it stands for: what a host's replacement or reduced motion shows.
+    pub fn still(self) -> Glyph {
+        match self {
+            Self::FileText => Glyph::FileBadgeText,
+            Self::Terminal => Glyph::CommandLine,
+            Self::Search => Glyph::MagnifyingGlass,
+            Self::Globe => Glyph::GlobeAlt,
+            Self::Wrench => Glyph::Wrench,
+        }
+    }
+
+    /// The length of one loop, in seconds.
+    pub fn period(self) -> f32 {
+        match self {
+            Self::FileText => 2.6,
+            Self::Terminal => 2.65,
+            Self::Search => 3.0,
+            Self::Globe => 2.7,
+            Self::Wrench => 2.4,
+        }
+    }
+
+    /// Paints the frame `seconds` into the loop (RC-GLYPH-3.2).
+    pub fn paint_at(self, painter: &Painter, rect: Rect, color: Color32, seconds: f32) {
+        let view = ViewBox::new(rect);
+        let t = seconds.rem_euclid(self.period());
+        match self {
+            Self::FileText => file_text(painter, view, color, t),
+            Self::Terminal => terminal(painter, view, color, t),
+            Self::Search => search(painter, view, color, t),
+            Self::Globe => globe(painter, view, color, t),
+            Self::Wrench => wrench(painter, view, color, t),
+        }
+    }
+
+    /// Paints the glyph at the current time and asks for the next frame; under reduced motion
+    /// (egui's `animation_time` is zero) it rests on its first frame and asks for none
+    /// (RC-GLYPH-3.3).
+    pub fn paint(self, ui: &Ui, rect: Rect, color: Color32) {
+        if is_reduced_motion(ui) {
+            self.paint_at(ui.painter(), rect, color, 0.0);
+            return;
+        }
+        let time = ui.input(|input| input.time);
+        // The loop's phase, kept in f64 until it is small.
+        #[allow(clippy::cast_possible_truncation)]
+        let seconds = time.rem_euclid(f64::from(self.period())) as f32;
+        self.paint_at(ui.painter(), rect, color, seconds);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Whether the reader asked for reduced motion (`motion::reduced`, RC-MOTION-1.3).
+pub(crate) fn is_reduced_motion(ui: &Ui) -> bool {
+    crate::motion::reduced(ui.ctx())
+}
+
+/// A SMIL value track: `values` at `times` (seconds), eased between by `splines` (one per
+/// interval) or linearly when `splines` is empty.
+fn track(t: f32, times: &[f32], values: &[f32], splines: &[[f32; 4]]) -> f32 {
+    let last = times.len() - 1;
+    if t >= times[last] {
+        return values[last];
+    }
+    let index = times.windows(2).position(|pair| t < pair[1]).unwrap_or(0);
+    let span = times[index + 1] - times[index];
+    let mut progress = if span > 0.0 {
+        ((t - times[index]) / span).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if let Some([x1, y1, x2, y2]) = splines.get(index) {
+        progress = crate::progress::cubic_bezier(*x1, *y1, *x2, *y2, progress);
+    }
+    values[index] + (values[index + 1] - values[index]) * progress
+}
+
+/// A SMIL discrete track: each value holds from its time to the next.
+fn discrete(t: f32, times: &[f32], values: &[f32]) -> f32 {
+    let index = times.iter().rposition(|time| t >= *time).unwrap_or(0);
+    values[index]
+}
+
+/// Strokes the flattened path `d`, each point moved by `map`, `width` wide on the view box.
+fn stroke(
+    painter: &Painter,
+    view: ViewBox,
+    d: &str,
+    map: impl Fn(Pos2) -> Pos2,
+    width: f32,
+    color: Color32,
+) {
+    for subpath in path::flatten(d, 0.25) {
+        let points: Vec<Pos2> = subpath.points.iter().map(|p| view.point(map(*p))).collect();
+        draw::polyline(
+            painter,
+            &points,
+            subpath.closed,
+            view.width(width),
+            color,
+            true,
+        );
+    }
+}
+
+// The document: a page with lines of text, masked by a grid of 6 by 7 pixels of 3 units. Each
+// pixel goes out early in the loop, scattered, and comes back row by row from the top.
+
+const DOCUMENT: &str =
+    "M5.25 2.25h9l4.5 4.5v15H5.25ZM14.25 2.25v4.5h4.5M8.25 11.25h7.5M8.25 14.25h7.5M8.25 17.25h4.5";
+const PIXEL: f32 = 3.0;
+const PIXEL_COLUMNS: usize = 6;
+const PIXEL_ROWS: usize = 7;
+
+/// A repeatable scatter in [0, 1) for the pixel at `index`, different for each `salt`.
+#[allow(clippy::cast_precision_loss)]
+fn scatter(index: usize, salt: usize) -> f32 {
+    ((index * 7919 + salt * 104_729) % 97) as f32 / 97.0
+}
+
+/// Whether the document's pixel `index` shows at `t`.
+#[allow(clippy::cast_precision_loss)]
+fn pixel_shows(index: usize, t: f32) -> bool {
+    let row = index / PIXEL_COLUMNS;
+    let out = 0.45 + scatter(index, 1) * 0.3;
+    let back = 0.95 + (row as f32 / PIXEL_ROWS as f32) * 0.9 + scatter(index, 2) * 0.25;
+    discrete(t, &[0.0, out, back], &[1.0, 0.0, 1.0]) > 0.5
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn file_text(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
+    for row in 0..PIXEL_ROWS {
+        // Neighbouring pixels that show draw through one clip, which leaves no seam between them.
+        let mut column = 0;
+        while column < PIXEL_COLUMNS {
+            if !pixel_shows(row * PIXEL_COLUMNS + column, t) {
+                column += 1;
+                continue;
+            }
+            let start = column;
+            while column < PIXEL_COLUMNS && pixel_shows(row * PIXEL_COLUMNS + column, t) {
+                column += 1;
+            }
+            let min = pos2(3.0 + start as f32 * PIXEL, 1.5 + row as f32 * PIXEL);
+            let max = pos2(3.0 + column as f32 * PIXEL + 0.1, min.y + PIXEL + 0.1);
+            let clipped = painter.with_clip_rect(view.rect(Rect::from_min_max(min, max)));
+            stroke(&clipped, view, DOCUMENT, |p| p, STROKE, color);
+        }
+    }
+}
+
+// The terminal: a frame whose inside scrolls a prompt, three chunks of text and a copy of the
+// prompt `SCROLL` units below, so the loop starts over where it ends.
+
+const TERMINAL_FRAME: &str = "M4 21.75h16a2.5 2.5 0 0 0 2.5-2.5V4.75A2.5 2.5 0 0 0 20 2.25H4a2.5 2.5 0 0 0-2.5 2.5v14.5a2.5 2.5 0 0 0 2.5 2.5Z";
+const SCROLL: f32 = 58.5;
+/// The printed lines: where each starts down the scroll and how long it is.
+const PRINTED: [(f32, f32); 10] = [
+    (22.25, 9.0),
+    (25.75, 13.0),
+    (29.25, 7.5),
+    (36.25, 11.5),
+    (39.75, 6.0),
+    (43.25, 13.0),
+    (46.75, 8.5),
+    (53.75, 10.0),
+    (57.25, 12.5),
+    (60.75, 6.5),
+];
+
+fn terminal(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
+    stroke(painter, view, TERMINAL_FRAME, |p| p, STROKE, color);
+    let scroll = track(
+        t,
+        &[0.0, 0.8, 1.95, 2.65],
+        &[0.0, 0.0, -SCROLL, -SCROLL],
+        &[HOLD, [0.4, 0.0, 0.2, 1.0], HOLD],
+    );
+    let flicker = discrete(
+        t,
+        &[0.0, 0.2, 0.4, 0.6, 0.8, 1.95, 2.1, 2.25, 2.4],
+        &[1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0],
+    );
+    let clipped =
+        painter.with_clip_rect(view.rect(Rect::from_min_size(pos2(2.25, 3.75), vec2(19.5, 17.25))));
+    let width = view.width(STROKE);
+    let line = |from: Pos2, to: Pos2, width: f32, color: Color32| {
+        draw::polyline(
+            &clipped,
+            &[view.point(from), view.point(to)],
+            false,
+            width,
+            color,
+            true,
+        );
+    };
+    for below in [0.0, SCROLL] {
+        let y = scroll + below;
+        let caret = [
+            pos2(5.25, 12.75 + y),
+            pos2(9.0, 15.75 + y),
+            pos2(5.25, 18.75 + y),
+        ];
+        draw::polyline(&clipped, &view.points(&caret), false, width, color, true);
+        if flicker > 0.5 {
+            line(pos2(11.25, 18.75 + y), pos2(16.5, 18.75 + y), width, color);
+        }
+    }
+    let faint = color.gamma_multiply(0.7);
+    for (at, length) in PRINTED {
+        let y = at + scroll;
+        line(
+            pos2(5.25, y),
+            pos2(5.25 + length, y),
+            view.width(1.25),
+            faint,
+        );
+    }
+}
+
+// The magnifier: its lens moves about lines of text, which show blurred outside the lens and
+// sharp inside it.
+
+const LENS: &str = "m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z";
+/// The lines of text the magnifier reads: their height, start and end.
+const READ_LINES: [(f32, f32, f32); 3] = [(8.0, 5.0, 18.0), (12.0, 5.0, 20.0), (16.0, 5.0, 14.0)];
+
+fn search(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
+    let moves = [EASE, EASE, EASE, EASE, EASE];
+    let splines = [HOLD, moves[0], moves[1], moves[2], moves[3], moves[4], HOLD];
+    let times = [0.0, 0.4, 0.9, 1.3, 1.6, 1.9, 2.6, 3.0];
+    let offset = vec2(
+        track(
+            t,
+            &times,
+            &[0.0, 0.0, -3.0, 4.0, 3.0, -2.5, 0.0, 0.0],
+            &splines,
+        ),
+        track(
+            t,
+            &times,
+            &[0.0, 0.0, -2.5, -2.5, 1.5, 5.0, 0.0, 0.0],
+            &splines,
+        ),
+    );
+    let scale = track(
+        t,
+        &[0.0, 0.4, 0.9, 2.1, 2.6, 3.0],
+        &[1.0, 1.0, 0.55, 0.55, 1.0, 1.0],
+        &[HOLD, EASE, HOLD, EASE, HOLD],
+    );
+    let center = pos2(10.5, 10.5) + offset;
+    let radius = 6.75 * scale;
+    let blurred = track(
+        t,
+        &[0.0, 0.4, 0.9, 2.2, 2.7, 3.0],
+        &[0.0, 0.0, 0.5, 0.5, 0.0, 0.0],
+        &[],
+    );
+    let sharp = track(
+        t,
+        &[0.0, 0.7, 0.9, 2.1, 2.3, 3.0],
+        &[0.0, 0.0, 1.0, 1.0, 0.0, 0.0],
+        &[],
+    );
+    for (y, from, to) in READ_LINES {
+        // The part of the line inside the lens.
+        let reach = (radius * radius - (y - center.y).powi(2)).max(0.0).sqrt();
+        let (inside_from, inside_to) = ((center.x - reach).max(from), (center.x + reach).min(to));
+        let has_inside = reach > 0.0 && inside_from < inside_to;
+        let outside = if has_inside {
+            vec![(from, inside_from), (inside_to, to)]
+        } else {
+            vec![(from, to)]
+        };
+        for (start, end) in outside {
+            if end - start > 0.01 && blurred > 0.0 {
+                // A blur as two soft strokes: a wide faint one under a thin one.
+                let ends = [view.point(pos2(start, y)), view.point(pos2(end, y))];
+                let soft = color.gamma_multiply(blurred * 0.45);
+                draw::polyline(painter, &ends, false, view.width(STROKE + 0.9), soft, false);
+                draw::polyline(painter, &ends, false, view.width(STROKE), soft, false);
+            }
+        }
+        if has_inside && sharp > 0.0 {
+            let ends = [
+                view.point(pos2(inside_from, y)),
+                view.point(pos2(inside_to, y)),
+            ];
+            draw::polyline(
+                painter,
+                &ends,
+                false,
+                view.width(STROKE),
+                color.gamma_multiply(sharp),
+                false,
+            );
+        }
+    }
+    let anchor = pos2(10.5, 10.5);
+    let lens = |p: Pos2| center + (p - anchor) * scale;
+    stroke(painter, view, LENS, lens, STROKE * scale, color);
+}
+
+// The globe: its outline and latitude lines, three meridians sweeping across its face, and three
+// links that leap off its face toward the viewer, breaking the globe's lines where they pass.
+
+const GLOBE: &str = "M12 21a9.004 9.004 0 0 0 8.716-6.747M12 21a9.004 9.004 0 0 1-8.716-6.747M12 3a8.997 8.997 0 0 1 7.843 4.582M12 3a8.997 8.997 0 0 0-7.843 4.582m15.686 0A11.953 11.953 0 0 1 12 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0 1 21 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0 1 12 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 0 1 3 12c0-1.605.42-3.113 1.157-4.418";
+const LINKS: [&str; 3] = [
+    "M8.5 12.5C5 -1 19 -1 15.5 12.5",
+    "M15.5 12.5C24 13 20.5 24 12 19",
+    "M12 19C3.5 24 0 13 8.5 12.5",
+];
+
+/// A link in transit: its visible stretch of arc and its width, on the view box.
+struct Leap {
+    points: Vec<Pos2>,
+    width: f32,
+    knockout: f32,
+}
+
+/// Link `index` at `t`, while it is in transit.
+#[allow(clippy::cast_precision_loss)]
+fn leap(index: usize, t: f32) -> Option<Leap> {
+    let start = index as f32 * 0.9;
+    let times = [0.0, start, start + 0.7, 2.7];
+    if discrete(t, &times, &[0.0, 1.0, 0.0, 0.0]) < 0.5 {
+        return None;
+    }
+    // A dash 0.35 of the arc long, run from before its start to past its end.
+    let offset = track(
+        t,
+        &times,
+        &[0.35, 0.35, -1.0, -1.0],
+        &[HOLD, [0.35, 0.0, 0.65, 1.0], HOLD],
+    );
+    let swell = [0.0, start, start + 0.35, start + 0.7, 2.7];
+    let width = track(t, &swell, &[1.0, 1.0, 2.25, 1.0, 1.0], &[]);
+    let knockout = track(t, &swell, &[3.5, 3.5, 4.75, 3.5, 3.5], &[]);
+    let arc: Vec<Pos2> = path::flatten(LINKS[index], 0.1)
+        .into_iter()
+        .flat_map(|subpath| subpath.points)
+        .collect();
+    let length = draw::polyline_length(&arc);
+    let (from, to) = ((-offset).max(0.0), (-offset + 0.35).min(1.0));
+    (from < to).then(|| Leap {
+        points: draw::sub_polyline(&arc, from * length, to * length),
+        width,
+        knockout,
+    })
+}
+
+/// The distance from `point` to the polyline `line`.
+fn distance_to(point: Pos2, line: &[Pos2]) -> f32 {
+    line.windows(2)
+        .map(|pair| {
+            let along = pair[1] - pair[0];
+            let size = along.length_sq();
+            let at = if size > 0.0 {
+                ((point - pair[0]).dot(along) / size).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            point.distance(pair[0] + along * at)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// Splits a polyline into finely spaced runs that keep out of every leap's knockout stroke.
+fn knock_out(points: &[Pos2], leaps: &[Leap]) -> Vec<Vec<Pos2>> {
+    let mut runs = vec![Vec::new()];
+    let mut keep = |point: Pos2| {
+        let hidden = leaps
+            .iter()
+            .any(|leap| distance_to(point, &leap.points) < leap.knockout / 2.0);
+        let run = runs.last_mut().expect("runs starts with one run");
+        if hidden {
+            if !run.is_empty() {
+                runs.push(Vec::new());
+            }
+        } else {
+            run.push(point);
+        }
+    };
+    for pair in points.windows(2) {
+        let steps = (pair[0].distance(pair[1]) / 0.2).ceil().max(1.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        for step in 0..steps as usize {
+            #[allow(clippy::cast_precision_loss)]
+            keep(pair[0].lerp(pair[1], step as f32 / steps));
+        }
+    }
+    if let Some(last) = points.last() {
+        keep(*last);
+    }
+    runs.into_iter().filter(|run| run.len() > 1).collect()
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn globe(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
+    let leaps: Vec<Leap> = (0..LINKS.len())
+        .filter_map(|index| leap(index, t))
+        .collect();
+    let mut lines: Vec<(Vec<Pos2>, bool)> = path::flatten(GLOBE, 0.25)
+        .into_iter()
+        .map(|subpath| (subpath.points, subpath.closed))
+        .collect();
+    for index in 0..3 {
+        // Each meridian sweeps from the left edge to the right, a third of a turn apart.
+        let phase = (t + index as f32 * 0.9).rem_euclid(2.7) / 2.7;
+        let x = 24.0 * crate::progress::cubic_bezier(EASE[0], EASE[1], EASE[2], EASE[3], phase);
+        let meridian = format!("M12 3C{x} 3 {x} 21 12 21");
+        lines.extend(
+            path::flatten(&meridian, 0.25)
+                .into_iter()
+                .map(|subpath| (subpath.points, false)),
+        );
+    }
+    let width = view.width(STROKE);
+    for (mut points, closed) in lines {
+        if closed && let Some(first) = points.first().copied() {
+            points.push(first);
+        }
+        if leaps.is_empty() {
+            draw::polyline(painter, &view.points(&points), false, width, color, true);
+            continue;
+        }
+        for run in knock_out(&points, &leaps) {
+            draw::polyline(painter, &view.points(&run), false, width, color, true);
+        }
+    }
+    for leap in &leaps {
+        let points = view.points(&leap.points);
+        draw::polyline(painter, &points, false, view.width(leap.width), color, true);
+    }
+}
+
+// The wrench: it shrinks about the view box's center, swings twice about its jaw and grows back.
+
+/// The center of the wrench's jaw, the point it swings about.
+const JAW: Pos2 = pos2(17.25, 6.75);
+
+fn wrench(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
+    let scale = track(
+        t,
+        &[0.0, 0.35, 1.85, 2.2, 2.4],
+        &[1.0, 0.8, 0.8, 1.0, 1.0],
+        &[EASE, HOLD, EASE, HOLD],
+    );
+    let angle = track(
+        t,
+        &[0.0, 0.35, 0.6, 0.9, 1.15, 1.45, 1.75, 2.4],
+        &[0.0, 0.0, -20.0, 6.0, -20.0, 6.0, 0.0, 0.0],
+        &[HOLD, EASE, EASE, EASE, EASE, EASE, HOLD],
+    )
+    .to_radians();
+    let (sin, cos) = angle.sin_cos();
+    let middle = pos2(12.0, 12.0);
+    let place = |p: Pos2| {
+        let from_jaw = p - JAW;
+        let turned = JAW
+            + Vec2::new(
+                from_jaw.x * cos - from_jaw.y * sin,
+                from_jaw.x * sin + from_jaw.y * cos,
+            );
+        middle + (turned - middle) * scale
+    };
+    stroke(
+        painter,
+        view,
+        &Glyph::Wrench.path(),
+        place,
+        STROKE * scale,
+        color,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-GLYPH-3.2: the key frames follow ui-components' SMIL values.
+    #[test]
+    fn tracks_hold_ease_and_step_like_smil() {
+        let times = [0.0, 1.0, 2.0];
+        assert!(track(0.5, &times, &[0.0, 0.0, 10.0], &[HOLD, EASE]).abs() < 1e-6);
+        assert!((track(1.5, &times, &[0.0, 0.0, 10.0], &[HOLD, EASE]) - 5.0).abs() < 0.01);
+        assert!((track(3.0, &times, &[0.0, 0.0, 10.0], &[]) - 10.0).abs() < 1e-6);
+        assert!(discrete(1.2, &times, &[1.0, 0.0, 1.0]) < 0.5);
+        assert!(discrete(2.0, &times, &[1.0, 0.0, 1.0]) > 0.5);
+    }
+
+    // RC-GLYPH-3.2: the document starts whole, has holes early on and is whole at the loop's end.
+    #[test]
+    fn document_pixels_go_out_and_come_back() {
+        let count = PIXEL_COLUMNS * PIXEL_ROWS;
+        assert!((0..count).all(|index| pixel_shows(index, 0.0)));
+        assert!((0..count).all(|index| !pixel_shows(index, 0.8)));
+        assert!((0..count).all(|index| pixel_shows(index, 2.55)));
+        // The top row is back before the bottom row.
+        assert!(pixel_shows(0, 1.25) && !pixel_shows(count - 1, 1.25));
+    }
+
+    // RC-GLYPH-3.2: a link shows only in transit and breaks the globe's lines around it.
+    #[test]
+    fn links_show_in_transit_and_knock_out_the_globe() {
+        assert!(leap(0, 0.35).is_some());
+        assert!(leap(0, 1.0).is_none());
+        assert!(leap(1, 0.5).is_none() && leap(1, 1.2).is_some());
+        let crossing = [pos2(0.0, 12.0), pos2(24.0, 12.0)];
+        let leaps = [Leap {
+            points: vec![pos2(12.0, 6.0), pos2(12.0, 18.0)],
+            width: 1.0,
+            knockout: 4.0,
+        }];
+        let runs = knock_out(&crossing, &leaps);
+        assert_eq!(runs.len(), 2);
+        assert!(runs[0].last().unwrap().x <= 10.0 && runs[1][0].x >= 14.0);
+    }
+
+    #[test]
+    fn every_animated_glyph_stands_for_a_named_glyph() {
+        for glyph in AnimatedGlyph::ALL {
+            assert_eq!(Glyph::named(glyph.name()), Some(glyph.still()));
+        }
+    }
+}
