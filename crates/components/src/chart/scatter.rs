@@ -8,7 +8,7 @@ use rusty_theme::Theme;
 use super::frame::{self, LegendItem, Parts, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
-use super::{Options, format, frame_options, series_color, values_summary};
+use super::{Options, Spread, format, frame_options, series_color, values_summary};
 use crate::Tone;
 
 /// One observation: an x, a y and an optional label. A coordinate that is not a finite number
@@ -180,12 +180,13 @@ impl ScatterChart {
             .enumerate()
             .filter(|(_, series)| !memory.is_hidden(&series.id))
             .collect();
-        let ys: Vec<f64> = shown
-            .iter()
-            .flat_map(|(_, series)| series.points.iter())
-            .filter(|point| point.drawn())
-            .map(|point| point.y)
-            .collect();
+        let ys = Spread::of(
+            shown
+                .iter()
+                .flat_map(|(_, series)| series.points.iter())
+                .filter(|point| point.drawn())
+                .map(|point| point.y),
+        );
         let legend = self
             .options
             .show_legend
@@ -234,8 +235,8 @@ impl ScatterChart {
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), &ys, &[], false),
-            empty: ys.is_empty(),
+            summary: values_summary(shown.len(), ys, &[], false),
+            empty: ys.count == 0,
             legend,
             table: &table,
         };

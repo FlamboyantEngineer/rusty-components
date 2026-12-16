@@ -16,6 +16,7 @@ mod heatmap;
 mod line;
 mod linked;
 mod marks;
+mod path;
 mod scale;
 mod scatter;
 mod sparkline;
@@ -190,15 +191,13 @@ fn join_list(items: &[String]) -> String {
 
 /// The summary of a bar, line or scatter chart (RC-CHART-4.5): `2 series, 12 values, from 3 to
 /// 48`, then the references that can be read.
-fn values_summary(series: usize, values: &[f64], references: &[Reference], dates: bool) -> String {
-    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+fn values_summary(series: usize, values: Spread, references: &[Reference], dates: bool) -> String {
     let summary = format!(
         "{series} series, {} {}, from {} to {}",
-        values.len(),
-        if values.len() == 1 { "value" } else { "values" },
-        format::number(low),
-        format::number(high)
+        values.count,
+        if values.count == 1 { "value" } else { "values" },
+        format::number(values.low),
+        format::number(values.high)
     );
     let marked: Vec<String> = references
         .iter()
@@ -208,6 +207,38 @@ fn values_summary(series: usize, values: &[f64], references: &[Reference], dates
         summary
     } else {
         format!("{summary}. Marked: {}", join_list(&marked))
+    }
+}
+
+/// How many values a chart draws and their lowest and highest, found in one pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spread {
+    count: usize,
+    low: f64,
+    high: f64,
+}
+
+impl Spread {
+    const EMPTY: Self = Self {
+        count: 0,
+        low: f64::INFINITY,
+        high: f64::NEG_INFINITY,
+    };
+
+    fn of(values: impl IntoIterator<Item = f64>) -> Self {
+        values.into_iter().fold(Self::EMPTY, |spread, value| Self {
+            count: spread.count + 1,
+            low: spread.low.min(value),
+            high: spread.high.max(value),
+        })
+    }
+
+    fn merge(self, other: Self) -> Self {
+        Self {
+            count: self.count + other.count,
+            low: self.low.min(other.low),
+            high: self.high.max(other.high),
+        }
     }
 }
 
@@ -281,7 +312,7 @@ mod tests {
             Reference::line("day", "Release", Date::parse("2026-03-05").expect("a date")),
         ];
         assert_eq!(
-            values_summary(2, &[3.0, 48.0, 12.0], &references, false),
+            values_summary(2, Spread::of([3.0, 48.0, 12.0]), &references, false),
             "2 series, 3 values, from 3 to 48. Marked: Target: 40 and Normal: 10 to 20"
         );
     }
