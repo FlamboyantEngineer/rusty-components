@@ -2,6 +2,7 @@
 //! percent of its natural size, so they stay on their parts of the image at every zoom and viewport
 //! size (RC-IMAGE-HOTSPOTS-1). The caller owns every pressed, disabled and advisory state.
 
+use crate::common::access;
 use egui::accesskit::{Live, Role as AkRole, Toggled};
 use egui::load::TexturePoll;
 use egui::{
@@ -319,7 +320,9 @@ fn paint_image(
                 image.paint_at(ui, canvas);
                 if !alt.trim().is_empty() {
                     let node = ui.interact(canvas, id.with("image"), Sense::hover());
-                    node.widget_info(|| WidgetInfo::labeled(Role::Image, true, alt.trim()));
+                    access::widget_info(&node, &|| {
+                        WidgetInfo::labeled(Role::Image, true, alt.trim())
+                    });
                 }
                 ImageStatus::Loaded
             }
@@ -342,10 +345,11 @@ fn paint_image(
             .layout(message.clone(), font, theme.tokens.danger.color(), wrap);
         let at = Align2::CENTER_CENTER.anchor_size(canvas.center(), text.size());
         let node = ui.interact(at, id.with("error"), Sense::hover());
-        node.widget_info(|| WidgetInfo::labeled(Role::Label, true, &message));
+        access::widget_info(&node, &|| WidgetInfo::labeled(Role::Label, true, &message));
         live_region(ui, node.id, AkRole::Alert, Live::Assertive);
-        ui.ctx()
-            .accesskit_node_builder(node.id, |builder| builder.set_label(message.clone()));
+        access::accesskit_node(ui.ctx(), node.id, &mut |builder| {
+            builder.set_label(message.clone());
+        });
         ui.painter().galley(at.min, text, Color32::PLACEHOLDER);
     }
     status
@@ -368,12 +372,12 @@ fn hotspot_button(
         .as_deref()
         .map(str::trim)
         .filter(|message| !message.is_empty());
-    response.widget_info(|| {
+    access::widget_info(&response, &|| {
         let mut info = WidgetInfo::labeled(Role::Button, enabled, &hotspot.label);
         info.selected = hotspot.pressed;
         info
     });
-    ui.ctx().accesskit_node_builder(response.id, |node| {
+    access::accesskit_node(ui.ctx(), response.id, &mut |node| {
         if let Some(pressed) = hotspot.pressed {
             node.set_toggled(if pressed {
                 Toggled::True

@@ -1,6 +1,7 @@
 //! The canvas view: the viewport with its edges, nodes, ports, marquee and minimap, and the
 //! palette above it (RC-DIAGRAM-CANVAS-1 to 5).
 
+use crate::common::access;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
@@ -521,10 +522,12 @@ pub(super) fn show(
         }
         let response = child.response();
         // Gives the group node its bounds in the accessibility tree.
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &node.label));
+        access::widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::Group, true, &node.label)
+        });
         // The description names every link, so it is built only when a screen reader asks
         // (egui runs this closure only then).
-        ctx.accesskit_node_builder(id, |builder| {
+        access::accesskit_node(&ctx, id, &mut |builder| {
             builder.set_role_description(strings::DIAGRAM_NODE);
             let (outgoing, incoming) = node_links(&node.id, nodes, edges);
             let mut description: Vec<String> = Vec::new();
@@ -639,7 +642,9 @@ pub(super) fn show(
                 )
                 .on_hover_cursor(CursorIcon::Crosshair);
             let name = strings::diagram_port_label(&node.label, &port.label);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            access::widget_info(&response, &|| {
+                WidgetInfo::labeled(Role::Button, true, &name)
+            });
             paint_port(
                 &painter,
                 theme,
