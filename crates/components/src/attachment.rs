@@ -173,7 +173,7 @@ fn is_safe_url(url: &str, extra: &[String]) -> bool {
 /// The glyph of a kind; other files take their media family's (RC-ATTACHMENT-1.3).
 fn kind_glyph(kind: AttachmentKind, media_type: &str) -> Glyph {
     match kind {
-        AttachmentKind::Pdf => Glyph::FileBadgeDocument,
+        AttachmentKind::Pdf => Glyph::DocumentPdf,
         AttachmentKind::Archive => Glyph::FileBadgeArchive,
         AttachmentKind::Text => Glyph::FileBadgeText,
         AttachmentKind::Image | AttachmentKind::File => file_glyph(media_type),

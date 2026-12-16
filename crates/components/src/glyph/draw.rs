@@ -1,0 +1,193 @@
+//! Stroking and filling flattened glyph paths: the 24 by 24 view box mapped onto a rect, round
+//! caps and joins as the glyphs' SVG draws them, dashes and fills.
+
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+
+/// The glyphs' 24 by 24 view box, mapped onto the largest square centered in a rect.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ViewBox {
+    /// Where the view box's origin lands.
+    pub origin: Pos2,
+    /// Screen points per view box unit.
+    pub scale: f32,
+}
+
+impl ViewBox {
+    pub fn new(rect: Rect) -> Self {
+        let side = rect.width().min(rect.height());
+        Self {
+            origin: rect.center() - Vec2::splat(side / 2.0),
+            scale: side / 24.0,
+        }
+    }
+
+    /// A view box point on the screen.
+    pub fn point(self, point: Pos2) -> Pos2 {
+        self.origin + point.to_vec2() * self.scale
+    }
+
+    pub fn points(self, points: &[Pos2]) -> Vec<Pos2> {
+        points.iter().map(|point| self.point(*point)).collect()
+    }
+
+    /// A view box length on the screen.
+    pub fn width(self, width: f32) -> f32 {
+        width * self.scale
+    }
+
+    /// A view box rect on the screen.
+    pub fn rect(self, rect: Rect) -> Rect {
+        Rect::from_min_max(self.point(rect.min), self.point(rect.max))
+    }
+}
+
+/// Strokes a polyline `width` wide; `round` adds the round caps of an open one. A polyline that
+/// spans less than its own width (a lone dot: the point of a question mark) is drawn as a dot.
+pub(crate) fn polyline(
+    painter: &Painter,
+    points: &[Pos2],
+    closed: bool,
+    width: f32,
+    color: Color32,
+    round: bool,
+) {
+    if points.len() < 2 || width <= 0.0 || color.a() == 0 {
+        return;
+    }
+    let extent = Rect::from_points(points).size();
+    if extent.x < width * 0.67 && extent.y < width * 0.67 {
+        painter.circle_filled(Rect::from_points(points).center(), width * 0.6, color);
+        return;
+    }
+    let stroke = Stroke::new(width, color);
+    if closed {
+        painter.add(Shape::closed_line(points.to_vec(), stroke));
+        return;
+    }
+    painter.add(Shape::line(points.to_vec(), stroke));
+    // Round caps, as the SVG's round line caps; a translucent line keeps butt ends, where a cap
+    // would darken the overlap.
+    if round && color.is_opaque() {
+        for point in [points[0], points[points.len() - 1]] {
+            painter.circle_filled(point, width / 2.0, color);
+        }
+    }
+}
+
+/// Strokes a dashed polyline: `dashes` holds dash and gap lengths in turn (repeated once when
+/// odd, as SVG does), starting `offset` into the pattern. Each dash has round caps, so a dash of
+/// length zero is a dot.
+pub(crate) fn dashed(
+    painter: &Painter,
+    points: &[Pos2],
+    closed: bool,
+    dashes: &[f32],
+    offset: f32,
+    width: f32,
+    color: Color32,
+) {
+    let mut pattern = dashes.to_vec();
+    if pattern.len() % 2 == 1 {
+        pattern.extend_from_slice(dashes);
+    }
+    let period: f32 = pattern.iter().sum();
+    if period <= 0.0 || points.len() < 2 {
+        return;
+    }
+    let mut line = points.to_vec();
+    if closed {
+        line.push(points[0]);
+    }
+    let length = polyline_length(&line);
+    // Where the pattern starts: `offset` into it, so the first entry begins at -offset.
+    let mut at = -offset.rem_euclid(period);
+    let mut index = 0;
+    while at < length {
+        let size = pattern[index % pattern.len()];
+        if index % 2 == 0 && at + size >= 0.0 {
+            let run = sub_polyline(&line, at.max(0.0), (at + size).min(length));
+            polyline(painter, &run, false, width, color, true);
+            if run.len() == 2 && run[0] == run[1] {
+                painter.circle_filled(run[0], width / 2.0, color);
+            }
+        }
+        at += size;
+        index += 1;
+    }
+}
+
+/// Fills a polygon, closing it as SVG fills an open subpath. The glyphs fill only convex shapes:
+/// rounded tiles, pads, pins and arrowheads.
+pub(crate) fn fill(painter: &Painter, points: &[Pos2], color: Color32) {
+    if points.len() < 3 {
+        return;
+    }
+    let mut polygon = points.to_vec();
+    if polygon.first() == polygon.last() {
+        polygon.pop();
+    }
+    painter.add(Shape::convex_polygon(polygon, color, Stroke::NONE));
+}
+
+/// Fills a closed shape as a fan from its bounding box's center: right for shapes star-shaped
+/// around it (stars, circles, hearts).
+pub(crate) fn fan(painter: &Painter, points: &[Pos2], color: Color32) {
+    let center = Rect::from_points(points).center();
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(center, color);
+    for point in points {
+        mesh.colored_vertex(*point, color);
+    }
+    let count = u32::try_from(points.len()).unwrap_or(u32::MAX);
+    for index in 0..count {
+        mesh.add_triangle(0, 1 + index, 1 + (index + 1) % count);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// The length of a polyline.
+pub(crate) fn polyline_length(points: &[Pos2]) -> f32 {
+    points
+        .windows(2)
+        .map(|pair| pair[0].distance(pair[1]))
+        .sum()
+}
+
+/// The part of a polyline between `from` and `to` along its length.
+pub(crate) fn sub_polyline(points: &[Pos2], from: f32, to: f32) -> Vec<Pos2> {
+    let mut run = Vec::new();
+    let mut walked = 0.0;
+    for pair in points.windows(2) {
+        let size = pair[0].distance(pair[1]);
+        let (start, end) = (walked, walked + size);
+        walked = end;
+        if end < from || start > to || size == 0.0 {
+            continue;
+        }
+        let at = |distance: f32| pair[0].lerp(pair[1], ((distance - start) / size).clamp(0.0, 1.0));
+        if run.is_empty() {
+            run.push(at(from.max(start)));
+        }
+        run.push(at(to.min(end)));
+    }
+    if run.len() == 1 {
+        run.push(run[0]);
+    }
+    run
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::pos2;
+
+    #[test]
+    fn sub_polyline_cuts_inside_segments() {
+        let line = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0)];
+        assert_eq!(
+            sub_polyline(&line, 5.0, 15.0),
+            vec![pos2(5.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 5.0)]
+        );
+        assert!((polyline_length(&line) - 20.0).abs() < 1e-4);
+    }
+}

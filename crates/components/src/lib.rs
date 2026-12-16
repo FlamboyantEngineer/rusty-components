@@ -432,7 +432,7 @@ pub use form_layout::{
 pub use four_side_property_strip::{
     BoxSide, FourSideLink, FourSidePropertyStrip, FourSideResponse, FourSideValueAlign, FourSides,
 };
-pub use glyph::Glyph;
+pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{
     GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
 };

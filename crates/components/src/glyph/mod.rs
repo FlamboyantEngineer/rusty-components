@@ -1,86 +1,111 @@
 //! The built-in glyphs of ui-components, drawn from their SVG path data (`specs/GLYPHS.md`).
 
+pub mod animated;
+mod draw;
 #[rustfmt::skip]
 mod generated;
 pub(crate) mod path;
 
+pub use animated::AnimatedGlyph;
 pub use generated::Glyph;
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::{Color32, Painter, Rect};
+
+use draw::ViewBox;
 
 /// The stroke width of every glyph on its 24 pixel view box.
 const STROKE: f32 = 1.5;
 
+/// One stroke of a glyph drawn from several (RC-GLYPH-1.4): its path data on the 24 by 24 view
+/// box, its own width, dash pattern and fixed colors, as ui-components' `GlyphStroke`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlyphStroke {
+    /// The path data on the 24 by 24 view box.
+    pub d: &'static str,
+    /// The stroke width on the view box; the glyph's own (1.5) when `None`.
+    pub width: Option<f32>,
+    /// Dash and gap lengths in turn, on the view box; solid when empty.
+    pub dashes: &'static [f32],
+    /// How far into the dash pattern the stroke starts.
+    pub dash_offset: f32,
+    /// A fixed stroke color (the full-color file glyphs); the drawing color when `None`.
+    pub color: Option<Color32>,
+    /// A fixed fill color (the full-color file glyphs); no fill when `None`.
+    pub fill: Option<Color32>,
+}
+
 impl Glyph {
-    /// Paints the glyph into `rect` (square, or centered in it), stroked in `color`.
+    /// The glyph ui-components' provider name `name` stands for, such as `"file-pdf"`
+    /// (RC-GLYPH-2.1).
+    pub fn named(name: &str) -> Option<Self> {
+        Self::NAMED
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, glyph)| *glyph)
+    }
+
+    /// The SVG path data of all the glyph's strokes, on a 24 by 24 view box.
+    pub fn path(self) -> String {
+        self.strokes().iter().map(|stroke| stroke.d).collect()
+    }
+
+    /// Paints the glyph into `rect` (square, or centered in it), stroked in `color`. Strokes of a
+    /// fixed color keep it (RC-GLYPH-1.4).
     pub fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
         self.paint_with_width(painter, rect, color, STROKE);
     }
 
     /// Paints the glyph with a stroke of `width` on the 24 pixel view box; checkboxes draw their
-    /// check at 2.5 (RC-GLYPH-1.3).
+    /// check at 2.5 (RC-GLYPH-1.3). Strokes of their own width keep it.
     pub fn paint_with_width(self, painter: &Painter, rect: Rect, color: Color32, width: f32) {
-        let side = rect.width().min(rect.height());
-        let scale = side / 24.0;
-        let origin = rect.center() - Vec2::splat(side / 2.0);
-        let stroke = Stroke::new(width * scale, color);
-        for subpath in path::flatten(self.path(), 0.25) {
-            let points: Vec<Pos2> = subpath
-                .points
-                .iter()
-                .map(|point| origin + point.to_vec2() * scale)
-                .collect();
-            if points.len() < 2 {
-                continue;
-            }
-            // A lone dot (a tiny circle) is drawn as a filled dot the stroke's width across.
-            let extent = Rect::from_points(&points).size();
-            if extent.x < 1.0 * scale && extent.y < 1.0 * scale {
-                painter.circle_filled(
-                    Rect::from_points(&points).center(),
-                    stroke.width * 0.6,
-                    color,
-                );
-                continue;
-            }
-            if subpath.closed {
-                painter.add(Shape::closed_line(points, stroke));
-            } else {
-                painter.add(Shape::line(points, stroke));
+        let view = ViewBox::new(rect);
+        let caps = !self.has_butt_caps();
+        for stroke in self.strokes() {
+            let stroke_color = stroke.color.unwrap_or(color);
+            let stroke_width = stroke.width.unwrap_or(width);
+            for subpath in path::flatten(stroke.d, 0.25) {
+                let points = view.points(&subpath.points);
+                if let Some(fill) = stroke.fill {
+                    draw::fill(painter, &points, fill);
+                }
+                if stroke.dashes.is_empty() {
+                    draw::polyline(
+                        painter,
+                        &points,
+                        subpath.closed,
+                        view.width(stroke_width),
+                        stroke_color,
+                        caps,
+                    );
+                } else {
+                    let dashes: Vec<f32> =
+                        stroke.dashes.iter().map(|dash| dash * view.scale).collect();
+                    draw::dashed(
+                        painter,
+                        &points,
+                        subpath.closed,
+                        &dashes,
+                        stroke.dash_offset * view.scale,
+                        view.width(stroke_width),
+                        stroke_color,
+                    );
+                }
             }
         }
     }
-}
 
-impl Glyph {
     /// Paints the glyph's closed shapes filled in `color`, and its strokes over them, as an SVG
     /// with `fill: currentColor` draws it (a rating's filled star). Each closed shape is filled as
     /// a fan from its center, so it suits shapes that are star-shaped around their center: stars,
     /// circles, hearts.
     pub fn paint_filled(self, painter: &Painter, rect: Rect, color: Color32) {
-        let side = rect.width().min(rect.height());
-        let scale = side / 24.0;
-        let origin = rect.center() - Vec2::splat(side / 2.0);
-        for subpath in path::flatten(self.path(), 0.25) {
-            if !subpath.closed || subpath.points.len() < 3 {
-                continue;
+        let view = ViewBox::new(rect);
+        for stroke in self.strokes() {
+            for subpath in path::flatten(stroke.d, 0.25) {
+                if subpath.closed && subpath.points.len() >= 3 {
+                    draw::fan(painter, &view.points(&subpath.points), color);
+                }
             }
-            let points: Vec<Pos2> = subpath
-                .points
-                .iter()
-                .map(|point| origin + point.to_vec2() * scale)
-                .collect();
-            let center = Rect::from_points(&points).center();
-            let mut mesh = egui::Mesh::default();
-            mesh.colored_vertex(center, color);
-            for point in &points {
-                mesh.colored_vertex(*point, color);
-            }
-            let count = u32::try_from(points.len()).unwrap_or(u32::MAX);
-            for index in 0..count {
-                mesh.add_triangle(0, 1 + index, 1 + (index + 1) % count);
-            }
-            painter.add(Shape::mesh(mesh));
         }
         self.paint(painter, rect, color);
     }
@@ -89,12 +114,13 @@ impl Glyph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Pos2;
 
     // RC-GLYPH-1.2: every glyph's path data parses into strokes inside its view box.
     #[test]
     fn every_glyph_parses_inside_its_view_box() {
         for glyph in Glyph::ALL {
-            let subpaths = path::flatten(glyph.path(), 0.25);
+            let subpaths = path::flatten(&glyph.path(), 0.25);
             assert!(!subpaths.is_empty(), "{} drew nothing", glyph.name());
             for point in subpaths.iter().flat_map(|subpath| &subpath.points) {
                 assert!(
@@ -108,7 +134,7 @@ mod tests {
 
     #[test]
     fn check_is_one_open_stroke_through_its_corners() {
-        let subpaths = path::flatten(Glyph::Check.path(), 0.25);
+        let subpaths = path::flatten(&Glyph::Check.path(), 0.25);
         assert_eq!(subpaths.len(), 1);
         assert!(!subpaths[0].closed);
         assert_eq!(
@@ -119,5 +145,101 @@ mod tests {
                 Pos2::new(19.5, 5.25)
             ]
         );
+    }
+
+    // RC-GLYPH-2.1: every provider name has a glyph, once.
+    #[test]
+    fn provider_names_find_their_glyphs() {
+        assert_eq!(Glyph::NAMED.len(), 190);
+        for (index, (name, _)) in Glyph::NAMED.iter().enumerate() {
+            assert!(
+                !Glyph::NAMED[..index].iter().any(|(other, _)| other == name),
+                "{name} twice"
+            );
+        }
+        assert_eq!(Glyph::named("file-pdf"), Some(Glyph::DocumentPdf));
+        assert_eq!(
+            Glyph::named("file-circuit-board"),
+            Some(Glyph::CircuitBoard)
+        );
+        assert_eq!(Glyph::named("table-border-top"), Some(Glyph::BorderTop));
+        assert_eq!(
+            Glyph::named("text-align-justify"),
+            Some(Glyph::TextAlignJustify)
+        );
+        assert_eq!(Glyph::named("orbit"), Some(Glyph::Orbit));
+        assert_eq!(Glyph::named("no-such-glyph"), None);
+    }
+
+    /// The shapes `glyph` paints in `color` into a 24 point rect.
+    fn painted(glyph: Glyph, color: Color32) -> Vec<egui::Shape> {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            glyph.paint(
+                &painter,
+                Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(24.0)),
+                color,
+            );
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .into_iter()
+            .map(|clipped| clipped.shape)
+            .collect()
+    }
+
+    fn colors(shapes: &[egui::Shape]) -> Vec<Color32> {
+        let mut found = Vec::new();
+        for shape in shapes {
+            match shape {
+                egui::Shape::Path(path) => {
+                    found.push(path.fill);
+                    if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
+                        found.push(color);
+                    }
+                }
+                egui::Shape::Circle(circle) => found.push(circle.fill),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    // RC-GLYPH-1.4: the full-color file glyphs keep their colors whatever the drawing color.
+    #[test]
+    fn full_color_glyphs_keep_their_colors() {
+        let board = colors(&painted(Glyph::CircuitBoard, Color32::WHITE));
+        assert!(
+            board.contains(&Color32::from_rgb(0x2e, 0x7d, 0x32)),
+            "the green board"
+        );
+        assert!(
+            board.contains(&Color32::from_rgb(0xf5, 0xc0, 0x4a)),
+            "the gold pads"
+        );
+        assert!(!board.contains(&Color32::WHITE));
+        let sheet = colors(&painted(Glyph::Schematic, Color32::WHITE));
+        assert!(
+            sheet.contains(&Color32::from_rgb(0xec, 0xe3, 0xd0)),
+            "the cream sheet"
+        );
+        assert!(
+            sheet.contains(&Color32::from_rgb(0xc6, 0x28, 0x39)),
+            "the red pins"
+        );
+        assert!(Glyph::CircuitBoard.is_full_color() && !Glyph::DocumentPdf.is_full_color());
+        // Other glyphs take the drawing color.
+        assert!(colors(&painted(Glyph::Check, Color32::RED)).contains(&Color32::RED));
+    }
+
+    // RC-GLYPH-1.4: a dashed stroke draws many short dashes, a solid one a single line.
+    #[test]
+    fn border_glyphs_draw_their_dotted_grid() {
+        let none = painted(Glyph::BorderNone, Color32::RED);
+        let top = painted(Glyph::BorderTop, Color32::RED);
+        assert!(none.len() > 20, "dots, got {}", none.len());
+        assert!(top.len() > none.len());
     }
 }

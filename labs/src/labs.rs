@@ -1387,7 +1387,9 @@ impl Lab {
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
-            Self::Glyphs => "Every built-in glyph, drawn from ui-components' path data.",
+            Self::Glyphs => {
+                "Every glyph of ui-components by name, the full-color file glyphs and the animated tool glyphs."
+            }
         }
     }
 
@@ -1591,7 +1593,7 @@ impl Lab {
             Self::LoadingOverlay => overlay_labs::loading_overlay(ui, &mut state.overlay),
             Self::Tour => overlay_labs::tour(ui, &mut state.overlay),
             Self::Tokens => tokens(ui),
-            Self::Glyphs => glyphs(ui),
+            Self::Glyphs => crate::glyph_labs::glyphs(ui),
         }
         let events: Vec<&String> = state
             .events
@@ -2659,28 +2661,4 @@ fn tokens(ui: &mut Ui) {
             }
         });
     });
-}
-
-fn glyphs(ui: &mut Ui) {
-    section(
-        ui,
-        "Every glyph",
-        "Heroicons outline and the glyphs ui-components adds, 20 px with a 1.5 stroke.",
-        |ui| {
-            let theme = Theme::of(ui);
-            egui::Grid::new("glyphs")
-                .spacing([8.0, 8.0])
-                .show(ui, |ui| {
-                    for (index, glyph) in Glyph::ALL.into_iter().enumerate() {
-                        let (rect, response) =
-                            ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
-                        glyph.paint(ui.painter(), rect.shrink(6.0), theme.text());
-                        let _ = response.tooltip(glyph.name());
-                        if index % 20 == 19 {
-                            ui.end_row();
-                        }
-                    }
-                });
-        },
-    );
 }

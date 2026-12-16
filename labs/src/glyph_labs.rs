@@ -1,0 +1,236 @@
+//! The glyphs lab: every glyph of ui-components by its provider name, the full-color file glyphs,
+//! the animated tool glyphs live and frame by frame, running tool calls that show them, and every
+//! drawn glyph by its source name (RC-GLYPH).
+
+use egui::{Rect, Sense, Ui, vec2};
+use rusty_components::{
+    AnimatedGlyph, ChatSteps, ChatToolCall, ChatToolKind, Glyph, ToolCallData, ToolCallStatus,
+    ToolCallVariant,
+};
+use rusty_theme::{Theme, Weight};
+
+use crate::section::{caption, section};
+
+/// The kinds of tool call, each with a sample call.
+const KINDS: [(ChatToolKind, &str, &str); 6] = [
+    (ChatToolKind::Read, "read_file", "notes/plan.md"),
+    (ChatToolKind::Command, "run_command", "cargo test"),
+    (ChatToolKind::Search, "search_files", "\"invoice\""),
+    (ChatToolKind::Fetch, "fetch_page", "example.com/weather"),
+    (ChatToolKind::Other, "translate", "three paragraphs"),
+    (ChatToolKind::Edit, "edit_file", "notes/plan.md"),
+];
+
+/// Draws the glyphs lab.
+pub fn glyphs(ui: &mut Ui) {
+    named(ui);
+    full_color(ui);
+    animated(ui);
+    running_calls(ui);
+    drawn(ui);
+}
+
+/// One cell: the glyph at 24 px over its name, the name also its tooltip.
+fn cell(ui: &mut Ui, name: &str, paint: impl FnOnce(&Ui, Rect)) {
+    let theme = Theme::of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(104.0, 56.0), Sense::hover());
+    let glyph = Rect::from_center_size(rect.center_top() + vec2(0.0, 18.0), vec2(24.0, 24.0));
+    paint(ui, glyph);
+    ui.painter().text(
+        rect.center_bottom() - vec2(0.0, 8.0),
+        egui::Align2::CENTER_CENTER,
+        name,
+        theme.font(theme.tokens.font_size_xs, Weight::Regular),
+        theme.muted(),
+    );
+    let _ = response.on_hover_text(name);
+}
+
+/// Cells in rows that fill the width.
+fn cells<T>(
+    ui: &mut Ui,
+    id: &str,
+    items: impl IntoIterator<Item = T>,
+    mut draw: impl FnMut(&mut Ui, T),
+) {
+    let columns = ((ui.available_width() / 108.0).floor() as usize).max(1);
+    egui::Grid::new(id).spacing([4.0, 4.0]).show(ui, |ui| {
+        for (index, item) in items.into_iter().enumerate() {
+            draw(ui, item);
+            if index % columns == columns - 1 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
+fn named(ui: &mut Ui) {
+    section(
+        ui,
+        "Every glyph by name",
+        "The 190 provider names of ui-components (GlyphName), each drawn at 24 px with a 1.5 stroke in the text color. Glyph::named finds a glyph by its name.",
+        |ui| {
+            let color = Theme::of(ui).text();
+            cells(ui, "named", Glyph::NAMED, |ui, (name, glyph)| {
+                cell(ui, name, |ui, rect| glyph.paint(ui.painter(), rect, color));
+            });
+        },
+    );
+}
+
+fn full_color(ui: &mut Ui) {
+    section(
+        ui,
+        "File glyphs, full color",
+        "The circuit board and the schematic keep their own colors in every theme; the other file badges take the text color. Shown at 24, 32 and 48 px.",
+        |ui| {
+            let color = Theme::of(ui).text();
+            let files = Glyph::NAMED.into_iter().filter(|(name, _)| {
+                name.starts_with("file") || *name == "image" || *name == "audio"
+            });
+            for size in [24.0, 32.0, 48.0] {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(16.0, 8.0);
+                    for (name, glyph) in files.clone() {
+                        let (rect, response) =
+                            ui.allocate_exact_size(vec2(size, size), Sense::hover());
+                        glyph.paint(ui.painter(), rect, color);
+                        let _ = response.on_hover_text(name);
+                    }
+                });
+                ui.add_space(8.0);
+            }
+            caption(ui, "file-circuit-board and file-schematic, large:");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(24.0, 8.0);
+                for glyph in [Glyph::CircuitBoard, Glyph::Schematic] {
+                    let (rect, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
+                    glyph.paint(ui.painter(), rect, color);
+                }
+            });
+        },
+    );
+}
+
+fn animated(ui: &mut Ui) {
+    section(
+        ui,
+        "Animated tool glyphs",
+        "What a running tool call shows in place of the spinner: the document assembles, the terminal prints, the magnifier reads, the globe turns and sends links, the wrench turns a nut. Live at 24 and 48 px, then eight frames of one loop. Under reduced motion they rest on their first frame.",
+        |ui| {
+            let theme = Theme::of(ui);
+            let color = theme.text();
+            for glyph in AnimatedGlyph::ALL {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(16.0, 8.0);
+                    let (label, _) = ui.allocate_exact_size(vec2(72.0, 48.0), Sense::hover());
+                    ui.painter().text(
+                        label.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        glyph.name(),
+                        theme.font(theme.tokens.font_size_sm, Weight::Medium),
+                        color,
+                    );
+                    for size in [24.0, 48.0] {
+                        let (rect, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+                        glyph.paint(
+                            ui,
+                            Rect::from_center_size(rect.center(), vec2(size, size)),
+                            color,
+                        );
+                    }
+                    ui.separator();
+                    for frame in 0..8 {
+                        let (rect, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+                        #[allow(clippy::cast_precision_loss)]
+                        let seconds = glyph.period() * frame as f32 / 8.0;
+                        ui.painter().rect_stroke(
+                            rect,
+                            rusty_components::theme::radius(theme.tokens.radius_sm),
+                            egui::Stroke::new(1.0, theme.border()),
+                            egui::StrokeKind::Inside,
+                        );
+                        glyph.paint_at(ui.painter(), rect.shrink(6.0), color, seconds);
+                    }
+                });
+                ui.add_space(4.0);
+            }
+        },
+    );
+}
+
+fn running_calls(ui: &mut Ui) {
+    section(
+        ui,
+        "Running tool calls",
+        "Each kind's call while it runs: an animated glyph in the accent color for every kind but edit, which keeps the spinner. The last group of steps shows its latest running call's glyph; turning animated tool glyphs off brings the spinner back.",
+        |ui| {
+            for (kind, name, target) in KINDS {
+                let call = ToolCallData {
+                    id: name.to_owned(),
+                    name: name.to_owned(),
+                    target: Some(target.to_owned()),
+                    kind,
+                    status: ToolCallStatus::Running,
+                    ..ToolCallData::default()
+                };
+                ui.push_id(name, |ui| ChatToolCall::new(&call).show(ui));
+                ui.add_space(6.0);
+            }
+            caption(ui, "As rows in a group of steps:");
+            let mut open = Some(true);
+            let response = ChatSteps::new("running-steps")
+                .running(true)
+                .running_kind(Some(ChatToolKind::Fetch))
+                .expanded(&mut open)
+                .show(ui, |ui| {
+                    for (kind, name, target) in KINDS.into_iter().take(4) {
+                        let call = ToolCallData {
+                            id: name.to_owned(),
+                            name: name.to_owned(),
+                            target: Some(target.to_owned()),
+                            kind,
+                            status: if kind == ChatToolKind::Fetch {
+                                ToolCallStatus::Running
+                            } else {
+                                ToolCallStatus::Succeeded
+                            },
+                            ..ToolCallData::default()
+                        };
+                        ui.push_id(name, |ui| {
+                            ChatToolCall::new(&call)
+                                .variant(ToolCallVariant::Row)
+                                .show(ui)
+                        });
+                    }
+                });
+            let _ = response;
+            caption(ui, "With animated glyphs off:");
+            let call = ToolCallData {
+                id: "still".to_owned(),
+                name: "fetch_page".to_owned(),
+                target: Some("example.com".to_owned()),
+                kind: ChatToolKind::Fetch,
+                status: ToolCallStatus::Running,
+                ..ToolCallData::default()
+            };
+            ChatToolCall::new(&call).animates_glyph(false).show(ui);
+        },
+    );
+}
+
+fn drawn(ui: &mut Ui) {
+    section(
+        ui,
+        "Every drawn glyph",
+        "All 185 glyphs by their source name in ui-components (Heroicons outline, the library's own, the text and table glyphs, the file badges and the glyphs drawn from several strokes). Some stand for several provider names.",
+        |ui| {
+            let color = Theme::of(ui).text();
+            cells(ui, "drawn", Glyph::ALL, |ui, glyph| {
+                cell(ui, glyph.name(), |ui, rect| {
+                    glyph.paint(ui.painter(), rect, color);
+                });
+            });
+        },
+    );
+}

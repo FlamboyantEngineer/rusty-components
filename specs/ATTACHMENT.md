@@ -25,7 +25,7 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
   replaced address shows again.
 - **1.3** Any other attachment is a chip (220px, `padding: 6px 6px 6px 10px`, surface, border,
   `--ref-radius`): its type glyph (PDFs in the danger tone, archives in the warning tone, images
-  in the accent ink, others muted: document, archive and text badges, else the media family's
+  in the accent ink, others muted: the PDF document, archive and text badges, else the media family's
   badge), its name in medium weight, cut with an ellipsis, and its size from `format_bytes`,
   small and muted.
 - **1.4** An uploading attachment shows a small progress bar named `attachmentUploading` at
