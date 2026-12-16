@@ -36,6 +36,7 @@ use self::catalog::{
 };
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
 
@@ -80,8 +81,6 @@ const TONE_SIZE: f32 = 22.0;
 const TONE_GAP: f32 = 1.0;
 /// `.ui-emoji-picker__message { padding: 16px }`
 const MESSAGE_PADDING: f32 = 16.0;
-/// React Aria's typeahead forgets typed letters after a second.
-const TYPEAHEAD_TIMEOUT: f64 = 1.0;
 /// The raised hand each skin tone radio shows.
 const TONE_HAND: &str = "\u{270B}";
 
@@ -198,8 +197,7 @@ struct PickerMemory {
     /// The picker's own recent list and tone, when the owner holds none.
     recent: Vec<String>,
     tone: SkinTone,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     /// Scroll the active emoji into view when the grid draws.
     reveal: bool,
     offset: f32,
@@ -1236,15 +1234,7 @@ fn paint_cell(
 fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Option<usize> {
     let at = memory.active;
     let last = entries.len().checked_sub(1)?;
-    let (left, right, up, down, home, end, now, typed) = ui.input(|i| {
-        let typed: String = i
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                egui::Event::Text(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
+    let (left, right, up, down, home, end) = ui.input(|i| {
         (
             i.key_pressed(Key::ArrowLeft),
             i.key_pressed(Key::ArrowRight),
@@ -1252,8 +1242,6 @@ fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Opt
             i.key_pressed(Key::ArrowDown),
             i.key_pressed(Key::Home),
             i.key_pressed(Key::End),
-            i.time,
-            typed,
         )
     });
     if left {
@@ -1276,28 +1264,21 @@ fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Opt
     if end {
         return Some(last);
     }
-    if typed.trim().is_empty() {
+    // Labels are built only on a pass with typed text.
+    if !ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_)))) {
         return None;
     }
-    if now - memory.typed_at > TYPEAHEAD_TIMEOUT {
-        memory.typed.clear();
-    }
-    memory.typed.push_str(&typed.to_lowercase());
-    memory.typed_at = now;
-    let starts = |index: usize| {
-        entries[index]
-            .label()
-            .to_lowercase()
-            .starts_with(&memory.typed)
-    };
-    let from = if memory.typed.chars().count() == 1 {
-        at + 1
-    } else {
-        at
-    };
-    (from..entries.len())
-        .chain(0..from.min(entries.len()))
-        .find(|&index| starts(index))
+    let labels: Vec<String> = entries.iter().map(EmojiEntry::label).collect();
+    memory
+        .typeahead
+        .step(
+            ui,
+            TYPEAHEAD_PAUSE,
+            TypeaheadFold::Lowercase,
+            at,
+            labels.len(),
+            |index| Some(labels[index].as_str()),
+        )
         .filter(|&index| index != at)
 }
 

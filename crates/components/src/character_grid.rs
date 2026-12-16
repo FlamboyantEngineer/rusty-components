@@ -11,6 +11,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
 use crate::{SearchField, strings};
 
@@ -196,9 +197,8 @@ struct GridMemory {
     preview: Option<String>,
     /// The grid's own recent list, when the owner holds none.
     recent: Vec<String>,
-    /// Typed letters that move focus to a name, and when the last one came.
-    typed: String,
-    typed_at: f64,
+    /// Typed letters that move focus to a name.
+    typeahead: Typeahead,
     /// A cell that focus moved to by key, to scroll into view when drawn.
     reveal: Option<Id>,
     focused_once: bool,
@@ -246,8 +246,6 @@ const PREVIEW_PADDING_TOP: f32 = 6.0;
 const MESSAGE_PADDING: f32 = 16.0;
 /// `grid-template-columns: repeat(8, minmax(0, 1fr))`
 const DEFAULT_COLUMNS: usize = 8;
-/// React Aria's typeahead forgets typed letters after a second.
-const TYPEAHEAD_TIMEOUT: f64 = 1.0;
 
 /// Chooses a character from the caller's categories: a search field, one grid of headed
 /// sections with the recently chosen characters first, and a preview naming the character under
@@ -615,15 +613,7 @@ impl<'a> CharacterGrid<'a> {
         at: usize,
     ) -> Option<usize> {
         let place = places[at];
-        let (left, right, up, down, home, end, now, typed) = ui.input(|i| {
-            let typed: String = i
-                .events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Text(text) => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect();
+        let (left, right, up, down, home, end) = ui.input(|i| {
             (
                 i.key_pressed(Key::ArrowLeft),
                 i.key_pressed(Key::ArrowRight),
@@ -631,8 +621,6 @@ impl<'a> CharacterGrid<'a> {
                 i.key_pressed(Key::ArrowDown),
                 i.key_pressed(Key::Home),
                 i.key_pressed(Key::End),
-                i.time,
-                typed,
             )
         });
         let row_target = |row: usize| {
@@ -663,30 +651,20 @@ impl<'a> CharacterGrid<'a> {
         if end {
             return places.len().checked_sub(1);
         }
-        if typed.trim().is_empty() {
-            return None;
-        }
-        if now - memory.typed_at > TYPEAHEAD_TIMEOUT {
-            memory.typed.clear();
-        }
-        memory.typed.push_str(&typed.to_lowercase());
-        memory.typed_at = now;
-        let starts = |p: usize| {
-            let place = places[p];
-            sections[place.section].1[place.index]
-                .name
-                .to_lowercase()
-                .starts_with(&memory.typed)
-        };
         // From the focused cell on, wrapping, so the same letter steps through the names.
-        let from = if memory.typed.chars().count() == 1 {
-            at + 1
-        } else {
-            at
-        };
-        (from..places.len())
-            .chain(0..from)
-            .find(|&p| starts(p))
+        memory
+            .typeahead
+            .step(
+                ui,
+                TYPEAHEAD_PAUSE,
+                TypeaheadFold::Lowercase,
+                at,
+                places.len(),
+                |p| {
+                    let place = places[p];
+                    Some(sections[place.section].1[place.index].name.as_str())
+                },
+            )
             .filter(|&p| p != at)
     }
 
