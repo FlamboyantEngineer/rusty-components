@@ -136,13 +136,24 @@ impl CardGrid {
 
     /// Shows the cards of `items`; `content` draws one, usually a [`crate::Card`] given the
     /// slot's selection.
-    #[allow(clippy::too_many_lines)] // Layout, presses, then keys.
     pub fn show(
         self,
         ui: &mut Ui,
         items: &[CardGridItem],
         selection: &mut BTreeSet<String>,
         mut content: impl FnMut(&mut Ui, &CardGridItem, CardGridSlot),
+    ) -> CardGridResponse {
+        self.show_dyn(ui, items, selection, &mut content)
+    }
+
+    /// [`CardGrid::show`]'s body, compiled once for every caller's `content`.
+    #[allow(clippy::too_many_lines)] // Layout, presses, then keys.
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        items: &[CardGridItem],
+        selection: &mut BTreeSet<String>,
+        content: &mut dyn FnMut(&mut Ui, &CardGridItem, CardGridSlot),
     ) -> CardGridResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);

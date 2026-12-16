@@ -64,6 +64,9 @@ pub struct TabsResponse<T> {
 /// More entries for a tab's menu, after the standard ones.
 type MenuExtra<'a, T> = Box<dyn FnMut(&mut Menu<'_>, &T) + 'a>;
 
+/// [`MenuExtra`] by tab index, as the strip calls it.
+type IndexMenu<'a> = dyn FnMut(&mut Menu<'_>, usize) + 'a;
+
 /// A row of tabs with an underline under the selected one; the caller shows the selected tab's
 /// panel below it (RC-TABS-1). Reordering and closing are opt-in (RC-TABS-2, RC-TABS-3).
 #[must_use = "show it with `tabs.show(ui)` or add it with `ui.add(tabs)`"]
@@ -165,21 +168,160 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         self
     }
 
+    /// Shows the tabs and reports what the reader asked of them.
+    pub fn show(self, ui: &mut Ui) -> TabsResponse<T> {
+        let Self {
+            current,
+            items,
+            size,
+            icons,
+            descriptions,
+            reorder,
+            closable,
+            pinned,
+            mut menu,
+        } = self;
+        let selected = items.iter().position(|(value, _)| value == &*current);
+        let labels: Vec<&WidgetText> = items.iter().map(|(_, label)| label).collect();
+        let strip = Strip {
+            labels: &labels,
+            size,
+            icons: &icons,
+            descriptions: &descriptions,
+            reorder,
+            closable,
+            pinned: &pinned,
+            has_extra: menu.is_some(),
+        };
+        let values = &items;
+        let mut extra = menu.as_mut().map(|menu| {
+            move |entries: &mut Menu<'_>, index: usize| menu(entries, &values[index].0)
+        });
+        let out = strip.show(
+            ui,
+            selected,
+            extra.as_mut().map(|extra| extra as &mut IndexMenu<'_>),
+        );
+        let StripResponse {
+            response: mut group,
+            pick,
+            moved,
+            removal,
+            keyed_removal,
+            mut focus_next,
+        } = out;
+        let key = |index: usize| items[index].0.clone();
+        if let Some(index) = pick
+            && let Some((value, _)) = items.get(index)
+            && *current != *value
+        {
+            *current = value.clone();
+            group.mark_changed();
+        }
+        let moved = moved.map(|(index, target, position)| TabMove {
+            key: key(index),
+            target: key(target),
+            position,
+        });
+        let removal = removal.map(|(kind, index, keys)| TabRemoval {
+            kind,
+            key: key(index),
+            keys: keys.into_iter().map(key).collect(),
+        });
+        if let Some(removal) = &removal {
+            select_survivor(current, &items, removal, &mut group);
+            if keyed_removal {
+                focus_next = survivor_index(current, &items, removal);
+            }
+        }
+        if let Some(next) = focus_next {
+            ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+        }
+        TabsResponse {
+            response: group,
+            moved,
+            removal,
+        }
+    }
+}
+
+/// Moves the selection off closing tabs: to the next tab that stays, else the one before it
+/// (RC-TABS-3.5).
+fn select_survivor<T: PartialEq + Clone>(
+    current: &mut T,
+    items: &[(T, WidgetText)],
+    removal: &TabRemoval<T>,
+    group: &mut Response,
+) {
+    if !removal.keys.contains(current) {
+        return;
+    }
+    let Some(at) = items.iter().position(|(value, _)| value == &*current) else {
+        return;
+    };
+    let stays = |(value, _): &&(T, WidgetText)| !removal.keys.contains(value);
+    let next = items[at..]
+        .iter()
+        .find(stays)
+        .or_else(|| items[..at].iter().rev().find(stays));
+    if let Some((value, _)) = next {
+        *current = value.clone();
+        group.mark_changed();
+    }
+}
+
+/// Where the selected tab will sit once the closing tabs leave.
+fn survivor_index<T: PartialEq>(
+    current: &T,
+    items: &[(T, WidgetText)],
+    removal: &TabRemoval<T>,
+) -> Option<usize> {
+    items
+        .iter()
+        .filter(|(value, _)| !removal.keys.contains(value))
+        .position(|(value, _)| value == current)
+}
+
+/// What a pass of the strip reports, by tab index.
+struct StripResponse {
+    response: Response,
+    pick: Option<usize>,
+    moved: Option<(usize, usize, DropPosition)>,
+    removal: Option<(TabRemovalKind, usize, Vec<usize>)>,
+    keyed_removal: bool,
+    focus_next: Option<usize>,
+}
+
+/// The tab strip's drawing and keys, shared by every tab value type: it works on indices and
+/// the shell maps them back to values.
+struct Strip<'s> {
+    labels: &'s [&'s WidgetText],
+    size: Size,
+    icons: &'s [Option<Glyph>],
+    descriptions: &'s [Option<String>],
+    reorder: bool,
+    closable: bool,
+    pinned: &'s [bool],
+    has_extra: bool,
+}
+
+impl Strip<'_> {
     fn closes(&self, index: usize) -> bool {
         self.closable && !self.pinned.get(index).copied().unwrap_or(false)
     }
 
     fn has_menu(&self) -> bool {
-        self.closable || self.menu.is_some()
+        self.closable || self.has_extra
     }
 
     /// The close request `kind` from the tab at `index`, if it names any tab.
-    fn removal(&self, kind: TabRemovalKind, index: usize) -> Option<TabRemoval<T>> {
-        let keys: Vec<T> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|&(at, _)| {
+    fn removal(
+        &self,
+        kind: TabRemovalKind,
+        index: usize,
+    ) -> Option<(TabRemovalKind, usize, Vec<usize>)> {
+        let keys: Vec<usize> = (0..self.labels.len())
+            .filter(|&at| {
                 self.closes(at)
                     && match kind {
                         TabRemovalKind::Close => at == index,
@@ -187,29 +329,30 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                         TabRemovalKind::CloseAll => true,
                     }
             })
-            .map(|(_, (value, _))| value.clone())
             .collect();
-        (!keys.is_empty()).then(|| TabRemoval {
-            kind,
-            key: self.items[index].0.clone(),
-            keys,
-        })
+        (!keys.is_empty()).then_some((kind, index, keys))
     }
 
     /// The move of the tab at `index` beside `target`, unless it would stay where it is.
-    fn tab_move(&self, index: usize, target: usize, position: DropPosition) -> Option<TabMove<T>> {
+    fn tab_move(
+        &self,
+        index: usize,
+        target: usize,
+        position: DropPosition,
+    ) -> Option<(usize, usize, DropPosition)> {
         let stays = target == index
             || (position == DropPosition::Before && target == index + 1)
             || (position == DropPosition::After && target + 1 == index);
-        (!stays && target < self.items.len()).then(|| TabMove {
-            key: self.items[index].0.clone(),
-            target: self.items[target].0.clone(),
-            position,
-        })
+        (!stays && target < self.labels.len()).then_some((index, target, position))
     }
 
-    /// Shows the tabs and reports what the reader asked of them.
-    pub fn show(mut self, ui: &mut Ui) -> TabsResponse<T> {
+    /// Shows the strip and reports, by index, what the reader asked of it.
+    fn show(
+        &self,
+        ui: &mut Ui,
+        selected_index: Option<usize>,
+        mut extra: Option<&mut IndexMenu<'_>>,
+    ) -> StripResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let (height, padding, font_size) = match self.size {
@@ -217,25 +360,21 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             Size::Md => (36.0, 12.0, tokens.font_size_md),
             Size::Lg => (42.0, 16.0, tokens.font_size),
         };
-        let selected_index = self
-            .items
-            .iter()
-            .position(|(value, _)| value == self.current);
         // Each tab reserves its strong width, so selecting one never moves the others.
         let strong: Vec<_> = self
-            .items
+            .labels
             .iter()
-            .map(|(_, label)| galley(ui, label.clone(), theme.font(font_size, Weight::Strong)))
+            .map(|label| galley(ui, (*label).clone(), theme.font(font_size, Weight::Strong)))
             .collect();
         let width = ui.available_width();
-        let (list, mut group) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let (list, group) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         group.widget_info(|| WidgetInfo::new(Role::TabList));
         ui.painter().hline(
             list.x_range(),
             list.max.y - 0.5,
             Stroke::new(1.0, theme.border()),
         );
-        let count = self.items.len();
+        let count = self.labels.len();
         let enabled = ui.is_enabled();
         let reorder = self.reorder && enabled;
         // .ui-tabs__tab { gap: 6px } before .ui-tabs__remove { width: 16px; margin-inline-end: -4px }
@@ -295,9 +434,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                 let mut focus_next = None;
                 let mut drag = None;
                 let mut selected_rect = None;
-                for (index, ((_, label_text), reserved)) in
-                    self.items.iter().zip(&strong).enumerate()
-                {
+                for (index, (label_text, reserved)) in self.labels.iter().zip(&strong).enumerate() {
                     let rect = rects[index];
                     let id = group.id.with(index);
                     let sense = match (enabled, reorder) {
@@ -427,12 +564,11 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                             this_closes: closes,
                             others_close: (0..count).any(|at| at != index && self.closes(at)),
                         };
-                        let value = &self.items[index].0;
                         let by_pointer = crate::context_menu(&response, |menu| {
-                            tab_menu(menu, &facts, self.menu.as_mut(), value)
+                            tab_menu(menu, &facts, &mut extra, index)
                         });
                         let by_keys = keyed_context_menu(&response, keyed_menu, |menu| {
-                            tab_menu(menu, &facts, self.menu.as_mut(), value)
+                            tab_menu(menu, &facts, &mut extra, index)
                         });
                         menu_open = by_pointer.is_some() || by_keys.is_some();
                         match by_pointer.flatten().or(by_keys.flatten()) {
@@ -485,7 +621,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                     } else {
                         galley(
                             ui,
-                            label_text.clone(),
+                            (*label_text).clone(),
                             theme.font(font_size, Weight::Regular),
                         )
                     };
@@ -593,69 +729,24 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         // While the pointer is over a strip that scrolls, the wheel stays with it, even at its ends
         // (UIC-TABS-2.4).
         crate::common::hold_strip_wheel(ui, &strip, 0);
-        let (pick, moved, removal, keyed_removal, mut focus_next) = strip.inner;
-        if let Some(index) = pick
-            && let Some((value, _)) = self.items.get(index)
-            && *self.current != *value
-        {
-            *self.current = value.clone();
-            group.mark_changed();
-        }
-        if let Some(removal) = &removal {
-            self.select_survivor(removal, &mut group);
-            if keyed_removal {
-                focus_next = self.survivor_index(removal);
-            }
-        }
-        if let Some(next) = focus_next {
-            ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
-        }
-        TabsResponse {
+        let (pick, moved, removal, keyed_removal, focus_next) = strip.inner;
+        StripResponse {
             response: group,
+            pick,
             moved,
             removal,
+            keyed_removal,
+            focus_next,
         }
-    }
-
-    /// Moves the selection off closing tabs: to the next tab that stays, else the one before it
-    /// (RC-TABS-3.5).
-    fn select_survivor(&mut self, removal: &TabRemoval<T>, group: &mut Response) {
-        if !removal.keys.contains(self.current) {
-            return;
-        }
-        let Some(at) = self
-            .items
-            .iter()
-            .position(|(value, _)| value == self.current)
-        else {
-            return;
-        };
-        let stays = |(value, _): &&(T, WidgetText)| !removal.keys.contains(value);
-        let next = self.items[at..]
-            .iter()
-            .find(stays)
-            .or_else(|| self.items[..at].iter().rev().find(stays));
-        if let Some((value, _)) = next {
-            *self.current = value.clone();
-            group.mark_changed();
-        }
-    }
-
-    /// Where the selected tab will sit once the closing tabs leave.
-    fn survivor_index(&self, removal: &TabRemoval<T>) -> Option<usize> {
-        self.items
-            .iter()
-            .filter(|(value, _)| !removal.keys.contains(value))
-            .position(|(value, _)| value == self.current)
     }
 }
 
 /// The standard entries of a tab's menu, then the caller's (RC-TABS-3.3).
-fn tab_menu<T>(
+fn tab_menu(
     menu: &mut Menu<'_>,
     facts: &MenuFacts,
-    extra: Option<&mut MenuExtra<'_, T>>,
-    value: &T,
+    extra: &mut Option<&mut IndexMenu<'_>>,
+    index: usize,
 ) -> Option<MenuAction> {
     let mut action = None;
     if facts.reorder {
@@ -718,7 +809,7 @@ fn tab_menu<T>(
         if facts.reorder || facts.closable {
             menu.separator();
         }
-        extra(menu, value);
+        extra(menu, index);
     }
     action
 }
