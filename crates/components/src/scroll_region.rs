@@ -252,15 +252,37 @@ impl ScrollRegion {
     }
 
     /// Draws the region around `content`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one pass scrolls, measures and draws the bars"
-    )]
+    ///
+    /// # Panics
+    ///
+    /// Never: the region calls `content` exactly once.
     pub fn show<R>(
         self,
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> ScrollRegionResponse<R> {
+        let (mut content, mut inner) = (Some(content), None);
+        let shown = self.show_dyn(ui, &mut |ui| inner = content.take().map(|draw| draw(ui)));
+        ScrollRegionResponse {
+            inner: inner.expect("a scroll region draws its content once"),
+            viewport: shown.viewport,
+            content_size: shown.content_size,
+            offset: shown.offset,
+            overflow: shown.overflow,
+            edges: shown.edges,
+            scrolling: shown.scrolling,
+            hovering: shown.hovering,
+            top_reached: shown.top_reached,
+            bottom_reached: shown.bottom_reached,
+        }
+    }
+
+    /// [`ScrollRegion::show`]'s body, compiled once for every caller's `content`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass scrolls, measures and draws the bars"
+    )]
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> ScrollRegionResponse<()> {
         let theme = Theme::of(ui);
         let id = state_id(ui, self.id_salt);
         let mut state: RegionState = ui.ctx().data(|data| data.get_temp(id)).unwrap_or_default();
@@ -285,7 +307,7 @@ impl ScrollRegion {
         if let Some(offset) = self.jump.or(state.pending.take()) {
             area = area.scroll_offset(offset);
         }
-        let output = area.show(ui, content);
+        let output = area.show(ui, |ui| content(ui));
         let viewport = output.inner_rect;
         let content_size = output.content_size;
         let offset = output.state.clamped_offset();

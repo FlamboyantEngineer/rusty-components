@@ -731,6 +731,16 @@ impl EmptyState {
 
     /// Shows the notice, with `actions` (such as buttons) under the description.
     pub fn show(self, ui: &mut Ui, actions: impl FnOnce(&mut Ui)) -> Response {
+        let mut actions = Some(actions);
+        self.show_dyn(ui, &mut |ui| {
+            if let Some(draw) = actions.take() {
+                draw(ui);
+            }
+        })
+    }
+
+    /// [`EmptyState::show`]'s body, compiled once for every caller's `actions`.
+    fn show_dyn(self, ui: &mut Ui, actions: &mut dyn FnMut(&mut Ui)) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let level = self
