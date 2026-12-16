@@ -2,7 +2,7 @@
 //! editor and a message line; JSON checked as it is typed and formatted by a toolbar button; the
 //! text committed when focus leaves the field, with a restore button for a dirty value.
 
-use std::{cell::Cell, fmt};
+use std::{cell::Cell, fmt, sync::Arc};
 
 use egui::{IdSalt, Response, Ui};
 use rusty_theme::Size;
@@ -25,12 +25,13 @@ struct JsonCheck {
 /// parsing stops; text that parses is checked against `schema`, each problem marked where it is
 /// and the first reported with its line and column. Lines count from `first_line` as the gutter
 /// numbers them. Blank text has none.
-fn check_json(source: &str, first_line: usize, schema: Option<&JsonSchema>) -> JsonCheck {
+fn check_json(reading: &JsonReading, first_line: usize, schema: Option<&JsonSchema>) -> JsonCheck {
+    let source = reading.text.as_str();
     let none = || JsonCheck {
         diagnostics: Vec::new(),
         issue: None,
     };
-    if let Some(location) = json::find_error(source) {
+    if let Some(location) = reading.error {
         let line = location.line + first_line - 1;
         let message = strings::invalid_json_at(line, location.column);
         return JsonCheck {
@@ -38,14 +39,14 @@ fn check_json(source: &str, first_line: usize, schema: Option<&JsonSchema>) -> J
             issue: Some(Issue::error(message)),
         };
     }
-    let Some((schema, tree)) = schema.zip(json::tree::parse_tree(source)) else {
+    let Some((schema, tree)) = schema.zip(reading.tree.as_ref()) else {
         return none();
     };
     let place = |offset: usize| {
         let location = json::location_at(source, offset);
         (location.line + first_line - 1, location.column)
     };
-    let issues = json::schema::validate(&tree, schema);
+    let issues = json::schema::validate(tree, schema);
     let issue = issues.first().map(|first| {
         let (line, column) = place(first.start);
         Issue::error(strings::json_problem_at(line, column, &first.message))
@@ -63,9 +64,58 @@ fn check_json(source: &str, first_line: usize, schema: Option<&JsonSchema>) -> J
     JsonCheck { diagnostics, issue }
 }
 
+/// One reading of a JSON field's text, kept until the text changes so a frame neither
+/// tokenizes nor parses it again (RC-CODE-EDITOR-9.1, 10.1, 13.1).
+#[derive(Debug)]
+struct JsonReading {
+    text: String,
+    indent: usize,
+    /// It was read for a schema, with its tree.
+    with_tree: bool,
+    /// Where parsing stops, for text that does not parse.
+    error: Option<json::Location>,
+    /// The parsed text, read only for a field with a schema.
+    tree: Option<json::tree::Node>,
+    /// Format would change the text.
+    formattable: bool,
+}
+
+impl JsonReading {
+    fn new(text: &str, indent: usize, with_tree: bool) -> Self {
+        Self {
+            text: text.to_owned(),
+            indent,
+            with_tree,
+            error: json::find_error(text),
+            tree: with_tree.then(|| json::tree::parse_tree(text)).flatten(),
+            formattable: json::can_format(text, indent),
+        }
+    }
+
+    /// Last reading when it is of `text` as asked, else a new one, kept in `kept`.
+    fn of(kept: &mut Option<Arc<Self>>, text: &str, indent: usize, with_tree: bool) -> Arc<Self> {
+        match kept {
+            Some(reading)
+                if reading.indent == indent
+                    && (reading.with_tree || !with_tree)
+                    && reading.text == text =>
+            {
+                Arc::clone(reading)
+            }
+            _ => {
+                let reading = Arc::new(Self::new(text, indent, with_tree));
+                *kept = Some(Arc::clone(&reading));
+                reading
+            }
+        }
+    }
+}
+
 /// What a code field keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
+    /// The last reading of JSON text.
+    json: Option<Arc<JsonReading>>,
     /// The committed value while the caller does not control it.
     committed: Option<String>,
     /// Focus was inside the field (its text or its buttons) last frame.
@@ -370,7 +420,12 @@ impl<'a> CodeField<'a> {
         );
         let is_json = self.language.as_deref() == Some("json");
         let schema = self.schema.filter(|_| is_json);
-        let check = is_json.then(|| check_json(self.value, self.first_line_number, schema));
+        let with_tree = schema.is_some();
+        let reading =
+            is_json.then(|| JsonReading::of(&mut memory.json, self.value, self.indent, with_tree));
+        let check = reading
+            .as_deref()
+            .map(|reading| check_json(reading, self.first_line_number, schema));
         let diagnostics: Vec<CodeDiagnostic> = check
             .iter()
             .flat_map(|check| check.diagnostics.iter().cloned())
@@ -380,7 +435,8 @@ impl<'a> CodeField<'a> {
         // The toolbar: the Format button of an editable JSON field (disabled with the field, so
         // disabling never changes its size), then the restore button of a dirty one.
         let has_format = is_json && !self.read_only;
-        let formattable = has_format && enabled && json::can_format(self.value, self.indent);
+        let formattable =
+            has_format && enabled && reading.as_ref().is_some_and(|reading| reading.formattable);
         let dirty_before = !locked && *self.value != committed;
         let show_restore = self.show_restore_button && dirty_before;
         let format_pressed = Cell::new(false);
@@ -412,10 +468,10 @@ impl<'a> CodeField<'a> {
         let schema_completions = |request: &CompletionRequest<'_>| -> Option<CompletionAnswer> {
             schema.and_then(|schema| json::complete::complete(schema, request))
         };
-        let source = schema.map(|_| self.value.clone());
+        let source = reading.clone().filter(|_| schema.is_some());
         let schema_hover = move |offset: usize| {
             let source = source.as_deref()?;
-            schema.and_then(|schema| json::complete::describe_at(schema, source, offset))
+            schema.and_then(|schema| json::complete::describe_at(schema, &source.text, offset))
         };
         let invalid_before = check.as_ref().is_some_and(|check| check.issue.is_some());
         let mut editor = CodeEditor::new(&mut *self.value)
@@ -502,7 +558,21 @@ impl<'a> CodeField<'a> {
 
         // RC-CODE-EDITOR-9.1: the JSON check runs before the caller's; else the caller's first
         // error diagnostic makes the field invalid.
-        let check = is_json.then(|| check_json(self.value, self.first_line_number, schema));
+        // The text may have changed in the editor, by Format or by restore: read it again only
+        // then.
+        let check = match check {
+            Some(check)
+                if reading
+                    .as_ref()
+                    .is_some_and(|read| read.text == *self.value) =>
+            {
+                Some(check)
+            }
+            _ => is_json.then(|| {
+                let reading = JsonReading::of(&mut memory.json, self.value, self.indent, with_tree);
+                check_json(&reading, self.first_line_number, schema)
+            }),
+        };
         let mut issues: Vec<Issue> = check.and_then(|check| check.issue).into_iter().collect();
         if issues.is_empty()
             && let Some(problem) = self
@@ -552,5 +622,36 @@ impl<'a> CodeField<'a> {
             },
             report,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-CODE-EDITOR-9.1, 10.1, 13.1: a frame with the same text reuses the last reading; new
+    // text, another indent or a schema read it again.
+    #[test]
+    fn reads_json_once_per_text() {
+        let mut kept = None;
+        let first = JsonReading::of(&mut kept, "{\"a\":1}", 2, false);
+        assert!(first.formattable);
+        assert!(first.error.is_none());
+        assert!(Arc::ptr_eq(
+            &first,
+            &JsonReading::of(&mut kept, "{\"a\":1}", 2, false)
+        ));
+        let tree = JsonReading::of(&mut kept, "{\"a\":1}", 2, true);
+        assert!(!Arc::ptr_eq(&first, &tree));
+        assert!(tree.tree.is_some());
+        assert!(Arc::ptr_eq(
+            &tree,
+            &JsonReading::of(&mut kept, "{\"a\":1}", 2, false)
+        ));
+        let indent = JsonReading::of(&mut kept, "{\"a\":1}", 4, false);
+        assert!(!Arc::ptr_eq(&tree, &indent));
+        let broken = JsonReading::of(&mut kept, "{\"a\":", 4, false);
+        assert!(broken.error.is_some());
+        assert!(!broken.formattable);
     }
 }

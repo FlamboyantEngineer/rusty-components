@@ -571,7 +571,7 @@ impl Lab {
         Self::Glyphs,
     ];
 
-    /// The lab's id: its binary's name and its `?lab=` value.
+    /// The lab's id: its command-line name and its `?lab=` value.
     pub fn id(self) -> &'static str {
         match self {
             Self::Button => "button",

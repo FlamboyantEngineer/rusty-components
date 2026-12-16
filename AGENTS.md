@@ -49,8 +49,8 @@ Never weaken a lint, allow a warning crate-wide or skip a test to get green.
   in `labs/src/canvas_labs.rs`, the PDF viewer in `labs/src/pdf_labs.rs`, the code editor and
   completion list in `labs/src/code_editor_labs.rs`, the expression field in
   `labs/src/expression_labs.rs`, the rich text editor in
-  `labs/src/rich_text_labs.rs`) with a binary in `labs/src/bin/<lab>.rs`; a widget change updates
-  its lab in the same pull request.
+  `labs/src/rich_text_labs.rs`), registered in `labs/src/labs.rs` (`Lab`); a widget change
+  updates its lab in the same pull request.
 - Keep the scope to basic widgets, layouts (stacks, rows, split views, dock panels), the chart
   family, overlays (popovers, dialogs, drawers, toasts, tours and the like) and the fields asked
   for (input, text field, number field, and the simple fields from textarea to pin input, masked
