@@ -1,8 +1,9 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
+use crate::common::access::{accesskit_node, info_labeled};
 use egui::{
-    Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, WidgetText,
-    accesskit::Role, vec2,
+    Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -236,8 +237,8 @@ fn trigger(
         glyph.paint(&painter, glyph_rect, color);
         painter.galley(title_pos, title_galley.clone(), color);
         let name = title.text().to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &name));
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        info_labeled(&response, Role::Button, enabled, &name);
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_expanded(expanded);
             node.set_level(level);
         });

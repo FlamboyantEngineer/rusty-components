@@ -1,5 +1,6 @@
 //! Announcer: messages for screen readers in live regions (`specs/ANNOUNCER.md`).
 
+use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use egui::{Context, Id, Rect, Sense, Ui, Vec2, WidgetInfo, accesskit::Live, accesskit::Role};
 
 /// How urgently a message is read.
@@ -88,16 +89,15 @@ impl Announcer {
         ] {
             let region = self.id.with(role as u8);
             let response = ui.interact(rect, region, Sense::hover());
-            response.widget_info(|| WidgetInfo::new(role));
-            ui.ctx()
-                .accesskit_node_builder(region, |node| node.set_live(live));
+            widget_info(&response, &|| WidgetInfo::new(role));
+            accesskit_node(ui.ctx(), region, &mut |node| node.set_live(live));
             for (key, text, kind, _) in &items {
                 if *kind != politeness {
                     continue;
                 }
                 let message = ui.interact(rect, region.with(key), Sense::hover());
-                message.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-                ui.ctx().accesskit_node_builder(message.id, |node| {
+                info_labeled(&message, Role::Label, true, text);
+                accesskit_node(ui.ctx(), message.id, &mut |node| {
                     node.set_live(live);
                     node.set_live_atomic();
                 });

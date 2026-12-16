@@ -1,5 +1,6 @@
 //! Drawer (`specs/DRAWER.md`).
 
+use crate::common::access::widget_info;
 use crate::strings;
 use egui::{
     Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
@@ -327,7 +328,7 @@ impl<'a> Drawer<'a> {
                                 )
                                 .wrap(),
                             );
-                            response.widget_info(|| {
+                            widget_info(&response, &|| {
                                 egui::WidgetInfo::labeled(Role::Heading, true, title)
                             });
                         }

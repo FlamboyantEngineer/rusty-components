@@ -5,10 +5,11 @@
 //! Ranges are byte offsets into the original text on whole characters: a range never ends inside
 //! a letter's combining marks.
 
+use crate::common::access::info_labeled;
 use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget, WidgetInfo};
+use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget};
 use rusty_theme::{Theme, Weight};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -454,7 +455,7 @@ impl Widget for TextMatch {
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
         // RC-TEXT-MATCH-2.4: the marks only split the text; the label reads as before.
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &self.text));
+        info_labeled(&response, Role::Label, true, &self.text);
         if ui.is_rect_visible(rect) {
             ui.painter().galley(rect.min, galley, color);
         }

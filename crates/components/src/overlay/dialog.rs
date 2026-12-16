@@ -1,5 +1,6 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
+use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use crate::strings;
 use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
@@ -581,9 +582,9 @@ impl<'a> Dialog<'a> {
         };
         let anchor = focus.anchor(ui, role, &name, initial);
         if let Some(description) = &self.description {
-            let description = description.clone();
-            ui.ctx()
-                .accesskit_node_builder(anchor.id, |node| node.set_description(description));
+            accesskit_node(ui.ctx(), anchor.id, &mut |node| {
+                node.set_description(description.as_str());
+            });
         }
         let footer_height = ui
             .data(|data| data.get_temp::<f32>(self.id.with("footer-height")))
@@ -670,7 +671,7 @@ impl<'a> Dialog<'a> {
                                 .wrap(),
                             );
                             let title = title.clone();
-                            response.widget_info(|| {
+                            widget_info(&response, &|| {
                                 egui::WidgetInfo::labeled(Role::Heading, true, &title)
                             });
                         });
@@ -767,8 +768,8 @@ impl<'a> Dialog<'a> {
                         };
                         let role = if *alert { Role::Alert } else { Role::Status };
                         let text = text.clone();
-                        response.widget_info(|| egui::WidgetInfo::labeled(role, true, &text));
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                        info_labeled(&response, role, true, &text);
+                        accesskit_node(ui.ctx(), response.id, &mut |node| {
                             node.set_live(live);
                             node.set_live_atomic();
                         });

@@ -1,5 +1,6 @@
 //! Menu items, dropdown menu, context menu, menubar and select (`specs/MENU.md`).
 
+use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use egui::{
     Align2, Color32, Id, InnerResponse, Key, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
     Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
@@ -221,7 +222,7 @@ impl Widget for MenuItem {
         // A justified menu layout stretches the row to the menu's width.
         let response = ui.allocate_response(vec2(width, height), sense);
         let rect = response.rect;
-        response.widget_info(|| {
+        widget_info(&response, &|| {
             let role = match self.checked {
                 Some(_) => Role::MenuItemCheckBox,
                 None => Role::MenuItem,
@@ -231,7 +232,7 @@ impl Widget for MenuItem {
             info
         });
         if let Some(description) = &self.description {
-            ui.ctx().accesskit_node_builder(response.id, |node| {
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
                 node.set_description(description.clone());
             });
         }
@@ -424,7 +425,7 @@ impl<'u> Menu<'u> {
             Sense::hover(),
         );
         let rect = response.rect;
-        response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text.text()));
+        info_labeled(&response, Role::Heading, true, text.text());
         self.ui.painter().galley(
             pos2(rect.min.x + 8.0, rect.min.y + 4.0),
             text,
@@ -856,7 +857,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
                 Sense::hover()
             },
         );
-        response.widget_info(|| {
+        widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), shown);
             info.current_text_value = Some(shown.to_owned());
             info

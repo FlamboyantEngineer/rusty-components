@@ -1,7 +1,8 @@
 //! Headings with automatic levels: a section publishes its level to its content, and a heading
 //! without a level takes one below it (RC-SECTION-HEADER-2.1).
 
-use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget, WidgetInfo};
+use crate::common::access::{accesskit_node, info_labeled};
+use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget};
 
 fn level_id() -> egui::Id {
     egui::Id::unique("rusty-components-heading-level")
@@ -89,10 +90,9 @@ impl Widget for Heading {
         job.halign = ui.layout().horizontal_placement();
         let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &self.text));
+        info_labeled(&response, Role::Heading, true, &self.text);
         let level = usize::from(self.level);
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_level(level));
+        accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
         if ui.is_rect_visible(rect) {
             let anchor = match ui.layout().horizontal_placement() {
                 egui::Align::Min => rect.min,

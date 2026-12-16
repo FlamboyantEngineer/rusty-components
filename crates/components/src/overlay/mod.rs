@@ -13,6 +13,7 @@ pub(crate) mod toast;
 pub(crate) mod tour;
 pub(crate) mod unsaved;
 
+use crate::common::access::{info_labeled, widget_info};
 use egui::{
     Align2, Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
     Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
@@ -416,7 +417,7 @@ impl Focus {
         let rect = Rect::from_min_size(ui.cursor().min, Vec2::ZERO);
         let response = ui.interact(rect, self.anchor_id(), Sense::FOCUSABLE);
         let label = label.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(role, true, &label));
+        info_labeled(&response, role, true, &label);
         let Some(mut state) = state else {
             return response;
         };
@@ -738,7 +739,7 @@ pub(crate) fn title_row(
             egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
             |ui| {
                 let response = ui.add(label);
-                response.widget_info(|| {
+                widget_info(&response, &|| {
                     WidgetInfo::labeled(egui::accesskit::Role::Heading, true, title)
                 });
             },

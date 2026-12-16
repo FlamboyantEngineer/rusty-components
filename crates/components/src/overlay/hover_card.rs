@@ -1,5 +1,6 @@
 //! Hover card (`specs/HOVER-CARD.md`).
 
+use crate::common::access::accesskit_node;
 use std::time::Duration;
 
 use egui::{Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
@@ -260,7 +261,7 @@ impl HoverCard {
             ctx.data_mut(|data| data.remove::<Rect>(card_rect_id));
         }
         if open {
-            ctx.accesskit_node_builder(trigger.id, |node| {
+            accesskit_node(&ctx, trigger.id, &mut |node| {
                 node.set_expanded(true);
             });
         }

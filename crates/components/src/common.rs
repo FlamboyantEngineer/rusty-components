@@ -6,6 +6,7 @@ pub(crate) mod access;
 pub(crate) mod keys;
 pub(crate) mod memory;
 
+use self::access::accesskit_node;
 use std::sync::Arc;
 
 use egui::{
@@ -259,7 +260,7 @@ pub(crate) fn live_region(
     role: egui::accesskit::Role,
     live: egui::accesskit::Live,
 ) {
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(role);
         node.set_live(live);
         node.set_live_atomic();

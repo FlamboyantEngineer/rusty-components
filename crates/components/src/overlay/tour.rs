@@ -1,5 +1,6 @@
 //! Tour (`specs/TOUR.md`).
 
+use crate::common::access::info_labeled;
 use crate::strings;
 use egui::{Color32, Context, CornerRadius, Id, Margin, Order, Rect, Stroke, Ui, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
@@ -276,7 +277,7 @@ fn dialog(
             )
             .wrap(),
         );
-        title.widget_info(|| egui::WidgetInfo::labeled(Role::Heading, true, &step.title));
+        info_labeled(&title, Role::Heading, true, &step.title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             muted_text(ui, &progress, tokens.font_size_sm);
         });
