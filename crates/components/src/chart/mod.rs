@@ -10,7 +10,7 @@
 mod bar;
 mod donut;
 mod event;
-pub(crate) mod format;
+pub(crate) use crate::format;
 mod frame;
 mod heatmap;
 mod line;
@@ -25,10 +25,10 @@ use egui::Color32;
 use rusty_theme::Theme;
 
 use crate::Tone;
+pub use crate::date::Date;
 pub use bar::{BarChart, BarLayout, BarOrientation, BarSeries};
 pub use donut::{DonutChart, DonutSegment};
 pub use event::{ChartEvent, EventChart};
-pub use format::Date;
 pub use frame::{ChartResponse, ValueRef};
 pub use heatmap::CalendarHeatmap;
 pub use line::{LineChart, LineSeries, LineVariant};
