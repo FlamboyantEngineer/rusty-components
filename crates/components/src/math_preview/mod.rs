@@ -19,8 +19,8 @@ pub use latex::render_latex_math;
 pub use markup::{MathElement, MathNode, math_markup, sanitize_math_markup};
 
 use crate::{
-    code_block::scroll_sideways,
     common::{focus_visible, paint_focus_inset},
+    sideways_scroll::scroll_sideways,
     strings,
 };
 use layout::{MathBox, MathColors, layout_math};
