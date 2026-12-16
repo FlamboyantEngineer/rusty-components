@@ -29,8 +29,8 @@ pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 
 use crate::{
     Button, Glyph, Variant,
-    code_block::scroll_sideways,
     common::{focus_visible, paint_focus_inset},
+    sideways_scroll::scroll_sideways,
     strings,
 };
 use rows::{DiffBlock, DiffLine, Row, count_changes, diff_blocks, diff_rows};

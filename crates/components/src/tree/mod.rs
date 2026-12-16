@@ -480,13 +480,24 @@ impl<'a> Tree<'a> {
 
     /// Shows the tree of `nodes`, keeping expansion and selection in `state`; `actions` draws a
     /// row's trailing controls.
-    #[allow(clippy::too_many_lines)] // one pass: lines, rows, keys and the responses
     pub fn show(
         self,
         ui: &mut Ui,
         nodes: &[TreeNode],
         state: &mut TreeState,
         mut actions: impl FnMut(&mut Ui, &TreeNode),
+    ) -> TreeResponse {
+        self.show_dyn(ui, nodes, state, &mut actions)
+    }
+
+    /// [`Tree::show`]'s body, compiled once for every caller's `actions`.
+    #[allow(clippy::too_many_lines)] // one pass: lines, rows, keys and the responses
+    fn show_dyn(
+        self,
+        ui: &mut Ui,
+        nodes: &[TreeNode],
+        state: &mut TreeState,
+        actions: &mut dyn FnMut(&mut Ui, &TreeNode),
     ) -> TreeResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: TreeMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
@@ -613,16 +624,7 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
-                        self.row(
-                            ui,
-                            pass,
-                            &visits,
-                            visit,
-                            expanded,
-                            rect,
-                            &theme,
-                            &mut actions,
-                        );
+                        self.row(ui, pass, &visits, visit, expanded, rect, &theme, actions);
                     }
                     Line::Loader { visit } => self.loader(ui, pass, &visits[visit], rect),
                 }
@@ -803,7 +805,7 @@ impl<'a> Tree<'a> {
         expanded: bool,
         rect: Rect,
         theme: &Theme,
-        actions: &mut impl FnMut(&mut Ui, &TreeNode),
+        actions: &mut dyn FnMut(&mut Ui, &TreeNode),
     ) {
         let visit = &visits[index];
         let node = visit.node;
