@@ -13,9 +13,8 @@ use egui::{Id, Pos2, Rect, Response, Sense, Ui, Vec2, vec2};
 use rusty_theme::Theme;
 
 pub use model::{
-    DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH, DiagramDirection, DiagramEdge, DiagramLink,
-    DiagramNode, DiagramPort, DiagramViewport, diagram_bounds, find_connected_node, node_links,
-    snap_to_grid, spread_parallel_edges,
+    DiagramDirection, DiagramEdge, DiagramLink, DiagramNode, DiagramPort, DiagramViewport,
+    find_connected_node, node_links, snap_to_grid, spread_parallel_edges,
 };
 pub use route::{
     DiagramEdgeEnd, DiagramEdgeRouting, DiagramPortSide, DiagramRoute, PortPlace, RouteSegment,
