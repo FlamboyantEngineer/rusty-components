@@ -158,6 +158,17 @@ impl<'a> Tour<'a> {
             min_width: 300.0_f32.min(ctx.content_rect().width() - 24.0),
             frame: panel_frame(&theme, Margin::same(12)),
         };
+        // `.ui-tour__spotlight { transition: top, left, width, height var(--ref-duration) ease }`:
+        // the spotlight glides from one step's target to the next (RC-TOUR-1.4).
+        let target = target.map(|target| {
+            crate::motion::tween(
+                ctx,
+                self.id.with("spotlight-rect"),
+                target,
+                theme.tokens.duration,
+                crate::motion::Ease::Ease,
+            )
+        });
         let mut action = None;
         let step_index = *step;
         // Each step is a fresh dialog: focus moves to it.

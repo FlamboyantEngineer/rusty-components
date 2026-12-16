@@ -9,6 +9,8 @@
   position ("2 of 4").
 - **1.3** A spotlight dims the screen except the target, ringed 4 px in the accent ink; without
   a target the whole screen dims.
+- **1.4** Moving to a step with another target glides the spotlight there over `--ref-duration`
+  ([MOTION](MOTION.md)).
 
 ## RC-TOUR-2 Navigation
 

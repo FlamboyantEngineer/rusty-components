@@ -11,6 +11,8 @@
 - **1.4** `close` closes one toast and `clear` all of them: each plays its exit over the fast
   duration and is then reported by `take_closed`.
 - **1.5** `update` changes a toast's content where it is; a new timeout counts from now.
+- **1.6** A new toast fades in from 12 px below over `--ref-duration`, easing out
+  (`ref-toast-enter`); a closing toast fades out over its exit ([MOTION](MOTION.md)).
 
 ## RC-TOAST-2 Region
 

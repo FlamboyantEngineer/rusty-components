@@ -121,7 +121,13 @@ impl<'a> ChatStatusLine<'a> {
                     let time = ui.input(|input| input.time);
                     #[expect(clippy::cast_possible_truncation, reason = "a fraction of a cycle")]
                     let phase = ((time % (2.0 * period)) / period) as f32;
-                    let t = if phase > 1.0 { 2.0 - phase } else { phase };
+                    let t = if crate::motion::reduced(ui.ctx()) {
+                        0.0
+                    } else if phase > 1.0 {
+                        2.0 - phase
+                    } else {
+                        phase
+                    };
                     let eased = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
                     let scaled = Rect::from_center_size(
                         icon_rect.center(),
@@ -132,7 +138,9 @@ impl<'a> ChatStatusLine<'a> {
                         scaled,
                         theme.muted().gamma_multiply(1.0 - 0.45 * eased),
                     );
-                    ui.ctx().request_repaint();
+                    if !crate::motion::reduced(ui.ctx()) {
+                        ui.ctx().request_repaint();
+                    }
                 }
             }
             x += icon + gap;

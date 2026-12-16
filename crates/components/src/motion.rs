@@ -7,7 +7,7 @@
 //! `prefers-reduced-motion: reduce`: every transition then jumps and every loop rests
 //! (RC-MOTION-1.3).
 
-use egui::{Color32, Context, Id, Rect, pos2};
+use egui::{Color32, Context, Id, Rect, Ui, Vec2, emath::TSTransform, pos2};
 
 /// The timing function of a transition (CSS `transition-timing-function`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +144,93 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
 /// 1 when `on`, 0 when not, eased between them over `seconds` (RC-MOTION-1.1).
 pub(crate) fn toggle(ctx: &Context, id: Id, on: bool, seconds: f32, ease: Ease) -> f32 {
     tween(ctx, id, if on { 1.0 } else { 0.0 }, seconds, ease)
+}
+
+/// How far a part that just appeared is through its entrance, from 0 to 1 over `seconds`
+/// (a CSS `[data-entering]` animation from `opacity: 0`, RC-MOTION-1.5). A part counts as new when
+/// it was not drawn in the pass before; it then plays its entrance again.
+pub(crate) fn enter(ctx: &Context, id: Id, seconds: f32, ease: Ease) -> f32 {
+    let pass = ctx.cumulative_pass_nr();
+    let seen_id = id.with("rusty-components/entered");
+    let last = ctx.data(|data| data.get_temp::<u64>(seen_id));
+    ctx.data_mut(|data| data.insert_temp(seen_id, pass));
+    let tween_id = id.with("rusty-components/entrance");
+    if last.is_none_or(|last| last + 1 < pass) {
+        ctx.data_mut(|data| data.remove::<Tween<f32>>(tween_id.with("rusty-components/tween")));
+        let _ = tween(ctx, tween_id, 0.0, seconds, ease);
+    }
+    tween(ctx, tween_id, 1.0, seconds, ease)
+}
+
+/// Draws `content` through its entrance: fading in from transparent and sliding in from
+/// `from` (`translate`) over `seconds`, as a `[data-entering]` keyframe animation does
+/// (RC-MOTION-1.5). Layout is untouched; only the drawing moves.
+pub(crate) fn entrance<R>(
+    ui: &mut Ui,
+    id: Id,
+    seconds: f32,
+    from: Vec2,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let progress = enter(ui.ctx(), id, seconds, Ease::Out);
+    if progress >= 1.0 {
+        return content(ui);
+    }
+    let layer = ui.layer_id();
+    let start = ui
+        .ctx()
+        .graphics_mut(|graphics| graphics.entry(layer).next_idx());
+    let inner = ui
+        .scope(|ui| {
+            ui.multiply_opacity(progress);
+            content(ui)
+        })
+        .inner;
+    let offset = from * (1.0 - progress);
+    ui.ctx().graphics_mut(|graphics| {
+        let list = graphics.entry(layer);
+        let end = list.next_idx();
+        list.transform_range(start, end, TSTransform::from_translation(offset));
+    });
+    inner
+}
+
+/// Shows `content` while `open`, its height easing open and closed over `seconds` with the
+/// content clipped to it, as a panel with `transition: height` does (RC-MOTION-1.6). Returns
+/// what `content` returned while it is drawn.
+pub(crate) fn reveal<R>(
+    ui: &mut Ui,
+    id: Id,
+    open: bool,
+    seconds: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let openness = toggle(ui.ctx(), id.with("openness"), open, seconds, Ease::Ease);
+    if openness <= 0.0 {
+        return None;
+    }
+    let height_id = id.with("height");
+    let full: Option<f32> = ui.data(|data| data.get_temp(height_id));
+    let top = ui.cursor().min;
+    let width = ui.available_width();
+    let clip = match full {
+        Some(full) if openness < 1.0 => full * openness,
+        _ => f32::INFINITY,
+    };
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(top, egui::vec2(width, f32::INFINITY)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.shrink_clip_rect(Rect::from_min_size(top, egui::vec2(width, clip)));
+    let inner = content(&mut child);
+    let height = child.min_rect().height();
+    ui.data_mut(|data| data.insert_temp(height_id, height));
+    ui.advance_cursor_after_rect(Rect::from_min_size(
+        top,
+        egui::vec2(child.min_rect().width(), height.min(clip)),
+    ));
+    Some(inner)
 }
 
 #[cfg(test)]

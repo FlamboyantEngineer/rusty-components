@@ -149,3 +149,77 @@ fn segmented_thumb_slides_between_segments() {
     harness.run();
     assert_eq!(thumb(&harness).x_range(), month.x_range());
 }
+
+// RC-BANNER-1.5, RC-MOTION-1.5: a banner that appears fades in, then draws at full strength.
+#[test]
+fn banner_fades_in_as_it_appears() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, shown: &mut bool| {
+            if *shown {
+                let _ = rusty_components::Banner::new("saved")
+                    .title("Changes saved")
+                    .show(ui);
+            }
+        },
+        false,
+    );
+    set_motion(&harness, true);
+    harness.step();
+    let surface = Theme::of_ctx(&harness.ctx).surface();
+    harness.state_mut().clone_from(&true);
+    harness.step();
+    assert!(
+        filled_rects(&harness.output().shapes, surface).is_empty(),
+        "the first frame draws the banner faded"
+    );
+    harness.run();
+    assert_eq!(filled_rects(&harness.output().shapes, surface).len(), 1);
+}
+
+// RC-PROGRESS-2.3: a new value eases the fill's width.
+#[test]
+fn progress_fill_eases_to_a_new_value() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui_state(
+        |ui, value: &mut f32| {
+            ui.add(
+                rusty_components::ProgressBar::new(*value)
+                    .label("Upload")
+                    .width(200.0),
+            );
+        },
+        0.0,
+    );
+    set_motion(&harness, true);
+    harness.step();
+    let accent = Theme::of_ctx(&harness.ctx).accent();
+    *harness.state_mut() = 0.5;
+    harness.step();
+    harness.step();
+    let mid = filled_rects(&harness.output().shapes, accent);
+    assert_eq!(mid.len(), 1, "{mid:?}");
+    assert!(mid[0].width() > 0.0 && mid[0].width() < 100.0, "{mid:?}");
+    harness.run();
+    let end = filled_rects(&harness.output().shapes, accent);
+    assert!((end[0].width() - 100.0).abs() < 0.01, "{end:?}");
+}
+
+// RC-MOTION-1.3: under reduced motion an indeterminate bar's fill rests at the start, 40% wide.
+#[test]
+fn indeterminate_fill_rests_under_reduced_motion() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            rusty_components::ProgressBar::indeterminate()
+                .label("Loading")
+                .width(200.0),
+        );
+    });
+    harness.step();
+    let accent = Theme::of_ctx(&harness.ctx).accent();
+    let fills = filled_rects(&harness.output().shapes, accent);
+    let track = harness
+        .get_by_role_and_label(Role::ProgressIndicator, "Loading")
+        .rect();
+    assert_eq!(fills.len(), 1, "{fills:?}");
+    assert!((fills[0].min.x - track.min.x).abs() < 0.01);
+    assert!((fills[0].width() - 80.0).abs() < 0.01);
+}

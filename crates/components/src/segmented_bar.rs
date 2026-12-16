@@ -296,6 +296,10 @@ fn sweep(ui: &Ui, id: egui::Id, rect: Rect) -> f32 {
         None => return 0.0,
     };
     // Half the shared loop, eased with cubic-bezier(0.65, 0, 0.35, 1) over the whole drawing.
+    if crate::motion::reduced(ui.ctx()) {
+        // Reduced motion draws the bar whole at once (RC-MOTION-1.3).
+        return 1.0;
+    }
     let duration = f64::from(theme.tokens.duration_loop / 2.0).max(0.01);
     let t = ((now - start) / duration).clamp(0.0, 1.0) as f32;
     if t < 1.0 {
