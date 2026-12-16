@@ -10,7 +10,7 @@ what it will do with Approve, Deny (with an optional reason) and Always allow; o
 card shows the decision. The call's data is the host's (`ToolCallData`): the response reports the
 reader's presses and the host records the decision in the next frames' data.
 
-Not ported: the animated kind glyphs while running (the spinner shows), Deny's and Approve's
+Not ported: Deny's and Approve's
 tooltips with key caps (the tooltip names the keys, and the buttons publish them as keyboard
 shortcuts), retained denial drafts across a virtual unmount (the draft lives in egui memory by call
 id), focus moving to the trigger when the approval leaves, `aria-busy` on the root (the trigger is
@@ -30,9 +30,11 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   first letter in upper case (`search_recipes` and `searchRecipes` read `Search recipes`,
   `get_HTTP_status` reads `Get HTTP status`). A name without words is the label as given.
 - **1.3** Status: Pending, Running, Needs approval, Done, Failed, Denied or Cancelled, beside a
-  glyph: a clock (muted), the spinner (accent), a raised hand (warning), the kind's glyph (success),
-  an exclamation circle (danger), a no symbol (danger) and an x circle (muted). A running call's
-  trigger is busy.
+  glyph: a clock (muted), the kind's animated glyph or the spinner (accent), a raised hand
+  (warning), the kind's glyph (success), an exclamation circle (danger), a no symbol (danger) and
+  an x circle (muted). A running call's trigger is busy. A running call of any kind but `Edit`
+  shows its kind's animated glyph ([RC-GLYPH-3.4](GLYPHS.md)) unless `.animates_glyph(false)`, the
+  host gave the tool its own glyph or motion is reduced; then the spinner.
 - **1.4** Duration: `350 ms`, `1.2 s`, `2 min 5 s`, the unit following the rounded value (59 950
   ms reads `1 min`); the name reads it long (`1.2 seconds`, `2 minutes 5 seconds`).
 - **1.5** Auto-approved: `approval.auto_approved` adds a small neutral "Auto-approved" badge.

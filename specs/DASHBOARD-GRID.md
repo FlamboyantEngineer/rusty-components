@@ -57,6 +57,8 @@ tile menu's Remove is always offered while editable).
 - **2.7** A pointer gesture belongs to the layout its tile had when it started: when the owner
   changes the layout meanwhile, the preview follows the current layout, and when the gesture's own
   tile was removed or its cells changed the gesture is cancelled for the rest of that press.
+- **2.8** A tile lifts (its shadow and 92% opacity) as a move or resize starts and settles
+  as it ends, over `--ref-duration` ([MOTION](MOTION.md)).
 
 ## RC-DASHBOARD-GRID-3 Responsive columns
 

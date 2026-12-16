@@ -59,6 +59,8 @@ pub enum Lab {
     SegmentedChoice,
     /// Tabs.
     Tabs,
+    /// Every transition and loop, with a reduced-motion switch.
+    Motion,
     /// Tooltips.
     Tooltip,
     /// Menu rows, drawn in place.
@@ -401,6 +403,7 @@ impl Lab {
         Self::Switch,
         Self::SegmentedChoice,
         Self::Tabs,
+        Self::Motion,
         Self::Tooltip,
         Self::Menu,
         Self::DropdownMenu,
@@ -578,6 +581,7 @@ impl Lab {
             Self::Switch => "switch",
             Self::SegmentedChoice => "segmented-choice",
             Self::Tabs => "tabs",
+            Self::Motion => "motion",
             Self::Tooltip => "tooltip",
             Self::Menu => "menu",
             Self::DropdownMenu => "dropdown-menu",
@@ -761,6 +765,7 @@ impl Lab {
             Self::Switch => "Switch",
             Self::SegmentedChoice => "Segmented choice",
             Self::Tabs => "Tabs",
+            Self::Motion => "Motion",
             Self::Tooltip => "Tooltip",
             Self::Menu => "Menu",
             Self::DropdownMenu => "Dropdown menu",
@@ -947,6 +952,9 @@ impl Lab {
                 "One value picked from a few, in one frame; arrow keys move the choice."
             }
             Self::Tabs => "A row of tabs over the selected tab's panel.",
+            Self::Motion => {
+                "Transitions and loops: sliding indicators, hover fades, turning chevrons, entrances, panels, fills and loops, with reduced motion."
+            }
             Self::Tooltip => "Short labels on hover or keyboard focus, and longer info tooltips.",
             Self::Menu => {
                 "Menu rows drawn in place: glyphs, shortcuts, checks, descriptions and sections."
@@ -1387,7 +1395,9 @@ impl Lab {
             Self::Tokens => {
                 "The ui-components tokens this theme resolves: colors, type, control heights and radii."
             }
-            Self::Glyphs => "Every built-in glyph, drawn from ui-components' path data.",
+            Self::Glyphs => {
+                "Every glyph of ui-components by name, the full-color file glyphs and the animated tool glyphs."
+            }
         }
     }
 
@@ -1401,6 +1411,7 @@ impl Lab {
             Self::Switch => switch(ui, state),
             Self::SegmentedChoice => segmented(ui, state),
             Self::Tabs => tabs(ui, state),
+            Self::Motion => crate::motion_lab::motion(ui, &mut state.motion),
             Self::Tooltip => tooltips(ui),
             Self::Menu => menu(ui, state),
             Self::DropdownMenu => dropdown(ui, state),
@@ -1591,7 +1602,7 @@ impl Lab {
             Self::LoadingOverlay => overlay_labs::loading_overlay(ui, &mut state.overlay),
             Self::Tour => overlay_labs::tour(ui, &mut state.overlay),
             Self::Tokens => tokens(ui),
-            Self::Glyphs => glyphs(ui),
+            Self::Glyphs => crate::glyph_labs::glyphs(ui),
         }
         let events: Vec<&String> = state
             .events
@@ -1661,6 +1672,7 @@ pub struct State {
     rich_text: RichTextState,
     conversation: ConversationState,
     characters: CharacterState,
+    motion: crate::motion_lab::MotionState,
     emoji: EmojiState,
     overlay: OverlayState,
     pending_until: f64,
@@ -1714,6 +1726,7 @@ impl Default for State {
             rich_text: RichTextState::default(),
             conversation: ConversationState::default(),
             characters: CharacterState::default(),
+            motion: crate::motion_lab::MotionState::default(),
             emoji: EmojiState::default(),
             overlay: OverlayState::default(),
             pending_until: 0.0,
@@ -2435,13 +2448,15 @@ fn progress(ui: &mut Ui, state: &mut State) {
     section(ui, "Progress bars", "", |ui| {
         ui.add(egui::Slider::new(&mut state.progress, 0.0..=1.0).text("Value"));
         ui.add_space(6.0);
-        ui.add(
-            ProgressBar::new(state.progress)
-                .label("Uploading")
-                .show_value(true),
-        );
+        ui.add(ProgressBar::new(state.progress).label("Uploading"));
         ui.add_space(8.0);
-        ui.add(ProgressBar::new(1.0).label("Complete").show_value(true));
+        ui.add(ProgressBar::new(1.0).label("Complete"));
+        ui.add_space(8.0);
+        ui.add(
+            ProgressBar::new(0.6)
+                .label("Percentage hidden")
+                .show_value(false),
+        );
         ui.add_space(8.0);
         ui.add(ProgressBar::indeterminate().label("Preparing"));
         ui.add_space(8.0);
@@ -2659,60 +2674,4 @@ fn tokens(ui: &mut Ui) {
             }
         });
     });
-}
-
-fn glyphs(ui: &mut Ui) {
-    const PEAK: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19 Z M8 11 L12 14 L16 11");
-    // A small three-color sample encoded once, with the same colors in either theme.
-    static SWATCH: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    egui_extras::install_image_loaders(ui.ctx());
-    let bytes = SWATCH.get_or_init(|| {
-        let theme = Theme::new(rusty_components::theme::Flavor::Reference, false);
-        let pixels = [theme.accent(), theme.on_fill(), theme.text()]
-            .map(|color| color.to_srgba_unmultiplied())
-            .concat();
-        let mut png = Vec::new();
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut png),
-            &pixels,
-            3,
-            1,
-            image::ExtendedColorType::Rgba8,
-        )
-        .expect("sample swatch");
-        png
-    });
-    let swatch = Glyph::image("bytes://swatch.png", bytes);
-    section(
-        ui,
-        "Custom glyphs",
-        "The outline follows the button text. The image keeps its colors and aspect ratio.",
-        |ui| {
-            row(ui, |ui| {
-                let _ = ui.add(Button::new("Summit").start_glyph(PEAK));
-                let _ = ui.add(Button::new("Palette").start_glyph(swatch));
-            });
-        },
-    );
-    section(
-        ui,
-        "Every glyph",
-        "Heroicons outline and the glyphs ui-components adds, 20 px with a 1.5 stroke.",
-        |ui| {
-            let theme = Theme::of(ui);
-            egui::Grid::new("glyphs")
-                .spacing([8.0, 8.0])
-                .show(ui, |ui| {
-                    for (index, glyph) in Glyph::ALL.into_iter().enumerate() {
-                        let (rect, response) =
-                            ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
-                        glyph.paint(ui.painter(), rect.shrink(6.0), theme.text());
-                        let _ = response.tooltip(glyph.name());
-                        if index % 20 == 19 {
-                            ui.end_row();
-                        }
-                    }
-                });
-        },
-    );
 }

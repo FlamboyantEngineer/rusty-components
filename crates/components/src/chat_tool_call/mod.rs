@@ -13,8 +13,9 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::{
-    Badge, ChatToolKind, Glyph, Size, Spinner, Tone,
+    AnimatedGlyph, Badge, ChatToolKind, Glyph, Size, Spinner, Tone,
     common::{focus_visible, paint_focus_halo},
+    glyph::animated::is_reduced_motion,
     strings,
 };
 
@@ -228,6 +229,7 @@ pub struct ChatToolCall<'a> {
     data: &'a ToolCallData,
     variant: ToolCallVariant,
     glyph: Option<Glyph>,
+    animates_glyph: bool,
     choice: Option<&'a mut Option<bool>>,
     default_expanded: Option<bool>,
     approve: bool,
@@ -243,6 +245,7 @@ impl<'a> ChatToolCall<'a> {
             data,
             variant: ToolCallVariant::Card,
             glyph: None,
+            animates_glyph: true,
             choice: None,
             default_expanded: None,
             approve: false,
@@ -261,6 +264,13 @@ impl<'a> ChatToolCall<'a> {
     /// The tool's own glyph, shown once the call succeeded.
     pub fn glyph(mut self, glyph: Option<Glyph>) -> Self {
         self.glyph = glyph;
+        self
+    }
+
+    /// Unless false, a running call of a kind with an animated glyph (every kind but `Edit`)
+    /// shows it in place of the spinner, as ui-components' `animatesGlyph` (RC-GLYPH-3.4).
+    pub fn animates_glyph(mut self, animates: bool) -> Self {
+        self.animates_glyph = animates;
         self
     }
 
@@ -373,7 +383,16 @@ impl<'a> ChatToolCall<'a> {
                     ui.set_width(ui.available_width());
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let trigger = trigger(ui, data, &label, &name, open, row, self.glyph);
+                let trigger = trigger(
+                    ui,
+                    data,
+                    &label,
+                    &name,
+                    open,
+                    row,
+                    self.glyph,
+                    self.animates_glyph,
+                );
                 if trigger.clicked() {
                     open = !open;
                 }
@@ -451,12 +470,16 @@ enum StatusMark {
     Glyph(Glyph),
     Letter(char),
     Spinner,
+    Animated(AnimatedGlyph),
 }
 
-fn status_mark(data: &ToolCallData, glyph: Option<Glyph>) -> StatusMark {
+fn status_mark(data: &ToolCallData, glyph: Option<Glyph>, animates: bool) -> StatusMark {
     match data.status {
         ToolCallStatus::Pending => StatusMark::Glyph(Glyph::Clock),
-        ToolCallStatus::Running => StatusMark::Spinner,
+        ToolCallStatus::Running => match data.kind.animated_glyph() {
+            Some(glyph) if animates => StatusMark::Animated(glyph),
+            _ => StatusMark::Spinner,
+        },
         ToolCallStatus::ApprovalRequested => StatusMark::Glyph(Glyph::HandRaised),
         ToolCallStatus::Failed => StatusMark::Glyph(Glyph::ExclamationCircle),
         ToolCallStatus::Denied => StatusMark::Glyph(Glyph::NoSymbol),
@@ -480,6 +503,7 @@ fn status_mark(data: &ToolCallData, glyph: Option<Glyph>) -> StatusMark {
 fn paint_mark(ui: &Ui, mark: &StatusMark, rect: Rect, color: Color32) {
     match mark {
         StatusMark::Glyph(glyph) => glyph.paint(ui.painter(), rect, color),
+        StatusMark::Animated(glyph) => glyph.paint(ui, rect, color),
         StatusMark::Spinner => Spinner::new()
             .size(rect.width())
             .color(color)
@@ -522,6 +546,7 @@ fn trigger(
     open: bool,
     row: bool,
     glyph: Option<Glyph>,
+    animates: bool,
 ) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
@@ -632,7 +657,8 @@ fn trigger(
         ToolCallStatus::Failed | ToolCallStatus::Denied => tokens.danger.color(),
         _ => theme.muted(),
     };
-    let mark = status_mark(data, glyph);
+    let animates = animates && glyph.is_none() && !is_reduced_motion(ui);
+    let mark = status_mark(data, glyph, animates);
     paint_mark(
         ui,
         &mark,
@@ -693,4 +719,49 @@ fn trigger(
     let _ = Margin::ZERO;
     let _ = Id::NULL;
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod glyph_tests {
+    use super::*;
+
+    fn running(kind: ChatToolKind) -> ToolCallData {
+        ToolCallData {
+            kind,
+            status: ToolCallStatus::Running,
+            ..ToolCallData::new("c1", "tool")
+        }
+    }
+
+    // RC-GLYPH-3.4: a running call shows its kind's animated glyph, edit and still calls the
+    // spinner.
+    #[test]
+    fn running_calls_show_their_kind_animated_glyph() {
+        let animated = |kind, animates| match status_mark(&running(kind), None, animates) {
+            StatusMark::Animated(glyph) => Some(glyph),
+            _ => None,
+        };
+        assert_eq!(
+            animated(ChatToolKind::Read, true),
+            Some(AnimatedGlyph::FileText)
+        );
+        assert_eq!(
+            animated(ChatToolKind::Command, true),
+            Some(AnimatedGlyph::Terminal)
+        );
+        assert_eq!(
+            animated(ChatToolKind::Search, true),
+            Some(AnimatedGlyph::Search)
+        );
+        assert_eq!(
+            animated(ChatToolKind::Fetch, true),
+            Some(AnimatedGlyph::Globe)
+        );
+        assert_eq!(
+            animated(ChatToolKind::Other, true),
+            Some(AnimatedGlyph::Wrench)
+        );
+        assert_eq!(animated(ChatToolKind::Edit, true), None);
+        assert_eq!(animated(ChatToolKind::Search, false), None);
+    }
 }

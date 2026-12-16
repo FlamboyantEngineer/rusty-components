@@ -6,7 +6,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::{Glyph, Spinner, common::focus_visible, common::paint_focus_halo, fit::one_line};
+use crate::{
+    AnimatedGlyph, Glyph, Spinner, common::focus_visible, common::paint_focus_halo, fit::one_line,
+};
 
 /// A step's progress (`data-status`). A line without one is done.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -29,6 +31,8 @@ pub enum TraceIcon {
     Glyph(Glyph),
     /// The library spinner, for a step under way.
     Spinner,
+    /// An animated glyph, for a step under way: a running tool call's (RC-GLYPH-3.4).
+    Animated(AnimatedGlyph),
 }
 
 /// One step: an icon, a title and a description after it, such as its duration
@@ -150,6 +154,7 @@ impl TraceLine {
             match icon {
                 TraceIcon::Glyph(glyph) => glyph.paint(painter, rect, color),
                 TraceIcon::Spinner => Spinner::new().size(icon_size).color(color).paint(ui, rect),
+                TraceIcon::Animated(glyph) => glyph.paint(ui, rect, color),
             }
             x += icon_size + gap;
         }
@@ -192,6 +197,7 @@ impl TraceLine {
                     .size(trailing_size)
                     .color(base)
                     .paint(ui, rect),
+                TraceIcon::Animated(glyph) => glyph.paint(ui, rect, base),
             }
             x += trailing_size;
         }
@@ -213,6 +219,10 @@ pub(crate) fn shimmer(
     muted: Color32,
     bright: Color32,
 ) {
+    if crate::motion::reduced(ui.ctx()) {
+        // Reduced motion: no band crosses the text (RC-MOTION-1.3).
+        return;
+    }
     let tokens = Theme::of(ui).tokens;
     let period = f64::from(tokens.duration_loop * 2.0);
     let time = ui.input(|input| input.time);

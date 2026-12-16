@@ -398,7 +398,7 @@ impl<'a> Dialog<'a> {
         stack_touch(ctx, id);
         let theme = Theme::of_ctx(ctx);
         let screen = ctx.content_rect();
-        let opacity = fade(ctx, id, true);
+        let opacity = fade(ctx, id);
         let block = !self.non_modal;
         let scrim = if block {
             theme.tokens.scrim.color().gamma_multiply(opacity)

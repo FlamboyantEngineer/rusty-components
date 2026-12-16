@@ -13,6 +13,9 @@ Reference: ui-components `specs/NAVIGATION-MENU.md`, `labs/reference/navigation-
   label over a muted description. `current` draws it in the accent ink, underlined.
 - **1.4** The chevron turns half a turn as the panel opens and back as it closes, over
   `--ref-duration-fast` (`.ui-navigation-menu__indicator`, [MOTION](MOTION.md)).
+- **1.5** One panel box eases its width and height to the open panel's size over
+  `--ref-duration`, so moving between items resizes it; its content is clipped to the box while
+  it moves. A panel opening first takes its size at once.
 
 ## RC-NAVIGATION-MENU-2 Opening and closing
 
@@ -29,5 +32,4 @@ Reference: ui-components `specs/NAVIGATION-MENU.md`, `labs/reference/navigation-
   menu, focus moving outside it and following a link close the open panel.
 - **2.5** An open id naming no item leaves every panel closed.
 
-Not ported: the measured panel size properties and their animation (egui draws the panel box
-itself), the column layout of narrow containers.
+Not ported: the column layout of narrow containers.

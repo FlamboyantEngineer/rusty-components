@@ -325,7 +325,7 @@ pub use comment_mentions::{
     CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
     parse_mentions, serialize_mention,
 };
-pub use comment_text::{CommentFormat, CommentText};
+pub use comment_text::{CommentFormat, CommentMention, CommentText, MentionCard};
 pub use comment_thread::{
     ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
     ThreadActivity, ThreadComment,
@@ -387,7 +387,7 @@ pub use emoji_picker::{
         bundled_emoji, filter_native_emoji, is_country_flag, parse_emoji_data, plain_glyph,
         resolve_emoji_keys, to_emoji_selection, to_hexcode,
     },
-    emoji_image_uri, install_emoji_images,
+    emoji_image_uri, install_color_emoji, install_emoji_images,
     search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji, search_emoji_index},
     system_emoji_font,
 };
@@ -433,7 +433,7 @@ pub use form_layout::{
 pub use four_side_property_strip::{
     BoxSide, FourSideLink, FourSidePropertyStrip, FourSideResponse, FourSideValueAlign, FourSides,
 };
-pub use glyph::Glyph;
+pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{
     GridSize, GridSizePicker, GridSizeResponse, move_grid_size, shown_grid_size,
 };

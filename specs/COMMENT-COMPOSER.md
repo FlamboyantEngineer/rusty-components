@@ -63,7 +63,9 @@ classes and caller attributes.
   option inserts it the same way. Ctrl+Enter submits even while the list shows. Escape closes
   the list until the next edit or caret move; a second Escape cancels. Backspace or Delete next
   to a pill, or any deletion that takes part of one, removes it whole and announces "<name>
-  removed" in a status region. The caret steps over a pill whole.
+  removed" in a status region. The caret steps over a pill whole. Typing that arrives in the same
+  frame after the choosing key lands after the pill, the next frame, as a browser keeps keys in
+  order.
 - **2.3** Tokens: the draft and `submitted` hold plain text in which each pill is its token,
   `serialize_mention`'s `@[Name](id)`, quoting `\` and `]` in the name and `\` and `)` in the id
   with a backslash. Text is read back with `parse_mentions` into `CommentTextSegment::Text` runs

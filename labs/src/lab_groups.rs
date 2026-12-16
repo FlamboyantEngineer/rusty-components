@@ -333,7 +333,7 @@ impl Lab {
             | Self::OverflowList
             | Self::ScrollRegion => LabGroup::Layout,
             Self::Avatar | Self::AvatarGroup | Self::UserIdentity => LabGroup::People,
-            Self::TextMatch | Self::Tokens | Self::Glyphs => LabGroup::Setup,
+            Self::TextMatch | Self::Tokens | Self::Glyphs | Self::Motion => LabGroup::Setup,
         }
     }
 }

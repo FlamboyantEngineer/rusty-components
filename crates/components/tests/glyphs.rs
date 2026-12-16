@@ -1,4 +1,4 @@
-//! RC-GLYPH-1.4 and RC-GLYPH-1.5. Custom artwork fits the same slots as built-in glyphs.
+//! RC-GLYPH-1.5 and RC-GLYPH-1.6. Custom artwork fits the same slots as built-in glyphs.
 
 use std::sync::Arc;
 

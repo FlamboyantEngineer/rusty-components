@@ -289,9 +289,11 @@ fn panel<R>(
     };
     let top = ui.cursor().min;
     let width = ui.available_width();
+    // A panel not measured yet shows nothing while it opens: this pass measures it.
     let clip_height = match full {
-        Some(full) if openness < 1.0 => full * openness,
-        _ => f32::INFINITY,
+        _ if openness >= 1.0 => f32::INFINITY,
+        Some(full) => full * openness,
+        None => 0.0,
     };
     let max = Rect::from_min_size(
         egui::pos2(top.x + start, top.y + 4.0),

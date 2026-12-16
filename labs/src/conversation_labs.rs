@@ -8,16 +8,17 @@ use rusty_components::{
     ChatListParticipant, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
     ChatReadReceipts, ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps,
     ChatToolCall, ChatToolKind, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
-    ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentThread, ComposerAction,
-    ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption,
-    ComposerSelect, ComposerSuggestion, ComposerToggle, DeliveryPresentation, Glyph, GroupOptions,
-    GroupableMessage, ListLoading, MentionCandidate, MentionSearch, MenuEntry, MenuItem,
-    MessageComposer, MessageScroller, MessageToken, PlanStepStatus, PresenceStatus, Reaction,
-    ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions, ScrollMode, ScrollerEdge,
-    ScrollerItem, ScrollerMode, ScrollerOpening, StatusLineActivity, StatusLineIcon, StepsAction,
-    Submission, Switch, ThreadActivity, ThreadComment, TimePlacement, TokenKind, Tone,
+    ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentMention, CommentThread,
+    ComposerAction, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage,
+    ComposerOption, ComposerSelect, ComposerSuggestion, ComposerToggle, DeliveryPresentation,
+    Glyph, GroupOptions, GroupableMessage, ListLoading, MentionCandidate, MentionSearch, MenuEntry,
+    MenuItem, MessageComposer, MessageScroller, MessageToken, PlanStepStatus, PresenceStatus,
+    Reaction, ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions, ScrollMode,
+    ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, StatusLineActivity, StatusLineIcon,
+    StepsAction, Submission, Switch, ThreadActivity, ThreadComment, TimePlacement, TokenKind, Tone,
     ToolApproval, ToolCallData, ToolCallStatus, ToolCallVariant, TranscriptEntry,
     TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages, parse_mentions,
+    serialize_mention,
 };
 
 use crate::section::{caption, section};
@@ -62,6 +63,10 @@ struct ThreadSamples {
     started: Vec<ThreadComment>,
     event: Option<String>,
     thread_asked: Option<(String, f64)>,
+    rich: Vec<ThreadComment>,
+    rich_reactions: Vec<Vec<Reaction>>,
+    recent_emoji: Vec<String>,
+    folded_long: bool,
 }
 
 /// The lab's clock: comment times are written relative to it.
@@ -96,10 +101,36 @@ impl ThreadSamples {
             ThreadComment::new("d3", person("Chloe Martin"), "Agreed, thanks both.")
                 .time("2025-12-15T11:30:00Z"),
         ];
+        // The reader is Ana Lopez: her own reactions show pressed.
         let reactions = vec![
-            vec![Reaction::new("👍").people(["Ana Lopez", "Chloe Martin"])],
-            vec![Reaction::new("🎉").people(["Ben Okafor"]).reacted(false)],
+            vec![
+                Reaction::new("👍")
+                    .people(["Ana Lopez", "Chloe Martin"])
+                    .reacted(true),
+                Reaction::new("❤️").people(["Dev Patel"]),
+            ],
+            vec![Reaction::new("🎉").people(["Ben Okafor"])],
             Vec::new(),
+        ];
+        let rich = vec![
+            ThreadComment::new(
+                "m1",
+                person("Ben Okafor"),
+                "@[Chloe Martin](u2) can you check the glaze? 🍯✨",
+            )
+            .time("2025-12-15T09:40:00Z"),
+            mine(
+                "m2",
+                "On it, the first tray is out 🥐🔥",
+                "2025-12-15T09:55:00Z",
+            ),
+        ];
+        let rich_reactions = vec![
+            vec![
+                Reaction::new("👀").people(["Chloe Martin"]),
+                Reaction::new("🙏").people(["Ana Lopez"]).reacted(true),
+            ],
+            vec![Reaction::new("😋").people(["Ben Okafor", "Dev Patel"])],
         ];
         let long = (1..=6)
             .map(|n| {
@@ -135,8 +166,68 @@ impl ThreadSamples {
             started: Vec::new(),
             event: None,
             thread_asked: None,
+            rich,
+            rich_reactions,
+            recent_emoji: Vec::new(),
+            folded_long: false,
         }
     }
+}
+
+/// A sample person card for a mention chip (ui-components' `renderSampleCard`): people only.
+fn mention_card(ui: Option<&mut Ui>, mention: &CommentMention) -> bool {
+    if mention.kind != "person" {
+        return false;
+    }
+    let mut people: Vec<(String, Option<String>)> = sample_mentions()
+        .into_iter()
+        .filter(|c| c.kind == "person")
+        .map(|c| (c.name, c.description))
+        .collect();
+    people.extend(lab_mentions().into_iter().map(|c| (c.label, c.description)));
+    let Some((name, role)) = people.into_iter().find(|(name, _)| *name == mention.name) else {
+        return false;
+    };
+    if let Some(ui) = ui {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.add(Avatar::new(name.clone()).size(rusty_components::Size::Md));
+            ui.vertical(|ui| {
+                ui.add(
+                    rusty_components::Label::new(name.clone()).weight(rusty_theme::Weight::Strong),
+                );
+                if let Some(role) = &role {
+                    caption(ui, role);
+                }
+            });
+        });
+    }
+    true
+}
+
+/// The stored text of a message from the composer: each mention pill as a mention token.
+fn stored_comment(message: &ComposerMessage) -> String {
+    let mut text = String::with_capacity(message.text.len());
+    let mut at = 0;
+    for token in &message.tokens {
+        if token.range.start < at || token.range.end > message.text.len() {
+            continue;
+        }
+        text.push_str(&message.text[at..token.range.start]);
+        match token.kind {
+            TokenKind::Mention => {
+                let candidate = MentionCandidate::new(token.id.clone(), token.label.clone());
+                match serialize_mention(&candidate) {
+                    Ok(stored) => text.push_str(&stored),
+                    Err(_) => text.push_str(&message.text[token.range.clone()]),
+                }
+            }
+            _ => text.push_str(&message.text[token.range.clone()]),
+        }
+        at = token.range.end;
+    }
+    text.push_str(&message.text[at..]);
+    text
 }
 
 /// The people and groups `@` finds in the samples.
@@ -346,6 +437,7 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
             let mut asked = samples.thread_asked.clone();
             let mut source = |query: &str| search_mentions(&mut asked, now, query);
             let reactions = std::cell::RefCell::new(std::mem::take(&mut samples.reactions));
+            let recent = std::cell::RefCell::new(std::mem::take(&mut samples.recent_emoji));
             let ids: Vec<String> = samples.discussion.iter().map(|c| c.id.clone()).collect();
             let thread = CommentThread::new("lab-discussion", &samples.discussion)
                 .quote("Bake for 25 minutes, then rest the loaf on a rack.")
@@ -353,12 +445,17 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 .resolved(samples.resolved)
                 .now(NOW)
                 .mentions(&mut source)
+                .mention_card(mention_card)
                 .reply(ReplyOptions::default())
                 .reactions(|ui, comment| {
                     let index = ids.iter().position(|id| *id == comment.id);
                     let mut all = reactions.borrow_mut();
                     if let Some(list) = index.and_then(|i| all.get_mut(i)) {
-                        let toggled = ReactionBar::new(list).toggles(true).show(ui).toggled;
+                        let mut recent = recent.borrow_mut();
+                        let toggled = ReactionBar::new(list)
+                            .recent_emoji(&mut recent)
+                            .show(ui)
+                            .toggled;
                         if let Some((emoji, on)) = toggled {
                             toggle_reaction(list, &emoji, on);
                         }
@@ -367,6 +464,7 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 .width(460.0)
                 .show(ui);
             samples.reactions = reactions.into_inner();
+            samples.recent_emoji = recent.into_inner();
             samples.thread_asked = asked;
             if matches!(samples.thread_asked, Some((_, at)) if now - at < 0.2) {
                 ui.ctx().request_repaint();
@@ -416,6 +514,60 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
     );
     section(
         ui,
+        "Mentions, emoji and reactions",
+        "The reply box is a message composer: @ inserts a person as a pill and the emoji button opens the emoji picker at the caret. Mentions stay chips in the posted comment; rest on one, or press it, for the person's card. Emoji draw in color, and the face button under a comment opens the emoji picker.",
+        |ui| {
+            let mentions = lab_mentions();
+            let mut posted = None;
+            let reactions = std::cell::RefCell::new(std::mem::take(&mut samples.rich_reactions));
+            let recent = std::cell::RefCell::new(std::mem::take(&mut samples.recent_emoji));
+            let ids: Vec<String> = samples.rich.iter().map(|c| c.id.clone()).collect();
+            let _ = CommentThread::new("lab-rich", &samples.rich)
+                .quote("Glaze the second batch before noon")
+                .now(NOW)
+                .mention_card(mention_card)
+                .reactions(|ui, comment| {
+                    let index = ids.iter().position(|id| *id == comment.id);
+                    let mut all = reactions.borrow_mut();
+                    if let Some(list) = index.and_then(|i| all.get_mut(i)) {
+                        let mut recent = recent.borrow_mut();
+                        let toggled = ReactionBar::new(list)
+                            .recent_emoji(&mut recent)
+                            .show(ui)
+                            .toggled;
+                        if let Some((emoji, on)) = toggled {
+                            toggle_reaction(list, &emoji, on);
+                        }
+                    }
+                })
+                .composer(|ui| {
+                    let out = MessageComposer::new("lab-rich-reply")
+                        .label("Reply")
+                        .placeholder("Reply, @ to mention")
+                        .mentions(&mentions)
+                        .start_controls(|ui, controls| {
+                            controls.emoji(ui);
+                        })
+                        .show(ui);
+                    posted = out.submitted;
+                })
+                .width(460.0)
+                .show(ui);
+            samples.rich_reactions = reactions.into_inner();
+            samples.recent_emoji = recent.into_inner();
+            if let Some(message) = posted {
+                let id = format!("m{}", samples.rich.len() + 1);
+                samples.rich.push(
+                    ThreadComment::new(id, person("Ana Lopez"), stored_comment(&message))
+                        .time("2025-12-15T12:00:00Z")
+                        .editable(true, true),
+                );
+                samples.rich_reactions.push(Vec::new());
+            }
+        },
+    );
+    section(
+        ui,
         "Long thread",
         "Only the opener and the last two replies show until Show more; replies are indented and one is highlighted.",
         |ui| {
@@ -437,7 +589,7 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Activity and states",
-        "Activity rows, an error, a resolved read-only thread, a collapsible thread and a new thread with a close button.",
+        "Activity rows, an error, a resolved read-only thread, two collapsible threads (folded, a long title keeps to one line with an ellipsis) and a new thread with a close button.",
         |ui| {
             let opener = [ThreadComment::new(
                 "a1",
@@ -479,6 +631,19 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 .quote("Section names")
                 .collapsible(true)
                 .expanded(&mut samples.expanded)
+                .now(NOW)
+                .width(460.0)
+                .show(ui);
+            ui.add_space(12.0);
+            // Folded, a long title keeps to one line, cut with an ellipsis.
+            let _ = CommentThread::new("lab-collapsible-long", &folded)
+                .label("Shaping notes")
+                .quote(
+                    "Rename the second section to Shaping and proofing, and move the oven note under it so the bake reads in order",
+                )
+                .resolvable(true)
+                .collapsible(true)
+                .expanded(&mut samples.folded_long)
                 .now(NOW)
                 .width(460.0)
                 .show(ui);

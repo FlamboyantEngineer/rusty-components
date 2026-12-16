@@ -203,8 +203,17 @@ impl Image {
                         .unwrap_or_else(|| natural * (available / natural.x.max(1.0)).min(1.0));
                     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
                     if ui.is_rect_visible(rect) {
+                        // `.ui-image__img { transition: opacity var(--ref-duration) }`: a
+                        // loaded picture fades in (RC-IMAGE-1.6).
+                        let shown = crate::motion::enter(
+                            ui.ctx(),
+                            id.with("img"),
+                            tokens.duration,
+                            crate::motion::Ease::Ease,
+                        );
                         egui::Image::new((texture.id, texture.size))
                             .corner_radius(corner)
+                            .tint(egui::Color32::WHITE.gamma_multiply(shown))
                             .paint_at(ui, rect);
                     }
                     response

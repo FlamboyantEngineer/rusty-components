@@ -22,8 +22,9 @@ pub use part::{
 
 use crate::{
     AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
-    ChatSource, ChatSources, ChatSteps, ChatToolCall, CodeBlock, Denial, Glyph, Markdown,
-    MarkdownBlock, QuestionRequest, TextDiff, ToolCallData, ToolCallStatus, ToolCallVariant,
+    ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock, Denial, Glyph,
+    Markdown, MarkdownBlock, QuestionRequest, TextDiff, ToolCallData, ToolCallStatus,
+    ToolCallVariant,
     chat_text_tokens::{
         TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens, token_format,
         token_label,
@@ -125,6 +126,7 @@ pub struct ChatParts<'a> {
     streaming: bool,
     text_format: ChatTextFormat,
     expands_activity: bool,
+    animated_tool_glyphs: bool,
     approve: bool,
     deny: bool,
     always: bool,
@@ -155,6 +157,7 @@ impl<'a> ChatParts<'a> {
             streaming: false,
             text_format: ChatTextFormat::Markdown,
             expands_activity: true,
+            animated_tool_glyphs: true,
             approve: false,
             deny: false,
             always: false,
@@ -213,6 +216,13 @@ impl<'a> ChatParts<'a> {
     /// stay closed.
     pub fn expands_activity(mut self, expands: bool) -> Self {
         self.expands_activity = expands;
+        self
+    }
+
+    /// Unless false (the default is true), running tool calls and groups of steps show their
+    /// kind's animated glyph in place of the spinner (`animatedToolGlyphs`, RC-GLYPH-3.4).
+    pub fn animated_tool_glyphs(mut self, animates: bool) -> Self {
+        self.animated_tool_glyphs = animates;
         self
     }
 
@@ -301,6 +311,7 @@ impl<'a> ChatParts<'a> {
             message_id: self.message_id,
             text_format: self.text_format,
             expands_activity: self.expands_activity,
+            animated_tool_glyphs: self.animated_tool_glyphs,
             approve: self.approve,
             deny: self.deny,
             always: self.always,
@@ -399,6 +410,7 @@ struct Drawer<'d, 'a> {
     message_id: &'a str,
     text_format: ChatTextFormat,
     expands_activity: bool,
+    animated_tool_glyphs: bool,
     approve: bool,
     deny: bool,
     always: bool,
@@ -606,6 +618,7 @@ impl Drawer<'_, '_> {
                 let mut view = ChatToolCall::new(call)
                     .variant(ToolCallVariant::Row)
                     .glyph(glyph)
+                    .animates_glyph(self.animated_tool_glyphs)
                     .expanded(&mut choice)
                     .approvable(self.approve)
                     .deniable(self.deny)
@@ -660,6 +673,8 @@ impl Drawer<'_, '_> {
         let mut choice = self.store.groups.get(id).copied();
         let response = ChatSteps::new(id)
             .running(running)
+            .running_kind(running_kind(steps))
+            .animates_glyph(self.animated_tool_glyphs)
             .title(steps_title(steps))
             .actions(&actions)
             .expanded(&mut choice)
@@ -678,6 +693,16 @@ impl Drawer<'_, '_> {
             self.out.expansion_changed = true;
         }
     }
+}
+
+/// The kind of a group's latest running tool call (`findRunningKind`).
+fn running_kind(steps: &[(usize, &ChatPart)]) -> Option<ChatToolKind> {
+    steps.iter().rev().find_map(|(_, step)| match step {
+        ChatPart::ToolCall(call) if call.call.status == ToolCallStatus::Running => {
+            Some(call.call.kind)
+        }
+        _ => None,
+    })
 }
 
 /// Plain text with its line breaks and pills: `.ui-chat-parts__text[data-format='plain']
