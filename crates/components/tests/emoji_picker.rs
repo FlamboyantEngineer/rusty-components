@@ -596,3 +596,28 @@ fn color_emoji_draw_in_text() {
         "text presentation stays monochrome"
     );
 }
+
+// RC-EMOJI-PICKER-1.3: typed letters move the active emoji to the next label starting with them;
+// letters typed within a second add to the search, which starts at the active emoji.
+#[test]
+fn typed_letters_move_the_active_emoji() {
+    let mut harness = harness(&[], false);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    let active = |harness: &Harness<'_, Lab>| match &harness.state().active {
+        Some(EmojiSelection::Native { emoji, .. }) => emoji.label.clone(),
+        _ => String::new(),
+    };
+    assert_eq!(active(&harness), "grinning face");
+    harness.event(egui::Event::Text("G".into()));
+    harness.run();
+    assert_eq!(active(&harness), "grinning face with big eyes");
+    harness.event(egui::Event::Text("rinning face with s".into()));
+    harness.run();
+    assert_eq!(active(&harness), "grinning face with smiling eyes");
+}
