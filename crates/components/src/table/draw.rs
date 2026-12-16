@@ -155,6 +155,8 @@ struct Memory {
     editing: Option<editing::Editing>,
     /// The rows' filtered and sorted order, kept while the owner's revision holds.
     order: Option<Arc<OrderCache>>,
+    /// The summary row's texts by column id, worked out under that kept order (RC-TABLE-12.1).
+    footers: Option<(Arc<OrderCache>, BTreeMap<String, String>)>,
 }
 
 #[derive(Debug, Default)]

@@ -2151,13 +2151,19 @@ fn counted_table(
         .with_size(egui::vec2(400.0, 400.0))
         .build_ui_state(
             move |ui, (state, rows): &mut (TableState, Vec<u32>)| {
-                let seen = std::rc::Rc::clone(&seen);
+                let (value_seen, footer_seen) =
+                    (std::rc::Rc::clone(&seen), std::rc::Rc::clone(&seen));
                 let columns = vec![
                     TableColumn::new("number", "Number", move |row: &u32| {
-                        seen.set(seen.get() + 1);
+                        value_seen.set(value_seen.get() + 1);
                         CellValue::from(f64::from(*row % 7))
                     })
-                    .sortable(true),
+                    .sortable(true)
+                    // A summary that reads every row, as a sum would.
+                    .footer(move |rows: &[&u32]| {
+                        footer_seen.set(footer_seen.get() + rows.len());
+                        rows.len().to_string()
+                    }),
                 ];
                 let mut table =
                     Table::new("Numbers", rows, &columns, |row| row.to_string()).max_height(300.0);
@@ -2173,7 +2179,7 @@ fn counted_table(
 
 #[test]
 fn a_revision_keeps_the_order_between_idle_passes() {
-    // RC-TABLE-7.4
+    // RC-TABLE-7.4, RC-TABLE-12.1
     let order = |harness: &Harness<'_, (TableState, Vec<u32>)>| {
         harness
             .query_all_by_role(Role::Row)
@@ -2192,9 +2198,10 @@ fn a_revision_keeps_the_order_between_idle_passes() {
     afresh_calls.set(0);
     kept.run();
     afresh.run();
-    // Without a revision every pass sorts every row again; with one, an idle pass reads only
-    // the drawn cells.
-    assert!(afresh_calls.get() >= 2_000, "{}", afresh_calls.get());
+    // Without a revision every pass sorts every row and sums them again; with one, an idle
+    // pass reads only the drawn cells.
+    assert!(afresh_calls.get() >= 4_000, "{}", afresh_calls.get());
     assert!(kept_calls.get() < 200, "{}", kept_calls.get());
     assert_eq!(order(&kept), order(&afresh));
+    assert!(kept.query_by_role_and_label(Role::Cell, "2000").is_some());
 }
