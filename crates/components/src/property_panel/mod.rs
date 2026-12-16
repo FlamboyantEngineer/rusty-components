@@ -34,6 +34,36 @@ use crate::{
 /// Content or buttons drawn into a part.
 pub(crate) type Actions<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
+/// A caller's `FnOnce` content run through `&mut dyn FnMut(&mut Ui)`, so the body that draws
+/// around it is compiled once instead of once per call site: the generic `show` builds one, hands
+/// [`Self::call`] to the body and takes the result back with [`Self::into_inner`].
+pub(crate) struct DynOnce<F, R> {
+    content: Option<F>,
+    result: Option<R>,
+}
+
+impl<F: FnOnce(&mut Ui) -> R, R> DynOnce<F, R> {
+    pub(crate) fn new(content: F) -> Self {
+        Self {
+            content: Some(content),
+            result: None,
+        }
+    }
+
+    /// Runs the content the first time; later calls do nothing.
+    pub(crate) fn call(&mut self, ui: &mut Ui) {
+        if let Some(content) = self.content.take() {
+            self.result = Some(content(ui));
+        }
+    }
+
+    /// What the content returned.
+    pub(crate) fn into_inner(self) -> R {
+        self.result
+            .unwrap_or_else(|| unreachable!("the body always draws its content once"))
+    }
+}
+
 const SCOPE_TAG: &str = "rusty-components/property-scope";
 const PANEL_TAG: &str = "rusty-components/property-panel";
 
@@ -315,13 +345,7 @@ impl Level {
 
     /// Draws `content` with the level published: in the flow while `visible`, otherwise
     /// invisibly, taking no room, so its parts still report.
-    pub fn draw<R>(
-        &self,
-        ui: &mut Ui,
-        salt: Id,
-        visible: bool,
-        content: impl FnOnce(&mut Ui) -> R,
-    ) -> R {
+    pub fn draw(&self, ui: &mut Ui, salt: Id, visible: bool, content: &mut dyn FnMut(&mut Ui)) {
         let builder = UiBuilder::new()
             .id_salt(salt)
             .layout(Layout::top_down(Align::Min))
@@ -329,12 +353,11 @@ impl Level {
         if visible {
             ui.scope_builder(builder, |ui| {
                 ui.set_width(ui.available_width());
-                content(ui)
-            })
-            .inner
+                content(ui);
+            });
         } else {
             let mut child = ui.new_child(builder.invisible());
-            content(&mut child)
+            content(&mut child);
         }
     }
 
@@ -375,14 +398,15 @@ pub struct PropertyScopeResponse<R> {
 }
 
 /// The scope's own level: the query, the parts and the status under them (`ScopeLevel`).
-fn scope_level<R>(
+/// Returns whether the reader pressed "Clear filter".
+fn scope_level(
     ui: &mut Ui,
     id: Id,
     typed: &str,
     filter: Option<PropertyFilter>,
     clearable: bool,
-    content: impl FnOnce(&mut Ui) -> R,
-) -> PropertyScopeResponse<R> {
+    content: &mut dyn FnMut(&mut Ui),
+) -> bool {
     let query = TextMatchQuery::new(typed);
     let filtering = if filter.is_some() {
         !typed.trim().is_empty()
@@ -400,8 +424,8 @@ fn scope_level<R>(
     } else {
         TextMatchQuery::new("")
     };
-    let inner = with_text_match(ui, &shown, |ui| {
-        level.draw(ui, id.with("parts"), true, content)
+    with_text_match(ui, &shown, |ui| {
+        level.draw(ui, id.with("parts"), true, content);
     });
     let tally = level.finish(ui);
     if let Some(parent) = scope(ui) {
@@ -440,7 +464,7 @@ fn scope_level<R>(
                 });
         }
     });
-    PropertyScopeResponse { inner, cleared }
+    cleared
 }
 
 /// Filters the property sections, groups, cards and rows inside it by a query the caller holds,
@@ -493,7 +517,14 @@ impl<'q> PropertyScope<'q> {
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyScopeResponse<R> {
         let id = ui.make_persistent_id(self.id_salt);
-        scope_level(ui, id, self.query, self.filter, self.clearable, content)
+        let mut content = DynOnce::new(content);
+        let cleared = scope_level(ui, id, self.query, self.filter, self.clearable, &mut |ui| {
+            content.call(ui);
+        });
+        PropertyScopeResponse {
+            inner: content.into_inner(),
+            cleared,
+        }
     }
 }
 
@@ -623,6 +654,18 @@ impl<'a> PropertyPanel<'a> {
         ui: &mut Ui,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyPanelResponse<R> {
+        let mut content = DynOnce::new(content);
+        let response = self.show_dyn(ui, &mut |ui| content.call(ui));
+        PropertyPanelResponse {
+            inner: content.into_inner(),
+            response: response.response,
+            query_changed: response.query_changed,
+            expanded_changed: response.expanded_changed,
+        }
+    }
+
+    /// The body of [`Self::show`], compiled once.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> PropertyPanelResponse<()> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let query_id = id.with("query");
@@ -675,25 +718,24 @@ impl<'a> PropertyPanel<'a> {
                 ui.add_space(4.0);
                 let body = Level::begin(ui, id.with("body"), None, Columns::Own(width - 20.0));
                 let typed = query.clone();
-                let result = body.draw(ui, id.with("body"), true, |ui| {
+                let mut cleared = false;
+                let mut filter = filter;
+                body.draw(ui, id.with("body"), true, &mut |ui| {
                     if has_scope {
-                        scope_level(ui, id.with("scope"), &typed, filter, true, content)
+                        cleared =
+                            scope_level(ui, id.with("scope"), &typed, filter.take(), true, content);
                     } else {
-                        PropertyScopeResponse {
-                            inner: content(ui),
-                            cleared: false,
-                        }
+                        content(ui);
                     }
                 });
                 let _ = body.finish(ui);
                 ui.add_space(4.0);
-                if result.cleared {
+                if cleared {
                     query.clear();
                     if let Some(search) = search_id {
                         ui.memory_mut(|memory| memory.request_focus(search));
                     }
                 }
-                result.inner
             },
         );
         let query_changed = *query != before;
@@ -718,7 +760,7 @@ impl<'a> PropertyPanel<'a> {
             response.widget_info(|| WidgetInfo::labeled(egui::Role::Region, true, label));
         }
         PropertyPanelResponse {
-            inner: inner.inner,
+            inner: (),
             response,
             query_changed,
             expanded_changed,
@@ -816,6 +858,13 @@ impl PropertyGroup {
 
     /// Draws the group.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+        let mut content = DynOnce::new(content);
+        self.show_dyn(ui, &mut |ui| content.call(ui));
+        content.into_inner()
+    }
+
+    /// The body of [`Self::show`], compiled once.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let salt = self.title.clone().unwrap_or_default();
@@ -826,7 +875,7 @@ impl PropertyGroup {
             ui.add_space(space_before(ui, level.parent.as_ref(), Part::Group));
         }
         let title = self.title;
-        let inner = level.draw(ui, id.with("rows"), !hidden, |ui| {
+        level.draw(ui, id.with("rows"), !hidden, &mut |ui| {
             if let Some(title) = &title {
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
                     node.set_role(accesskit::Role::Group);
@@ -850,14 +899,13 @@ impl PropertyGroup {
                 );
                 ui.add_space(2.0);
             }
-            content(ui)
+            content(ui);
         });
         let parent = level.parent.clone();
         let tally = level.finish(ui);
         if let Some(parent) = parent {
             report(ui, parent.tally, tally);
         }
-        inner
     }
 }
 

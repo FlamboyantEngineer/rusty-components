@@ -4,6 +4,8 @@
 
 mod entries;
 
+use std::borrow::Cow;
+
 use egui::{
     Color32, Context, Frame, Id, Key, KeyboardShortcut, LayerId, Margin, Modifiers, Order, Rect,
     Response, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo,
@@ -219,10 +221,12 @@ impl<'a> CommandPalette<'a> {
             close = Some(CloseReason::Trigger);
         }
         let (page, titles) = resolve_page(self.entries, &state.path);
-        let shown = match &self.filter {
-            Filter::Rank => rank_commands(page, &state.query, None),
-            Filter::Custom(filter) => rank_commands(page, &state.query, Some(*filter)),
-            Filter::None => page.to_vec(),
+        // A blank query keeps the page as it is: borrowed, not copied.
+        let shown: Cow<'_, [CommandEntry]> = match &self.filter {
+            _ if state.query.trim().is_empty() => Cow::Borrowed(page),
+            Filter::Rank => Cow::Owned(rank_commands(page, &state.query, None)),
+            Filter::Custom(filter) => Cow::Owned(rank_commands(page, &state.query, Some(*filter))),
+            Filter::None => Cow::Borrowed(page),
         };
         let commands = commands_in(&shown);
         let enabled: Vec<&str> = commands

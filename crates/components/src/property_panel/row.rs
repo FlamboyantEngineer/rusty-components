@@ -9,7 +9,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use super::{Actions, Part, Tally, panel_info, raise_grid, report, scope, space_before};
+use super::{Actions, DynOnce, Part, Tally, panel_info, raise_grid, report, scope, space_before};
 use crate::{
     Button, Glyph, TextMatch, Variant,
     common::{galley, row_with_trail},
@@ -186,6 +186,19 @@ impl<'a> PropertyRow<'a> {
         ui: &mut Ui,
         control: impl FnOnce(&mut Ui) -> R,
     ) -> PropertyRowResponse<R> {
+        let mut control = DynOnce::new(control);
+        let (response, reset, matched) = self.show_dyn(ui, &mut |ui| control.call(ui));
+        PropertyRowResponse {
+            inner: control.into_inner(),
+            response,
+            reset,
+            matched,
+        }
+    }
+
+    /// The body of [`Self::show`], compiled once: returns the row's response, whether reset was
+    /// pressed and whether the row matched.
+    fn show_dyn(self, ui: &mut Ui, control: &mut dyn FnMut(&mut Ui)) -> (Response, bool, bool) {
         let scope = scope(ui);
         let panel = panel_info(ui);
         let id = ui.make_persistent_id(("property-row", &self.label));
@@ -207,13 +220,12 @@ impl<'a> PropertyRow<'a> {
         if !matched {
             // Hidden, its control still drawn invisibly so its state stays.
             let mut child = ui.new_child(UiBuilder::new().id_salt(id).invisible());
-            let inner = control(&mut child);
-            return PropertyRowResponse {
-                inner,
-                response: ui.interact(Rect::NOTHING, id, Sense::hover()),
-                reset: false,
+            control(&mut child);
+            return (
+                ui.interact(Rect::NOTHING, id, Sense::hover()),
+                false,
                 matched,
-            };
+            );
         }
         ui.add_space(space_before(ui, scope.as_ref(), Part::Row));
         let stacked = panel.as_ref().is_some_and(|panel| panel.stacked);
@@ -226,7 +238,7 @@ impl<'a> PropertyRow<'a> {
         } else {
             self.natural_label_width(ui, stacked)
         };
-        let (rect, inner, reset, trail_width) = self.layout(
+        let (rect, reset, trail_width) = self.layout(
             ui,
             id,
             stacked,
@@ -238,13 +250,7 @@ impl<'a> PropertyRow<'a> {
         if let Some(grid) = &grid {
             raise_grid(ui, grid, label, trail_width);
         }
-        let response = ui.interact(rect, id, Sense::hover());
-        PropertyRowResponse {
-            inner,
-            response,
-            reset,
-            matched,
-        }
+        (ui.interact(rect, id, Sense::hover()), reset, matched)
     }
 
     fn label_font(ui: &Ui, stacked: bool) -> egui::FontId {
@@ -270,10 +276,10 @@ impl<'a> PropertyRow<'a> {
     }
 
     /// Lays the row out: label, control and trailing buttons on the first lines, then the
-    /// inherited value and the description. Returns the row's rect, the control's result,
-    /// whether reset was pressed and the trailing width.
+    /// inherited value and the description. Returns the row's rect, whether reset was pressed
+    /// and the trailing width.
     #[allow(clippy::too_many_arguments)]
-    fn layout<R>(
+    fn layout(
         self,
         ui: &mut Ui,
         id: Id,
@@ -281,8 +287,8 @@ impl<'a> PropertyRow<'a> {
         wide_panel: bool,
         grid: Option<&super::Grid>,
         disabled: bool,
-        control: impl FnOnce(&mut Ui) -> R,
-    ) -> (Rect, R, bool, f32) {
+        control: &mut dyn FnMut(&mut Ui),
+    ) -> (Rect, bool, f32) {
         let theme = Theme::of(ui);
         let memory_id = id.with("layout");
         let memory: RowMemory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
@@ -364,7 +370,7 @@ impl<'a> PropertyRow<'a> {
                 node.set_role(accesskit::Role::Group);
                 node.set_label(label_text);
             });
-        let inner = self.draw_control(&mut control_child, id, disabled, control);
+        self.draw_control(&mut control_child, id, disabled, control);
         let control_used = control_child.min_rect();
         let control_height = control_used.height();
 
@@ -451,7 +457,7 @@ impl<'a> PropertyRow<'a> {
             ui.data_mut(|data| data.insert_temp(memory_id, next));
             ui.ctx().request_repaint();
         }
-        (rect, inner, reset, trail_used)
+        (rect, reset, trail_used)
     }
 
     /// The label, marked by the query, and the asterisk; returns its height.
@@ -492,16 +498,9 @@ impl<'a> PropertyRow<'a> {
     }
 
     /// The control with its unit after it and its hint under it.
-    fn draw_control<R>(
-        &self,
-        ui: &mut Ui,
-        id: Id,
-        disabled: bool,
-        control: impl FnOnce(&mut Ui) -> R,
-    ) -> R {
+    fn draw_control(&self, ui: &mut Ui, id: Id, disabled: bool, control: &mut dyn FnMut(&mut Ui)) {
         let theme = Theme::of(ui);
         let small = theme.font(theme.tokens.font_size_sm, Weight::Regular);
-        let mut inner = None;
         let unit = self.unit.clone();
         // `.ui-property-row__control { display: flex; gap: 4px }`: the control fills the room
         // the unit leaves.
@@ -512,7 +511,7 @@ impl<'a> PropertyRow<'a> {
             0.0,
             4.0,
             |ui| {
-                inner = Some(ui.add_enabled_ui(!disabled, control).inner);
+                ui.add_enabled_ui(!disabled, |ui| control(ui));
             },
             |ui| {
                 if let Some(unit) = &unit {
@@ -527,7 +526,6 @@ impl<'a> PropertyRow<'a> {
         if let Some(hint) = &self.hint {
             ui.label(egui::RichText::new(hint).font(small).color(theme.muted()));
         }
-        inner.unwrap_or_else(|| unreachable!("row_with_trail always draws its main column"))
     }
 }
 

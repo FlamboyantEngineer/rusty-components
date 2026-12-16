@@ -84,3 +84,6 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
   clipboard never refuses, so this state does not occur here.
 - **1.3** Named by `label`, "Copy" by default.
 - **1.4** `variant`, `size` and `enabled` pass to the button.
+- **1.5** The value may be borrowed and is read only on a press. The "Copied" state belongs to the
+  button's place in its parent, so buttons sharing a name keep their own; `id_salt` keys it
+  instead, for a button that moves between frames.
