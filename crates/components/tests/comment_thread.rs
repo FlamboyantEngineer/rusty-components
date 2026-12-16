@@ -237,3 +237,126 @@ fn activity_actions_and_close() {
     assert_eq!(state.retried, vec!["failed".to_owned()]);
     assert_eq!(state.closed, 1);
 }
+
+/// A long title, to fold.
+const LONG_TITLE: &str = "Rename the second section to Shaping and proofing, and move the oven note under it so the bake reads in order";
+
+/// The height of the node named `label`.
+fn height_of(harness: &Harness<'_, bool>, label: &str) -> f32 {
+    let rect = harness.get_by_label(label).rect();
+    rect.height()
+}
+
+fn folding_harness(expanded: bool) -> Harness<'static, bool> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            |ui, expanded: &mut bool| {
+                let comments = [comment("1", "Ben Okafor", "Done.")];
+                let _ = CommentThread::new("folding", &comments)
+                    .quote(LONG_TITLE)
+                    .collapsible(true)
+                    .expanded(expanded)
+                    .width(320.0)
+                    .show(ui);
+            },
+            expanded,
+        )
+}
+
+// RC-COMMENT-THREAD-1.20: folded, a long title keeps to one line; expanded, it wraps.
+#[test]
+fn folded_title_keeps_to_one_line() {
+    let mut folded = folding_harness(false);
+    folded.run();
+    let one_line = height_of(&folded, LONG_TITLE);
+    let mut open = folding_harness(true);
+    open.run();
+    let wrapped = height_of(&open, LONG_TITLE);
+    assert!(one_line < 24.0, "folded title is one line, {one_line} high");
+    assert!(
+        wrapped > 2.0 * one_line,
+        "expanded title wraps, {wrapped} high"
+    );
+}
+
+/// Whether the card closure saw a mention, and what it drew.
+#[derive(Default)]
+struct Cards {
+    asked: Vec<String>,
+}
+
+// RC-COMMENT-THREAD-3.4: a mention with a card is a button that holds its card open after a
+// press; one without a card stays plain.
+#[test]
+fn mention_chip_opens_its_card() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            |ui, cards: &mut Cards| {
+                let comments = [comment(
+                    "1",
+                    "Ben Okafor",
+                    "Ask @[Ana Lopez](1) and @[Bakers](bakers) today",
+                )];
+                let _ = CommentThread::new("cards", &comments)
+                    .mention_card(|ui, mention| {
+                        cards.asked.push(mention.name.clone());
+                        if mention.name != "Ana Lopez" {
+                            return false;
+                        }
+                        if let Some(ui) = ui {
+                            ui.label("Designer");
+                        }
+                        true
+                    })
+                    .width(480.0)
+                    .show(ui);
+            },
+            Cards::default(),
+        );
+    harness.run();
+    assert!(harness.state().asked.contains(&"Bakers".to_owned()));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Bakers")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Ana Lopez")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_label("Designer");
+}
+
+// RC-COMMENT-THREAD-1.21: the host's composer takes the reply box's place, and a resolved thread
+// draws none.
+#[test]
+fn host_composer_replaces_the_reply_box() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            |ui, resolved: &mut bool| {
+                let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
+                let _ = CommentThread::new("composer", &comments)
+                    .resolved(*resolved)
+                    .reply(ReplyOptions::default())
+                    .composer(|ui| {
+                        let _ = ui.button("Host composer");
+                    })
+                    .width(480.0)
+                    .show(ui);
+            },
+            false,
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Host composer");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .is_none()
+    );
+    *harness.state_mut() = true;
+    harness.run();
+    assert!(harness.query_by_label("Host composer").is_none());
+}

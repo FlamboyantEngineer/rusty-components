@@ -132,6 +132,8 @@ struct Memory {
     active: Option<String>,
     /// Escape closed the list at this text and caret, until the next edit or caret move.
     dismissed: Option<(String, usize)>,
+    /// Typing that came after a choice from the list, for the next pass.
+    deferred: Vec<Event>,
 }
 
 impl Default for Memory {
@@ -154,6 +156,7 @@ impl Default for Memory {
             selection: None,
             active: None,
             dismissed: None,
+            deferred: Vec::new(),
         }
     }
 }
@@ -484,10 +487,22 @@ impl<'a> MessageComposer<'a> {
     /// Shows the composer.
     #[allow(clippy::too_many_lines)]
     pub fn show(mut self, ui: &mut Ui) -> MessageComposerResponse {
+        crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
         let control_id = id.with("text");
         let list_id = id.with("list");
         let memory_id = id.with("memory");
+        // After a control inserted text, the input keeps focus for two more passes: the emoji
+        // picker's popover hands focus back to its button as it closes.
+        let refocus_id = id.with("refocus");
+        let pass = ui.ctx().cumulative_pass_nr();
+        if ui
+            .data(|d| d.get_temp::<u64>(refocus_id))
+            .is_some_and(|until| pass <= until)
+            && ui.memory(egui::Memory::focused) != Some(control_id)
+        {
+            ui.memory_mut(|m| m.request_focus(control_id));
+        }
         let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let theme = Theme::of(ui);
@@ -587,6 +602,7 @@ impl<'a> MessageComposer<'a> {
         let mut arrow = None;
         let mut list_keys = ListKeys::default();
         let mut wrap = None;
+        crate::common::replay_typing(ui, &mut memory.deferred);
         if memory.text_focused && enabled {
             let recalling = memory
                 .recall
@@ -597,8 +613,13 @@ impl<'a> MessageComposer<'a> {
                 && (message.is_empty() || recalling)
                 && (self.edit_last || !self.history.is_empty());
             let mut taken = Vec::new();
+            let mut choice_at = None;
             ui.input(|input| {
-                for event in &input.events {
+                for (index, event) in input.events.iter().enumerate() {
+                    if choice_at.is_some() {
+                        // What follows the choice waits for the next pass.
+                        break;
+                    }
                     match event {
                         Event::Ime(ImeEvent::Preedit { text, .. }) => {
                             memory.composing = !text.is_empty();
@@ -614,6 +635,7 @@ impl<'a> MessageComposer<'a> {
                             // The open list's keys come first (RC-MESSAGE-COMPOSER-1.6, 4.4).
                             if list_open && bare && matches!(key, Key::Enter | Key::Tab) {
                                 list_keys.choose = true;
+                                choice_at.get_or_insert(index);
                             } else if list_open && bare && *key == Key::ArrowDown {
                                 list_keys.step = 1;
                             } else if list_open && bare && *key == Key::ArrowUp {
@@ -647,6 +669,12 @@ impl<'a> MessageComposer<'a> {
                     }
                 }
             });
+            if let Some(index) = choice_at {
+                memory.deferred = crate::common::defer_typing_after(ui, index);
+                if !memory.deferred.is_empty() {
+                    ui.ctx().request_repaint();
+                }
+            }
             if !taken.is_empty() {
                 ui.input_mut(|input| {
                     input.events.retain(|event| {
@@ -1076,6 +1104,7 @@ impl<'a> MessageComposer<'a> {
             if let Some(text) = text {
                 insert_text(ui, control_id, &mut message, &text, self.max_length);
                 ui.memory_mut(|m| m.request_focus(control_id));
+                ui.data_mut(|d| d.insert_temp(refocus_id, pass + 2));
             }
             if let Some(ComposerAction::InsertPill(token)) = &events.action {
                 insert_pill(

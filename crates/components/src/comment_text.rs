@@ -2,12 +2,28 @@
 //! (`specs/COMMENT-THREAD.md`, RC-COMMENT-THREAD-3.2, after ui-components' `CommentText`).
 
 use egui::{
-    Margin, Response, Ui, Widget,
-    text::{LayoutJob, TextFormat},
+    Margin, Rect, Response, Sense, Ui, Widget, WidgetInfo,
+    accesskit::Role,
+    text::{CCursor, LayoutJob, TextFormat},
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::{CommentTextSegment, Markdown, parse_mentions};
+use crate::{CommentTextSegment, HoverCard, Markdown, MessageToken, TokenKind, parse_mentions};
+
+/// What a mention chip names, for its card (`renderCard`'s argument).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommentMention {
+    /// The id it names.
+    pub id: String,
+    /// The name it shows.
+    pub name: String,
+    /// What it names: `person`, `group`, `assistant` or the host's own kind.
+    pub kind: String,
+}
+
+/// Draws a mention's card (`renderCard`); returns `false` when the mention has none, which leaves
+/// its chip plain text.
+pub type MentionCard<'a> = &'a mut dyn FnMut(Option<&mut Ui>, &CommentMention) -> bool;
 
 /// How a comment's text reads (`format`, RC-COMMENT-THREAD-3.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,6 +42,7 @@ pub struct CommentText<'a> {
     text: &'a str,
     format: CommentFormat,
     id_salt: Option<egui::IdSalt>,
+    card: Option<MentionCard<'a>>,
 }
 
 impl<'a> CommentText<'a> {
@@ -35,7 +52,16 @@ impl<'a> CommentText<'a> {
             text,
             format: CommentFormat::Plain,
             id_salt: None,
+            card: None,
         }
+    }
+
+    /// The card a mention's chip opens while the pointer rests on it or focus reaches it, and
+    /// holds open after a press (`renderCard`, RC-COMMENT-THREAD-3.4). The closure answers
+    /// whether a mention has a card when given no `Ui`, and draws it when given one.
+    pub fn mention_card(mut self, card: MentionCard<'a>) -> Self {
+        self.card = Some(card);
+        self
     }
 
     /// How the text reads.
@@ -51,25 +77,24 @@ impl<'a> CommentText<'a> {
     }
 }
 
-/// The source with each mention written as its name in strong text, for the Markdown reader.
-fn markdown_source(text: &str) -> String {
+/// The source with each mention written as its name, and a chip token over each name, for the
+/// Markdown reader, which draws a token as a pill and never reads it as Markdown.
+fn markdown_source(text: &str) -> (String, Vec<MessageToken>) {
     let mut out = String::with_capacity(text.len());
+    let mut tokens = Vec::new();
     for segment in parse_mentions(text) {
         match segment {
             CommentTextSegment::Text(run) => out.push_str(&run),
-            CommentTextSegment::Mention { name, .. } => {
-                out.push_str("**");
-                for c in name.chars() {
-                    if c.is_ascii_punctuation() {
-                        out.push('\\');
-                    }
-                    out.push(c);
-                }
-                out.push_str("**");
+            CommentTextSegment::Mention { id, name, .. } => {
+                let start = out.len();
+                out.push_str(&name);
+                let mut token = MessageToken::new(TokenKind::Reference, id, name);
+                token.range = start..out.len();
+                tokens.push(token);
             }
         }
     }
-    out
+    (out, tokens)
 }
 
 /// The text with its mentions as chips: `.ui-comment-text__mention { padding: 0 4px;
@@ -94,22 +119,86 @@ pub(crate) fn mention_job(ui: &Ui, text: &str, size: f32, color: egui::Color32) 
 }
 
 impl Widget for CommentText<'_> {
-    fn ui(self, ui: &mut Ui) -> Response {
+    fn ui(mut self, ui: &mut Ui) -> Response {
+        crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         match self.format {
             CommentFormat::Plain => {
                 let mut job = mention_job(ui, self.text, theme.tokens.font_size_md, theme.text());
                 job.wrap.max_width = ui.available_width();
-                ui.add(egui::Label::new(job).wrap())
+                let response = ui.add(egui::Label::new(job.clone()).wrap());
+                if let Some(card) = self.card.take() {
+                    mention_cards(ui, self.text, job, &response, card);
+                }
+                response
             }
             CommentFormat::Markdown => {
                 let salt = self
                     .id_salt
                     .unwrap_or_else(|| egui::IdSalt::new(ui.next_auto_id()));
-                Markdown::new(salt, markdown_source(self.text).as_str())
+                let (source, tokens) = markdown_source(self.text);
+                Markdown::new(salt, source.as_str())
+                    .tokens(&tokens)
                     .show(ui)
                     .response
             }
+        }
+    }
+}
+
+/// Makes each mention chip with a card a button that opens it as a hover card (`PreviewTrigger`).
+fn mention_cards(ui: &mut Ui, text: &str, job: LayoutJob, label: &Response, card: MentionCard<'_>) {
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let origin = label.rect.min;
+    let mut at = 0;
+    for (index, segment) in parse_mentions(text).into_iter().enumerate() {
+        let CommentTextSegment::Mention { id, name, kind, .. } = segment else {
+            if let CommentTextSegment::Text(run) = segment {
+                at += run.chars().count();
+            }
+            continue;
+        };
+        let start = at;
+        at += name.chars().count();
+        let mention = CommentMention { id, name, kind };
+        if !card(None, &mention) {
+            continue;
+        }
+        let first = galley.pos_from_cursor(CCursor::new(start));
+        let last = galley.pos_from_cursor(CCursor::new(at));
+        // A chip that wraps opens from its first line's part.
+        let right = if (last.center().y - first.center().y).abs() < 1.0 {
+            last.left()
+        } else {
+            galley.rect.right()
+        };
+        let rect = Rect::from_min_max(
+            origin + first.min.to_vec2() - egui::vec2(4.0, 0.0),
+            origin + egui::vec2(right + 4.0, first.max.y),
+        );
+        let chip_id = label.id.with(("mention", index));
+        let chip = ui.interact(rect, chip_id, Sense::click());
+        let name = mention.name.clone();
+        chip.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        let held_id = chip_id.with("held");
+        let mut held = ui
+            .data(|data| data.get_temp::<bool>(held_id))
+            .unwrap_or(false);
+        if chip.clicked() {
+            held = !held;
+        }
+        let shown = HoverCard::new("mention-card")
+            .held(held)
+            .label(mention.name.clone())
+            .show(&chip, |ui| {
+                card(Some(ui), &mention);
+            });
+        if !shown.open {
+            held = false;
+        }
+        ui.data_mut(|data| data.insert_temp(held_id, held));
+        if chip.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
     }
 }
@@ -118,11 +207,14 @@ impl Widget for CommentText<'_> {
 mod tests {
     use super::*;
 
+    // RC-COMMENT-THREAD-3.3: a mention reaches Markdown as its name under a chip token.
     #[test]
-    fn markdown_reads_mentions_as_strong_names() {
-        assert_eq!(
-            markdown_source("Ask @[Ana *L*](1) now"),
-            r"Ask **Ana \*L\*** now"
-        );
+    fn markdown_reads_mentions_as_chips() {
+        let (source, tokens) = markdown_source("Ask @[Ana *L*](1) now");
+        assert_eq!(source, "Ask Ana *L* now");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].range, 4..11);
+        assert_eq!(tokens[0].id, "1");
+        assert_eq!(tokens[0].label, "Ana *L*");
     }
 }
