@@ -35,6 +35,7 @@ struct Lab {
     reveal: Option<(String, bool)>,
     revealed: Option<Result<(), RevealMiss>>,
     error: Option<String>,
+    menu: Vec<(String, String)>,
 }
 
 fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
@@ -52,6 +53,7 @@ fn harness(configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Lab> {
             lab.actions.extend(response.action);
             lab.loads.extend(response.load);
             lab.renamed.extend(response.renamed);
+            lab.menu.extend(response.menu_action);
             if response.reveal.is_some() {
                 lab.revealed = response.reveal;
             }
@@ -315,4 +317,56 @@ fn loading_and_empty_notices() {
     });
     harness.run();
     harness.get_by_label("No folders");
+}
+
+// RC-TREE-3.9: a right press opens the row's menu with the caller's entries; a pick reports
+// the row and the entry's key.
+#[test]
+fn row_menu_reports_the_entry() {
+    let mut harness = harness(|tree| {
+        tree.item_menu(|node| vec![("rename".to_owned(), format!("Rename {}", node.text()))])
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Roots")
+        .click_secondary();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Rename Roots")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().menu,
+        [("roots".to_owned(), "rename".to_owned())]
+    );
+}
+
+// RC-TREE-3.9: a row's menu entries are asked for only while its menu opens or is open, not on
+// every frame of every row.
+#[test]
+fn row_menus_are_built_only_when_opened() {
+    use std::{cell::Cell, rc::Rc};
+    let asked = Rc::new(Cell::new(0));
+    let counter = Rc::clone(&asked);
+    let nodes = nodes();
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut TreeState| {
+            let counter = Rc::clone(&counter);
+            Tree::new("tree", "Produce")
+                .item_menu(move |node| {
+                    counter.set(counter.get() + 1);
+                    vec![("rename".to_owned(), format!("Rename {}", node.text()))]
+                })
+                .show(ui, &nodes, state, |_, _| {});
+        },
+        TreeState::default(),
+    );
+    harness.run();
+    harness.run();
+    assert_eq!(asked.get(), 0);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Roots")
+        .click_secondary();
+    harness.run();
+    assert!(asked.get() > 0);
 }
