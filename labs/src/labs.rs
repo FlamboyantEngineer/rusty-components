@@ -2525,13 +2525,15 @@ fn progress(ui: &mut Ui, state: &mut State) {
     section(ui, "Progress bars", "", |ui| {
         ui.add(egui::Slider::new(&mut state.progress, 0.0..=1.0).text("Value"));
         ui.add_space(6.0);
-        ui.add(
-            ProgressBar::new(state.progress)
-                .label("Uploading")
-                .show_value(true),
-        );
+        ui.add(ProgressBar::new(state.progress).label("Uploading"));
         ui.add_space(8.0);
-        ui.add(ProgressBar::new(1.0).label("Complete").show_value(true));
+        ui.add(ProgressBar::new(1.0).label("Complete"));
+        ui.add_space(8.0);
+        ui.add(
+            ProgressBar::new(0.6)
+                .label("Percentage hidden")
+                .show_value(false),
+        );
         ui.add_space(8.0);
         ui.add(ProgressBar::indeterminate().label("Preparing"));
         ui.add_space(8.0);
