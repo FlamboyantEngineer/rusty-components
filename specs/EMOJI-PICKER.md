@@ -130,3 +130,12 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   tabs and the search; the recently used and custom tabs keep their place first.
 - **5.4** `filter_emoji` keeps only the standard emoji for which it returns `true`: the others
   show nowhere, the recent tab included.
+- **5.5** `install_color_emoji` draws emoji in all egui text in color, as ui-components' text is
+  in the browser: a glyph rasterizer egui asks before its fonts takes each grapheme cluster with
+  emoji presentation (UTS #51: emoji by default, an emoji selector U+FE0F, a tone sequence) and
+  draws it with the system font when it draws it, else as its Twemoji image, 1.25 em square and
+  as wide, its middle 0.34 em above the baseline, never tinted by the text color. A cluster with
+  a text selector (U+FE0E) and anything else stay with the fonts. Labels, text boxes, Markdown,
+  the comment thread, the composers and reaction chips draw through it; the widgets that show
+  emoji install it themselves, once per context. `EmojiArt::Font` draws and measures its glyphs
+  with U+FE0E, so it keeps the monochrome glyphs.

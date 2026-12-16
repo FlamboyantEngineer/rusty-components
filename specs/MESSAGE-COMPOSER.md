@@ -19,8 +19,7 @@ Not ported: code blocks and their keys, record reference chips (a reference is a
 label), the insertion handle (a "+" menu item inserts a pill instead), host triggers, a separate
 pill look for commands (all pills share the mention look), the
 system file chooser (the host opens its own on `attach`), pasted files (egui hands over no
-clipboard files), the emoji picker (the emoji button offers the quick emoji until the library
-has a picker), the "+" menu's search field, the compact row wrapping its controls, IME key code
+clipboard files), the "+" menu's search field, the compact row wrapping its controls, IME key code
 229, `Activity` hiding, hook classes and caller attributes.
 
 ## RC-MESSAGE-COMPOSER-1 Composing
@@ -72,9 +71,10 @@ has a picker), the "+" menu's search field, the compact row wrapping its control
 - **3.6** Draft: with `persist_key`, the uncontrolled draft is kept under that key (persisted
   with the `persistence` feature) and read again when the key changes; an empty draft removes
   the key. A controlled draft is the host's.
-- **3.7** Emoji: `ComposerControls::emoji` draws the emoji button ("Insert emoji") opening a
-  popover of the quick emoji; the chosen one replaces the selection and focus returns to the text
-  box after it.
+- **3.7** Emoji: `ComposerControls::emoji` draws the emoji button ("Insert emoji") opening an
+  `EmojiPicker` in a popover above it (`MessageComposerEmojiButton`); the chosen emoji replaces
+  the selection and focus returns to the text box after it, held there while the popover hands
+  focus back to its button. Emoji in the text box draw in color (RC-EMOJI-PICKER-5.5).
 - **3.8** Sending while a reply is pending: with `allows_pending_submit`, a pending composer sends
   as when idle (the `queue` chords and the button), and its button is Send while there is
   something to send or a sent message waits, else Stop (with `stoppable`).
@@ -105,7 +105,8 @@ has a picker), the "+" menu's search field, the compact row wrapping its control
   their avatar, commands `/label` and their description. It opens only while the text box has
   focus. While it is open its keys come first: the arrows move the active option, wrapping;
   Enter or Tab insert it as a pill followed by a space in place of the trigger and query; Escape
-  closes it until the next edit or caret move. The text box reports the list as its popup,
+  closes it until the next edit or caret move. Typing that arrives in the same frame after the
+  choosing key lands after the pill, the next frame. The text box reports the list as its popup,
   expanded state and active descendant.
 - **4.6** Markdown shortcuts: Ctrl+B (Cmd+B) wraps the selection in `**` and Ctrl+I in `_`,
   keeping the wrapped text selected, or puts a pair around the caret.

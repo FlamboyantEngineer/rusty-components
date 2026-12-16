@@ -241,6 +241,31 @@ fn mentions_insert_tokens_and_remove_whole() {
     assert_eq!(harness.state().draft, "Hi ");
 }
 
+// RC-COMMENT-COMPOSER-2.2: Enter on a suggestion and what is typed before the next frame land in
+// order: the pill, then the text.
+#[test]
+fn typing_after_a_choice_follows_the_pill() {
+    let mut harness = harness(Host {
+        mentions: true,
+        ..Host::default()
+    });
+    harness.run();
+    type_reply(&mut harness, "Hi @an");
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    harness.event(egui::Event::Text("now".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().draft, "Hi @[Ana Lopez](1) now");
+}
+
 // RC-COMMENT-COMPOSER-2.2: arrows wrap through the suggestions and Escape closes the list.
 #[test]
 fn arrows_wrap_and_escape_closes_the_list() {

@@ -80,6 +80,8 @@ struct Memory {
     dead: Option<usize>,
     /// The width of the buttons' row last frame, to end-align it.
     actions_width: Option<f32>,
+    /// Typing that came after a choice from the list, for the next pass.
+    deferred: Vec<Event>,
 }
 
 /// A plain-text comment box: a multi-line text box with submit and cancel buttons, as
@@ -266,6 +268,7 @@ impl<'a> CommentComposer<'a> {
     /// Draws the composer.
     #[allow(clippy::too_many_lines)]
     pub fn show(mut self, ui: &mut Ui) -> CommentComposerResponse {
+        crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
         let control_id = id.with("text");
         let cancel_id = id.with("cancel");
@@ -322,9 +325,15 @@ impl<'a> CommentComposer<'a> {
         let mut chord = false;
         let mut escape = false;
         let mut list_keys = ListKeys::default();
+        crate::common::replay_typing(ui, &mut memory.deferred);
         if memory.text_focused && enabled {
+            let mut choice_at = None;
             ui.input(|input| {
-                for event in &input.events {
+                for (index, event) in input.events.iter().enumerate() {
+                    if choice_at.is_some() {
+                        // What follows the choice waits for the next pass.
+                        break;
+                    }
                     match event {
                         Event::Ime(ImeEvent::Preedit { text, .. }) => {
                             memory.composing = !text.is_empty();
@@ -338,10 +347,10 @@ impl<'a> CommentComposer<'a> {
                         } if !memory.composing => match key {
                             Key::Enter if modifiers.command => chord = true,
                             Key::Escape => escape = true,
-                            Key::Enter if modifiers.is_none() && list_open => {
+                            Key::Enter | Key::Tab if modifiers.is_none() && list_open => {
                                 list_keys.choose = true;
+                                choice_at = Some(index);
                             }
-                            Key::Tab if modifiers.is_none() && list_open => list_keys.choose = true,
                             Key::ArrowDown if modifiers.is_none() && list_open => {
                                 list_keys.step = 1;
                             }
@@ -354,6 +363,12 @@ impl<'a> CommentComposer<'a> {
                     }
                 }
             });
+            if let Some(index) = choice_at {
+                memory.deferred = crate::common::defer_typing_after(ui, index);
+                if !memory.deferred.is_empty() {
+                    ui.ctx().request_repaint();
+                }
+            }
             ui.input_mut(|input| {
                 if chord {
                     input.consume_key(Modifiers::COMMAND, Key::Enter);

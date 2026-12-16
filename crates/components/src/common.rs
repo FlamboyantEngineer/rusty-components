@@ -269,3 +269,36 @@ pub(crate) fn row_scope<R>(
         content,
     )
 }
+
+/// Takes out the typing (text, keys, pastes) that came after the event at `index` this pass, so a
+/// completion list's choice lands first and what was typed after it lands next pass, as a
+/// browser handles the keys in order: Enter on a suggestion, then "and" typed before the next
+/// frame, inserts the pill and then "and".
+pub(crate) fn defer_typing_after(ui: &Ui, index: usize) -> Vec<egui::Event> {
+    ui.input_mut(|input| {
+        let rest = input.events.split_off((index + 1).min(input.events.len()));
+        let mut deferred = Vec::new();
+        for event in rest {
+            if matches!(
+                event,
+                egui::Event::Text(_) | egui::Event::Key { .. } | egui::Event::Paste(_)
+            ) {
+                deferred.push(event);
+            } else {
+                input.events.push(event);
+            }
+        }
+        deferred
+    })
+}
+
+/// Puts typing [`defer_typing_after`] took out back before this pass's events.
+pub(crate) fn replay_typing(ui: &Ui, deferred: &mut Vec<egui::Event>) {
+    if deferred.is_empty() {
+        return;
+    }
+    let events = std::mem::take(deferred);
+    ui.input_mut(|input| {
+        input.events.splice(0..0, events);
+    });
+}

@@ -5,7 +5,8 @@ use egui::{Popup, PopupCloseBehavior, Rect, RectAlign, Response, Ui};
 use rusty_theme::Size;
 
 use crate::{
-    Button, Glyph, Menu, MenuItem, QUICK_EMOJI, Variant, menu::show_menu_closing, strings,
+    Button, EmojiPicker, Glyph, Menu, MenuItem, Placement, PlacementAlign, Variant,
+    menu::show_menu_closing, strings,
 };
 
 /// What pressing a "+" menu item does in the composer, besides reporting it
@@ -408,8 +409,8 @@ impl ComposerControls<'_> {
         Some(response)
     }
 
-    /// The emoji button (RC-MESSAGE-COMPOSER-3.7): a popover of emoji; the chosen one replaces
-    /// the input's selection and focus returns to the input after it.
+    /// The emoji button (RC-MESSAGE-COMPOSER-3.7): an emoji picker in a popover; the chosen
+    /// emoji replaces the input's selection and focus returns to the input after it.
     pub fn emoji(&mut self, ui: &mut Ui) -> Response {
         let response = ui.add(
             Button::icon(Glyph::FaceSmile, strings::INSERT_EMOJI)
@@ -417,36 +418,14 @@ impl ComposerControls<'_> {
                 .size(Size::Sm)
                 .enabled(self.enabled),
         );
-        let popup_id = response.id.with("emoji");
         if !self.enabled {
-            Popup::close_id(ui.ctx(), popup_id);
             return response;
         }
-        let popup = Popup::menu(&response)
-            .id(popup_id)
-            .align(RectAlign::TOP_START)
-            .align_alternatives(&[RectAlign::BOTTOM_START]);
-        let picked = show_menu_closing(
-            ui,
-            popup,
-            (Size::Md, 0.0),
-            PopupCloseBehavior::CloseOnClick,
-            |menu| {
-                let mut picked = None;
-                menu.ui().horizontal(|ui| {
-                    for emoji in QUICK_EMOJI {
-                        let button = Button::new(emoji).variant(Variant::Ghost).size(Size::Sm);
-                        if ui.add(button).clicked() {
-                            picked = Some(emoji.to_owned());
-                        }
-                    }
-                });
-                picked
-            },
-        )
-        .and_then(|inner| inner.inner);
-        if picked.is_some() {
-            self.events.emoji = picked;
+        let chosen = EmojiPicker::new(response.id.with("emoji"))
+            .popover(&response, Placement::TOP.align(PlacementAlign::Start))
+            .chosen;
+        if let Some(selection) = chosen {
+            self.events.emoji = Some(selection.text());
         }
         response
     }

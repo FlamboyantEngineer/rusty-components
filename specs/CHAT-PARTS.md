@@ -81,7 +81,10 @@ glyph on a group, DOM ids, hook classes and caller attributes.
 - **5.2** Running and summary: a group runs (open, "Working…") while the message streams and the
   group ends the message or a step in it is still at work (reasoning streaming, a call pending or
   running); otherwise it collapses, summed up by how many calls of each kind it made. While its
-  latest step is reasoning that streams, it is labelled by that reasoning's title.
+  latest step is reasoning that streams, it is labelled by that reasoning's title. While a call
+  in it runs, its busy indicator is the latest running call's animated glyph
+  ([RC-GLYPH-3.4](GLYPHS.md)), as on the call itself; `.animated_tool_glyphs(false)` (also on
+  `Chat`) keeps the spinner on groups and calls.
 - **5.3** Approvals: when a call in a group starts waiting for approval, or already waits as the
   parts first draw, the group opens as if the reader had opened it, reporting the change; the
   reader can close it again. A failed call opens nothing.

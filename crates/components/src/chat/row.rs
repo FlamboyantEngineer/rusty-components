@@ -173,6 +173,7 @@ pub(super) fn draw(
             .always_allowable(chat.commands.always && drives_assistant(chat))
             .answers_questions(chat.commands.answer && drives_assistant(chat))
             .dismisses_questions(chat.commands.dismiss && drives_assistant(chat))
+            .animated_tool_glyphs(chat.animated_tool_glyphs)
             .expansion(expansion);
         if let Some(expands) = chat
             .expands_activity

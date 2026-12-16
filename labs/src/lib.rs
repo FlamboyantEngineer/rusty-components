@@ -25,6 +25,7 @@ mod expression_labs;
 mod field_labs;
 mod file_labs;
 mod form_labs;
+mod glyph_labs;
 mod lab_groups;
 mod labs;
 mod layout_labs;
