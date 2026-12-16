@@ -416,7 +416,7 @@ impl<'a> CalendarView<'a> {
             self.views[0]
         };
         let focus = self.state.date.clamp(earliest(), latest());
-        let placed = layout::place_all(self.events);
+        let placed = layout::place_all_near(self.events, focus, self.first_day_of_week);
         // A drag belongs to the event as it was when it began (RC-CALENDAR-VIEW-6.2).
         if let Some(drag) = &memory.drag {
             let keep = self.events.iter().any(|event| {
