@@ -36,6 +36,10 @@ owner keeps `PivotTableState`).
   no record in) and over all its records in `total`; the result holds the aggregates of every
   record per column key in `totals` and over all records in `grand_total`. Every total aggregates
   the records it covers, never the aggregates of its parts.
+- **1.4** `PivotTable::revision(u64)` is the owner's word that the records, and what `read` returns
+  for them, are unchanged while the number holds. The table then keeps its pivot between passes
+  and pivots again only when the revision, the record count or the layout changes; without a
+  revision, or while a value uses a `Custom` aggregation, it pivots on every pass. Either way it shows the same groups and aggregates.
 
 ## RC-PIVOT-TABLE-2 Table
 

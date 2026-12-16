@@ -123,9 +123,19 @@ impl FieldOptions {
     }
 }
 
-/// The setters of [`FieldOptions`] on a field that keeps them in `options`.
+/// The setters of [`FieldOptions`] on a field that keeps them in `options`; `no_restore`
+/// leaves out `show_restore_button` for a field without a restore button.
 macro_rules! field_option_setters {
     () => {
+        $crate::field_value::field_option_setters!(no_restore);
+
+        /// Shows a button that puts the committed value back while the value differs from it.
+        pub fn show_restore_button(mut self, show: bool) -> Self {
+            self.options.show_restore_button = show;
+            self
+        }
+    };
+    (no_restore) => {
         /// Help text under the control, which describes it.
         pub fn description(mut self, description: impl Into<String>) -> Self {
             self.options.description = Some(description.into());
@@ -184,12 +194,6 @@ macro_rules! field_option_setters {
         /// The field's width; 280 pixels by default.
         pub fn width(mut self, width: f32) -> Self {
             self.options.width = Some(width);
-            self
-        }
-
-        /// Shows a button that puts the committed value back while the value differs from it.
-        pub fn show_restore_button(mut self, show: bool) -> Self {
-            self.options.show_restore_button = show;
             self
         }
 

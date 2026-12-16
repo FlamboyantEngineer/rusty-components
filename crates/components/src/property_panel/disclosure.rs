@@ -13,6 +13,7 @@ use super::{
     Actions, Columns, DynOnce, Level, Part, Sections, Tally, after_section, panel_info, report,
     space_before,
 };
+use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Badge, BadgeVariant, Glyph, TextMatch,
     common::{focus_visible, paint_focus_inset},
@@ -141,7 +142,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
         child
             .painter()
             .circle_filled(mark.center(), 3.0, theme.accent_ink());
-        response.widget_info(|| {
+        widget_info(&response, &|| {
             WidgetInfo::labeled(egui::Role::Image, true, strings::CONTAINS_OVERRIDES)
         });
         name.push(strings::CONTAINS_OVERRIDES.to_owned());
@@ -165,10 +166,12 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     }
     let name = name.join(" ");
     let enabled = header.enabled;
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, &name));
+    widget_info(&response, &|| {
+        WidgetInfo::labeled(egui::Role::Button, enabled, &name)
+    });
     let open = header.open;
     let level = header.level;
-    ui.ctx().accesskit_node_builder(response.id, |node| {
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_expanded(open);
         if let Some(level) = level {
             node.set_level(level);

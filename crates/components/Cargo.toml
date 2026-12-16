@@ -54,7 +54,7 @@ serde_json = { version = "1", optional = true }
 # The emoji picker draws emoji from the system's color emoji font, as ui-components does in the
 # browser: found with fontdb and drawn with swash natively, drawn on a canvas on the web.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"], optional = true }
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap", "fontconfig"], optional = true }
 swash = { version = "0.2", default-features = false, features = ["std", "scale", "render"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

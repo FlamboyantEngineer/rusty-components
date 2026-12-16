@@ -96,7 +96,7 @@ impl<T> Run<'_, '_, T> {
             .iter()
             .position(|lane| matches!(lane, Lane::Data(_)));
         let font = theme.font(self.table.size.font_size(tokens), Weight::Strong);
-        let rows = self.groups[head_at].rows.clone();
+        let rows = std::mem::take(&mut self.groups[head_at].rows);
         for lane in self.draw_order() {
             let cell = Rect::from_min_size(
                 pos2(rect.left() + self.lane_left(lane), rect.top()),
@@ -167,6 +167,7 @@ impl<T> Run<'_, '_, T> {
                 .with_clip_rect(inner.intersect(ui.clip_rect()))
                 .galley(pos2(x, y), galley, theme.text());
         }
+        self.groups[head_at].rows = rows;
         if is_current {
             self.focus_spot(ui, &response, rect, spot);
             if response.has_focus() {
