@@ -105,9 +105,9 @@ impl AnimatedGlyph {
     }
 }
 
-/// Whether the reader asked for reduced motion: egui's animation time is zero.
+/// Whether the reader asked for reduced motion (`motion::reduced`, RC-MOTION-1.3).
 pub(crate) fn is_reduced_motion(ui: &Ui) -> bool {
-    ui.style().animation_time <= 0.0
+    crate::motion::reduced(ui.ctx())
 }
 
 /// A SMIL value track: `values` at `times` (seconds), eased between by `splines` (one per
