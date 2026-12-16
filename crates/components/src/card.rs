@@ -390,8 +390,22 @@ impl<'a> Card<'a> {
     }
 
     /// Shows the card; `body` draws its content.
+    pub fn show<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> CardResponse<R> {
+        let (mut body, mut inner) = (Some(body), None);
+        let shown = self.show_dyn(ui, &mut |ui| inner = body.take().map(|draw| draw(ui)));
+        CardResponse {
+            response: shown.response,
+            inner,
+            activated: shown.activated,
+            expand_requested: shown.expand_requested,
+            expanded: shown.expanded,
+            presentation: shown.presentation,
+        }
+    }
+
+    /// [`Card::show`]'s body, compiled once for every caller's `body`.
     #[allow(clippy::too_many_lines)] // The parts in their order.
-    pub fn show<R>(mut self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> CardResponse<R> {
+    fn show_dyn(mut self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
@@ -609,7 +623,8 @@ impl<'a> Card<'a> {
                         if self.loading {
                             ui.add(SkeletonText::new(3));
                         } else {
-                            inner = Some(with_section_level(ui, level, body));
+                            with_section_level(ui, level, |ui| body(ui));
+                            inner = Some(());
                         }
                     });
                     // Footer.

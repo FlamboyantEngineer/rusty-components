@@ -1,8 +1,8 @@
 //! Standalone labs for every rusty-components widget (`specs/LABS.md`).
 //!
 //! Each lab shows one widget in every variant, size and state, under either ui-components
-//! stylesheet in light and dark. Run one natively with `cargo run -p rusty-labs --bin <lab>`, or
-//! all of them behind a picker with `cargo run -p rusty-labs`. On the web, `tools/build-web.sh`
+//! stylesheet in light and dark. Run them natively behind a picker with
+//! `cargo run -p rusty-labs [lab]`. On the web, `tools/build-web.sh`
 //! builds the same labs; `?lab=<lab>&theme=dark&flavor=shadcn` picks one.
 
 mod app;
@@ -47,14 +47,14 @@ pub use app::{LabApp, Options};
 pub use lab_groups::LabGroup;
 pub use labs::Lab;
 
-/// Runs the labs in a native window, opened on `lab` (or the one named on the command line),
-/// with `--theme light|dark` and `--flavor reference|shadcn` read from the command line.
+/// Runs the labs in a native window, opened on the lab named on the command line, with
+/// `--theme light|dark` and `--flavor reference|shadcn` read from the command line.
 ///
 /// # Errors
 /// When the window or its graphics cannot be created.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn run_native(lab: Option<Lab>) -> eframe::Result {
-    let options = Options::from_args(std::env::args().skip(1), lab);
+pub fn run_native() -> eframe::Result {
+    let options = Options::from_args(std::env::args().skip(1));
     let title = format!("{} · rusty-components labs", options.lab.title());
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -89,7 +89,7 @@ pub fn start_web() {
                 args.push(value);
             }
         }
-        let options = Options::from_args(args.into_iter(), None);
+        let options = Options::from_args(args.into_iter());
         let canvas = window
             .document()
             .and_then(|document| document.get_element_by_id("lab-canvas"))

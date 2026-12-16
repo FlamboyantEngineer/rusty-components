@@ -2,6 +2,8 @@
 //! accessibility tree by role and label, with keys and presses as a reader would. The engine works
 //! on its own thread, so the tests step frames until it has answered.
 
+#![cfg(feature = "pdf")]
+
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

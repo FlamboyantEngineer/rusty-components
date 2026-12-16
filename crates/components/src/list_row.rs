@@ -492,11 +492,25 @@ impl ListUi<'_> {
 
     /// Adds a row with `trailing` controls after its primary control, as its sibling
     /// (RC-LIST-ROW-2.2); returns the primary control and what `trailing` returned.
+    ///
+    /// # Panics
+    ///
+    /// Never: the row calls `trailing` exactly once.
     pub fn row_with<R>(
         &mut self,
         row: ListRow,
         trailing: impl FnOnce(&mut Ui) -> R,
     ) -> (Response, R) {
+        let (mut trailing, mut inner) = (Some(trailing), None);
+        let response = self.row_dyn(row, &mut |ui| inner = trailing.take().map(|draw| draw(ui)));
+        (
+            response,
+            inner.expect("a row draws its trailing controls once"),
+        )
+    }
+
+    /// [`ListUi::row_with`]'s body, compiled once for every caller's `trailing`.
+    fn row_dyn(&mut self, row: ListRow, trailing: &mut dyn FnMut(&mut Ui)) -> Response {
         let index = self.drawn.len();
         let theme = Theme::of(self.ui);
         let tokens = theme.tokens;
@@ -596,7 +610,7 @@ impl ListUi<'_> {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         trail_ui.spacing_mut().item_spacing.x = 4.0;
-        let inner = trailing(&mut trail_ui);
+        trailing(&mut trail_ui);
         let used = trail_ui.min_rect();
         let measured = if used.width() > 0.5 {
             used.width()
@@ -722,7 +736,7 @@ impl ListUi<'_> {
             id: primary_id,
             enabled,
         });
-        (response, inner)
+        response
     }
 
     /// Adds a decorative rule between rows (RC-LIST-ROW-1.8).
@@ -820,11 +834,28 @@ impl List {
     }
 
     /// Shows the list; `content` adds its rows.
+    ///
+    /// # Panics
+    ///
+    /// Never: the list calls `content` exactly once.
     pub fn show<R>(
         self,
         ui: &mut Ui,
         content: impl FnOnce(&mut ListUi<'_>) -> R,
     ) -> ListResponse<R> {
+        let (mut content, mut inner) = (Some(content), None);
+        let response = self.show_dyn(ui, &mut |list| inner = content.take().map(|add| add(list)));
+        ListResponse {
+            response: response.response,
+            inner: inner.expect("a list adds its rows once"),
+            pressed: response.pressed,
+            aux_pressed: response.aux_pressed,
+            navigated_past_start: response.navigated_past_start,
+        }
+    }
+
+    /// [`List::show`]'s body, compiled once for every caller's `content`.
+    fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut ListUi<'_>)) -> ListResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
         let memory: ListMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let focus_first: bool = ui
@@ -857,7 +888,7 @@ impl List {
                 if list.stop.is_none() {
                     list.stop = memory.keys.first().cloned();
                 }
-                let inner = content(&mut list);
+                content(&mut list);
                 let ListUi {
                     drawn,
                     step,
@@ -932,7 +963,7 @@ impl List {
                     next.focused = None;
                 }
                 ui.data_mut(|data| data.insert_temp(id, next));
-                (inner, pressed, aux_pressed, past_start)
+                ((), pressed, aux_pressed, past_start)
             },
         );
         let (inner_value, pressed, aux_pressed, navigated_past_start) = inner.inner;
