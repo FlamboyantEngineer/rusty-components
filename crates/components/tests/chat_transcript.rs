@@ -47,6 +47,8 @@ struct Host {
     reads: Vec<String>,
     escapes: u32,
     anchor: bool,
+    virtualized: bool,
+    kept: Option<String>,
 }
 
 fn host(count: usize) -> Host {
@@ -84,6 +86,8 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .collect();
                 let items = host.items.clone();
                 let out = ChatTranscript::new("chat", &entries)
+                    .virtualized(host.virtualized)
+                    .keep(host.kept.as_deref())
                     .height(host.height)
                     .has_older(host.has_older)
                     .scroll_mode(if host.anchor {
@@ -142,6 +146,59 @@ fn one_tab_stop_and_arrow_keys() {
     harness.key_press(Key::End);
     harness.run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+}
+
+// RC-CHAT-TRANSCRIPT-1.6: a virtualized transcript draws the rows near the view, the newest
+// two and the kept row; Home still reaches the oldest message, which is drawn to take focus.
+#[test]
+fn virtualized_draws_the_rows_near_the_view() {
+    let mut full = harness(host(200));
+    full.run_steps(4);
+    assert_eq!(full.query_all_by_role(Role::Article).count(), 200);
+
+    let mut windowed = host(200);
+    windowed.virtualized = true;
+    let mut harness = harness(windowed);
+    harness.run_steps(4);
+    let near = harness.query_all_by_role(Role::Article).count();
+    assert!((2..40).contains(&near), "{near} rows drawn");
+    harness.state_mut().kept = Some("m100".to_owned());
+    harness.run_steps(4);
+    assert_eq!(harness.query_all_by_role(Role::Article).count(), near + 1);
+    harness.state_mut().kept = None;
+    harness.key_press(Key::Tab);
+    harness.run_steps(4);
+    harness.key_press(Key::Home);
+    harness.run_steps(8);
+    let focused = harness
+        .query_all_by_role(Role::Article)
+        .find(|node| node.accesskit_node().is_focused())
+        .and_then(|node| node.accesskit_node().position_in_set());
+    assert_eq!(focused, Some(1));
+    assert!(harness.query_all_by_role(Role::Article).count() < 60);
+}
+
+// RC-CHAT-TRANSCRIPT-1.6: undrawn rows keep their room, so the view shows the same rows in the
+// same places with and without the window.
+#[test]
+fn virtualized_keeps_the_rows_in_place() {
+    let place = |virtualized: bool| {
+        let mut host = host(120);
+        host.virtualized = virtualized;
+        host.anchor = true;
+        let mut harness = harness(host);
+        harness.run_steps(12);
+        let tops: Vec<(usize, i32)> = (90..120)
+            .filter_map(|n| {
+                let rect = harness.query_by_label(&format!("Note {n}"))?.rect();
+                (rect.bottom() > 0.0 && rect.top() < 420.0).then(|| (n, rect.top().round() as i32))
+            })
+            .collect();
+        tops
+    };
+    let full = place(false);
+    assert!(full.len() >= 3, "{full:?}");
+    assert_eq!(place(true), full);
 }
 
 // RC-CHAT-TRANSCRIPT-3.4: Escape on a focused message reports it, for the composer.

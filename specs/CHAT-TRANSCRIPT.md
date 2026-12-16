@@ -42,8 +42,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   clamps before the content grows, is not the reader's scroll, so the anchor holds as the reply
   streams in.
 - **1.6** Virtualized: with `virtualized`, only rows within one view height above and below the
-  view are drawn, plus the focused, anchored, pending-focus and highlighted rows (each with a
-  part right before it), the newest two and streaming messages; each run of undrawn rows keeps
+  view are drawn, plus the focused, anchored, pending-focus, highlighted and `keep` rows (each
+  with a part right before it), the newest two and streaming messages; each run of undrawn rows keeps
   its measured height (the average measured height until measured). `loading_initial` holds
   announcements until the opening history settles.
 - **1.7** `presentation`: `Framed` (the default) draws the canvas in a 1 px border with the

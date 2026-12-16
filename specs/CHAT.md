@@ -14,8 +14,7 @@ reacted, deleted, rated, approved…) and the host applies it, answering sends w
 Not ported yet: the built-in model picker (a host places
 `ChatModelPicker` with `composer_end_controls`). Not ported: dragging queued messages (Move up
 and Move down reorder them), marking the search terms inside messages (the current match is
-tinted), storing the sending options through a storage adapter (the host keeps them), virtualization
-switches, the composer handle and range API, host promises (sends settle through
+tinted), storing the sending options through a storage adapter (the host keeps them), the composer handle and range API, host promises (sends settle through
 `Submission`), a controlled rating of `None` (an absent rating keeps the chat's own),
 `messageMenuIcons`, custom emoji, the transcript overlay, hook classes and caller attributes.
 
@@ -50,6 +49,10 @@ switches, the composer handle and range API, host promises (sends settle through
   width, shows Thinking… until the reply has content and keeps activity closed. A host's own
   option wins.
 - **1.7** A non-empty `disclaimer` draws last, in small muted text, centred and wrapping.
+- **1.8** The transcript is virtualized (RC-CHAT-TRANSCRIPT-1.6) unless `virtualized(false)`:
+  only messages near the view draw, plus the one whose action menu or dialog is open. The chat's
+  search reads the history whole. Off, every message draws every frame, at a cost that grows
+  with the conversation.
 
 ## RC-CHAT-2 Message commands
 

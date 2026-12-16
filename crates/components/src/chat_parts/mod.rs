@@ -4,6 +4,7 @@
 mod grouping;
 mod part;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{
@@ -291,17 +292,29 @@ impl<'a> ChatParts<'a> {
     /// Draws the parts.
     pub fn show(self, ui: &mut Ui) -> ChatPartsResponse {
         let id = ui.make_persistent_id(("rusty-chat-parts", self.message_id));
-        let mut own: ChatPartsExpansion = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let held = self.expansion.is_some();
-        let citations: Vec<ChatSource> = self
-            .parts
-            .iter()
-            .filter_map(|part| match part {
-                ChatPart::Sources(sources) => Some(sources.sources.iter().cloned()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
+        let mut own: ChatPartsExpansion = if held {
+            ChatPartsExpansion::default()
+        } else {
+            ui.data(|data| data.get_temp(id)).unwrap_or_default()
+        };
+        // Borrowed when one part holds the sources, as usual.
+        let mut sources = self.parts.iter().filter_map(|part| match part {
+            ChatPart::Sources(sources) => Some(sources.sources.as_slice()),
+            _ => None,
+        });
+        let citations: Cow<'_, [ChatSource]> = match (sources.next(), sources.next()) {
+            (None, _) => Cow::Borrowed(&[]),
+            (Some(only), None) => Cow::Borrowed(only),
+            (Some(first), Some(second)) => Cow::Owned(
+                [first, second]
+                    .into_iter()
+                    .chain(sources)
+                    .flatten()
+                    .cloned()
+                    .collect(),
+            ),
+        };
         let items = group_chat_parts(self.parts);
         let store = match self.expansion {
             Some(expansion) => expansion,
@@ -373,7 +386,9 @@ impl<'a> ChatParts<'a> {
                 }
             },
         );
-        ui.data_mut(|data| data.insert_temp(awaiting_id, awaiting));
+        if awaiting != seen {
+            ui.data_mut(|data| data.insert_temp(awaiting_id, awaiting));
+        }
         let out = drawer.out;
         if !held {
             ui.data_mut(|data| data.insert_temp(id, own));
@@ -420,7 +435,7 @@ struct Drawer<'d, 'a> {
     renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
     render_part: Option<RenderPartFn<'a>>,
     questions: Questions,
-    citations: Vec<ChatSource>,
+    citations: Cow<'d, [ChatSource]>,
     store: &'d mut ChatPartsExpansion,
     out: Outcome,
 }
