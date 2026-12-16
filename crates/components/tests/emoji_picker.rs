@@ -532,3 +532,66 @@ fn auto_focus_focuses_the_search() {
             .is_focused()
     );
 }
+
+/// The width `text` lays out at 20 points in `ctx`.
+fn text_width(ctx: &egui::Context, text: &str) -> f32 {
+    ctx.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::proportional(20.0),
+                egui::Color32::WHITE,
+            )
+            .size()
+            .x
+    })
+}
+
+// RC-EMOJI-PICKER-5.5: once installed, an emoji in any text draws as one color glyph 1.25 em
+// wide; text presentation (U+FE0E) and plain text stay with the fonts.
+#[test]
+fn color_emoji_draw_in_text() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_components::install_color_emoji(ui.ctx());
+        ui.label("ready");
+    });
+    harness.run();
+    let ctx = harness.ctx.clone();
+    for emoji in [
+        "\u{1F44D}",
+        "\u{2764}\u{FE0F}",
+        "\u{1F469}\u{200D}\u{1F373}",
+    ] {
+        let width = text_width(&ctx, emoji);
+        assert!((width - 25.0).abs() < 1.0, "{emoji} is {width} wide");
+    }
+    let mono = text_width(&ctx, "\u{1F44D}\u{FE0E}");
+    assert!(
+        (mono - 25.0).abs() > 1.0,
+        "text presentation keeps the font glyph"
+    );
+    let colored = |text: &str| {
+        let galley = ctx.fonts_mut(|fonts| {
+            fonts.layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::proportional(20.0),
+                egui::Color32::BLACK,
+            )
+        });
+        galley
+            .rows
+            .iter()
+            .flat_map(|row| row.glyphs.iter())
+            .map(|glyph| glyph.is_color)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        colored("a\u{1F44D}")[..2],
+        [false, true],
+        "only the emoji is in color"
+    );
+    assert!(
+        !colored("\u{1F44D}\u{FE0E}").contains(&true),
+        "text presentation stays monochrome"
+    );
+}

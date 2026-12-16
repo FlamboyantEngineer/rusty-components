@@ -5,12 +5,13 @@ use egui::{CursorIcon, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Button, DropdownMenu, Glyph, Variant,
+    Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
+    install_color_emoji,
     tooltip::tooltip,
 };
 
-/// The emoji the add button offers until the library has an emoji picker.
+/// The emoji a chat message's React command offers in its row.
 pub const QUICK_EMOJI: [&str; 6] = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 
 /// One reaction of a bar: an emoji, who reacted with it and whether the reader did.
@@ -161,8 +162,8 @@ pub struct ReactionBar<'a> {
     max_names: usize,
     presentation: ReactionPresentation,
     toggles: bool,
-    quick: Vec<String>,
     label: String,
+    recent: Option<&'a mut Vec<String>>,
 }
 
 impl<'a> ReactionBar<'a> {
@@ -173,8 +174,8 @@ impl<'a> ReactionBar<'a> {
             max_names: 3,
             presentation: ReactionPresentation::Chips,
             toggles: true,
-            quick: QUICK_EMOJI.iter().map(|e| (*e).to_owned()).collect(),
             label: "Reactions".to_owned(),
+            recent: None,
         }
     }
 
@@ -197,9 +198,10 @@ impl<'a> ReactionBar<'a> {
         self
     }
 
-    /// The emoji the add button offers.
-    pub fn quick_emoji<S: Into<String>>(mut self, emoji: impl IntoIterator<Item = S>) -> Self {
-        self.quick = emoji.into_iter().map(Into::into).collect();
+    /// The picker's recently used emoji, held by the owner (`recentEmoji`); the picker keeps its
+    /// own by default.
+    pub fn recent_emoji(mut self, recent: &'a mut Vec<String>) -> Self {
+        self.recent = Some(recent);
         self
     }
 
@@ -210,7 +212,8 @@ impl<'a> ReactionBar<'a> {
     }
 
     /// Draws the bar. A read-only bar or a summary without reactions draws nothing.
-    pub fn show(self, ui: &mut Ui) -> ReactionResponse {
+    pub fn show(mut self, ui: &mut Ui) -> ReactionResponse {
+        install_color_emoji(ui.ctx());
         let shown: Vec<&Reaction> = self.reactions.iter().filter(|r| r.total() > 0).collect();
         let mut toggled = None;
         let empty = shown.is_empty()
@@ -330,18 +333,29 @@ impl<'a> ReactionBar<'a> {
         }
     }
 
-    /// The add button and its popup of emoji; returns the emoji chosen this frame.
-    fn picker(&self, ui: &mut Ui) -> Option<String> {
+    /// The add button and the emoji picker it opens (RC-REACTION-BAR-1.4); returns the emoji
+    /// chosen this frame.
+    fn picker(&mut self, ui: &mut Ui) -> Option<String> {
         let button = Button::icon(Glyph::FaceSmile, "Add reaction")
             .variant(Variant::Ghost)
             .size(Size::Sm);
-        let (_, chosen) = DropdownMenu::from_button(button)
-            .size(Size::Sm)
-            .show(ui, |menu| emoji_row(menu.ui(), &self.quick, false));
-        chosen.flatten()
+        let trigger = ui.add(button);
+        self.emoji_popover(&trigger)
     }
 
-    fn summary(&self, ui: &mut Ui, shown: &[&Reaction]) -> Option<String> {
+    /// The emoji picker in a popover from `trigger`; returns the emoji chosen this frame.
+    fn emoji_popover(&mut self, trigger: &Response) -> Option<String> {
+        let mut picker = EmojiPicker::new(trigger.id.with("emoji"));
+        if let Some(recent) = self.recent.as_deref_mut() {
+            picker = picker.recent(recent);
+        }
+        picker
+            .popover(trigger, Placement::BOTTOM.align(PlacementAlign::Start))
+            .chosen
+            .map(|selection| selection.text())
+    }
+
+    fn summary(&mut self, ui: &mut Ui, shown: &[&Reaction]) -> Option<String> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let total: u64 = shown.iter().map(|r| r.total()).sum();
@@ -369,7 +383,6 @@ impl<'a> ReactionBar<'a> {
         } else {
             Sense::focusable_noninteractive()
         };
-        let popup_id = ui.make_persistent_id("reaction-summary-picker");
         let (rect, response) = ui.allocate_exact_size(size, sense);
         let toggles = self.toggles;
         response.widget_info(|| WidgetInfo::labeled(Role::Button, toggles, &name));
@@ -417,37 +430,8 @@ impl<'a> ReactionBar<'a> {
             return None;
         }
         let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        let chosen = egui::Popup::menu(&response)
-            .id(popup_id)
-            .frame(crate::common::overlay_frame(&theme))
-            .show(|ui| {
-                let mut chosen = None;
-                ui.horizontal(|ui| {
-                    for emoji in &self.quick {
-                        let text = galley(
-                            ui,
-                            emoji.as_str(),
-                            theme.font(tokens.font_size_lg, Weight::Regular),
-                        );
-                        let (rect, item) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
-                        item.widget_info(|| WidgetInfo::labeled(Role::Button, true, emoji));
-                        if item.hovered() || item.has_focus() {
-                            ui.painter().rect_filled(
-                                rect,
-                                rusty_theme::radius(tokens.radius_sm),
-                                theme.hover(),
-                            );
-                        }
-                        ui.painter()
-                            .galley(rect.center() - text.size() / 2.0, text, theme.text());
-                        if item.clicked() {
-                            chosen = Some(emoji.clone());
-                        }
-                    }
-                });
-                chosen
-            });
-        chosen.and_then(|inner| inner.inner)
+        // Pressing it opens the picker, where an emoji toggles the reader's reaction with it.
+        self.emoji_popover(&response)
     }
 }
 

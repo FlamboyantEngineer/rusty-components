@@ -105,6 +105,15 @@ pub(super) fn drawn_text(unicode: &str) -> String {
     unicode.chars().filter(|&c| c != '\u{FE0F}').collect()
 }
 
+/// The text that draws `unicode` in the font's monochrome glyph: without variation selectors
+/// and asking for text presentation (U+FE0E), so [`install_color_emoji`]'s color glyphs leave it
+/// to the font.
+pub(super) fn font_text(unicode: &str) -> String {
+    let mut text = drawn_text(unicode);
+    text.push('\u{FE0E}');
+    text
+}
+
 /// Whether the bundled color images are in this build.
 pub(super) const COLOR_IMAGES: bool = cfg!(feature = "color-emoji");
 
@@ -303,8 +312,102 @@ pub(super) fn paint_glyph(
     ui.painter().text(
         center,
         Align2::CENTER_CENTER,
-        drawn_text(glyph),
+        font_text(glyph),
         font.clone(),
         ink,
     );
+}
+
+/// Draws every emoji in text in color, as ui-components' text does in the browser: in the
+/// system's color emoji font when it draws the emoji, else as the bundled Twemoji image, in place
+/// of the font's monochrome glyph (RC-EMOJI-PICKER-5.5). Labels, text boxes, Markdown and reaction
+/// chips all draw through egui's text, so one call covers them. Installing twice does nothing;
+/// the widgets that show emoji install it themselves. Without the `system-emoji` and
+/// `color-emoji` features it does nothing.
+pub fn install_color_emoji(ctx: &egui::Context) {
+    #[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
+    ctx.add_glyph_rasterizer(
+        egui::epaint::text::GlyphRasterizer::new(COLOR_EMOJI_KEY, rasterize_emoji)
+            .with_priority(egui::epaint::text::FontPriority::Highest),
+    );
+    #[cfg(not(any(feature = "color-emoji", feature = "system-emoji")))]
+    let _ = ctx;
+}
+
+/// Identifies the color emoji rasterizer among egui's.
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
+const COLOR_EMOJI_KEY: &str = "rusty_components::color_emoji";
+
+/// How far above the baseline an emoji's middle sits, in ems: the middle of the text's em box,
+/// where a browser centres a color emoji beside text.
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
+const MIDDLE_ABOVE_BASELINE: f32 = 0.34;
+
+/// One emoji cluster in color at the requested size, [`BOX`](system) ems wide; `None` for text
+/// and for emoji neither the system font nor the bundled images draw.
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
+fn rasterize_emoji(
+    request: &egui::epaint::text::GlyphRasterizerRequest<'_>,
+) -> Option<egui::epaint::text::RasterizedGlyph> {
+    let cluster = request.cluster;
+    let px = request.font_size_px;
+    if !egui::epaint::text::has_emoji_presentation(cluster) || !px.is_finite() || px < 1.0 {
+        return None;
+    }
+    let side = (px * 1.25).ceil();
+    let image = system_bitmap(cluster, px).or_else(|| twemoji_bitmap(cluster, px, side))?;
+    Some(egui::epaint::text::RasterizedGlyph {
+        bitmap: egui::epaint::text::GlyphBitmap {
+            image,
+            offset_px: vec2(0.0, -(MIDDLE_ABOVE_BASELINE * px + side / 2.0).round()),
+            is_color: true,
+        },
+        advance_px: side,
+    })
+}
+
+/// The system font's drawing of `cluster` at `px`.
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
+fn system_bitmap(cluster: &str, px: f32) -> Option<egui::ColorImage> {
+    #[cfg(feature = "system-emoji")]
+    {
+        let bitmap = system::draw(&drawn_text(cluster), px)?;
+        Some(egui::ColorImage::from_rgba_unmultiplied(
+            [bitmap.width, bitmap.height],
+            &bitmap.rgba,
+        ))
+    }
+    #[cfg(not(feature = "system-emoji"))]
+    {
+        let _ = (cluster, px);
+        None
+    }
+}
+
+/// The bundled image of `cluster`, one em across in the middle of a square `side` pixels across.
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
+fn twemoji_bitmap(cluster: &str, px: f32, side: f32) -> Option<egui::ColorImage> {
+    #[cfg(feature = "color-emoji")]
+    {
+        let source =
+            image::load_from_memory_with_format(images::asset(cluster)?, image::ImageFormat::Png)
+                .ok()?
+                .to_rgba8();
+        let em = px.round().max(1.0) as u32;
+        let scaled =
+            image::imageops::resize(&source, em, em, image::imageops::FilterType::Triangle);
+        let side = side as u32;
+        let mut square = image::RgbaImage::new(side, side);
+        let at = i64::from((side - em.min(side)) / 2);
+        image::imageops::overlay(&mut square, &scaled, at, at);
+        Some(egui::ColorImage::from_rgba_unmultiplied(
+            [side as usize, side as usize],
+            square.as_raw(),
+        ))
+    }
+    #[cfg(not(feature = "color-emoji"))]
+    {
+        let _ = (cluster, px, side);
+        None
+    }
 }

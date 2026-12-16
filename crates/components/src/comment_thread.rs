@@ -11,10 +11,10 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Avatar, Badge, Button, CommentComposer, CommentFormat, CommentText, ConfirmDialog,
-    ConfirmOutcome, DropdownMenu, ExpandToggle, Glyph, InlineError, MentionSource, MenuEntry,
-    MenuItem, RelativeTime, Spinner, Submission, Tone, Variant, menu_entries::show_entries,
-    strings,
+    Avatar, Badge, Button, CommentComposer, CommentFormat, CommentMention, CommentText,
+    ConfirmDialog, ConfirmOutcome, DropdownMenu, ExpandToggle, Glyph, InlineError, MentionSource,
+    MenuEntry, MenuItem, RelativeTime, Spinner, Submission, Tone, Variant,
+    menu_entries::show_entries, strings,
 };
 
 /// Who wrote a comment: a name, and optionally the initials and color key of their avatar.
@@ -305,6 +305,10 @@ type HeaderActions<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 type CommentBody<'a> = Box<dyn FnMut(&mut Ui, &ThreadComment) -> bool + 'a>;
 /// Draws after a comment's content.
 type CommentReactions<'a> = Box<dyn FnMut(&mut Ui, &ThreadComment) + 'a>;
+/// Draws the host's own composer.
+type ThreadComposer<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
+/// Draws a mention's card, as [`CommentText::mention_card`] takes it.
+type ThreadMentionCard<'a> = Box<dyn FnMut(Option<&mut Ui>, &CommentMention) -> bool + 'a>;
 
 /// A comment thread: an anchor, comments, resolve and reopen, activity, an error and a reply box,
 /// as ui-components' `CommentThread` (RC-COMMENT-THREAD-1). The host owns the comments and their
@@ -357,6 +361,8 @@ pub struct CommentThread<'a> {
     header_actions: Option<HeaderActions<'a>>,
     body: Option<CommentBody<'a>>,
     reactions: Option<CommentReactions<'a>>,
+    mention_card: Option<ThreadMentionCard<'a>>,
+    composer: Option<ThreadComposer<'a>>,
 }
 
 impl<'a> CommentThread<'a> {
@@ -399,6 +405,8 @@ impl<'a> CommentThread<'a> {
             header_actions: None,
             body: None,
             reactions: None,
+            mention_card: None,
+            composer: None,
         }
     }
 
@@ -525,6 +533,14 @@ impl<'a> CommentThread<'a> {
         self
     }
 
+    /// Draws the host's own composer in place of the reply box, such as a message composer with
+    /// an emoji button, under the same line and while a reply box would show (`composer`,
+    /// RC-COMMENT-THREAD-1.21); the host posts what it sends.
+    pub fn composer(mut self, composer: impl FnOnce(&mut Ui) + 'a) -> Self {
+        self.composer = Some(Box::new(composer));
+        self
+    }
+
     /// Adds an expand toggle that folds the body away (RC-COMMENT-THREAD-1.19).
     pub fn collapsible(mut self, collapsible: bool) -> Self {
         self.collapsible = collapsible;
@@ -552,6 +568,16 @@ impl<'a> CommentThread<'a> {
     /// Lets `@` mention people in the reply box and the comment editors (RC-COMMENT-THREAD-3.1).
     pub fn mentions(mut self, search: MentionSource<'a>) -> Self {
         self.mentions = Some(search);
+        self
+    }
+
+    /// The card each mention chip in the comments opens (`renderCard`, RC-COMMENT-THREAD-3.4):
+    /// given no `Ui` it answers whether a mention has a card, given one it draws it.
+    pub fn mention_card(
+        mut self,
+        card: impl FnMut(Option<&mut Ui>, &CommentMention) -> bool + 'a,
+    ) -> Self {
+        self.mention_card = Some(Box::new(card));
         self
     }
 
@@ -588,6 +614,7 @@ impl<'a> CommentThread<'a> {
     /// Draws the thread.
     #[allow(clippy::too_many_lines)]
     pub fn show(mut self, ui: &mut Ui) -> CommentThreadResponse {
+        crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
@@ -745,18 +772,33 @@ impl<'a> CommentThread<'a> {
             *expanded = open;
         }
         if let Some(quote) = &self.quote {
-            // `.ui-comment-thread__quote { padding: 2px 0; font-size: md }`.
+            // `.ui-comment-thread__quote { padding: 2px 0; font-size: md }`. A collapsed thread
+            // keeps its title to one line, cut with an ellipsis and whole in a tooltip
+            // (RC-COMMENT-THREAD-1.20).
+            let folded = self.collapsible && !*expanded;
             let room = lead.available_width();
             lead.allocate_ui_with_layout(
                 vec2(room, row_height),
                 Layout::top_down(Align::Min),
                 |ui| {
                     ui.add_space(2.0);
-                    let quote_response = ui.add(
-                        crate::Label::new(quote.clone())
-                            .font_size(tokens.font_size_md)
-                            .color(theme.text()),
-                    );
+                    let quote_response = if folded {
+                        ui.add(
+                            crate::Label::new(quote.clone())
+                                .font_size(tokens.font_size_md)
+                                .color(theme.text())
+                                .truncate(true),
+                        )
+                    } else {
+                        // The title wraps in its part of the row.
+                        let job = egui::text::LayoutJob::simple(
+                            quote.clone(),
+                            theme.font(tokens.font_size_md, Weight::Regular),
+                            theme.text(),
+                            room,
+                        );
+                        ui.add(egui::Label::new(job).selectable(false))
+                    };
                     if self.collapsible && quote_response.interact(Sense::click()).clicked() {
                         *expanded = !*expanded;
                     }
@@ -1046,6 +1088,25 @@ impl<'a> CommentThread<'a> {
             InlineError::new(error).show(ui);
         }
 
+        // The host's composer (RC-COMMENT-THREAD-1.21).
+        if let Some(composer) = self.composer.take() {
+            let open = !self.resolved
+                && !self.read_only
+                && self
+                    .reply
+                    .as_ref()
+                    .is_none_or(|reply| !reply.only_when_selected || self.selected);
+            if open {
+                let top = ui.cursor().min.y;
+                let line = ui.max_rect().x_range();
+                ui.painter()
+                    .hline(line, top, Stroke::new(1.0, theme.border()));
+                ui.add_space(8.0 - ui.spacing().item_spacing.y + 8.0);
+                composer(ui);
+            }
+            return;
+        }
+
         // The composer (RC-COMMENT-THREAD-1.2, 1.9, 1.18).
         if let Some(reply) = self.reply.clone() {
             let open =
@@ -1217,11 +1278,13 @@ impl<'a> CommentThread<'a> {
                             None => false,
                         };
                         if !drawn {
-                            ui.add(
-                                CommentText::new(&comment.text)
-                                    .format(comment.format)
-                                    .id_salt(comment_id.with("text")),
-                            );
+                            let mut text = CommentText::new(&comment.text)
+                                .format(comment.format)
+                                .id_salt(comment_id.with("text"));
+                            if let Some(card) = self.mention_card.as_mut() {
+                                text = text.mention_card(&mut **card);
+                            }
+                            ui.add(text);
                         }
                         if let Some(reactions) = self.reactions.as_mut() {
                             reactions(ui, comment);

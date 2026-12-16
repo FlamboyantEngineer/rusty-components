@@ -475,6 +475,34 @@ fn reaction_chips_toggle() {
     let _ = harness.get_by_label("Add reaction");
 }
 
+// RC-REACTION-BAR-1.4: the add button opens the emoji picker; choosing an emoji the reader has not
+// reacted with turns it on, and the picker closes.
+#[test]
+fn add_button_opens_the_emoji_picker() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 700.0))
+        .build_ui_state(
+            |ui, toggled: &mut Vec<(String, bool)>| {
+                let list = reactions();
+                toggled.extend(ReactionBar::new(&list).show(ui).toggled);
+            },
+            Vec::new(),
+        );
+    harness.get_by_label("Add reaction").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Emoji picker");
+    harness
+        .get_by_role_and_label(Role::Row, "grinning face")
+        .click();
+    harness.run();
+    assert_eq!(harness.state(), &vec![("\u{1F600}".to_owned(), true)]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Emoji picker")
+            .is_none()
+    );
+}
+
 // RC-REACTION-BAR-1.5: a read-only bar has no add button and its chips refuse presses.
 #[test]
 fn read_only_reactions_refuse_presses() {

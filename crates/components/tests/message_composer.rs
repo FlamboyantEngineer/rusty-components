@@ -373,6 +373,35 @@ fn controls_act_on_the_composer() {
     assert!(harness.state().toggle);
 }
 
+// RC-MESSAGE-COMPOSER-3.7: the emoji button opens the emoji picker; the chosen emoji goes in at the
+// caret and focus returns to the input.
+#[test]
+fn emoji_button_opens_the_picker() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Insert emoji")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Dialog, "Emoji picker");
+    harness
+        .get_by_role_and_label(Role::Row, "grinning face")
+        .click();
+    harness.run_steps(4);
+    assert_eq!(harness.state().draft.text, "\u{1F600}");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Emoji picker")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by(|node| node.is_focused() && node.role() == Role::MultilineTextInput)
+            .is_some(),
+        "focus is back in the input"
+    );
+}
+
 // RC-MESSAGE-COMPOSER-6.4: a row too narrow for its controls turns compact, and back once wide.
 #[test]
 fn compact_row() {
@@ -419,6 +448,31 @@ fn mention_and_command_pills() {
     assert_eq!(harness.state().sent, vec!["Ask /summarize ".to_owned()]);
     assert_eq!(harness.state().tokens[0].kind, TokenKind::Command);
     assert_eq!(harness.state().tokens[0].id, "c1");
+}
+
+// RC-MESSAGE-COMPOSER-4.4: Enter on a suggestion and what is typed before the next frame land
+// in order: the pill, then the text.
+#[test]
+fn typing_after_a_choice_follows_the_pill() {
+    let mut state = host();
+    state.rich = true;
+    let mut harness = harness(state);
+    harness.run_steps(2);
+    type_message(&mut harness, "Ask @be");
+    harness.run_steps(2);
+    for pressed in [true, false] {
+        harness.event(egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    harness.event(egui::Event::Text("now".to_owned()));
+    harness.run_steps(3);
+    assert_eq!(harness.state().draft.text, "Ask @Ben Okafor now");
+    assert_eq!(harness.state().draft.tokens.len(), 1);
 }
 
 // RC-MESSAGE-COMPOSER-4.6: Ctrl+B wraps the selection in `**`, keeping it selected.
