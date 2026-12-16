@@ -790,6 +790,91 @@ fn loading_region_blocks_its_content() {
     assert_eq!(harness.state().1, 1);
 }
 
+/// The painted shapes of one pass of `app` at `time` seconds, as egui hands them to a renderer.
+fn painted(
+    ctx: &egui::Context,
+    time: f64,
+    mut app: impl FnMut(&mut egui::Ui),
+) -> Vec<egui::epaint::ClippedShape> {
+    let input = egui::RawInput {
+        time: Some(time),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            vec2(600.0, 400.0),
+        )),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| app(ui));
+    output.textures_delta.clear();
+    output.shapes
+}
+
+/// How the text `needle` is painted: `Some(n)` as `n` copies, `None` when it is not painted.
+fn copies_of(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<usize> {
+    fn count(shape: &egui::Shape, needle: &str) -> usize {
+        match shape {
+            egui::Shape::Text(text) if text.galley.text() == needle => 1,
+            egui::Shape::Vec(shapes) => shapes.iter().map(|shape| count(shape, needle)).sum(),
+            _ => 0,
+        }
+    }
+    let total: usize = shapes
+        .iter()
+        .map(|clipped| count(&clipped.shape, needle))
+        .sum();
+    (total > 0).then_some(total)
+}
+
+// RC-LOADING-2.4: while the overlay covers a region, the content beneath it is drawn blurred, as
+// spread copies; what lies outside stays sharp, and so does the content once loading ends.
+#[test]
+fn loading_overlay_blurs_what_it_covers() {
+    let ctx = egui::Context::default();
+    let page = |loading: bool| {
+        move |ui: &mut egui::Ui| {
+            ui.label("Outside");
+            let _ = LoadingRegion::new("blurred")
+                .loading(loading)
+                .show(ui, |ui| {
+                    ui.set_width(300.0);
+                    ui.label("Covered")
+                });
+        }
+    };
+    let mut shapes = Vec::new();
+    for pass in 0..30 {
+        shapes = painted(&ctx, f64::from(pass) * 0.05, page(true));
+    }
+    let blurred = copies_of(&shapes, "Covered").expect("the covered text is painted");
+    assert!(blurred > 1, "drawn as {blurred} copies");
+    assert_eq!(copies_of(&shapes, "Outside"), Some(1));
+    for pass in 30..60 {
+        shapes = painted(&ctx, f64::from(pass) * 0.05, page(false));
+    }
+    assert_eq!(copies_of(&shapes, "Covered"), Some(1));
+}
+
+// RC-LOADING-2.4: a fullscreen overlay blurs the whole window under it, including what is
+// painted after it is shown.
+#[test]
+fn fullscreen_loading_blurs_the_window() {
+    let ctx = egui::Context::default();
+    let mut shapes = Vec::new();
+    for pass in 0..30 {
+        shapes = painted(&ctx, f64::from(pass) * 0.05, |ui| {
+            let _ = LoadingRegion::new("everything")
+                .loading(true)
+                .fullscreen(true)
+                .show(ui, |ui| ui.label("Before"));
+            ui.label("After");
+        });
+    }
+    assert!(copies_of(&shapes, "Before").is_some_and(|copies| copies > 1));
+    assert!(copies_of(&shapes, "After").is_some_and(|copies| copies > 1));
+    // The card above the blur stays sharp.
+    assert_eq!(copies_of(&shapes, "Loading"), Some(1));
+}
+
 // --- Tour ---------------------------------------------------------------------------------------
 
 struct TourState {
