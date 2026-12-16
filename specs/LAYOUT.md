@@ -31,3 +31,14 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
 - **2.3** A `ToolbarRow`'s leading controls that do not fit before the trailing group wrap onto
   more rows, `space` apart both ways, as ui-components' default `overflow="wrap"` does; the
   trailing group stays at the end of the first row. A `StatusBar` keeps one row.
+- **2.4** `overflow(ToolbarOverflow::Scroll)` keeps the leading controls on one row that
+  scrolls sideways before the trailing group, its scrollbar hidden. While an edge hides controls
+  a small ghost paging button, out of the tab order and named `Scroll backward` or `Scroll
+  forward`, sits over that edge on the canvas and pages the row by 80% of its width;
+  `show_scroll_buttons(false)` leaves them out (`showScrollButtons`, on by default).
+- **2.5** `overflow(ToolbarOverflow::Menu)` keeps the tools given to `BarUi::items` that fit
+  before the trailing group, higher `priority` first, in their order, and lists the others in a
+  "more" menu at their end: a small ghost icon button named `N more items` whose entries carry
+  each tool's glyph, enabled state and check. Choosing one returns its id. In the other modes
+  `items` draws every tool. `ToolbarOverflow::None` keeps one row and leaves overflow to the
+  caller.

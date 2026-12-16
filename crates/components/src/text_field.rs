@@ -572,6 +572,7 @@ pub struct TextField<'a> {
     autosize: bool,
     placeholder: Option<String>,
     description: Option<String>,
+    help: crate::FieldHelp,
     layout: LabelLayout,
     required: bool,
     read_only: bool,
@@ -618,6 +619,7 @@ impl<'a> TextField<'a> {
             autosize: false,
             placeholder: None,
             description: None,
+            help: crate::FieldHelp::default(),
             layout: LabelLayout::LabelControl,
             required: false,
             read_only: false,
@@ -683,6 +685,19 @@ impl<'a> TextField<'a> {
     /// Help text under the control.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+    /// button's tooltip (RC-FIELD-1.7).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help.text = Some(help.into());
+        self
+    }
+
+    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+    pub fn help_button(mut self, show: bool) -> Self {
+        self.help.button = show;
         self
     }
 
@@ -836,6 +851,7 @@ impl<'a> TextField<'a> {
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }
+        field = field.with_help(&self.help);
         if let Some(width) = self.width {
             field = field.width(width);
         }

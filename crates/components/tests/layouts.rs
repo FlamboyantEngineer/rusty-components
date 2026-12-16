@@ -495,3 +495,84 @@ fn toolbar_row_wraps_what_does_not_fit() {
     );
     harness.get_by_role_and_label(Role::Button, "Link");
 }
+
+fn scrolling_row(ui: &mut egui::Ui, buttons: bool) {
+    rusty_components::ToolbarRow::new("scroll")
+        .overflow(rusty_components::ToolbarOverflow::Scroll)
+        .show_scroll_buttons(buttons)
+        .show(ui, |row| {
+            row.leading(|ui| {
+                for index in 1..=12 {
+                    let _ = ui.add(rusty_components::Button::new(format!("Tool {index}")));
+                }
+            });
+            row.trailing(|ui| {
+                let _ = ui.add(rusty_components::Button::new("Done"));
+            });
+        });
+}
+
+// RC-LAYOUT-2.4: a scrolling row keeps one line and pages with buttons over the edges that hide
+// controls; show_scroll_buttons(false) leaves them out.
+#[test]
+fn toolbar_row_scrolls_and_pages() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(360.0, 120.0))
+        .build_ui(|ui| scrolling_row(ui, true));
+    harness.run();
+    assert!(harness.query_by_label("Scroll backward").is_none());
+    harness
+        .get_by_role_and_label(Role::Button, "Scroll forward")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Scroll backward");
+    harness.get_by_role_and_label(Role::Button, "Done");
+
+    let mut plain = Harness::builder()
+        .with_size(vec2(360.0, 120.0))
+        .build_ui(|ui| scrolling_row(ui, false));
+    plain.run();
+    assert!(plain.query_by_label("Scroll forward").is_none());
+}
+
+// RC-LAYOUT-2.5: a menu row keeps the tools that fit, highest priority first, and lists the
+// others in a "more" menu whose entry reports the chosen tool.
+#[test]
+fn toolbar_row_moves_tools_into_a_more_menu() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(320.0, 300.0))
+        .build_ui_state(
+            |ui, chosen: &mut Option<String>| {
+                let items: Vec<rusty_components::ToolbarItem> = (1..=8)
+                    .map(|index| {
+                        rusty_components::ToolbarItem::new(
+                            format!("tool-{index}"),
+                            format!("Tool {index}"),
+                        )
+                        .priority(i32::from(index == 8))
+                    })
+                    .collect();
+                rusty_components::ToolbarRow::new("menu")
+                    .overflow(rusty_components::ToolbarOverflow::Menu)
+                    .show(ui, |row| {
+                        if let Some(id) = row.items(&items, |ui, item| {
+                            let _ = ui.add(rusty_components::Button::new(item.label.as_str()));
+                        }) {
+                            *chosen = Some(id);
+                        }
+                    });
+            },
+            None,
+        );
+    harness.run();
+    // The priority tool stays although it comes last.
+    harness.get_by_role_and_label(Role::Button, "Tool 8");
+    assert!(harness.query_by_label("Tool 7").is_none());
+    harness.get_by_label_contains("more items").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Tool 7")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().as_deref(), Some("tool-7"));
+}

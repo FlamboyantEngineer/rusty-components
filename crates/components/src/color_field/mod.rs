@@ -107,6 +107,7 @@ pub struct ColorField<'a> {
     swatches: Vec<String>,
     placeholder: Option<String>,
     description: Option<String>,
+    help: crate::FieldHelp,
     layout: LabelLayout,
     required: bool,
     size: Size,
@@ -134,6 +135,7 @@ impl<'a> ColorField<'a> {
             swatches: Vec::new(),
             placeholder: None,
             description: None,
+            help: crate::FieldHelp::default(),
             layout: LabelLayout::default(),
             required: false,
             size: Size::Md,
@@ -207,6 +209,19 @@ impl<'a> ColorField<'a> {
         self
     }
 
+    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+    /// button's tooltip (RC-FIELD-1.7).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help.text = Some(help.into());
+        self
+    }
+
+    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+    pub fn help_button(mut self, show: bool) -> Self {
+        self.help.button = show;
+        self
+    }
+
     /// Where the label sits.
     pub fn label_layout(mut self, layout: LabelLayout) -> Self {
         self.layout = layout;
@@ -264,6 +279,7 @@ impl<'a> ColorField<'a> {
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }
+        field = field.with_help(&self.help);
         if let Some(width) = self.width {
             field = field.width(width);
         }

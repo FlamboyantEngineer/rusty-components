@@ -144,6 +144,7 @@ pub struct DateTimeField<'a> {
     granularity: Granularity,
     hour_cycle: HourCycle,
     description: Option<String>,
+    help: crate::FieldHelp,
     layout: LabelLayout,
     density: crate::Density,
     required: bool,
@@ -172,6 +173,7 @@ impl<'a> DateTimeField<'a> {
             granularity: Granularity::Minute,
             hour_cycle: HourCycle::H12,
             description: None,
+            help: crate::FieldHelp::default(),
             layout: LabelLayout::default(),
             density: crate::Density::default(),
             required: false,
@@ -231,6 +233,19 @@ impl<'a> DateTimeField<'a> {
     /// Sets the description under the control.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+    /// button's tooltip (RC-FIELD-1.7).
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help.text = Some(help.into());
+        self
+    }
+
+    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+    pub fn help_button(mut self, show: bool) -> Self {
+        self.help.button = show;
         self
     }
 
@@ -371,6 +386,7 @@ impl DateTimeField<'_> {
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }
+        field = field.with_help(&self.help);
         if let Some(width) = self.width {
             field = field.width(width);
         }

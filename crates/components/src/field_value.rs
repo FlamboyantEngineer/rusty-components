@@ -70,6 +70,7 @@ pub(crate) struct Saved<T>(pub T);
 pub(crate) struct FieldOptions {
     pub label: String,
     pub description: Option<String>,
+    pub help: crate::FieldHelp,
     pub layout: crate::LabelLayout,
     pub required: bool,
     pub read_only: bool,
@@ -87,6 +88,7 @@ impl FieldOptions {
         Self {
             label,
             description: None,
+            help: crate::FieldHelp::default(),
             layout: crate::LabelLayout::default(),
             required: false,
             read_only: false,
@@ -110,6 +112,7 @@ impl FieldOptions {
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }
+        field = field.with_help(&self.help);
         if let Some(width) = self.width {
             field = field.width(width);
         }
@@ -126,6 +129,19 @@ macro_rules! field_option_setters {
         /// Help text under the control, which describes it.
         pub fn description(mut self, description: impl Into<String>) -> Self {
             self.options.description = Some(description.into());
+            self
+        }
+
+        /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+        /// button's tooltip (RC-FIELD-1.7).
+        pub fn help(mut self, help: impl Into<String>) -> Self {
+            self.options.help.text = Some(help.into());
+            self
+        }
+
+        /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+        pub fn help_button(mut self, show: bool) -> Self {
+            self.options.help.button = show;
             self
         }
 

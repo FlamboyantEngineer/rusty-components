@@ -47,6 +47,7 @@ pub struct FieldState {
     search: String,
     restore: String,
     available: bool,
+    help: [String; 2],
 }
 
 impl Default for FieldState {
@@ -71,6 +72,7 @@ impl Default for FieldState {
             code: "AB".to_owned(),
             note: "A first line\nand a second one.".to_owned(),
             secret: "correct horse".to_owned(),
+            help: ["Orchard road".to_owned(), "Orchard road".to_owned()],
             secret_revealed: false,
             secret_debug: String::new(),
             read_only: "node-07.cluster.example.invalid".to_owned(),
@@ -183,6 +185,7 @@ pub fn input(ui: &mut Ui, state: &mut FieldState) {
 pub fn text_field(ui: &mut Ui, state: &mut FieldState) {
     commit_section(ui, state);
     validation_section(ui, state);
+    help_section(ui, state);
     masked_section(ui, state);
     states_section(ui, state);
     frame_section(ui, state);
@@ -234,6 +237,30 @@ fn commit_section(ui: &mut Ui, state: &mut FieldState) {
                 if ui.add(Button::new("Reset count").size(Size::Sm)).clicked() {
                     state.commits = 0;
                 }
+            });
+        },
+    );
+}
+
+fn help_section(ui: &mut Ui, state: &mut FieldState) {
+    section(
+        ui,
+        "Help",
+        "Help shows inline under the control by default; help_button(true) puts it in a help button's tooltip instead.",
+        |ui| {
+            row(ui, |ui| {
+                let [inline, button] = &mut state.help;
+                let _ = TextField::new("Street", inline)
+                    .description("Where the parcel goes.")
+                    .help("Leave out the house number; it has its own field.")
+                    .width(260.0)
+                    .show(ui);
+                let _ = TextField::new("Street (help button)", button)
+                    .description("Where the parcel goes.")
+                    .help("Leave out the house number; it has its own field.")
+                    .help_button(true)
+                    .width(260.0)
+                    .show(ui);
             });
         },
     );

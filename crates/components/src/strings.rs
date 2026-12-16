@@ -39,6 +39,11 @@ pub fn restore_value(label: &str) -> String {
     format!("Restore {label}")
 }
 
+/// `fieldHelp`: names a field's help button.
+pub fn field_help(label: &str) -> String {
+    format!("Help for {label}")
+}
+
 /// `revealValue`: names the button that shows a masked field's text.
 pub fn reveal_value(label: &str) -> String {
     format!("Show {label}")
@@ -1004,8 +1009,13 @@ pub fn math_too_long(max_length: usize) -> String {
     )
 }
 
+/// `countOrMore`: how a count with more beyond it reads (`12 or more`).
+pub fn count_or_more(count: usize) -> String {
+    format!("{} or more", grouped(count))
+}
+
 /// A count with its thousands grouped, as `Intl.NumberFormat('en')` writes it: 10,000.
-fn grouped(count: usize) -> String {
+pub(crate) fn grouped(count: usize) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
@@ -1571,6 +1581,18 @@ pub const CONVERSATION: &str = "Conversation";
 pub const JUMP_TO_LATEST: &str = "Jump to latest";
 /// The jump button that scrolls a message scroller back to its start.
 pub const SCROLL_BACKWARD: &str = "Scroll backward";
+
+/// `scrollForward`: names the button that pages a scrolling strip toward its end.
+pub const SCROLL_FORWARD: &str = "Scroll forward";
+
+/// `moreItems`: names the menu of the tools that do not fit in a row.
+pub fn more_items(count: usize) -> String {
+    if count == 1 {
+        "1 more item".to_owned()
+    } else {
+        format!("{} more items", grouped(count))
+    }
+}
 /// A message composer's text box.
 pub const MESSAGE: &str = "Message";
 /// A message composer's send button.
