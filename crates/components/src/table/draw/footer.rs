@@ -1,6 +1,8 @@
 //! The rows after the body: the loader while more rows load, the request for more rows, and the
 //! summary row (RC-TABLE-12).
 
+use std::{collections::BTreeMap, sync::Arc};
+
 use egui::{Align, Layout, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::{Size, Weight};
 
@@ -117,7 +119,13 @@ impl<T> Run<'_, '_, T> {
             Stroke::new(1.0, theme.border()),
         );
         let font = theme.font(self.table.size.font_size(theme.tokens), Weight::Strong);
-        let rows = self.footer_rows.clone();
+        let rows = std::mem::take(&mut self.footer_rows);
+        // With the owner's revision the texts hold as long as the kept order does.
+        let kept = self.memory.order.clone();
+        let mut texts = match (&kept, self.memory.footers.take()) {
+            (Some(order), Some((of, texts))) if Arc::ptr_eq(order, &of) => texts,
+            _ => BTreeMap::new(),
+        };
         for lane in self.draw_order() {
             let Lane::Data(at) = self.lanes[lane] else {
                 continue;
@@ -140,7 +148,14 @@ impl<T> Run<'_, '_, T> {
                     Stroke::new(1.0, theme.border()),
                 );
             }
-            let text = footer(&rows);
+            let text = if kept.is_some() {
+                texts
+                    .entry(column.id.clone())
+                    .or_insert_with(|| footer(&rows))
+                    .clone()
+            } else {
+                footer(&rows)
+            };
             let node = ui.interact(cell, id.with(lane), Sense::hover());
             node.widget_info(|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
             ui.ctx().accesskit_node_builder(node.id, |node| {
@@ -162,6 +177,8 @@ impl<T> Run<'_, '_, T> {
                 .with_clip_rect(inner.intersect(ui.clip_rect()))
                 .galley(pos2(x, y), galley, theme.text());
         }
+        self.footer_rows = rows;
+        self.memory.footers = kept.map(|order| (order, texts));
         if is_current {
             self.focus_spot(ui, &response, rect, spot);
             if response.has_focus() {
