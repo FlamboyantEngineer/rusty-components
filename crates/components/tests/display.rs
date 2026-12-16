@@ -414,3 +414,31 @@ fn copy_button_copies_and_announces() {
     let status = harness.get_by_role_and_label(Role::Status, "Copied");
     assert_eq!(live(&status), Live::Polite);
 }
+
+// RC-COPY-BUTTON-1.1: two copy buttons with the same name keep their own "Copied" state.
+#[test]
+fn copy_buttons_with_one_name_announce_apart() {
+    let mut harness = Harness::new_ui_state(
+        |ui, events: &mut Events| {
+            for value in ["first value", "second value"] {
+                if CopyButton::new(value).show(ui).copied {
+                    events.log.push(value.to_owned());
+                }
+            }
+        },
+        Events::default(),
+    );
+    harness
+        .query_all_by_role_and_label(Role::Button, "Copy")
+        .nth(1)
+        .expect("two copy buttons")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().log, ["second value"]);
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Status, "Copied")
+            .count(),
+        1
+    );
+}
