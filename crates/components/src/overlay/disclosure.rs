@@ -268,10 +268,13 @@ fn panel<R>(
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     let theme = Theme::of(ui);
-    let openness = ui.ctx().animate_bool_with_time(
+    // `.ui-disclosure__panel { transition: height var(--ref-duration) ease }`.
+    let openness = crate::motion::toggle(
+        ui.ctx(),
         id.with("openness"),
         expanded,
-        theme.tokens.duration / 1000.0,
+        theme.tokens.duration,
+        crate::motion::Ease::Ease,
     );
     if openness <= 0.0 {
         return None;

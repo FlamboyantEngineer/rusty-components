@@ -965,18 +965,15 @@ fn toggle_button(
         pos2(at.x, at.y + (28.0 - control) / 2.0),
         Vec2::splat(control),
     );
-    let glyph = if expanded {
-        Glyph::ChevronUp
-    } else {
-        Glyph::ChevronDown
-    };
     let toggle = ui
         .push_id(id.with("toggle"), |ui| {
             ui.put(
                 rect,
-                Button::icon(glyph, format!("Details {title}"))
+                // `.ui-card__toggle svg { transition: rotate }`: the chevron turns (RC-CARD-6.5).
+                Button::icon(Glyph::ChevronDown, format!("Details {title}"))
                     .variant(Variant::Ghost)
-                    .size(Size::Sm),
+                    .size(Size::Sm)
+                    .turned(expanded),
             )
         })
         .inner;

@@ -16,6 +16,8 @@ in place of a choice's root).
   describes the radio.
 - **1.4** `orientation` lays the choices out in a column (the default) or a wrapping row;
   `size` sizes the rings, the rows and the type.
+- **1.5** A ring thickens from 1 px to 30% of its size as its choice is picked and thins back as
+  it is unpicked, over `--ref-duration-fast` (`transition: border-width`, [MOTION](MOTION.md)).
 
 ## RC-CHOICE-GROUP-2 Accessibility and keyboard
 

@@ -9,6 +9,7 @@ same pull request.
 | [THEME.md](THEME.md) | Tokens from ui-components, egui styles, fonts |
 | [GLYPHS.md](GLYPHS.md) | Built-in glyphs |
 | [FOCUS.md](FOCUS.md) | Keyboard focus rings |
+| [MOTION.md](MOTION.md) | Transitions and loops, reduced motion |
 | [BUTTON.md](BUTTON.md) | Button, toggle button, button group |
 | [TEXT.md](TEXT.md) | Link, badge, shortcut, separator |
 | [CHOICE.md](CHOICE.md) | Checkbox, radio, switch, segmented choice, tabs |

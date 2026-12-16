@@ -381,7 +381,7 @@ impl<'q> ToastRegion<'q> {
         let now = ctx.input(|input| input.time);
         let expanded_id = self.id.with("expanded");
         let expanded = ctx.data(|data| data.get_temp::<bool>(expanded_id).unwrap_or(false));
-        let exit = f64::from(theme.tokens.duration_fast) / 1000.0;
+        let exit = f64::from(theme.tokens.duration_fast);
         let keys = self.queue.tick(now, expanded, exit);
         let mut response = ToastRegionResponse::default();
         if keys.is_empty() {
@@ -753,7 +753,7 @@ impl<'q> ToastList<'q> {
     pub fn show(self, ui: &mut Ui) -> ToastRegionResponse {
         let theme = Theme::of(ui);
         let now = ui.input(|input| input.time);
-        let exit = f64::from(theme.tokens.duration_fast) / 1000.0;
+        let exit = f64::from(theme.tokens.duration_fast);
         let keys = self.queue.tick(now, false, exit);
         let mut response = ToastRegionResponse::default();
         if !keys.is_empty() {

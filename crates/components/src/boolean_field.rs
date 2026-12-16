@@ -335,9 +335,13 @@ impl Look {
             Some(false) => 0.0,
             None => 0.5,
         };
-        let travel =
-            ui.ctx()
-                .animate_value_with_time(id.with("travel"), target, theme.tokens.duration_fast);
+        let travel = crate::motion::tween(
+            ui.ctx(),
+            id.with("travel"),
+            target,
+            theme.tokens.duration_fast,
+            crate::motion::Ease::Ease,
+        );
         let left = track.min.x + 1.0 + inset + travel * (track_width - 2.0 - thumb - 2.0 * inset);
         painter.circle_filled(
             pos2(left + thumb / 2.0, track.center().y),
