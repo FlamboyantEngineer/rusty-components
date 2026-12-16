@@ -17,7 +17,8 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
     // .ui-chat-question__summary { gap: 14px }
     ui.spacing_mut().item_spacing.y = 14.0;
     for item in &data.questions {
-        let (title, _) = split_question(&item.question);
+        let split = split_question(ui.ctx(), &item.question);
+        let title: &str = &split.title;
         let answer = data
             .answers
             .iter()
@@ -28,7 +29,7 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
             // .ui-chat-question__summary-question { muted; font-size: lg; line-height: 1.4 }
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(&title)
+                    egui::RichText::new(title)
                         .font(theme.font(tokens.font_size_lg, Weight::Regular))
                         .color(theme.muted()),
                 )
@@ -102,9 +103,9 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
                 }
             });
             list.response
-                .widget_info(|| WidgetInfo::labeled(Role::List, true, &title));
+                .widget_info(|| WidgetInfo::labeled(Role::List, true, title));
         });
-        let name = title.clone();
+        let name = title.to_owned();
         group
             .response
             .widget_info(|| WidgetInfo::labeled(Role::Group, true, &name));
@@ -118,7 +119,7 @@ pub(super) fn dismissed(ui: &mut Ui, data: &ChatQuestionData) {
     let title = data
         .questions
         .first()
-        .map(|item| split_question(&item.question).0)
+        .map(|item| split_question(ui.ctx(), &item.question).title.clone())
         .unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
