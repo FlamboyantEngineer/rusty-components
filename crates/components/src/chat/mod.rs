@@ -8,6 +8,8 @@ mod row;
 mod search;
 
 use std::collections::HashMap;
+use std::hash::{Hash as _, Hasher as _};
+use std::sync::Arc;
 
 use egui::{Response, Sense, Ui, UiBuilder, vec2};
 use rusty_theme::{Theme, Weight};
@@ -170,6 +172,18 @@ struct State {
     edit_drafts: Option<Vec<String>>,
     /// The composer's text box, where focus goes once its last file is removed.
     text_id: Option<egui::Id>,
+    /// The message whose action menu or dialog is open: drawn while virtualized.
+    actions_open: Option<String>,
+    /// The grouped messages, kept while their grouping inputs stay the same.
+    grouped: Option<Grouped>,
+}
+
+/// The chat's grouped messages and what they were grouped from.
+#[derive(Clone, Debug)]
+struct Grouped {
+    key: u64,
+    time_zone: jiff::tz::TimeZone,
+    items: Arc<Vec<ChatSequenceItem>>,
 }
 
 /// Which message commands the chat offers (RC-CHAT-2.1).
@@ -240,6 +254,7 @@ pub struct Chat<'a> {
     height: Option<f32>,
     scroll_mode: Option<ScrollMode>,
     has_older: bool,
+    virtualized: bool,
     loading_older: bool,
     loading_initial: bool,
     empty_state: Option<Slot<'a>>,
@@ -306,6 +321,7 @@ impl<'a> Chat<'a> {
             height: None,
             scroll_mode: None,
             has_older: false,
+            virtualized: true,
             loading_older: false,
             loading_initial: false,
             empty_state: None,
@@ -495,6 +511,13 @@ impl<'a> Chat<'a> {
     /// The chat's height; the space left by default.
     pub fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    /// Draws only the messages near the view, as by default (`virtualized`, RC-CHAT-1.8); off,
+    /// every message draws every frame, at a cost that grows with the conversation.
+    pub fn virtualized(mut self, virtualized: bool) -> Self {
+        self.virtualized = virtualized;
         self
     }
 
@@ -822,7 +845,8 @@ impl<'a> Chat<'a> {
         let id = ui.make_persistent_id(("chat", &self.id_salt));
         let conversation = hash_of(self.conversation.unwrap_or(""));
         let state_id = id.with("state");
-        let mut state: State = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
+        // Taken out and put back at the end, so its maps are not cloned every frame.
+        let mut state: State = ui.data_mut(|d| d.remove_temp(state_id)).unwrap_or_default();
         if state.conversation != conversation {
             state = State {
                 conversation,
@@ -1038,32 +1062,24 @@ impl<'a> Chat<'a> {
         assistant: bool,
         conversation: u64,
     ) {
-        let groupable: Vec<GroupableMessage> = self
-            .messages
-            .iter()
-            .map(|m| {
-                let mut g = GroupableMessage::new(&m.id, m.author_id.as_deref(), &m.created_at);
-                g.system = m.author_id.is_none();
-                g.delivery = m.delivery;
-                g
-            })
-            .collect();
-        let mut options = GroupOptions::new(self.time_zone.clone());
-        options.first_unread_id = self.first_unread.map(str::to_owned);
-        let items = group_chat_messages(&groupable, &options);
-        let entries: Vec<TranscriptEntry> = items
+        let empty = self.empty_state.take();
+        let items = self.grouped(state);
+        let entries: Vec<TranscriptEntry<'_>> = items
             .iter()
             .map(|item| match item {
                 ChatSequenceItem::Message { key, index, .. } => {
                     let m = &self.messages[*index];
-                    let origin = self.origin_of(m);
-                    let mut message = TranscriptMessage::new(origin, read_message_text(m))
-                        .status(m.status)
-                        .error(m.error.clone());
-                    if let Some(author) = &m.author_id {
-                        message = message.author(self.name_of(author));
+                    let mut message =
+                        TranscriptMessage::new(self.origin_of(m), read_message_text(m))
+                            .status(m.status)
+                            .error(m.error.as_deref());
+                    if let Some(author) = m.author_id.as_deref() {
+                        message = message.author(
+                            self.participant(author)
+                                .map_or(author, |participant| participant.name.as_str()),
+                        );
                     }
-                    TranscriptEntry::message(key.clone(), message)
+                    TranscriptEntry::message(key.as_str(), message)
                 }
                 other => TranscriptEntry::part(other.key()),
             })
@@ -1079,7 +1095,10 @@ impl<'a> Chat<'a> {
             ScrollMode::Follow
         });
         let highlighted = state.search.current.clone();
+        let kept = state.actions_open.clone();
         let mut transcript = ChatTranscript::new(self.id_salt_for("transcript"), &entries)
+            .virtualized(self.virtualized)
+            .keep(kept.as_deref())
             .label(label)
             .scroll_mode(mode)
             .has_older(self.has_older)
@@ -1089,7 +1108,7 @@ impl<'a> Chat<'a> {
             .conversation(conversation)
             .highlighted(highlighted.as_deref())
             .height(height);
-        if let Some(empty) = self.empty_state.take() {
+        if let Some(empty) = empty {
             transcript = transcript.empty_state(empty);
         }
         let offset = self.utc_offset_minutes();
@@ -1123,6 +1142,43 @@ impl<'a> Chat<'a> {
         });
         out.load_older = shown.load_older;
         out.read = shown.read;
+    }
+
+    /// The messages grouped by day and author: last frame's while the ids, authors, times,
+    /// deliveries, first unread message and time zone stay the same, as a streaming reply
+    /// keeps them (RC-CHAT-1.7).
+    fn grouped(&self, state: &mut State) -> Arc<Vec<ChatSequenceItem>> {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.first_unread.hash(&mut hasher);
+        for m in self.messages {
+            (&m.id, m.author_id.as_deref(), &m.created_at, m.delivery).hash(&mut hasher);
+        }
+        let key = hasher.finish();
+        if let Some(grouped) = &state.grouped
+            && grouped.key == key
+            && grouped.time_zone == self.time_zone
+        {
+            return Arc::clone(&grouped.items);
+        }
+        let groupable: Vec<GroupableMessage> = self
+            .messages
+            .iter()
+            .map(|m| {
+                let mut g = GroupableMessage::new(&m.id, m.author_id.as_deref(), &m.created_at);
+                g.system = m.author_id.is_none();
+                g.delivery = m.delivery;
+                g
+            })
+            .collect();
+        let mut options = GroupOptions::new(self.time_zone.clone());
+        options.first_unread_id = self.first_unread.map(str::to_owned);
+        let items = Arc::new(group_chat_messages(&groupable, &options));
+        state.grouped = Some(Grouped {
+            key,
+            time_zone: self.time_zone.clone(),
+            items: Arc::clone(&items),
+        });
+        items
     }
 
     fn id_salt_for(&self, part: &str) -> (egui::IdSalt, String) {
@@ -1592,4 +1648,37 @@ fn progress_line(ui: &mut Ui, progress: Option<(ChatProgressAction, f64)>, now: 
         ui.ctx()
             .accesskit_node_builder(label.id, |node| node.set_label(text));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ChatPart, ChatTextPart};
+
+    fn message(id: &str, at: &str, text: &str) -> ChatMessageData {
+        let part = ChatPart::Text(ChatTextPart {
+            text: text.to_owned(),
+            ..ChatTextPart::default()
+        });
+        ChatMessageData::new(id, Some("ana"), at, vec![part])
+    }
+
+    // RC-CHAT-1.7: a streaming update keeps the grouped sequence; a new message regroups.
+    #[test]
+    fn keeps_the_grouping_while_its_inputs_stay() {
+        let participants = [ChatParticipant::new("ana", "Ana")];
+        let mut messages = vec![
+            message("m1", "2026-03-02T09:40:00Z", "Hello"),
+            message("m2", "2026-03-02T09:41:00Z", "Wor"),
+        ];
+        let mut state = State::default();
+        let first = Chat::new("chat", &messages, &participants, "me").grouped(&mut state);
+        messages[1] = message("m2", "2026-03-02T09:41:00Z", "World");
+        let streamed = Chat::new("chat", &messages, &participants, "me").grouped(&mut state);
+        assert!(Arc::ptr_eq(&first, &streamed));
+        messages.push(message("m3", "2026-03-03T09:00:00Z", "Next day"));
+        let grown = Chat::new("chat", &messages, &participants, "me").grouped(&mut state);
+        assert!(!Arc::ptr_eq(&first, &grown));
+        assert_eq!(grown.len(), 5);
+    }
 }

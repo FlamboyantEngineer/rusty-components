@@ -201,7 +201,9 @@ impl<'a> MessageScroller<'a> {
         let ctx = ui.ctx().clone();
         let theme = Theme::of(ui);
         let memory_id = id.with("memory");
-        let mut memory: Memory = ctx.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = ctx
+            .data_mut(|d| d.remove_temp(memory_id))
+            .unwrap_or_default();
         let announcer = Announcer::new(id.with("announcer"));
         let follows = self.mode != ScrollerMode::None;
 
@@ -284,13 +286,24 @@ impl<'a> MessageScroller<'a> {
             .collect();
 
         // Estimates from last frame.
+        let mut by_key: HashMap<&str, f32> = HashMap::with_capacity(memory.heights.len());
+        for (key, height) in &memory.heights {
+            if let Some(key) = key {
+                by_key.entry(key.as_str()).or_insert(*height);
+            }
+        }
         let height_of = |item: &ScrollerItem, index: usize| {
-            memory
-                .heights
-                .iter()
-                .find(|(key, _)| key.is_some() && *key == item.message_id)
-                .or_else(|| memory.heights.get(index).filter(|(key, _)| key.is_none()))
-                .map_or(40.0, |(_, h)| *h)
+            item.message_id
+                .as_deref()
+                .and_then(|key| by_key.get(key).copied())
+                .or_else(|| {
+                    memory
+                        .heights
+                        .get(index)
+                        .filter(|(key, _)| key.is_none())
+                        .map(|(_, h)| *h)
+                })
+                .unwrap_or(40.0)
         };
         let heights: Vec<f32> = self
             .items
