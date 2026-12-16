@@ -708,7 +708,7 @@ fn legend_width(chart: &LinkedLineChart, ui: &Ui) -> f32 {
     chart
         .channels
         .iter()
-        .flat_map(layers)
+        .flat_map(|channel| layers(channel))
         .map(|(_, label)| toggle_size(ui, &label, &theme).x)
         .fold(0.0, f32::max)
 }
@@ -814,6 +814,7 @@ fn paint_lane(
         order.push(index);
     }
     let painter = ui.painter_at(plot.expand(1.0));
+    let columns = plot.width();
     for index in order {
         let channel = &chart.channels[index];
         let y = y_axis(channel, linked, plot);
@@ -829,13 +830,13 @@ fn paint_lane(
                     Some((place(s.x, lower)?, place(s.x, upper)?))
                 })
                 .collect();
-            painter.add(path::strip(thin_edges(&limits), fill));
+            painter.add(path::strip(thin_edges(&limits, columns), fill));
             let band: Vec<Option<(Pos2, Pos2)>> = channel
                 .band_window(axis.domain)
                 .iter()
                 .map(|(x, lower, upper)| Some((place(*x, *lower)?, place(*x, *upper)?)))
                 .collect();
-            painter.add(path::strip(thin_edges(&band), fill));
+            painter.add(path::strip(thin_edges(&band, columns), fill));
         }
         if linked.shows(&channel.id, Layer::Baseline)
             && let Some(level) = channel.baseline.and_then(|level| y.map(level))
@@ -863,7 +864,7 @@ fn paint_lane(
                 .filter_map(|(x, value)| place(*x, *value))
                 .collect();
             painter.extend(Shape::dashed_line(
-                &inside_dashes(thin(&points), plot),
+                &inside_dashes(thin_dense(&points, columns), plot),
                 Stroke::new(1.5, reference_color(chart, theme, color)),
                 DASH.0,
                 DASH.1,
@@ -913,6 +914,22 @@ fn trace(window: &[Sample], x: &Axis, y: &Axis) -> Vec<Vec<Pos2>> {
         .collect()
 }
 
+/// Whether a layer of `len` points is dense enough to thin on a plot `columns` wide: more than
+/// four points to the column on average. A column keeps up to four, so a sparser layer would
+/// lose next to nothing and draws whole; the trace always thins (RC-CHART-15.1).
+fn dense(len: usize, columns: f32) -> bool {
+    len as f32 > 4.0 * columns
+}
+
+/// A dense line thinned as the trace is, a sparse one whole.
+fn thin_dense(line: &[Pos2], columns: f32) -> Vec<Pos2> {
+    if dense(line.len(), columns) {
+        thin(line)
+    } else {
+        line.to_vec()
+    }
+}
+
 /// A line's points with each pixel column's first, lowest, highest and last only.
 fn thin(line: &[Pos2]) -> Vec<Pos2> {
     path::decimate(
@@ -925,9 +942,13 @@ fn thin(line: &[Pos2]) -> Vec<Pos2> {
     .collect()
 }
 
-/// An envelope's `(lower, upper)` edges thinned per pixel column: within each unbroken run, the
-/// edges either limit keeps (UIC-CHART-15.1), with a break between runs.
-fn thin_edges(edges: &[Option<(Pos2, Pos2)>]) -> Vec<Option<(Pos2, Pos2)>> {
+/// An envelope's `(lower, upper)` edges, thinned per pixel column when dense on a plot `columns`
+/// wide: within each unbroken run, the edges either limit keeps (UIC-CHART-15.1), with a break
+/// between runs.
+fn thin_edges(edges: &[Option<(Pos2, Pos2)>], columns: f32) -> Vec<Option<(Pos2, Pos2)>> {
+    if !dense(edges.len(), columns) {
+        return edges.to_vec();
+    }
     let mut thinned = Vec::with_capacity(edges.len().min(4096));
     for run in path::runs(edges.len(), |index| edges[index].is_some()) {
         let run: Vec<(Pos2, Pos2)> = edges[run].iter().flatten().copied().collect();
@@ -1392,11 +1413,12 @@ mod tests {
             None,
             edge(2.0, 7.0, 3.0),
         ];
-        assert_eq!(thin_edges(&sparse), sparse);
+        assert_eq!(thin_edges(&sparse, 0.5), sparse);
         let dense: Vec<_> = (0..10)
             .map(|i| edge(0.05 * i as f32, 9.0 - i as f32 * 0.1, 1.0 + (i % 3) as f32))
             .collect();
-        let thinned = thin_edges(&dense);
+        let thinned = thin_edges(&dense, 1.0);
+        assert_eq!(thin_edges(&dense, 100.0), dense);
         assert!(thinned.len() < dense.len());
         assert_eq!(thinned.first(), dense.first());
         assert_eq!(thinned.last(), dense.last());

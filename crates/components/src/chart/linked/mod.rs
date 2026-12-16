@@ -6,6 +6,7 @@ mod draw;
 mod readout;
 
 use std::hash::Hash;
+use std::sync::Arc;
 
 use egui::Ui;
 
@@ -238,7 +239,7 @@ impl LinkedMemory {
 pub struct LinkedLineChart {
     id_salt: egui::IdSalt,
     label: String,
-    channels: Vec<LinkedChannel>,
+    channels: Vec<Arc<LinkedChannel>>,
     layout: LinkedLayout,
     channel_height: Option<f32>,
     x_references: Vec<Reference>,
@@ -277,9 +278,10 @@ impl LinkedLineChart {
         }
     }
 
-    /// Adds a channel.
-    pub fn channel(mut self, channel: LinkedChannel) -> Self {
-        self.channels.push(channel);
+    /// Adds a channel: one built for this frame, or an `Arc` an app keeps across frames, so a
+    /// large capture is read, sorted and fitted once instead of every frame (UIC-CHART-1.5).
+    pub fn channel(mut self, channel: impl Into<Arc<LinkedChannel>>) -> Self {
+        self.channels.push(channel.into());
         self
     }
 

@@ -1,6 +1,6 @@
 //! A linked chart's channels and the measurements read from them (RC-CHART-15.1 to 15.3).
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
@@ -24,13 +24,17 @@ pub(crate) struct ChannelPoint {
 
 /// One channel of a linked line chart: acquired samples along the shared x axis, with their own
 /// y axis, and optional reference trace, acceptance band, threshold, baseline and points.
+///
+/// A channel is `Clone`, `Send` and `Sync`: build it once (on a worker if need be), keep it in an
+/// `Arc` and hand the chart a clone each frame.
 #[must_use]
+#[derive(Clone)]
 pub struct LinkedChannel {
     pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) samples: Vec<Sample>,
     pub(crate) unit: Option<String>,
-    pub(crate) format_y: Option<Box<dyn Fn(f64) -> String>>,
+    pub(crate) format_y: Option<Arc<dyn Fn(f64) -> String + Send + Sync>>,
     pub(crate) y_range: Option<(f64, f64)>,
     pub(crate) y_scale: AxisScale,
     pub(crate) reference: Vec<(f64, f64)>,
@@ -118,8 +122,8 @@ impl LinkedChannel {
     }
 
     /// Writes amplitudes on the axis and in the readout.
-    pub fn format_y(mut self, format_y: impl Fn(f64) -> String + 'static) -> Self {
-        self.format_y = Some(Box::new(format_y));
+    pub fn format_y(mut self, format_y: impl Fn(f64) -> String + Send + Sync + 'static) -> Self {
+        self.format_y = Some(Arc::new(format_y));
         self
     }
 
@@ -529,6 +533,13 @@ mod tests {
         assert_eq!(wave().y_range(-3.0, 3.0).home(), (-3.0, 3.0));
         let empty = LinkedChannel::new("e", "Empty", []);
         assert_eq!(empty.x_extent(AxisScale::Linear), None);
+    }
+
+    // RC-CHART-15.1, UIC-CHART-1.5: an app can build a channel once and keep it.
+    #[test]
+    fn channels_can_be_kept_and_shared() {
+        fn shareable<T: Clone + Send + Sync>(_: &T) {}
+        shareable(&wave().format_y(|value| format!("{value} V")));
     }
 
     // RC-CHART-15.2: new cursors take the first free alphabetic id.
