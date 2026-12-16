@@ -5,7 +5,7 @@ use egui::{Margin, RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder};
 use rusty_theme::Weight;
 
 use super::canvas::Pass;
-use super::model::{DiagramLink, node_links};
+use super::model::{DiagramLink, links_by_label, node_labels};
 use super::{DiagramEdge, DiagramNode, select};
 use crate::{Glyph, common::focus_visible, strings};
 
@@ -47,6 +47,7 @@ pub(super) fn show(
             .accessibility_label(strings::DIAGRAM_OUTLINE_VIEW);
         ui.scope_builder(list, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            let labels = node_labels(nodes);
             for (index, node) in nodes.iter().enumerate() {
                 let selected = shown.contains(&node.id);
                 if index > 0 {
@@ -88,7 +89,7 @@ pub(super) fn show(
                                         .color(theme.muted()),
                                 );
                             }
-                            let (outgoing, incoming) = node_links(&node.id, nodes, edges);
+                            let (outgoing, incoming) = links_by_label(&node.id, &labels, edges);
                             let mut links =
                                 |ui: &mut Ui, label: &str, list: &[DiagramLink], out: bool| {
                                     if list.is_empty() {

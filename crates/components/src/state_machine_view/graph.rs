@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 use egui::{Pos2, Rect, Response, Stroke, StrokeKind, Ui, pos2, vec2};
 use rusty_theme::{Theme, Weight};
@@ -31,8 +32,11 @@ const MARKER_GAP: f32 = 10.0;
 // States and transitions share one diagram id space, so each id is namespaced by its kind: a
 // transition `a` never collides with a state `a` (RC-STATE-MACHINE-VIEW-3.3).
 fn state_node_id(key: &str) -> String {
-    format!("state:{key}")
+    format!("{STATE_PREFIX}{key}")
 }
+
+/// What [`state_node_id`] puts before a state's key.
+const STATE_PREFIX: &str = "state:";
 
 fn transition_edge_id(key: &str) -> String {
     format!("transition:{key}")
@@ -200,12 +204,12 @@ impl<'a> StateMachineGraph<'a> {
             })
             .collect();
 
-        let roles: HashMap<String, (bool, bool, bool)> = self
+        let roles: HashMap<&str, (bool, bool, bool)> = self
             .states
             .iter()
             .map(|state| {
                 (
-                    state_node_id(&state.id),
+                    state.id.as_str(),
                     (
                         Some(state.id.as_str()) == initial.as_deref(),
                         Some(state.id.as_str()) == self.current.as_deref(),
@@ -222,8 +226,12 @@ impl<'a> StateMachineGraph<'a> {
             .bare_nodes(true)
             .default_view(self.default_view)
             .node_content(|ui, node, node_state| {
-                let (is_initial, is_current, is_final) =
-                    roles.get(&node.id).copied().unwrap_or_default();
+                let (is_initial, is_current, is_final) = node
+                    .id
+                    .strip_prefix(STATE_PREFIX)
+                    .and_then(|key| roles.get(key))
+                    .copied()
+                    .unwrap_or_default();
                 paint_state(
                     ui,
                     &theme,
@@ -296,7 +304,7 @@ fn placed(
     transitions: &[StateMachineTransition],
     orientation: Orientation,
     initial: Option<&str>,
-) -> HashMap<String, Pos2> {
+) -> Arc<HashMap<String, Pos2>> {
     let mut hasher = DefaultHasher::new();
     for state in states {
         state.id.hash(&mut hasher);
@@ -307,7 +315,8 @@ fn placed(
     (orientation, initial).hash(&mut hasher);
     let key = hasher.finish();
     let id = ui.make_persistent_id(("state-machine-layout", label));
-    if let Some((held, places)) = ui.data(|data| data.get_temp::<(u64, HashMap<String, Pos2>)>(id))
+    if let Some((held, places)) =
+        ui.data(|data| data.get_temp::<(u64, Arc<HashMap<String, Pos2>>)>(id))
         && held == key
     {
         return places;
@@ -335,11 +344,13 @@ fn placed(
         LAYER_GAP,
         crate::DEFAULT_NODE_GAP,
     );
-    let places: HashMap<String, Pos2> = layout
-        .into_iter()
-        .map(|place| (place.id, pos2(place.x, place.y)))
-        .collect();
-    ui.data_mut(|data| data.insert_temp(id, (key, places.clone())));
+    let places: Arc<HashMap<String, Pos2>> = Arc::new(
+        layout
+            .into_iter()
+            .map(|place| (place.id, pos2(place.x, place.y)))
+            .collect(),
+    );
+    ui.data_mut(|data| data.insert_temp(id, (key, Arc::clone(&places))));
     places
 }
 

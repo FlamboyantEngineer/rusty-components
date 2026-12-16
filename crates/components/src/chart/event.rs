@@ -259,23 +259,35 @@ impl EventChart {
                         pos2(end.max(start + 1.0), centre + RADIUS),
                     ))
                 };
-                let detail = self.detail(event);
                 Some(Mark {
                     key: (event.id.clone(), index),
                     row: 0,
                     along: event.start,
                     hit,
-                    name: format!("{}, {detail}", event.label),
-                    tip: Tip {
-                        title: None,
-                        color: theme.accent_ink(),
-                        label: event.label.clone(),
-                        value: detail,
-                    },
+                    color: theme.accent_ink(),
                 })
             })
             .collect();
-        let state = marks::interact(ui, id, memory, &marks, Nav::Series { swap: false }, rect);
+        let describe = |at: usize| {
+            let event = &events[marks[at].key.1];
+            let detail = self.detail(event);
+            let name = format!("{}, {detail}", event.label);
+            let tip = Tip {
+                title: None,
+                label: event.label.clone(),
+                value: detail,
+            };
+            (name, tip)
+        };
+        let state = marks::interact(
+            ui,
+            id,
+            memory,
+            &marks,
+            Nav::Series { swap: false },
+            rect,
+            &describe,
+        );
         let painter = ui.painter_at(rect);
         for (index, mark) in marks.iter().enumerate() {
             let fill = if state.is_active(index) {

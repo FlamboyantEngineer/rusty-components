@@ -297,7 +297,7 @@ impl<'a> TextDiff<'a> {
                         strings::TEXT_DIFF_PREVIOUS_CHANGE,
                         strings::TEXT_DIFF_NEXT_CHANGE,
                     ];
-                    match change_navigation(ui, labels, enabled, &mut state.navigation) {
+                    match change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true) {
                         Some(Step::Previous) => *target = previous_change(state.current),
                         Some(Step::Next) => *target = next_change(state.current, counts.changes),
                         None => {}
@@ -803,16 +803,20 @@ pub(crate) fn step_keys(ui: &Ui, inside: Option<Rect>, excluded: &[Rect]) -> Opt
 }
 
 /// The previous and next icon buttons at the end of a horizontal row
-/// (`.ui-text-diff__navigation`), laid out left to right after a space so Previous comes first
-/// in focus order; `width` remembers their width from the last frame.
+/// (`.ui-text-diff__navigation`, and the merge view's and tree comparison's), laid out left to
+/// right after a space of at least `gap` so Previous comes first in focus order; `width`
+/// remembers their width from the last frame. Disabled buttons stay in the tab order when
+/// `focusable_when_disabled`.
 pub(crate) fn change_navigation(
     ui: &mut Ui,
     labels: [&str; 2],
     enabled: [bool; 2],
     width: &mut f32,
+    gap: f32,
+    focusable_when_disabled: bool,
 ) -> Option<Step> {
     let room = ui.max_rect().right() - ui.cursor().min.x - *width;
-    ui.add_space(room.max(0.0));
+    ui.add_space(room.max(gap));
     let start = ui.cursor().min.x;
     ui.spacing_mut().item_spacing.x = 2.0;
     let mut step = None;
@@ -827,7 +831,7 @@ pub(crate) fn change_navigation(
             .variant(Variant::Ghost)
             .size(Size::Sm)
             .enabled(enabled)
-            .focusable_when_disabled(true);
+            .focusable_when_disabled(focusable_when_disabled);
         if ui.add(button).clicked() {
             step = Some(kind);
         }

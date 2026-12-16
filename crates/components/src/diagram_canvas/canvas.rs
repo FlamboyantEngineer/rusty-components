@@ -522,29 +522,31 @@ pub(super) fn show(
         let response = child.response();
         // Gives the group node its bounds in the accessibility tree.
         response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &node.label));
-        let (outgoing, incoming) = node_links(&node.id, nodes, edges);
-        let mut description: Vec<String> = Vec::new();
-        if let Some(text) = &node.description {
-            description.push(text.clone());
-        }
-        if selected {
-            description.push(strings::DIAGRAM_SELECTED.to_owned());
-        }
-        let list = |links: &[super::DiagramLink]| {
-            links
-                .iter()
-                .map(|link| link.text.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        if !outgoing.is_empty() {
-            description.push(strings::diagram_outgoing(&list(&outgoing)));
-        }
-        if !incoming.is_empty() {
-            description.push(strings::diagram_incoming(&list(&incoming)));
-        }
+        // The description names every link, so it is built only when a screen reader asks
+        // (egui runs this closure only then).
         ctx.accesskit_node_builder(id, |builder| {
             builder.set_role_description(strings::DIAGRAM_NODE);
+            let (outgoing, incoming) = node_links(&node.id, nodes, edges);
+            let mut description: Vec<String> = Vec::new();
+            if let Some(text) = &node.description {
+                description.push(text.clone());
+            }
+            if selected {
+                description.push(strings::DIAGRAM_SELECTED.to_owned());
+            }
+            let list = |links: &[super::DiagramLink]| {
+                links
+                    .iter()
+                    .map(|link| link.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            if !outgoing.is_empty() {
+                description.push(strings::diagram_outgoing(&list(&outgoing)));
+            }
+            if !incoming.is_empty() {
+                description.push(strings::diagram_incoming(&list(&incoming)));
+            }
             if !description.is_empty() {
                 builder.set_description(description.join(" "));
             }
