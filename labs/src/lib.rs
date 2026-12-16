@@ -25,6 +25,7 @@ mod expression_labs;
 mod field_labs;
 mod file_labs;
 mod form_labs;
+mod lab_groups;
 mod labs;
 mod layout_labs;
 mod list_labs;
@@ -40,7 +41,8 @@ mod section;
 mod simple_field_labs;
 mod text_labs;
 
-pub use app::{LabApp, Options};
+pub use app::{LabApp, Options, lab_picker};
+pub use lab_groups::LabGroup;
 pub use labs::Lab;
 
 /// Runs the labs in a native window, opened on `lab` (or the one named on the command line),

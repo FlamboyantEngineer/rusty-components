@@ -1,9 +1,45 @@
 //! The lab window: a bar to pick the lab, stylesheet and theme over the lab's page.
 
 use egui::{CentralPanel, Frame, Margin, Panel, RichText, ScrollArea, Stroke, ThemePreference, Ui};
-use rusty_components::{Flavor, SegmentedChoice, Select, Size, Theme, theme::Weight};
+use rusty_components::{
+    Flavor, LabelLayout, PickerOption, PickerSection, SegmentedChoice, SelectField, Size, Theme,
+    theme::Weight,
+};
 
+use crate::lab_groups::LabGroup;
 use crate::labs::{Lab, State};
+
+/// The lab picker: a select of every lab under the headings of ui-components' lab index, with a
+/// search box that narrows it by title (RC-LABS-1.4). Returns whether the lab changed.
+pub fn lab_picker(ui: &mut Ui, lab: &mut Lab) -> bool {
+    let sections = LabGroup::ALL.iter().map(|group| {
+        PickerSection::new(
+            group.title(),
+            group
+                .labs()
+                .into_iter()
+                .map(|lab| PickerOption::new(lab.id(), lab.title())),
+        )
+        .label(group.title())
+    });
+    let mut id = Some(lab.id().to_owned());
+    let response = SelectField::single("Lab", &mut id)
+        .id_salt("lab-picker")
+        .options(sections)
+        .label_layout(LabelLayout::ControlOnly)
+        .filterable(true)
+        .size(Size::Sm)
+        // Wide enough for the longest title, so picking never resizes the bar.
+        .width(260.0)
+        .show(ui);
+    match id.as_deref().and_then(Lab::from_id) {
+        Some(picked) if response.changed && picked != *lab => {
+            *lab = picked;
+            true
+        }
+        _ => false,
+    }
+}
 
 /// How the labs open: which lab, theme and stylesheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,16 +116,7 @@ impl LabApp {
             );
             ui.label(RichText::new("labs").color(theme.muted()));
             ui.add_space(12.0);
-            let mut lab = self.options.lab;
-            if ui
-                .add(
-                    Select::new(&mut lab, Lab::ALL.iter().map(|lab| (*lab, lab.title())))
-                        .size(Size::Sm),
-                )
-                .changed()
-            {
-                self.options.lab = lab;
-            }
+            lab_picker(ui, &mut self.options.lab);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut preference = self.options.theme;
                 if ui
