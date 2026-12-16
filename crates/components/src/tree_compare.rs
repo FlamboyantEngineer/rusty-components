@@ -73,6 +73,8 @@ struct Memory {
     /// Names the compared trees.
     key: u64,
     comparison: Arc<TreeComparison>,
+    /// The shown rows, their index and the tree's nodes, for `comparison`.
+    prepared: Option<Arc<Prepared>>,
     expanded: BTreeSet<String>,
     changes_only: bool,
     /// The row last focused, where steps start.
@@ -85,39 +87,70 @@ struct Memory {
     steps: f32,
 }
 
-/// The shown rows in reading order, with each one's place and parent.
-struct RowIndex<'r> {
-    order: Vec<&'r ComparedTreeRow>,
-    position: HashMap<&'r str, usize>,
-    parent: HashMap<&'r str, &'r str>,
+/// The shown rows in reading order, with each one's place and parent. It holds paths rather
+/// than borrows, so it is kept between frames with the rows it was built from.
+#[derive(Default)]
+struct RowIndex {
+    /// Each row's child positions from the roots down, in reading order.
+    order: Vec<Box<[u32]>>,
+    position: HashMap<String, usize>,
+    /// Each row's parent, by its place in `order`.
+    parent: Vec<Option<usize>>,
 }
 
-impl<'r> RowIndex<'r> {
-    fn new(rows: &'r [ComparedTreeRow]) -> Self {
-        let mut index = Self {
-            order: Vec::new(),
-            position: HashMap::new(),
-            parent: HashMap::new(),
-        };
-        let mut stack: Vec<&ComparedTreeRow> = rows.iter().rev().collect();
-        while let Some(row) = stack.pop() {
-            index.position.insert(row.id.as_str(), index.order.len());
-            index.order.push(row);
-            for child in &row.children {
-                index.parent.insert(child.id.as_str(), row.id.as_str());
+/// The row at `path` in `rows`.
+fn row_at<'r>(rows: &'r [ComparedTreeRow], path: &[u32]) -> &'r ComparedTreeRow {
+    let (first, rest) = path.split_first().expect("a row path is never empty");
+    rest.iter().fold(&rows[*first as usize], |row, at| {
+        &row.children[*at as usize]
+    })
+}
+
+impl RowIndex {
+    fn new(rows: &[ComparedTreeRow]) -> Self {
+        let mut index = Self::default();
+        // (path, parent place), popped in reading order.
+        let mut stack: Vec<(Vec<u32>, Option<usize>)> = (0..rows.len() as u32)
+            .rev()
+            .map(|at| (vec![at], None))
+            .collect();
+        while let Some((path, parent)) = stack.pop() {
+            let row = row_at(rows, &path);
+            let place = index.order.len();
+            index.position.insert(row.id.clone(), place);
+            index.parent.push(parent);
+            for child in (0..row.children.len() as u32).rev() {
+                let mut child_path = path.clone();
+                child_path.push(child);
+                stack.push((child_path, Some(place)));
             }
-            stack.extend(row.children.iter().rev());
+            index.order.push(path.into_boxed_slice());
         }
         index
     }
 
-    fn row(&self, id: &str) -> Option<&'r ComparedTreeRow> {
-        self.position.get(id).map(|at| self.order[*at])
+    /// The rows in reading order.
+    fn rows<'r>(
+        &self,
+        rows: &'r [ComparedTreeRow],
+    ) -> impl DoubleEndedIterator<Item = &'r ComparedTreeRow> {
+        self.order.iter().map(move |path| row_at(rows, path))
+    }
+
+    fn row<'r>(&self, rows: &'r [ComparedTreeRow], id: &str) -> Option<&'r ComparedTreeRow> {
+        self.position
+            .get(id)
+            .map(|at| row_at(rows, &self.order[*at]))
     }
 
     /// The row with a difference after (`forward`) or before the row `from`, wrapping around
     /// (RC-TREE-COMPARE-4.1).
-    fn next_change(&self, from: Option<&str>, forward: bool) -> Option<&'r ComparedTreeRow> {
+    fn next_change<'r>(
+        &self,
+        rows: &'r [ComparedTreeRow],
+        from: Option<&str>,
+        forward: bool,
+    ) -> Option<&'r ComparedTreeRow> {
         let count = self.order.len();
         let start = from.and_then(|id| self.position.get(id).copied());
         // Before any row: one before the first going forward, one past the last going back.
@@ -129,7 +162,7 @@ impl<'r> RowIndex<'r> {
                 (false, true) => count - 1,
                 (false, false) => (at + count - 1) % count,
             };
-            let row = self.order[at];
+            let row = row_at(rows, &self.order[at]);
             if row.change != TreeChange::Unchanged {
                 return Some(row);
             }
@@ -138,16 +171,45 @@ impl<'r> RowIndex<'r> {
     }
 
     /// The collapsed rows above a row.
-    fn collapsed_above(&self, id: &str, expanded: &BTreeSet<String>) -> Vec<String> {
+    fn collapsed_above(
+        &self,
+        rows: &[ComparedTreeRow],
+        id: &str,
+        expanded: &BTreeSet<String>,
+    ) -> Vec<String> {
         let mut hidden = Vec::new();
-        let mut at = self.parent.get(id).copied();
+        let mut at = self.position.get(id).and_then(|place| self.parent[*place]);
         while let Some(parent) = at {
-            if !expanded.contains(parent) {
-                hidden.push(parent.to_owned());
+            let parent_id = &row_at(rows, &self.order[parent]).id;
+            if !expanded.contains(parent_id) {
+                hidden.push(parent_id.clone());
             }
-            at = self.parent.get(parent).copied();
+            at = self.parent[parent];
         }
         hidden
+    }
+}
+
+/// What the shown rows give the tree, built when the comparison or the filter changes instead
+/// of every frame.
+struct Prepared {
+    changes_only: bool,
+    /// The rows that differ and their context, when only differences show.
+    filtered: Option<Vec<ComparedTreeRow>>,
+    index: RowIndex,
+    nodes: Vec<TreeNode>,
+}
+
+impl Prepared {
+    fn new(comparison: &TreeComparison, changes_only: bool) -> Self {
+        let filtered = changes_only.then(|| changed_rows(&comparison.rows));
+        let rows = filtered.as_deref().unwrap_or(&comparison.rows);
+        Self {
+            changes_only,
+            index: RowIndex::new(rows),
+            nodes: tree_nodes(rows),
+            filtered,
+        }
     }
 }
 
@@ -155,7 +217,7 @@ impl<'r> RowIndex<'r> {
 fn changed_rows(rows: &[ComparedTreeRow]) -> Vec<ComparedTreeRow> {
     let index = RowIndex::new(rows);
     let mut kept: HashMap<&str, ComparedTreeRow> = HashMap::new();
-    for row in index.order.iter().rev() {
+    for row in index.rows(rows).rev() {
         let children: Vec<ComparedTreeRow> = row
             .children
             .iter()
@@ -182,7 +244,7 @@ fn rows_above_changes(rows: &[ComparedTreeRow]) -> BTreeSet<String> {
     let index = RowIndex::new(rows);
     let mut keys = BTreeSet::new();
     let mut changed: BTreeSet<&str> = BTreeSet::new();
-    for row in index.order.iter().rev() {
+    for row in index.rows(rows).rev() {
         let below = row
             .children
             .iter()
@@ -344,14 +406,16 @@ impl<'a> TreeCompare<'a> {
             memory.changes_only = *on;
         }
         let comparison = Arc::clone(&memory.comparison);
-        let filtered;
-        let rows: &[ComparedTreeRow] = if memory.changes_only {
-            filtered = changed_rows(&comparison.rows);
-            &filtered
-        } else {
-            &comparison.rows
+        let prepared = match &memory.prepared {
+            Some(prepared) if prepared.changes_only == memory.changes_only => Arc::clone(prepared),
+            _ => {
+                let prepared = Arc::new(Prepared::new(&comparison, memory.changes_only));
+                memory.prepared = Some(Arc::clone(&prepared));
+                prepared
+            }
         };
-        let index = RowIndex::new(rows);
+        let rows: &[ComparedTreeRow] = prepared.filtered.as_deref().unwrap_or(&comparison.rows);
+        let index = &prepared.index;
         let mut expanded = self
             .expanded
             .as_deref()
@@ -387,17 +451,16 @@ impl<'a> TreeCompare<'a> {
             );
             self.header(ui, &theme);
             if let Some(forward) = step
-                && let Some(target) = index.next_change(memory.current.as_deref(), forward)
+                && let Some(target) = index.next_change(rows, memory.current.as_deref(), forward)
             {
                 memory.reveal = Some(target.id.clone());
             }
             let mut reveal = memory.reveal.take();
             if let Some(target) = &reveal {
-                let hidden = index.collapsed_above(target, &expanded);
+                let hidden = index.collapsed_above(rows, target, &expanded);
                 expanded.extend(hidden);
                 memory.current = Some(target.clone());
             }
-            let nodes = tree_nodes(rows);
             let mut state = TreeState {
                 expanded: expanded.clone(),
                 selected: BTreeSet::new(),
@@ -405,7 +468,7 @@ impl<'a> TreeCompare<'a> {
             let jump: RefCell<Option<String>> = RefCell::new(None);
             let render = &mut self.render_label;
             let mut painter = |ui: &mut Ui, node: &TreeNode, place: TreeRowLabel| {
-                if let Some(row) = index.row(&node.id) {
+                if let Some(row) = index.row(rows, &node.id) {
                     paint_row(ui, &theme, row, place, render);
                 }
             };
@@ -427,8 +490,8 @@ impl<'a> TreeCompare<'a> {
                 if let Some(target) = reveal.take() {
                     tree = tree.reveal(target, true);
                 }
-                tree.show(ui, &nodes, &mut state, |ui, node| {
-                    let Some(row) = index.row(&node.id) else {
+                tree.show(ui, &prepared.nodes, &mut state, |ui, node| {
+                    let Some(row) = index.row(rows, &node.id) else {
                         return;
                     };
                     let Some(counterpart) = &row.counterpart_id else {
@@ -460,7 +523,7 @@ impl<'a> TreeCompare<'a> {
             }
             // A moved row goes to its other position; a row with child rows opens or closes.
             if let Some(action) = &tree.action
-                && let Some(row) = index.row(action)
+                && let Some(row) = index.row(rows, action)
             {
                 if let Some(counterpart) = &row.counterpart_id {
                     *jump.borrow_mut() = Some(counterpart.clone());
@@ -765,17 +828,58 @@ mod tests {
             BTreeSet::from(["a".to_owned()])
         );
         let index = RowIndex::new(&comparison.rows);
-        let first = index.next_change(None, true).map(|row| row.id.as_str());
+        let rows = &comparison.rows;
+        let first = index
+            .next_change(rows, None, true)
+            .map(|row| row.id.as_str());
         assert_eq!(first, Some("a2"));
-        let second = index.next_change(first, true).map(|row| row.id.as_str());
+        let second = index
+            .next_change(rows, first, true)
+            .map(|row| row.id.as_str());
         assert_eq!(second, Some("a3"));
         assert_eq!(
-            index.next_change(second, true).map(|row| row.id.as_str()),
+            index
+                .next_change(rows, second, true)
+                .map(|row| row.id.as_str()),
             Some("a2")
         );
         assert_eq!(
-            index.next_change(None, false).map(|row| row.id.as_str()),
+            index
+                .next_change(rows, None, false)
+                .map(|row| row.id.as_str()),
             Some("a3")
         );
+    }
+
+    // RC-TREE-COMPARE-2.1, 3.2: an idle frame reuses the shown rows, their index and the tree's
+    // nodes; switching the filter builds them again.
+    #[test]
+    fn keeps_prepared_rows_between_frames() {
+        let left = vec![node("a", vec![node("a1", vec![])]), node("b", vec![])];
+        let right = vec![node("a", vec![node("a2", vec![])]), node("b", vec![])];
+        let ctx = egui::Context::default();
+        let prepared = |mut changes_only: bool| {
+            let mut kept = None;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let id = ui.make_persistent_id(("rusty-tree-compare", &IdSalt::new("t")));
+                let _ = TreeCompare::new("t", &left, &right)
+                    .changes_only(&mut changes_only)
+                    .show(ui);
+                kept = ui
+                    .data(|data| data.get_temp::<Memory>(id))
+                    .and_then(|memory| memory.prepared);
+            });
+            output.textures_delta.clear();
+            kept.expect("the comparison keeps its prepared rows")
+        };
+        let first = prepared(false);
+        let second = prepared(false);
+        assert!(Arc::ptr_eq(&first, &second));
+        assert!(!second.changes_only);
+        assert_eq!(second.nodes.len(), 2);
+        let filtered = prepared(true);
+        assert!(!Arc::ptr_eq(&second, &filtered));
+        assert!(filtered.changes_only);
+        assert_eq!(filtered.nodes.len(), 1);
     }
 }
