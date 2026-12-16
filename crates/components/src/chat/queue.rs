@@ -5,7 +5,9 @@ use egui::{Frame, Margin, Ui, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::model::{ChatQueueOperation, ChatQueuedMessage};
-use crate::{Button, DropdownMenu, Glyph, MenuItem, Variant, fit::one_line, strings};
+use crate::{
+    AttachmentList, Button, DropdownMenu, Glyph, MenuItem, Variant, fit::one_line, strings,
+};
 
 /// What the reader did in the queue this frame.
 #[derive(Debug, Default)]
@@ -69,6 +71,12 @@ pub(super) fn show(
                     enabled,
                     &mut action,
                 );
+                // Its files, under its row (RC-CHAT-4.8).
+                if !message.attachments.is_empty() {
+                    AttachmentList::new(&message.attachments)
+                        .id_salt(("queued-files", &message.id))
+                        .show(ui);
+                }
             }
         });
     response

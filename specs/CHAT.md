@@ -11,7 +11,7 @@ The host owns the conversation: `ChatResponse` reports what the reader did (sent
 reacted, deleted, rated, approved…) and the host applies it, answering sends with
 `.submission(…)`.
 
-Not ported yet: the composer's attachments list and the built-in model picker (a host places
+Not ported yet: the built-in model picker (a host places
 `ChatModelPicker` with `composer_end_controls`). Not ported: dragging queued messages (Move up
 and Move down reorder them), marking the search terms inside messages (the current match is
 tinted), storing the sending options through a storage adapter (the host keeps them), virtualization
@@ -110,6 +110,14 @@ switches, the composer handle and range API, host promises (sends settle through
   modifier. `steers_while_pending` and `sends_with_modifier` control them; changes report
   `steers_while_pending_changed` and `sends_with_modifier_changed`. With `sends_now`, the
   composer offers sending now while a reply runs.
+- **4.8** `attachments` lists the host's composer files in an `AttachmentList` above the input,
+  with Remove and Retry while the composer is enabled and no save is pending (`attachment_removed`,
+  `attachment_retried`); files dropped on the composer report `dropped`. Removing the last file
+  returns focus to the text box. A complete file lets an empty message send. A send, a queued
+  follow-up and a steer carry the complete files, without upload status. Editing a sent message
+  hides the files; editing a queued message shows its files with the new ones: removing one of its
+  files applies on Save, Cancel discards it, and Save keeps the files added and completed during
+  the edit. Queued rows list their files.
 
 ## RC-CHAT-5 Header
 

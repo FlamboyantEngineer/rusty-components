@@ -17,16 +17,16 @@ pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
     ChatQueuedMessage, ParticipantKind, ThinkingUntil,
 };
-use model::{editable_text, has_written_text, read_message_text, to_excerpt};
+use model::{complete_files, editable_text, has_written_text, read_message_text, to_excerpt};
 
 use crate::{
-    AppliedCode, ChatFeedback, ChatMessageData, ChatPartsExpansion, ChatQuestionAnswer, ChatQuote,
-    ChatReactionChange, ChatRequestTarget, ChatSequenceItem, ChatStatus, ChatTextFormat,
-    ChatTranscript, ChatTypingIndicator, ChatVariant, ChatWidth, ComposerAction, ComposerControls,
-    ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerShortcuts,
-    ComposerSuggestion, Denial, GroupOptions, GroupableMessage, MessageComposer, MessageToken,
-    ScrollMode, StatusLineIcon, Submission, TimePlacement, TokenKind, TranscriptEntry,
-    TranscriptMessage, group_chat_messages, strings,
+    AppliedCode, AttachmentData, AttachmentList, ChatFeedback, ChatMessageData, ChatPartsExpansion,
+    ChatQuestionAnswer, ChatQuote, ChatReactionChange, ChatRequestTarget, ChatSequenceItem,
+    ChatStatus, ChatTextFormat, ChatTranscript, ChatTypingIndicator, ChatVariant, ChatWidth,
+    ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
+    ComposerMessage, ComposerShortcuts, ComposerSuggestion, Denial, GroupOptions, GroupableMessage,
+    MessageComposer, MessageToken, ScrollMode, StatusLineIcon, Submission, TimePlacement,
+    TokenKind, TranscriptEntry, TranscriptMessage, group_chat_messages, strings,
 };
 
 /// The id of the steering option in the composer's menu.
@@ -78,6 +78,13 @@ pub struct ChatResponse {
     pub retried_attachment: Option<(String, String)>,
     /// The attach button, or a menu item, asked for the host's file chooser (`onAttach`).
     pub attach: bool,
+    /// Files dropped on the composer (`onAttach`).
+    pub dropped: Vec<egui::DroppedFileHandle>,
+    /// A composer file whose remove button was pressed, by id (`onRemoveAttachment`,
+    /// RC-CHAT-4.8).
+    pub attachment_removed: Option<String>,
+    /// A failed composer file whose Retry was pressed, by id (`onRetryAttachment`).
+    pub attachment_retried: Option<String>,
     /// A "+" menu item the reader chose.
     pub menu: Option<ComposerMenuEvent>,
     /// The transcript asks for older messages (`onLoadOlder`).
@@ -115,6 +122,9 @@ impl ChatResponse {
             applied_code: None,
             retried_attachment: None,
             attach: false,
+            dropped: Vec::new(),
+            attachment_removed: None,
+            attachment_retried: None,
             menu: None,
             load_older: false,
             read: None,
@@ -153,6 +163,13 @@ struct State {
     /// The reader's sending options while the host holds none.
     steers: bool,
     with_modifier: bool,
+    /// The queued message whose files the edit shows, its files the reader removed (kept until
+    /// Save), and the composer's files when that edit began.
+    files_for: Option<String>,
+    queued_removed: Vec<String>,
+    edit_drafts: Option<Vec<String>>,
+    /// The composer's text box, where focus goes once its last file is removed.
+    text_id: Option<egui::Id>,
 }
 
 /// Which message commands the chat offers (RC-CHAT-2.1).
@@ -244,6 +261,7 @@ pub struct Chat<'a> {
     history: &'a [ComposerMessage],
     slash_commands: &'a [ComposerSuggestion],
     accepts_files: bool,
+    attachments: &'a [AttachmentData],
     min_rows: Option<usize>,
     max_rows: Option<usize>,
     start_controls: Option<Controls<'a>>,
@@ -324,6 +342,7 @@ impl<'a> Chat<'a> {
             history: &[],
             slash_commands: &[],
             accepts_files: false,
+            attachments: &[],
             min_rows: None,
             max_rows: None,
             start_controls: None,
@@ -711,6 +730,13 @@ impl<'a> Chat<'a> {
     /// The host takes files: the attach button shows (`onAttach`).
     pub fn accepts_files(mut self, accepts: bool) -> Self {
         self.accepts_files = accepts;
+        self
+    }
+
+    /// The files the host uploads for the next message, shown above the input with Remove and
+    /// Retry; an uploaded one lets a message go without text (RC-CHAT-4.8).
+    pub fn attachments(mut self, attachments: &'a [AttachmentData]) -> Self {
+        self.attachments = attachments;
         self
     }
 
@@ -1142,6 +1168,46 @@ impl<'a> Chat<'a> {
             .as_ref()
             .and_then(|id| self.messages.iter().find(|m| &m.id == id));
         let mut cancel_reply = false;
+        // The files the composer shows (RC-CHAT-4.8): none while editing a sent message; the
+        // queued message's own, less those removed, and the files added since, while editing a
+        // queued one; else the host's.
+        if state.files_for != state.editing_queued {
+            state.files_for.clone_from(&state.editing_queued);
+            state.queued_removed.clear();
+            state.edit_drafts = state
+                .editing_queued
+                .as_ref()
+                .map(|_| self.attachments.iter().map(|a| a.id.clone()).collect());
+        }
+        let new_drafts: Vec<AttachmentData> = self
+            .attachments
+            .iter()
+            .filter(|a| {
+                state
+                    .edit_drafts
+                    .as_ref()
+                    .is_none_or(|ids| !ids.contains(&a.id))
+            })
+            .cloned()
+            .collect();
+        let kept: Vec<AttachmentData> = editing_queued
+            .map(|m| {
+                m.attachments
+                    .iter()
+                    .filter(|a| !state.queued_removed.contains(&a.id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let files: Vec<AttachmentData> = if editing.is_some() {
+            Vec::new()
+        } else {
+            kept.iter().chain(&new_drafts).cloned().collect()
+        };
+        let uploaded = !complete_files(&files).is_empty();
+        let deciding = state.awaiting.is_some() && self.submission == Submission::Pending;
+        let file_actions = self.enabled && !deciding;
+        let mut listed = None;
         let draft_key = self
             .conversation
             .map(|conversation| format!("chat-draft:{conversation}"));
@@ -1164,7 +1230,23 @@ impl<'a> Chat<'a> {
             .submission(self.submission)
             .mentions(&mentions)
             .commands(self.slash_commands)
-            .accepts_files(self.accepts_files && editing.is_none());
+            .accepts_files(self.accepts_files && editing.is_none())
+            .allows_empty_submit(uploaded);
+        if !files.is_empty() {
+            let files = &files;
+            let listed = &mut listed;
+            let final_focus = state.text_id;
+            composer = composer.attachments(move |ui| {
+                let mut list = AttachmentList::new(files)
+                    .removes(file_actions)
+                    .retries(file_actions)
+                    .id_salt("chat-composer-files");
+                if let Some(id) = final_focus {
+                    list = list.final_focus(id);
+                }
+                *listed = Some(list.show(ui));
+            });
+        }
         if with_modifier {
             // Ctrl+Enter alone sends and queues; Enter breaks the line (RC-CHAT-4.7).
             let chord = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
@@ -1238,6 +1320,19 @@ impl<'a> Chat<'a> {
             composer = composer.end_controls(|ui, controls| end(ui, controls));
         }
         let shown = composer.show(ui);
+        state.text_id = Some(shown.response.id);
+        if let Some(list) = listed {
+            if let Some(id) = list.removed {
+                // A queued message's own file goes on Save; the host removes a draft's.
+                if kept.iter().any(|a| a.id == id) {
+                    state.queued_removed.push(id);
+                } else {
+                    out.attachment_removed = Some(id);
+                }
+            }
+            out.attachment_retried = list.retried;
+        }
+        out.dropped = shown.dropped;
         let escaped = shown.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
         if cancel_reply || (escaped && state.editing.is_none() && state.editing_queued.is_none()) {
             state.reply_to = None;
@@ -1253,10 +1348,10 @@ impl<'a> Chat<'a> {
             (shown.submitted, shown.submitted_now)
         };
         if let Some(message) = sent {
-            out.sent = Some(ChatOutgoingMessage::from_composer(
-                message,
-                state.reply_to.clone(),
-            ));
+            out.sent = Some(ChatOutgoingMessage {
+                attachments: complete_files(self.attachments),
+                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
+            });
             state.awaiting = Some(Awaiting::Send);
             let action = if pending {
                 ChatProgressAction::Queue
@@ -1266,15 +1361,20 @@ impl<'a> Chat<'a> {
             state.progress = Some((action, now));
         }
         if let Some(message) = sent_now {
-            out.sent_now = Some(ChatOutgoingMessage::from_composer(
-                message,
-                state.reply_to.clone(),
-            ));
+            out.sent_now = Some(ChatOutgoingMessage {
+                attachments: complete_files(self.attachments),
+                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
+            });
             state.awaiting = Some(Awaiting::Send);
             state.progress = Some((ChatProgressAction::Steer, now));
         }
         if let Some(message) = shown.saved {
             if let Some(id) = state.editing_queued.clone() {
+                let attachments: Vec<AttachmentData> = kept
+                    .iter()
+                    .cloned()
+                    .chain(complete_files(&new_drafts))
+                    .collect();
                 let next = self
                     .queue
                     .iter()
@@ -1283,6 +1383,7 @@ impl<'a> Chat<'a> {
                             ChatQueuedMessage {
                                 text: message.text.clone(),
                                 tokens: message.tokens.clone(),
+                                attachments: attachments.clone(),
                                 ..queued.clone()
                             }
                         } else {
@@ -1296,6 +1397,7 @@ impl<'a> Chat<'a> {
                         id,
                         text: message.text,
                         tokens: message.tokens,
+                        attachments,
                     },
                 ));
                 state.awaiting = Some(Awaiting::Save);

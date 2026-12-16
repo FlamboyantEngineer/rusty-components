@@ -3,8 +3,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    ActivityKind, ApprovalDecision, Attachment, AttachmentData, Avatar, ChatAuthor,
-    ChatConversation, ChatDateSeparator, ChatDelivery, ChatList, ChatListLoadingRows,
+    ActivityKind, ApprovalDecision, Attachment, AttachmentData, AttachmentStatus, Avatar,
+    ChatAuthor, ChatConversation, ChatDateSeparator, ChatDelivery, ChatList, ChatListLoadingRows,
     ChatListParticipant, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
     ChatReadReceipts, ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps,
     ChatToolCall, ChatToolKind, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
@@ -3512,6 +3512,16 @@ pub(crate) struct ChatSamples {
     queue: Vec<rusty_components::ChatQueuedMessage>,
     sent: usize,
     events: Vec<String>,
+    /// The composer's files, and when each one uploading finishes.
+    files: Vec<AttachmentData>,
+    uploads: Vec<(String, f64)>,
+}
+
+/// A text file attachment for the chat lab.
+fn chat_file(id: &str, name: &str) -> AttachmentData {
+    let mut file = AttachmentData::new(id, name, "text/plain");
+    file.size = Some(2_400);
+    file
 }
 
 /// "Now" for the chat samples: 2026-03-02 10:05 UTC.
@@ -3595,13 +3605,22 @@ impl ChatSamples {
                     "queued-1",
                     "Which day has the best views?",
                 ),
-                rusty_components::ChatQueuedMessage::new(
-                    "queued-2",
-                    "And where can we stay near the second cove?",
-                ),
+                rusty_components::ChatQueuedMessage {
+                    attachments: vec![chat_file("cove-notes", "cove-notes.txt")],
+                    ..rusty_components::ChatQueuedMessage::new(
+                        "queued-2",
+                        "And where can we stay near the second cove?",
+                    )
+                },
             ],
             sent: 0,
             events: Vec::new(),
+            files: vec![chat_file("route", "route.txt"), {
+                let mut failed = chat_file("packing", "packing-list.txt");
+                failed.error = Some("The upload failed".to_owned());
+                failed
+            }],
+            uploads: Vec::new(),
         };
         // A reply runs, held partway, so the queue waits for it.
         samples.start_turn("How long is each day's walk?", None, 0.0);
@@ -3748,12 +3767,58 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                     .searchable(true)
                     .title("Trip planner")
                     .queue(&samples.queue)
+                    .accepts_files(true)
+                    .attachments(&samples.files)
                     .queue_changes(true)
                     .queue_steers(true)
                     .sends_now(true)
                     .commands(&commands)
                     .disclaimer("Answers can be wrong. Check opening times before you go.")
                     .show(ui);
+            // Files upload for a second and a half; sent files leave the composer.
+            for (id, done) in &samples.uploads {
+                if now >= *done
+                    && let Some(file) = samples.files.iter_mut().find(|f| &f.id == id)
+                {
+                    file.status = None;
+                    file.progress = None;
+                    file.error = None;
+                }
+            }
+            samples.uploads.retain(|(_, done)| now < *done);
+            if !samples.uploads.is_empty() {
+                ui.ctx().request_repaint();
+            }
+            if out.attach || !out.dropped.is_empty() {
+                let id = format!("file-{}", samples.files.len() + samples.sent + 1);
+                let mut file =
+                    chat_file(&id, &format!("trail-notes-{}.txt", samples.files.len() + 1));
+                file.status = Some(AttachmentStatus::Uploading);
+                samples.uploads.push((id, now + 1.5));
+                samples.files.push(file);
+            }
+            if let Some(id) = &out.attachment_retried
+                && let Some(file) = samples.files.iter_mut().find(|f| &f.id == id)
+            {
+                file.error = None;
+                file.status = Some(AttachmentStatus::Uploading);
+                samples.uploads.push((id.clone(), now + 1.5));
+            }
+            if let Some(id) = &out.attachment_removed {
+                samples.files.retain(|f| &f.id != id);
+            }
+            let sent_files: Vec<String> = out
+                .sent
+                .iter()
+                .chain(&out.sent_now)
+                .flat_map(|m| m.attachments.iter().map(|a| a.id.clone()))
+                .chain(out.queue_change.iter().flat_map(|(queue, _)| {
+                    queue
+                        .iter()
+                        .flat_map(|m| m.attachments.iter().map(|a| a.id.clone()))
+                }))
+                .collect();
+            samples.files.retain(|f| !sent_files.contains(&f.id));
             if let Some(message) = out.sent.clone() {
                 if pending {
                     samples.sent += 1;
@@ -3762,6 +3827,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                         text: message.text,
                         tokens: message.tokens,
                         reply_to: message.reply_to,
+                        attachments: message.attachments,
                     });
                 } else {
                     samples.start_turn(&message.text, message.reply_to, now);
