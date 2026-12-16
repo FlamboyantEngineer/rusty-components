@@ -2662,6 +2662,38 @@ fn tokens(ui: &mut Ui) {
 }
 
 fn glyphs(ui: &mut Ui) {
+    const PEAK: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19 Z M8 11 L12 14 L16 11");
+    // A small three-color sample encoded once, with the same colors in either theme.
+    static SWATCH: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    egui_extras::install_image_loaders(ui.ctx());
+    let bytes = SWATCH.get_or_init(|| {
+        let theme = Theme::new(rusty_components::theme::Flavor::Reference, false);
+        let pixels = [theme.accent(), theme.on_fill(), theme.text()]
+            .map(|color| color.to_srgba_unmultiplied())
+            .concat();
+        let mut png = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut png),
+            &pixels,
+            3,
+            1,
+            image::ExtendedColorType::Rgba8,
+        )
+        .expect("sample swatch");
+        png
+    });
+    let swatch = Glyph::image("bytes://swatch.png", bytes);
+    section(
+        ui,
+        "Custom glyphs",
+        "The outline follows the button text. The image keeps its colors and aspect ratio.",
+        |ui| {
+            row(ui, |ui| {
+                let _ = ui.add(Button::new("Summit").start_glyph(PEAK));
+                let _ = ui.add(Button::new("Palette").start_glyph(swatch));
+            });
+        },
+    );
     section(
         ui,
         "Every glyph",

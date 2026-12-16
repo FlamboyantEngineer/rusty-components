@@ -8,3 +8,10 @@
 - **1.2** Glyphs are drawn from their SVG path data on a 24 by 24 view box (M, L, H, V, C, S, Q,
   T, A, Z, absolute and relative), flattened to strokes. Every glyph parses inside its view box.
 - **1.3** The stroke is 1.5 on the view box; checkboxes draw their check and dash at 2.5.
+- **1.4** `Glyph::outline(name, path)` accepts a static SVG path in the same view box as
+  built-ins. It follows the widget's stroke and color. `Glyph::ALL` lists only built-ins.
+- **1.5** `Glyph::image(uri, bytes)` accepts a unique static bytes URI with a file extension
+  and encoded image data. The caller installs the matching egui loader. The image fits the
+  glyph square, centered with its aspect ratio and colors intact. While loading or on decode
+  failure, the slot remains empty. Its name is the URI and its path is empty. Both sources
+  remain decorative in labeled controls, as in UIC-ICON-1.1 through 1.3.

@@ -1,4 +1,4 @@
-//! The built-in glyphs of ui-components, drawn from their SVG path data (`specs/GLYPHS.md`).
+//! Built-in and custom glyphs (`specs/GLYPHS.md`).
 
 #[rustfmt::skip]
 mod generated;
@@ -12,7 +12,18 @@ use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 const STROKE: f32 = 1.5;
 
 impl Glyph {
-    /// Paints the glyph into `rect` (square, or centered in it), stroked in `color`.
+    /// A custom SVG path on a 24 by 24 view box. Uses the widget's ink and stroke width.
+    pub const fn outline(name: &'static str, path: &'static str) -> Self {
+        Self::Outline(name, path)
+    }
+
+    /// A full-color image. Supply a unique bytes URI with the file extension
+    /// and install the matching egui image loader on the application context.
+    pub const fn image(uri: &'static str, bytes: &'static [u8]) -> Self {
+        Self::Image(uri, bytes)
+    }
+
+    /// Centers the glyph in the rectangle. Images retain their colors and aspect ratio.
     pub fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
         self.paint_with_width(painter, rect, color, STROKE);
     }
@@ -34,6 +45,25 @@ impl Glyph {
         let scale = side / 24.0;
         let center = rect.center();
         let rotation = egui::emath::Rot2::from_angle(turns * std::f32::consts::TAU);
+        if let Self::Image(uri, bytes) = self {
+            let bounds = Vec2::splat(side);
+            let image = egui::Image::from_bytes(uri, bytes).fit_to_exact_size(bounds);
+            if let Ok(egui::load::TexturePoll::Ready { texture }) =
+                image.load_for_size(painter.ctx(), bounds)
+                && texture.size.min_elem() > 0.0
+            {
+                let fitted = texture.size * (side / texture.size.max_elem());
+                let mut mesh = egui::Mesh::with_texture(texture.id);
+                mesh.add_rect_with_uv(
+                    Rect::from_center_size(center, fitted),
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                mesh.rotate(rotation, center);
+                painter.add(Shape::mesh(mesh));
+            }
+            return;
+        }
         let stroke = Stroke::new(width * scale, color);
         for subpath in path::flatten(self.path(), 0.25) {
             let points: Vec<Pos2> = subpath
