@@ -1283,16 +1283,7 @@ impl<'a> Tree<'a> {
         focused: usize,
     ) {
         let row_id = pass.id.with(("row", &visits[focused].node.id));
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                row_id,
-                egui::EventFilter {
-                    horizontal_arrows: true,
-                    vertical_arrows: true,
-                    ..egui::EventFilter::default()
-                },
-            );
-        });
+        crate::fit::hold_arrows_of(ui, row_id);
         let node = visits[focused].node;
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));

@@ -4,8 +4,8 @@ use crate::fit::{Typeahead, TypeaheadFold};
 use std::collections::HashMap;
 
 use egui::{
-    CornerRadius, EventFilter, FontSelection, Key, Response, Role, Sense, Stroke, StrokeKind,
-    TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2,
+    CornerRadius, FontSelection, Key, Response, Role, Sense, Stroke, StrokeKind, TextWrapMode, Ui,
+    WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -509,16 +509,7 @@ impl<'a> Outline<'a> {
                 .find(|index| link_id(*index) == focus_id)
         });
         if let Some(focused) = focused {
-            ui.memory_mut(|m| {
-                m.set_focus_lock_filter(
-                    link_id(focused),
-                    EventFilter {
-                        horizontal_arrows: true,
-                        vertical_arrows: true,
-                        ..EventFilter::default()
-                    },
-                );
-            });
+            crate::fit::hold_arrows_of(ui, link_id(focused));
             let place = visible
                 .iter()
                 .position(|index| *index == focused)
