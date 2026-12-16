@@ -321,3 +321,37 @@ fn signatures_export_as_svg_and_undo_by_value() {
     let fewer = without_last_stroke(&drawing).expect("one stroke stays");
     assert_eq!(fewer.paths, vec!["M1 1 L2 2".to_owned()]);
 }
+
+#[test]
+fn a_held_image_stays_shown_across_frames_and_follows_a_new_one() {
+    // RC-SIGNATURE-PAD-4.1, 4.2
+    let mut harness = pad(PadState {
+        modes: Some(vec![SignatureMode::Image]),
+        ..PadState::default()
+    });
+    harness.run();
+    harness.state_mut().offer = Some((png(40, 20), "image/png".to_owned()));
+    harness.run();
+    for _ in 0..4 {
+        harness.step();
+        let area = harness.get_by_role_and_label(Role::Image, "Signature");
+        assert_eq!(area.value().as_deref(), Some("40 × 20"));
+    }
+    harness.state_mut().offer = Some((png(90, 30), "image/png".to_owned()));
+    harness.run();
+    let area = harness.get_by_role_and_label(Role::Image, "Signature");
+    assert_eq!(area.value().as_deref(), Some("90 × 30"));
+    let Some(SignatureValue::Image(image)) = &harness.state().value else {
+        panic!("expected an image");
+    };
+    assert_eq!((image.width, image.height), (90, 30));
+
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    let area = harness.get_by_role_and_label(Role::Image, "Signature");
+    assert_eq!(
+        area.value().as_deref(),
+        Some("No image yet. Upload or paste one.")
+    );
+}

@@ -128,7 +128,6 @@ struct Memory {
     focus_day_now: bool,
     /// A range's first picked day while the second is chosen.
     anchor: Option<Date>,
-    hovered: Option<Date>,
 }
 
 type Unavailable<'a> = Box<dyn Fn(Date) -> bool + 'a>;
@@ -154,6 +153,8 @@ pub struct DateTimeField<'a> {
     read_only: bool,
     min: Option<String>,
     max: Option<String>,
+    /// `min` and `max` read once per pass, as the calendar tests thousands of days a frame.
+    bounds: std::cell::OnceCell<[Option<Moment>; 2]>,
     unavailable: Option<Unavailable<'a>>,
     presets: Vec<DatePreset>,
     now: Option<f64>,
@@ -183,6 +184,7 @@ impl<'a> DateTimeField<'a> {
             read_only: false,
             min: None,
             max: None,
+            bounds: std::cell::OnceCell::new(),
             unavailable: None,
             presets: Vec::new(),
             now: None,
@@ -348,7 +350,6 @@ struct Outcome {
     committed: bool,
     open_changed: Option<bool>,
     open: bool,
-    empty: bool,
 }
 
 /// The moment the clock reads, at the field's granularity.
@@ -407,7 +408,6 @@ impl DateTimeField<'_> {
             (outcome, report)
         });
         let outcome = response.inner;
-        let _ = outcome.empty;
         DateTimeFieldResponse {
             response: outcome.response,
             changed: outcome.changed,
@@ -419,9 +419,12 @@ impl DateTimeField<'_> {
     }
 
     fn bound(&self, maximum: bool) -> Option<Moment> {
-        let text = if maximum { &self.max } else { &self.min };
-        text.as_deref()
-            .and_then(|text| parse_bound(text, self.mode, maximum))
+        let read = |text: &Option<String>, maximum| {
+            text.as_deref()
+                .and_then(|text| parse_bound(text, self.mode, maximum))
+        };
+        self.bounds
+            .get_or_init(|| [read(&self.min, false), read(&self.max, true)])[usize::from(maximum)]
     }
 
     /// Whether a day can be picked: within the bounds' days and available.
@@ -1019,7 +1022,6 @@ impl DateTimeField<'_> {
             memory.view = Some(shown.view);
             memory.focus_day = Some(shown.focus);
             memory.focus_day_now = shown.focus_next;
-            memory.hovered = shown.hovered;
             pressed_inside = shown.pressed_inside;
             field_focus |= shown.has_focus;
             if shown.focus_next {
@@ -1179,7 +1181,6 @@ impl DateTimeField<'_> {
                 committed: did_commit,
                 open_changed,
                 open,
-                empty,
             },
             validation,
             actual,
