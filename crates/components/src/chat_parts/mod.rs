@@ -8,10 +8,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{
-    Align, Layout, Response, Sense, Ui, UiBuilder,
-    accesskit::Role,
-    text::{LayoutJob, TextFormat},
-    vec2,
+    Align, Layout, Response, Sense, Ui, UiBuilder, accesskit::Role, text::TextFormat, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -24,12 +21,14 @@ pub use part::{
 use crate::{
     AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
     ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock, Denial, Glyph,
-    Markdown, MarkdownBlock, QuestionRequest, TextDiff, ToolCallData, ToolCallStatus,
-    ToolCallVariant,
+    Markdown, MarkdownBlock, MessageReferenceData, MessageReferencePresentation,
+    MessageReferenceResolver, MessageToken, QuestionRequest, TextDiff, TokenKind, ToolCallData,
+    ToolCallStatus, ToolCallVariant,
     chat_text_tokens::{
         TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens, token_format,
         token_label,
     },
+    message_reference::{ChipLayout, chip_text, interact_chip, paint_spans},
 };
 use grouping::{
     PartsItem, group_chat_parts, is_awaiting_approval, is_step_active, steps_title, summarize_steps,
@@ -138,6 +137,7 @@ pub struct ChatParts<'a> {
     render_part: Option<RenderPartFn<'a>>,
     expansion: Option<&'a mut ChatPartsExpansion>,
     questions: Questions,
+    references: Option<MessageReferenceResolver<'a>>,
 }
 
 /// How question parts take answers.
@@ -169,7 +169,16 @@ impl<'a> ChatParts<'a> {
             render_part: None,
             expansion: None,
             questions: Questions::default(),
+            references: None,
         }
+    }
+
+    /// Draws reference tokens as record chips with what `resolve` returns for each
+    /// (`getReference`, RC-CHAT-PARTS-2.4): without it, or when it returns nothing, a reference
+    /// draws as a pill of its label.
+    pub fn references(mut self, resolve: MessageReferenceResolver<'a>) -> Self {
+        self.references = Some(resolve);
+        self
     }
 
     /// Question parts take answers, reported in `answered` (`onAnswerQuestion`); without it they
@@ -334,6 +343,7 @@ impl<'a> ChatParts<'a> {
             renderers: self.renderers,
             render_part: self.render_part,
             questions: self.questions,
+            references: self.references,
             citations,
             store,
             out: Outcome::default(),
@@ -435,6 +445,7 @@ struct Drawer<'d, 'a> {
     renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
     render_part: Option<RenderPartFn<'a>>,
     questions: Questions,
+    references: Option<MessageReferenceResolver<'a>>,
     citations: Cow<'d, [ChatSource]>,
     store: &'d mut ChatPartsExpansion,
     out: Outcome,
@@ -534,7 +545,7 @@ impl Drawer<'_, '_> {
     fn text(&mut self, ui: &mut Ui, part: &ChatTextPart) {
         let format = part.format.unwrap_or(self.text_format);
         let response = match format {
-            ChatTextFormat::Plain => plain_text(ui, part),
+            ChatTextFormat::Plain => plain_text(ui, part, self.references),
             ChatTextFormat::Markdown => {
                 let labels: Vec<String> = list_text_tokens(&part.text, &part.tokens)
                     .into_iter()
@@ -578,6 +589,7 @@ impl Drawer<'_, '_> {
                 let response = Markdown::new("text", part.text.as_str())
                     .citations(&self.citations)
                     .tokens(&part.tokens)
+                    .references(self.references)
                     .render_block(&mut render)
                     .show(ui)
                     .response;
@@ -724,7 +736,11 @@ fn running_kind(steps: &[(usize, &ChatPart)]) -> Option<ChatToolKind> {
 
 /// Plain text with its line breaks and pills: `.ui-chat-parts__text[data-format='plain']
 /// { line-height: 1.5 }`.
-fn plain_text(ui: &mut Ui, part: &ChatTextPart) -> Response {
+fn plain_text(
+    ui: &mut Ui,
+    part: &ChatTextPart,
+    references: Option<MessageReferenceResolver<'_>>,
+) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let size = tokens.font_size;
@@ -736,28 +752,59 @@ fn plain_text(ui: &mut Ui, part: &ChatTextPart) -> Response {
     let mut plain = TextFormat::simple(theme.font(size, Weight::Regular), color);
     plain.line_height = Some(size * 1.5);
     let listed = list_text_tokens(&part.text, &part.tokens);
-    let mut job = LayoutJob::default();
+    let mut chip = ChipLayout::default();
+    let mut chars = 0;
+    let mut read = String::new();
     for piece in split_text_tokens(&part.text, &listed) {
         match piece {
-            TokenPiece::Text(run) => job.append(run, 0.0, plain.clone()),
+            TokenPiece::Text(run) => {
+                chars += run.chars().count();
+                read.push_str(run);
+                chip.job.append(run, 0.0, plain.clone());
+            }
             TokenPiece::Token(index) => {
                 let token = listed[index];
-                job.append(
-                    &token_label(token),
-                    0.0,
-                    token_format(&theme, token.kind, plain.clone()),
-                );
+                if let Some(presentation) = resolve_reference(references, token) {
+                    let label = presentation.label.as_deref().unwrap_or(&token.label);
+                    let format = token_format(&theme, token.kind, plain.clone());
+                    read.push_str(&chip_text(label, &presentation));
+                    chip.append(&theme, &format, label, &presentation, true, &mut chars);
+                } else {
+                    let label = token_label(token);
+                    chars += label.chars().count();
+                    read.push_str(&label);
+                    chip.job
+                        .append(&label, 0.0, token_format(&theme, token.kind, plain.clone()));
+                }
             }
         }
     }
     let width = ui.available_width();
+    let mut job = chip.job;
     job.wrap.max_width = width;
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
-    let text = galley.text().to_owned();
+    let id = response.id;
+    paint_spans(ui, &theme, &galley, rect.min, &chip.spans);
+    interact_chip(ui, &theme, &galley, rect.min, &chip.links, &chip.icons, id);
     ui.painter().galley(rect.min, galley, color);
-    crate::common::access::info_labeled(&response, Role::Label, true, &text);
+    crate::common::access::info_labeled(&response, Role::Label, true, &read);
     response
+}
+
+/// A reference token's presentation from the host's lookup, if it is a reference and the host
+/// gives one.
+pub(crate) fn resolve_reference(
+    references: Option<MessageReferenceResolver<'_>>,
+    token: &MessageToken,
+) -> Option<MessageReferencePresentation> {
+    if token.kind != TokenKind::Reference {
+        return None;
+    }
+    references?(&MessageReferenceData {
+        id: token.id.clone(),
+        label: token.label.clone(),
+    })
 }
 
 /// A diff part: its title over a text diff it names (RC-CHAT-PARTS-4.5).

@@ -151,6 +151,8 @@ mod merge_view;
 #[cfg(feature = "conversation")]
 mod message_composer;
 #[cfg(feature = "conversation")]
+mod message_reference;
+#[cfg(feature = "conversation")]
 mod message_scroller;
 mod motion;
 mod navigation_menu;
@@ -538,6 +540,11 @@ pub use message_composer::{
     ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
     ComposerShortcuts, ComposerSuggestion, ComposerToggle, InsertOutcome, MessageComposer,
     MessageComposerResponse, MessageToken, TokenKind,
+};
+#[cfg(feature = "conversation")]
+pub use message_reference::{
+    MessageReference, MessageReferenceData, MessageReferenceLink, MessageReferencePresentation,
+    MessageReferenceResolver, MessageReferenceResponse,
 };
 #[cfg(feature = "conversation")]
 pub use message_scroller::{
