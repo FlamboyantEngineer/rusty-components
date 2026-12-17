@@ -480,7 +480,12 @@ impl Field {
         if self.layout == LabelLayout::LabelColonControl {
             text.push_str(strings::LABEL_COLON);
         }
-        RichText::new(text).font(font).color(theme.text())
+        // Its line is `line-height: 1.5` tall, as the document's (RC-THEME-3.2).
+        let line = theme.line_height(font.size);
+        RichText::new(text)
+            .font(font)
+            .color(theme.text())
+            .line_height(Some(line))
     }
 
     fn label_width(&self, ui: &Ui, theme: &Theme) -> f32 {
@@ -547,6 +552,7 @@ impl Field {
             4.0
         };
         let font = theme.font(note_size, Weight::Regular);
+        let line = theme.line_height(note_size);
         let description = match (&self.description, &report.note) {
             (Some(text), Some(note)) => Some(format!("{text} {note}")),
             (Some(text), None) => Some(text.clone()),
@@ -570,7 +576,8 @@ impl Field {
                 egui::Label::new(
                     RichText::new(text)
                         .font(font.clone())
-                        .color(fade(theme.muted())),
+                        .color(fade(theme.muted()))
+                        .line_height(Some(line)),
                 )
                 .wrap(),
             );
@@ -591,7 +598,8 @@ impl Field {
                 ui.add_space(gap);
                 let mut text = RichText::new(message)
                     .font(font.clone())
-                    .color(fade(message_color));
+                    .color(fade(message_color))
+                    .line_height(Some(line));
                 if validation.status == ValidationStatus::Pending {
                     text = text.italics();
                 }
@@ -600,7 +608,7 @@ impl Field {
             // The message keeps a line while empty (`min-height: 1lh`), so a message coming
             // never moves the field or its neighbours.
             (None, Density::Default) => {
-                ui.add_space(gap + ui.fonts_mut(|fonts| fonts.row_height(&font)));
+                ui.add_space(gap + line);
             }
             (None, Density::Compact) => {}
         }

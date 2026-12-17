@@ -82,6 +82,8 @@ pub fn style(theme: &Theme) -> Style {
 
     let spacing = &mut style.spacing;
     spacing.item_spacing = Vec2::new(8.0, 6.0);
+    // Text lines are `line-height: 1.5` of the body size, as in the reference document.
+    spacing.extra_text_line_spacing = theme.leading(tokens.font_size);
     spacing.button_padding = Vec2::new(10.0, 4.0);
     spacing.interact_size = Vec2::new(40.0, Size::Md.control_height(tokens));
     spacing.combo_height = 320.0;

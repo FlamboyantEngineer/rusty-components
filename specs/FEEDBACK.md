@@ -14,6 +14,7 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
 - **1.4** A pending link draws the spinner and refuses activation; a disabled one does nothing.
 - **1.6** `action` adds links after Retry, in order, each reported by its id in
   `FeedbackResponse::action`.
+- **1.7** Its lines are `line-height: 1.5` of the body size (RC-THEME-3.2).
 
 ## RC-INLINE-ERROR-2 Tones and pending checks
 
@@ -34,6 +35,8 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
 - **1.4** `inline` drops the chrome: glyph, title and description flow as one line, 4 px apart.
 - **1.5** A banner that appears fades in from 4 px above over `--ref-duration`, easing out
   (`ref-banner-enter`, [MOTION](MOTION.md)).
+- **1.6** Its title and description lines are `line-height: 1.4` of the md size (`.ui-banner`);
+  an inline banner's are the document's 1.5.
 
 ## RC-BANNER-2 Announcements
 
@@ -62,7 +65,7 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
 ## RC-EMPTY-STATE-1 Empty state
 
 - **1.1** A title heading (level `heading_level`, else one below the enclosing section's, else 3)
-  over a muted italic description, in the body size.
+  over a muted italic description, in the body size, both on `line-height: 1.5` lines.
 - **1.2** Variants `Empty` (the default), `Loading` and `Error`.
 - **1.3** `Md` (the default) is centred with 24/16 px padding and a 32 px illustration; `Sm` is
   start-aligned with 4 px vertical padding and a 20 px illustration.

@@ -442,3 +442,22 @@ fn copy_buttons_with_one_name_announce_apart() {
         1
     );
 }
+
+// RC-EMPTY-STATE-1.1: the title takes a `line-height: 1.5` line of the body size.
+#[test]
+fn empty_state_title_takes_a_css_line() {
+    let mut harness = Harness::new_ui_state(
+        |ui, line: &mut f32| {
+            let theme = rusty_theme::Theme::of(ui);
+            *line = theme.line_height(theme.tokens.font_size);
+            EmptyState::new("No files yet").show(ui, |_| {});
+        },
+        0.0,
+    );
+    harness.run();
+    let line = *harness.state();
+    let title = harness
+        .get_by_role_and_label(Role::Heading, "No files yet")
+        .rect();
+    assert!((title.height() - line).abs() < 0.01, "{title:?} vs {line}");
+}

@@ -77,3 +77,25 @@ fn mix_matches_css_color_mix() {
     let clear = Theme::mix(egui::Color32::TRANSPARENT, black, 0.3);
     assert_eq!(clear.to_srgba_unmultiplied(), [0, 0, 0, 77]);
 }
+
+// RC-THEME-3.2: a line of body text is `line-height: 1.5` tall, 21 px at 14 px.
+#[test]
+fn body_lines_are_one_and_a_half_tall() {
+    let ctx = egui::Context::default();
+    install(&ctx, Flavor::Reference);
+    let theme = Theme::new(Flavor::Reference, false);
+    let size = theme.tokens.font_size;
+    let mut height = 0.0;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let galley = egui::WidgetText::from("Body text").into_galley(
+            ui,
+            None,
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        );
+        height = galley.size().y;
+    });
+    output.textures_delta.clear();
+    assert!((height - theme.line_height(size)).abs() < 0.01, "{height}");
+    assert!((theme.line_height(14.0) - 21.0).abs() < f32::EPSILON);
+}
