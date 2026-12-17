@@ -53,6 +53,7 @@ pub struct Heading {
     font: Option<FontId>,
     color: Option<Color32>,
     italics: bool,
+    line_height: Option<f32>,
 }
 
 impl Heading {
@@ -64,6 +65,7 @@ impl Heading {
             font: None,
             color: None,
             italics: false,
+            line_height: None,
         }
     }
 
@@ -76,6 +78,13 @@ impl Heading {
     /// Its color.
     pub fn color(mut self, color: Color32) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// Makes its lines this tall, as a container's `line-height` does; the font's own height
+    /// otherwise.
+    pub fn line_height(mut self, line_height: f32) -> Self {
+        self.line_height = Some(line_height);
         self
     }
 
@@ -99,6 +108,7 @@ impl Widget for Heading {
                 font_id: font,
                 color,
                 italics: self.italics,
+                line_height: self.line_height,
                 ..Default::default()
             },
         );
