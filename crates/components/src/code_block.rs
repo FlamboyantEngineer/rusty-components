@@ -72,6 +72,7 @@ pub struct CodeBlock<'a> {
     apply: Option<String>,
     marks: BTreeMap<usize, CodeLineMark>,
     footer: Option<String>,
+    in_reply: bool,
 }
 
 /// One line as the block draws it.
@@ -102,7 +103,16 @@ impl<'a> CodeBlock<'a> {
             apply: None,
             marks: BTreeMap::new(),
             footer: None,
+            in_reply: false,
         }
+    }
+
+    /// Draws the block as code in a chat reply: a rounded card on one surface, its language in
+    /// the text's own type over the code (`.ui-chat-parts .ui-code-block`).
+    #[cfg(feature = "conversation")]
+    pub(crate) fn in_reply(mut self) -> Self {
+        self.in_reply = true;
+        self
     }
 
     /// Tells blocks with the same code apart.
@@ -300,19 +310,26 @@ impl<'a> CodeBlock<'a> {
         let query = published_query(ui.ctx());
         let mut applied = None;
         let mut copied = false;
+        // In a reply: `border-color: transparent; border-radius: var(--ref-radius-xl)`.
+        let (border, radius) = if self.in_reply {
+            (egui::Color32::TRANSPARENT, tokens_theme.radius_xl)
+        } else {
+            (theme.border(), tokens_theme.radius)
+        };
         let frame = egui::Frame::new()
             .fill(theme.surface())
-            .stroke(Stroke::new(1.0, theme.border()))
-            .corner_radius(rusty_theme::radius(tokens_theme.radius));
+            .stroke(Stroke::new(1.0, border))
+            .corner_radius(rusty_theme::radius(radius));
         let inner = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            // `.ui-code-block__header`: `padding: 2px 4px 2px 12px`, a rule under it.
+            // `.ui-code-block__header`: `padding: 2px 4px 2px 12px`, a rule under it; in a reply
+            // `padding-block-start: 4px` and no rule.
             let header = egui::Frame::new()
                 .inner_margin(Margin {
                     left: if self.small { 10 } else { 12 },
                     right: 4,
-                    top: 2,
+                    top: if self.in_reply { 4 } else { 2 },
                     bottom: 2,
                 })
                 .show(ui, |ui| {
@@ -330,14 +347,16 @@ impl<'a> CodeBlock<'a> {
                             } else {
                                 tokens_theme.font_size_sm
                             };
+                            // In a reply the title takes the text's color, font and strong weight.
+                            let (font, color) = if self.in_reply {
+                                (theme.font(size, Weight::Strong), theme.text())
+                            } else {
+                                (theme.mono(size), theme.muted())
+                            };
                             ui.add(
-                                egui::Label::new(
-                                    RichText::new(&title)
-                                        .font(theme.mono(size))
-                                        .color(theme.muted()),
-                                )
-                                .truncate()
-                                .selectable(false),
+                                egui::Label::new(RichText::new(&title).font(font).color(color))
+                                    .truncate()
+                                    .selectable(false),
                             );
                         },
                         |ui| {
@@ -362,12 +381,14 @@ impl<'a> CodeBlock<'a> {
                         },
                     );
                 });
-            let rule = header.response.rect;
-            ui.painter().hline(
-                rule.x_range(),
-                rule.bottom(),
-                Stroke::new(1.0, theme.border()),
-            );
+            if !self.in_reply {
+                let rule = header.response.rect;
+                ui.painter().hline(
+                    rule.x_range(),
+                    rule.bottom(),
+                    Stroke::new(1.0, theme.border()),
+                );
+            }
             self.code_area(ui, &theme, id, &lines, tokens, query.as_ref());
             if let Some(footer) = &self.footer {
                 let top = ui.cursor().top();
@@ -452,7 +473,9 @@ impl<'a> CodeBlock<'a> {
             .iter()
             .map(|galley| galley.size().y.max(line_height))
             .collect();
-        let total_height: f32 = heights.iter().sum::<f32>() + pad_y * 2.0;
+        // In a reply `.ui-code-block__code { padding-block-start: 2px }`.
+        let pad_top = if self.in_reply { 2.0 } else { pad_y };
+        let total_height: f32 = heights.iter().sum::<f32>() + pad_top + pad_y;
         let content_width = galleys
             .iter()
             .map(|galley| galley.size().x)
@@ -477,7 +500,7 @@ impl<'a> CodeBlock<'a> {
         }
         scroller.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.code));
         let painter = ui.painter_at(area);
-        let mut y = area.top() + pad_y;
+        let mut y = area.top() + pad_top;
         let code_painter = painter.with_clip_rect(view.intersect(area));
         for (index, (galley, height)) in galleys.iter().zip(&heights).enumerate() {
             let row = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), *height));

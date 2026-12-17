@@ -28,7 +28,10 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   named by its text. A streaming text part is busy.
 - **2.2** Code and citations: Markdown draws fenced and indented code as a `CodeBlock`, highlighted
   by its fence language, a plain-text fence wrapping its lines; with `.apply_code`, each block shows
-  Apply, which reports the block's value with a code part made from the fence. `[n]` markers become
+  Apply, which reports the block's value with a code part made from the fence. Every code block of
+  the parts, fenced or a code part, draws as a rounded card on one surface: no border or rule under
+  its header, radius `radius_xl`, its language in the text's color, font and strong weight
+  (`.ui-chat-parts .ui-code-block`). `[n]` markers become
   citations of the message's sources, taken in order across its sources parts
   (RC-CHAT-SOURCES-3).
 - **2.3** Tokens: each of a text part's `tokens` (byte ranges of its text) shows its trigger and

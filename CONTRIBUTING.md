@@ -10,6 +10,12 @@
 | `specs` | Requirements with `RC-` ids |
 | `tools` | `sync.mjs` (tokens and glyphs from ui-components), `build-web.sh`, `showcase.mjs` |
 
+## Building and testing
+
+Follow [BUILDING.md](BUILDING.md). Use `python3 tools/clean-build.py` (PowerShell
+`py -3 tools/clean-build.py`) for every compiling task. A build always begins by checking
+and cleaning the local workspace outputs. Use the same entry point in editor tasks and CI.
+
 ## Adding a widget
 
 1. Read the ui-components component's spec, lab and reference partial.

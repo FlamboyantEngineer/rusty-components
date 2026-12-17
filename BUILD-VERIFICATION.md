@@ -1,0 +1,144 @@
+# Clean build verification
+
+The verification used Windows with Python 3.12, Cargo 1.100.1 and wasm-bindgen 0.2.130.
+The safety suite also ran on Ubuntu 24.04 under WSL. [BUILDING.md](BUILDING.md) lists the
+entry points, direct Cargo and IDE bypasses, supported overrides and interruption recovery.
+These results cover local source and package verification on `feature/mandatory-clean-builds`
+based on `dev` at `0f1659d`, before the later upstream integration.
+
+## Scope
+
+* `tools/clean-build.py`, `tools/test-clean-build.py`, `tools/build-web.sh`,
+  `.github/workflows/ci.yml` and `.gitignore` implement and test the workflow.
+* `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `BUILDING.md`, this report,
+  `specs/LABS.md` and the module documentation in `crates/components/src/lib.rs`,
+  `labs/src/lib.rs` and `labs/src/main.rs` route compiling commands through the wrapper.
+  The lab requirements and numbering are unchanged.
+* `crates/components/Cargo.toml` supplies egui text and monochrome emoji fonts and Unix
+  zoneinfo to the test host only. `crates/components/tests/emoji_picker.rs` retains the
+  width and color assertions for enabled renderers. When both are disabled, it checks that
+  the default, system and bundled modes all resolve to the host font and the glyphs remain
+  monochrome. Production features, Cargo.lock, the web profile and package API are unchanged.
+
+## Inventory
+
+* One workspace covers the theme, widgets and native/web labs. Cargo metadata initially
+  resolved both output roots to `target/`. No project Cargo config, user build-directory
+  override, IDE build tasks, custom build scripts or native installer were found.
+* The original debug tree was 19.56 GiB, including 6.33 GiB incremental. The 97 component
+  integration targets created repeated EXE/PDB pairs across default, reduced, persistence
+  and lab feature combinations. Glyph and tree binaries each had five copies. There were
+  421 EXEs and 446 PDBs across the debug tree, plus 2.64 GiB of WASM debug output.
+* The target recognizer matched all 119 names listed by `rustup target list`, including
+  two-part WASI and dotted Thumb targets. Only the installed native Windows and WASM targets
+  were compiled. Fixtures seed stale output for the additional layouts.
+* The first build preserved five preview sources and eight screenshots under
+  `.rc-build/preview-inputs/`. The 12 files in `dist/`, installed helper and reference
+  checkout HEAD matched their original SHA-256 digests. The workflow leaves these paths
+  out of cleanup. Sync regenerates tracked assets, and showcase and interactions use
+  existing web files. Neither compiles Rust.
+
+## Verification commands
+
+PowerShell, from the workspace root
+
+```powershell
+$env:CARGO_BUILD_JOBS='4'
+$env:CARGO_PROFILE_DEV_DEBUG='0'
+$env:CARGO_PROFILE_TEST_DEBUG='0'
+$env:CARGO_INCREMENTAL='0'
+$env:CARGO_NET_OFFLINE='true'
+python -B tools/test-clean-build.py
+python -B tools/clean-build.py --preview
+python -B tools/clean-build.py check -p rusty-theme --locked --offline
+[IO.File]::WriteAllText((Join-Path $PWD '.rc-build/intermediate/debug/clean-sentinel.o'), 'proof')
+python -B tools/clean-build.py check -p rusty-theme --locked --offline
+if (Test-Path -LiteralPath .rc-build/intermediate/debug/clean-sentinel.o) { throw 'stale output' }
+python -B tools/clean-build.py verify --web
+# After supplying dev-only fonts for the reduced test harness
+$env:CARGO_BUILD_JOBS='8'
+python -B tools/clean-build.py --preview
+python -B tools/clean-build.py verify --reduced --web
+# After adding host monochrome fonts and checking the color-disabled fallback
+$env:CARGO_BUILD_JOBS='10'
+python -B tools/clean-build.py verify --reduced --web
+cargo fmt --all --check
+git diff --check
+python -B tools/clean-build.py --preview
+```
+
+Linux and WSL, in a shell with the Rust toolchain on PATH
+
+```sh
+python3 -B tools/test-clean-build.py
+bash -n tools/build-web.sh
+```
+
+## Results
+
+| Check | Cleanup | Build or test |
+| --- | --- | --- |
+| Preview | 23,997,656,623 bytes in 23.19 s | read only |
+| First theme check | 50,268 files, 23,997,656,623 bytes in 160.12 s | 75.80 s |
+| Identical theme check | 583 files, 141,650,135 bytes in 3.52 s | 60.14 s, rebuilt dependencies and removed sentinel |
+| Initial verification | 582 files, 141,625,554 bytes in 3.41 s | 1,186.53 s until reduced test failure |
+| Interrupted output preview | 9,953,326,156 bytes in 2.51 s | read only |
+| Reduced retry | 3,776 files, 9,953,326,156 bytes in 24.92 s | 339.38 s until emoji test failures |
+| Final reduced matrix | 1,410 files, 3,991,176,480 bytes in 7.69 s | 1,717.09 s, passed |
+| Final preview | 7,325,707,116 bytes in 4.09 s | read only |
+| Safety fixtures | disposable only | 16/16 Windows in 178.08 s, 16/16 WSL in 12.38 s |
+
+The initial cleanup removed about 143 MiB/s by logical file length. The workspace
+suite passed 1,417 tests (10m34s build) before the test-only adjustments. In the
+reduced run (4m21s build), 232 unit tests passed but a menu test hit an empty font
+family. The runner returned Cargo status 101. The next attempt passed that test but
+10 picker tests lacked emoji support. Running the remaining 48 prebuilt test binaries
+under the checkout lease exposed four reaction tests needing a host glyph. The final
+changes supply host fonts, test the disabled renderer and retain all default assertions.
+
+The native lab executable built in 4m04s and the debug WASM library built in 4m22s.
+The optimized web build took 14m53s. The private bundle's HTML matched the source.
+`rusty_labs_bg.wasm` measured 14,522,614 bytes against the unchanged 15,500,000-byte
+web limit. The managed run left the original published preview intact.
+All 1,078 reduced tests passed with zero failures or ignored tests (2m38s build).
+A final read-only preview recognized all generated output. Checksums for the protected
+files still matched the original inventory.
+
+The safety checks include unmanaged Cargo locks, overlapping invocations, stale and
+foreign markers, interruption, locked artifacts, redirects, a simulated Linux bind
+mount and a clean reporting success with leftovers. Fixtures include a release example
+because this workspace has no Cargo examples. The staging scan repeated immediately
+before cleanup was added after the first theme checks.
+
+Format, whitespace, WSL and Git Bash syntax checks passed. WSL coverage was limited to
+fixtures and shell syntax. Debug web flags were checked in fixtures. The native GUI,
+live publishing into `dist/web`, optional Binaryen optimization, benchmarks, full Clippy
+feature matrix and hosted CI jobs were not run in this pass. No extra cleanup followed
+the final verification.
+
+## Integration checks
+
+The merge with `9ce8e8c` was checked separately on Windows. Two private copies
+started with empty output directories. The staged crates, labs, tools, workspace
+manifest and lockfile matched the checked inputs by SHA-256 after line ending
+normalization. These independent batches ran concurrently.
+
+```powershell
+$env:RUSTC=(rustup which rustc)
+$env:CARGO_PROFILE_DEV_DEBUG='0'
+$env:CARGO_PROFILE_TEST_DEBUG='0'
+$env:CARGO_BUILD_JOBS='4'
+cargo fmt --all --check
+python -B tools/test-clean-build.py
+python -B tools/clean-build.py lint
+# In the second copy, with the same compiler and profile settings
+$env:CARGO_BUILD_JOBS='9'
+python -B tools/clean-build.py verify
+```
+
+Formatting, 16 safety tests and all 16 Clippy configurations passed with
+warnings denied. The workspace passed 1,421 tests and the reduced build passed
+1,078. The examples command, native labs and WebAssembly library built successfully.
+The default test build took 6m 10s, native labs 2m 13s, WebAssembly 2m 50s and
+the reduced test build 5m 30s. The optimized package size above refers to the
+earlier local build. With empty targets, cleanup took 1.80s for lint and 1.98s for verification. The builds took 1,248.67s and 1,438.39s respectively.

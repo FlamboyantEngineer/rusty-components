@@ -31,27 +31,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
       - name: System libraries for the native labs
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
       - name: Format
         run: cargo fmt --all --check
       - name: Tools parse
         run: for file in tools/*.mjs tools/interactions/*.mjs; do node --check "$file"; done
-      - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Lint with persistence
-        run: cargo clippy -p rusty-components --lib --features persistence -- -D warnings
-      - name: Lint without default features
-        run: cargo clippy -p rusty-components --no-default-features --all-targets -- -D warnings
-      - name: Lint each feature alone
-        run: |
-          for feature in rich-text math code conversation time-zones geist fallback-fonts \
-            monochrome-emoji color-emoji system-emoji pdf persistence system-time-zones; do
-            echo "::group::$feature"
-            cargo clippy -p rusty-components --lib --no-default-features --features "$feature" -- -D warnings
-            echo "::endgroup::"
-          done
+      - name: Clean-build safety fixtures
+        run: python3 -B tools/test-clean-build.py
+      - name: Lint workspace, persistence, no defaults and each feature in isolation
+        run: python3 tools/clean-build.py lint
 
   test:
     runs-on: ubuntu-latest
@@ -65,11 +54,12 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$SHA"
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - name: System libraries for the native labs and a color emoji font for the emoji tests
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev fonts-noto-color-emoji
       - name: Test
-        run: cargo test --workspace
+        run: python3 tools/clean-build.py test --workspace
+      - name: Test without default features
+        run: python3 tools/clean-build.py test -p rusty-components --no-default-features
 
   web:
     runs-on: ubuntu-latest
@@ -85,7 +75,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
       - name: wasm-bindgen at the version Cargo.lock pins
         run: |
           version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')

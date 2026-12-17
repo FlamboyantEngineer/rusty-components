@@ -3,7 +3,7 @@
 ## RC-LABS-1 Standalone labs
 
 - **1.1** Every widget has a lab showing it in each variant, size and state. Each lab opens on its
-  own with `cargo run -p rusty-labs -- <lab>`; `cargo run -p rusty-labs` opens the first one.
+  own with `python3 tools/clean-build.py run -p rusty-labs -- <lab>`; `python3 tools/clean-build.py run -p rusty-labs` opens the first one.
   Either way the picker reaches all of them.
 - **1.2** A lab's bar switches the flavor (Reference, shadcn/ui) and the theme (light, dark,
   system) live. `--theme` and `--flavor` set them at launch.

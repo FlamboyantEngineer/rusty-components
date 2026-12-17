@@ -2,7 +2,7 @@
 //!
 //! Each lab shows one widget in every variant, size and state, under either ui-components
 //! stylesheet in light and dark. Run them natively behind a picker with
-//! `cargo run -p rusty-labs [lab]`. On the web, `tools/build-web.sh`
+//! `python3 tools/clean-build.py run -p rusty-labs -- [lab]`. On the web, `tools/build-web.sh`
 //! builds the same labs; `?lab=<lab>&theme=dark&flavor=shadcn` picks one.
 
 mod app;

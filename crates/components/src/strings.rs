@@ -1727,6 +1727,9 @@ pub const CHAT_THINKING: &str = "Thinking\u{2026}";
 pub const CHAT_SEARCH: &str = "Search this conversation";
 /// `chatSettings`: names the header button that opens the host's AI settings.
 pub const CHAT_SETTINGS: &str = "AI settings";
+/// `chatSettingsCommand`: describes the built-in `/settings` command, which opens the same AI
+/// settings.
+pub const CHAT_SETTINGS_COMMAND: &str = "Open the AI settings";
 /// `chatHistory`: names the header button that opens the host's earlier conversations.
 pub const CHAT_HISTORY: &str = "Chat history";
 /// `chatNew`: names the header button that starts a new conversation.

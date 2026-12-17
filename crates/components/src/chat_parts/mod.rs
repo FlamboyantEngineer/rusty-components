@@ -502,7 +502,8 @@ impl Drawer<'_, '_> {
             ChatPart::Code(code) => {
                 let mut block = CodeBlock::new(&code.code)
                     .id_salt("code")
-                    .variant(code.variant);
+                    .variant(code.variant)
+                    .in_reply();
                 if let Some(language) = &code.language {
                     block = block.language(language.clone());
                 }
@@ -554,7 +555,8 @@ impl Drawer<'_, '_> {
                         .is_none_or(|language| matches!(language, "text" | "txt" | "plain"));
                     let mut view = CodeBlock::new(&code)
                         .id_salt(("fence", block_index))
-                        .wrap(plain);
+                        .wrap(plain)
+                        .in_reply();
                     if let Some(language) = language {
                         view = view.language(language.clone());
                     }

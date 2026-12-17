@@ -8,22 +8,24 @@ first.
 
 ## Gates
 
-Before every commit, all must pass:
+Run all build, lint, run and test commands through `tools/clean-build.py`. Each top-level
+invocation owns one clean workspace until its last stage exits. See [BUILDING.md](BUILDING.md)
+for PowerShell syntax, output ownership and troubleshooting. Keep new scratch work and reports
+in the OS temporary directory. Never place sources, baselines, checkouts or tools in Cargo output.
+
+Before every commit, run these checks and confirm that all pass. Use `py -3` in place of `python3` in PowerShell.
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p rusty-components --lib --features persistence -- -D warnings
-cargo clippy -p rusty-components --no-default-features --all-targets -- -D warnings
-cargo test --workspace
-cargo build -p rusty-labs --lib --target wasm32-unknown-unknown   # the web labs still build
+python3 -B tools/test-clean-build.py
+python3 tools/clean-build.py lint
+python3 tools/clean-build.py verify
 ```
 
-CI also lints the library with each feature alone, builds the web labs with `tools/build-web.sh`
-and fails when the bundle passes `tools/wasm-budget`; the built labs are the run's `web-labs`
-artifact. A change that touches a feature gate runs
-`cargo clippy -p rusty-components --lib --no-default-features --features <feature> -- -D warnings`
-for that feature.
+The lint batch runs Clippy with warnings denied for all workspace targets, persistence, no
+defaults and each feature alone. The verification batch tests the workspace and the no-default
+component suite, builds examples and builds the native and WASM labs. CI also packages
+`tools/build-web.sh` and enforces `tools/wasm-budget` on the `web-labs` artifact.
 
 Never weaken a lint, allow a warning crate-wide or skip a test to get green.
 

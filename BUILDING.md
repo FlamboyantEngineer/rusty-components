@@ -1,0 +1,63 @@
+# Clean workspace builds
+
+Use Python 3.10+, Git and the Rust toolchain from the workspace manifest. No elevation or
+Python packages are required. Every command below that compiles starts a cold local build.
+Run from the repository root. From a member, adjust the path to the script as needed.
+
+| Operation | Windows PowerShell | Linux or WSL |
+| --- | --- | --- |
+| Inspect without changes | `py -3 tools/clean-build.py --preview` | `python3 tools/clean-build.py --preview` |
+| Check | `py -3 tools/clean-build.py check --workspace` | `python3 tools/clean-build.py check --workspace` |
+| Release | `py -3 tools/clean-build.py build --release --workspace` | `python3 tools/clean-build.py build --release --workspace` |
+| Test | `py -3 tools/clean-build.py test --workspace` | `python3 tools/clean-build.py test --workspace` |
+| No default features | `py -3 tools/clean-build.py test -p rusty-components --no-default-features` | `python3 tools/clean-build.py test -p rusty-components --no-default-features` |
+| Examples | `py -3 tools/clean-build.py build --workspace --examples` | `python3 tools/clean-build.py build --workspace --examples` |
+| Benchmarks | `py -3 tools/clean-build.py bench --workspace` | `python3 tools/clean-build.py bench --workspace` |
+| Native labs | `py -3 tools/clean-build.py run -p rusty-labs -- select --theme dark` | `python3 tools/clean-build.py run -p rusty-labs -- select --theme dark` |
+| Web labs | `py -3 tools/clean-build.py web` | `tools/build-web.sh` |
+| Web with function names | `py -3 tools/clean-build.py web --debug` | `tools/build-web.sh --debug` |
+| Clippy feature matrix | `py -3 tools/clean-build.py lint` | `python3 tools/clean-build.py lint` |
+| Test and lab matrix | `py -3 tools/clean-build.py verify` | `python3 tools/clean-build.py verify` |
+| Cleanup fixtures | `py -3 -B tools/test-clean-build.py` | `python3 -B tools/test-clean-build.py` |
+
+`doc`, `rustdoc`, `rustc` and `clippy` take ordinary Cargo arguments too. Keep package, feature,
+target, profile and application arguments on the command. Use the repository manifest or
+one of the three workspace members. Explicit output overrides, Cargo config injection and
+unstable flags are rejected. For web builds install the `wasm32-unknown-unknown` target and
+`wasm-bindgen-cli` matching the `wasm-bindgen` package in Cargo.lock. `--wasm-opt` additionally
+needs Binaryen. The `web` profile and `--debug` release build preserve their original strip flags.
+The web bundle size check in CI remains a distribution constraint. Use
+`verify --web` to include packaging in a verification batch without updating a published
+preview. Add `--reduced` to run only the no-default component
+tests after building the same examples and labs. Its bundle stays under `.rc-build/target/wasm32-unknown-unknown/web/bundle/`.
+
+## Ownership and interruptions
+
+* The wrapper holds a host-specific OS lease and an atomic checkout-wide marker at
+  `.rc-build/active` through compilation, tests, execution and packaging. Windows and WSL share
+  the marker even when OS locks differ. A second build fails immediately. Close running labs
+  and unmanaged Cargo or editor tasks before retrying. A normal exit releases both guards.
+  After a hard interruption the same host and platform can reclaim its stale marker under an
+  exclusive lease. An unknown or foreign marker blocks the build. Inspect it and verify the
+  owning platform has no remaining jobs before removing it. The next invocation revalidates
+  all interrupted staging and probes the Cargo locks.
+* The private artifact and intermediate roots are `.rc-build/target` and
+  `.rc-build/intermediate`. The wrapper overrides shared Cargo output settings for its child
+  processes and checks the effective directories. The private roots and recognized old
+  Cargo profiles under `target/` are validated and detached into a private staging tree.
+  A full workspace `cargo clean` removes that tree across every profile and triple. Failed
+  cleanup stops the build. The reported bytes sum file lengths. Disk usage can differ due
+  to hard links and filesystem compression. Newly compiled outputs remain until the next run.
+* The reference checkout and installed helper under `target/` stay in place. Generated UUID
+  preview scripts and PNG evidence move to `.rc-build/preview-inputs/`. Temporary binaries,
+  linker leftovers and recognized agent reports are disposable. Keep sources and future
+  reports out of build directories. Unknown contents, redirects, protected files and active
+  locks require review before a build can proceed. Inspect `--preview` before relocating
+  personal files. Preserve `dist/`, baselines and the reference checkout.
+* The `lint` and `verify` operations each run a fixed sequence under a single cleanup and
+  lock. A top-level invocation cannot opt out. Direct Cargo commands, rust-analyzer defaults,
+  editor extensions and builds of this library from a different workspace bypass this script.
+  Use these commands for editor build tasks. The repository has no IDE tasks, build hook or
+  separate native packaging pipeline. Cargo format, dependency tool installation, token sync,
+  Playwright interactions, showcase screenshots and CI artifact upload consume existing files
+  without compiling the workspace.

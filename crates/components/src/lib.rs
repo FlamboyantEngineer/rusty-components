@@ -19,7 +19,7 @@
 //!
 //! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
 //! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
-//! shown in its lab (`cargo run -p rusty-labs -- <widget>`).
+//! shown in its lab (`python3 tools/clean-build.py run -p rusty-labs -- <widget>`).
 
 mod action_row;
 mod annotation_layer;

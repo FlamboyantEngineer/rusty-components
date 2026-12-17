@@ -100,12 +100,24 @@ web), and falls back to the bundled color Twemoji images (`color-emoji`).
 egui's own widgets (labels, text edits, sliders, windows, scroll bars) pick up the theme too.
 Only the theme, without the widgets: depend on `rusty-theme` alone.
 
+## Building
+
+Use the [clean build entry point](BUILDING.md) for every workspace build, check, lint, test,
+run or benchmark. Python 3.10+, Git and Cargo are required. A fresh local build is intentional
+on every invocation. In Windows PowerShell, replace `python3` with `py -3`.
+
+```sh
+python3 tools/clean-build.py --preview
+python3 tools/clean-build.py check --workspace
+python3 tools/clean-build.py test --workspace
+```
+
 ## Labs
 
 ```sh
-cargo run -p rusty-labs                          # all labs behind a picker
-cargo run -p rusty-labs -- select --theme dark   # opened on one lab
-tools/build-web.sh                               # the same labs for the web, in dist/web/
+python3 tools/clean-build.py run -p rusty-labs                          # all labs behind a picker
+python3 tools/clean-build.py run -p rusty-labs -- select --theme dark   # opened on one lab
+tools/build-web.sh                                  # the same labs for the web, in dist/web/
 ```
 
 Pick a lab in the bar's picker, or pass its id (the picker's ids are the `?lab=` values of the

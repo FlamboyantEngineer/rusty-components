@@ -558,19 +558,6 @@ fn color_emoji_draw_in_text() {
     });
     harness.run();
     let ctx = harness.ctx.clone();
-    for emoji in [
-        "\u{1F44D}",
-        "\u{2764}\u{FE0F}",
-        "\u{1F469}\u{200D}\u{1F373}",
-    ] {
-        let width = text_width(&ctx, emoji);
-        assert!((width - 25.0).abs() < 1.0, "{emoji} is {width} wide");
-    }
-    let mono = text_width(&ctx, "\u{1F44D}\u{FE0E}");
-    assert!(
-        (mono - 25.0).abs() > 1.0,
-        "text presentation keeps the font glyph"
-    );
     let colored = |text: &str| {
         let galley = ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
@@ -586,11 +573,32 @@ fn color_emoji_draw_in_text() {
             .map(|glyph| glyph.is_color)
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        colored("a\u{1F44D}")[..2],
-        [false, true],
-        "only the emoji is in color"
-    );
+    if cfg!(any(feature = "color-emoji", feature = "system-emoji")) {
+        for emoji in [
+            "\u{1F44D}",
+            "\u{2764}\u{FE0F}",
+            "\u{1F469}\u{200D}\u{1F373}",
+        ] {
+            let width = text_width(&ctx, emoji);
+            assert!((width - 25.0).abs() < 1.0, "{emoji} is {width} wide");
+        }
+        let mono = text_width(&ctx, "\u{1F44D}\u{FE0E}");
+        assert!(
+            (mono - 25.0).abs() > 1.0,
+            "text presentation keeps the font glyph"
+        );
+        assert_eq!(
+            colored("a\u{1F44D}")[..2],
+            [false, true],
+            "only the emoji is in color"
+        );
+    } else {
+        // The host supplies monochrome glyphs. Installing color support is a no-op.
+        assert_eq!(EmojiArt::default(), EmojiArt::Font);
+        assert_eq!(EmojiArt::System.available(), EmojiArt::Font);
+        assert_eq!(EmojiArt::Twemoji.available(), EmojiArt::Font);
+        assert_eq!(colored("a\u{1F44D}"), [false, false]);
+    }
     assert!(
         !colored("\u{1F44D}\u{FE0E}").contains(&true),
         "text presentation stays monochrome"

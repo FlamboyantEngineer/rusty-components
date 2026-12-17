@@ -195,7 +195,13 @@ name = "rich_text_export"
 required-features = ["rich-text"]
 
 [dev-dependencies]
+# The test harness is the host when the components supply no fonts.
+egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 egui_kittest.workspace = true
+
+# Named-zone test cases need a host database even in the reduced build.
+[target.'cfg(unix)'.dev-dependencies]
+jiff = { version = "1", default-features = false, features = ["tzdb-zoneinfo"] }
 
 [lints]
 workspace = true
