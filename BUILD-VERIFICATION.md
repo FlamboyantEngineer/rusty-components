@@ -15,7 +15,7 @@ based on `dev` at `0f1659d`, before the later upstream integration.
   `labs/src/lib.rs` and `labs/src/main.rs` route compiling commands through the wrapper.
   The lab requirements and numbering are unchanged.
 * `crates/components/Cargo.toml` supplies egui text and monochrome emoji fonts and Unix
-  zoneinfo to the test host only. `crates/components/tests/emoji_picker.rs` retains the
+  time-zone data to the test host only. `crates/components/tests/emoji_picker.rs` retains the
   width and color assertions for enabled renderers. When both are disabled, it checks that
   the default, system and bundled modes all resolve to the host font and the glyphs remain
   monochrome. Production features, Cargo.lock, the web profile and package API are unchanged.
@@ -142,3 +142,35 @@ warnings denied. The workspace passed 1,421 tests and the reduced build passed
 The default test build took 6m 10s, native labs 2m 13s, WebAssembly 2m 50s and
 the reduced test build 5m 30s. The optimized package size above refers to the
 earlier local build. With empty targets, cleanup took 1.80s for lint and 1.98s for verification. The builds took 1,248.67s and 1,438.39s respectively.
+
+## CI portability
+
+The first hosted run exposed two environment dependencies. Forced terminal
+colors split the text in the cold-build assertion. Both builds of the fixture
+now request plain Cargo messages. With `CARGO_TERM_COLOR=always`, all 16 safety
+tests passed on Windows and Ubuntu under WSL. Separately, this Ubuntu host and
+the hosted test environment omitted the `US/Eastern` alias. Unix test hosts now
+use the bundled time-zone data. The production dependencies are unchanged.
+
+PowerShell
+
+```powershell
+$env:CARGO_TERM_COLOR='always'
+python -B tools/test-clean-build.py
+```
+
+Ubuntu under WSL
+
+```sh
+CARGO_TERM_COLOR=always python3 -B tools/test-clean-build.py
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=6
+python3 -B tools/clean-build.py test --locked -p rusty-components --test time_zone_field --no-default-features
+python3 -B tools/clean-build.py test --locked -p rusty-components --test time_zone_field
+CARGO_NET_OFFLINE=true python3 -B tools/clean-build.py test --locked -p rusty-components --no-default-features
+```
+
+All five alias, validation and offset tests passed in both configurations.
+The reduced build started empty (0.31 s cleanup, 161.68 s build).
+The default run reclaimed 600,713,951 bytes in 0.50 s and built in 111.85 s.
+The full reduced-feature suite passed all 1,078 tests in a separate fresh Ubuntu
+workspace. Compilation and tests took 172.68 s.

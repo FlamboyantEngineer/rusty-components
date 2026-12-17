@@ -199,9 +199,10 @@ required-features = ["rich-text"]
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 egui_kittest.workspace = true
 
-# Named-zone test cases need a host database even in the reduced build.
+# Host zoneinfo can omit aliases such as US/Eastern. Keep test data deterministic
+# for default and reduced hosts without changing the library's runtime features.
 [target.'cfg(unix)'.dev-dependencies]
-jiff = { version = "1", default-features = false, features = ["tzdb-zoneinfo"] }
+jiff = { version = "1", default-features = false, features = ["tzdb-bundle-always"] }
 
 [lints]
 workspace = true

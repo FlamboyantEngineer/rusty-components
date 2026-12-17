@@ -94,7 +94,8 @@ class CleanBuild(unittest.TestCase):
                                      "CARGO_BUILD_BUILD_DIR")}):
             for _ in range(2):
                 stale = self.seed(m.WORK / "release/abandoned.o")
-                result = self.build("build", "--locked", "--offline")
+                # Keep the exact compilation assertion independent of CI terminal colors.
+                result = self.build("build", "--locked", "--offline", "--color", "never")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("Compiling fixture", result.stderr)
                 self.assertFalse(stale.exists())
