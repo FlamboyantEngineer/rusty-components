@@ -3,6 +3,7 @@
 //! a pending state (`specs/MESSAGE-COMPOSER.md`, after ui-components' `MessageComposer`).
 
 mod controls;
+mod insert;
 mod keys;
 mod message;
 
@@ -21,6 +22,7 @@ pub use controls::{
     ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
     ComposerOption, ComposerSelect, ComposerToggle,
 };
+pub use insert::{ComposerInsertion, ComposerInsertions, InsertOutcome};
 pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind};
 
@@ -35,6 +37,7 @@ use crate::{
     },
 };
 use controls::{ActionState, ControlEvents};
+use insert::InsertGate;
 use keys::{Chord, Recall};
 use message::{label_matches, trigger_query};
 
@@ -83,6 +86,15 @@ impl ComposerSuggestion {
         self.runs = runs;
         self
     }
+}
+
+/// What a request's conversation is matched against.
+#[derive(Clone, Debug)]
+enum InsertTarget {
+    /// The composer's persist key.
+    PersistKey,
+    /// A chat's conversation.
+    Conversation(Option<String>),
 }
 
 /// A closure drawing a slot of the composer: its banner or its attachments.
@@ -226,6 +238,9 @@ pub struct MessageComposer<'a> {
     menu_sections: Vec<ComposerMenuSection>,
     width: Option<f32>,
     touch: Option<bool>,
+    insertions: Option<&'a mut ComposerInsertions>,
+    /// The conversation insertions are matched against, when not the persist key (a chat's).
+    insert_target: InsertTarget,
 }
 
 /// What a message composer reported this frame.
@@ -260,6 +275,9 @@ pub struct MessageComposerResponse {
     pub draft: ComposerMessage,
     /// The row of controls is compact.
     pub compact: bool,
+    /// What became of each [`ComposerInsertion`] taken this frame, by request id, in order
+    /// (RC-MESSAGE-COMPOSER-4.10).
+    pub insertions: Vec<(u64, InsertOutcome)>,
 }
 
 impl<'a> MessageComposer<'a> {
@@ -297,6 +315,8 @@ impl<'a> MessageComposer<'a> {
             menu_sections: Vec::new(),
             width: None,
             touch: None,
+            insertions: None,
+            insert_target: InsertTarget::PersistKey,
         }
     }
 
@@ -506,6 +526,24 @@ impl<'a> MessageComposer<'a> {
         self
     }
 
+    /// Pills that controls outside the composer ask to insert (RC-MESSAGE-COMPOSER-4.10): each
+    /// time it is shown the composer takes every waiting request, in order, and inserts its
+    /// tokens at the caret (where the caret was when the text box lost focus, else at the end),
+    /// each followed by a space, then focuses the text box with the caret after them. A request
+    /// for a conversation other than [`MessageComposer::persist_key`], or while the composer is
+    /// disabled, editing or waiting for the host to accept a sent message, changes nothing. The
+    /// outcomes are in [`MessageComposerResponse::insertions`].
+    pub fn insertions(mut self, insertions: &'a mut ComposerInsertions) -> Self {
+        self.insertions = Some(insertions);
+        self
+    }
+
+    /// Matches insertions against `conversation` rather than the persist key.
+    pub(crate) fn insert_target(mut self, conversation: Option<String>) -> Self {
+        self.insert_target = InsertTarget::Conversation(conversation);
+        self
+    }
+
     /// Shows the composer.
     #[allow(clippy::too_many_lines)]
     pub fn show(mut self, ui: &mut Ui) -> MessageComposerResponse {
@@ -545,7 +583,8 @@ impl<'a> MessageComposer<'a> {
         let announcer = Announcer::new(id.with("status"));
 
         // The draft and its owner (RC-MESSAGE-COMPOSER-3.6).
-        if memory.owner != self.persist_key || !memory.started {
+        let new_owner = memory.owner != self.persist_key || !memory.started;
+        if new_owner {
             memory.draft = None;
             memory.recall = Recall::default();
             memory.owner.clone_from(&self.persist_key);
@@ -559,6 +598,12 @@ impl<'a> MessageComposer<'a> {
             }),
         };
         memory.started = true;
+        if new_owner {
+            // Another conversation's caret means nothing here: insertions go at the end until the
+            // reader places one (RC-MESSAGE-COMPOSER-4.10).
+            set_caret(ui, control_id, &draft.text, draft.text.len());
+            memory.selection = None;
+        }
 
         // The edit session (RC-MESSAGE-COMPOSER-3.3).
         match &self.edit {
@@ -722,6 +767,38 @@ impl<'a> MessageComposer<'a> {
         }
         if let Some(marker) = wrap {
             wrap_selection(ui, control_id, &mut message, marker);
+        }
+
+        // Pills from outside the composer, each request once, in order (RC-MESSAGE-COMPOSER-4.10).
+        let mut insertions = Vec::new();
+        if let Some(queue) = self.insertions.as_deref_mut() {
+            let gate = InsertGate {
+                enabled,
+                editing,
+                submitting,
+            };
+            let shown = match &self.insert_target {
+                InsertTarget::PersistKey => self.persist_key.clone(),
+                InsertTarget::Conversation(conversation) => conversation.clone(),
+            };
+            let mut inserted = false;
+            for request in queue.take() {
+                let outcome = gate.refusal(&request, shown.as_deref()).unwrap_or_else(|| {
+                    for token in request.tokens {
+                        insert_pill(ui, control_id, &mut message, token, true);
+                    }
+                    inserted = true;
+                    InsertOutcome::Inserted
+                });
+                insertions.push((request.id, outcome));
+            }
+            if inserted {
+                memory.selection = None;
+                memory.dismissed = None;
+                ui.memory_mut(|m| m.request_focus(control_id));
+                // The control that asked may take focus back as its click ends.
+                ui.data_mut(|d| d.insert_temp(refocus_id, pass + 2));
+            }
         }
 
         // The frame and what it holds.
@@ -1198,6 +1275,7 @@ impl<'a> MessageComposer<'a> {
             changed,
             draft,
             compact: memory.compact,
+            insertions,
         }
     }
 }

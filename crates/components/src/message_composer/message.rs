@@ -41,6 +41,10 @@ pub struct MessageToken {
     pub id: String,
     /// Its label, without the trigger.
     pub label: String,
+    /// The pill's text is its label alone, without the trigger, as for an element of a viewer
+    /// mentioned by its path (RC-MESSAGE-COMPOSER-4.10).
+    #[cfg_attr(feature = "persistence", serde(default))]
+    pub bare: bool,
 }
 
 impl MessageToken {
@@ -51,12 +55,26 @@ impl MessageToken {
             kind,
             id: id.into(),
             label: label.into(),
+            bare: false,
         }
     }
 
-    /// The text the pill stands as in the message: its trigger and label.
+    /// Shows the pill as its label alone, without its trigger (`schematic:C4:pin2` rather than
+    /// `@schematic:C4:pin2`).
+    #[must_use]
+    pub fn without_trigger(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    /// The text the pill stands as in the message: its trigger and label, or its label alone when
+    /// [`MessageToken::bare`].
     pub fn text(&self) -> String {
-        format!("{}{}", self.kind.trigger(), self.label)
+        if self.bare {
+            self.label.clone()
+        } else {
+            format!("{}{}", self.kind.trigger(), self.label)
+        }
     }
 }
 

@@ -159,6 +159,10 @@ name = "message_composer"
 required-features = ["conversation"]
 
 [[test]]
+name = "composer_insertions"
+required-features = ["conversation"]
+
+[[test]]
 name = "message_scroller"
 required-features = ["conversation"]
 

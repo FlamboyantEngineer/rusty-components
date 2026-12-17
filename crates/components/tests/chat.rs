@@ -8,8 +8,9 @@ use egui_kittest::{
 
 use rusty_components::{
     AttachmentData, AttachmentStatus, Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset,
-    ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart, PresenceStatus, Submission,
-    ToolApproval, ToolCallData, ToolCallStatus,
+    ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart, ComposerInsertions, InsertOutcome,
+    MessageToken, PresenceStatus, Submission, TokenKind, ToolApproval, ToolCallData,
+    ToolCallStatus,
 };
 
 /// 2026-03-02 10:05 UTC.
@@ -29,6 +30,10 @@ struct Host {
     every_message: bool,
     header_buttons: bool,
     header_identity: Option<bool>,
+    conversation: &'static str,
+    composer: bool,
+    inserts: ComposerInsertions,
+    outcomes: Vec<(u64, InsertOutcome)>,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -66,6 +71,10 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         every_message: false,
         header_buttons: false,
         header_identity: None,
+        conversation: "c1",
+        composer: true,
+        inserts: ComposerInsertions::new(),
+        outcomes: Vec::new(),
     }
 }
 
@@ -134,11 +143,12 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
                 let participants = people();
                 let mut chat = Chat::new("chat", &host.messages, &participants, "me")
-                    .conversation("c1")
+                    .conversation(host.conversation)
                     .preset(host.preset)
                     .typing(&host.typing)
                     .now(NOW)
-                    .composer(true)
+                    .composer(host.composer)
+                    .insertions(&mut host.inserts)
                     .placeholder("Write a message")
                     .submission(host.submission)
                     .replies(true)
@@ -170,6 +180,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     chat = chat.disclaimer(disclaimer);
                 }
                 let out = chat.show(ui);
+                host.outcomes.extend(out.insertions.iter().copied());
                 record(host, &out);
             },
             host,
@@ -806,4 +817,81 @@ fn rc_chat_4_8_queued_files() {
     let saved = &harness.state().queue[1];
     assert_eq!(saved.attachments.len(), 1);
     assert_eq!(saved.attachments[0].id, "a1");
+}
+
+fn mentions() -> [MessageToken; 2] {
+    [
+        MessageToken::new(TokenKind::Mention, "ana", "Ana Lopez"),
+        MessageToken::new(TokenKind::Mention, "sheet-c4", "sheet:C4").without_trigger(),
+    ]
+}
+
+// RC-CHAT-4.9: mentions from outside the chat go into the shown conversation's draft at the
+// caret, keeping the reply and the composer's files, and are sent with their tokens.
+#[test]
+fn rc_chat_4_9_insertions_keep_the_reply_and_files() {
+    let mut state = host(conversation(), ChatPreset::Standard);
+    state.attachments = vec![AttachmentData::new("f1", "notes.txt", "text/plain")];
+    let mut harness = harness(state);
+    harness.run();
+    harness.get_by_label("Who brings the map?").hover();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Reply").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Ask");
+    harness.run();
+    harness.state_mut().inserts.push(Some("c1"), mentions());
+    harness.run();
+    assert_eq!(harness.state().outcomes, [(0, InsertOutcome::Inserted)]);
+    harness.get_by_label("Replying to");
+    assert!(harness.query_all_by_label_contains("notes.txt").count() > 0);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .is_focused()
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().events[0],
+        "sent Ask @Ana Lopez sheet:C4  reply_to m1"
+    );
+    assert_eq!(harness.state().events[1], "files notes.txt");
+}
+
+// RC-CHAT-4.9: a request for another conversation, or to a chat without a composer, changes
+// nothing.
+#[test]
+fn rc_chat_4_9_insertions_refused_elsewhere() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run();
+    harness.state_mut().inserts.push(Some("c2"), mentions());
+    harness.run();
+    harness.state_mut().conversation = "c2";
+    harness.run();
+    harness.state_mut().composer = false;
+    harness.state_mut().inserts.push(Some("c2"), mentions());
+    harness.run();
+    assert_eq!(
+        harness.state().outcomes,
+        [
+            (0, InsertOutcome::OtherConversation),
+            (1, InsertOutcome::Unavailable)
+        ]
+    );
+    harness.state_mut().composer = true;
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .value()
+            .unwrap_or_default(),
+        ""
+    );
 }

@@ -16,7 +16,8 @@ With `mentions` or `commands` it is the rich composer (`RichMessageComposer`): i
 `ComposerMessage`, Markdown text with its pills (`MessageToken`: byte range, kind, id, label).
 
 Not ported: code blocks and their keys, record reference chips (a reference is a pill of its
-label), the insertion handle (a "+" menu item inserts a pill instead), host triggers, a separate
+label), the handle's selection and range edits (insertions from outside go through a queue,
+4.10), host triggers, a separate
 pill look for commands (all pills share the mention look), the
 system file chooser (the host opens its own on `attach`), pasted files (egui hands over no
 clipboard files), the "+" menu's search field, the compact row wrapping its controls, IME key code
@@ -92,8 +93,10 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 
 - **4.2** Message: the value, `submitted`, `saved`, `history`, `edit` and the stored draft are
   `ComposerMessage`s: the text with pills as their text (`@Maria Santos`, `/summarize`) and each
-  pill's range, `TokenKind` (`Mention`, `Command`, `Reference`), id and label. A message whose
-  pills no longer hold their text drops them.
+  pill's range in UTF-8 bytes, `TokenKind` (`Mention`, `Command`, `Reference`), id and label. A
+  pill's text is its trigger and label (`@Maria Santos`), or its label alone when `bare`
+  (`MessageToken::without_trigger`, such as `sheet:C4:pin2`). A message whose pills no longer hold
+  their text drops them.
 - **4.3** Pills: a pill draws as one atomic pill (the accent tinted subtly, medium weight), the
   caret steps over it whole, and an edit that cuts into it (Backspace right after it, Delete
   right before it) removes it whole and announces "Maria Santos removed" politely. Pills move
@@ -114,6 +117,25 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   keeping the wrapped text selected, or puts a pair around the caret.
 - **4.8** Sending: the message goes out with its pills; a message of references alone is not
   blank.
+- **4.10** Inserting from outside the composer: `insertions` takes the host's
+  `ComposerInsertions`, a queue that controls outside the composer push requests into
+  (`push(conversation, tokens)`, returning the request's id), such as a "Mention" command for
+  people picked in a directory or an element picked in a viewer. Each time the composer is shown
+  it takes every waiting request, in order, so a request applies once however many frames
+  follow. A request inserts its tokens (any ids and labels; no suggestion list needed) one after
+  another as pills, as `ComposerAction::InsertPill` does: after the selection or at the caret,
+  where the caret was when the text box lost focus, and at the end of the draft when the text
+  box has had no caret since the draft was shown (on first show and after a change of
+  `persist_key`); a space separates a pill from a word before it and one follows each pill
+  unless one does already. The text, the other pills, the banner and the attachments stay. The
+  text box then takes focus, kept for two more passes in case the control that asked takes it
+  back, with the caret after the last pill. A request names the conversation it is for
+  (`persist_key`; `None` for whichever is shown): for another one it changes nothing
+  (`OtherConversation`), and nothing is held to apply later. It also changes nothing while the
+  composer is disabled (`Disabled`), editing a message (`Editing`) or waiting for the host to
+  accept a sent message (`Submitting`); while a reply is pending it inserts. The response lists
+  each request's `InsertOutcome` in `insertions`, by id. Inserted pills are ordinary pills:
+  Backspace takes each one whole (4.3), and sending reports them with their byte ranges (4.8).
 
 ## RC-MESSAGE-COMPOSER-5 Menu
 

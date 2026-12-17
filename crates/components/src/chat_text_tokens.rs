@@ -134,9 +134,9 @@ pub(crate) fn restore_token_labels(text: &str, labels: &[String]) -> String {
         .collect()
 }
 
-/// A token's pill text: its trigger and label.
+/// A token's pill text: its trigger and label, or its label alone when bare.
 pub(crate) fn token_label(token: &MessageToken) -> String {
-    format!("{}{}", token.kind.trigger(), token.label)
+    token.text()
 }
 
 /// A pill tinted from the text it sits in: `.ui-chat-parts__token { padding: 0 4px;
