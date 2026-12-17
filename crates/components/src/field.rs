@@ -494,7 +494,11 @@ impl Field {
 
     /// The label, with the required asterisk in the danger color (`margin-inline-start: 2px`).
     fn paint_label(&self, ui: &mut Ui, theme: &Theme) {
+        // The label's line is as tall as its text: egui's interact height (a control's) would
+        // push it down and away from the control (`.ui-field__label` has no min-height).
+        let interact = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 0.0);
         ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = interact;
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
             let text = if ui.is_enabled() {
                 self.label_text(theme)
@@ -513,6 +517,7 @@ impl Field {
                 );
             }
         });
+        ui.spacing_mut().interact_size.y = interact;
     }
 
     /// The control, its description and its message line, then the control's names.

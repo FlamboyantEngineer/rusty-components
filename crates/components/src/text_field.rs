@@ -121,7 +121,8 @@ pub(crate) fn text_box(
         Flavor::Reference => 8.0,
         Flavor::Shadcn => 10.0,
     };
-    let pad_end = if end.is_some() { 2.0 } else { pad };
+    // An end slot that draws nothing (no reveal, restore or adornment) leaves the plain padding.
+    let mut pad_end = pad;
     // `.ui-text-field__group[data-framed] { gap: 6px }`.
     let gap = 6.0;
     let top_left = ui.cursor().min;
@@ -148,13 +149,17 @@ pub(crate) fn text_box(
             UiBuilder::new()
                 .max_rect(Rect::from_min_max(
                     row.min,
-                    pos2(row.max.x - pad_end, row.max.y),
+                    pos2(row.max.x - 2.0, row.max.y),
                 ))
                 .layout(Layout::right_to_left(Align::Center)),
         );
         child.spacing_mut().item_spacing = vec2(4.0, 0.0);
         end(&mut child);
-        end_width = child.min_rect().width() + gap;
+        let drawn = child.min_rect().width();
+        if drawn > 0.0 {
+            pad_end = 2.0;
+            end_width = drawn + gap;
+        }
     }
     let mut start_width = 0.0;
     if let Some(start) = start {
@@ -168,7 +173,11 @@ pub(crate) fn text_box(
         );
         child.spacing_mut().item_spacing = vec2(4.0, 0.0);
         start(&mut child);
-        start_width = child.min_rect().width() + gap;
+        // `.ui-text-field__group[data-framed] { gap }` only between drawn parts.
+        let drawn = child.min_rect().width();
+        if drawn > 0.0 {
+            start_width = drawn + gap;
+        }
     }
 
     let font = if options.mono {
@@ -546,6 +555,9 @@ struct Memory {
     shown: bool,
     /// The reveal state while the caller does not control it.
     revealed: bool,
+    /// The validation shown last frame, which the frame's border follows (an invalid field's
+    /// border takes the danger color, `.ui-field[data-validation='invalid']`).
+    status: ValidationStatus,
 }
 
 /// A labelled field for a plain string, on one line or several, as ui-components' `TextField`
@@ -866,7 +878,7 @@ impl<'a> TextField<'a> {
             frame: FrameState {
                 focused: false,
                 dirty: dirty_before,
-                status: ValidationStatus::Valid,
+                status: memory.status,
                 read_only: self.options.read_only,
                 disabled: !enabled,
             },
@@ -996,6 +1008,11 @@ impl<'a> TextField<'a> {
 
         memory.control_focused = control_focused;
         memory.focus_within = focus_within;
+        if memory.status != validation.status {
+            // The border shows the new status on the next frame.
+            memory.status = validation.status;
+            ui.ctx().request_repaint();
+        }
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         if changed {
             response.mark_changed();

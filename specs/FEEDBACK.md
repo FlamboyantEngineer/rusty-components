@@ -72,7 +72,8 @@ Strings are English: "Retry", "Dismiss", "Copy", "Copied", "Copy failed" and the
 
 ## RC-EMPTY-STATE-2 Illustration and actions
 
-- **2.1** `glyph` draws a decorative muted illustration over the title.
+- **2.1** `glyph` draws a decorative muted illustration 4 px over the title, which is italic like
+  the description.
 - **2.2** Actions follow the description 8 px apart, centred in `Md` and at the start in `Sm`.
 
 ## RC-COPY-BUTTON-1 Copy button

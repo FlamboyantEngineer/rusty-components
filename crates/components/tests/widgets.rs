@@ -4,7 +4,8 @@
 use egui::{Key, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, Checkbox, DropdownMenu, Radio, SegmentedChoice, Select, Switch, Tabs, ToggleButton,
+    Button, Checkbox, DropdownMenu, Radio, SegmentedChoice, Select, Shortcut, Switch, Tabs,
+    ToggleButton,
 };
 
 #[derive(Default)]
@@ -339,4 +340,63 @@ fn count_badges_cap_read_and_show_zero() {
     harness.get_by_role_and_label(Role::Label, "40 or more");
     assert_eq!(harness.get_all_by_label("0").count(), 1);
     assert!(harness.state().abs() < f32::EPSILON);
+}
+
+// RC-CHECKBOX-1.3: in a row, a checkbox right after a checkbox starts 16 px further on, as does a
+// switch after a switch; a switch after a checkbox does not.
+#[test]
+fn checkboxes_in_a_row_keep_apart() {
+    let harness = Harness::new_ui_state(
+        |ui, gap: &mut f32| {
+            *gap = ui.spacing().item_spacing.x;
+            ui.horizontal(|ui| {
+                let (mut a, mut b, mut c, mut d) = (false, false, false, false);
+                let _ = ui.add(Checkbox::new(&mut a, "First"));
+                let _ = ui.add(Checkbox::new(&mut b, "Second"));
+                let _ = ui.add(Switch::new(&mut c, "Third"));
+                let _ = ui.add(Switch::new(&mut d, "Fourth"));
+            });
+        },
+        0.0,
+    );
+    let gap = *harness.state();
+    let left = |label: &str| harness.get_by_label(label).rect().left();
+    let right = |label: &str| harness.get_by_label(label).rect().right();
+    let near = |actual: f32, expected: f32| (actual - expected).abs() < 0.01;
+    assert!(near(left("Second") - right("First"), gap + 16.0));
+    assert!(near(left("Third") - right("Second"), gap));
+    assert!(near(left("Fourth") - right("Third"), gap + 16.0));
+}
+
+// RC-SEGMENTED-1.3: equal segments in a column fill its width.
+#[test]
+fn equal_segments_fill_a_column() {
+    let harness = Harness::new_ui_state(
+        |ui, width: &mut f32| {
+            *width = ui.available_width();
+            let mut current = 0u8;
+            let _ = ui.add(SegmentedChoice::new(
+                &mut current,
+                [(0, "List"), (1, "Board")],
+            ));
+        },
+        0.0,
+    );
+    let width = *harness.state();
+    let list = harness.get_by_label("List").rect();
+    let board = harness.get_by_label("Board").rect();
+    // Two equal segments inside the 1 px frame span the column.
+    assert!((list.width() - board.width()).abs() < 0.01);
+    assert!((board.right() - list.left() - (width - 2.0)).abs() < 0.5);
+}
+
+// RC-SHORTCUT-1.1: keys read as ui-components reads them.
+#[test]
+fn shortcut_reads_key_names() {
+    let harness = Harness::new_ui(|ui| {
+        let _ = ui.add(Shortcut::new(["Ctrl", "esc", "k"]));
+        let _ = ui.add(Shortcut::new(["Shift", "up"]).keycaps(true));
+    });
+    let _ = harness.get_by_label("Ctrl+Escape+K");
+    let _ = harness.get_by_label("Shift+ArrowUp");
 }

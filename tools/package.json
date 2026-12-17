@@ -2,11 +2,12 @@
   "name": "rusty-components-tools",
   "private": true,
   "type": "module",
-  "description": "Node tools of rusty-components: token sync from ui-components and the lab showcase.",
+  "description": "Node tools of rusty-components: token sync from ui-components, the lab showcase and the pixel comparison with ui-components.",
   "scripts": {
     "sync": "node sync.mjs",
     "check-sync": "node sync.mjs --check",
-    "showcase": "node showcase.mjs"
+    "showcase": "node showcase.mjs",
+    "parity": "node pixel-parity/run.mjs"
   },
   "devDependencies": {
     "playwright": "^1.50.0"

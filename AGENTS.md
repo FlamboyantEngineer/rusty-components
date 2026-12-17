@@ -68,5 +68,9 @@ proof, in light and dark:
    `index.html?lab=<lab>` for the lab you changed. In a claude.ai project, stage them under the
    home directory and publish them as a private artifact with `publish_files`.
 
+To measure how far a widget drifts from ui-components, run the optional pixel comparison,
+`node tools/pixel-parity/run.mjs` ([its README](tools/pixel-parity/README.md)): it fetches and
+installs ui-components only when run, never in a build or in CI.
+
 Playwright runs from any directory in agent containers; elsewhere run `npm install` in `tools/`
 first.

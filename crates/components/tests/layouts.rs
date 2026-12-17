@@ -612,3 +612,40 @@ fn toolbar_row_moves_tools_into_a_more_menu() {
     harness.run();
     assert_eq!(harness.state().as_deref(), Some("tool-7"));
 }
+
+// RC-LAYOUT-1.3: a cluster centres every child on its tallest child, not on egui's control height,
+// so a short child sits as high as `align-items: center` puts it.
+#[test]
+fn cluster_centres_children_on_the_tallest() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(300.0, 120.0))
+        .build_ui_state(
+            |ui, rects: &mut Vec<egui::Rect>| {
+                rects.clear();
+                // The parent's spacing, recorded as a zero-height rect after the children.
+                let gap = ui.spacing().item_spacing.y;
+                let _ = rusty_components::Cluster::new().show(ui, |ui| {
+                    for height in [10.0, 40.0, 16.0] {
+                        rects.push(
+                            ui.allocate_exact_size(vec2(20.0, height), egui::Sense::hover())
+                                .0,
+                        );
+                    }
+                });
+                let _ = rusty_components::Cluster::new().show(ui, |ui| {
+                    rects.push(
+                        ui.allocate_exact_size(vec2(20.0, 12.0), egui::Sense::hover())
+                            .0,
+                    );
+                });
+                rects.push(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(0.0, gap)));
+            },
+            Vec::new(),
+        );
+    harness.run();
+    let rects = harness.state().clone();
+    expect_near(rects[0].center().y, rects[1].center().y);
+    expect_near(rects[2].center().y, rects[1].center().y);
+    // A row of short children is as tall as they are: the next row starts right under it.
+    expect_near(rects[3].top(), rects[1].bottom() + rects[4].height());
+}

@@ -6,6 +6,8 @@
   checkbox.
 - **1.2** Checked and mixed fill the box with the accent and draw a check or a dash; invalid
   borders it in danger; hover borders it in accent ink. Box sizes follow `--ref-mark-size-*`.
+- **1.3** In a row, a checkbox placed right after another checkbox starts 16 px after it
+  (`.ui-checkbox + .ui-checkbox`); switches do the same after a switch.
 
 ## RC-CHOICE-1 Radio
 
@@ -22,7 +24,9 @@
 - **1.1** Segments inside one bordered frame as tall as a control; a click selects one.
 - **1.2** The focused segment takes the arrow keys: Right and Down move the choice forward, Left
   and Up back, wrapping, and focus follows the choice.
-- **1.3** Equal segments share the widest label's width.
+- **1.3** Segments are equal by default (`sizing="equal"`): in a column the group takes the whole
+  width and shares it evenly, in a row every segment takes the widest label's width.
+  `equal(false)` sizes each segment to its label.
 - **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
   label, which shows in a tooltip on hover and keyboard focus.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over
@@ -31,7 +35,9 @@
 ## RC-TABS-1 Tabs
 
 - **1.1** A row of tabs (30, 36 or 42 px) over a bottom border; a click or the Left and Right
-  keys select a tab, drawn in the text color at the strong weight over a 2 px accent bar. Each tab
+  keys select a tab, drawn in the text color at the strong weight. The bottom border lies under
+  the tabs; the 2 px accent bar shows as the selected tab's last pixel row above it, as the
+  scrolling list clips the pixel over the border in ui-components. Each tab
   reserves its strong width so selection never moves the others. The caller draws the panel.
 - **1.2** Home and End select the first and last tab; the arrow keys wrap at the ends.
 - **1.3** Icons and descriptions: `.icons` puts a glyph (icon size small, 6 px before the label)

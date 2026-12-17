@@ -4,14 +4,16 @@
 
 - **1.1** Accent-ink text (secondary: the text color) that reports clicks and, with a URL, opens
   it through egui's `open_url` in a new tab.
-- **1.2** Underline on hover and keyboard focus (default), always, or never; links that are not
-  always underlined are medium weight. External links end in an arrow glyph. Disabled links are
-  muted.
+- **1.2** Underline always (the default), on hover and keyboard focus, or never. A standalone link
+  (`standalone(true)`, `isStandalone`) is medium weight and defaults to the hover underline; a
+  link in text that is not always underlined is medium weight too. External links end in an
+  arrow glyph. Disabled links are muted.
 
 ## RC-BADGE-1 Badge
 
 - **1.1** A pill 18, 22 or 26 px tall in tone neutral, info, success, warning or danger and
-  variant subtle (tinted wash and border), solid, outline or ghost, with an optional glyph.
+  variant subtle (tinted wash and border), solid, outline or ghost, with an optional glyph. The
+  1 px border is part of its width, as `box-sizing: border-box` makes it.
 
 ## RC-BADGE-2 Count badge
 
@@ -25,8 +27,10 @@
 
 ## RC-SHORTCUT-1 Shortcut
 
-- **1.1** Keys pressed together as monospace keycaps whose bottom border is a pixel thicker, or
-  as muted text; named to assistive technology as `Ctrl+K`.
+- **1.1** Keys pressed together as muted text in the surrounding type (the default, as
+  `appearance` defaults to `text`), or with `keycaps(true)` as monospace keycaps whose bottom
+  border is a pixel thicker; named to assistive technology as `Ctrl+K`. Key names read as
+  ui-components reads them: a single letter upper case, `Esc` as `Escape`, `Up` as `ArrowUp`.
 
 ## RC-SEPARATOR-1 Separator
 

@@ -14,6 +14,9 @@
   ui-components lab names (or, without a page there, the group of the widget it shows), by title
   within a group. Its search box, focused on opening, narrows the list to the labs whose title
   holds the typed text, ignoring case and accents, and hides groups left empty.
+- **1.5** `--parity <case>` natively, or `?parity=<case>` on the web, draws only that pixel-parity
+  case (`labs/src/parity.rs`, the ids of `tools/pixel-parity/cases.json`) on the canvas color with
+  a 16 px margin and no bar, for the pixel comparison of RC-LABS-3.2.
 
 ## RC-LABS-2 Web labs
 
@@ -29,3 +32,10 @@
 - **3.1** `node tools/showcase.mjs` screenshots the web labs in light and dark (both flavors with
   `--flavors`) and writes one self-contained HTML file: images embedded as WebP data URIs, each
   opening larger on click. `--interact` runs a script before each screenshot to open a popup.
+- **3.2** `node tools/pixel-parity/run.mjs` compares the pixels of the same layouts drawn by
+  ui-components and by the web labs (`tools/pixel-parity/README.md`). It is never part of CI or
+  of a build: only a run fetches ui-components, into the OS temporary directory (or uses the
+  checkout `--ui-components` names), and installs its packages there. For each case, theme and
+  flavor it reports the share of pixels that differ beyond antialiasing (a few percent pass), and
+  the margins, row heights, gaps between rows and items, and item boxes that differ by more than
+  `--box-tolerance` px, in one self-contained HTML report.

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-reference-document>
+  <head>
+    <meta charset="utf-8" />
+    <title>pixel parity case</title>
+    <script>
+      // The case's theme and stylesheet, applied before the first paint like the labs' boot script.
+      const params = new URLSearchParams(location.search);
+      document.documentElement.dataset.theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+      const sheet = params.get('flavor') === 'shadcn' ? 'shadcn.css' : 'reference.css';
+      for (const href of ['fonts.css', sheet]) {
+        document.write(`<link rel="stylesheet" href="${href}" />`);
+      }
+    </script>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+      }
+      /* labs/src/parity.rs draws each case 16 pixels from the top left. */
+      #case {
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="case"></main>
+    <script type="module" src="cases.js"></script>
+  </body>
+</html>

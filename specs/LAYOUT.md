@@ -11,8 +11,11 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   and their padding (`gutter`).
 - **1.2** `Stack` lays its children in a column `space` apart (`2xl` by default), stretched to the
   column's width unless aligned to the centre or the end.
-- **1.3** `Cluster` lays its children in a row `space` apart (`md` by default), centred on the
-  control height, wrapping onto new rows unless `wrap(false)`.
+- **1.3** `Cluster` lays its children in a row `space` apart (`md` by default), wrapping onto new
+  rows unless `wrap(false)`. On one row, children centre on the tallest of them and the row is as
+  tall as it (`align-items: center`): the row takes the height it reached the frame before, so it
+  grows with a taller child but keeps its height when children get shorter. Wrapped rows centre
+  on the control height.
 - **1.4** `Grid` lays cells in equal columns `space` apart (`2xl` by default), row by row:
   `Columns::Count(n)` makes `n` columns; `Columns::Fit(min)` as many columns at least `min` wide
   as fit, down to one. A cell may span several columns; a span past the row's end starts a new

@@ -52,15 +52,18 @@ pub struct Options {
     pub theme: ThemePreference,
     /// The ui-components stylesheet the tokens come from.
     pub flavor: Flavor,
+    /// A pixel parity case shown alone, without the lab bar (RC-LABS-1.5).
+    pub parity: Option<&'static str>,
 }
 
 impl Options {
-    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn]`.
+    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn] [--parity <case>]`.
     pub fn from_args(args: impl Iterator<Item = String>) -> Self {
         let mut options = Self {
             lab: Lab::default(),
             theme: ThemePreference::Light,
             flavor: Flavor::Reference,
+            parity: None,
         };
         let mut args = args.peekable();
         while let Some(arg) = args.next() {
@@ -77,6 +80,9 @@ impl Options {
                         Some("shadcn") => Flavor::Shadcn,
                         _ => Flavor::Reference,
                     };
+                }
+                "--parity" => {
+                    options.parity = args.next().as_deref().and_then(crate::parity::find);
                 }
                 name => {
                     if let Some(found) = Lab::from_id(name) {
@@ -158,6 +164,17 @@ impl LabApp {
 impl eframe::App for LabApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let theme = Theme::of(ui);
+        if let Some(case) = self.options.parity {
+            // The tool's page puts the ui-components case 16 pixels from the top left.
+            CentralPanel::no_frame()
+                .frame(
+                    Frame::new()
+                        .fill(theme.canvas())
+                        .inner_margin(Margin::same(16)),
+                )
+                .show(ui, |ui| crate::parity::show(ui, case));
+            return;
+        }
         Panel::top("lab-bar")
             .frame(
                 Frame::new()
@@ -223,5 +240,12 @@ mod tests {
             Lab::default()
         );
         assert_eq!(read(&["--theme", "system"]).theme, ThemePreference::System);
+    }
+
+    // RC-LABS-1.5: `--parity` names a case of the pixel comparison; an unknown one is ignored.
+    #[test]
+    fn reads_a_parity_case() {
+        assert_eq!(read(&["--parity", "tabs"]).parity, Some("tabs"));
+        assert_eq!(read(&["--parity", "no-such-case"]).parity, None);
     }
 }

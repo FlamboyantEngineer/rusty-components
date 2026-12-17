@@ -56,7 +56,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
 ## RC-TEXT-FIELD-3 Frame and helpers
 
 - **3.1** `start_adornment` and `end_adornment` draw the caller's content inside the frame before
-  and after the text, 6 px from it; the restore and reveal buttons sit before the end
+  and after the text, 6 px from it; without an adornment or button the text sits 8 px inside the
+  frame on both sides. A field shown invalid draws its frame border in danger; the restore and reveal buttons sit before the end
   adornment. Pressing the frame's padding focuses the text.
 - **3.2** A password field draws its text as dots, never copies or cuts it, and never puts it in
   the accessibility tree; `TextFieldResponse`'s `Debug` prints `<masked>` for its committed value.

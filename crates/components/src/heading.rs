@@ -52,6 +52,7 @@ pub struct Heading {
     level: u8,
     font: Option<FontId>,
     color: Option<Color32>,
+    italics: bool,
 }
 
 impl Heading {
@@ -62,6 +63,7 @@ impl Heading {
             level: level.clamp(1, 6),
             font: None,
             color: None,
+            italics: false,
         }
     }
 
@@ -76,6 +78,12 @@ impl Heading {
         self.color = Some(color);
         self
     }
+
+    /// Slants it, as a heading inside italic text (an empty state's title) is.
+    pub fn italics(mut self, italics: bool) -> Self {
+        self.italics = italics;
+        self
+    }
 }
 
 impl Widget for Heading {
@@ -85,8 +93,16 @@ impl Widget for Heading {
             .font
             .unwrap_or_else(|| theme.font(theme.tokens.font_size_lg, rusty_theme::Weight::Strong));
         let color = self.color.unwrap_or_else(|| theme.text());
-        let mut job =
-            egui::text::LayoutJob::simple(self.text.clone(), font, color, ui.available_width());
+        let mut job = egui::text::LayoutJob::single_section(
+            self.text.clone(),
+            egui::TextFormat {
+                font_id: font,
+                color,
+                italics: self.italics,
+                ..Default::default()
+            },
+        );
+        job.wrap.max_width = ui.available_width();
         job.halign = ui.layout().horizontal_placement();
         let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());

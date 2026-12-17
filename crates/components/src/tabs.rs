@@ -443,7 +443,8 @@ impl Strip<'_> {
             .map(|label| galley(ui, (*label).clone(), theme.font(font_size, Weight::Strong)))
             .collect();
         let width = ui.available_width();
-        let (list, group) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        // `.ui-tabs__list { border-bottom: 1px }` lies under the tabs, outside their height.
+        let (list, group) = ui.allocate_exact_size(vec2(width, height + 1.0), Sense::hover());
         crate::common::access::widget_info(&group, &|| WidgetInfo::new(Role::TabList));
         ui.painter().hline(
             list.x_range(),
@@ -942,8 +943,10 @@ fn paint_tab_indicator(
     let Some(rect) = selected else {
         return;
     };
-    // `.ui-tabs__indicator { bottom: -1px; height: 2px }` over the list's 1 px bottom border.
-    let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 2.0), rect.max);
+    // `.ui-tabs__indicator { bottom: -1px; height: 2px }`: the list scrolls (`overflow: auto
+    // hidden`), which clips the pixel over its bottom border, so the bar shows as the tab's last
+    // pixel row above the border.
+    let target = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 1.0), rect.max);
     let bar = crate::motion::tween_within(
         ui.ctx(),
         id.with("indicator"),
