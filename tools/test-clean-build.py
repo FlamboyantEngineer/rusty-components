@@ -176,6 +176,34 @@ class CleanBuild(unittest.TestCase):
                     m.main(["build"])
                 stage.assert_not_called()
 
+    def test_linux_bindings_are_private_to_the_generating_unit(self):
+        m = self.m
+        key = "91bc149c23d7b15d"
+        for unit, name, data in [("glutin_glx_sys", "glx_extra_bindings.rs", "bindings"),
+                                 ("x11-dl", "config.rs", "pub mod config { pub mod libdir {\n}\n}")]:
+            split = self.seed(m.WORK / "debug/build" / unit / key / "out" / name, data)
+            legacy = self.seed(m.LEGACY / "release/build" / f"{unit}-{key}" / "out" / name, data)
+            with patch.object(m, "stage") as stage:
+                for directory in ("debug", f"debug/build/{unit}/not-a-hash/out",
+                                  f"debug/build/other/{key}/out", f"debug/build/{unit}/{key}"):
+                    with self.subTest(directory=directory, name=name):
+                        other = self.seed(m.WORK / directory / name, data)
+                        with self.assertRaises(m.Unsafe):
+                            m.main(["build"])
+                        stage.assert_not_called()
+                        self.assertTrue(split.exists() and legacy.exists() and other.exists())
+                        other.unlink()
+                if unit == "x11-dl":
+                    self.seed(split, "fn user_source() {}")
+                    with self.assertRaises(m.Unsafe):
+                        m.main(["build"])
+                    stage.assert_not_called()
+                    self.assertTrue(split.exists() and legacy.exists())
+                    self.seed(split, data)
+                m.main(["build"])
+                stage.assert_called_once()
+                self.assertFalse(split.exists() or legacy.exists())
+
     def test_protected_and_ambiguous_inputs(self):
         m = self.m
         stale = self.seed(m.OUT / "debug/old.exe")

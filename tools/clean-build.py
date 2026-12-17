@@ -227,6 +227,21 @@ def generated(parts, path):
             return name == "invoked.timestamp"
         return re.fullmatch(
             r"(?:dep-|output-)?(?:run-|test-|doc-)?(?:build-script|lib|bin|example|bench|test)-[\w.-]+", name)
+    # Limit Linux glue code to its generator's hashed OUT_DIR. The X11 file
+    # has a common name, so also verify the prefix written by its build.rs.
+    if name in {"glx_extra_bindings.rs", "config.rs"}:
+        unit = "x11-dl" if name == "config.rs" else "glutin_glx_sys"
+        if parts[1] != "build" or parts[-2] != "out":
+            return False
+        split = (len(parts) == 6 and parts[2] == unit and re.fullmatch(r"[a-f0-9]{16}", parts[3]))
+        legacy = len(parts) == 5 and re.fullmatch(rf"{unit}-[a-f0-9]{{16}}", parts[2])
+        if not (split or legacy):
+            return False
+        if unit == "x11-dl":
+            prefix = b"pub mod config { pub mod libdir {"
+            with path.open("rb") as stream:
+                return stream.read(len(prefix)) == prefix
+        return True
     if "build" in parts and name in GENERATED | {"output", "root-output", "stdout", "stderr", "invoked.timestamp"}:
         return True
     if any(s.startswith("rustc") for s in parts) and ext in {".natvis", ".rc"}:

@@ -174,3 +174,34 @@ The reduced build started empty (0.31 s cleanup, 161.68 s build).
 The default run reclaimed 600,713,951 bytes in 0.50 s and built in 111.85 s.
 The full reduced-feature suite passed all 1,078 tests in a separate fresh Ubuntu
 workspace. Compilation and tests took 172.68 s.
+
+## Linux native output
+
+The next Linux cleanup identified two additional generated files from the
+native labs. The runner now recognizes `glx_extra_bindings.rs` from
+`glutin_glx_sys` and `config.rs` from `x11-dl` only in those generators'
+hashed Cargo output directories. It checks the X11 module header too.
+The new fixture rejects mislocated and replaced source files. All 17 safety
+tests passed with forced colors on Windows (130.304 s) and WSL (7.249 s).
+
+The final Ubuntu checks ran in two fresh copies with the locked crates available.
+
+```sh
+export CARGO_NET_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+export CARGO_BUILD_JOBS=7
+cargo fmt --all --check
+CARGO_TERM_COLOR=always python3 -B tools/test-clean-build.py
+python3 -B tools/clean-build.py lint
+python3 -B tools/clean-build.py --preview
+# In the other copy, with the same profile settings
+export CARGO_BUILD_JOBS=15
+python3 -B tools/clean-build.py verify
+python3 -B tools/clean-build.py --preview
+python3 -B tools/clean-build.py test --locked -p rusty-components --no-default-features
+```
+
+The 16 Clippy checks passed in 463.16 s. The verification batch passed
+1,421 workspace and 1,078 reduced tests, and built the native and web labs
+in a total of 362.39 s. Both previews accepted all outputs. The next invocation
+cleaned 14,743,902,262 bytes in 3.41 s and passed all 1,078 reduced tests
+again in 96.06 s.
