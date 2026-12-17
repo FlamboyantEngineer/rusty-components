@@ -2413,3 +2413,20 @@ pub const DISCARD: &str = "Discard";
 
 /// `stay`: the unsaved changes question's action that keeps editing.
 pub const STAY: &str = "Stay";
+
+/// `discardBeforeLeaving`: the unsaved changes question asked before closing with changes.
+pub const DISCARD_BEFORE_LEAVING: &str = "Your changes are not saved. Leave and discard them?";
+
+/// `settings`: a settings view's name and a settings dialog's title.
+pub const SETTINGS: &str = "Settings";
+
+/// `searchSettings`: the label of a settings view's search box.
+pub const SEARCH_SETTINGS: &str = "Search settings";
+
+/// `noSettingsMatch`: what a settings search that finds nothing says.
+pub fn no_settings_match(query: &str) -> String {
+    format!("No settings match “{query}”.")
+}
+
+/// `settingsPathSeparator`: what joins the section labels of a search result's heading.
+pub const SETTINGS_PATH_SEPARATOR: &str = "›";

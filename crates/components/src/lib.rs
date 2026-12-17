@@ -190,6 +190,7 @@ mod search_snippet;
 mod section;
 mod segmented_bar;
 mod select_field;
+mod settings_dialog;
 mod sideways_scroll;
 mod signature_pad;
 mod skeleton;
@@ -656,6 +657,11 @@ pub use segmented_bar::{
     BarSize, Segment, SegmentShape, SegmentedBar, format_count, format_share, segment_shares,
 };
 pub use select_field::{ChipPlacement, SelectField, SelectFieldResponse, SelectValue};
+pub use settings_dialog::{
+    SETTINGS_WIDE, SettingsApplyMode, SettingsDialog, SettingsDialogResponse, SettingsDialogState,
+    SettingsItem, SettingsPage, SettingsPane, SettingsResultGroup, SettingsSearch, SettingsSection,
+    SettingsView, SettingsViewResponse, SettingsViewState, search_settings,
+};
 pub use signature_pad::{
     DrawnSignature, ImageSignature, SIGNATURE_SPACE, SignatureMode, SignaturePad,
     SignaturePadResponse, SignatureStroke, SignatureValue, format_signature_data_url,

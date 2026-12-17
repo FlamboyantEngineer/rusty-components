@@ -1,0 +1,638 @@
+//! The settings view: a search box and a tree of sections beside the current section's page
+//! (RC-SETTINGS-DIALOG-1, 2, 3, 5).
+
+use std::collections::BTreeSet;
+
+use egui::{
+    Align, Id, IdSalt, Label, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, accesskit,
+    pos2, vec2,
+};
+use rusty_theme::{Theme, Weight};
+
+use super::model::{
+    SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
+    prune_sections, search_settings, section_path,
+};
+use crate::common::access::accesskit_node;
+use crate::common::{live_region, row_with_trail};
+use crate::text_match::match_job;
+use crate::{
+    Button, EmptyState, Glyph, SearchField, Size, TextMatchQuery, Tree, TreeNode, TreeState,
+    Variant, strings,
+};
+
+/// `@container ui-settings-view (width >= 35rem)`: the view shows the tree beside the page.
+pub const SETTINGS_WIDE: f32 = 560.0;
+/// `grid-template-columns: 15rem minmax(0, 1fr)`: the search box and tree column.
+const NAV_WIDTH: f32 = 240.0;
+/// The height the view takes in a ui of unbounded height.
+const FALLBACK_HEIGHT: f32 = 480.0;
+
+/// Which part a narrow view shows (`data-pane`, RC-SETTINGS-DIALOG-5.1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SettingsPane {
+    /// The search box and the tree: until the reader opens a section.
+    #[default]
+    Nav,
+    /// The current section's page, or the search results.
+    Page,
+}
+
+/// What a settings view keeps between frames: the owner holds it, so it can open a section,
+/// set the query or persist the tree's expansion.
+#[derive(Clone, Debug, Default)]
+pub struct SettingsViewState {
+    /// The section whose page shows; the first section with a page when `None`.
+    pub current: Option<String>,
+    /// The search query.
+    pub query: String,
+    /// The tree's expansion.
+    pub tree: TreeState,
+    /// Which part a narrow view shows.
+    pub pane: SettingsPane,
+    started: bool,
+    focus_current: bool,
+    focus_search: bool,
+}
+
+impl SettingsViewState {
+    /// Opens the page of section `id`, or of its first descendant with a page, expanding the
+    /// branches above it; a narrow view shows the page (RC-SETTINGS-DIALOG-1.2).
+    pub fn open(&mut self, sections: &[SettingsSection], id: &str) {
+        let path = section_path(sections, id);
+        let Some(page) = path.last().and_then(|section| section.page_section()) else {
+            return;
+        };
+        let page_path = section_path(sections, &page.id);
+        for branch in &page_path[..page_path.len().saturating_sub(1)] {
+            self.tree.expanded.insert(branch.id.clone());
+        }
+        self.current = Some(page.id.clone());
+        self.pane = SettingsPane::Page;
+    }
+
+    /// Returns a narrow view to the tree and focuses the current section's row.
+    pub fn back(&mut self) {
+        self.pane = SettingsPane::Nav;
+        self.focus_current = true;
+    }
+}
+
+/// What [`SettingsView::show`] reports.
+#[derive(Debug)]
+pub struct SettingsViewResponse {
+    /// The view's area.
+    pub response: Response,
+    /// The setting whose control reported a change this frame (RC-SETTINGS-DIALOG-3.1).
+    pub changed: Option<String>,
+    /// The current section changed this frame.
+    pub current_changed: bool,
+}
+
+/// Draws a setting's control: the host's callback, given the setting and the values.
+type ControlFn<'f, V> = &'f mut dyn FnMut(&mut Ui, &SettingsItem, &mut V) -> Response;
+
+/// What every row needs: the values, the host's control, the query to mark and what changed.
+struct Rows<'f, V> {
+    values: &'f mut V,
+    control: ControlFn<'f, V>,
+    query: Option<TextMatchQuery>,
+    base: Id,
+    changed: Option<String>,
+}
+
+impl<V> Rows<'_, V> {
+    /// One setting as a label and control row (RC-SETTINGS-DIALOG-1.3).
+    fn row(&mut self, ui: &mut Ui, setting: &SettingsItem, last: bool) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let id = self.base.with(&setting.id);
+        // `.ui-property-row { padding-block: 12px }`.
+        ui.add_space(12.0);
+        let query = self.query.clone();
+        let query = query.as_ref();
+        let label_id = std::cell::Cell::new(None);
+        let text = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = 2.0; // `row-gap: 2px`
+            let mut job = match_job(
+                &theme,
+                &setting.label,
+                query,
+                theme.font(tokens.font_size_md, Weight::Regular),
+                theme.text(),
+            );
+            job.wrap.max_width = ui.available_width();
+            label_id.set(Some(ui.add(Label::new(job).wrap()).id));
+            if let Some(description) = &setting.description {
+                let mut job = match_job(
+                    &theme,
+                    description,
+                    query,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                    theme.muted(),
+                );
+                job.wrap.max_width = ui.available_width();
+                ui.add(Label::new(job).wrap());
+            }
+        };
+        let control = |ui: &mut Ui, rows: &mut Self| {
+            let response = (rows.control)(ui, setting, rows.values);
+            // A control that names nothing takes its setting's label (RC-SETTINGS-DIALOG-3.1).
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                if node.label().is_none_or(str::is_empty) {
+                    node.set_label(setting.label.clone());
+                }
+            });
+            if let Some(label) = label_id.get() {
+                accesskit_node(ui.ctx(), response.id, &mut |node| {
+                    node.push_labelled_by(label.accesskit_id());
+                });
+            }
+            if response.changed() {
+                rows.changed = Some(setting.id.clone());
+            }
+        };
+        if setting.wide {
+            ui.scope(text);
+            // `.ui-property-row[data-wide] .ui-property-row__control { padding-top: 8px }`.
+            ui.add_space(8.0);
+            ui.scope(|ui| control(ui, self));
+        } else {
+            // `column-gap: 16px`; the control at the end, beside the label and description.
+            row_with_trail(ui, id, Align::Center, 0.0, 16.0, text, |ui| {
+                control(ui, self);
+            });
+        }
+        ui.add_space(12.0);
+        let bottom = ui.cursor().min.y;
+        if !last {
+            // `border-bottom: 1px solid var(--ref-border)`, none after the last row.
+            let rect = ui.max_rect();
+            ui.painter().hline(
+                rect.x_range(),
+                bottom - 0.5,
+                Stroke::new(1.0, theme.border()),
+            );
+        }
+    }
+
+    /// Settings under an optional group heading (RC-SETTINGS-DIALOG-1.3, 2.2).
+    fn group(&mut self, ui: &mut Ui, heading: Option<&str>, settings: &[&SettingsItem]) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if let Some(heading) = heading {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                    node.set_role(accesskit::Role::Group);
+                    node.set_label(heading.to_owned());
+                });
+                // `.ui-settings-view .ui-property-group { margin-top: 20px }`, its heading the
+                // medium strong text with 4 pixels below.
+                ui.add_space(20.0);
+                let job = match_job(
+                    &theme,
+                    heading,
+                    self.query.as_ref(),
+                    theme.font(tokens.font_size_md, Weight::Strong),
+                    theme.text(),
+                );
+                ui.add(Label::new(job).wrap());
+                ui.add_space(4.0);
+            }
+            for (index, setting) in settings.iter().enumerate() {
+                self.row(ui, setting, index + 1 == settings.len());
+            }
+        });
+    }
+
+    /// A page's settings, by group.
+    fn page(&mut self, ui: &mut Ui, section: &SettingsSection) {
+        for (name, settings) in group_page_settings(&section.settings) {
+            self.group(ui, name, &settings);
+        }
+    }
+}
+
+/// A custom page being drawn: the ui below the page header, the section, the values and the
+/// section's settings as default rows (RC-SETTINGS-DIALOG-1.4).
+pub struct SettingsPage<'p, 'f, V> {
+    ui: &'p mut Ui,
+    section: &'p SettingsSection,
+    rows: &'p mut Rows<'f, V>,
+}
+
+impl<V> SettingsPage<'_, '_, V> {
+    /// The ui to draw the page in.
+    pub fn ui(&mut self) -> &mut Ui {
+        self.ui
+    }
+
+    /// The section whose page this is.
+    pub fn section(&self) -> &SettingsSection {
+        self.section
+    }
+
+    /// The values the controls edit.
+    pub fn values(&mut self) -> &mut V {
+        self.rows.values
+    }
+
+    /// Draws the section's setting `id` as its default row; `false` when the section has no
+    /// such setting.
+    pub fn setting(&mut self, id: &str) -> bool {
+        let Some(setting) = self
+            .section
+            .settings
+            .iter()
+            .find(|setting| setting.id == id)
+        else {
+            return false;
+        };
+        self.rows.row(self.ui, setting, false);
+        true
+    }
+}
+
+/// Draws a custom page.
+pub(super) type PageFn<'f, V> = &'f mut dyn FnMut(&mut SettingsPage<'_, '_, V>);
+
+/// A search box and a tree of settings sections beside the current section's page; a query
+/// lists the matching settings of every page, with their controls, in place of the page
+/// (`SettingsView`, RC-SETTINGS-DIALOG).
+#[must_use = "show it with `.show(ui, &mut state, &mut values, control)`"]
+pub struct SettingsView<'a> {
+    id_salt: IdSalt,
+    sections: &'a [SettingsSection],
+    label: Option<String>,
+    empty_text: Option<String>,
+    height: Option<f32>,
+}
+
+impl<'a> SettingsView<'a> {
+    /// A view keyed by `id_salt` of `sections`.
+    pub fn new(
+        id_salt: impl std::hash::Hash + std::fmt::Debug,
+        sections: &'a [SettingsSection],
+    ) -> Self {
+        Self {
+            id_salt: IdSalt::new(id_salt),
+            sections,
+            label: None,
+            empty_text: None,
+            height: None,
+        }
+    }
+
+    /// The view's accessible name; "Settings" by default.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// What a query nothing matches shows, in place of "No settings match …".
+    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
+        self.empty_text = Some(text.into());
+        self
+    }
+
+    /// The view's height; the ui's available height by default (480 pixels when unbounded).
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    /// Shows the view, `control` drawing each setting's control from `values` and returning
+    /// its response; a change it reports is the view's `changed`.
+    pub fn show<V>(
+        self,
+        ui: &mut Ui,
+        state: &mut SettingsViewState,
+        values: &mut V,
+        mut control: impl FnMut(&mut Ui, &SettingsItem, &mut V) -> Response,
+    ) -> SettingsViewResponse {
+        self.show_dyn(ui, state, values, &mut control, None)
+    }
+
+    /// [`SettingsView::show`], with `page` drawing the page of every section marked
+    /// [`SettingsSection::custom_page`] below its header.
+    pub fn show_with_pages<V>(
+        self,
+        ui: &mut Ui,
+        state: &mut SettingsViewState,
+        values: &mut V,
+        mut control: impl FnMut(&mut Ui, &SettingsItem, &mut V) -> Response,
+        mut page: impl FnMut(&mut SettingsPage<'_, '_, V>),
+    ) -> SettingsViewResponse {
+        self.show_dyn(ui, state, values, &mut control, Some(&mut page))
+    }
+
+    #[allow(clippy::too_many_lines)] // one pass: the parts placed by width, then the responses
+    fn show_dyn<V>(
+        self,
+        ui: &mut Ui,
+        state: &mut SettingsViewState,
+        values: &mut V,
+        control: ControlFn<'_, V>,
+        page_fn: Option<PageFn<'_, V>>,
+    ) -> SettingsViewResponse {
+        let id = ui.make_persistent_id(self.id_salt);
+        let theme = Theme::of(ui);
+        let label = self
+            .label
+            .clone()
+            .unwrap_or_else(|| strings::SETTINGS.to_owned());
+        if !state.started {
+            // Branches start expanded (RC-SETTINGS-DIALOG-1.2).
+            state.started = true;
+            state.tree.expanded.extend(branch_ids(self.sections));
+        }
+        let before = state.current.clone();
+        let page = state
+            .current
+            .as_deref()
+            .and_then(|current| section_path(self.sections, current).last().copied())
+            .and_then(SettingsSection::page_section)
+            .or_else(|| first_page_section(self.sections));
+        let searching = !state.query.trim().is_empty();
+        let search = search_settings(self.sections, &state.query);
+        let width = ui.available_width();
+        let height = self
+            .height
+            .unwrap_or_else(|| ui.available_height())
+            .min(1.0e6);
+        let height = if height >= 1.0e6 {
+            FALLBACK_HEIGHT
+        } else {
+            height
+        };
+        let wide = width >= SETTINGS_WIDE;
+        let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
+        let shown_pane = if searching {
+            SettingsPane::Page
+        } else {
+            state.pane
+        };
+        let mut view = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
+        accesskit_node(view.ctx(), view.unique_id(), &mut |node| {
+            node.set_role(accesskit::Role::Region);
+            node.set_label(label.clone());
+        });
+        // The search box: `padding: 12px 12px 8px`, the nav column's width when wide.
+        let column = if wide { NAV_WIDTH } else { width };
+        let search_rect = Rect::from_min_max(
+            rect.min + vec2(12.0, 12.0),
+            pos2(rect.left() + column - 12.0, rect.bottom()),
+        );
+        let mut search_ui =
+            view.new_child(UiBuilder::new().id_salt("search").max_rect(search_rect));
+        let typed = SearchField::new(strings::SEARCH_SETTINGS, &mut state.query)
+            .placeholder(strings::SEARCH)
+            .width(search_rect.width())
+            .show(&mut search_ui);
+        if std::mem::take(&mut state.focus_search) {
+            typed.response.request_focus();
+        }
+        let part_top = search_ui.min_rect().bottom() + 8.0;
+        let mut rows = Rows {
+            values,
+            control,
+            query: searching.then(|| TextMatchQuery::new(&state.query)),
+            base: id.with("rows"),
+            changed: None,
+        };
+        let mut opened = None;
+        // The tree: `padding: 0 8px 12px`, beside the page when wide.
+        if wide || shown_pane == SettingsPane::Nav {
+            let nav_rect = Rect::from_min_max(
+                pos2(rect.left() + 8.0, part_top),
+                pos2(rect.left() + column - 8.0, rect.bottom() - 12.0),
+            );
+            let mut nav_ui = view.new_child(UiBuilder::new().id_salt("nav").max_rect(nav_rect));
+            accesskit_node(nav_ui.ctx(), nav_ui.unique_id(), &mut |node| {
+                node.set_role(accesskit::Role::Navigation);
+                node.set_label(label.clone());
+            });
+            let shown = if searching {
+                prune_sections(self.sections, &search.section_ids)
+            } else {
+                self.sections.to_vec()
+            };
+            if !shown.is_empty() {
+                let nodes = tree_nodes(&shown);
+                let mut tree_state = if searching {
+                    TreeState {
+                        expanded: branch_ids(&shown).into_iter().collect(),
+                        selected: BTreeSet::new(),
+                    }
+                } else {
+                    state.tree.clone()
+                };
+                let current = if searching {
+                    None
+                } else {
+                    page.map(|page| page.id.as_str())
+                };
+                let mut tree = Tree::new(id.with("tree"), label.clone())
+                    .actions(true)
+                    .current(current)
+                    .max_height(nav_rect.height());
+                if state.focus_current {
+                    state.focus_current = false;
+                    if let Some(current) = current {
+                        tree = tree.reveal(current, true);
+                    }
+                }
+                let response = ScrollArea::vertical()
+                    .id_salt("nav-scroll")
+                    .auto_shrink([false, false])
+                    .show(&mut nav_ui, |ui| {
+                        tree.show(ui, &nodes, &mut tree_state, |_, _| {})
+                    })
+                    .inner;
+                if !searching {
+                    state.tree = tree_state;
+                }
+                opened = response.action;
+            }
+        }
+        // The page: `padding: 4px 20px 20px`, after a 1 pixel rule when wide.
+        if wide || shown_pane == SettingsPane::Page {
+            let left = if wide {
+                rect.left() + column
+            } else {
+                rect.left()
+            };
+            if wide {
+                view.painter()
+                    .vline(left + 0.5, rect.y_range(), Stroke::new(1.0, theme.border()));
+            }
+            let top = if wide { rect.top() } else { part_top };
+            let page_rect = Rect::from_min_max(pos2(left + 1.0, top), rect.max);
+            let mut page_ui = view.new_child(UiBuilder::new().id_salt("page").max_rect(page_rect));
+            ScrollArea::vertical()
+                .id_salt(
+                    id.with("page-scroll")
+                        .with(page.map(|page| page.id.as_str())),
+                )
+                .auto_shrink([false, false])
+                .show(&mut page_ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: 20,
+                            right: 20,
+                            top: 4,
+                            bottom: 20,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            if searching {
+                                results(ui, &search, &mut rows, self.empty_text.as_deref(), state);
+                            } else if let Some(page) = page {
+                                if page_header(ui, page, !wide) {
+                                    state.back();
+                                }
+                                match page_fn.filter(|_| page.custom_page) {
+                                    Some(draw) => draw(&mut SettingsPage {
+                                        ui,
+                                        section: page,
+                                        rows: &mut rows,
+                                    }),
+                                    None => rows.page(ui, page),
+                                }
+                            }
+                        });
+                });
+        }
+        let changed = rows.changed.take();
+        if let Some(key) = opened {
+            if searching {
+                state.query.clear();
+            }
+            state.open(self.sections, &key);
+        }
+        let response = ui.allocate_rect(rect, Sense::hover());
+        SettingsViewResponse {
+            response,
+            changed,
+            current_changed: state.current != before && state.current.is_some(),
+        }
+    }
+}
+
+/// The tree's nodes of `sections`, a top-level section's category as its tree section.
+fn tree_nodes(sections: &[SettingsSection]) -> Vec<TreeNode> {
+    sections
+        .iter()
+        .map(|section| {
+            let mut node =
+                TreeNode::new(&section.id, &section.label).children(tree_nodes(&section.children));
+            if let Some(icon) = section.icon {
+                node = node.icon(icon);
+            }
+            if let Some(category) = &section.category {
+                node = node.section(format!("category:{category}"), category);
+            }
+            node
+        })
+        .collect()
+}
+
+/// The page header: Back in a narrow view, the title and the description
+/// (`.ui-settings-view__page-header`, RC-SETTINGS-DIALOG-1.3, 5.1). Reports a press of Back.
+fn page_header(ui: &mut Ui, section: &SettingsSection, narrow: bool) -> bool {
+    let theme = Theme::of(ui);
+    let tokens = theme.tokens;
+    let mut back = false;
+    // `padding: 12px 0 8px; gap: 2px`.
+    ui.add_space(12.0);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        if narrow {
+            back = ui
+                .add(
+                    Button::new(strings::BACK)
+                        .variant(Variant::Ghost)
+                        .start_glyph(Glyph::ChevronLeft),
+                )
+                .clicked();
+        }
+        let title = ui.add(
+            Label::new(
+                egui::RichText::new(&section.label)
+                    .font(theme.font(tokens.font_size_lg, Weight::Strong))
+                    .color(theme.text()),
+            )
+            .wrap(),
+        );
+        crate::common::access::widget_info(&title, &|| {
+            egui::WidgetInfo::labeled(egui::Role::Heading, true, &section.label)
+        });
+        accesskit_node(ui.ctx(), title.id, &mut |node| node.set_level(2));
+        if let Some(description) = &section.description {
+            ui.add(
+                Label::new(
+                    egui::RichText::new(description)
+                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
+                        .color(theme.muted()),
+                )
+                .wrap(),
+            );
+        }
+    });
+    ui.add_space(8.0);
+    back
+}
+
+/// The matching rows of every page under their section paths, or the empty notice
+/// (`.ui-settings-view__results`, RC-SETTINGS-DIALOG-2.2).
+fn results<V>(
+    ui: &mut Ui,
+    search: &super::model::SettingsSearch<'_>,
+    rows: &mut Rows<'_, V>,
+    empty_text: Option<&str>,
+    state: &mut SettingsViewState,
+) {
+    if search.groups.is_empty() {
+        // `.ui-settings-view__empty { padding-top: 24px }`: a status with Clear search.
+        ui.add_space(24.0);
+        let text =
+            empty_text.map_or_else(|| strings::no_settings_match(&state.query), str::to_owned);
+        ui.scope(|ui| {
+            live_region(
+                ui,
+                ui.unique_id(),
+                accesskit::Role::Status,
+                accesskit::Live::Polite,
+            );
+            let _ = EmptyState::new("")
+                .description(text)
+                .size(Size::Sm)
+                .show(ui, |ui| {
+                    if ui
+                        .add(
+                            Button::new(strings::CLEAR_SEARCH)
+                                .variant(Variant::Ghost)
+                                .size(Size::Xs),
+                        )
+                        .clicked()
+                    {
+                        state.query.clear();
+                        state.focus_search = true;
+                    }
+                });
+        });
+        return;
+    }
+    ui.scope(|ui| {
+        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+            node.set_role(accesskit::Role::Group);
+            node.set_label(strings::SEARCH_RESULTS);
+        });
+        let separator = format!(" {} ", strings::SETTINGS_PATH_SEPARATOR);
+        for group in &search.groups {
+            rows.group(ui, Some(&group.heading.join(&separator)), &group.settings);
+        }
+    });
+}

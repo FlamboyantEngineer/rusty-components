@@ -41,6 +41,7 @@ mod picker_labs;
 mod rich_text_labs;
 mod scroll_labs;
 mod section;
+mod settings_labs;
 mod simple_field_labs;
 mod text_labs;
 
