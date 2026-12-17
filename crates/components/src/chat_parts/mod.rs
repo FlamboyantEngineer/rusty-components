@@ -28,7 +28,7 @@ use crate::{
         TokenPiece, list_text_tokens, restore_token_labels, split_text_tokens, token_format,
         token_label,
     },
-    message_reference::{ChipLayout, chip_text, interact_chip},
+    message_reference::{ChipLayout, chip_text, interact_chip, paint_spans},
 };
 use grouping::{
     PartsItem, group_chat_parts, is_awaiting_approval, is_step_active, steps_title, summarize_steps,
@@ -785,6 +785,7 @@ fn plain_text(
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
     let id = response.id;
+    paint_spans(ui, &theme, &galley, rect.min, &chip.spans);
     interact_chip(ui, &theme, &galley, rect.min, &chip.links, &chip.icons, id);
     ui.painter().galley(rect.min, galley, color);
     crate::common::access::info_labeled(&response, Role::Label, true, &read);

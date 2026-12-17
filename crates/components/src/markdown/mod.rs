@@ -33,7 +33,9 @@ use crate::{
     },
     common::memory::memo,
     inline_links::{InlineLink, interact_links_with},
-    message_reference::{ChipIcon, ChipLayout, MessageReferencePresentation, paint_icons},
+    message_reference::{
+        ChipIcon, ChipLayout, ChipSpan, MessageReferencePresentation, paint_icons, paint_spans,
+    },
     safe_url::is_safe_url,
 };
 
@@ -635,7 +637,7 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
 
 /// One run of inline content: text laid out with its styles, or an image drawn on its own line.
 enum Piece {
-    Text(LayoutJob, Vec<InlineLink>, Vec<ChipIcon>),
+    Text(LayoutJob, Vec<InlineLink>, Vec<ChipIcon>, Vec<ChipSpan>),
     Image { src: String, alt: String },
 }
 
@@ -655,13 +657,14 @@ fn draw_inlines(
     let mut response = None;
     for piece in pieces {
         match piece {
-            Piece::Text(mut job, links, icons) => {
+            Piece::Text(mut job, links, icons, spans) => {
                 job.wrap.max_width = width;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                 let (rect, text) = ui.allocate_exact_size(
                     vec2(width, galley.size().y.max(size * line_height)),
                     Sense::hover(),
                 );
+                paint_spans(ui, context.theme, &galley, rect.min, &spans);
                 let key = context.key();
                 let citations = context.citations;
                 let clicked = interact_links_with(
@@ -741,6 +744,7 @@ fn layout_inlines(
     let mut job = LayoutJob::default();
     let mut links: Vec<InlineLink> = Vec::new();
     let mut icons: Vec<ChipIcon> = Vec::new();
+    let mut spans: Vec<ChipSpan> = Vec::new();
     let mut chars = 0;
     // The link being laid out: its index in `links`.
     let mut open_link: Vec<Option<usize>> = Vec::new();
@@ -850,6 +854,7 @@ fn layout_inlines(
                                 }
                                 links.extend(chip.links);
                                 icons.extend(chip.icons);
+                                spans.extend(chip.spans);
                                 continue;
                             }
                             let (label, kind) = &context.pills[index];
@@ -982,6 +987,7 @@ fn layout_inlines(
                             std::mem::take(&mut job),
                             std::mem::take(&mut links),
                             std::mem::take(&mut icons),
+                            std::mem::take(&mut spans),
                         ));
                         chars = 0;
                     }
@@ -1035,7 +1041,7 @@ fn layout_inlines(
         }
     }
     if !job.text.is_empty() || pieces.is_empty() {
-        pieces.push(Piece::Text(job, links, icons));
+        pieces.push(Piece::Text(job, links, icons, spans));
     }
     let _ = tokens;
     pieces

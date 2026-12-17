@@ -219,12 +219,22 @@ pub(crate) struct ChipIcon {
     pub(crate) link: Option<MessageReferenceLink>,
 }
 
-/// A chip laid out as text: its job, its label link and its icons.
+/// A tinted chip's extent in a galley: its characters, the room before the first, and its tint,
+/// painted as one pill behind its words and icons.
+#[derive(Clone, Debug)]
+pub(crate) struct ChipSpan {
+    pub(crate) chars: std::ops::Range<usize>,
+    pub(crate) lead: f32,
+    pub(crate) fill: Color32,
+}
+
+/// A chip laid out as text: its job, its label link, its icons and its pill.
 #[derive(Default)]
 pub(crate) struct ChipLayout {
     pub(crate) job: LayoutJob,
     pub(crate) links: Vec<InlineLink>,
     pub(crate) icons: Vec<ChipIcon>,
+    pub(crate) spans: Vec<ChipSpan>,
 }
 
 impl ChipLayout {
@@ -242,6 +252,18 @@ impl ChipLayout {
     ) {
         let size = base.font_id.size;
         let gap = size * 0.25;
+        let fill = base.background;
+        let tinted = fill != Color32::TRANSPARENT;
+        // A tinted chip draws its pill once behind all its runs, so the icons' room is tinted too,
+        // with room for the pill's padding either side so it keeps clear of the words around it.
+        let mut plain = base.clone();
+        plain.background = Color32::TRANSPARENT;
+        plain.background_margin = Margin::ZERO;
+        let base = &plain;
+        if tinted {
+            self.pad(base, chars);
+        }
+        let first = *chars;
         if let Some(icon) = presentation.icon {
             self.room(base, size, icon, None, chars);
         }
@@ -292,6 +314,24 @@ impl ChipLayout {
             *chars += text.chars().count();
             self.job.append(&text, 0.0, muted);
         }
+        if tinted {
+            self.spans.push(ChipSpan {
+                chars: first..*chars,
+                lead: if presentation.icon.is_some() {
+                    size
+                } else {
+                    0.0
+                },
+                fill,
+            });
+            self.pad(base, chars);
+        }
+    }
+
+    /// Room for a pill's padding: `.ui-chat-parts__token { padding: 0 4px }`.
+    fn pad(&mut self, base: &TextFormat, chars: &mut usize) {
+        self.job.append(" ", PILL_PAD, hidden(base));
+        *chars += 1;
     }
 
     /// Reserves `width` before a hidden character for an icon.
@@ -314,6 +354,9 @@ impl ChipLayout {
     }
 }
 
+/// `.ui-chat-parts__token { padding: 0 4px }`.
+const PILL_PAD: f32 = 4.0;
+
 /// A character too small to see or to take room, keeping the line's height and background.
 fn hidden(base: &TextFormat) -> TextFormat {
     let mut format = base.clone();
@@ -321,6 +364,30 @@ fn hidden(base: &TextFormat) -> TextFormat {
     format.color = Color32::TRANSPARENT;
     format.underline = Stroke::NONE;
     format
+}
+
+/// Paints the pills of tinted chips behind a galley drawn at `origin`: one rounded run per row,
+/// with the 4 px padding at either end (`.ui-chat-parts__token { padding: 0 4px }`).
+pub(crate) fn paint_spans(
+    ui: &Ui,
+    theme: &Theme,
+    galley: &Galley,
+    origin: Pos2,
+    spans: &[ChipSpan],
+) {
+    let corner = rusty_theme::radius(theme.tokens.radius_sm);
+    for span in spans {
+        let rows = crate::inline_links::link_rects(galley, &span.chars);
+        for (index, row) in rows.into_iter().enumerate() {
+            let mut row = row.translate(origin.to_vec2());
+            if index == 0 {
+                row.min.x -= span.lead;
+            }
+            // The end's padding is the room before the next character, inside the row already.
+            row.min.x -= PILL_PAD;
+            ui.painter().rect_filled(row, corner, span.fill);
+        }
+    }
 }
 
 /// The room before a chip icon's character in a galley drawn at `origin`.
