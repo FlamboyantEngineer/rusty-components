@@ -151,8 +151,8 @@ mod tests {
         assert_eq!((a, b), (0, 1));
         let taken = queue.take();
         assert_eq!(taken.iter().map(|r| r.id).collect::<Vec<_>>(), [0, 1]);
-        assert!(queue.is_empty());
-        assert!(queue.take().is_empty());
+        assert_eq!(queue.waiting().count(), 0);
+        assert_eq!(queue.take().len(), 0);
     }
 
     // RC-MESSAGE-COMPOSER-4.10: another conversation comes first, then the composer's state.
