@@ -278,9 +278,10 @@ impl Lab {
             | Self::TreeCompare
             | Self::MergeView
             | Self::RedlineCompare => LabGroup::DocumentsAndCode,
-            Self::InlineEdit | Self::PropertyPanel | Self::FourSidePropertyStrip => {
-                LabGroup::RecordsAndProperties
-            }
+            Self::InlineEdit
+            | Self::PropertyPanel
+            | Self::SettingsDialog
+            | Self::FourSidePropertyStrip => LabGroup::RecordsAndProperties,
             Self::FindBar
             | Self::SearchPane
             | Self::ProblemList

@@ -197,6 +197,7 @@ pub struct Dialog<'a> {
     alert: bool,
     icon: Option<Glyph>,
     icon_set: bool,
+    fill: Option<f32>,
 }
 
 impl<'a> Dialog<'a> {
@@ -227,7 +228,16 @@ impl<'a> Dialog<'a> {
             alert: false,
             icon: None,
             icon_set: false,
+            fill: None,
         }
+    }
+
+    /// Makes the panel `height` pixels tall (less where the viewport is shorter) and hands the
+    /// body the height the header and footer leave, without padding or scrolling: for content
+    /// that lays out and scrolls its own parts, as the settings dialog does.
+    pub(crate) fn fill_body(mut self, height: f32) -> Self {
+        self.fill = Some(height);
+        self
     }
 
     /// The title: a heading that names the dialog (RC-DIALOG-4.1).
@@ -590,6 +600,26 @@ impl<'a> Dialog<'a> {
             .data(|data| data.get_temp::<f32>(self.id.with("footer-height")))
             .unwrap_or(0.0);
         let has_footer = self.has_footer();
+        if let Some(fill) = self.fill {
+            let bottom = (panel.top() + fill).min(panel.bottom());
+            let body = (bottom - ui.cursor().min.y - footer_height).max(48.0);
+            let width = ui.available_width();
+            ui.allocate_ui_with_layout(
+                vec2(width, body),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_min_size(vec2(width, body));
+                    content(ui, control);
+                },
+            );
+            if has_footer {
+                let start = ui.cursor().min.y;
+                self.footer(ui, &theme, focus_button, parts);
+                let height = ui.min_rect().bottom() - start;
+                ui.data_mut(|data| data.insert_temp(self.id.with("footer-height"), height));
+            }
+            return;
+        }
         let body_max = (panel.bottom() - ui.cursor().min.y - footer_height).max(48.0);
         // Body: `.ui-dialog__body`, padding 8px 16px 16px (4px on top under a header).
         let top = if has_header { 4 } else { 16 };

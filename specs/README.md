@@ -58,6 +58,7 @@ same pull request.
 | [PROBLEM-LIST.md](PROBLEM-LIST.md) | Problem list |
 | [FORM-LAYOUT.md](FORM-LAYOUT.md) | Form layout and its designer |
 | [PROPERTY-PANEL.md](PROPERTY-PANEL.md) | Property panel, scope, sections, groups, cards, rows, strips and icon groups |
+| [SETTINGS-DIALOG.md](SETTINGS-DIALOG.md) | Settings view and settings dialog |
 | [FOUR-SIDE-PROPERTY-STRIP.md](FOUR-SIDE-PROPERTY-STRIP.md) | Four-side property strip |
 | [WIZARD.md](WIZARD.md) | Wizard |
 | [QUESTIONNAIRE.md](QUESTIONNAIRE.md) | Questionnaire |

@@ -38,6 +38,7 @@ use crate::picker_labs::{self, PickerState};
 use crate::rich_text_labs::{self, RichTextState};
 use crate::scroll_labs::{self, ScrollState};
 use crate::section::{caption, row, section};
+use crate::settings_labs;
 use crate::simple_field_labs::{self, SimpleFieldState};
 use crate::text_labs::{self, TextState};
 
@@ -171,6 +172,8 @@ pub enum Lab {
     FormLayout,
     /// The property panel: sections, groups, cards, rows and a filter.
     PropertyPanel,
+    /// Settings: a searchable tree of sections beside pages of label and control rows.
+    SettingsDialog,
     /// The four-side property strip.
     FourSidePropertyStrip,
     /// The wizard.
@@ -461,6 +464,7 @@ impl Lab {
         Self::ProblemList,
         Self::FormLayout,
         Self::PropertyPanel,
+        Self::SettingsDialog,
         Self::FourSidePropertyStrip,
         Self::Wizard,
         Self::Questionnaire,
@@ -640,6 +644,7 @@ impl Lab {
             Self::ProblemList => "problem-list",
             Self::FormLayout => "form-layout",
             Self::PropertyPanel => "property-panel",
+            Self::SettingsDialog => "settings-dialog",
             Self::FourSidePropertyStrip => "four-side-property-strip",
             Self::Wizard => "wizard",
             Self::Questionnaire => "questionnaire",
@@ -825,6 +830,7 @@ impl Lab {
             Self::ProblemList => "Problem list",
             Self::FormLayout => "Form layout",
             Self::PropertyPanel => "Property panel",
+            Self::SettingsDialog => "Settings dialog",
             Self::FourSidePropertyStrip => "Four-side property strip",
             Self::Wizard => "Wizard",
             Self::Questionnaire => "Questionnaire",
@@ -1088,6 +1094,9 @@ impl Lab {
             Self::SearchPane => "A find row over a document with its results as one-line snippets.",
             Self::Form => "Fields validated together when the form is submitted.",
             Self::ProblemList => "A summary of problems, each leading to its field.",
+            Self::SettingsDialog => {
+                "Settings in a dialog or a view: a searchable tree of sections beside pages of label and control rows."
+            }
             Self::PropertyPanel => {
                 "The labelled settings of one subject in sections, groups and cards, filtered by a query."
             }
@@ -1481,6 +1490,7 @@ impl Lab {
             Self::ProblemList => form_labs::problem_list(ui, &mut state.forms),
             Self::FormLayout => form_labs::form_layout(ui, &mut state.forms),
             Self::PropertyPanel => form_labs::property_panel(ui, &mut state.forms),
+            Self::SettingsDialog => settings_labs::settings_dialog(ui, &mut state.settings),
             Self::FourSidePropertyStrip => {
                 form_labs::four_side_property_strip(ui, &mut state.forms);
             }
@@ -1657,6 +1667,7 @@ pub struct State {
     simple_fields: SimpleFieldState,
     editing: EditingState,
     forms: FormState,
+    settings: settings_labs::SettingsState,
     pickers: PickerState,
     files: FileState,
     assets: asset_lab::AssetState,
@@ -1715,6 +1726,7 @@ impl Default for State {
             simple_fields: SimpleFieldState::default(),
             editing: EditingState::default(),
             forms: FormState::default(),
+            settings: settings_labs::SettingsState::default(),
             pickers: PickerState::default(),
             files: FileState::default(),
             assets: asset_lab::AssetState::default(),
