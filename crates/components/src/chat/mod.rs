@@ -107,9 +107,26 @@ pub struct ChatResponse {
     pub history_opened: bool,
     /// The header's New chat button was pressed (`onNewChat`, RC-CHAT-5.4).
     pub new_chat: bool,
+    /// A host command that runs ([`ComposerSuggestion::runs`]) was picked, from the `/` list or
+    /// the "+" menu, by id (`onRun`).
+    pub command_ran: Option<String>,
 }
 
+/// The built-in command's name, typed after `/`, and its id (RC-CHAT-5.4).
+const SETTINGS_COMMAND: &str = "settings";
+const SETTINGS_COMMAND_ID: &str = "chat-settings";
+
 impl ChatResponse {
+    /// A running command was picked: the built-in `/settings` opens the AI settings as the
+    /// header's button does; a host's is reported.
+    fn run_command(&mut self, id: String) {
+        if id == SETTINGS_COMMAND_ID {
+            self.settings_opened = true;
+        } else {
+            self.command_ran = Some(id);
+        }
+    }
+
     fn new(response: Response) -> Self {
         Self {
             response,
@@ -141,6 +158,7 @@ impl ChatResponse {
             steers_while_pending_changed: None,
             sends_with_modifier_changed: None,
             settings_opened: false,
+            command_ran: None,
             history_opened: false,
             new_chat: false,
         }
@@ -253,7 +271,7 @@ pub struct Chat<'a> {
     assistant: Option<bool>,
     title: Option<String>,
     header_actions: Option<Slot<'a>>,
-    show_header_identity: bool,
+    show_header_identity: Option<bool>,
     label: Option<String>,
     typing: &'a [String],
     read_positions: &'a [(String, String)],
@@ -321,7 +339,7 @@ impl<'a> Chat<'a> {
             assistant: None,
             title: None,
             header_actions: None,
-            show_header_identity: true,
+            show_header_identity: None,
             label: None,
             typing: &[],
             read_positions: &[],
@@ -497,9 +515,10 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// Whether the header shows the participants (`showHeaderIdentity`, true by default).
+    /// Whether the header shows the participants (`showHeaderIdentity`; true by default, false
+    /// under [`ChatPreset::Assistant`]).
     pub fn show_header_identity(mut self, show: bool) -> Self {
-        self.show_header_identity = show;
+        self.show_header_identity = Some(show);
         self
     }
 
@@ -918,7 +937,10 @@ impl<'a> Chat<'a> {
         {
             let mut header = ChatHeader::new(id.with("header"))
                 .status(self.header_status())
-                .show_identity(self.show_header_identity)
+                .show_identity(
+                    self.show_header_identity
+                        .unwrap_or(self.preset != ChatPreset::Assistant),
+                )
                 .people(
                     self.participants
                         .iter()
@@ -1318,7 +1340,9 @@ impl<'a> Chat<'a> {
         let steers = self.steers_while_pending.unwrap_or(state.steers);
         let with_modifier = self.sends_with_modifier.unwrap_or(state.with_modifier);
         let pending = self.pending && self.drives_assistant();
+        let commands = self.chat_commands();
         let mut composer = MessageComposer::new(self.id_salt_for("composer"))
+            .chat_style()
             .enabled(self.enabled)
             .pending(pending)
             .stoppable(pending)
@@ -1326,7 +1350,7 @@ impl<'a> Chat<'a> {
             .submit_now(self.sends_now)
             .submission(self.submission)
             .mentions(&mentions)
-            .commands(self.slash_commands)
+            .commands(&commands)
             .accepts_files(self.accepts_files && editing.is_none())
             .allows_empty_submit(uploaded);
         if !files.is_empty() {
@@ -1408,8 +1432,13 @@ impl<'a> Chat<'a> {
             egui::Modifiers::COMMAND,
             egui::Key::Enter,
         ));
-        composer =
-            composer.menu_sections(self.menu_sections(assistant, steers, with_modifier, &chord));
+        composer = composer.menu_sections(self.menu_sections(
+            &commands,
+            assistant,
+            steers,
+            with_modifier,
+            &chord,
+        ));
         if let Some(start) = self.start_controls.as_mut() {
             composer = composer.start_controls(|ui, controls| start(ui, controls));
         }
@@ -1418,6 +1447,9 @@ impl<'a> Chat<'a> {
         }
         let shown = composer.show(ui);
         state.text_id = Some(shown.response.id);
+        if let Some(id) = shown.ran.clone() {
+            out.run_command(id);
+        }
         if let Some(list) = listed {
             if let Some(id) = list.removed {
                 // A queued message's own file goes on Save; the host removes a draft's.
@@ -1536,9 +1568,31 @@ impl<'a> Chat<'a> {
                 state.with_modifier = on;
                 out.sends_with_modifier_changed = Some(on);
             }
+            Some(ComposerMenuEvent::Chosen(id))
+                if commands
+                    .iter()
+                    .any(|command| command.runs && command.id == id) =>
+            {
+                out.run_command(id);
+            }
             Some(event) => out.menu = Some(event),
             None => {}
         }
+    }
+
+    /// The commands `/` completes: the host's, then `/settings` while the header offers AI
+    /// settings, unless the host has a command of that name (RC-CHAT-5.4).
+    fn chat_commands(&self) -> Vec<ComposerSuggestion> {
+        let mut commands = self.slash_commands.to_vec();
+        let taken = commands.iter().any(|c| c.label == SETTINGS_COMMAND);
+        if self.header_buttons.settings && !taken {
+            commands.push(
+                ComposerSuggestion::new(SETTINGS_COMMAND_ID, SETTINGS_COMMAND)
+                    .description(strings::CHAT_SETTINGS_COMMAND)
+                    .runs(true),
+            );
+        }
+        commands
     }
 
     /// Whether the chat may drive an assistant: a standard chat leaves out Stop, the queue,
@@ -1551,6 +1605,7 @@ impl<'a> Chat<'a> {
     /// (RC-CHAT-4.7).
     fn menu_sections(
         &self,
+        commands: &[ComposerSuggestion],
         assistant: bool,
         steers: bool,
         with_modifier: bool,
@@ -1558,18 +1613,20 @@ impl<'a> Chat<'a> {
     ) -> Vec<ComposerMenuSection> {
         let preset_default = self.preset == ChatPreset::Assistant;
         let mut sections = Vec::new();
-        if self.show_command_menu.unwrap_or(preset_default) && !self.slash_commands.is_empty() {
-            let items = self
-                .slash_commands
+        if self.show_command_menu.unwrap_or(preset_default) && !commands.is_empty() {
+            let items = commands
                 .iter()
                 .map(|command| {
                     let mut item =
-                        ComposerMenuItem::new(command.id.clone(), format!("/{}", command.label))
-                            .action(ComposerAction::InsertPill(MessageToken::new(
-                                TokenKind::Command,
-                                command.id.clone(),
-                                command.label.clone(),
-                            )));
+                        ComposerMenuItem::new(command.id.clone(), format!("/{}", command.label));
+                    // A command that runs is reported; the others insert their pill.
+                    if !command.runs {
+                        item = item.action(ComposerAction::InsertPill(MessageToken::new(
+                            TokenKind::Command,
+                            command.id.clone(),
+                            command.label.clone(),
+                        )));
+                    }
                     if let Some(description) = &command.description {
                         item = item.description(description.clone());
                     }

@@ -99,7 +99,7 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   right before it) removes it whole and announces "Maria Santos removed" politely. Pills move
   with edits before them.
 - **4.4** Mention and command completions: with `mentions` or `commands`
-  (`ComposerSuggestion`: id, label, description, initials, color key), typing `@` or `/` at a
+  (`ComposerSuggestion`: id, label, description, initials, color key, `runs`), typing `@` or `/` at a
   line's start or after a space opens a list ("Suggestions") of the suggestions whose label the
   query typed after it matches (each word of the query starts a word of the label); people show
   their avatar, commands `/label` and their description. It opens only while the text box has
@@ -107,7 +107,9 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   Enter or Tab insert it as a pill followed by a space in place of the trigger and query; Escape
   closes it until the next edit or caret move. Typing that arrives in the same frame after the
   choosing key lands after the pill, the next frame. The text box reports the list as its popup,
-  expanded state and active descendant.
+  expanded state and active descendant. A command that `runs` (`onRun`) inserts nothing when
+  chosen: the trigger and query go, the caret stays in the text box, and the response reports
+  its id in `ran`.
 - **4.6** Markdown shortcuts: Ctrl+B (Cmd+B) wraps the selection in `**` and Ctrl+I in `_`,
   keeping the wrapped text selected, or puts a pair around the caret.
 - **4.8** Sending: the message goes out with its pills; a message of references alone is not

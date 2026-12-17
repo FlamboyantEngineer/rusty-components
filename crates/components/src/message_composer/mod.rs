@@ -27,7 +27,7 @@ pub use message::{ComposerMessage, MessageToken, TokenKind};
 use crate::completion::set_caret;
 use crate::{
     Announcer, Politeness, Submission,
-    field::{FrameState, ValidationStatus, control_frame_shapes},
+    field::{FrameState, ValidationStatus, frame_shapes},
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
@@ -53,6 +53,9 @@ pub struct ComposerSuggestion {
     pub initials: Option<String>,
     /// The key that picks a person's avatar color.
     pub color_key: Option<String>,
+    /// A command that runs when picked: the composer removes the typed trigger and query and
+    /// reports it in [`MessageComposerResponse::ran`] instead of inserting a pill (`onRun`).
+    pub runs: bool,
 }
 
 impl ComposerSuggestion {
@@ -64,12 +67,20 @@ impl ComposerSuggestion {
             description: None,
             initials: None,
             color_key: None,
+            runs: false,
         }
     }
 
     /// A note under the label.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// Runs the command when picked instead of inserting its pill
+    /// ([`MessageComposerResponse::ran`], `onRun`, RC-MESSAGE-COMPOSER-4.4).
+    pub fn runs(mut self, runs: bool) -> Self {
+        self.runs = runs;
         self
     }
 }
@@ -188,6 +199,7 @@ pub struct MessageComposer<'a> {
     value: Option<&'a mut ComposerMessage>,
     default_value: ComposerMessage,
     persist_key: Option<String>,
+    chat: bool,
     label: Option<String>,
     placeholder: Option<String>,
     min_rows: usize,
@@ -240,6 +252,8 @@ pub struct MessageComposerResponse {
     pub dropped: Vec<egui::DroppedFileHandle>,
     /// A "+" menu item the reader chose.
     pub menu: Option<ComposerMenuEvent>,
+    /// A command that runs ([`ComposerSuggestion::runs`]) was picked from the `/` list, by id.
+    pub ran: Option<String>,
     /// The draft changed this frame.
     pub changed: bool,
     /// The draft after this frame.
@@ -256,6 +270,7 @@ impl<'a> MessageComposer<'a> {
             value: None,
             default_value: ComposerMessage::default(),
             persist_key: None,
+            chat: false,
             label: None,
             placeholder: None,
             min_rows: 1,
@@ -379,6 +394,13 @@ impl<'a> MessageComposer<'a> {
     /// (RC-MESSAGE-COMPOSER-3.9).
     pub fn submission(mut self, submission: Submission) -> Self {
         self.submission = submission;
+        self
+    }
+
+    /// Draws the composer as a chat's (`.ui-chat__composer`): one box rounded to `radius_xl` with
+    /// 8px padding, its buttons round and the "+" and attach buttons outlined.
+    pub(crate) fn chat_style(mut self) -> Self {
+        self.chat = true;
         self
     }
 
@@ -705,10 +727,12 @@ impl<'a> MessageComposer<'a> {
         // The frame and what it holds.
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let top_left = ui.cursor().min;
+        // In a chat `.ui-chat__composer.ui-message-composer { padding: 8px }`.
+        let padding = if self.chat { 8.0 } else { PADDING };
         let frame_slot = ui.painter().add(Shape::Noop);
         let inner_rect = Rect::from_min_size(
-            top_left + vec2(PADDING + 1.0, PADDING + 1.0),
-            vec2(width - 2.0 * (PADDING + 1.0), f32::INFINITY),
+            top_left + vec2(padding + 1.0, padding + 1.0),
+            vec2(width - 2.0 * (padding + 1.0), f32::INFINITY),
         );
         let mut inner = ui.new_child(
             UiBuilder::new()
@@ -884,7 +908,8 @@ impl<'a> MessageComposer<'a> {
                 if let Some(key) = picked
                     && let Some(found) = found.iter().find(|s| s.id == key)
                 {
-                    chosen = Some((at, caret, MessageToken::new(kind, &found.id, &found.label)));
+                    let token = MessageToken::new(kind, &found.id, &found.label);
+                    chosen = Some((at, caret, token, found.runs));
                 }
                 active_row = shown.active_row;
             }
@@ -898,8 +923,15 @@ impl<'a> MessageComposer<'a> {
                 set_caret(ui, control_id, &message.text, at + 1);
             }
         }
-        if let Some((at, caret, token)) = chosen {
-            let after = message.insert_token(at, caret, token);
+        let mut ran = None;
+        if let Some((at, caret, token, runs)) = chosen {
+            let after = if runs {
+                message.replace(at, caret, "");
+                ran = Some(token.id);
+                at
+            } else {
+                message.insert_token(at, caret, token)
+            };
             set_caret(ui, control_id, &message.text, after);
             memory.active = None;
             memory.selection = None;
@@ -938,6 +970,7 @@ impl<'a> MessageComposer<'a> {
         };
         let own_menu = !self.menu_sections.is_empty() && !memory.host_menu;
         let mut controls = ComposerControls {
+            chat: self.chat,
             compact: memory.compact,
             enabled,
             accepts_files: self.accepts_files,
@@ -1001,7 +1034,7 @@ impl<'a> MessageComposer<'a> {
             top_left,
             egui::pos2(
                 top_left.x + width,
-                inner.min_rect().bottom() + PADDING + 1.0,
+                inner.min_rect().bottom() + padding + 1.0,
             ),
         );
         let pointer_in = ui
@@ -1019,8 +1052,15 @@ impl<'a> MessageComposer<'a> {
         memory.root = root;
 
         // The frame: the field's, accented while editing, dashed while files hover.
-        let mut shapes = control_frame_shapes(
+        // In a chat the composer is one rounded box (`border-radius: var(--ref-radius-xl)`).
+        let corner = rusty_theme::radius(if self.chat {
+            theme.tokens.radius_xl
+        } else {
+            theme.tokens.radius
+        });
+        let mut shapes = frame_shapes(
             root,
+            corner,
             &theme,
             FrameState {
                 focused: text_focused,
@@ -1029,7 +1069,6 @@ impl<'a> MessageComposer<'a> {
                 ..FrameState::default()
             },
         );
-        let corner = rusty_theme::radius(theme.tokens.radius);
         if drop_target {
             shapes.push(Shape::rect_filled(
                 root.shrink(1.0),
@@ -1155,6 +1194,7 @@ impl<'a> MessageComposer<'a> {
             attach,
             dropped,
             menu: events.menu,
+            ran,
             changed,
             draft,
             compact: memory.compact,

@@ -38,6 +38,7 @@ struct Host {
     attaches: u32,
     compact: bool,
     tokens: Vec<MessageToken>,
+    ran: Vec<String>,
 }
 
 fn host() -> Host {
@@ -73,7 +74,10 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     ComposerSuggestion::new("u1", "Ana Lopez"),
                     ComposerSuggestion::new("u2", "Ben Okafor"),
                 ];
-                let commands = [ComposerSuggestion::new("c1", "summarize")];
+                let commands = [
+                    ComposerSuggestion::new("c1", "summarize"),
+                    ComposerSuggestion::new("c2", "settings").runs(true),
+                ];
                 let (people, commands): (&[ComposerSuggestion], &[ComposerSuggestion]) =
                     if host.rich {
                         (&people, &commands)
@@ -120,6 +124,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 host.tokens
                     .extend(out.submitted.iter().flat_map(|m| m.tokens.clone()));
                 host.sent.extend(out.submitted.map(|m| m.text));
+                host.ran.extend(out.ran);
                 host.sent_now.extend(out.submitted_now.map(|m| m.text));
                 if let Some(message) = out.saved {
                     host.saved.push(message.text);
@@ -488,4 +493,26 @@ fn markdown_keys_wrap_the_selection() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::B);
     harness.run_steps(3);
     assert_eq!(harness.state().draft.text, "**bold**");
+}
+
+// RC-MESSAGE-COMPOSER-4.4: a command that runs is reported and leaves nothing in the draft.
+#[test]
+fn a_running_command_inserts_nothing() {
+    let mut state = host();
+    state.rich = true;
+    let mut harness = harness(state);
+    harness.run_steps(2);
+    type_message(&mut harness, "Hi /sett");
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::ListBox, "Suggestions");
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().ran, ["c2"]);
+    assert_eq!(harness.state().draft.text, "Hi ");
+    assert!(harness.state().draft.tokens.is_empty());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .is_focused()
+    );
 }

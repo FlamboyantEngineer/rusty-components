@@ -3129,6 +3129,31 @@ fn lab_models() -> Vec<rusty_components::ChatModelOption> {
     ]
 }
 
+/// The chat lab's models, as ui-components' Chat lab lists them (`labModels`): no glyphs.
+fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
+    use rusty_components::ChatModelOption;
+    vec![
+        ChatModelOption::new("swift", "Swift")
+            .description("Quick answers to everyday questions")
+            .efforts(["low", "medium"])
+            .default_effort("low"),
+        ChatModelOption::new("balanced", "Balanced")
+            .description("Thoughtful answers for most work")
+            .default_effort("medium"),
+        ChatModelOption::new("deep", "Deep")
+            .description("Careful reasoning for hard problems")
+            .badge("New")
+            .efforts(["medium", "high"])
+            .default_effort("high"),
+        ChatModelOption::new("classic", "Classic")
+            .description("Answers straight away, without reasoning")
+            .efforts(Vec::<String>::new()),
+        ChatModelOption::new("max", "Max")
+            .badge("Preview")
+            .disabled(Some("Not available in this workspace")),
+    ]
+}
+
 fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
     use rusty_components::ChatEffortOption;
     vec![
@@ -3543,29 +3568,77 @@ fn chat_message(
     rusty_components::ChatMessageData::new(id, author, at, vec![chat_text(text)])
 }
 
+/// The assistant chat's opening turn, as ui-components' preset lab opens: a question, then a
+/// reply with its reasoning, the command it ran and an answer with a code block.
+fn look_reply() -> (
+    rusty_components::ChatMessageData,
+    rusty_components::ChatMessageData,
+) {
+    use rusty_components::{
+        ChatPart, ChatReasoningPart, ChatToolCallPart, ChatToolKind, ReasoningFormat,
+        ReasoningStatus, ToolCallData, ToolCallStatus, ToolGrouping,
+    };
+    let question = chat_message(
+        "look-ask",
+        Some("me"),
+        "2026-03-02T09:58:00Z",
+        "Add a dark mode toggle to the settings page.",
+    );
+    let mut call = ToolCallData::new("look-search", "run_command");
+    call.label = Some("Ran".to_owned());
+    call.target = Some("grep -rl ThemeProvider src".to_owned());
+    call.kind = ChatToolKind::Command;
+    call.status = ToolCallStatus::Succeeded;
+    call.duration_ms = Some(300);
+    call.args = Some(r#"{"command":"grep -rl ThemeProvider src"}"#.to_owned());
+    call.result = Some("src/layout.tsx".to_owned());
+    let answer = [
+        "The theme provider is already set up in `src/layout.tsx`, so the toggle only has to call `setTheme`.",
+        "",
+        "**Changes**",
+        "",
+        "- Added `src/mode-toggle.tsx` with a Light and Dark option.",
+        "- Put `<ModeToggle />` next to the Appearance heading in `src/settings/page.tsx`.",
+        "",
+        "```tsx",
+        "const { setTheme } = useTheme();",
+        "",
+        "export function ModeToggle() {",
+        "  return <Switch onChange={(dark) => setTheme(dark ? 'dark' : 'light')}>Dark mode</Switch>;",
+        "}",
+        "```",
+    ]
+    .join("\n");
+    let reply = rusty_components::ChatMessageData::new(
+        "look-reply",
+        Some("assistant"),
+        "2026-03-02T09:59:00Z",
+        vec![
+            ChatPart::Reasoning(ChatReasoningPart {
+                id: "look-thought".to_owned(),
+                text: "I need to know how themes are set up before I add a toggle. If a theme \
+                    provider is already in the layout, the toggle only has to call `setTheme`."
+                    .to_owned(),
+                title: None,
+                status: ReasoningStatus::Complete,
+                duration_ms: Some(4000),
+                format: ReasoningFormat::Markdown,
+            }),
+            ChatPart::ToolCall(ChatToolCallPart {
+                call,
+                grouping: ToolGrouping::Standalone,
+                default_expanded: None,
+            }),
+            chat_text(&answer),
+        ],
+    );
+    (question, reply)
+}
+
 impl ChatSamples {
     fn new() -> Self {
         use rusty_components::{ChatDelivery, ChatReaction};
-        let mut question = chat_message(
-            "a1",
-            Some("me"),
-            "2026-03-02T09:58:00Z",
-            "Plan a three-day walking trip along the coast.",
-        );
-        question.delivery = Some(ChatDelivery::Read);
-        let mut answer = rusty_components::ChatMessageData::streaming_reply(
-            "a2",
-            "assistant",
-            "2026-03-02T09:58:30Z",
-        );
-        for event in stream_script() {
-            let _ = rusty_components::reduce_chat_stream(&mut answer, &event, &stream_context());
-        }
-        approve_stream_call(
-            &mut answer,
-            ApprovalDecision::Approved,
-            ToolCallStatus::Succeeded,
-        );
+        let (question, answer) = look_reply();
         let mut people = vec![
             chat_message(
                 "p1",
@@ -3595,44 +3668,17 @@ impl ChatSamples {
         people[1].reactions = vec![ChatReaction::by("👍", ["ana", "me"])];
         people[2].delivery = Some(ChatDelivery::Read);
         people[3].reply_to = Some("p3".to_owned());
-        let mut samples = Self {
+        Self {
             assistant: vec![question, answer],
             people,
             streaming: None,
-            hold: true,
-            queue: vec![
-                rusty_components::ChatQueuedMessage::new(
-                    "queued-1",
-                    "Which day has the best views?",
-                ),
-                rusty_components::ChatQueuedMessage {
-                    attachments: vec![chat_file("cove-notes", "cove-notes.txt")],
-                    ..rusty_components::ChatQueuedMessage::new(
-                        "queued-2",
-                        "And where can we stay near the second cove?",
-                    )
-                },
-            ],
+            hold: false,
+            queue: Vec::new(),
             sent: 0,
             events: Vec::new(),
-            files: vec![chat_file("route", "route.txt"), {
-                let mut failed = chat_file("packing", "packing-list.txt");
-                failed.error = Some("The upload failed".to_owned());
-                failed
-            }],
+            files: Vec::new(),
             uploads: Vec::new(),
-        };
-        // A reply runs, held partway, so the queue waits for it.
-        samples.start_turn("How long is each day's walk?", None, 0.0);
-        if let Some((script, _)) = samples.streaming.as_mut() {
-            let partial: Vec<_> = script.drain(..12).collect();
-            if let Some(reply) = samples.assistant.last_mut() {
-                for event in &partial {
-                    let _ = rusty_components::reduce_chat_stream(reply, event, &stream_context());
-                }
-            }
         }
-        samples
     }
 
     /// Sends the reader's message as the next turn and starts the assistant's reply.
@@ -3741,7 +3787,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Assistant chat",
-        "The assistant preset: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it. Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header's buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host.",
+        "The assistant preset with its defaults, as ui-components' Presets lab shows it: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it (Hold the reply keeps it running). Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header shows no title or avatars, only its buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host. Typing /settings in the composer (or picking it in the + menu) opens the same AI settings.",
         |ui| {
             let pending = samples.streaming.is_some();
             let commands = [
@@ -3750,25 +3796,25 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 rusty_components::ComposerSuggestion::new("plan", "plan")
                     .description("Draft a day-by-day plan"),
             ];
+            let models = chat_lab_models();
+            let efforts = lab_efforts();
             let pair = [participants[0].clone(), participants[3].clone()];
             let out =
                 rusty_components::Chat::new("lab-chat-assistant", &samples.assistant, &pair, "me")
                     .conversation("trip")
                     .preset(rusty_components::ChatPreset::Assistant)
-                    .variants(ChatVariant::Bubble, ChatVariant::Plain)
                     .now(CHAT_NOW)
                     .height(560.0)
                     .composer(true)
-                    .placeholder("Ask about the trip")
+                    .placeholder("Ask the planner, or type / for a command")
                     .pending(pending)
                     .replies(true)
-                    .feedback(["Accurate", "Clear", "Too long"])
                     .approvals(true, true, false)
                     .searchable(true)
                     .settings_button(true)
                     .history_button(true)
                     .new_chat_button(true)
-                    .title("Trip planner")
+                    .label("Conversation with the trip planner")
                     .queue(&samples.queue)
                     .accepts_files(true)
                     .attachments(&samples.files)
@@ -3776,7 +3822,17 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                     .queue_steers(true)
                     .sends_now(true)
                     .commands(&commands)
-                    .disclaimer("Answers can be wrong. Check opening times before you go.")
+                    .composer_end_controls(|ui, controls| {
+                        let _ = controls.model_picker(
+                            ui,
+                            rusty_components::ChatModelPicker::new(
+                                "lab-chat-assistant-picker",
+                                &models,
+                            )
+                            .efforts(&efforts)
+                            .default_model("balanced"),
+                        );
+                    })
                     .show(ui);
             // Files upload for a second and a half; sent files leave the composer.
             for (id, done) in &samples.uploads {
