@@ -159,7 +159,8 @@ impl InlineError {
             self.tone.color(&theme)
         };
         let font = theme.font(tokens.font_size, Weight::Regular);
-        let line_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        // `line-height: inherit`: the document's 1.5 (RC-THEME-3.2).
+        let line_height = theme.line_height(font.size);
         let glyph = tokens.icon_size_lg;
         // padding-inline-start: glyph + 6px.
         let indent = glyph + 6.0;
@@ -178,8 +179,12 @@ impl InlineError {
                     ui.horizontal_wrapped(|ui| {
                         // margin-inline-end: 0.25em after each part, plus the word space.
                         ui.spacing_mut().item_spacing = vec2(tokens.font_size * 0.5, 0.0);
-                        let message =
-                            ui.label(RichText::new(&self.message).font(font).color(color));
+                        let message = ui.label(
+                            RichText::new(&self.message)
+                                .font(font)
+                                .color(color)
+                                .line_height(Some(line_height)),
+                        );
                         let (role, live) = if self.tone == Tone::Danger && !self.pending {
                             (AkRole::Alert, Live::Assertive)
                         } else {
@@ -431,10 +436,16 @@ impl Banner {
             ui.spacing_mut().item_spacing.y = 2.0;
             let strong = theme.font(tokens.font_size_md, Weight::Strong);
             let regular = theme.font(tokens.font_size_md, Weight::Regular);
+            // `.ui-banner { line-height: 1.4 }`; an inline banner inherits the document's 1.5.
+            let ratio = if self.inline { 1.5 } else { 1.4 };
+            let line_height = Some(tokens.font_size_md * ratio);
             if self.inline {
                 // One run of text: the title, 4 pixels, then the description.
                 let mut job = egui::text::LayoutJob::default();
-                let format = |font| egui::TextFormat::simple(font, theme.text());
+                let format = |font| egui::TextFormat {
+                    line_height,
+                    ..egui::TextFormat::simple(font, theme.text())
+                };
                 if !self.title.is_empty() {
                     job.append(&self.title, 0.0, format(strong));
                 }
@@ -446,13 +457,19 @@ impl Banner {
                 return;
             }
             if !self.title.is_empty() {
-                ui.label(RichText::new(&self.title).font(strong).color(theme.text()));
+                ui.label(
+                    RichText::new(&self.title)
+                        .font(strong)
+                        .color(theme.text())
+                        .line_height(line_height),
+                );
             }
             if !self.description.is_empty() {
                 ui.label(
                     RichText::new(&self.description)
                         .font(regular)
-                        .color(theme.text()),
+                        .color(theme.text())
+                        .line_height(line_height),
                 );
             }
         });
@@ -802,14 +819,16 @@ impl EmptyState {
                         Heading::new(self.title.as_str(), level)
                             .font(theme.font(tokens.font_size, Weight::Strong))
                             .color(theme.text())
-                            .italics(true),
+                            .italics(true)
+                            .line_height(theme.line_height(tokens.font_size)),
                     );
                 }
                 if !self.description.is_empty() {
                     let text = RichText::new(&self.description)
                         .font(theme.font(tokens.font_size, Weight::Regular))
                         .color(theme.muted())
-                        .italics();
+                        .italics()
+                        .line_height(Some(theme.line_height(tokens.font_size)));
                     let label = if self.small {
                         egui::Label::new(text)
                     } else {

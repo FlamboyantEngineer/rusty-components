@@ -28,6 +28,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   shows. The text, number, select, combobox, date and time and people fields
   pass their `density` to their field.
 - **1.6** A field is 280 px wide by default, never wider than its space; `width` sets it.
+- **1.8** The label, description and message lines are `line-height: 1.5` of their type
+  (RC-THEME-3.2): a medium label takes a 20 px line, the kept message line 18 px.
 - **1.7** `help` shows inline under the control, before the description, in the same type, and
   describes the control too. `help_button(true)` (`showHelpButton`, off by default, as in
   ui-components) instead draws a help button one size below the field's after the control,

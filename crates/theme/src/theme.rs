@@ -87,6 +87,19 @@ impl Theme {
         FontId::new(size, weight.family())
     }
 
+    /// The height of a line of text at `size`: `line-height: 1.5`, which the reference document
+    /// sets on its root and every text inherits (RC-THEME-3.1).
+    pub fn line_height(&self, size: f32) -> f32 {
+        (size * 1.5).round()
+    }
+
+    /// What egui adds to a line of text at `size` to make it [`Theme::line_height`] tall: egui
+    /// lines are as tall as Geist's ascent plus descent (1.005 em + 0.295 em, each rounded).
+    pub fn leading(&self, size: f32) -> f32 {
+        let row = (size * 1.005).round() + (size * 0.295).round();
+        (self.line_height(size) - row).max(0.0)
+    }
+
     /// The type of a control of `size`.
     pub fn control_font(&self, size: Size, weight: Weight) -> FontId {
         self.font(size.font_size(self.tokens), weight)

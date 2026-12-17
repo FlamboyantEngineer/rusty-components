@@ -52,5 +52,6 @@ same props, text and sizes on both sides; leave out what one library cannot draw
 ## Known floors
 
 egui shapes text a few percent narrower than Chromium and has no font features (tabular
-numbers), so text-heavy cases never reach 0%. Its lines are as tall as the font's ascent plus
-descent, not CSS's `line-height`, so stacked text drifts a few pixels per line.
+numbers), so text-heavy cases never reach 0%. Text lines follow CSS's `line-height: 1.5`
+(RC-THEME-3.2), but glyph ink measures a pixel or two shorter and sits a pixel or two lower in
+its line than Chromium draws it, so text-only rows often show 2 px notes on their top and height.
