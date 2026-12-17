@@ -509,7 +509,7 @@ fn a_running_command_inserts_nothing() {
     harness.run_steps(3);
     assert_eq!(harness.state().ran, ["c2"]);
     assert_eq!(harness.state().draft.text, "Hi ");
-    assert!(harness.state().draft.tokens.is_empty());
+    assert_eq!(harness.state().draft.tokens, Vec::new());
     assert!(
         harness
             .get_by_role_and_label(Role::MultilineTextInput, "Message")
