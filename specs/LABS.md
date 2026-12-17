@@ -17,6 +17,12 @@
 - **1.5** `--parity <case>` natively, or `?parity=<case>` on the web, draws only that pixel-parity
   case (`labs/src/parity.rs`, the ids of `tools/pixel-parity/cases.json`) on the canvas color with
   a 16 px margin and no bar, for the pixel comparison of RC-LABS-3.2.
+- **1.6** A lab with two or more sections shows an outline of them (the `Outline` widget, named
+  "Lab sections") in a column at the window's left when the window is at least 960 px wide, as
+  ui-components' labs do (`UIC-LABS-2.6`). It lists the section titles in page order, a section
+  drawn inside another nested under it, and follows the page as the lab redraws. Following an
+  entry scrolls the page so its title sits just under the top; otherwise scroll tracking marks
+  the section being read. A narrower window or a lab with fewer sections shows no outline.
 
 ## RC-LABS-2 Web labs
 
