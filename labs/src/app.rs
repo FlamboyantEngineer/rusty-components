@@ -404,7 +404,7 @@ mod tests {
         outline.open(Lab::Button);
         assert_eq!(outline.current.as_deref(), Some("0:Only"));
         outline.open(Lab::Link);
-        assert!(outline.headings.is_empty());
+        assert_eq!(outline.headings, Vec::<OutlineHeading>::new());
         assert_eq!(outline.current, None);
     }
 
