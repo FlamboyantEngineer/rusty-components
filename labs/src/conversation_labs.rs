@@ -26,6 +26,7 @@ use crate::section::{caption, section};
 /// What the conversation samples keep between frames.
 #[derive(Debug, Default)]
 pub struct ConversationState {
+    reference_opened: Option<String>,
     posted: Vec<String>,
     slow_save: Option<(String, f64)>,
     fail_next: bool,
@@ -2542,6 +2543,8 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
             record_parts(&mut samples.events, "answer", &response);
         },
     );
+    crate::reference_lab::reference_links(ui, &mut state.reference_opened);
+    let samples = state.parts.get_or_insert_with(PartsSamples::new);
     section(
         ui,
         "Finished reply",

@@ -23,8 +23,9 @@ pub use parse::{
 };
 
 use crate::{
-    ChatSource, Checkbox, ColumnAlign, Image, MessageToken, ProseColumn, ProseRow, ProseTable,
-    Separator, TokenKind,
+    ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
+    ProseRow, ProseTable, Separator, TokenKind,
+    chat_parts::resolve_reference,
     chat_sources::{CitationPiece, citation_card, split_citation_markers},
     chat_text_tokens::{
         TokenPiece, list_text_tokens, restore_token_labels, split_token_markers, token_format,
@@ -32,6 +33,7 @@ use crate::{
     },
     common::memory::memo,
     inline_links::{InlineLink, interact_links_with},
+    message_reference::{ChipIcon, ChipLayout, MessageReferencePresentation, paint_icons},
     safe_url::is_safe_url,
 };
 
@@ -99,6 +101,7 @@ pub struct Markdown<'a> {
     render_block: Option<MarkdownRenderBlock<'a>>,
     citations: &'a [ChatSource],
     tokens: &'a [MessageToken],
+    references: Option<MessageReferenceResolver<'a>>,
 }
 
 /// What a Markdown widget keeps between frames, in temp memory.
@@ -132,6 +135,8 @@ struct Context<'c, 'r> {
     citations: &'c [ChatSource],
     /// The pills of the source's token markers: their text and kind, by position.
     pills: Vec<(String, TokenKind)>,
+    /// The host's presentation of each pill that is a record reference, by position.
+    chips: Vec<Option<(String, MessageReferencePresentation)>>,
     /// A counter that keys the links, images and tables in drawing order.
     next: usize,
 }
@@ -157,7 +162,14 @@ impl<'a> Markdown<'a> {
             render_block: None,
             citations: &[],
             tokens: &[],
+            references: None,
         }
+    }
+
+    /// Draws reference tokens as record chips with what `resolve` returns (RC-CHAT-PARTS-2.4).
+    pub(crate) fn references(mut self, resolve: Option<MessageReferenceResolver<'a>>) -> Self {
+        self.references = resolve;
+        self
     }
 
     /// Draws `tokens`, byte ranges of a text source, as pills (RC-CHAT-PARTS-2.3).
@@ -201,6 +213,7 @@ impl<'a> Markdown<'a> {
         let document = self.document(ui, id);
         let mut state: State = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let pills = self.pills();
+        let chips = self.chips();
         let mut context = Context {
             theme: &theme,
             id,
@@ -211,6 +224,7 @@ impl<'a> Markdown<'a> {
             clicked: None,
             citations: self.citations,
             pills,
+            chips,
             next: 0,
         };
         let inner = ui.scope_builder(
@@ -245,6 +259,22 @@ impl<'a> Markdown<'a> {
             response: inner.response,
             document,
             clicked_link: clicked,
+        }
+    }
+
+    /// The tokens' chips, in the order their markers number them: the label a record reference
+    /// shows and its presentation, when the host gives one.
+    fn chips(&self) -> Vec<Option<(String, MessageReferencePresentation)>> {
+        match self.source {
+            MarkdownSource::Text(text) => list_text_tokens(text, self.tokens)
+                .into_iter()
+                .map(|token| {
+                    let presentation = resolve_reference(self.references, token)?;
+                    let label = presentation.label.clone().unwrap_or(token.label.clone());
+                    Some((label, presentation))
+                })
+                .collect(),
+            MarkdownSource::Document(_) => Vec::new(),
         }
     }
 
@@ -605,7 +635,7 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
 
 /// One run of inline content: text laid out with its styles, or an image drawn on its own line.
 enum Piece {
-    Text(LayoutJob, Vec<InlineLink>),
+    Text(LayoutJob, Vec<InlineLink>, Vec<ChipIcon>),
     Image { src: String, alt: String },
 }
 
@@ -625,7 +655,7 @@ fn draw_inlines(
     let mut response = None;
     for piece in pieces {
         match piece {
-            Piece::Text(mut job, links) => {
+            Piece::Text(mut job, links, icons) => {
                 job.wrap.max_width = width;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                 let (rect, text) = ui.allocate_exact_size(
@@ -653,6 +683,8 @@ fn draw_inlines(
                 {
                     context.clicked = Some(links[index].href.clone());
                 }
+                let icons_key = context.key();
+                paint_icons(ui, context.theme, &galley, rect.min, &icons, icons_key);
                 ui.painter().galley(rect.min, galley, context.theme.text());
                 response = Some(response.map_or(text.clone(), |all: Response| all.union(text)));
             }
@@ -708,6 +740,7 @@ fn layout_inlines(
     let mut pieces = Vec::new();
     let mut job = LayoutJob::default();
     let mut links: Vec<InlineLink> = Vec::new();
+    let mut icons: Vec<ChipIcon> = Vec::new();
     let mut chars = 0;
     // The link being laid out: its index in `links`.
     let mut open_link: Vec<Option<usize>> = Vec::new();
@@ -787,6 +820,38 @@ fn layout_inlines(
                     let text = match run {
                         TokenPiece::Text(text) => text,
                         TokenPiece::Token(index) => {
+                            if let Some(Some((label, presentation))) = context.chips.get(index) {
+                                let base =
+                                    token_format(theme, TokenKind::Reference, format(style, false));
+                                let mut chip = ChipLayout::default();
+                                chip.append(
+                                    theme,
+                                    &base,
+                                    label,
+                                    presentation,
+                                    !in_link,
+                                    &mut chars,
+                                );
+                                if let Some(Some(open)) = open_link.last() {
+                                    let link = &mut links[*open];
+                                    link.chars.end = chars;
+                                    link.text.push_str(&crate::message_reference::chip_text(
+                                        label,
+                                        presentation,
+                                    ));
+                                }
+                                for section in &chip.job.sections {
+                                    job.append(
+                                        &chip.job.text
+                                            [section.byte_range.start.0..section.byte_range.end.0],
+                                        section.leading_space,
+                                        section.format.clone(),
+                                    );
+                                }
+                                links.extend(chip.links);
+                                icons.extend(chip.icons);
+                                continue;
+                            }
                             let (label, kind) = &context.pills[index];
                             append(
                                 &mut job,
@@ -916,6 +981,7 @@ fn layout_inlines(
                         pieces.push(Piece::Text(
                             std::mem::take(&mut job),
                             std::mem::take(&mut links),
+                            std::mem::take(&mut icons),
                         ));
                         chars = 0;
                     }
@@ -969,7 +1035,7 @@ fn layout_inlines(
         }
     }
     if !job.text.is_empty() || pieces.is_empty() {
-        pieces.push(Piece::Text(job, links));
+        pieces.push(Piece::Text(job, links, icons));
     }
     let _ = tokens;
     pieces

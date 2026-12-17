@@ -12,8 +12,7 @@ the parts and records the reader's approvals, retries and applied code, which th
 reports by message and part id.
 
 Not ported: Markdown's streaming mode (a
-streaming text part is busy and draws its text as it stands), record reference chips
-(`getReference`: a reference token draws as a pill of its label), the animated running kind
+streaming text part is busy and draws its text as it stands), the animated running kind
 glyph on a group, DOM ids, hook classes and caller attributes.
 
 ## RC-CHAT-PARTS-1 Parts
@@ -41,6 +40,12 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   are ignored. In Markdown the pill takes the place of the token wherever Markdown reads it as text;
   in code it shows as its text. The text's own interlinear annotation characters (U+FFF9 to U+FFFB)
   are dropped, so no text can spell a token.
+- **2.4** Record references: with `.references(resolve)` (`getReference`), a token of kind
+  `Reference` draws as a record chip (RC-MESSAGE-REFERENCE-1) in both formats, tinted as a pill,
+  with what `resolve` returns for its id and label: its label override, name, icon, label link,
+  icon links and description; without `resolve`, or when it returns nothing, it draws as a pill of
+  its label. Inside a Markdown link the chip drops its label link and icon links, so no link nests
+  in another.
 
 ## RC-CHAT-PARTS-3 Agent parts
 

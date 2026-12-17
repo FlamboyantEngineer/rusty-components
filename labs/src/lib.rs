@@ -38,6 +38,7 @@ mod parity;
 mod pdf_labs;
 mod people_labs;
 mod picker_labs;
+mod reference_lab;
 mod rich_text_labs;
 mod scroll_labs;
 mod section;
