@@ -1,0 +1,312 @@
+//! Behaviour of the settings view and dialog, driven through the accessibility tree as a user
+//! would.
+
+use egui::{Response, Role, Ui, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    Button, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem, SettingsPage,
+    SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Values {
+    wifi: bool,
+    bluetooth: bool,
+    motion: bool,
+}
+
+fn sections() -> Vec<SettingsSection> {
+    vec![
+        SettingsSection::new("network", "Network")
+            .description("Connections to other devices.")
+            .settings(vec![
+                SettingsItem::new("wifi", "Wi-Fi").keywords(["wireless"]),
+                SettingsItem::new("bluetooth", "Bluetooth")
+                    .description("Nearby accessories.")
+                    .group("Radios"),
+            ]),
+        SettingsSection::new("device", "Device")
+            .category("Hardware")
+            .children(vec![SettingsSection::new("display", "Display").settings(
+                vec![SettingsItem::new("motion", "Reduce motion").description("Fewer animations")],
+            )]),
+        SettingsSection::new("about", "About")
+            .category("Hardware")
+            .custom_page(true)
+            .settings(vec![SettingsItem::new("name", "Device name").wide(true)]),
+    ]
+}
+
+fn control(ui: &mut Ui, setting: &SettingsItem, values: &mut Values) -> Response {
+    match setting.id.as_str() {
+        "wifi" => ui.add(Switch::new(&mut values.wifi, "")),
+        "bluetooth" => ui.add(Switch::new(&mut values.bluetooth, "")),
+        "motion" => ui.add(Switch::new(&mut values.motion, "")),
+        _ => ui.add(Button::new("Rename")),
+    }
+}
+
+fn page(page: &mut SettingsPage<'_, '_, Values>) {
+    page.ui().label("Built in a custom layout.");
+    assert!(page.setting("name"));
+    assert!(!page.setting("missing"));
+}
+
+#[derive(Default)]
+struct ViewLab {
+    sections: Vec<SettingsSection>,
+    state: SettingsViewState,
+    values: Values,
+    changes: Vec<String>,
+}
+
+fn view_harness(width: f32, setup: impl FnOnce(&mut ViewLab)) -> Harness<'static, ViewLab> {
+    let mut lab = ViewLab {
+        sections: sections(),
+        ..ViewLab::default()
+    };
+    setup(&mut lab);
+    let mut harness = Harness::builder()
+        .with_size(vec2(width, 520.0))
+        .build_ui_state(
+            |ui, lab: &mut ViewLab| {
+                let response = SettingsView::new("settings", &lab.sections)
+                    .label("Preferences")
+                    .show_with_pages(ui, &mut lab.state, &mut lab.values, control, page);
+                lab.changes.extend(response.changed);
+            },
+            lab,
+        );
+    harness.run();
+    harness
+}
+
+// RC-SETTINGS-DIALOG-1.1, 1.2: the search box, the named tree and the first page; a section
+// without a page opens its first descendant's.
+#[test]
+fn tree_opens_pages_and_branches_stand_for_their_first_page() {
+    let mut harness = view_harness(800.0, |_| {});
+    harness.get_by_role_and_label(Role::SearchInput, "Search settings");
+    harness.get_by_role_and_label(Role::Tree, "Preferences");
+    harness.get_by_role_and_label(Role::Heading, "Network");
+    harness.get_by_label("Connections to other devices.");
+    harness.get_by_role_and_label(Role::TreeItem, "Display");
+    harness.get_by_label("Hardware");
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Device")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Heading, "Display");
+    assert_eq!(harness.state().state.current.as_deref(), Some("display"));
+}
+
+// RC-SETTINGS-DIALOG-1.3, 3.1: rows show the label, description and control, grouped; a change
+// reaches the values and names its setting, and a control that names nothing takes the label.
+#[test]
+fn rows_carry_their_controls_and_report_changes() {
+    let mut harness = view_harness(800.0, |_| {});
+    harness.get_by_label("Nearby accessories.");
+    harness.get_by_role_and_label(Role::Group, "Radios");
+    harness
+        .get_by_role_and_label(Role::Switch, "Bluetooth")
+        .click();
+    harness.run();
+    assert!(harness.state().values.bluetooth);
+    assert_eq!(harness.state().changes, ["bluetooth"]);
+}
+
+// RC-SETTINGS-DIALOG-1.4: a custom page draws its own content and its settings as default rows.
+#[test]
+fn custom_page_mixes_its_content_with_rows() {
+    let mut harness = view_harness(800.0, |lab| {
+        lab.state.open(&lab.sections, "about");
+    });
+    harness.get_by_role_and_label(Role::Heading, "About");
+    harness.get_by_label("Built in a custom layout.");
+    harness.get_by_label("Device name");
+    harness
+        .get_by_role_and_label(Role::Button, "Rename")
+        .click();
+    harness.run();
+}
+
+// RC-SETTINGS-DIALOG-2.1, 2.2: a query lists matching rows of every page under their section
+// path, with live controls, and narrows the tree; a tree row empties the query.
+#[test]
+fn search_lists_matching_rows_of_every_page() {
+    let mut harness = view_harness(800.0, |lab| lab.state.query = "motion".to_owned());
+    harness.get_by_role_and_label(Role::Group, "Search results");
+    harness.get_by_role_and_label(Role::Group, "Device › Display");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Network")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Switch, "Reduce motion")
+        .click();
+    harness.run();
+    assert!(harness.state().values.motion);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Display")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().state.query, "");
+    harness.get_by_role_and_label(Role::Heading, "Display");
+}
+
+// RC-SETTINGS-DIALOG-2.2: a query nothing matches says so, leaves out the tree and offers to
+// clear the search.
+#[test]
+fn no_match_offers_to_clear_the_search() {
+    let mut harness = view_harness(800.0, |lab| lab.state.query = "quince".to_owned());
+    assert!(
+        harness
+            .query_all_by_label("No settings match “quince”.")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_role(Role::Tree).is_none());
+    // The search box's own clear button comes first; the notice's is the last.
+    harness
+        .get_all_by_role_and_label(Role::Button, "Clear search")
+        .last()
+        .expect("the notice offers Clear search")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().state.query, "");
+    harness.get_by_role_and_label(Role::Heading, "Network");
+}
+
+// RC-SETTINGS-DIALOG-5.1: a narrow view shows the tree, then the page with Back, which returns.
+#[test]
+fn narrow_view_shows_one_part_at_a_time() {
+    let mut harness = view_harness(340.0, |_| {});
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Heading, "Network")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Network")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().state.pane, SettingsPane::Page);
+    assert!(harness.query_by_role(Role::Tree).is_none());
+    harness.get_by_role_and_label(Role::Heading, "Network");
+    harness.get_by_role_and_label(Role::Button, "Back").click();
+    harness.run();
+    assert_eq!(harness.state().state.pane, SettingsPane::Nav);
+    harness.get_by_role_and_label(Role::Tree, "Preferences");
+    let wide = view_harness(800.0, |_| {});
+    assert!(wide.query_by_role_and_label(Role::Button, "Back").is_none());
+}
+
+#[derive(Default)]
+struct DialogLab {
+    sections: Vec<SettingsSection>,
+    state: SettingsDialogState<Values>,
+    values: Values,
+    saves: usize,
+    closes: usize,
+}
+
+fn dialog_harness(mode: SettingsApplyMode) -> Harness<'static, DialogLab> {
+    let mut lab = DialogLab {
+        sections: sections(),
+        ..DialogLab::default()
+    };
+    lab.state.open = true;
+    let mut harness = Harness::builder()
+        .with_size(vec2(1000.0, 760.0))
+        .with_max_steps(12)
+        .build_ui_state(
+            move |ui, lab: &mut DialogLab| {
+                let response =
+                    SettingsDialog::new(("dialog", mode == SettingsApplyMode::Save), &lab.sections)
+                        .apply_mode(mode)
+                        .show(ui.ctx(), &mut lab.state, &mut lab.values, control);
+                lab.saves += usize::from(response.saved);
+                lab.closes += usize::from(response.closed);
+            },
+            lab,
+        );
+    harness.run();
+    harness
+}
+
+// RC-SETTINGS-DIALOG-4.1: a titled dialog with a close button and no footer; changes apply at
+// once.
+#[test]
+fn dialog_applies_changes_at_once() {
+    let mut harness = dialog_harness(SettingsApplyMode::Immediate);
+    harness.get_by_role_and_label(Role::Dialog, "Settings");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Save")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
+    harness.run();
+    assert!(harness.state().values.wifi);
+    harness.get_by_role_and_label(Role::Button, "Close").click();
+    harness.run();
+    assert!(!harness.state().state.open);
+    assert_eq!(harness.state().closes, 1);
+}
+
+// RC-SETTINGS-DIALOG-4.2: controls edit a draft; Save writes it and closes.
+#[test]
+fn save_mode_writes_the_draft_on_save() {
+    let mut harness = dialog_harness(SettingsApplyMode::Save);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Close")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
+    harness.run();
+    assert!(!harness.state().values.wifi, "the values wait for Save");
+    assert_eq!(
+        harness.state().state.draft().map(|draft| draft.wifi),
+        Some(true)
+    );
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert!(harness.state().values.wifi);
+    assert_eq!(harness.state().saves, 1);
+    assert!(!harness.state().state.open);
+}
+
+// RC-SETTINGS-DIALOG-4.2: Cancel with a changed draft asks; Stay keeps the draft, Discard drops
+// it and closes.
+#[test]
+fn save_mode_asks_before_dropping_changes() {
+    let mut harness = dialog_harness(SettingsApplyMode::Save);
+    harness.get_by_role_and_label(Role::Switch, "Wi-Fi").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    assert!(harness.state().state.open);
+    harness.get_by_role_and_label(Role::AlertDialog, "Unsaved changes");
+    harness.get_by_role_and_label(Role::Button, "Stay").click();
+    harness.run();
+    assert!(harness.state().state.open);
+    assert_eq!(
+        harness.state().state.draft().map(|draft| draft.wifi),
+        Some(true)
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Discard")
+        .click();
+    harness.run();
+    assert!(!harness.state().state.open);
+    assert!(!harness.state().values.wifi);
+    assert!(harness.state().state.draft().is_none());
+}
