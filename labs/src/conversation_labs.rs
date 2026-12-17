@@ -3540,7 +3540,31 @@ pub(crate) struct ChatSamples {
     /// The composer's files, and when each one uploading finishes.
     files: Vec<AttachmentData>,
     uploads: Vec<(String, f64)>,
+    mentions: MentionSamples,
 }
+
+/// The "Mentions from outside the chat" sample: a directory and a map viewer beside a chat with
+/// two conversations, inserting through a queue.
+#[derive(Debug, Default)]
+struct MentionSamples {
+    picked: [bool; 4],
+    second: bool,
+    disabled: bool,
+    inserts: rusty_components::ComposerInsertions,
+    messages: [Vec<rusty_components::ChatMessageData>; 2],
+    outcomes: Vec<String>,
+}
+
+/// The directory's people: none of them is a participant of the chat.
+const DIRECTORY: [(&str, &str); 4] = [
+    ("dir-ada", "Ada Lee"),
+    ("dir-sam", "Sam Rivera"),
+    ("dir-ines", "Inés Núñez"),
+    ("dir-zoe", "Zoë Ångström"),
+];
+
+/// The map viewer's elements, mentioned by their path without an `@`.
+const MAP_ELEMENTS: [&str; 3] = ["map:B2:marker4", "map:C4:pin2", "map:D1:bridge"];
 
 /// A text file attachment for the chat lab.
 fn chat_file(id: &str, name: &str) -> AttachmentData {
@@ -3678,6 +3702,23 @@ impl ChatSamples {
             events: Vec::new(),
             files: Vec::new(),
             uploads: Vec::new(),
+            mentions: MentionSamples {
+                messages: [
+                    vec![chat_message(
+                        "w1",
+                        Some("ana"),
+                        "2026-03-02T09:40:00Z",
+                        "Who should check the route before Saturday?",
+                    )],
+                    vec![chat_message(
+                        "k1",
+                        Some("ben"),
+                        "2026-03-02T09:45:00Z",
+                        "Which markers still need new batteries?",
+                    )],
+                ],
+                ..MentionSamples::default()
+            },
         }
     }
 
@@ -3984,6 +4025,154 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
             );
         },
     );
+    section(
+        ui,
+        "Mentions from outside the chat",
+        "Controls outside the chat insert mentions into the shown conversation's draft through a queue (RC-CHAT-4.9). Tick people in the directory and press Mention: each becomes its own pill at the caret, and focus returns to the composer. The map viewer mentions an element by its path, without an @. The people need not be participants. Backspace takes a pill whole; Send reports the text with each token's id and byte range. Switch conversations to see each keep its own draft (a request for the other one is refused), and disable the composer to see requests refused.",
+        |ui| mention_sample(ui, &mut samples.mentions, &participants),
+    );
+}
+
+/// The directory and viewer beside a chat, inserting mentions from outside it (RC-CHAT-4.9).
+fn mention_sample(
+    ui: &mut Ui,
+    mentions: &mut MentionSamples,
+    participants: &[rusty_components::ChatParticipant],
+) {
+    use rusty_components::{Button, Checkbox, InsertOutcome, SegmentedChoice};
+    let conversations = ["route", "markers"];
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(220.0);
+            caption(ui, "Directory");
+            for ((_, name), picked) in DIRECTORY.iter().zip(&mut mentions.picked) {
+                ui.add(Checkbox::new(picked, *name));
+            }
+            let chosen: Vec<MessageToken> = DIRECTORY
+                .iter()
+                .zip(mentions.picked)
+                .filter(|(_, picked)| *picked)
+                .map(|((id, name), _)| MessageToken::new(TokenKind::Mention, *id, *name))
+                .collect();
+            let shown = conversations[usize::from(mentions.second)];
+            if ui
+                .add_enabled(!chosen.is_empty(), Button::new("Mention"))
+                .clicked()
+            {
+                mentions.inserts.push(Some(shown), chosen);
+                mentions.picked = [false; 4];
+            }
+            ui.add_space(12.0);
+            caption(ui, "Map viewer");
+            for element in MAP_ELEMENTS {
+                if ui
+                    .add(Button::new(format!("Mention {element}")).start_glyph(Glyph::MapPin))
+                    .clicked()
+                {
+                    mentions.inserts.push(
+                        Some(shown),
+                        [
+                            MessageToken::new(TokenKind::Mention, element, element)
+                                .without_trigger(),
+                        ],
+                    );
+                }
+            }
+            ui.add_space(12.0);
+            let other = conversations[usize::from(!mentions.second)];
+            if ui
+                .add(Button::new(format!("Mention Ada Lee in \"{other}\"")))
+                .clicked()
+            {
+                mentions.inserts.push(
+                    Some(other),
+                    [MessageToken::new(TokenKind::Mention, "dir-ada", "Ada Lee")],
+                );
+            }
+            ui.add_space(12.0);
+            ui.add(SegmentedChoice::new(
+                &mut mentions.second,
+                [(false, "Route"), (true, "Markers")],
+            ));
+            ui.add(Switch::new(&mut mentions.disabled, "Disable the composer"));
+        });
+        ui.vertical(|ui| {
+            let index = usize::from(mentions.second);
+            let messages = &mut mentions.messages[index];
+            let out = rusty_components::Chat::new(
+                "lab-chat-mentions",
+                messages,
+                &participants[..3],
+                "me",
+            )
+            .conversation(conversations[index])
+            .preset(rusty_components::ChatPreset::Standard)
+            .title(if index == 0 {
+                "Route check"
+            } else {
+                "Marker batteries"
+            })
+            .now(CHAT_NOW)
+            .height(420.0)
+            .composer(true)
+            .enabled(!mentions.disabled)
+            .placeholder("Message the group")
+            .replies(true)
+            .insertions(&mut mentions.inserts)
+            .show(ui);
+            for (id, outcome) in &out.insertions {
+                mentions.outcomes.push(match outcome {
+                    InsertOutcome::Inserted => format!("request {id} inserted"),
+                    other => format!("request {id} refused: {other:?}"),
+                });
+            }
+            if let Some(message) = out.sent {
+                let tokens: Vec<String> = message
+                    .tokens
+                    .iter()
+                    .map(|t| format!("{} {}..{}", t.id, t.range.start, t.range.end))
+                    .collect();
+                mentions.outcomes.push(format!(
+                    "sent \"{}\" with {}",
+                    message.text,
+                    if tokens.is_empty() {
+                        "no tokens".to_owned()
+                    } else {
+                        tokens.join(", ")
+                    }
+                ));
+                let mut mine = chat_message(
+                    &format!("{}{}", conversations[index], messages.len() + 1),
+                    Some("me"),
+                    "2026-03-02T10:05:00Z",
+                    &message.text,
+                );
+                if let Some(rusty_components::ChatPart::Text(part)) = mine.parts.first_mut() {
+                    part.tokens = message.tokens;
+                }
+                mine.reply_to = message.reply_to;
+                messages.push(mine);
+            }
+            let recent: Vec<&str> = mentions
+                .outcomes
+                .iter()
+                .rev()
+                .take(4)
+                .map(String::as_str)
+                .collect();
+            caption(
+                ui,
+                &format!(
+                    "Events: {}",
+                    if recent.is_empty() {
+                        "none yet".to_owned()
+                    } else {
+                        recent.join(" · ")
+                    }
+                ),
+            );
+        });
+    });
 }
 
 fn record_chat(events: &mut Vec<String>, out: &rusty_components::ChatResponse) {

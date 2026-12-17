@@ -126,6 +126,15 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   files applies on Save, Cancel discards it, and Save keeps the files added and completed during
   the edit. Queued rows list their files.
 
+- **4.9** `insertions` hands a `ComposerInsertions` queue to the composer (RC-MESSAGE-COMPOSER-4.10)
+  for the host's controls outside the chat, such as mentioning people picked in a directory or an
+  element of a viewer. A request naming a conversation inserts only while the chat shows that
+  `conversation` (`None` matches whichever is shown, and a chat without a `conversation` only
+  takes `None`); the reply being written, the composer's files and every other conversation's
+  draft stay. Editing a message or a queued message refuses it (`Editing`), as does a pending
+  send (`Submitting`) or `enabled(false)` (`Disabled`). A chat without a composer refuses every
+  request as `Unavailable`. `ChatResponse::insertions` lists the outcomes by request id.
+
 ## RC-CHAT-5 Header
 
 - **5.1** With a title, header actions, `searchable` or one of the header buttons (5.4), the chat
