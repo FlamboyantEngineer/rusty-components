@@ -17,8 +17,8 @@ use crate::common::access::accesskit_node;
 use crate::common::{live_region, row_with_trail};
 use crate::text_match::match_job;
 use crate::{
-    Button, EmptyState, Glyph, SearchField, TextMatchQuery, Tree, TreeNode, TreeState, Variant,
-    strings,
+    Button, EmptyState, Glyph, SearchField, Size, TextMatchQuery, Tree, TreeNode, TreeState,
+    Variant, strings,
 };
 
 /// `@container ui-settings-view (width >= 35rem)`: the view shows the tree beside the page.
@@ -606,15 +606,22 @@ fn results<V>(
                 accesskit::Role::Status,
                 accesskit::Live::Polite,
             );
-            let _ = EmptyState::new("").description(text).show(ui, |ui| {
-                if ui
-                    .add(Button::new(strings::CLEAR_SEARCH).variant(Variant::Ghost))
-                    .clicked()
-                {
-                    state.query.clear();
-                    state.focus_search = true;
-                }
-            });
+            let _ = EmptyState::new("")
+                .description(text)
+                .size(Size::Sm)
+                .show(ui, |ui| {
+                    if ui
+                        .add(
+                            Button::new(strings::CLEAR_SEARCH)
+                                .variant(Variant::Ghost)
+                                .size(Size::Xs),
+                        )
+                        .clicked()
+                    {
+                        state.query.clear();
+                        state.focus_search = true;
+                    }
+                });
         });
         return;
     }
