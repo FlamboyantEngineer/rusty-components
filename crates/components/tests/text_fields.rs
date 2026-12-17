@@ -501,3 +501,25 @@ fn field_help_is_inline_unless_a_button_shows_it() {
         Some("The post town.")
     );
 }
+
+// RC-FIELD-1.8: the label line is `line-height: 1.5` of the label's type, as in the document.
+#[test]
+fn field_label_takes_a_css_line() {
+    let mut harness = Harness::new_ui_state(
+        |ui, line: &mut f32| {
+            let theme = rusty_theme::Theme::of(ui);
+            *line = theme.line_height(
+                theme
+                    .control_font(rusty_theme::Size::Md, rusty_theme::Weight::Medium)
+                    .size,
+            );
+            let mut value = String::new();
+            let _ = TextField::new("Name", &mut value).show(ui);
+        },
+        0.0,
+    );
+    harness.run();
+    let line = *harness.state();
+    let label = harness.get_by_role_and_label(Role::Label, "Name").rect();
+    assert!((label.height() - line).abs() < 0.01, "{label:?} vs {line}");
+}
