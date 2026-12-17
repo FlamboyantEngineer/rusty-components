@@ -108,6 +108,7 @@ pub struct Button {
     min_width: f32,
     name: Option<String>,
     turned: Option<bool>,
+    round: bool,
 }
 
 impl Button {
@@ -125,6 +126,7 @@ impl Button {
             full_width: false,
             enabled: true,
             turned: None,
+            round: false,
             focusable_when_disabled: false,
             tab_stop: true,
             tooltip: None,
@@ -185,6 +187,13 @@ impl Button {
     /// Draws the button as selected: a toggle that is on, or the open trigger of a menu.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Fully rounded, as a chat composer's buttons are (`border-radius: var(--ref-radius-full)`).
+    #[cfg(feature = "conversation")]
+    pub(crate) fn round(mut self, round: bool) -> Self {
+        self.round = round;
         self
     }
 
@@ -341,7 +350,7 @@ impl Button {
 
     fn corner(&self, theme: &Theme) -> CornerRadius {
         let tokens = theme.tokens;
-        let radius = if self.variant == Variant::Chip {
+        let radius = if self.variant == Variant::Chip || self.round {
             tokens.radius_full.min(127.0)
         } else {
             tokens.radius

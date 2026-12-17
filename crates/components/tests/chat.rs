@@ -28,6 +28,7 @@ struct Host {
     attachments: Vec<AttachmentData>,
     every_message: bool,
     header_buttons: bool,
+    header_identity: Option<bool>,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -64,6 +65,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         attachments: Vec::new(),
         every_message: false,
         header_buttons: false,
+        header_identity: None,
     }
 }
 
@@ -158,6 +160,9 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .settings_button(host.header_buttons)
                     .history_button(host.header_buttons)
                     .new_chat_button(host.header_buttons);
+                if let Some(show) = host.header_identity {
+                    chat = chat.show_header_identity(show);
+                }
                 if let Some(title) = host.title {
                     chat = chat.title(title);
                 }
@@ -241,6 +246,92 @@ fn rc_chat_5_4_header_buttons_in_order_and_reported() {
         harness.run_steps(2);
     }
     assert_eq!(harness.state().events, ["settings", "history", "new chat"]);
+}
+
+// RC-CHAT-5.4: `/settings` reports `settings_opened` from the `/` list and the "+" menu.
+#[test]
+fn rc_chat_5_4_settings_command() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.header_buttons = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    let input = || (Role::MultilineTextInput, "Message");
+    harness.get_by_role_and_label(input().0, input().1).click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(input().0, input().1)
+        .type_text("/sett");
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::ListBox, "Suggestions");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().events, ["settings"]);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(input().0, input().1)
+            .accesskit_node()
+            .value()
+            .unwrap_or_default(),
+        ""
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Add and more")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("/settings").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["settings", "settings"]);
+    // Without the header's AI settings there is no `/settings`.
+    harness.state_mut().header_buttons = false;
+    harness.run_steps(2);
+    harness.get_by_role_and_label(input().0, input().1).click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(input().0, input().1)
+        .type_text("/sett");
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Suggestions")
+            .is_none()
+    );
+}
+
+// RC-CHAT-1.6: the assistant preset's header shows no participants unless the host asks.
+#[test]
+fn rc_chat_1_6_assistant_header_without_identity() {
+    let mut assistant = host(conversation(), ChatPreset::Assistant);
+    assistant.title = Some("Walk");
+    // Ana's message names her in both; the header's avatars add her (and Ben) only when shown.
+    let count = |assistant: Host| {
+        let mut harness = harness(assistant);
+        harness.run_steps(4);
+        harness.query_all_by_label_contains("Ben Okafor").count()
+    };
+    let mut shown = host(conversation(), ChatPreset::Assistant);
+    shown.title = Some("Walk");
+    shown.header_identity = Some(true);
+    assert_eq!(count(assistant), 0);
+    assert!(count(shown) >= 1);
+}
+
+// RC-CHAT-1.5: a reply's code block offers Apply only when the host takes code.
+#[test]
+fn rc_chat_1_5_no_apply_unless_asked() {
+    let reply = message(
+        "r1",
+        Some("bot"),
+        "2026-03-02T10:00:05Z",
+        "Run this:\n\n```sh\nls -la\n```",
+    );
+    let mut harness = harness(host(vec![reply], ChatPreset::Assistant));
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "Copy code");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Apply")
+            .is_none()
+    );
 }
 
 fn long_conversation() -> Vec<ChatMessageData> {

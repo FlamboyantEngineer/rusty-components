@@ -315,6 +315,8 @@ pub struct ComposerControls<'c> {
     pub(crate) events: ControlEvents,
     pub(crate) placed_send: bool,
     pub(crate) placed_menu: bool,
+    /// In a chat: round buttons, the "+" and attach buttons outlined (`.ui-chat__composer`).
+    pub(crate) chat: bool,
 }
 
 impl ComposerControls<'_> {
@@ -328,13 +330,25 @@ impl ComposerControls<'_> {
         self.enabled
     }
 
+    /// The "+" and attach buttons' variant: outlined in a chat
+    /// (`.ui-chat__composer .ui-message-composer__menu-button { border-color: var(--ref-border) }`),
+    /// else ghost.
+    fn outlined(&self) -> Variant {
+        if self.chat {
+            Variant::Outline
+        } else {
+            Variant::Ghost
+        }
+    }
+
     /// The "+" menu button (RC-MESSAGE-COMPOSER-5): `sections`, then the composer's own
     /// ([`MessageComposer::menu_sections`](crate::MessageComposer::menu_sections)), each under
     /// its heading, opening above the composer aligned with its start.
     pub fn menu(&mut self, ui: &mut Ui, sections: &[ComposerMenuSection]) -> Response {
         self.placed_menu = true;
         let button = Button::icon(Glyph::Plus, strings::COMPOSER_MENU)
-            .variant(Variant::Ghost)
+            .variant(self.outlined())
+            .round(self.chat)
             .size(Size::Sm)
             .enabled(self.enabled);
         let popup_id = ui.next_auto_id().with("composer-menu");
@@ -399,7 +413,8 @@ impl ComposerControls<'_> {
         }
         let response = ui.add(
             Button::icon(Glyph::PaperClip, strings::ATTACH_FILES)
-                .variant(Variant::Ghost)
+                .variant(self.outlined())
+                .round(self.chat)
                 .size(Size::Sm)
                 .enabled(self.enabled),
         );
@@ -555,6 +570,7 @@ impl ComposerControls<'_> {
             let cancel = ui.add(
                 Button::new(strings::CANCEL)
                     .variant(Variant::Ghost)
+                    .round(self.chat)
                     .size(Size::Sm)
                     .enabled(self.enabled),
             );
@@ -585,6 +601,7 @@ impl ComposerControls<'_> {
         };
         let mut button = Button::icon(glyph, name)
             .variant(Variant::Primary)
+            .round(self.chat)
             .size(Size::Sm)
             .pending(state.busy || state.spinner)
             .enabled(self.enabled && (state.stop || state.can_send))

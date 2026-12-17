@@ -40,12 +40,14 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   latest part is text and no thinking line shows. Messages group by day (in `time_zone`) and
   author, with the unread divider before `first_unread`.
 - **1.5** Parts: each message's parts draw with `ChatParts`, streaming while it streams, with
-  the chat's text format, `expands_activity`, approvals, questions and Apply; the reader's open
+  the chat's text format, `expands_activity`, approvals, questions and Apply (only with
+  `apply_code`, `onApplyCode`); the reader's open
   and closed choices are kept per message. Decisions come out in the response with their
   message and part.
 - **1.6** Presets: `Standard` is a chat between people: no thinking line, approvals, questions,
   ratings or Apply, no reasoning, tool call, question or plan parts, every message inset.
-  `Assistant` hides avatars and names, keeps the reader's messages inset and replies full
+  `Assistant` hides avatars and names, in the messages and the header (`show_header_identity`
+  defaults to false, so a header shows only a title the host gives and its buttons), keeps the reader's messages inset and replies full
   width, shows Thinking… until the reply has content and keeps activity closed. A host's own
   option wins.
 - **1.7** A non-empty `disclaimer` draws last, in small muted text, centred and wrapping.
@@ -90,7 +92,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **4.1** With `composer(true)` the chat ends with a `MessageComposer`: `@` mentions the
   participants other than the reader, `/` the `commands`; it takes `placeholder`, `enabled`,
   `pending` (Stop reports `stopped`), `rows` and `accepts_files` (`attach`); with a
-  `conversation` its draft persists under `chat-draft:<conversation>`.
+  `conversation` its draft persists under `chat-draft:<conversation>`. It is one rounded box
+  (`.ui-chat__composer`): `radius_xl` corners and 8px padding, its "+", attach, send and Cancel
+  buttons fully round, the "+" and attach buttons outlined.
 - **4.2** Up in the empty composer recalls `history` in an assistant chat and edits the reader's
   last message between people (RC-CHAT-2.4).
 - **4.3** `composer_start_controls` and `composer_end_controls` fill the row of controls.
@@ -142,4 +146,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   `cog-6-tooth` glyph, named "AI settings"), `history_button` (the `history` glyph, "Chat
   history") and `new_chat_button` (the `chat-bubble-left-plus` glyph, "New chat"), in that order
   after the search. Pressing one reports `settings_opened`, `history_opened` or `new_chat`; the
-  host opens its settings or history, or starts the conversation.
+  host opens its settings or history, or starts the conversation. With `settings_button` the
+  composer's commands also offer `/settings` ("Open the AI settings") after the host's, unless
+  the host has a command labelled `settings`: choosing it from the `/` list or the "+" menu
+  reports `settings_opened` as the button does and inserts nothing. A host command that `runs`
+  is reported in `command_ran` from either place.

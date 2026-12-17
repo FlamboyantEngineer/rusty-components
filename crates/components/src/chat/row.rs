@@ -190,8 +190,11 @@ pub(super) fn draw(
         {
             part_view = part_view.expands_activity(expands);
         }
-        if drives_assistant(chat) {
-            part_view = part_view.apply_code(chat.apply_code.as_deref());
+        // Apply shows only when the host takes code (`onApplyCode`).
+        if drives_assistant(chat)
+            && let Some(label) = chat.apply_code.as_deref()
+        {
+            part_view = part_view.apply_code(Some(label));
         }
         let parts_out = (!parts.is_empty()).then(|| part_view.show(ui));
         if let Some((text, activity)) = line {
