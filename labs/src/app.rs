@@ -2,12 +2,97 @@
 
 use egui::{CentralPanel, Frame, Margin, Panel, RichText, ScrollArea, Stroke, ThemePreference, Ui};
 use rusty_components::{
-    Density, Flavor, LabelLayout, PickerOption, PickerSection, SegmentedChoice, SelectField, Size,
-    Theme, theme::Weight,
+    Density, Flavor, LabelLayout, Outline, OutlineHeading, PickerOption, PickerSection,
+    SegmentedChoice, SelectField, Size, Theme, scroll_spy, theme::Weight,
 };
 
 use crate::lab_groups::LabGroup;
 use crate::labs::{Lab, State};
+use crate::section::{PageSection, begin_page_sections, take_page_sections};
+
+/// The narrowest window that shows the outline beside the lab, as ui-components' labs do.
+const OUTLINE_MIN_WIDTH: f32 = 960.0;
+/// The outline column's width.
+const OUTLINE_WIDTH: f32 = 240.0;
+/// How far below the page's top a followed section's title lands.
+const TITLE_GAP: f32 = 8.0;
+
+/// The outline of the lab's sections beside the page (RC-LABS-1.6): what the page drew last
+/// frame, where the page was scrolled, the current section and a pending jump.
+#[derive(Debug, Default)]
+struct PageOutline {
+    lab: Option<Lab>,
+    headings: Vec<OutlineHeading>,
+    /// Each title's top in the page's content, in the order of `headings`.
+    tops: Vec<f32>,
+    offset: f32,
+    range: f32,
+    current: Option<String>,
+    jump: Option<f32>,
+}
+
+impl PageOutline {
+    /// Forgets the sections when another lab opens.
+    fn open(&mut self, lab: Lab) {
+        if self.lab != Some(lab) {
+            *self = Self {
+                lab: Some(lab),
+                ..Self::default()
+            };
+        }
+    }
+
+    /// Whether the outline shows beside a page `width` wide.
+    fn shows(&self, width: f32) -> bool {
+        width >= OUTLINE_MIN_WIDTH && self.headings.len() >= 2
+    }
+
+    /// Takes in the sections the page drew and where it stands; returns whether they changed.
+    fn update(
+        &mut self,
+        sections: Vec<PageSection>,
+        content_top: f32,
+        offset: f32,
+        range: f32,
+    ) -> bool {
+        self.tops = sections
+            .iter()
+            .map(|section| section.top - content_top)
+            .collect();
+        self.offset = offset;
+        self.range = range;
+        let headings: Vec<OutlineHeading> = sections
+            .into_iter()
+            .map(|section| OutlineHeading::new(section.id, section.title, section.level))
+            .collect();
+        let changed = headings != self.headings;
+        if changed {
+            self.headings = headings;
+        }
+        changed
+    }
+
+    /// Draws the outline; a followed entry asks the page to scroll its title to the top.
+    fn show(&mut self, ui: &mut Ui) {
+        let tracked = scroll_spy(&self.tops, self.offset, self.range, TITLE_GAP + 1.0)
+            .and_then(|index| self.headings.get(index))
+            .map(|heading| heading.id.as_str());
+        let response = Outline::new("lab-outline", &self.headings)
+            .label("Lab sections")
+            .current(&mut self.current)
+            .tracked(tracked)
+            .show(ui);
+        if let Some(followed) = response.followed {
+            let index = self
+                .headings
+                .iter()
+                .position(|heading| heading.id == followed);
+            self.jump = index
+                .and_then(|index| self.tops.get(index))
+                .map(|top| (top - TITLE_GAP).max(0.0));
+        }
+    }
+}
 
 /// The lab picker: a select of every lab under the headings of ui-components' lab index, with a
 /// search box that narrows it by title (RC-LABS-1.4). Returns whether the lab changed.
@@ -99,6 +184,7 @@ impl Options {
 pub struct LabApp {
     options: Options,
     state: State,
+    outline: PageOutline,
 }
 
 impl LabApp {
@@ -109,6 +195,7 @@ impl LabApp {
         Self {
             options,
             state: State::default(),
+            outline: PageOutline::default(),
         }
     }
 
@@ -183,10 +270,33 @@ impl eframe::App for LabApp {
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ui, |ui| self.bar(ui));
+        self.outline.open(self.options.lab);
+        if self.outline.shows(ui.ctx().content_rect().width()) {
+            Panel::left("lab-outline")
+                .resizable(false)
+                .exact_size(OUTLINE_WIDTH)
+                .frame(
+                    Frame::new()
+                        .fill(theme.canvas())
+                        .inner_margin(Margin::symmetric(8, 16)),
+                )
+                .show(ui, |ui| {
+                    ScrollArea::vertical()
+                        .id_salt("lab-outline-scroll")
+                        .auto_shrink(false)
+                        .show(ui, |ui| self.outline.show(ui));
+                });
+        }
+        let ctx = ui.ctx().clone();
+        begin_page_sections(&ctx);
         CentralPanel::no_frame()
             .frame(Frame::new().fill(theme.canvas()))
             .show(ui, |ui| {
-                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                let mut page = ScrollArea::vertical().auto_shrink(false);
+                if let Some(top) = self.outline.jump.take() {
+                    page = page.vertical_scroll_offset(top);
+                }
+                let output = page.show(ui, |ui| {
                     Frame::new()
                         .inner_margin(Margin::symmetric(24, 16))
                         .show(ui, |ui| {
@@ -202,6 +312,15 @@ impl eframe::App for LabApp {
                             ui.add_space(24.0);
                         });
                 });
+                let offset = output.state.clamped_offset().y;
+                let range = (output.content_size.y - output.inner_rect.height()).max(0.0);
+                let content_top = output.inner_rect.top() - offset;
+                if self
+                    .outline
+                    .update(take_page_sections(&ctx), content_top, offset, range)
+                {
+                    ctx.request_repaint();
+                }
             });
     }
 }
@@ -240,6 +359,82 @@ mod tests {
             Lab::default()
         );
         assert_eq!(read(&["--theme", "system"]).theme, ThemePreference::System);
+    }
+
+    fn sections(titles: &[(&str, u8, f32)]) -> Vec<PageSection> {
+        titles
+            .iter()
+            .enumerate()
+            .map(|(index, (title, level, top))| PageSection {
+                id: format!("{index}:{title}"),
+                title: (*title).to_owned(),
+                level: *level,
+                top: *top,
+            })
+            .collect()
+    }
+
+    // RC-LABS-1.6: the outline lists the sections the page drew, shows beside a wide page only
+    // with two or more of them, and starts over when another lab opens.
+    #[test]
+    fn the_outline_follows_the_page_sections() {
+        let mut outline = PageOutline::default();
+        outline.open(Lab::Button);
+        let drawn = sections(&[
+            ("Variants", 1, 140.0),
+            ("States", 1, 600.0),
+            ("Inner", 2, 700.0),
+        ]);
+        assert!(outline.update(drawn.clone(), 100.0, 0.0, 900.0));
+        assert!(!outline.update(drawn, 100.0, 0.0, 900.0));
+        let labels: Vec<(&str, u8)> = outline
+            .headings
+            .iter()
+            .map(|heading| (heading.label.as_str(), heading.level))
+            .collect();
+        assert_eq!(labels, [("Variants", 1), ("States", 1), ("Inner", 2)]);
+        assert_eq!(outline.tops, [40.0, 500.0, 600.0]);
+        assert!(outline.shows(1280.0));
+        assert!(!outline.shows(900.0));
+
+        assert!(outline.update(sections(&[("Only", 1, 140.0)]), 100.0, 0.0, 0.0));
+        assert!(!outline.shows(1280.0));
+
+        outline.current = Some("0:Only".to_owned());
+        outline.open(Lab::Button);
+        assert_eq!(outline.current.as_deref(), Some("0:Only"));
+        outline.open(Lab::Link);
+        assert_eq!(outline.headings, Vec::<OutlineHeading>::new());
+        assert_eq!(outline.current, None);
+    }
+
+    // RC-LABS-1.6: a section records its title, in page order, one level deeper inside another.
+    #[test]
+    fn sections_record_their_titles_and_depth() {
+        let ctx = egui::Context::default();
+        let mut recorded = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            begin_page_sections(ui.ctx());
+            crate::section::section(ui, "Outer", "", |ui| {
+                crate::section::section(ui, "Inner", "", |_| {});
+            });
+            crate::section::section(ui, "Next", "", |_| {});
+            recorded = take_page_sections(ui.ctx());
+        });
+        output.textures_delta.clear();
+        let found: Vec<(&str, &str, u8)> = recorded
+            .iter()
+            .map(|section| (section.id.as_str(), section.title.as_str(), section.level))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("0:Outer", "Outer", 1),
+                ("1:Inner", "Inner", 2),
+                ("2:Next", "Next", 1)
+            ]
+        );
+        assert!(recorded[0].top < recorded[1].top && recorded[1].top < recorded[2].top);
     }
 
     // RC-LABS-1.5: `--parity` names a case of the pixel comparison; an unknown one is ignored.
