@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn search_matches_every_term_across_the_path_and_words() {
         let sections = tree();
-        assert!(search_settings(&sections, "  ").groups.is_empty());
+        assert_eq!(search_settings(&sections, "  ").groups.len(), 0);
         let found = search_settings(&sections, "device animations");
         assert_eq!(found.groups.len(), 1);
         assert_eq!(found.groups[0].heading, ["Device", "Display"]);

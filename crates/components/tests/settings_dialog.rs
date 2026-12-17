@@ -151,7 +151,7 @@ fn search_lists_matching_rows_of_every_page() {
         .get_by_role_and_label(Role::TreeItem, "Display")
         .click();
     harness.run();
-    assert!(harness.state().state.query.is_empty());
+    assert_eq!(harness.state().state.query, "");
     harness.get_by_role_and_label(Role::Heading, "Display");
 }
 
@@ -174,7 +174,7 @@ fn no_match_offers_to_clear_the_search() {
         .expect("the notice offers Clear search")
         .click();
     harness.run();
-    assert!(harness.state().state.query.is_empty());
+    assert_eq!(harness.state().state.query, "");
     harness.get_by_role_and_label(Role::Heading, "Network");
 }
 
