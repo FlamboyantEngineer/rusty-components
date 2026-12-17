@@ -533,9 +533,10 @@ pub use merge_view::{
 };
 #[cfg(feature = "conversation")]
 pub use message_composer::{
-    ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
-    ComposerMessage, ComposerOption, ComposerSelect, ComposerShortcuts, ComposerSuggestion,
-    ComposerToggle, MessageComposer, MessageComposerResponse, MessageToken, TokenKind,
+    ComposerAction, ComposerControls, ComposerInsertion, ComposerInsertions, ComposerMenuEvent,
+    ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
+    ComposerShortcuts, ComposerSuggestion, ComposerToggle, InsertOutcome, MessageComposer,
+    MessageComposerResponse, MessageToken, TokenKind,
 };
 #[cfg(feature = "conversation")]
 pub use message_scroller::{

@@ -110,6 +110,9 @@ pub struct ChatResponse {
     /// A host command that runs ([`ComposerSuggestion::runs`]) was picked, from the `/` list or
     /// the "+" menu, by id (`onRun`).
     pub command_ran: Option<String>,
+    /// What became of each [`ComposerInsertion`](crate::ComposerInsertion) taken this frame, by
+    /// request id, in order (RC-CHAT-4.9).
+    pub insertions: Vec<(u64, crate::InsertOutcome)>,
 }
 
 /// The built-in command's name, typed after `/`, and its id (RC-CHAT-5.4).
@@ -159,6 +162,7 @@ impl ChatResponse {
             sends_with_modifier_changed: None,
             settings_opened: false,
             command_ran: None,
+            insertions: Vec::new(),
             history_opened: false,
             new_chat: false,
         }
@@ -319,6 +323,7 @@ pub struct Chat<'a> {
     show_send_options: Option<bool>,
     show_command_menu: Option<bool>,
     sends_now: bool,
+    insertions: Option<&'a mut crate::ComposerInsertions>,
 }
 
 impl<'a> Chat<'a> {
@@ -402,6 +407,7 @@ impl<'a> Chat<'a> {
             show_send_options: None,
             show_command_menu: None,
             sends_now: false,
+            insertions: None,
         }
     }
 
@@ -763,6 +769,17 @@ impl<'a> Chat<'a> {
         self
     }
 
+    /// Pills that controls outside the chat ask to insert into the composer's draft, such as
+    /// mentions picked in a directory (RC-CHAT-4.9): each request goes in once, in order, at the
+    /// caret, keeping the text, the other pills, the reply and the files, and only into the
+    /// [`Chat::conversation`] it names. The outcomes are in [`ChatResponse::insertions`]; a chat
+    /// without a composer refuses every request as
+    /// [`InsertOutcome::Unavailable`](crate::InsertOutcome).
+    pub fn insertions(mut self, insertions: &'a mut crate::ComposerInsertions) -> Self {
+        self.insertions = Some(insertions);
+        self
+    }
+
     /// The composer's placeholder.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
@@ -922,6 +939,16 @@ impl<'a> Chat<'a> {
         let width = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
         let mut out = ChatResponse::new(response);
+        if !self.composer
+            && let Some(queue) = self.insertions.take()
+        {
+            // Without a composer every request is refused (RC-CHAT-4.9).
+            out.insertions = queue
+                .take()
+                .into_iter()
+                .map(|request| (request.id, crate::InsertOutcome::Unavailable))
+                .collect();
+        }
         let mut column = ui.new_child(
             UiBuilder::new()
                 .id_salt("chat-column")
@@ -1380,6 +1407,11 @@ impl<'a> Chat<'a> {
         if let Some(key) = draft_key {
             composer = composer.persist_key(key);
         }
+        if let Some(insertions) = self.insertions.take() {
+            composer = composer
+                .insertions(insertions)
+                .insert_target(self.conversation.map(str::to_owned));
+        }
         if let Some(placeholder) = &self.placeholder {
             composer = composer.placeholder(placeholder.clone());
         }
@@ -1462,6 +1494,7 @@ impl<'a> Chat<'a> {
             out.attachment_retried = list.retried;
         }
         out.dropped = shown.dropped;
+        out.insertions = shown.insertions;
         let escaped = shown.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
         if cancel_reply || (escaped && state.editing.is_none() && state.editing_queued.is_none()) {
             state.reply_to = None;
