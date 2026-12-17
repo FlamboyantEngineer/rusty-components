@@ -1959,6 +1959,7 @@ fn link(ui: &mut Ui, state: &mut State) {
     section(ui, "Kinds", "", |ui| {
         row(ui, |ui| {
             let _ = ui.add(Link::new("Secondary").secondary(true));
+            let _ = ui.add(Link::new("Standalone").standalone(true));
             let _ = ui.add(
                 Link::new("Documentation")
                     .external(true)
@@ -2582,10 +2583,10 @@ fn progress(ui: &mut Ui, state: &mut State) {
 fn shortcut(ui: &mut Ui) {
     section(ui, "Keycaps and text", "", |ui| {
         row(ui, |ui| {
-            ui.add(Shortcut::new(["Ctrl", "K"]));
-            ui.add(Shortcut::new(["Ctrl", "Shift", "P"]));
-            ui.add(Shortcut::new(["Esc"]));
-            ui.add(Shortcut::new(["Ctrl", "S"]).text(true));
+            ui.add(Shortcut::new(["Ctrl", "K"]).keycaps(true));
+            ui.add(Shortcut::new(["Ctrl", "Shift", "P"]).keycaps(true));
+            ui.add(Shortcut::new(["Esc"]).keycaps(true));
+            ui.add(Shortcut::new(["Ctrl", "S"]));
         });
     });
 }

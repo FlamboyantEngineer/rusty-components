@@ -54,7 +54,7 @@ fn set_motion<S>(harness: &Harness<'_, S>, on: bool) {
         .all_styles_mut(|style| style.animation_time = time);
 }
 
-/// The 2 px accent bar under the selected tab.
+/// The accent bar under the selected tab.
 fn tab_bar(harness: &Harness<'_, usize>) -> Rect {
     tab_bar_of(harness)
 }
@@ -256,12 +256,13 @@ fn sliding_parts_move_with_their_parent_at_once() {
     }
 }
 
-/// The 2 px accent bar under the selected tab, in any harness.
+/// The accent bar under the selected tab (1 px: the 2 px CSS bar shows its top pixel above the
+/// list's border, RC-TABS-1.1), in any harness.
 fn tab_bar_of<S>(harness: &Harness<'_, S>) -> Rect {
     let accent = Theme::of_ctx(&harness.ctx).accent();
     let bars: Vec<Rect> = filled_rects(&harness.output().shapes, accent)
         .into_iter()
-        .filter(|rect| (rect.height() - 2.0).abs() < 0.01)
+        .filter(|rect| (rect.height() - 1.0).abs() < 0.01)
         .collect();
     assert_eq!(bars.len(), 1, "one indicator bar: {bars:?}");
     bars[0]

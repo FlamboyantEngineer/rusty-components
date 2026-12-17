@@ -21,6 +21,28 @@ pub(crate) fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, the
     );
 }
 
+/// `.ui-checkbox + .ui-checkbox, .ui-switch + .ui-switch { margin-inline-start: 16px }`: a
+/// checkbox or switch placed straight after another of its kind on a row keeps 16 pixels more
+/// from it. `kind` names the widget; the place after the last one is remembered per `Ui` for
+/// the frame.
+fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
+    let id = ui.scope_id().with(("rc-sibling", kind));
+    let pass = ui.ctx().cumulative_pass_nr();
+    let last: Option<(u64, egui::Pos2)> = ui.data(|data| data.get_temp(id));
+    if ui.layout().main_dir() == egui::Direction::LeftToRight
+        && last.is_some_and(|(at_pass, at)| at_pass == pass && at == ui.cursor().min)
+    {
+        ui.add_space(16.0);
+    }
+}
+
+/// Remembers where the next sibling of `kind` would start (see [`space_after_sibling`]).
+fn note_sibling(ui: &mut Ui, kind: &'static str) {
+    let id = ui.scope_id().with(("rc-sibling", kind));
+    let at = (ui.ctx().cumulative_pass_nr(), ui.cursor().min);
+    ui.data_mut(|data| data.insert_temp(id, at));
+}
+
 /// Allocates a mark-then-label row as tall as a control of `size` and paints the label.
 fn mark_row(
     ui: &mut Ui,
@@ -100,6 +122,15 @@ impl<'a> Checkbox<'a> {
 
 impl Widget for Checkbox<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
+        space_after_sibling(ui, "checkbox");
+        let response = self.draw(ui);
+        note_sibling(ui, "checkbox");
+        response
+    }
+}
+
+impl Checkbox<'_> {
+    fn draw(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let side = self.size.mark_size(tokens);
@@ -312,6 +343,15 @@ impl<'a> Switch<'a> {
 
 impl Widget for Switch<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
+        space_after_sibling(ui, "switch");
+        let response = self.draw(ui);
+        note_sibling(ui, "switch");
+        response
+    }
+}
+
+impl Switch<'_> {
+    fn draw(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let (track_width, track_height, thumb) = match self.size {
             Size::Xs => (22.0, 12.0, 6.0),
@@ -417,7 +457,7 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
                 .map(|(value, label)| (value, label.into()))
                 .collect(),
             size: Size::Md,
-            equal: false,
+            equal: true,
             icons: None,
         }
     }
@@ -435,7 +475,9 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
         self
     }
 
-    /// Gives every segment the widest one's width.
+    /// Gives every segment one width (`sizing="equal"`, the default): in a column, an even
+    /// share of the whole width, as the ui-components grid fills its block; in a row, the widest
+    /// label's. `false` sizes each segment to its label (`sizing="content"`).
     pub fn equal(mut self, equal: bool) -> Self {
         self.equal = equal;
         self
@@ -496,13 +538,18 @@ fn segmented_core(
         .iter()
         .map(|label| label.size().x)
         .fold(0.0, f32::max);
+    // `.ui-segmented-choice[data-sizing='equal'] { display: grid }` takes its block's whole
+    // width in a column; in a row it sizes to its content.
+    let fill_share = (equal && icons.is_none() && !galleys.is_empty() && ui.layout().is_vertical())
+        .then(|| (ui.available_width() - 2.0) / galleys.len() as f32);
     let widths: Vec<f32> = galleys
         .iter()
         .map(|label| {
             if icons.is_some() {
                 height - 2.0
             } else {
-                (if equal { widest } else { label.size().x }) + padding * 2.0
+                let own = (if equal { widest } else { label.size().x }) + padding * 2.0;
+                fill_share.map_or(own, |share| share.max(own))
             }
         })
         .collect();

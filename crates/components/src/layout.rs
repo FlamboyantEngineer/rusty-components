@@ -196,14 +196,30 @@ impl Cluster {
             .inner_margin(self.gutter.margin())
             .show(ui, |ui| {
                 let layout = Layout::left_to_right(Align::Center).with_main_wrap(self.wrap);
-                // Rows centre their children on the control height, as `horizontal_wrapped` does,
-                // rather than on the whole height left in the parent.
-                let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
-                ui.allocate_ui_with_layout(row, layout, |ui| {
+                // `.ui-cluster { align-items: center }` centres every child on the row's tallest
+                // child. egui centres each child on the row as tall as it is when the child is
+                // placed, so a single row takes the height it grew to last frame (the row only
+                // grows: children that get shorter keep the taller row). The first frame starts
+                // from nothing and repaints; wrapped rows centre on the control height as
+                // `horizontal_wrapped` does.
+                let id = ui.next_auto_id().with("cluster-row");
+                let known: Option<f32> = ui.data(|data| data.get_temp(id));
+                let row = vec2(ui.available_width(), known.unwrap_or(0.0));
+                let inner = ui.allocate_ui_with_layout(row, layout, |ui| {
                     ui.spacing_mut().item_spacing = vec2(self.space.px(), self.space.px());
-                    content(ui)
-                })
-                .inner
+                    let top = ui.cursor().top();
+                    let out = content(ui);
+                    let cursor = ui.cursor();
+                    let wrapped = cursor.top() > top + 0.5;
+                    (out, (!wrapped).then_some(cursor.height()))
+                });
+                let (out, measured) = inner.inner;
+                let next = measured.unwrap_or(ui.spacing().interact_size.y);
+                if known.is_none_or(|known| (known - next).abs() > 0.5) {
+                    ui.data_mut(|data| data.insert_temp(id, next));
+                    ui.ctx().request_repaint();
+                }
+                out
             })
     }
 }

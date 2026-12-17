@@ -15,9 +15,10 @@ use crate::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Underline {
     /// Only while hovered or focused; the link is medium weight so it keeps a cue besides color.
-    #[default]
+    /// The default of a standalone link.
     Hover,
-    /// Always.
+    /// Always: the default of a link in running text.
+    #[default]
     Always,
     /// Never; medium weight like `Hover`.
     None,
@@ -28,7 +29,8 @@ pub enum Underline {
 pub struct Link {
     text: String,
     url: Option<String>,
-    underline: Underline,
+    underline: Option<Underline>,
+    standalone: bool,
     secondary: bool,
     external: bool,
     size: Option<f32>,
@@ -40,7 +42,8 @@ impl Link {
         Self {
             text: text.into(),
             url: None,
-            underline: Underline::default(),
+            underline: None,
+            standalone: false,
             secondary: false,
             external: false,
             size: None,
@@ -53,9 +56,16 @@ impl Link {
         self
     }
 
-    /// When the link is underlined.
+    /// When the link is underlined: always by default, on hover for a standalone link.
     pub fn underline(mut self, underline: Underline) -> Self {
-        self.underline = underline;
+        self.underline = Some(underline);
+        self
+    }
+
+    /// A link on its own rather than in running text (`isStandalone`): medium weight and
+    /// underlined on hover unless [`Link::underline`] says otherwise.
+    pub fn standalone(mut self, standalone: bool) -> Self {
+        self.standalone = standalone;
         self
     }
 
@@ -84,10 +94,16 @@ impl Widget for Link {
         let tokens = theme.tokens;
         let enabled = ui.is_enabled();
         let size = self.size.unwrap_or(tokens.font_size);
-        let weight = if self.underline == Underline::Always {
-            Weight::Regular
+        let underline_when = self.underline.unwrap_or(if self.standalone {
+            Underline::Hover
         } else {
+            Underline::Always
+        });
+        // `.ui-link[data-standalone]` and links in text that are not always underlined.
+        let weight = if self.standalone || underline_when != Underline::Always {
             Weight::Medium
+        } else {
+            Weight::Regular
         };
         let label = galley(ui, self.text.as_str(), theme.font(size, weight));
         let arrow = if self.external { size * 0.9 } else { 0.0 };
@@ -120,7 +136,7 @@ impl Widget for Link {
             };
             painter.galley(rect.min, label.clone(), color);
             let underline = enabled
-                && match self.underline {
+                && match underline_when {
                     Underline::Always => true,
                     Underline::Hover => response.hovered() || focus_visible(&response),
                     Underline::None => false,
@@ -347,8 +363,9 @@ impl Badge {
         };
         // A count is at least as wide as it is tall (`min-width: 22px`, 18 and 26 px).
         let min_width = if self.count.is_some() { height } else { 0.0 };
+        // `box-sizing: border-box` with `border: 1px` on both sides.
         vec2(
-            (label.size().x + glyph_width + padding * 2.0).max(min_width),
+            (label.size().x + glyph_width + padding * 2.0 + 2.0).max(min_width),
             height,
         )
     }
@@ -402,7 +419,8 @@ impl Badge {
             Stroke::new(1.0, border),
             StrokeKind::Inside,
         );
-        let mut x = rect.min.x + padding;
+        // Inside the 1 px border.
+        let mut x = rect.min.x + 1.0 + padding;
         if let Some(glyph) = self.glyph {
             glyph.paint(
                 painter,
@@ -443,7 +461,7 @@ impl Widget for Badge {
     }
 }
 
-/// A keyboard shortcut: its keys as keycaps, or as quiet text (RC-SHORTCUT-1).
+/// A keyboard shortcut: its keys as quiet text (the default) or as keycaps (RC-SHORTCUT-1).
 #[must_use = "add it with `ui.add(shortcut)`"]
 pub struct Shortcut {
     keys: Vec<String>,
@@ -451,15 +469,22 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
-    /// The keys pressed together, such as `["Ctrl", "K"]`.
+    /// The keys pressed together, such as `["Ctrl", "K"]`. Other names of keys read as
+    /// ui-components reads them (`Esc` is `Escape`, `Up` is `ArrowUp`), single letters upper case.
     pub fn new<S: Into<String>>(keys: impl IntoIterator<Item = S>) -> Self {
         Self {
-            keys: keys.into_iter().map(Into::into).collect(),
-            text: false,
+            keys: keys.into_iter().map(|key| key_name(&key.into())).collect(),
+            text: true,
         }
     }
 
-    /// Draws the keys as muted inline text, without keycaps, as menus do.
+    /// Draws each key in a keycap instead of as quiet text (`appearance="keycaps"`).
+    pub fn keycaps(mut self, keycaps: bool) -> Self {
+        self.text = !keycaps;
+        self
+    }
+
+    /// Draws the keys as muted inline text, without keycaps: the default, as menus do.
     pub fn text(mut self, text: bool) -> Self {
         self.text = text;
         self
@@ -471,15 +496,45 @@ impl Shortcut {
     }
 }
 
+/// A key's name as ui-components draws it (`readKeyName` in `shortcut-format.ts`): a single
+/// character upper case, a common other name as its keyboard event name, and a space as `Space`.
+fn key_name(text: &str) -> String {
+    let mut chars = text.chars();
+    if let (Some(only), None) = (chars.next(), chars.next()) {
+        return if only == ' ' {
+            "Space".to_owned()
+        } else {
+            only.to_uppercase().collect()
+        };
+    }
+    let alias = match text.to_ascii_lowercase().as_str() {
+        "esc" => "Escape",
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "del" => "Delete",
+        "ins" => "Insert",
+        "return" => "Enter",
+        "space" | "spacebar" => "Space",
+        "pgup" => "PageUp",
+        "pgdn" => "PageDown",
+        "plus" => "+",
+        _ => return text.to_owned(),
+    };
+    alias.to_owned()
+}
+
 impl Widget for Shortcut {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         if self.text {
+            // `.ui-shortcut[data-appearance='text'] .ui-shortcut__key { font: inherit }`.
             let text = galley(
                 ui,
                 self.label(),
-                theme.font(tokens.font_size_sm, Weight::Regular),
+                theme.font(tokens.font_size, Weight::Regular),
             );
             let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
             crate::common::access::widget_info(&response, &|| {

@@ -34,6 +34,7 @@ mod motion_lab;
 mod navigation_labs;
 mod number_field_lab;
 mod overlay_labs;
+mod parity;
 mod pdf_labs;
 mod people_labs;
 mod picker_labs;
@@ -83,7 +84,7 @@ pub fn start_web() {
         if let Some(lab) = params.get("lab") {
             args.push(lab);
         }
-        for key in ["theme", "flavor"] {
+        for key in ["theme", "flavor", "parity"] {
             if let Some(value) = params.get(key) {
                 args.push(format!("--{key}"));
                 args.push(value);

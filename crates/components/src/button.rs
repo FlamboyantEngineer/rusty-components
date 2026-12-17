@@ -139,11 +139,13 @@ impl Button {
     }
 
     /// An icon-only button, square, whose `label` names it to assistive technology and shows as
-    /// its tooltip (RC-BUTTON-1.4).
+    /// its tooltip. It is ghost unless [`Button::variant`] says otherwise, as ui-components'
+    /// `buttonDefaults.iconVariant` (RC-BUTTON-1.4).
     pub fn icon(glyph: Glyph, label: impl Into<WidgetText>) -> Self {
         Self {
             start_glyph: Some(glyph),
             icon_only: true,
+            variant: Variant::Ghost,
             ..Self::new(label)
         }
     }

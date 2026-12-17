@@ -173,6 +173,8 @@ impl InlineError {
                     ..Margin::ZERO
                 })
                 .show(ui, |ui| {
+                    // Lines are as tall as the text's line box, not egui's control height.
+                    ui.spacing_mut().interact_size.y = line_height;
                     ui.horizontal_wrapped(|ui| {
                         // margin-inline-end: 0.25em after each part, plus the word space.
                         ui.spacing_mut().item_spacing = vec2(tokens.font_size * 0.5, 0.0);
@@ -789,12 +791,18 @@ impl EmptyState {
                 } else if let Some(glyph) = self.glyph {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(icon), egui::Sense::hover());
                     glyph.paint(ui.painter(), rect, theme.muted());
+                    // `.ui-empty-state__icon { margin-block-end: 4px }`, none when small.
+                    if !self.small {
+                        ui.add_space(4.0);
+                    }
                 }
                 if !self.title.is_empty() {
+                    // `.ui-empty-state { font-style: italic }` slants the title too.
                     ui.add(
                         Heading::new(self.title.as_str(), level)
                             .font(theme.font(tokens.font_size, Weight::Strong))
-                            .color(theme.text()),
+                            .color(theme.text())
+                            .italics(true),
                     );
                 }
                 if !self.description.is_empty() {

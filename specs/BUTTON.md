@@ -10,6 +10,7 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
 - **1.3** Sizes xs, sm, md and lg take the control heights, padding 6, 8, 10 and 12 px, type
   xs, sm, md and base, icons 12, 14, 16 and 20 px.
 - **1.4** An icon-only button is square, named by its label, and shows the label as a tooltip.
+  It is ghost by default (secondary for a labelled button), as ui-components' icon variant.
 - **1.5** A pending button draws a spinner over its content, which keeps its place so the button
   never resizes, stays focusable and ignores clicks.
 - **1.6** A disabled button is dimmed to the disabled opacity and ignores clicks.
