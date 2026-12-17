@@ -1725,6 +1725,12 @@ pub const CHAT_STEPS_RUNNING: &str = "Working\u{2026}";
 pub const CHAT_THINKING: &str = "Thinking\u{2026}";
 /// `chatSearch`: names the chat's search.
 pub const CHAT_SEARCH: &str = "Search this conversation";
+/// `chatSettings`: names the header button that opens the host's AI settings.
+pub const CHAT_SETTINGS: &str = "AI settings";
+/// `chatHistory`: names the header button that opens the host's earlier conversations.
+pub const CHAT_HISTORY: &str = "Chat history";
+/// `chatNew`: names the header button that starts a new conversation.
+pub const CHAT_NEW: &str = "New chat";
 /// `chatReplyingTo`: leads the banner above the composer while the reader writes a reply.
 pub const CHAT_REPLYING_TO: &str = "Replying to";
 /// `chatCancelReply`: names the button that stops replying.

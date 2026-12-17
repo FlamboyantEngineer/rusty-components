@@ -27,6 +27,7 @@ struct Host {
     pending: bool,
     attachments: Vec<AttachmentData>,
     every_message: bool,
+    header_buttons: bool,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -62,6 +63,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         pending: false,
         attachments: Vec::new(),
         every_message: false,
+        header_buttons: false,
     }
 }
 
@@ -111,6 +113,15 @@ fn record(host: &mut Host, out: &ChatResponse) {
     if let Some(on) = out.steers_while_pending_changed {
         host.events.push(format!("steers {on}"));
     }
+    for (pressed, event) in [
+        (out.settings_opened, "settings"),
+        (out.history_opened, "history"),
+        (out.new_chat, "new chat"),
+    ] {
+        if pressed {
+            host.events.push(event.to_owned());
+        }
+    }
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
@@ -143,7 +154,10 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .sends_now(true)
                     .show_send_options(true)
                     .pending(host.pending)
-                    .virtualized(!host.every_message);
+                    .virtualized(!host.every_message)
+                    .settings_button(host.header_buttons)
+                    .history_button(host.header_buttons)
+                    .new_chat_button(host.header_buttons);
                 if let Some(title) = host.title {
                     chat = chat.title(title);
                 }
@@ -190,6 +204,43 @@ fn rc_chat_1_1_and_5_1_layout_and_header() {
     );
     harness.get_by_label("Messages are kept for a month.");
     harness.get_by_role_and_label(Role::MultilineTextInput, "Message");
+}
+
+#[test]
+fn rc_chat_5_4_header_buttons_in_order_and_reported() {
+    let mut harness = harness(host(conversation(), ChatPreset::Assistant));
+    harness.run_steps(4);
+    for label in ["AI settings", "Chat history", "New chat"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, label)
+                .is_none()
+        );
+    }
+    harness.state_mut().header_buttons = true;
+    harness.run_steps(4);
+    // Left to right: search, AI settings, history, New chat at the end.
+    let lefts: Vec<f32> = [
+        "Search this conversation",
+        "AI settings",
+        "Chat history",
+        "New chat",
+    ]
+    .iter()
+    .map(|label| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .rect()
+            .min
+            .x
+    })
+    .collect();
+    assert!(lefts.windows(2).all(|pair| pair[0] < pair[1]), "{lefts:?}");
+    for label in ["AI settings", "Chat history", "New chat"] {
+        harness.get_by_role_and_label(Role::Button, label).click();
+        harness.run_steps(2);
+    }
+    assert_eq!(harness.state().events, ["settings", "history", "new chat"]);
 }
 
 fn long_conversation() -> Vec<ChatMessageData> {

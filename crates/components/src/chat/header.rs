@@ -148,3 +148,57 @@ impl<'a> ChatHeader<'a> {
         response
     }
 }
+
+/// The chat's own icon buttons after the search, each opt-in (RC-CHAT-5.4): AI settings, the
+/// conversation history and New chat, so New chat ends the header.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct HeaderButtons {
+    pub(super) settings: bool,
+    pub(super) history: bool,
+    pub(super) new_chat: bool,
+}
+
+/// Which of the header's own buttons was pressed this frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct HeaderPresses {
+    pub(super) settings: bool,
+    pub(super) history: bool,
+    pub(super) new_chat: bool,
+}
+
+impl HeaderButtons {
+    /// Whether any button shows.
+    pub(super) fn any(self) -> bool {
+        self.settings || self.history || self.new_chat
+    }
+
+    /// Draws the shown buttons in their order and reports the pressed one.
+    pub(super) fn show(self, ui: &mut Ui, id: egui::Id) -> HeaderPresses {
+        let mut button = |shown: bool, glyph: crate::Glyph, label: &str| {
+            shown
+                && ui
+                    .push_id(id.with(label), |ui| {
+                        ui.add(crate::Button::icon(glyph, label).variant(crate::Variant::Ghost))
+                    })
+                    .inner
+                    .clicked()
+        };
+        HeaderPresses {
+            settings: button(
+                self.settings,
+                crate::Glyph::Cog6Tooth,
+                crate::strings::CHAT_SETTINGS,
+            ),
+            history: button(
+                self.history,
+                crate::Glyph::History,
+                crate::strings::CHAT_HISTORY,
+            ),
+            new_chat: button(
+                self.new_chat,
+                crate::Glyph::ChatBubbleLeftPlus,
+                crate::strings::CHAT_NEW,
+            ),
+        }
+    }
+}
