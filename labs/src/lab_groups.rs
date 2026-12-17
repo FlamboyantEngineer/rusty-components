@@ -330,6 +330,7 @@ impl Lab {
             Self::Separator
             | Self::Layout
             | Self::SplitView
+            | Self::SplitTabs
             | Self::OverflowList
             | Self::ScrollRegion => LabGroup::Layout,
             Self::Avatar | Self::AvatarGroup | Self::UserIdentity => LabGroup::People,

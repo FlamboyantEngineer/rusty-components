@@ -3,6 +3,7 @@
 //! Escape, and focus that moves in, stays in and returns (`specs/OVERLAY.md`).
 
 pub(crate) mod announcer;
+pub(crate) mod backdrop;
 pub(crate) mod dialog;
 pub(crate) mod disclosure;
 pub(crate) mod drawer;

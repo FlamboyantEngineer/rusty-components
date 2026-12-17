@@ -257,6 +257,8 @@ pub enum Lab {
     ToolbarRow,
     /// Resizable and fixed split views.
     SplitView,
+    /// Tabs in split views, dragged between them.
+    SplitTabs,
     /// Dock panels.
     DockPanel,
     /// Bar, line, donut and scatter charts.
@@ -502,6 +504,7 @@ impl Lab {
         Self::Layout,
         Self::ToolbarRow,
         Self::SplitView,
+        Self::SplitTabs,
         Self::DockPanel,
         Self::Chart,
         Self::CalendarHeatmap,
@@ -680,6 +683,7 @@ impl Lab {
             Self::Layout => "layout",
             Self::ToolbarRow => "toolbar-row",
             Self::SplitView => "split-view",
+            Self::SplitTabs => "split-tabs",
             Self::DockPanel => "dock-panel",
             Self::Chart => "chart",
             Self::CalendarHeatmap => "calendar-heatmap",
@@ -864,6 +868,7 @@ impl Lab {
             Self::Layout => "Layout",
             Self::ToolbarRow => "Toolbar row and status bar",
             Self::SplitView => "Split view",
+            Self::SplitTabs => "Split tabs",
             Self::DockPanel => "Dock panel",
             Self::Chart => "Chart",
             Self::CalendarHeatmap => "Calendar heatmap",
@@ -1210,6 +1215,9 @@ impl Lab {
             Self::ToolbarRow => {
                 "Rows of controls with leading and trailing groups, and status bars."
             }
+            Self::SplitTabs => {
+                "Tabs in views side by side or stacked, dragged between views and onto an edge to split."
+            }
             Self::SplitView => {
                 "Panes resized by window splitters, by pointer and keyboard; fixed ratios; the handle on its own."
             }
@@ -1536,6 +1544,7 @@ impl Lab {
             Self::Layout => layout_labs::layout(ui, &mut state.layout),
             Self::ToolbarRow => layout_labs::toolbar_row(ui, &mut state.layout),
             Self::SplitView => layout_labs::split_view(ui, &mut state.layout),
+            Self::SplitTabs => layout_labs::split_tabs(ui, &mut state.layout),
             Self::DockPanel => layout_labs::dock_panel(ui, &mut state.layout),
             Self::Chart => chart_labs::chart(ui, &mut state.chart),
             Self::CalendarHeatmap => chart_labs::heatmap(ui, &mut state.chart),

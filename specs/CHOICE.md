@@ -59,6 +59,10 @@
   reports `TabsResponse::moved` as `{ key, target, position }`; a drop that leaves the tab where
   it is, or lands outside the strip, reports nothing. The tabs never reorder themselves: the owner
   applies the move.
+  While a tab drags, `TabsResponse::dragging` reports its key and, on the frame the pointer lets
+  go, `released`, so a surface holding several strips can take the drop elsewhere
+  ([SPLIT-TABS](SPLIT-TABS.md)); `tab_rects` gives each tab's rectangle on screen, clipped to the
+  strip.
 - **2.2** Alt+Left and Alt+Right on the focused tab move it one place and keep focus on it; at
   either end the keys are claimed and nothing moves. Plain arrows still select.
 - **2.3** With a tab menu (RC-TABS-3.3), Move left and Move right lead it, disabled at the ends.

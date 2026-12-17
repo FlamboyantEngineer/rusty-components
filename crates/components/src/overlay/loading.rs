@@ -196,7 +196,9 @@ impl egui::Widget for LoadingCard {
 }
 
 /// Covers `rect` with the loading scrim (`--ref-canvas` at `--ref-tint-solid`) and, as a card
-/// presentation, centres `card` on it (RC-LOADING-2.1). Presses on the cover go nowhere.
+/// presentation, centres `card` on it (RC-LOADING-2.1). Presses on the cover go nowhere. What
+/// this layer painted inside `rect` before the overlay shows blurred beneath the scrim
+/// (`--ref-scrim-blur`, RC-LOADING-2.4).
 pub fn loading_overlay(
     ui: &mut Ui,
     id: Id,
@@ -208,6 +210,14 @@ pub fn loading_overlay(
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     ui.interact(rect, id.with("cover"), Sense::CLICK | Sense::DRAG);
+    let upto = ui.painter().add(egui::Shape::Noop);
+    super::backdrop::blur_painted(
+        ui.ctx(),
+        ui.layer_id(),
+        upto,
+        rect,
+        tokens.scrim_blur * opacity,
+    );
     let scrim = theme
         .canvas()
         .gamma_multiply(tokens.tint_solid)
@@ -349,6 +359,12 @@ impl LoadingRegion {
                     .constrain(false)
                     .interactable(true);
                 super::trap_focus(ui.ctx(), area.layer());
+                // The whole window shows blurred under it, whatever is painted later this pass.
+                super::backdrop::blur_below(
+                    ui.ctx(),
+                    area.layer(),
+                    theme.tokens.scrim_blur * opacity,
+                );
                 area.show(ui.ctx(), |ui| {
                     loading_overlay(ui, id, screen, &self.card, self.presentation, opacity);
                 });
