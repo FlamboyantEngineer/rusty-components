@@ -3741,7 +3741,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Assistant chat",
-        "The assistant preset: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it. Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The search button finds words in the conversation.",
+        "The assistant preset: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it. Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header's buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host.",
         |ui| {
             let pending = samples.streaming.is_some();
             let commands = [
@@ -3765,6 +3765,9 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                     .feedback(["Accurate", "Clear", "Too long"])
                     .approvals(true, true, false)
                     .searchable(true)
+                    .settings_button(true)
+                    .history_button(true)
+                    .new_chat_button(true)
                     .title("Trip planner")
                     .queue(&samples.queue)
                     .accepts_files(true)
@@ -3948,6 +3951,15 @@ fn record_chat(events: &mut Vec<String>, out: &rusty_components::ChatResponse) {
     }
     if out.stopped {
         events.push("stopped".to_owned());
+    }
+    for (pressed, event) in [
+        (out.settings_opened, "opened AI settings"),
+        (out.history_opened, "opened the history"),
+        (out.new_chat, "started a new chat"),
+    ] {
+        if pressed {
+            events.push(event.to_owned());
+        }
     }
 }
 

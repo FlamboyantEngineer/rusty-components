@@ -124,15 +124,22 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 
 ## RC-CHAT-5 Header
 
-- **5.1** With a title, header actions or `searchable`, the chat starts with a `ChatHeader`: the
-  title, the participants other than the reader, who is typing or else the status text of the
-  reply that streams, and the actions.
+- **5.1** With a title, header actions, `searchable` or one of the header buttons (5.4), the chat
+  starts with a `ChatHeader`: the title, the participants other than the reader, who is typing or
+  else the status text of the reply that streams, and the actions: the host's header actions,
+  then the search button, then the header buttons, so from the right they read New chat,
+  history, AI settings, search.
 - **5.2** `ChatHeader`: one participant as a small avatar, several as a group of three and a
   count (`show_identity`, true by default); a non-blank title as a heading one level below its
   section's, truncated; the status line under it, shown but kept from assistive technology; the
   actions at the end; a bottom border.
-- **5.3** With `searchable`, a search button leads the header actions and opens a find bar under
+- **5.3** With `searchable`, a search button after the host's header actions opens a find bar under
   the header, focused: matching ignores case and accents and skips deleted messages; the newest
   match is current first, Enter and Next step to newer ones (wrapping), Shift+Enter and Previous
   to older ones, and the current match scrolls into view tinted without taking focus. Escape or
   Close clears the search and returns focus to the button.
+- **5.4** Header buttons, each opt-in and icon-only (ghost, small): `settings_button` (the
+  `cog-6-tooth` glyph, named "AI settings"), `history_button` (the `history` glyph, "Chat
+  history") and `new_chat_button` (the `chat-bubble-left-plus` glyph, "New chat"), in that order
+  after the search. Pressing one reports `settings_opened`, `history_opened` or `new_chat`; the
+  host opens its settings or history, or starts the conversation.

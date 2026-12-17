@@ -101,6 +101,12 @@ pub struct ChatResponse {
     pub steers_while_pending_changed: Option<bool>,
     /// The reader turned sending with a modifier on or off (`onSendsWithModifierChange`).
     pub sends_with_modifier_changed: Option<bool>,
+    /// The header's AI settings button was pressed (`onOpenSettings`, RC-CHAT-5.4).
+    pub settings_opened: bool,
+    /// The header's history button was pressed (`onOpenHistory`, RC-CHAT-5.4).
+    pub history_opened: bool,
+    /// The header's New chat button was pressed (`onNewChat`, RC-CHAT-5.4).
+    pub new_chat: bool,
 }
 
 impl ChatResponse {
@@ -134,6 +140,9 @@ impl ChatResponse {
             queue_change: None,
             steers_while_pending_changed: None,
             sends_with_modifier_changed: None,
+            settings_opened: false,
+            history_opened: false,
+            new_chat: false,
         }
     }
 }
@@ -283,6 +292,7 @@ pub struct Chat<'a> {
     end_controls: Option<Controls<'a>>,
     disclaimer: Option<String>,
     searchable: bool,
+    header_buttons: header::HeaderButtons,
     queue: &'a [ChatQueuedMessage],
     queue_changes: bool,
     queue_steers: bool,
@@ -365,6 +375,7 @@ impl<'a> Chat<'a> {
             end_controls: None,
             disclaimer: None,
             searchable: false,
+            header_buttons: header::HeaderButtons::default(),
             queue: &[],
             queue_changes: false,
             queue_steers: false,
@@ -386,6 +397,27 @@ impl<'a> Chat<'a> {
     /// RC-CHAT-5.3).
     pub fn searchable(mut self, searchable: bool) -> Self {
         self.searchable = searchable;
+        self
+    }
+
+    /// An AI settings button (the gear) in the header after the search; pressing it reports
+    /// [`ChatResponse::settings_opened`] (`onOpenSettings`, RC-CHAT-5.4).
+    pub fn settings_button(mut self, shown: bool) -> Self {
+        self.header_buttons.settings = shown;
+        self
+    }
+
+    /// A history button in the header after AI settings; pressing it reports
+    /// [`ChatResponse::history_opened`] (`onOpenHistory`, RC-CHAT-5.4).
+    pub fn history_button(mut self, shown: bool) -> Self {
+        self.header_buttons.history = shown;
+        self
+    }
+
+    /// A New chat button at the header's end; pressing it reports [`ChatResponse::new_chat`]
+    /// (`onNewChat`, RC-CHAT-5.4).
+    pub fn new_chat_button(mut self, shown: bool) -> Self {
+        self.header_buttons.new_chat = shown;
         self
     }
 
@@ -880,7 +912,10 @@ impl<'a> Chat<'a> {
         // .ui-chat { gap: 8px }
         let gap = 8.0;
         column.spacing_mut().item_spacing.y = gap;
-        if self.title.is_some() || self.header_actions.is_some() || self.searchable {
+        let buttons = self.header_buttons;
+        let mut presses = header::HeaderPresses::default();
+        if self.title.is_some() || self.header_actions.is_some() || self.searchable || buttons.any()
+        {
             let mut header = ChatHeader::new(id.with("header"))
                 .status(self.header_status())
                 .show_identity(self.show_header_identity)
@@ -903,18 +938,24 @@ impl<'a> Chat<'a> {
             let searchable = self.searchable;
             let search = &mut state.search;
             let search_id = id.with("search-toggle");
-            if searchable || host_actions.is_some() {
+            let pressed_slot = &mut presses;
+            if searchable || host_actions.is_some() || buttons.any() {
+                // Right to left: New chat, history, AI settings, search, then the host's actions.
                 header = header.actions(move |ui| {
-                    if searchable {
-                        search.button(ui, search_id);
-                    }
                     if let Some(actions) = host_actions {
                         actions(ui);
                     }
+                    if searchable {
+                        search.button(ui, search_id);
+                    }
+                    *pressed_slot = buttons.show(ui, id.with("header-buttons"));
                 });
             }
             header.show(&mut column);
         }
+        out.settings_opened = presses.settings;
+        out.history_opened = presses.history;
+        out.new_chat = presses.new_chat;
         if self.searchable {
             state
                 .search
