@@ -123,7 +123,22 @@ impl EffortSlider<'_> {
         let painter = ui.painter();
         let round = rusty_theme::radius(tokens.radius_full);
         painter.rect_filled(track, round, fade(theme.pressed()));
-        let thumb_x = step_x(shown);
+        // `.ui-chat-model-picker__slider[data-animated] .ui-chat-model-picker__slider-thumb`:
+        // `transition: left var(--ref-duration) ease-out`, and the fill's width with it.
+        let glide = if self.animated { tokens.duration } else { 0.0 };
+        let at = motion::tween(
+            ui.ctx(),
+            response.id,
+            shown as f32,
+            glide,
+            motion::Ease::Out,
+        );
+        let thumb_x = run.min.x
+            + if last == 0 {
+                0.0
+            } else {
+                run.width() * at / last as f32
+            };
         let fill = Rect::from_min_max(track.min, pos2(thumb_x + TRACK / 2.0, track.max.y));
         let look = self.fills.get(shown).copied().flatten();
         match look {

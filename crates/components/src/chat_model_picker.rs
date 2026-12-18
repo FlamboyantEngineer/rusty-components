@@ -403,7 +403,7 @@ impl<'a> ChatModelPicker<'a> {
     }
 
     /// Whether the effort slider may animate, such as its floating sparkles; on by default, and
-    /// still while the host asks for reduced motion (RC-CHAT-MODEL-PICKER-5.5).
+    /// still while the host asks for reduced motion (RC-CHAT-MODEL-PICKER-5.5, 5.6).
     pub fn animated(mut self, animated: bool) -> Self {
         self.animated = animated;
         self
