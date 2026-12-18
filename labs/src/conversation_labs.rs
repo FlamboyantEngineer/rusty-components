@@ -3110,6 +3110,21 @@ struct PickerSamples {
     /// The order of the assistant-style pickers' parts, as an index into `PART_ORDERS`.
     order: usize,
     slider_order: usize,
+    /// Whether the stepped slider's sparkles float.
+    animate: bool,
+}
+
+/// Six effort steps for the slider, the top two with their own fills.
+fn lab_stepped_efforts() -> Vec<rusty_components::ChatEffortOption> {
+    use rusty_components::{ChatEffortOption, ChatEffortSliderFill};
+    vec![
+        ChatEffortOption::new("light", "Light"),
+        ChatEffortOption::new("medium", "Medium"),
+        ChatEffortOption::new("high", "High"),
+        ChatEffortOption::new("extra-high", "Extra High"),
+        ChatEffortOption::new("max", "Max").slider_fill(ChatEffortSliderFill::Gradient),
+        ChatEffortOption::new("ultra", "Ultra").slider_fill(ChatEffortSliderFill::Sparkles),
+    ]
 }
 
 /// The orders the lab offers for the menu's parts, named as the segmented choice shows them.
@@ -3214,6 +3229,7 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
     let samples = state.pickers.get_or_insert_with(|| PickerSamples {
         controlled: Some("deep".to_owned()),
         controlled_effort: Some("high".to_owned()),
+        animate: true,
         ..PickerSamples::default()
     });
     let models = lab_models();
@@ -3274,6 +3290,27 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
                 .order(&PART_ORDERS[samples.slider_order].1)
                 .effort_info(LAB_EFFORT_INFO)
                 .more_models_info(LAB_MORE_MODELS_INFO)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Effort steps",
+        "Six efforts, a dot at every step. Max sets slider_fill(Gradient), a blue-to-purple fill; Ultra sets slider_fill(Sparkles), the same gradient with sparkles floating in it. Turn Animate off (animated(false)) and the sparkles stay still, as they do when the host asks for reduced motion.",
+        |ui| {
+            ui.add(Switch::new(&mut samples.animate, "Animate"));
+            let stepped = lab_stepped_efforts();
+            let one = [
+                rusty_components::ChatModelOption::new("balanced", "Balanced")
+                    .description("Thoughtful answers for most work")
+                    .default_effort("ultra"),
+            ];
+            let _ = ChatModelPicker::new("lab-stepped-picker", &one)
+                .efforts(&stepped)
+                .menu_style(ChatModelMenuStyle::Submenus)
+                .effort_display(ChatEffortDisplay::Slider)
+                .effort_info(LAB_EFFORT_INFO)
+                .animated(samples.animate)
                 .show(ui);
         },
     );
