@@ -51,3 +51,13 @@ pill of its label), hook classes and caller attributes.
   show each link's glyph and label and follow its `href` (reported in `opened`, or Markdown's
   `clicked_link`). A secondary click on the reference opens the same menu at the pointer. Without
   `links` there is no menu.
+- **1.8** Link: `variant: MessageReferenceVariant::Link` draws a reference as an ordinary link in
+  its text, as ui-components' `variant="link"`: the label and name in the theme's link style
+  (accent ink, underlined), with no box, pill, icon, chevron, icon link or remove button and no
+  room reserved for one, so it wraps across rows and sits on the baseline like the words around
+  it, alone, in Markdown and in Chat in both formats. With `links` the text is one link, named by
+  the label and name and focusable once (on its first row), whose press, Enter or secondary click
+  on any of its rows opens the menu of 1.7 (the same rows, glyphs, labels and destinations,
+  headed by `links_menu`, or by the reference's text without one): at the pointer for a click,
+  below the text for a key. A press that becomes a drag opens nothing. Without `links` the label
+  links to `href` as 1.2 says, or is plain text. `Chip` and `Inline` keep their behaviour.

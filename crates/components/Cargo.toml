@@ -131,6 +131,10 @@ name = "message_reference"
 required-features = ["conversation"]
 
 [[test]]
+name = "message_reference_link"
+required-features = ["conversation"]
+
+[[test]]
 name = "chat_question"
 required-features = ["conversation"]
 

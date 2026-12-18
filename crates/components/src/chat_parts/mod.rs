@@ -808,13 +808,13 @@ fn plain_text(
         }
     }
     let width = ui.available_width();
-    let mut job = chip.job;
+    let mut job = std::mem::take(&mut chip.job);
     job.wrap.max_width = width;
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
     let id = response.id;
     paint_spans(ui, &theme, &galley, rect.min, &chip.spans);
-    interact_chip(ui, &theme, &galley, rect.min, &chip.links, &chip.icons, id);
+    interact_chip(ui, &theme, &galley, rect.min, &chip, id);
     ui.painter().galley(rect.min, galley, color);
     crate::common::access::info_labeled(&response, Role::Label, true, &read);
     response

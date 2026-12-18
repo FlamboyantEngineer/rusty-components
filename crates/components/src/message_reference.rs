@@ -7,10 +7,10 @@
 //! the text.
 
 use egui::{
-    Color32, CursorIcon, FontId, Galley, Id, Margin, OpenUrl, Pos2, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo,
+    Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Margin, OpenUrl, Pos2, Rect, Response,
+    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
     accesskit::Role,
-    epaint::text::cursor::CCursor,
+    epaint::text::{CharIndex, cursor::CCursor},
     pos2,
     text::{LayoutJob, TextFormat},
     vec2,
@@ -102,6 +102,9 @@ pub enum MessageReferenceVariant {
     /// No box, the label in the medium weight and the icon links at the text's size, so it takes
     /// a word's room.
     Inline,
+    /// An ordinary link in the text: no box, icons or buttons; a click, Enter or a secondary click
+    /// on it opens the menu of its links (RC-MESSAGE-REFERENCE-1.8).
+    Link,
 }
 
 impl Default for MessageReferencePresentation {
@@ -180,7 +183,7 @@ impl<'a> MessageReference<'a> {
         //   margin-block: calc(-0.125em - 1px) }
         // The chip takes one line of text, like a word: its padding and border reach into the
         // line's spacing, so it keeps a wrapped row of words at their height and baseline.
-        let inline = self.presentation.variant == MessageReferenceVariant::Inline;
+        let inline = self.presentation.variant != MessageReferenceVariant::Chip;
         let pad = if inline {
             Vec2::ZERO
         } else {
@@ -189,9 +192,12 @@ impl<'a> MessageReference<'a> {
         let gap = size * 0.25;
         let mut chip = ChipLayout::default();
         chip.append(&theme, &base, label, &self.presentation, true, &mut 0);
-        let galley = ui.fonts_mut(|fonts| fonts.layout_job(chip.job));
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(std::mem::take(&mut chip.job)));
         let row = galley.size().y;
-        let remove = if self.removable { gap + row } else { 0.0 };
+        // A link reference reads as words: it keeps no room for a remove button.
+        let removable =
+            self.removable && self.presentation.variant != MessageReferenceVariant::Link;
+        let remove = if removable { gap + row } else { 0.0 };
         let (rect, response) = ui.allocate_exact_size(
             vec2(pad.x * 2.0 + galley.size().x + remove, row),
             Sense::hover(),
@@ -207,10 +213,10 @@ impl<'a> MessageReference<'a> {
         }
         let origin = pos2(rect.min.x + pad.x, rect.min.y);
         let text_right = origin.x + galley.size().x;
-        let opened = interact_chip(ui, &theme, &galley, origin, &chip.links, &chip.icons, id);
+        let opened = interact_chip(ui, &theme, &galley, origin, &chip, id);
         ui.painter().galley(origin, galley, theme.text());
         // The remove button is as tall as the line too.
-        let removed = self.removable && {
+        let removed = removable && {
             let name = crate::strings::remove_item(self.label);
             let button = Rect::from_min_size(pos2(text_right + gap, rect.min.y), vec2(row, row));
             ui.put(button, Button::icon(Glyph::XMark, name).size(Size::Xs))
@@ -258,12 +264,22 @@ pub(crate) enum ChipAction {
     None,
     /// Follows one icon link.
     Link(MessageReferenceLink),
-    /// Opens the links menu named `label`; the chip's `chars` open it as their context menu too.
+    /// Opens the links menu named `label`.
     Menu {
         label: String,
         links: Vec<MessageReferenceLink>,
-        chars: std::ops::Range<usize>,
     },
+}
+
+/// A chip's links menu over its text: a secondary click on `chars` opens it, and a primary click
+/// or Enter too when the reference is a link (RC-MESSAGE-REFERENCE-1.7, 1.8).
+#[derive(Clone, Debug)]
+pub(crate) struct ChipMenu {
+    pub(crate) label: String,
+    pub(crate) links: Vec<MessageReferenceLink>,
+    pub(crate) chars: std::ops::Range<usize>,
+    /// The text is a link that opens the menu: it takes focus and names itself `text`.
+    pub(crate) link: Option<String>,
 }
 
 /// A tinted chip's extent in a galley: its characters, the room before the first, and its tint,
@@ -275,12 +291,13 @@ pub(crate) struct ChipSpan {
     pub(crate) fill: Color32,
 }
 
-/// A chip laid out as text: its job, its label link, its icons and its pill.
+/// A chip laid out as text: its job, its label link, its icons, its menus and its pill.
 #[derive(Default)]
 pub(crate) struct ChipLayout {
     pub(crate) job: LayoutJob,
     pub(crate) links: Vec<InlineLink>,
     pub(crate) icons: Vec<ChipIcon>,
+    pub(crate) menus: Vec<ChipMenu>,
     pub(crate) spans: Vec<ChipSpan>,
 }
 
@@ -297,6 +314,10 @@ impl ChipLayout {
         interactive: bool,
         chars: &mut usize,
     ) {
+        if presentation.variant == MessageReferenceVariant::Link {
+            self.append_link(theme, base, label, presentation, interactive, chars);
+            return;
+        }
         let size = base.font_id.size;
         let gap = size * 0.25;
         let fill = base.background;
@@ -359,7 +380,6 @@ impl ChipLayout {
             let action = ChipAction::Menu {
                 label: label.clone(),
                 links: presentation.links.clone(),
-                chars: first..first,
             };
             self.room(base, room, Glyph::ChevronDown, action, chars);
         } else if interactive {
@@ -367,19 +387,14 @@ impl ChipLayout {
                 self.room(base, room, link.icon, ChipAction::Link(link.clone()), chars);
             }
         }
-        if let Some(description) = &presentation.description {
-            let mut muted = base.clone();
-            muted.color = theme.muted();
-            let text = format!(" {description}");
-            *chars += text.chars().count();
-            self.job.append(&text, 0.0, muted);
-        }
-        for icon in &mut self.icons {
-            if let ChipAction::Menu { chars: range, .. } = &mut icon.action
-                && range.start == first
-            {
-                range.end = *chars;
-            }
+        self.description(theme, base, presentation, chars);
+        if let Some(label) = menu {
+            self.menus.push(ChipMenu {
+                label: label.clone(),
+                links: presentation.links.clone(),
+                chars: first..*chars,
+                link: None,
+            });
         }
         if tinted {
             self.spans.push(ChipSpan {
@@ -392,6 +407,82 @@ impl ChipLayout {
                 fill,
             });
             self.pad(base, chars);
+        }
+    }
+
+    /// A `Link` reference: its label and name as an ordinary link in `base`'s face, with no box,
+    /// icon or button, then its description. With links (when `interactive`) the text opens their
+    /// menu, named by `links_menu` or the text; without, it links to `href` as a label link does.
+    fn append_link(
+        &mut self,
+        theme: &Theme,
+        base: &TextFormat,
+        label: &str,
+        presentation: &MessageReferencePresentation,
+        interactive: bool,
+        chars: &mut usize,
+    ) {
+        let mut plain = base.clone();
+        plain.background = Color32::TRANSPARENT;
+        plain.background_margin = Margin::ZERO;
+        let mut title = label.to_owned();
+        if let Some(name) = &presentation.name {
+            title.push(' ');
+            title.push_str(name);
+        }
+        let has_menu = interactive && !presentation.links.is_empty();
+        let href = presentation
+            .href
+            .as_ref()
+            .filter(|_| interactive && !has_menu && presentation.label_link);
+        let mut format = plain.clone();
+        if has_menu || href.is_some() {
+            // The theme's link style: `.ui-link { color: accent-ink; text-decoration: underline }`.
+            // A menu link draws its underline itself, row by row, so a row that ends inside it
+            // keeps the underline off its trailing space (`link_underlines`).
+            format.color = theme.accent_ink();
+            if !has_menu {
+                format.underline = Stroke::new(1.0, format.color);
+            }
+        }
+        let start = *chars;
+        self.job.append(&title, 0.0, format);
+        *chars += title.chars().count();
+        if let Some(href) = href {
+            self.links.push(InlineLink {
+                chars: start..*chars,
+                href: href.clone(),
+                text: title.clone(),
+            });
+        }
+        self.description(theme, &plain, presentation, chars);
+        if has_menu {
+            self.menus.push(ChipMenu {
+                label: presentation
+                    .links_menu
+                    .clone()
+                    .unwrap_or_else(|| title.clone()),
+                links: presentation.links.clone(),
+                chars: start..*chars,
+                link: Some(title),
+            });
+        }
+    }
+
+    /// The description after a space, in the muted color.
+    fn description(
+        &mut self,
+        theme: &Theme,
+        base: &TextFormat,
+        presentation: &MessageReferencePresentation,
+        chars: &mut usize,
+    ) {
+        if let Some(description) = &presentation.description {
+            let mut muted = base.clone();
+            muted.color = theme.muted();
+            let text = format!(" {description}");
+            *chars += text.chars().count();
+            self.job.append(&text, 0.0, muted);
         }
     }
 
@@ -477,12 +568,17 @@ pub(crate) fn interact_chip(
     theme: &Theme,
     galley: &Galley,
     origin: Pos2,
-    links: &[InlineLink],
-    icons: &[ChipIcon],
+    chip: &ChipLayout,
     id: Id,
 ) -> Option<String> {
+    let ChipLayout {
+        links,
+        icons,
+        menus,
+        ..
+    } = chip;
     // Under the links, so they keep their own presses.
-    let mut opened = chip_context_menus(ui, galley, origin, icons, id);
+    let mut opened = chip_context_menus(ui, theme, galley, origin, menus, id);
     if let Some(index) =
         crate::inline_links::interact_links(ui, theme, galley, origin, links, id, |_| true)
     {
@@ -496,35 +592,48 @@ pub(crate) fn interact_chip(
     opened
 }
 
-/// Makes each chip with a links menu open it as its context menu, over the chip's text: call it
-/// before the chip's links take their presses. Answers the destination followed.
+/// Makes each chip's links menu open over its text: a secondary click opens it at the pointer,
+/// and on a link reference a primary click and Enter too. Call it before the chip's links take
+/// their presses. Answers the destination followed.
 pub(crate) fn chip_context_menus(
     ui: &mut Ui,
+    theme: &Theme,
     galley: &Galley,
     origin: Pos2,
-    icons: &[ChipIcon],
+    menus: &[ChipMenu],
     id: Id,
 ) -> Option<String> {
     let mut opened = None;
-    for (index, icon) in icons.iter().enumerate() {
-        let ChipAction::Menu {
-            label,
-            links,
-            chars,
-        } = &icon.action
-        else {
-            continue;
-        };
-        for (row, rect) in crate::inline_links::link_rects(galley, chars)
+    for (index, menu) in menus.iter().enumerate() {
+        if menu.link.is_some() {
+            let stroke = Stroke::new(1.0, theme.accent_ink());
+            for (left, right, y) in link_underlines(galley, &menu.chars) {
+                let at = origin.to_vec2();
+                ui.painter()
+                    .hline(left + at.x..=right + at.x, y + at.y, stroke);
+            }
+        }
+        for (row, rect) in crate::inline_links::link_rects(galley, &menu.chars)
             .into_iter()
             .enumerate()
         {
             let rect = rect.translate(origin.to_vec2());
-            let area = ui.interact(
-                rect,
-                id.with(("reference-menu-area", index, row)),
-                Sense::CLICK,
-            );
+            // A link reference takes focus once, on its first row, and reads as a link there.
+            let sense = if menu.link.is_some() && row == 0 {
+                Sense::click()
+            } else {
+                Sense::CLICK
+            };
+            let mut area = ui.interact(rect, id.with(("reference-menu-area", index, row)), sense);
+            if let Some(text) = &menu.link {
+                area = area.on_hover_cursor(CursorIcon::PointingHand);
+                if row == 0 {
+                    area.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+                    if focus_visible(&area) {
+                        paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, theme);
+                    }
+                }
+            }
             // A secondary click on the chip's label link or icons opens the menu too, at the
             // pointer, as `Popup::context_menu` does for the area alone.
             let secondary = ui.input(|input| {
@@ -534,22 +643,33 @@ pub(crate) fn chip_context_menus(
                         .interact_pos()
                         .is_some_and(|at| rect.contains(at))
             });
-            let open = if secondary {
+            // A click is a press released without a drag: dragging across the text opens nothing.
+            let open = if secondary || (menu.link.is_some() && area.clicked()) {
                 Some(egui::containers::SetOpenCommand::Bool(true))
             } else if area.clicked() {
                 Some(egui::containers::SetOpenCommand::Bool(false))
             } else {
                 None
             };
-            let popup = egui::Popup::menu(&area)
-                .at_pointer_fixed()
-                .open_memory(open);
+            // At the pointer, as a context menu opens; below the row when a key opened it.
+            let at_key = area.id.with("menu-at");
+            if matches!(open, Some(egui::containers::SetOpenCommand::Bool(true))) {
+                let pointer = ui.input(|input| input.pointer.interact_pos());
+                let at = pointer
+                    .filter(|at| rect.contains(*at))
+                    .unwrap_or(rect.left_bottom());
+                ui.data_mut(|data| data.insert_temp(at_key, at));
+            }
+            let at = ui
+                .data(|data| data.get_temp::<Pos2>(at_key))
+                .unwrap_or(rect.left_bottom());
+            let popup = egui::Popup::menu(&area).at_position(at).open_memory(open);
             if let Some(inner) = crate::menu::show_menu_closing(
                 ui,
                 popup,
                 (Size::Md, 180.0),
                 egui::PopupCloseBehavior::CloseOnClick,
-                |menu| link_items(menu, label, links),
+                |items| link_items(items, &menu.label, &menu.links),
             ) && let Some(href) = inner.inner
             {
                 opened = Some(href);
@@ -557,6 +677,31 @@ pub(crate) fn chip_context_menus(
         }
     }
     opened
+}
+
+/// Where a link's underline runs on each row it takes, as `(left, right, y)` in the galley: under
+/// its glyphs, at the font's bottom as egui underlines, without the spaces that end a row.
+fn link_underlines(galley: &Galley, chars: &std::ops::Range<usize>) -> Vec<(f32, f32, f32)> {
+    let text: Vec<char> = galley.job.text.chars().collect();
+    let mut lines = Vec::new();
+    let mut row_start = 0;
+    for row in &galley.rows {
+        let count = row.char_count_excluding_newline().0;
+        let from = chars.start.max(row_start);
+        let mut to = chars.end.min(row_start + count);
+        while to > from && text.get(to - 1).is_some_and(|c| c.is_whitespace()) {
+            to -= 1;
+        }
+        if from < to
+            && let Some(glyph) = row.glyphs.get(from - row_start)
+        {
+            let left = row.pos.x + row.x_offset(CharIndex(from - row_start));
+            let right = row.pos.x + row.x_offset(CharIndex(to - row_start));
+            lines.push((left, right, row.pos.y + glyph.font_rect().bottom()));
+        }
+        row_start += row.char_count_including_newline().0;
+    }
+    lines
 }
 
 /// The links menu's rows: each link's glyph and label; answers the destination chosen.

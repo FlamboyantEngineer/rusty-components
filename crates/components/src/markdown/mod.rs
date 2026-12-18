@@ -34,7 +34,7 @@ use crate::{
     common::memory::memo,
     inline_links::{InlineLink, interact_links_with},
     message_reference::{
-        ChipIcon, ChipLayout, ChipSpan, MessageReferencePresentation, chip_context_menus,
+        ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
         paint_icons, paint_spans,
     },
     safe_url::is_safe_url,
@@ -642,8 +642,17 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
 }
 
 /// One run of inline content: text laid out with its styles, or an image drawn on its own line.
+/// A run of laid-out text and what draws over it: links, chip icons, chip menus and pills.
+struct TextPiece {
+    job: LayoutJob,
+    links: Vec<InlineLink>,
+    icons: Vec<ChipIcon>,
+    menus: Vec<ChipMenu>,
+    spans: Vec<ChipSpan>,
+}
+
 enum Piece {
-    Text(LayoutJob, Vec<InlineLink>, Vec<ChipIcon>, Vec<ChipSpan>),
+    Text(TextPiece),
     Image { src: String, alt: String },
 }
 
@@ -663,7 +672,13 @@ fn draw_inlines(
     let mut response = None;
     for piece in pieces {
         match piece {
-            Piece::Text(mut job, links, icons, spans) => {
+            Piece::Text(TextPiece {
+                mut job,
+                links,
+                icons,
+                menus,
+                spans,
+            }) => {
                 job.wrap.max_width = width;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                 let (rect, text) = ui.allocate_exact_size(
@@ -673,7 +688,9 @@ fn draw_inlines(
                 paint_spans(ui, context.theme, &galley, rect.min, &spans);
                 // Under the links, so they keep their own presses.
                 let menus_key = context.key();
-                if let Some(href) = chip_context_menus(ui, &galley, rect.min, &icons, menus_key) {
+                if let Some(href) =
+                    chip_context_menus(ui, context.theme, &galley, rect.min, &menus, menus_key)
+                {
                     context.followed = Some(href);
                 }
                 let key = context.key();
@@ -759,6 +776,7 @@ fn layout_inlines(
     let mut job = LayoutJob::default();
     let mut links: Vec<InlineLink> = Vec::new();
     let mut icons: Vec<ChipIcon> = Vec::new();
+    let mut menus: Vec<ChipMenu> = Vec::new();
     let mut spans: Vec<ChipSpan> = Vec::new();
     let mut chars = 0;
     // The link being laid out: its index in `links`.
@@ -869,6 +887,7 @@ fn layout_inlines(
                                 }
                                 links.extend(chip.links);
                                 icons.extend(chip.icons);
+                                menus.extend(chip.menus);
                                 spans.extend(chip.spans);
                                 continue;
                             }
@@ -998,12 +1017,13 @@ fn layout_inlines(
                 let in_link = open_link.iter().any(Option::is_some);
                 if context.images == MarkupImagePolicy::Show && !in_link {
                     if !job.text.is_empty() {
-                        pieces.push(Piece::Text(
-                            std::mem::take(&mut job),
-                            std::mem::take(&mut links),
-                            std::mem::take(&mut icons),
-                            std::mem::take(&mut spans),
-                        ));
+                        pieces.push(Piece::Text(TextPiece {
+                            job: std::mem::take(&mut job),
+                            links: std::mem::take(&mut links),
+                            icons: std::mem::take(&mut icons),
+                            menus: std::mem::take(&mut menus),
+                            spans: std::mem::take(&mut spans),
+                        }));
                         chars = 0;
                     }
                     if is_safe_url(src, &["http", "https"]) || !src.contains(':') {
@@ -1056,7 +1076,13 @@ fn layout_inlines(
         }
     }
     if !job.text.is_empty() || pieces.is_empty() {
-        pieces.push(Piece::Text(job, links, icons, spans));
+        pieces.push(Piece::Text(TextPiece {
+            job,
+            links,
+            icons,
+            menus,
+            spans,
+        }));
     }
     let _ = tokens;
     pieces
