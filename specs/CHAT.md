@@ -47,8 +47,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **1.6** Presets: `Standard` is a chat between people: no thinking line, approvals, questions,
   ratings or Apply, no reasoning, tool call, question or plan parts, every message inset.
   `Assistant` hides avatars and names, in the messages and the header (`show_header_identity`
-  defaults to false, so a header shows only a title the host gives and its buttons), keeps the reader's messages inset and replies full
-  width, shows Thinking… until the reply has content and keeps activity closed; a model picker
+  defaults to false, so a header shows only a title the host gives and its buttons), keeps the reader's messages inset in bubbles and replies plain and full
+  width (`variants` wins), shows Thinking… until the reply has content and keeps activity closed,
+  labels its groups of steps with `tool_group_labels` (RC-CHAT-PARTS-5.4); a model picker
   placed with `controls.model_picker` takes the submenus menu style (RC-CHAT-MODEL-PICKER-5.1).
   A host's own option wins.
 - **1.7** A non-empty `disclaimer` draws last, in small muted text, centred and wrapping.
@@ -83,7 +84,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **3.2** Thinking: a streaming reply from someone else ends with a `ChatStatusLine` while it
   has no parts or has a status text; while its latest part is not text, unless
   `thinking_until` is `Content`; with `End` also while its text streams, as the writing
-  indicator. It reads the reply's status text, else `thinking_text`, else "Thinking…", and is
+  indicator. With `Content`, a reply whose latest part is in a group of steps shows no line, even
+  with a status text: the running group's label says what the assistant does. It reads the reply's status text, else `thinking_text`, else "Thinking…", and is
   gone while the reply waits for the reader.
 - **3.3** Read receipts: under each message, the participants whose `read_positions` name it,
   the reader left out.

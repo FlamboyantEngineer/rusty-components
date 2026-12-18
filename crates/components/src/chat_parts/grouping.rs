@@ -90,6 +90,53 @@ pub(crate) fn summarize_steps(steps: &[(usize, &ChatPart)]) -> Vec<StepsAction> 
     actions
 }
 
+/// What a host reads of an automatic group of tool calls to label it (`ChatToolGroup`,
+/// RC-CHAT-PARTS-5.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatToolGroup {
+    /// The kinds of the group's tool calls, each once, in the order they first appear.
+    pub kinds: Vec<ChatToolKind>,
+    /// Each tool call's status, in order.
+    pub statuses: Vec<ToolCallStatus>,
+    /// The group runs: it ends a reply that streams, or a step in it is at work.
+    pub running: bool,
+}
+
+/// How a host labels an automatic group of tool calls; what it leaves `None` keeps the default
+/// (`ChatToolGroupLabels`, RC-CHAT-PARTS-5.4).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatToolGroupLabels {
+    /// Labels the group while it runs, in place of "Working…" and its reasoning's title
+    /// ("Inspecting…").
+    pub running: Option<String>,
+    /// Labels the group once it ended, in place of the summary of its calls ("Inspected").
+    pub complete: Option<String>,
+    /// The kind whose glyph leads the group: animated while it runs, still once it ended.
+    /// Defaults to the group's kind when all its calls are of one kind.
+    pub glyph_kind: Option<ChatToolKind>,
+}
+
+/// The labels callback a host gives (`toolGroupLabels`).
+pub type ToolGroupLabelsFn<'a> = &'a dyn Fn(&ChatToolGroup) -> Option<ChatToolGroupLabels>;
+
+/// The group of `steps` as a host reads it.
+pub(crate) fn describe_tool_group(steps: &[(usize, &ChatPart)], running: bool) -> ChatToolGroup {
+    ChatToolGroup {
+        kinds: summarize_steps(steps)
+            .iter()
+            .map(|action| action.kind)
+            .collect(),
+        statuses: steps
+            .iter()
+            .filter_map(|(_, step)| match step {
+                ChatPart::ToolCall(call) => Some(call.call.status),
+                _ => None,
+            })
+            .collect(),
+        running,
+    }
+}
+
 /// A step still at work: reasoning that streams, or a call that waits to run or runs.
 pub(crate) fn is_step_active(step: &ChatPart) -> bool {
     match step {

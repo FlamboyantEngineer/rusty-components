@@ -8,9 +8,9 @@ use egui_kittest::{
 
 use rusty_components::{
     AttachmentData, AttachmentStatus, Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset,
-    ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart, ComposerInsertions, InsertOutcome,
-    MessageToken, PresenceStatus, Submission, TokenKind, ToolApproval, ToolCallData,
-    ToolCallStatus,
+    ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart, ChatToolGroup, ChatToolGroupLabels,
+    ChatToolKind, ComposerInsertions, InsertOutcome, MessageToken, PresenceStatus, Submission,
+    TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
 };
 
 /// 2026-03-02 10:05 UTC.
@@ -34,6 +34,7 @@ struct Host {
     composer: bool,
     inserts: ComposerInsertions,
     outcomes: Vec<(u64, InsertOutcome)>,
+    group_labels: bool,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -75,6 +76,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         composer: true,
         inserts: ComposerInsertions::new(),
         outcomes: Vec::new(),
+        group_labels: false,
     }
 }
 
@@ -179,12 +181,24 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 if let Some(disclaimer) = host.disclaimer {
                     chat = chat.disclaimer(disclaimer);
                 }
+                if host.group_labels {
+                    chat = chat.tool_group_labels(&inspection);
+                }
                 let out = chat.show(ui);
                 host.outcomes.extend(out.insertions.iter().copied());
                 record(host, &out);
             },
             host,
         )
+}
+
+/// A group that only searches inspects.
+fn inspection(group: &ChatToolGroup) -> Option<ChatToolGroupLabels> {
+    (group.kinds == [ChatToolKind::Search]).then(|| ChatToolGroupLabels {
+        running: Some("Inspecting\u{2026}".to_owned()),
+        complete: Some("Inspected".to_owned()),
+        glyph_kind: None,
+    })
 }
 
 fn conversation() -> Vec<ChatMessageData> {
@@ -894,4 +908,56 @@ fn rc_chat_4_9_insertions_refused_elsewhere() {
             .unwrap_or_default(),
         ""
     );
+}
+
+// RC-CHAT-3.2, RC-CHAT-PARTS-5.4: an assistant chat labels its inspection group with the host's
+// labels, and a running group at the reply's end shows no second status line, even with a status
+// text.
+#[test]
+fn rc_chat_3_2_a_running_group_carries_the_status() {
+    let question = message("q1", Some("me"), "2026-03-02T10:00:00Z", "Find the ferry.");
+    let mut reply = ChatMessageData::streaming_reply("r1", "bot", "2026-03-02T10:00:05Z");
+    reply.status_text = Some("Looking around\u{2026}".to_owned());
+    let mut search = ToolCallData::new("c1", "search_notes");
+    search.kind = ChatToolKind::Search;
+    search.status = ToolCallStatus::Running;
+    reply.parts = vec![
+        text("Let me check."),
+        ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+            call: search,
+            grouping: rusty_components::ToolGrouping::Auto,
+            default_expanded: None,
+        }),
+    ];
+    let mut host = host(vec![question, reply], ChatPreset::Assistant);
+    host.group_labels = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "Inspecting\u{2026}");
+    assert_eq!(
+        harness
+            .query_all_by_label_contains("Looking around")
+            .count(),
+        0
+    );
+    // A reply that has text last again shows its status text.
+    harness.state_mut().messages[1]
+        .parts
+        .push(text("Found it."));
+    harness.run_steps(4);
+    assert!(
+        harness
+            .query_all_by_label_contains("Looking around")
+            .count()
+            >= 1
+    );
+    // Once the run ends, the group reads "Inspected".
+    let reply = &mut harness.state_mut().messages[1];
+    reply.status = ChatStatus::Complete;
+    reply.status_text = None;
+    if let ChatPart::ToolCall(call) = &mut reply.parts[1] {
+        call.call.status = ToolCallStatus::Succeeded;
+    }
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "Inspected");
 }

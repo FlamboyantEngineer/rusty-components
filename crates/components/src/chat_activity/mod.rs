@@ -351,6 +351,8 @@ pub struct ChatSteps<'a> {
     actions: &'a [StepsAction],
     running_kind: Option<ChatToolKind>,
     animates_glyph: bool,
+    complete_label: Option<&'a str>,
+    glyph_kind: Option<ChatToolKind>,
     choice: Option<&'a mut Option<bool>>,
     default_expanded: Option<bool>,
     automatic: bool,
@@ -367,6 +369,8 @@ impl<'a> ChatSteps<'a> {
             actions: &[],
             running_kind: None,
             animates_glyph: true,
+            complete_label: None,
+            glyph_kind: None,
             choice: None,
             default_expanded: None,
             automatic: true,
@@ -383,6 +387,22 @@ impl<'a> ChatSteps<'a> {
     /// Unless false, the running kind's animated glyph replaces the spinner (`animatesGlyph`).
     pub fn animates_glyph(mut self, animates: bool) -> Self {
         self.animates_glyph = animates;
+        self
+    }
+
+    /// Labels the run once it ended, in place of the summary of its actions (`completeLabel`,
+    /// RC-CHAT-ACTIVITY-2.6).
+    pub fn complete_label(mut self, label: Option<&'a str>) -> Self {
+        self.complete_label = label.filter(|label| !label.is_empty());
+        self
+    }
+
+    /// The kind whose glyph leads the line, in place of the first action's (`glyphKind`,
+    /// RC-CHAT-ACTIVITY-2.6): animated while the run goes on, with no busy indicator after the
+    /// label, and still once it ended. Where the glyph cannot move (`Edit`, `animates_glyph`
+    /// false, reduced motion) it stays still and the busy indicator stays after the label.
+    pub fn glyph_kind(mut self, kind: Option<ChatToolKind>) -> Self {
+        self.glyph_kind = kind;
         self
     }
 
@@ -426,6 +446,8 @@ impl<'a> ChatSteps<'a> {
     fn show_steps(self, ui: &mut Ui, steps: &mut dyn FnMut(&mut Ui)) -> ActivityResponse {
         let label = if self.running {
             self.title.unwrap_or(strings::CHAT_STEPS_RUNNING).to_owned()
+        } else if let Some(label) = self.complete_label {
+            label.to_owned()
         } else {
             let phrases: Vec<String> = self
                 .actions
@@ -436,16 +458,11 @@ impl<'a> ChatSteps<'a> {
                 .collect();
             strings::chat_steps_complete(&phrases, whole_seconds(self.duration_ms))
         };
-        let animated = self
-            .running_kind
-            .and_then(ChatToolKind::animated_glyph)
-            .filter(|_| self.animates_glyph && !crate::glyph::animated::is_reduced_motion(ui));
-        let busy = self
-            .running
-            .then_some(animated.map_or(TraceIcon::Spinner, TraceIcon::Animated));
+        let moves = self.animates_glyph && !crate::glyph::animated::is_reduced_motion(ui);
+        let (lead, busy) = steps_icons(&self, moves);
         let mut line = activity_line(ui, &label, self.running).trailing(busy);
-        if let Some(first) = self.actions.first() {
-            line = line.glyph(first.kind.glyph());
+        if let Some(lead) = lead {
+            line = line.icon(lead);
         }
         let id = ui.make_persistent_id(("chat-steps", &self.id_salt));
         Expansion {
@@ -460,6 +477,25 @@ impl<'a> ChatSteps<'a> {
             steps(ui);
         })
     }
+}
+
+/// The icons of a group's line: the glyph that leads it and the busy indicator after its label
+/// (RC-CHAT-ACTIVITY-2.2, 2.6). `moves` is whether glyphs may animate.
+fn steps_icons(steps: &ChatSteps<'_>, moves: bool) -> (Option<TraceIcon>, Option<TraceIcon>) {
+    let animate = |kind: Option<ChatToolKind>| {
+        kind.and_then(ChatToolKind::animated_glyph)
+            .filter(|_| moves)
+    };
+    let lead_animated = animate(steps.glyph_kind).filter(|_| steps.running);
+    let busy = (steps.running && lead_animated.is_none())
+        .then_some(animate(steps.running_kind).map_or(TraceIcon::Spinner, TraceIcon::Animated));
+    let lead = lead_animated.map(TraceIcon::Animated).or_else(|| {
+        steps
+            .glyph_kind
+            .or_else(|| steps.actions.first().map(|action| action.kind))
+            .map(|kind| TraceIcon::Glyph(kind.glyph()))
+    });
+    (lead, busy)
 }
 
 /// The trigger's line: the label at the activity's small size, shimmering while active.
@@ -481,3 +517,70 @@ fn whole_seconds(duration_ms: Option<u64>) -> Option<u64> {
 }
 
 pub(crate) use announce::{show_announcements, throttled_announce};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SEARCHES: [StepsAction; 1] = [StepsAction {
+        kind: ChatToolKind::Search,
+        count: 2,
+    }];
+    const MIXED: [StepsAction; 2] = [
+        StepsAction {
+            kind: ChatToolKind::Search,
+            count: 1,
+        },
+        StepsAction {
+            kind: ChatToolKind::Edit,
+            count: 1,
+        },
+    ];
+
+    // RC-CHAT-ACTIVITY-2.6: a group led by its kind animates that glyph in place while it runs,
+    // with no busy indicator after the label, and shows it still once it ended or for reduced
+    // motion, where the busy indicator comes back.
+    #[test]
+    fn a_glyph_kind_leads_the_group() {
+        let running = ChatSteps::new("g")
+            .running(true)
+            .running_kind(Some(ChatToolKind::Read))
+            .glyph_kind(Some(ChatToolKind::Search))
+            .actions(&SEARCHES);
+        assert_eq!(
+            steps_icons(&running, true),
+            (Some(TraceIcon::Animated(AnimatedGlyph::Search)), None)
+        );
+        assert_eq!(
+            steps_icons(&running, false),
+            (
+                Some(TraceIcon::Glyph(Glyph::MagnifyingGlass)),
+                Some(TraceIcon::Spinner)
+            )
+        );
+        let ended = ChatSteps::new("g")
+            .glyph_kind(Some(ChatToolKind::Search))
+            .actions(&SEARCHES);
+        assert_eq!(
+            steps_icons(&ended, true),
+            (Some(TraceIcon::Glyph(Glyph::MagnifyingGlass)), None)
+        );
+    }
+
+    // RC-CHAT-ACTIVITY-2.1, RC-CHAT-ACTIVITY-2.2: without a glyph kind a group keeps its first
+    // action's glyph and the running call's animated glyph after its label.
+    #[test]
+    fn a_group_without_a_glyph_kind_keeps_its_defaults() {
+        let running = ChatSteps::new("g")
+            .running(true)
+            .running_kind(Some(ChatToolKind::Search))
+            .actions(&MIXED);
+        assert_eq!(
+            steps_icons(&running, true),
+            (
+                Some(TraceIcon::Glyph(Glyph::MagnifyingGlass)),
+                Some(TraceIcon::Animated(AnimatedGlyph::Search))
+            )
+        );
+    }
+}

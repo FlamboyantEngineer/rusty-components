@@ -30,8 +30,10 @@ use crate::{
     },
     message_reference::{ChipLayout, chip_text, interact_chip, paint_spans},
 };
+pub use grouping::{ChatToolGroup, ChatToolGroupLabels, ToolGroupLabelsFn};
+pub(crate) use grouping::{PartsItem, group_chat_parts};
 use grouping::{
-    PartsItem, group_chat_parts, is_awaiting_approval, is_step_active, steps_title, summarize_steps,
+    describe_tool_group, is_awaiting_approval, is_step_active, steps_title, summarize_steps,
 };
 
 /// A question or approval within its conversation: the message and the part.
@@ -138,6 +140,7 @@ pub struct ChatParts<'a> {
     expansion: Option<&'a mut ChatPartsExpansion>,
     questions: Questions,
     references: Option<MessageReferenceResolver<'a>>,
+    group_labels: Option<ToolGroupLabelsFn<'a>>,
 }
 
 /// How question parts take answers.
@@ -170,7 +173,16 @@ impl<'a> ChatParts<'a> {
             expansion: None,
             questions: Questions::default(),
             references: None,
+            group_labels: None,
         }
+    }
+
+    /// Labels each automatic group of tool calls from its kinds, statuses and progress
+    /// (`toolGroupLabels`, RC-CHAT-PARTS-5.4), such as "Inspecting…" then "Inspected" for a group
+    /// that only reads and searches; `None` keeps a group's default labels.
+    pub fn tool_group_labels(mut self, labels: ToolGroupLabelsFn<'a>) -> Self {
+        self.group_labels = Some(labels);
+        self
     }
 
     /// Draws reference tokens as record chips with what `resolve` returns for each
@@ -344,6 +356,7 @@ impl<'a> ChatParts<'a> {
             render_part: self.render_part,
             questions: self.questions,
             references: self.references,
+            group_labels: self.group_labels,
             citations,
             store,
             out: Outcome::default(),
@@ -446,6 +459,7 @@ struct Drawer<'d, 'a> {
     render_part: Option<RenderPartFn<'a>>,
     questions: Questions,
     references: Option<MessageReferenceResolver<'a>>,
+    group_labels: Option<ToolGroupLabelsFn<'a>>,
     citations: Cow<'d, [ChatSource]>,
     store: &'d mut ChatPartsExpansion,
     out: Outcome,
@@ -699,12 +713,26 @@ impl Drawer<'_, '_> {
     /// reader chose otherwise, and collapsed afterwards (RC-CHAT-PARTS-5).
     fn steps(&mut self, ui: &mut Ui, id: &str, steps: &[(usize, &ChatPart)], running: bool) {
         let actions = summarize_steps(steps);
+        let group = describe_tool_group(steps, running);
+        let labels = self.group_labels.and_then(|labels| labels(&group));
+        // A host-labelled group of one kind is led by that kind's glyph.
+        let glyph_kind = labels.as_ref().and_then(|labels| {
+            labels
+                .glyph_kind
+                .or_else(|| (group.kinds.len() == 1).then(|| group.kinds[0]))
+        });
+        let running_label = labels.as_ref().and_then(|labels| labels.running.as_deref());
+        let complete_label = labels
+            .as_ref()
+            .and_then(|labels| labels.complete.as_deref());
         let mut choice = self.store.groups.get(id).copied();
         let response = ChatSteps::new(id)
             .running(running)
             .running_kind(running_kind(steps))
             .animates_glyph(self.animated_tool_glyphs)
-            .title(steps_title(steps))
+            .title(running_label.or(steps_title(steps)))
+            .complete_label(complete_label)
+            .glyph_kind(glyph_kind)
             .actions(&actions)
             .expanded(&mut choice)
             .expands_automatically(self.expands_activity)

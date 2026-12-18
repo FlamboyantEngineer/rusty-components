@@ -97,6 +97,18 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   parts first draw, the group opens as if the reader had opened it, reporting the change; the
   reader can close it again. A failed call opens nothing.
 
+- **5.4** Host labels (`toolGroupLabels`): `.tool_group_labels(&labels)` (also on `Chat`) is
+  called for every group with a `ChatToolGroup`: its `kinds` (each once, in the order they first
+  appear), its `statuses` (each call's, in order) and whether it is `running` (5.2). What it
+  returns labels the group: `running` while it runs, in place of "Working…" and its reasoning's
+  title; `complete` once it ended, in place of the summary; and `glyph_kind`, the kind whose glyph
+  leads it, animated while it runs and still once it ended (RC-CHAT-ACTIVITY-2.6). `glyph_kind`
+  defaults to the group's kind when all its calls are of one kind, so a group that only searches
+  shows "Inspecting…" led by the animated search glyph, then "Inspected" led by the still
+  magnifying glass. `None`, or a label left out, keeps the default, so a mixed group the host does
+  not recognize keeps "Working…" and its summary. The group stays one expandable parent between
+  the text around it.
+
 ## RC-CHAT-PARTS-6 Expansion
 
 - **6.1** Reader's choices: the reader's open and closed choices are kept by part id and by group
