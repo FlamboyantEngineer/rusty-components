@@ -317,6 +317,8 @@ pub struct ComposerControls<'c> {
     pub(crate) placed_menu: bool,
     /// In a chat: round buttons, the "+" and attach buttons outlined (`.ui-chat__composer`).
     pub(crate) chat: bool,
+    /// In an assistant chat: a model picker defaults to the submenus style.
+    pub(crate) assistant: bool,
 }
 
 impl ComposerControls<'_> {
@@ -538,6 +540,9 @@ impl ComposerControls<'_> {
     ) -> crate::ChatModelPickerResponse {
         picker.compact = self.compact;
         picker.composer_enabled = self.enabled;
+        if self.assistant && picker.menu_style.is_none() {
+            picker.menu_style = Some(crate::ChatModelMenuStyle::Submenus);
+        }
         picker.show(ui)
     }
 

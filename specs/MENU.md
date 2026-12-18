@@ -26,6 +26,15 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   tone="info">`).
 - **2.6** `focusable_when_disabled` keeps a disabled row reachable by keyboard so its description
   can be read; it still refuses presses. A row's description is its accessible description.
+- **2.7** `chip` draws any [Badge](TEXT.md), small, after the label, chips 6 px apart in the order
+  given, with their tone and glyph (chips in labels, as ui-components' Chat Model Picker draws
+  "Recommended" or a usage warning); `badge` is an info chip.
+- **2.8** `check_at_end` draws a checkable row's check at the row's end, before a submenu chevron,
+  instead of in the lead column, so a menu that mixes checkable and plain rows starts every label
+  at the same place.
+- **2.9** `Menu::description` draws info text at the head of a section, after its header or alone
+  (`MenuSection` `description`, UIC-MENU-3.1): muted, extra-small, wrapping at a reading width
+  (at most 240 px) instead of widening the menu, and read as a label.
 
 ## RC-MENU-3 Dropdown menu
 

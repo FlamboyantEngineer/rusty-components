@@ -212,6 +212,7 @@ pub struct MessageComposer<'a> {
     default_value: ComposerMessage,
     persist_key: Option<String>,
     chat: bool,
+    assistant: bool,
     label: Option<String>,
     placeholder: Option<String>,
     min_rows: usize,
@@ -289,6 +290,7 @@ impl<'a> MessageComposer<'a> {
             default_value: ComposerMessage::default(),
             persist_key: None,
             chat: false,
+            assistant: false,
             label: None,
             placeholder: None,
             min_rows: 1,
@@ -421,6 +423,13 @@ impl<'a> MessageComposer<'a> {
     /// 8px padding, its buttons round and the "+" and attach buttons outlined.
     pub(crate) fn chat_style(mut self) -> Self {
         self.chat = true;
+        self
+    }
+
+    /// In an assistant chat: a model picker it places defaults to the submenus menu style
+    /// (RC-CHAT-MODEL-PICKER-5.1).
+    pub(crate) fn assistant_preset(mut self, assistant: bool) -> Self {
+        self.assistant = assistant;
         self
     }
 
@@ -1048,6 +1057,7 @@ impl<'a> MessageComposer<'a> {
         let own_menu = !self.menu_sections.is_empty() && !memory.host_menu;
         let mut controls = ComposerControls {
             chat: self.chat,
+            assistant: self.assistant,
             compact: memory.compact,
             enabled,
             accepts_files: self.accepts_files,

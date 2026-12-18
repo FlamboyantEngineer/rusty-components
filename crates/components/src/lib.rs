@@ -46,6 +46,8 @@ mod chat_activity;
 #[cfg(feature = "conversation")]
 mod chat_conversation;
 #[cfg(feature = "conversation")]
+mod chat_effort_slider;
+#[cfg(feature = "conversation")]
 mod chat_list;
 #[cfg(feature = "conversation")]
 mod chat_message_actions;
@@ -301,7 +303,8 @@ pub use chat_message_actions::{
 };
 #[cfg(feature = "conversation")]
 pub use chat_model_picker::{
-    ChatEffortOption, ChatModelOption, ChatModelPicker, ChatModelPickerResponse,
+    ChatEffortDisplay, ChatEffortOption, ChatModelChip, ChatModelGroup, ChatModelMenuStyle,
+    ChatModelOption, ChatModelPicker, ChatModelPickerPart, ChatModelPickerResponse,
 };
 #[cfg(feature = "conversation")]
 pub use chat_parts::{

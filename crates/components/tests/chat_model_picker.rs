@@ -6,7 +6,11 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 
-use rusty_components::{ChatEffortOption, ChatModelOption, ChatModelPicker, Glyph};
+use rusty_components::{
+    Chat, ChatEffortDisplay, ChatEffortOption, ChatModelChip, ChatModelGroup, ChatModelMenuStyle,
+    ChatModelOption, ChatModelPicker, ChatModelPickerPart, ChatParticipant, ChatPreset, Glyph,
+    Tone,
+};
 
 #[derive(Default)]
 struct Host {
@@ -29,7 +33,7 @@ fn models() -> Vec<ChatModelOption> {
             .default_effort("medium"),
         ChatModelOption::new("deep", "Deep")
             .description("Long problems")
-            .badge("New")
+            .chip(ChatModelChip::new("New").tone(Tone::Info))
             .efforts(["medium", "high"])
             .default_effort("high"),
         ChatModelOption::new("legacy", "Legacy").disabled(Some("Retired last month")),
@@ -171,4 +175,302 @@ fn disabled_and_compact() {
     trigger.click();
     harness.run_steps(3);
     assert!(harness.query_by_label("Effort").is_none());
+}
+
+/// How the grouped picker is set up.
+#[derive(Default)]
+struct Grouped {
+    style: Option<ChatModelMenuStyle>,
+    slider: bool,
+    order: Vec<ChatModelPickerPart>,
+    model: Option<&'static str>,
+    models: Vec<String>,
+    efforts: Vec<String>,
+}
+
+fn grouped_models() -> Vec<ChatModelOption> {
+    vec![
+        ChatModelOption::new("swift", "Swift").shortcut("Ctrl+1"),
+        ChatModelOption::new("balanced", "Balanced")
+            .shortcut("Ctrl+2")
+            .default_effort("medium"),
+        ChatModelOption::new("classic", "Classic")
+            .group(ChatModelGroup::More)
+            .efforts(Vec::<String>::new()),
+        ChatModelOption::new("single", "Single")
+            .group(ChatModelGroup::More)
+            .efforts(["low"]),
+    ]
+}
+
+fn ladder() -> Vec<ChatEffortOption> {
+    vec![
+        ChatEffortOption::new("low", "Low"),
+        ChatEffortOption::new("medium", "Medium").chip(ChatModelChip::new("Recommended")),
+        ChatEffortOption::new("high", "High").chip(
+            ChatModelChip::new("2× usage")
+                .tone(Tone::Warning)
+                .glyph(Glyph::WarningTriangle),
+        ),
+    ]
+}
+
+fn grouped(setup: Grouped) -> Harness<'static, Grouped> {
+    let models = grouped_models();
+    let efforts = ladder();
+    Harness::builder()
+        .with_size(egui::vec2(700.0, 700.0))
+        .build_ui_state(
+            move |ui, host: &mut Grouped| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                ui.add_space(450.0);
+                let mut picker = ChatModelPicker::new("grouped", &models)
+                    .efforts(&efforts)
+                    .default_model(host.model.unwrap_or("balanced"))
+                    .order(&host.order)
+                    .models_info("Pick per message.")
+                    .effort_info("More effort takes longer.")
+                    .more_models_info("Older models.");
+                if let Some(style) = host.style {
+                    picker = picker.menu_style(style);
+                }
+                if host.slider {
+                    picker = picker.effort_display(ChatEffortDisplay::Slider);
+                }
+                let out = picker.show(ui);
+                host.models.extend(out.model_changed);
+                host.efforts.extend(out.effort_changed);
+            },
+            setup,
+        )
+}
+
+fn top(harness: &Harness<'_, Grouped>, role: Role, label: &str) -> f32 {
+    let node = harness.get_by_role_and_label(role, label);
+    node.accesskit_node().bounding_box().expect("drawn").y0 as f32
+}
+
+/// RC-CHAT-MODEL-PICKER-5.1, RC-CHAT-MODEL-PICKER-3.2, RC-MENU-2.5: the submenus style lists the
+/// common models, then Effort and More models rows that open their submenus.
+#[test]
+fn submenus_style_opens_the_efforts_and_more_models() {
+    let mut harness = grouped(Grouped {
+        style: Some(ChatModelMenuStyle::Submenus),
+        ..Grouped::default()
+    });
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Model: Balanced, Medium effort",
+        )
+        .click();
+    harness.run_steps(3);
+    // No "Model" heading in this style; the models' info text leads them.
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Heading, "Model")
+            .is_none()
+    );
+    harness.get_by_label("Pick per message.");
+    let balanced = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Balanced");
+    assert_eq!(
+        balanced.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    let swift = top(&harness, Role::MenuItemCheckBox, "Swift");
+    let effort = top(&harness, Role::MenuItem, "Effort");
+    let more = top(&harness, Role::MenuItem, "More models");
+    assert!(swift < effort && effort < more);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Effort")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_label("More effort takes longer.");
+    harness.get_by_role_and_label(Role::MenuItemCheckBox, "Medium");
+    harness
+        .get_by_role_and_label(Role::MenuItemCheckBox, "High")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().efforts, ["high"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "Effort")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Model: Balanced, High effort",
+        )
+        .click();
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "More models")
+        .click();
+    harness.run_steps(4);
+    harness.get_by_label("Older models.");
+    harness
+        .get_by_role_and_label(Role::MenuItemCheckBox, "Classic")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().models, ["classic"]);
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "Model: Classic");
+}
+
+/// RC-CHAT-MODEL-PICKER-5.1: the sections style heads its sections and keeps More models a row.
+#[test]
+fn sections_style_keeps_more_models_a_row() {
+    let mut harness = grouped(Grouped::default());
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Model: Balanced, Medium effort",
+        )
+        .click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Heading, "Model");
+    harness.get_by_role_and_label(Role::Heading, "Effort");
+    harness.get_by_role_and_label(Role::MenuItemCheckBox, "Low");
+    let high = top(&harness, Role::MenuItemCheckBox, "High");
+    let more = top(&harness, Role::MenuItem, "More models");
+    assert!(high < more);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItemCheckBox, "Classic")
+            .is_none()
+    );
+}
+
+/// RC-CHAT-MODEL-PICKER-5.2: the parts follow the caller's order, then those it leaves out.
+#[test]
+fn parts_follow_the_order() {
+    let mut harness = grouped(Grouped {
+        style: Some(ChatModelMenuStyle::Submenus),
+        order: vec![ChatModelPickerPart::More, ChatModelPickerPart::Effort],
+        ..Grouped::default()
+    });
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Model: Balanced, Medium effort",
+        )
+        .click();
+    harness.run_steps(3);
+    let more = top(&harness, Role::MenuItem, "More models");
+    let effort = top(&harness, Role::MenuItem, "Effort");
+    let swift = top(&harness, Role::MenuItemCheckBox, "Swift");
+    assert!(more < effort && effort < swift);
+}
+
+/// RC-CHAT-MODEL-PICKER-5.3, RC-CHAT-MODEL-PICKER-5.4: the slider steps through the efforts and
+/// keeps the menu open; above the menu when the effort comes first.
+#[test]
+fn effort_slider_keeps_the_menu_open() {
+    let mut harness = grouped(Grouped {
+        style: Some(ChatModelMenuStyle::Submenus),
+        slider: true,
+        ..Grouped::default()
+    });
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Model: Balanced, Medium effort",
+        )
+        .click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "Effort")
+            .is_none()
+    );
+    harness.get_by_label("More effort takes longer.");
+    let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
+    assert_eq!(slider.accesskit_node().value().as_deref(), Some("Medium"));
+    assert!(
+        top(&harness, Role::MenuItemCheckBox, "Balanced") < top(&harness, Role::Slider, "Effort")
+    );
+    slider.focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(3);
+    assert_eq!(harness.state().efforts, ["high"]);
+    let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
+    assert_eq!(slider.accesskit_node().value().as_deref(), Some("High"));
+    // Still open.
+    harness.get_by_role_and_label(Role::MenuItemCheckBox, "Swift");
+    harness.get_by_role_and_label(
+        egui::accesskit::Role::Button,
+        "Model: Balanced, High effort",
+    );
+}
+
+/// RC-CHAT-MODEL-PICKER-5.3: the effort first puts the slider above the menu; one effort only
+/// shows it disabled.
+#[test]
+fn effort_slider_first_and_single() {
+    let mut harness = grouped(Grouped {
+        style: Some(ChatModelMenuStyle::Submenus),
+        slider: true,
+        order: vec![ChatModelPickerPart::Effort],
+        model: Some("single"),
+        ..Grouped::default()
+    });
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Model: Single, Low effort")
+        .click();
+    harness.run_steps(3);
+    let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
+    assert!(slider.accesskit_node().is_disabled());
+    assert!(top(&harness, Role::Slider, "Effort") < top(&harness, Role::MenuItemCheckBox, "Swift"));
+}
+
+/// RC-CHAT-MODEL-PICKER-5.1: a picker an assistant chat places takes the submenus style unless
+/// the host sets one.
+#[test]
+fn assistant_chat_defaults_to_submenus() {
+    for (preset, submenus) in [(ChatPreset::Assistant, true), (ChatPreset::None, false)] {
+        let models = grouped_models();
+        let efforts = ladder();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(720.0, 640.0))
+            .build_ui(move |ui| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = vec![
+                    ChatParticipant::new("me", "Sam Rivera"),
+                    ChatParticipant::assistant("bot", "Planner"),
+                ];
+                let _ = Chat::new("chat", &[], &participants, "me")
+                    .preset(preset)
+                    .composer(true)
+                    .composer_end_controls(|ui, controls| {
+                        let _ = controls.model_picker(
+                            ui,
+                            ChatModelPicker::new("chat-picker", &models).efforts(&efforts),
+                        );
+                    })
+                    .show(ui);
+            });
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Model: Swift, Low effort")
+            .click();
+        harness.run_steps(3);
+        assert_eq!(
+            harness
+                .query_by_role_and_label(Role::MenuItem, "Effort")
+                .is_some(),
+            submenus
+        );
+        assert_eq!(
+            harness
+                .query_by_role_and_label(Role::Heading, "Effort")
+                .is_some(),
+            !submenus
+        );
+    }
 }

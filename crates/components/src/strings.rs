@@ -2062,6 +2062,8 @@ pub fn feedback_details(good: bool) -> &'static str {
 pub const CHAT_MODEL: &str = "Model";
 /// `chatEffort`: titles the model picker's section of reasoning efforts.
 pub const CHAT_EFFORT: &str = "Effort";
+/// `chatMoreModels`: names the model picker's item that opens the less used models.
+pub const CHAT_MORE_MODELS: &str = "More models";
 
 /// `chatModelTrigger`: names the model picker's trigger by the model and, when it takes one,
 /// its effort ("Model: Balanced, High effort").

@@ -7,7 +7,114 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::{Button, Glyph, MenuItem, Variant, menu::show_menu_closing, strings};
+use crate::{
+    Badge, Button, Glyph, Menu, MenuItem, Tone, Variant, chat_effort_slider::EffortSlider,
+    menu::show_menu_closing, strings,
+};
+
+/// A short mark beside a model's or an effort's name in the menu, such as "New" or
+/// "Recommended" (`ChatModelChip`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatModelChip {
+    /// Its text, which joins the row's name.
+    pub label: String,
+    /// Its tone; neutral by default.
+    pub tone: Tone,
+    /// A glyph before the text.
+    pub glyph: Option<Glyph>,
+}
+
+impl ChatModelChip {
+    /// A neutral chip reading `label`.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            tone: Tone::Neutral,
+            glyph: None,
+        }
+    }
+
+    /// Its tone.
+    #[must_use]
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// A glyph before its text.
+    #[must_use]
+    pub fn glyph(mut self, glyph: Glyph) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
+
+    fn badge(&self) -> Badge {
+        let badge = Badge::new(self.label.clone()).tone(self.tone);
+        match self.glyph {
+            Some(glyph) => badge.glyph(glyph),
+            None => badge,
+        }
+    }
+}
+
+/// Where a model is listed: in the menu itself, or in the More models submenu (`group`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatModelGroup {
+    /// In the menu itself.
+    #[default]
+    Common,
+    /// In the More models submenu.
+    More,
+}
+
+/// How the menu lays out its parts (`menuStyle`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatModelMenuStyle {
+    /// A headed section each, the More models a submenu.
+    #[default]
+    Sections,
+    /// The common models alone, then Effort and More models rows that open submenus, the parts
+    /// apart by separators and every check at the row's end.
+    Submenus,
+}
+
+/// How the effort is chosen (`effortDisplay`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatEffortDisplay {
+    /// Menu rows.
+    #[default]
+    Menu,
+    /// A slider with a step per effort, in the menu's popup.
+    Slider,
+}
+
+/// A part of the menu, for [`ChatModelPicker::order`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatModelPickerPart {
+    /// The common models.
+    Models,
+    /// The efforts, their Effort row or the slider.
+    Effort,
+    /// The More models row.
+    More,
+}
+
+const DEFAULT_ORDER: [ChatModelPickerPart; 3] = [
+    ChatModelPickerPart::Models,
+    ChatModelPickerPart::Effort,
+    ChatModelPickerPart::More,
+];
+
+/// The caller's order of the parts, each once, then those it left out in the default order.
+fn part_order(order: &[ChatModelPickerPart]) -> Vec<ChatModelPickerPart> {
+    let mut parts = Vec::with_capacity(3);
+    for part in order.iter().chain(DEFAULT_ORDER.iter()) {
+        if !parts.contains(part) {
+            parts.push(*part);
+        }
+    }
+    parts
+}
 
 /// A model the reader can send their messages to (`ChatModelOption`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,8 +127,12 @@ pub struct ChatModelOption {
     pub description: Option<String>,
     /// Drawn before the name; alone on the trigger while the composer is compact.
     pub glyph: Option<Glyph>,
-    /// A short mark after the name in the menu, such as "New".
-    pub badge: Option<String>,
+    /// Short marks after the name in the menu, such as "New".
+    pub chips: Vec<ChatModelChip>,
+    /// A key the host binds to the model, shown at the end of its row.
+    pub shortcut: Option<String>,
+    /// Listed in the menu itself or in the More models submenu.
+    pub group: ChatModelGroup,
     /// Listed but out of reach.
     pub disabled: bool,
     /// Why a disabled model is unavailable, in place of its description.
@@ -40,7 +151,9 @@ impl ChatModelOption {
             label: label.into(),
             description: None,
             glyph: None,
-            badge: None,
+            chips: Vec::new(),
+            shortcut: None,
+            group: ChatModelGroup::Common,
             disabled: false,
             disabled_reason: None,
             efforts: None,
@@ -62,10 +175,24 @@ impl ChatModelOption {
         self
     }
 
-    /// A short mark after its name in the menu.
+    /// A chip after its name in the menu.
     #[must_use]
-    pub fn badge(mut self, badge: impl Into<String>) -> Self {
-        self.badge = Some(badge.into());
+    pub fn chip(mut self, chip: ChatModelChip) -> Self {
+        self.chips.push(chip);
+        self
+    }
+
+    /// The key the host binds to it, such as `"Ctrl+1"`.
+    #[must_use]
+    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+
+    /// Lists it in the menu itself or in the More models submenu.
+    #[must_use]
+    pub fn group(mut self, group: ChatModelGroup) -> Self {
+        self.group = group;
         self
     }
 
@@ -101,6 +228,8 @@ pub struct ChatEffortOption {
     pub label: String,
     /// What it trades, after its name in the menu.
     pub description: Option<String>,
+    /// Short marks after its name, such as "Recommended" or a usage warning.
+    pub chips: Vec<ChatModelChip>,
 }
 
 impl ChatEffortOption {
@@ -110,6 +239,7 @@ impl ChatEffortOption {
             id: id.into(),
             label: label.into(),
             description: None,
+            chips: Vec::new(),
         }
     }
 
@@ -117,6 +247,13 @@ impl ChatEffortOption {
     #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// A chip after its name in the menu.
+    #[must_use]
+    pub fn chip(mut self, chip: ChatModelChip) -> Self {
+        self.chips.push(chip);
         self
     }
 }
@@ -171,6 +308,12 @@ pub struct ChatModelPicker<'a> {
     enabled: bool,
     pub(crate) composer_enabled: bool,
     pub(crate) compact: bool,
+    pub(crate) menu_style: Option<ChatModelMenuStyle>,
+    effort_display: ChatEffortDisplay,
+    order: Vec<ChatModelPickerPart>,
+    models_info: Option<&'a str>,
+    effort_info: Option<&'a str>,
+    more_models_info: Option<&'a str>,
 }
 
 impl<'a> ChatModelPicker<'a> {
@@ -191,7 +334,51 @@ impl<'a> ChatModelPicker<'a> {
             enabled: true,
             composer_enabled: true,
             compact: false,
+            menu_style: None,
+            effort_display: ChatEffortDisplay::Menu,
+            order: Vec::new(),
+            models_info: None,
+            effort_info: None,
+            more_models_info: None,
         }
+    }
+
+    /// How the menu lays out its parts (`menuStyle`, RC-CHAT-MODEL-PICKER-5.1); sections unless a
+    /// chat with the assistant preset places it, which defaults to submenus.
+    pub fn menu_style(mut self, style: ChatModelMenuStyle) -> Self {
+        self.menu_style = Some(style);
+        self
+    }
+
+    /// How the effort is chosen (`effortDisplay`, RC-CHAT-MODEL-PICKER-5.3).
+    pub fn effort_display(mut self, display: ChatEffortDisplay) -> Self {
+        self.effort_display = display;
+        self
+    }
+
+    /// The order of the menu's parts; those it leaves out follow in the default order
+    /// (RC-CHAT-MODEL-PICKER-5.2).
+    pub fn order(mut self, order: &[ChatModelPickerPart]) -> Self {
+        self.order = order.to_vec();
+        self
+    }
+
+    /// Info text at the head of the common models (RC-CHAT-MODEL-PICKER-5.4).
+    pub fn models_info(mut self, info: &'a str) -> Self {
+        self.models_info = Some(info);
+        self
+    }
+
+    /// Info text at the head of the efforts, or below the effort slider.
+    pub fn effort_info(mut self, info: &'a str) -> Self {
+        self.effort_info = Some(info);
+        self
+    }
+
+    /// Info text at the head of the More models submenu.
+    pub fn more_models_info(mut self, info: &'a str) -> Self {
+        self.more_models_info = Some(info);
+        self
     }
 
     /// The reasoning efforts, in menu order; without them no model takes an effort.
@@ -325,63 +512,34 @@ impl<'a> ChatModelPicker<'a> {
                 .id(popup_id)
                 .align(RectAlign::TOP_START)
                 .align_alternatives(&[RectAlign::BOTTOM_START]);
-            let models = self.models;
-            let model_id = model.id.clone();
-            let effort_id = effort.map(|e| e.id.clone());
+            let style = self.menu_style.unwrap_or_default();
+            let width = match style {
+                ChatModelMenuStyle::Sections => 280.0,
+                // `.ui-chat-model-picker__menu[data-menu-style='submenus'] { min-width: 200px }`
+                ChatModelMenuStyle::Submenus => 200.0,
+            };
+            let view = MenuView {
+                picker: &self,
+                style,
+                model,
+                effort,
+                efforts: &model_efforts,
+                slider_id: id.with("effort-slider"),
+            };
             let picked = show_menu_closing(
                 ui,
                 popup,
-                (Size::Md, 280.0),
+                (Size::Md, width),
                 PopupCloseBehavior::CloseOnClickOutside,
-                |menu| {
-                    let mut picked = None;
-                    menu.section(strings::CHAT_MODEL);
-                    for option in models {
-                        let note = if option.disabled {
-                            option
-                                .disabled_reason
-                                .as_ref()
-                                .or(option.description.as_ref())
-                        } else {
-                            option.description.as_ref()
-                        };
-                        let mut item = MenuItem::new(option.label.clone())
-                            .checked(option.id == model_id)
-                            .enabled(!option.disabled)
-                            .focusable_when_disabled(true);
-                        if let Some(glyph) = option.glyph {
-                            item = item.glyph(glyph);
-                        }
-                        if let Some(badge) = &option.badge {
-                            item = item.badge(badge.clone());
-                        }
-                        if let Some(note) = note {
-                            item = item.description(note.clone());
-                        }
-                        if menu.add(item).clicked() && !option.disabled {
-                            picked = Some(Pick::Model(option.id.clone()));
-                        }
-                    }
-                    if effort_id.is_some() {
-                        menu.section(strings::CHAT_EFFORT);
-                        for option in &model_efforts {
-                            let mut item = MenuItem::new(option.label.clone())
-                                .checked(Some(&option.id) == effort_id.as_ref());
-                            if let Some(note) = &option.description {
-                                item = item.description(note.clone());
-                            }
-                            if menu.add(item).clicked() {
-                                picked = Some(Pick::Effort(option.id.clone()));
-                            }
-                        }
-                    }
-                    picked
-                },
+                |menu| view.show(menu),
             )
             .and_then(|inner| inner.inner);
             if let Some(pick) = picked {
-                Popup::close_id(ui.ctx(), popup_id);
-                response.request_focus();
+                // The slider keeps the menu open; a row closes it.
+                if !matches!(pick, Pick::Slider(_)) {
+                    Popup::close_id(ui.ctx(), popup_id);
+                    response.request_focus();
+                }
                 match pick {
                     Pick::Model(next) => {
                         self.choose_model(
@@ -393,7 +551,7 @@ impl<'a> ChatModelPicker<'a> {
                             &mut out,
                         );
                     }
-                    Pick::Effort(next) => {
+                    Pick::Effort(next) | Pick::Slider(next) => {
                         requested = None;
                         self.set_effort(&next, current.as_deref(), &mut stored, &mut out);
                     }
@@ -506,10 +664,211 @@ impl<'a> ChatModelPicker<'a> {
     }
 }
 
-/// A menu choice.
+/// A menu choice: a model or effort row, or a step of the slider.
 enum Pick {
     Model(String),
     Effort(String),
+    Slider(String),
+}
+
+/// What the open menu draws from.
+struct MenuView<'p, 'a> {
+    picker: &'p ChatModelPicker<'a>,
+    style: ChatModelMenuStyle,
+    model: &'a ChatModelOption,
+    effort: Option<&'a ChatEffortOption>,
+    efforts: &'p [&'a ChatEffortOption],
+    slider_id: Id,
+}
+
+impl MenuView<'_, '_> {
+    /// The parts in order, apart by separators in the submenus style, with the slider above the
+    /// menu when the effort comes first and below it otherwise (RC-CHAT-MODEL-PICKER-5).
+    fn show(&self, menu: &mut Menu<'_>) -> Option<Pick> {
+        let order = part_order(&self.picker.order);
+        let slider =
+            self.picker.effort_display == ChatEffortDisplay::Slider && self.effort.is_some();
+        let slider_first = slider && order.first() == Some(&ChatModelPickerPart::Effort);
+        let mut picked = None;
+        if slider_first {
+            picked = picked.or(self.slider(menu));
+            menu.separator();
+        }
+        let mut drawn = 0;
+        for part in order {
+            if !self.has_part(part) {
+                continue;
+            }
+            if drawn > 0 && self.style == ChatModelMenuStyle::Submenus {
+                menu.separator();
+            }
+            drawn += 1;
+            let pick = match part {
+                ChatModelPickerPart::Models => self.models_part(menu),
+                ChatModelPickerPart::Effort => self.effort_part(menu),
+                ChatModelPickerPart::More => self.more_part(menu),
+            };
+            picked = picked.or(pick);
+        }
+        if slider && !slider_first {
+            menu.separator();
+            picked = picked.or(self.slider(menu));
+        }
+        picked
+    }
+
+    fn has_part(&self, part: ChatModelPickerPart) -> bool {
+        match part {
+            ChatModelPickerPart::Models => self.common().next().is_some(),
+            ChatModelPickerPart::Effort => {
+                self.effort.is_some() && self.picker.effort_display == ChatEffortDisplay::Menu
+            }
+            ChatModelPickerPart::More => self.more().next().is_some(),
+        }
+    }
+
+    fn common(&self) -> impl Iterator<Item = &ChatModelOption> {
+        self.picker
+            .models
+            .iter()
+            .filter(|m| m.group == ChatModelGroup::Common)
+    }
+
+    fn more(&self) -> impl Iterator<Item = &ChatModelOption> {
+        self.picker
+            .models
+            .iter()
+            .filter(|m| m.group == ChatModelGroup::More)
+    }
+
+    fn check_at_end(&self) -> bool {
+        self.style == ChatModelMenuStyle::Submenus
+    }
+
+    /// The common models: headed "Model" in the sections style.
+    fn models_part(&self, menu: &mut Menu<'_>) -> Option<Pick> {
+        if self.style == ChatModelMenuStyle::Sections {
+            menu.section(strings::CHAT_MODEL);
+        }
+        if let Some(info) = self.picker.models_info {
+            menu.description(info);
+        }
+        let mut picked = None;
+        for option in self.common() {
+            picked = picked.or(self.model_row(menu, option));
+        }
+        picked
+    }
+
+    /// The efforts: a headed section, or an Effort row opening them in the submenus style.
+    fn effort_part(&self, menu: &mut Menu<'_>) -> Option<Pick> {
+        let effort = self.effort?;
+        if self.style == ChatModelMenuStyle::Sections {
+            menu.section(strings::CHAT_EFFORT);
+            if let Some(info) = self.picker.effort_info {
+                menu.description(info);
+            }
+            return self.effort_rows(menu);
+        }
+        let item = MenuItem::new(strings::CHAT_EFFORT).trailing(effort.label.clone());
+        menu.submenu(item, |sub| {
+            if let Some(info) = self.picker.effort_info {
+                sub.description(info);
+            }
+            self.effort_rows(sub)
+        })
+        .1
+        .flatten()
+    }
+
+    fn effort_rows(&self, menu: &mut Menu<'_>) -> Option<Pick> {
+        let mut picked = None;
+        for option in self.efforts {
+            let mut item = MenuItem::new(option.label.clone())
+                .checked(Some(&option.id) == self.effort.map(|e| &e.id))
+                .check_at_end(self.check_at_end());
+            for chip in &option.chips {
+                item = item.chip(chip.badge());
+            }
+            if let Some(note) = &option.description {
+                item = item.description(note.clone());
+            }
+            if menu.add(item).clicked() {
+                picked = Some(Pick::Effort(option.id.clone()));
+            }
+        }
+        picked
+    }
+
+    /// The More models row, with the current model's name while it is one of them, and its
+    /// submenu.
+    fn more_part(&self, menu: &mut Menu<'_>) -> Option<Pick> {
+        let mut item = MenuItem::new(strings::CHAT_MORE_MODELS);
+        if self.model.group == ChatModelGroup::More {
+            item = item.trailing(self.model.label.clone());
+        }
+        menu.submenu(item, |sub| {
+            if let Some(info) = self.picker.more_models_info {
+                sub.description(info);
+            }
+            let mut picked = None;
+            for option in self.more() {
+                picked = picked.or(self.model_row(sub, option));
+            }
+            picked
+        })
+        .1
+        .flatten()
+    }
+
+    /// A model's row: its glyph, name and chips, description or unavailable reason, shortcut.
+    fn model_row(&self, menu: &mut Menu<'_>, option: &ChatModelOption) -> Option<Pick> {
+        let note = if option.disabled {
+            option
+                .disabled_reason
+                .as_ref()
+                .or(option.description.as_ref())
+        } else {
+            option.description.as_ref()
+        };
+        let mut item = MenuItem::new(option.label.clone())
+            .checked(option.id == self.model.id)
+            .check_at_end(self.check_at_end())
+            .enabled(!option.disabled)
+            .focusable_when_disabled(true);
+        if let Some(glyph) = option.glyph {
+            item = item.glyph(glyph);
+        }
+        for chip in &option.chips {
+            item = item.chip(chip.badge());
+        }
+        if let Some(note) = note {
+            item = item.description(note.clone());
+        }
+        if let Some(shortcut) = &option.shortcut {
+            item = item.shortcut(shortcut.clone());
+        }
+        (menu.add(item).clicked() && !option.disabled).then(|| Pick::Model(option.id.clone()))
+    }
+
+    /// The effort slider, choosing without closing the menu.
+    fn slider(&self, menu: &mut Menu<'_>) -> Option<Pick> {
+        let effort = self.effort?;
+        let index = self
+            .efforts
+            .iter()
+            .position(|e| e.id == effort.id)
+            .unwrap_or(0);
+        let step = EffortSlider {
+            id: self.slider_id,
+            names: self.efforts.iter().map(|e| e.label.as_str()).collect(),
+            index,
+            enabled: self.picker.enabled && self.picker.composer_enabled,
+            info: self.picker.effort_info,
+        }
+        .show(menu.ui())?;
+        self.efforts.get(step).map(|e| Pick::Slider(e.id.clone()))
+    }
 }
 
 /// The first candidate that names one of the options.
