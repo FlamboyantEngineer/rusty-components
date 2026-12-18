@@ -6,8 +6,8 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
     ChatPart, ChatParts, ChatTextFormat, ChatTextPart, Glyph, MessageReference,
-    MessageReferenceData, MessageReferenceLink, MessageReferencePresentation, MessageToken,
-    TokenKind,
+    MessageReferenceData, MessageReferenceLink, MessageReferencePresentation,
+    MessageReferenceVariant, MessageToken, TokenKind,
 };
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
@@ -326,5 +326,133 @@ fn flows_reference_chips_through_markdown() {
         .expect("second chip")
         .click();
     harness.run_steps(2);
+    assert_eq!(harness.state().clicked, ["#note-4/diagram".to_owned()]);
+}
+
+#[derive(Default)]
+struct Options {
+    variant: MessageReferenceVariant,
+    menu: Option<String>,
+    chip: Option<egui::Rect>,
+    clicked: Vec<String>,
+    urls: Vec<(String, bool)>,
+}
+
+fn with_options(variant: MessageReferenceVariant, menu: Option<&str>) -> Harness<'static, Options> {
+    Harness::builder()
+        .with_size(egui::vec2(480.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Options| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let mut alone = presentation(false);
+                alone.variant = state.variant;
+                alone.links_menu.clone_from(&state.menu);
+                state.chip = Some(
+                    MessageReference::new("NOTE-4")
+                        .presentation(alone)
+                        .show(ui)
+                        .response
+                        .rect,
+                );
+                let text = "See NOTE-4 before lunch.";
+                let mut token = MessageToken::new(TokenKind::Reference, "note-4", "NOTE-4");
+                token.range = 4..10;
+                let tokens = [token];
+                let (variant, menu) = (state.variant, state.menu.clone());
+                let resolve = move |reference: &MessageReferenceData| {
+                    let mut shown = lookup(reference)?;
+                    shown.variant = variant;
+                    shown.links_menu.clone_from(&menu);
+                    Some(shown)
+                };
+                let shown = rusty_components::Markdown::new("options", text)
+                    .tokens(&tokens)
+                    .references(&resolve)
+                    .show(ui);
+                state.clicked.extend(shown.clicked_link);
+                state.urls.extend(opened_urls(ui));
+            },
+            Options {
+                variant,
+                menu: menu.map(str::to_owned),
+                ..Options::default()
+            },
+        )
+}
+
+// RC-MESSAGE-REFERENCE-1.6: an inline reference draws no box, so it is narrower than its chip and
+// still one text line tall, with its icon links.
+#[test]
+fn draws_an_inline_reference_without_its_box() {
+    let mut chip = with_options(MessageReferenceVariant::Chip, None);
+    chip.run_steps(2);
+    let mut inline = with_options(MessageReferenceVariant::Inline, None);
+    inline.run_steps(2);
+    let (boxed, bare) = (
+        chip.state().chip.expect("drawn"),
+        inline.state().chip.expect("drawn"),
+    );
+    assert!(bare.width() < boxed.width(), "{bare:?} {boxed:?}");
+    assert!((bare.height() - boxed.height()).abs() < 0.5);
+    assert_eq!(
+        inline
+            .query_all_by_role_and_label(Role::Link, "Open in diagram editor")
+            .count(),
+        2
+    );
+}
+
+// RC-MESSAGE-REFERENCE-1.7: with a links menu the icon links give way to one button named by the
+// host's text, whose menu lists each link and follows the one chosen.
+#[test]
+fn puts_the_links_in_a_menu() {
+    let mut harness = with_options(MessageReferenceVariant::Inline, Some("View in…"));
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Link, "Open in diagram editor")
+            .is_none()
+    );
+    harness
+        .query_all_by_role_and_label(Role::Button, "View in…")
+        .nth(1)
+        .expect("the Markdown chip's menu button")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::MenuItem, "Open in diagram editor");
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Open in text editor")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().urls, [("#note-4/text".to_owned(), true)]);
+    assert_eq!(harness.state().clicked, ["#note-4/text".to_owned()]);
+}
+
+// RC-MESSAGE-REFERENCE-1.7: the links menu opens as the reference's context menu too.
+#[test]
+fn opens_the_links_menu_as_a_context_menu() {
+    let mut harness = with_options(MessageReferenceVariant::Chip, Some("Open in…"));
+    harness.run_steps(2);
+    let button = harness
+        .query_all_by_role_and_label(Role::Button, "Open in…")
+        .nth(1)
+        .expect("the Markdown chip's menu button")
+        .rect();
+    // On the chip's label, left of its menu button.
+    let target = button.left_center() - egui::vec2(20.0, 0.0);
+    harness.hover_at(target);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: target,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Open in diagram editor")
+        .click();
+    harness.run_steps(3);
     assert_eq!(harness.state().clicked, ["#note-4/diagram".to_owned()]);
 }

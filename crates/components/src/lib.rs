@@ -549,7 +549,7 @@ pub use message_composer::{
 #[cfg(feature = "conversation")]
 pub use message_reference::{
     MessageReference, MessageReferenceData, MessageReferenceLink, MessageReferencePresentation,
-    MessageReferenceResolver, MessageReferenceResponse,
+    MessageReferenceResolver, MessageReferenceResponse, MessageReferenceVariant,
 };
 #[cfg(feature = "conversation")]
 pub use message_scroller::{

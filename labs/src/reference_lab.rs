@@ -4,8 +4,8 @@
 use egui::Ui;
 use rusty_components::{
     ChatPart, ChatParts, ChatTextFormat, ChatTextPart, Glyph, Markdown, MessageReference,
-    MessageReferenceData, MessageReferenceLink, MessageReferencePresentation, MessageToken,
-    TokenKind,
+    MessageReferenceData, MessageReferenceLink, MessageReferencePresentation,
+    MessageReferenceVariant, MessageToken, TokenKind,
 };
 
 use crate::section::{caption, section};
@@ -171,7 +171,7 @@ pub fn reference_text_flow(ui: &mut Ui, opened: &mut Option<String>) {
     section(
         ui,
         "References in running text",
-        "A reference chip sits in a line of text like a word: as tall as the line, on its baseline, wrapping to the next line as a whole, with the line spacing unchanged. Here a host lays out words and chips in a wrapped row, then the same text goes through Markdown with reference tokens.",
+        "A reference sits in a line of text like a word: as tall as the line, on its baseline, wrapping to the next line as a whole, with the line spacing unchanged. First a host lays out words and chips in a wrapped row; then the same text goes through Markdown with reference tokens, as chips, inline without a box (variant Inline), and with the icon links in a menu named by the host (links_menu), which also opens as the reference's context menu.",
         |ui| {
             ui.allocate_ui(egui::vec2(360.0, 600.0), |ui| flow(ui, opened));
         },
@@ -218,7 +218,6 @@ fn flow(ui: &mut Ui, opened: &mut Option<String>) {
             }
         });
     });
-    ui.add_space(8.0);
     let text = "Compare SKETCH-3 with **PLAN-7** and NOTE-12 before the review, then copy the changes into TRIP-4 so the whole team sees the same version tomorrow morning.";
     let tokens: Vec<MessageToken> = ["SKETCH-3", "PLAN-7", "NOTE-12", "TRIP-4"]
         .iter()
@@ -229,14 +228,36 @@ fn flow(ui: &mut Ui, opened: &mut Option<String>) {
             token
         })
         .collect();
-    let resolve: &dyn Fn(&MessageReferenceData) -> Option<MessageReferencePresentation> =
-        &|reference| Some(three_links(&reference.id));
-    let markdown = Markdown::new("reference-flow", text)
-        .tokens(&tokens)
-        .references(resolve)
-        .show(ui);
-    if let Some(href) = markdown.clicked_link {
-        followed = Some(href);
+    let cases: [(&str, MessageReferenceVariant, Option<&str>); 4] = [
+        ("In Markdown, as chips", MessageReferenceVariant::Chip, None),
+        ("Inline, no box", MessageReferenceVariant::Inline, None),
+        (
+            "Links in a menu (\"Open in…\")",
+            MessageReferenceVariant::Chip,
+            Some("Open in…"),
+        ),
+        (
+            "Inline, links in a menu (\"View in…\")",
+            MessageReferenceVariant::Inline,
+            Some("View in…"),
+        ),
+    ];
+    for (index, (title, variant, menu)) in cases.into_iter().enumerate() {
+        ui.add_space(8.0);
+        caption(ui, title);
+        let resolve = move |reference: &MessageReferenceData| {
+            let mut presentation = three_links(&reference.id);
+            presentation.variant = variant;
+            presentation.links_menu = menu.map(str::to_owned);
+            Some(presentation)
+        };
+        let markdown = Markdown::new(("reference-flow", index), text)
+            .tokens(&tokens)
+            .references(&resolve)
+            .show(ui);
+        if let Some(href) = markdown.clicked_link {
+            followed = Some(href);
+        }
     }
     if let Some(href) = followed {
         *opened = Some(href);
