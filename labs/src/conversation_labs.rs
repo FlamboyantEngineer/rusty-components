@@ -986,7 +986,7 @@ fn draw_row(
                     copied = ui
                         .add(
                             rusty_components::Button::icon(
-                                rusty_components::Glyph::Clipboard,
+                                rusty_components::Glyph::DocumentDuplicate,
                                 "Copy",
                             )
                             .variant(rusty_components::Variant::Ghost)
