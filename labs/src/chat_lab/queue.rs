@@ -1,0 +1,555 @@
+//! The queue sections (`chat-queue-cases.tsx`, `chat-progress-cases.tsx`): Shortcuts and queue
+//! with a slow assistant, queues of two conversations saved independently, files in a queued
+//! edit, and a host that takes a while to accept what the reader does.
+
+use std::collections::VecDeque;
+
+use egui::Ui;
+use rusty_components::{
+    AttachmentData, Button, ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart,
+    ChatQueueOperation, ChatQueuedMessage, ChatResponse, ChatSendOptions, ChatStreamEvent,
+    Checkbox, Choice, ChoiceGroup, ChoiceOrientation, Size, Submission,
+};
+
+use super::agent::{ScriptedAgent, Step, pause, words};
+use super::{ChatLab, LAB_NOW, PLANNER, READER, assistant_people, narrow, queued};
+use crate::section::{caption, section};
+
+/// The keys of the Shortcuts and queue section (`presets`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Keys {
+    /// Enter sends, and queues while a reply runs; Ctrl+Enter sends now.
+    #[default]
+    Default,
+    /// Always Ctrl+Enter.
+    Modifier,
+}
+
+/// How long the slow host takes to accept (`delays`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Delay {
+    Instant,
+    Quick,
+    #[default]
+    Slow,
+    Stalled,
+}
+
+impl Delay {
+    fn seconds(self) -> f64 {
+        match self {
+            Self::Instant => 0.0,
+            Self::Quick => 0.25,
+            Self::Slow => 1.5,
+            Self::Stalled => 6.0,
+        }
+    }
+}
+
+/// What the slow host has yet to accept.
+#[derive(Debug)]
+enum Deferred {
+    Send(ChatOutgoingMessage),
+    SendNow(ChatOutgoingMessage),
+    Steer(String),
+    Queue(Vec<ChatQueuedMessage>, ChatQueueOperation),
+}
+
+/// What a queued edit's file does (`upload`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Upload {
+    Failed,
+    Ready,
+    #[default]
+    Removed,
+}
+
+/// The conversation of Independent queues.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Room {
+    #[default]
+    East,
+    West,
+}
+
+impl Room {
+    fn index(self) -> usize {
+        match self {
+            Self::East => 0,
+            Self::West => 1,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct QueueState {
+    echo: Option<ScriptedAgent>,
+    keys: Option<Keys>,
+    /// Send now does not stop the reply (the checkbox is on by default).
+    queues_now: bool,
+    pasted: usize,
+    slow: Option<ScriptedAgent>,
+    delay: Option<Delay>,
+    deferred: Option<(Deferred, f64)>,
+    room: Option<Room>,
+    rooms: Option<[Vec<ChatQueuedMessage>; 2]>,
+    saves: Vec<(Room, Vec<ChatQueuedMessage>, f64)>,
+    added: usize,
+    files: Option<QueueFiles>,
+}
+
+/// Files in queued edits.
+#[derive(Debug)]
+struct QueueFiles {
+    queue: Vec<ChatQueuedMessage>,
+    has_map: bool,
+    upload: Upload,
+    result: String,
+    saving: Option<(Vec<ChatQueuedMessage>, f64)>,
+    refused: bool,
+}
+
+/// The text the reader sent last, as written.
+fn latest_text(messages: &[ChatMessageData]) -> (String, Vec<String>) {
+    let Some(latest) = messages
+        .iter()
+        .rev()
+        .find(|message| message.author_id.as_deref() == Some(READER))
+    else {
+        return (String::new(), Vec::new());
+    };
+    let mut text = String::new();
+    let mut files = Vec::new();
+    for part in &latest.parts {
+        match part {
+            ChatPart::Text(part) => text.push_str(&part.text),
+            ChatPart::Files(part) => files.extend(part.attachments.iter().map(|f| f.name.clone())),
+            _ => {}
+        }
+    }
+    (text, files)
+}
+
+/// Thinks for a moment, then echoes the reader's latest message slowly (`slowEcho`).
+fn slow_echo(messages: &[ChatMessageData], _turn: usize) -> VecDeque<Step> {
+    let (text, files) = latest_text(messages);
+    let seen = if files.is_empty() {
+        String::new()
+    } else {
+        format!(" with {}", files.join(" and "))
+    };
+    let text = if text.trim().is_empty() {
+        "a picture".to_owned()
+    } else {
+        text.trim().to_owned()
+    };
+    let mut steps = VecDeque::new();
+    steps.extend(pause("Reading your message…", 15));
+    steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
+    let reply = format!(
+        "Noted: **{text}**{seen}. I'll take my time answering, so anything you send meanwhile waits in the queue and goes out next, in order."
+    );
+    steps.extend(words(&reply).collect::<Vec<_>>());
+    steps.push_back(Step::Emit(ChatStreamEvent::Finish));
+    steps
+}
+
+/// Thinks, then answers slowly, so there is time to queue and steer (`slowAnswer`).
+fn slow_answer(messages: &[ChatMessageData], _turn: usize) -> VecDeque<Step> {
+    let (text, _) = latest_text(messages);
+    let mut steps = VecDeque::new();
+    steps.extend(pause("Reading your message…", 10));
+    steps.push_back(Step::Emit(ChatStreamEvent::Status(String::new())));
+    let reply = format!(
+        "About **{}**: I answer slowly, so you can queue or steer meanwhile.",
+        text.trim()
+    );
+    steps.extend(words(&reply).collect::<Vec<_>>());
+    steps.push_back(Step::Emit(ChatStreamEvent::Finish));
+    steps
+}
+
+/// The keys the composer answers to now (`keyHints`).
+fn key_hints(keys: Keys, pending: bool, queued: bool, sends_now: bool) -> String {
+    let (send, queue, now) = match keys {
+        Keys::Default => ("Enter", "Enter", "Ctrl+Enter"),
+        Keys::Modifier => ("Ctrl+Enter", "Ctrl+Enter", "Ctrl+Shift+Enter"),
+    };
+    let mut hints = if pending {
+        vec![
+            format!("{queue} queue"),
+            format!(
+                "{now} {}",
+                if sends_now {
+                    "stop the reply and send now"
+                } else {
+                    "queue"
+                }
+            ),
+        ]
+    } else {
+        vec![format!("{send} send")]
+    };
+    hints.push(match keys {
+        Keys::Default => "Shift+Enter new line".to_owned(),
+        Keys::Modifier => "Enter new line".to_owned(),
+    });
+    hints.push(if queued {
+        "↑ edit the newest queued message".to_owned()
+    } else {
+        "↑ recall an earlier message".to_owned()
+    });
+    hints.join(" · ")
+}
+
+const SAMPLE_IMAGES: [&str; 3] = ["harbour.png", "market.png", "tram.png"];
+
+/// The Shortcuts and queue section.
+pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
+    let state = &mut lab.queue;
+    let agent = state
+        .echo
+        .get_or_insert_with(|| ScriptedAgent::new(READER, PLANNER, LAB_NOW, Vec::new(), slow_echo));
+    agent.tick(ui);
+    section(
+        ui,
+        "Shortcuts and queue",
+        "A slow assistant that echoes each message, to try the send keys and the queue. Attach a picture (Attach a sample image, or drop one on the composer): it uploads in a second and a half and goes out with the next message, or waits with it in the queue. Pick the keys: by default Enter sends (Shift+Enter breaks the line) and, while a reply runs, Enter queues and Ctrl+Enter stops the reply and sends at once; or Ctrl+Enter always (Ctrl+Shift+Enter sends now). Without Send now stops the reply, the send-now chord queues too. Queued messages wait above the composer in order; Up in the empty composer edits the newest one (Escape cancels, Save keeps the change), Steer stops the reply and sends that message at once, Edit and Remove act on any one, and once the reply ends the first goes out, then the next. The send button is Send while there is text and Stop while the composer is empty. The legend shows the keys for the current state.",
+        |ui| {
+            let keys = *state.keys.get_or_insert(Keys::Default);
+            let _ = ChoiceGroup::new("Keys", &mut state.keys)
+                .orientation(ChoiceOrientation::Horizontal)
+                .choices([
+                    Choice::new(Keys::Default, "Enter sends, and queues while a reply runs"),
+                    Choice::new(Keys::Modifier, "Always Ctrl+Enter"),
+                ])
+                .show(ui);
+            ui.horizontal(|ui| {
+                let mut sends_now = !state.queues_now;
+                ui.add(Checkbox::new(&mut sends_now, "Send now stops the reply"));
+                state.queues_now = !sends_now;
+                if ui
+                    .add(Button::new("Attach a sample image").size(Size::Sm))
+                    .clicked()
+                {
+                    let name = SAMPLE_IMAGES[state.pasted % SAMPLE_IMAGES.len()];
+                    state.pasted += 1;
+                    agent.controller.attach(vec![
+                        ChatFile::new(name).media_type("image/png").size(18_432),
+                    ]);
+                }
+            });
+            let controller = &agent.controller;
+            caption(
+                ui,
+                &key_hints(
+                    keys,
+                    controller.is_pending(),
+                    !controller.queue().is_empty(),
+                    !state.queues_now,
+                ),
+            );
+            let people = assistant_people();
+            let now = agent.now();
+            let controller = &mut agent.controller;
+            let out = narrow(ui, 560.0, |ui| {
+                controller
+                    .chat("lab-queue", &people)
+                    .label("Slow assistant")
+                    .title("Slow assistant")
+                    .now(now)
+                    .height(520.0)
+                    .sends_now(!state.queues_now)
+                    .sends_with_modifier(keys == Keys::Modifier)
+                    .steers_while_pending(false)
+                    .placeholder("Send a few messages in a row…")
+                    .composer_start_controls(|ui, controls| {
+                        controls.attach(ui);
+                    })
+                    .show(ui)
+            });
+            controller.apply(&out);
+            if out.attach {
+                let name = SAMPLE_IMAGES[state.pasted % SAMPLE_IMAGES.len()];
+                state.pasted += 1;
+                controller.attach(vec![
+                    ChatFile::new(name).media_type("image/png").size(18_432),
+                ]);
+            }
+            caption(
+                ui,
+                &format!(
+                    "Reply: {} · Queued: {}",
+                    if controller.is_pending() {
+                        "running"
+                    } else {
+                        "idle"
+                    },
+                    controller.queue().len()
+                ),
+            );
+        },
+    );
+}
+
+/// Takes what the slow host accepts later out of `out`.
+fn defer(out: &mut ChatResponse) -> Option<Deferred> {
+    if let Some(message) = out.sent.take() {
+        return Some(Deferred::Send(message));
+    }
+    if let Some(message) = out.sent_now.take() {
+        return Some(Deferred::SendNow(message));
+    }
+    if let Some(id) = out.steered.take() {
+        return Some(Deferred::Steer(id));
+    }
+    out.queue_change
+        .take()
+        .map(|(queue, operation)| Deferred::Queue(queue, operation))
+}
+
+/// The Slow host section.
+pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
+    let state = &mut lab.queue;
+    let agent = state.slow.get_or_insert_with(|| {
+        ScriptedAgent::new(READER, PLANNER, LAB_NOW, Vec::new(), slow_answer)
+    });
+    agent.tick(ui);
+    let time = ui.input(|input| input.time);
+    if state.deferred.as_ref().is_some_and(|(_, due)| time >= *due)
+        && let Some((deferred, _)) = state.deferred.take()
+    {
+        let controller = &mut agent.controller;
+        let options = ChatSendOptions { allows_empty: true };
+        match deferred {
+            Deferred::Send(message) => controller.send(message, options),
+            Deferred::SendNow(message) => controller.send_now(message, options),
+            Deferred::Steer(id) => controller.steer(&id),
+            Deferred::Queue(queue, operation) => controller.set_queue(queue, Some(&operation)),
+        }
+    }
+    if state.deferred.is_some() {
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Slow host",
+        "The host takes a while to accept what the reader does, as a server would. Once it has waited 400 ms, the line above the composer says what the chat waits for (Sending…, Queuing… while a reply runs, Steering…, Saving… an edit of a queued message, Removing…) with a clock; the pressed button shows itself busy too, and the line is announced once. A host that answers within 400 ms shows nothing. The + menu always holds the reader's sending options, stored for every conversation, whether or not a reply runs: Steer automatically sends a message written during a reply at once instead of queuing it, and Send with Ctrl+Enter makes Enter break the line.",
+        |ui| {
+            let delay = *state.delay.get_or_insert(Delay::Slow);
+            let _ = ChoiceGroup::new("The host accepts", &mut state.delay)
+                .orientation(ChoiceOrientation::Horizontal)
+                .choices([
+                    Choice::new(Delay::Instant, "At once"),
+                    Choice::new(Delay::Quick, "In 250 ms"),
+                    Choice::new(Delay::Slow, "In 1.5 s"),
+                    Choice::new(Delay::Stalled, "In 6 s"),
+                ])
+                .show(ui);
+            let people = assistant_people();
+            let now = agent.now();
+            let controller = &mut agent.controller;
+            let mut out = narrow(ui, 560.0, |ui| {
+                controller
+                    .chat("lab-slow-host", &people)
+                    .label("Slow host")
+                    .title("Slow host")
+                    .now(now)
+                    .height(480.0)
+                    .placeholder("Send, queue or steer…")
+                    .show_send_options(true)
+                    .submission(if state.deferred.is_some() {
+                        Submission::Pending
+                    } else {
+                        Submission::Idle
+                    })
+                    .show(ui)
+            });
+            if delay != Delay::Instant
+                && let Some(deferred) = defer(&mut out)
+            {
+                state.deferred = Some((deferred, time + delay.seconds()));
+            }
+            controller.apply(&out);
+        },
+    );
+}
+
+/// The Independent queues section.
+pub(crate) fn independent_queues(ui: &mut Ui, lab: &mut ChatLab) {
+    let state = &mut lab.queue;
+    let rooms = state.rooms.get_or_insert_with(|| {
+        [
+            vec![
+                queued("1", "East · Check dates"),
+                queued("2", "East · Find seats"),
+            ],
+            vec![
+                queued("1", "West · Save notes"),
+                queued("2", "West · Print map"),
+            ],
+        ]
+    });
+    let time = ui.input(|input| input.time);
+    state.saves.retain(|(room, queue, due)| {
+        if time < *due {
+            return true;
+        }
+        rooms[room.index()].clone_from(queue);
+        false
+    });
+    if !state.saves.is_empty() {
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Independent queues",
+        "Remove the first East message. While East takes six seconds to save, switch to West and remove its second message. Both queues reuse the same ids. West keeps Save notes, and East keeps Find seats.",
+        |ui| {
+            let room = *state.room.get_or_insert(Room::East);
+            let _ = ChoiceGroup::new("Conversation", &mut state.room)
+                .orientation(ChoiceOrientation::Horizontal)
+                .choices([
+                    Choice::new(Room::East, "East"),
+                    Choice::new(Room::West, "West"),
+                ])
+                .show(ui);
+            let people = assistant_people();
+            let (name, conversation) = match room {
+                Room::East => ("East", "east"),
+                Room::West => ("West", "west"),
+            };
+            let saving = state.saves.iter().any(|(saved, _, _)| *saved == room);
+            let out = narrow(ui, 560.0, |ui| {
+                rusty_components::Chat::new("lab-queue-rooms", &[], &people, READER)
+                    .composer(true)
+                    .conversation(conversation)
+                    .title(name)
+                    .label(name)
+                    .height(320.0)
+                    .queue(&rooms[room.index()])
+                    .queue_changes(true)
+                    .submission(if saving {
+                        Submission::Pending
+                    } else {
+                        Submission::Idle
+                    })
+                    .show(ui)
+            });
+            if let Some((queue, _)) = out.queue_change {
+                let delay = if room == Room::East { 6.0 } else { 0.0 };
+                state.saves.push((room, queue, time + delay));
+            }
+            if let Some(message) = out.sent {
+                state.added += 1;
+                rooms[room.index()].push(queued(&format!("added-{}", state.added), &message.text));
+            }
+        },
+    );
+}
+
+const MAP: (&str, &str) = ("map", "Map.pdf");
+const TICKETS: (&str, &str) = ("tickets", "Tickets.pdf");
+
+fn pdf((id, name): (&str, &str)) -> AttachmentData {
+    AttachmentData::new(id, name, "application/pdf")
+}
+
+/// The Files in queued edits section.
+pub(crate) fn queue_files(ui: &mut Ui, lab: &mut ChatLab) {
+    let files = lab.queue.files.get_or_insert_with(|| QueueFiles {
+        queue: vec![queued("trip", "Check the return ferry")],
+        has_map: true,
+        upload: Upload::Removed,
+        result: "Ready to send".to_owned(),
+        saving: None,
+        refused: false,
+    });
+    let time = ui.input(|input| input.time);
+    let mut submission = Submission::Idle;
+    if files.refused {
+        files.refused = false;
+    }
+    if let Some((queue, due)) = files.saving.take() {
+        if time < due {
+            files.saving = Some((queue, due));
+            submission = Submission::Pending;
+            ui.ctx().request_repaint();
+        } else if files.upload == Upload::Failed {
+            "Queue unchanged. Retry or remove Tickets.pdf.".clone_into(&mut files.result);
+            submission = Submission::Failed;
+            files.refused = true;
+        } else {
+            files.queue = queue;
+            "Queue updated".clone_into(&mut files.result);
+        }
+    }
+    section(
+        ui,
+        "Files in queued edits",
+        "Send Map.pdf without typing. Edit the queued message to simulate a failed upload. Change the text and save. Retry and Remove disappear until the host declines the edit after two seconds. Retry the file and save again.",
+        |ui| {
+            let mut attachments = Vec::new();
+            if files.has_map {
+                attachments.push(pdf(MAP));
+            }
+            match files.upload {
+                Upload::Failed => {
+                    let mut file = pdf(TICKETS);
+                    file.error = Some("Connection lost".to_owned());
+                    attachments.push(file);
+                }
+                Upload::Ready => attachments.push(pdf(TICKETS)),
+                Upload::Removed => {}
+            }
+            let has_tickets = files
+                .queue
+                .iter()
+                .any(|entry| entry.attachments.iter().any(|file| file.id == TICKETS.0));
+            let people = assistant_people();
+            let out = narrow(ui, 560.0, |ui| {
+                rusty_components::Chat::new("lab-queue-files", &[], &people, READER)
+                    .composer(true)
+                    .title("Trip files")
+                    .label("Trip files")
+                    .height(380.0)
+                    .queue(&files.queue)
+                    .queue_changes(true)
+                    .accepts_files(true)
+                    .attachments(&attachments)
+                    .submission(submission)
+                    .show(ui)
+            });
+            if let Some(id) = out.attachment_removed {
+                if id == MAP.0 {
+                    files.has_map = false;
+                } else {
+                    files.upload = Upload::Removed;
+                }
+            }
+            if out.attachment_retried.is_some() {
+                files.upload = Upload::Ready;
+            }
+            if let Some(editing) = out.queued_edit_changed {
+                files.upload = if editing.is_some() && !has_tickets {
+                    Upload::Failed
+                } else {
+                    Upload::Removed
+                };
+            }
+            if let Some((queue, _)) = out.queue_change {
+                files.saving = Some((queue, time + 2.0));
+            }
+            if let Some(message) = out.sent {
+                let mut parts = vec![message.text.clone()];
+                if files.has_map {
+                    parts.push(MAP.1.to_owned());
+                }
+                parts.retain(|part| !part.is_empty());
+                files.result = format!("Sent {}", parts.join(" with "));
+                files.has_map = false;
+            }
+            caption(ui, &files.result);
+        },
+    );
+}

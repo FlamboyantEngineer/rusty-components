@@ -4,9 +4,13 @@
 pub(crate) mod agent;
 mod display;
 mod host;
+mod hosting;
+mod live;
 mod look;
 mod people;
+mod planner;
 mod presets;
+mod queue;
 mod states;
 mod surfaces;
 mod thinking;
@@ -21,9 +25,12 @@ use rusty_components::{
 use crate::section::caption;
 
 pub(crate) use display::{display, long_conversation, wide_content};
+pub(crate) use hosting::{draft_files, edit_and_reply, host_controls};
+pub(crate) use live::{assistant_live, everything, typing_while_streaming};
 pub(crate) use look::look;
 pub(crate) use people::{between_two, chrome, group};
 pub(crate) use presets::{header, presets};
+pub(crate) use queue::{independent_queues, queue_files, shortcuts_and_queue, slow_host};
 pub(crate) use states::{starting, states};
 pub(crate) use surfaces::surfaces;
 pub(crate) use thinking::{streaming_caret, thinking, thinking_styles};
@@ -47,6 +54,9 @@ pub(crate) struct ChatLab {
     display: display::DisplayState,
     people: people::PeopleState,
     surfaces: surfaces::SurfacesState,
+    queue: queue::QueueState,
+    hosting: hosting::HostingState,
+    live: live::LiveState,
 }
 
 pub(crate) fn reader() -> ChatParticipant {
@@ -162,6 +172,20 @@ pub(crate) fn cells<T>(
             );
         }
     });
+}
+
+/// `add` in a column `width` wide, or narrower when the page is.
+pub(crate) fn narrow<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = width.min(ui.available_width());
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 0.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            add(ui)
+        },
+    )
+    .inner
 }
 
 /// The host's log under a demo: `label`, then what it received, or "none".

@@ -1,0 +1,447 @@
+//! The host sections (`chat-host-cases.tsx`, `chat-composer-options-cases.tsx`): a host's own
+//! controls around the chat and a host that must accept each message, files kept per
+//! conversation's draft, and editing and replying while the host changes what it allows.
+
+use egui::Ui;
+use rusty_components::{
+    AttachmentData, Button, Chat, ChatMessageData, ChatModelPicker, ChatOutgoingMessage,
+    ChatPreset, Checkbox, ComposerAction, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
+    ComposerSelect, ComposerToggle, Glyph, MessageToken, Size, Submission, TokenKind,
+};
+
+use super::host::lab_time;
+use super::{ChatLab, PLANNER, READER, ana, assistant_people, narrow, reader, text_message};
+use crate::conversation_labs::{
+    LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, approval_options, chat_lab_models, lab_efforts,
+};
+use crate::section::{caption, section};
+
+/// The Host controls demo's host.
+#[derive(Debug)]
+struct HostDemo {
+    messages: Vec<ChatMessageData>,
+    refuse_next: bool,
+    error: String,
+    planning: bool,
+    approval: String,
+    selection: bool,
+    files: Vec<AttachmentData>,
+    attached: usize,
+    waiting: Option<(ChatOutgoingMessage, f64)>,
+    refused: bool,
+    sent: usize,
+}
+
+impl HostDemo {
+    fn new() -> Self {
+        Self {
+            messages: vec![
+                text_message(
+                    "host-question",
+                    READER,
+                    "2026-04-20T09:40:00",
+                    "Which trains reach the coast before noon on Saturday?",
+                ),
+                text_message(
+                    "host-answer",
+                    PLANNER,
+                    "2026-04-20T09:40:20",
+                    "Two do: the **8:05**, direct, arriving at 10:12, and the **9:30**, changing once, arriving at 11:48.",
+                ),
+            ],
+            refuse_next: true,
+            error: String::new(),
+            planning: false,
+            approval: "ask".to_owned(),
+            selection: false,
+            files: Vec::new(),
+            attached: 0,
+            waiting: None,
+            refused: false,
+            sent: 0,
+        }
+    }
+
+    /// Accepts or refuses the message once the request is done.
+    fn settle(&mut self, time: f64) -> Submission {
+        if std::mem::take(&mut self.refused) {
+            return Submission::Idle;
+        }
+        let Some((message, due)) = self.waiting.take() else {
+            return Submission::Idle;
+        };
+        if time < due {
+            self.waiting = Some((message, due));
+            return Submission::Pending;
+        }
+        if self.refuse_next {
+            self.refuse_next = false;
+            self.refused = true;
+            "Not sent: Service unavailable. Your message is kept; send it again."
+                .clone_into(&mut self.error);
+            return Submission::Failed;
+        }
+        self.sent += 1;
+        let text = if message.text.is_empty() {
+            "(no text)".to_owned()
+        } else {
+            message.text.clone()
+        };
+        let mut sent = text_message(
+            &format!("host-sent-{}", self.sent),
+            READER,
+            "2026-04-20T10:30:00",
+            &text,
+        );
+        sent.reply_to = message.reply_to;
+        let answer = if message.text.trim().is_empty() {
+            "Using the selected rows as the question."
+        } else if self.planning {
+            "Noted. First the steps, then the details."
+        } else {
+            "Noted."
+        };
+        let mut reply = text_message(
+            &format!("host-reply-{}", self.sent),
+            PLANNER,
+            "2026-04-20T10:30:00",
+            answer,
+        );
+        reply.created_at = lab_time(time);
+        self.messages.push(sent);
+        self.messages.push(reply);
+        self.files.clear();
+        Submission::Idle
+    }
+}
+
+/// The "+" menu of the host's composer (`createLabComposerMenu`).
+fn host_menu(planning: bool) -> Vec<ComposerMenuSection> {
+    vec![
+        ComposerMenuSection::new(
+            "add",
+            "Add",
+            vec![
+                ComposerMenuItem::new("files", "Files")
+                    .glyph(Glyph::PaperClip)
+                    .description("From this device")
+                    .action(ComposerAction::AttachFiles),
+                ComposerMenuItem::new("goal", "Goal prompt")
+                    .glyph(Glyph::Document)
+                    .action(ComposerAction::InsertText(
+                        "Goal: reach the coast before noon with one change at most.".to_owned(),
+                    )),
+                ComposerMenuItem::new("rail", "Rail timetable command")
+                    .glyph(Glyph::Clock)
+                    .action(ComposerAction::InsertPill(MessageToken::new(
+                        TokenKind::Command,
+                        "timetable",
+                        "/timetable",
+                    ))),
+            ],
+        ),
+        ComposerMenuSection::new(
+            "modes",
+            "Modes",
+            vec![
+                ComposerMenuItem::new("plan", "Plan mode")
+                    .glyph(Glyph::ListBullet)
+                    .description("Outline the steps first")
+                    .selected(planning),
+            ],
+        ),
+    ]
+}
+
+/// Draft files across conversations.
+#[derive(Debug)]
+struct DraftFiles {
+    tower: bool,
+    switch_at: Option<f64>,
+    drafts: [Vec<AttachmentData>; 2],
+    attached: usize,
+}
+
+/// Editing and replying.
+#[derive(Debug)]
+struct EditReply {
+    enabled: bool,
+    can_save: bool,
+    removed: bool,
+    text: String,
+    waiting: Option<(ChatOutgoingMessage, f64)>,
+    sent: String,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct HostingState {
+    host: Option<HostDemo>,
+    drafts: Option<DraftFiles>,
+    edit: Option<EditReply>,
+}
+
+/// The Host controls section.
+pub(crate) fn host_controls(ui: &mut Ui, lab: &mut ChatLab) {
+    let host = lab.hosting.host.get_or_insert_with(HostDemo::new);
+    let time = ui.input(|input| input.time);
+    let submission = host.settle(time);
+    if host.waiting.is_some() {
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Host controls",
+        "A host's own controls around the full Chat. Copy and Reply to any finished message; Escape or Cancel reply drops the quote, and the quote jumps to its message. The composer's row starts with the + menu (attach files, insert a goal prompt, insert the timetable command as a pill, turn on Plan mode, after which the reply outlines the steps first), an approval select and a Plan toggle that shares the menu's state; it ends with a toggle for the selection, the model picker and Send. In a narrow composer the controls show their icons alone. Enter breaks the line and Ctrl+Enter sends. The host accepts each message after a moment: while it waits the composer holds the message and sends it only once, and when it refuses (the first message, or whenever Refuse the next message is on) the text, its pills and the quote stay, the host shows its error, and sending again works.",
+        |ui| {
+            ui.add(Checkbox::new(
+                &mut host.refuse_next,
+                "Refuse the next message",
+            ));
+            let people = assistant_people();
+            let models = chat_lab_models();
+            let efforts = lab_efforts();
+            let options = approval_options();
+            let sections = host_menu(host.planning);
+            let mut planning = host.planning;
+            let mut approval = host.approval.clone();
+            let mut selection = host.selection;
+            let out = narrow(ui, 560.0, |ui| {
+                Chat::new("lab-host", &host.messages, &people, READER)
+                    .composer(true)
+                    .conversation("lab-host")
+                    .preset(ChatPreset::Assistant)
+                    .title("Trip planner")
+                    .label("Trip planner")
+                    .height(460.0)
+                    .copies(true)
+                    .replies(true)
+                    .placeholder("Ask about the trains… (Ctrl+Enter sends)")
+                    .sends_with_modifier(true)
+                    .accepts_files(true)
+                    .attachments(&host.files)
+                    .submission(submission)
+                    .composer_start_controls(|ui, controls| {
+                        controls.menu(ui, &sections);
+                        controls
+                            .select(ui, ComposerSelect::new("Approval", &options, &mut approval));
+                        controls.toggle(
+                            ui,
+                            ComposerToggle::new("Plan", &mut planning).glyph(Glyph::ListBullet),
+                        );
+                    })
+                    .composer_end_controls(|ui, controls| {
+                        controls.toggle(
+                            ui,
+                            ComposerToggle::new("Ask about the selection", &mut selection)
+                                .glyph(Glyph::ChatBubbleLeft),
+                        );
+                        let _ = controls.model_picker(
+                            ui,
+                            ChatModelPicker::new("lab-host-picker", &models)
+                                .efforts(&efforts)
+                                .default_model("balanced")
+                                .effort_info(LAB_EFFORT_INFO)
+                                .more_models_info(LAB_MORE_MODELS_INFO),
+                        );
+                    })
+                    .show(ui)
+            });
+            host.planning = planning;
+            host.approval = approval;
+            host.selection = selection;
+            if let Some(ComposerMenuEvent::Toggled(id, on)) = &out.menu
+                && id == "plan"
+            {
+                host.planning = *on;
+            }
+            if out.attach {
+                host.attached += 1;
+                host.files.push(AttachmentData::new(
+                    format!("host-file-{}", host.attached),
+                    format!("Timetable {}.pdf", host.attached),
+                    "application/pdf",
+                ));
+            }
+            if let Some(id) = &out.attachment_removed {
+                host.files.retain(|file| &file.id != id);
+            }
+            if let Some(message) = out.sent {
+                host.error.clear();
+                host.waiting = Some((message, time + 0.7));
+            }
+            caption(ui, &host.error);
+        },
+    );
+}
+
+/// The Draft files across conversations section.
+pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
+    let drafts = lab.hosting.drafts.get_or_insert_with(|| DraftFiles {
+        tower: false,
+        switch_at: None,
+        drafts: [
+            vec![AttachmentData::new(
+                "harbour-photo",
+                "Harbour.jpg",
+                "image/jpeg",
+            )],
+            vec![AttachmentData::new(
+                "tower-photo",
+                "Tower.jpg",
+                "image/jpeg",
+            )],
+        ],
+        attached: 0,
+    });
+    let time = ui.input(|input| input.time);
+    if drafts.switch_at.is_some_and(|due| time >= due) {
+        drafts.switch_at = None;
+        drafts.tower = !drafts.tower;
+    }
+    if drafts.switch_at.is_some() {
+        ui.ctx().request_repaint();
+    }
+    section(
+        ui,
+        "Draft files across conversations",
+        "Schedule a switch, then open the file picker. The next conversation starts with its own files. Choosing a file after the switch leaves both drafts unchanged.",
+        |ui| {
+            let label = if drafts.switch_at.is_some() {
+                "Switching…"
+            } else {
+                "Switch in two seconds"
+            };
+            if ui
+                .add_enabled(
+                    drafts.switch_at.is_none(),
+                    Button::new(label).size(Size::Sm),
+                )
+                .clicked()
+            {
+                drafts.switch_at = Some(time + 2.0);
+            }
+            let index = usize::from(drafts.tower);
+            let (title, conversation) = if drafts.tower {
+                ("Tower", "draft-tower")
+            } else {
+                ("Harbour", "draft-harbour")
+            };
+            let people = assistant_people();
+            let out = narrow(ui, 560.0, |ui| {
+                Chat::new("lab-draft-files", &[], &people, READER)
+                    .composer(true)
+                    .conversation(conversation)
+                    .title(title)
+                    .label(title)
+                    .height(360.0)
+                    .accepts_files(true)
+                    .attachments(&drafts.drafts[index])
+                    .composer_start_controls(|ui, controls| {
+                        controls.attach(ui);
+                    })
+                    .show(ui)
+            });
+            if out.attach {
+                drafts.attached += 1;
+                drafts.drafts[index].push(AttachmentData::new(
+                    format!("draft-file-{}", drafts.attached),
+                    format!("Notes {}.pdf", drafts.attached),
+                    "application/pdf",
+                ));
+            }
+            if let Some(id) = &out.attachment_removed {
+                drafts.drafts[index].retain(|file| &file.id != id);
+            }
+            if out.sent.is_some() {
+                drafts.drafts[index].clear();
+            }
+        },
+    );
+}
+
+/// The Editing and replying section.
+pub(crate) fn edit_and_reply(ui: &mut Ui, lab: &mut ChatLab) {
+    let edit = lab.hosting.edit.get_or_insert_with(|| EditReply {
+        enabled: true,
+        can_save: true,
+        removed: false,
+        text: "Shall we meet by the river?".to_owned(),
+        waiting: None,
+        sent: String::new(),
+    });
+    let time = ui.input(|input| input.time);
+    let mut submission = Submission::Idle;
+    if let Some((message, due)) = edit.waiting.take() {
+        if time < due {
+            edit.waiting = Some((message, due));
+            submission = Submission::Pending;
+            ui.ctx().request_repaint();
+        } else {
+            edit.sent = if message.reply_to.is_some() {
+                format!("Quoted reply · {}", message.text)
+            } else {
+                message.text
+            };
+        }
+    }
+    section(
+        ui,
+        "Editing and replying",
+        "Start an edit, then pause saving or mark the message deleted. The PDF belongs to the draft and returns when editing ends. Reply and retype the same words during the two-second acceptance delay to keep the quote. Hiding the composer ends either session.",
+        |ui| {
+            ui.horizontal(|ui| {
+                for (on, shown, hidden) in [
+                    (&mut edit.enabled, "Hide composer", "Show composer"),
+                    (&mut edit.can_save, "Pause editing", "Resume editing"),
+                ] {
+                    let label = if *on { shown } else { hidden };
+                    if ui.add(Button::new(label).size(Size::Sm)).clicked() {
+                        *on = !*on;
+                    }
+                }
+                let label = if edit.removed {
+                    "Restore message"
+                } else {
+                    "Mark message deleted"
+                };
+                if ui.add(Button::new(label).size(Size::Sm)).clicked() {
+                    edit.removed = !edit.removed;
+                }
+            });
+            let mut message = text_message("meeting", READER, "2026-04-20T10:00:00", &edit.text);
+            message.deleted = edit.removed;
+            let messages = [message];
+            let people = [reader(), ana()];
+            let files = [AttachmentData::new("map", "Map.pdf", "application/pdf")];
+            let out = narrow(ui, 560.0, |ui| {
+                Chat::new("lab-edit-reply", &messages, &people, READER)
+                    .composer(edit.enabled)
+                    .conversation("meeting-point")
+                    .label("Meeting point")
+                    .height(340.0)
+                    .replies(true)
+                    .edits(edit.can_save)
+                    .attachments(&files)
+                    .submission(submission)
+                    .show(ui)
+            });
+            if let Some((_, message)) = out.edited {
+                edit.text = message.text;
+            }
+            if let Some(message) = out.sent {
+                edit.waiting = Some((message, time + 2.0));
+            }
+            caption(
+                ui,
+                &format!(
+                    "Sent: {}",
+                    if edit.sent.is_empty() {
+                        "nothing"
+                    } else {
+                        &edit.sent
+                    }
+                ),
+            );
+        },
+    );
+}
