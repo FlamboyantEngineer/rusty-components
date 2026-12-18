@@ -85,8 +85,10 @@ classes and caller attributes.
 - **5.4** Info text: `models_info`, `effort_info` and `more_models_info` lead their part with
   muted, wrapping info text (RC-MENU-2.9): the common models, the efforts' section or submenu,
   the More models submenu; the slider shows `effort_info` below its track.
-- **5.5** Slider fills: an effort's `slider_fill` gives the slider's fill a distinct look while
+- **5.5** Slider fills: the slider's steps are the host's efforts the model takes, as many as it
+  lists, with its labels, in its order. Any effort's `slider_fill`, at any step, gives the slider's fill a distinct look while
   that effort is chosen: `Gradient`, accent to category 2 (blue to purple) from the start of the
   track, or `Sparkles`, that gradient with eight four-pointed sparkles floating up through it.
   `animated` (on by default) lets them float; with `animated(false)` or reduced motion they rest
-  on the fill's middle. Every step keeps its dot, inside the fill as beyond it (UIC-CHAT-23.9).
+  on the fill's middle. Every step keeps its dot, inside the fill as beyond it, except while a
+  `Sparkles` fill is chosen: then the slider draws no dots, only the sparkles (UIC-CHAT-23.9).

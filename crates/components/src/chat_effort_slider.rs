@@ -125,7 +125,8 @@ impl EffortSlider<'_> {
         painter.rect_filled(track, round, fade(theme.pressed()));
         let thumb_x = step_x(shown);
         let fill = Rect::from_min_max(track.min, pos2(thumb_x + TRACK / 2.0, track.max.y));
-        match self.fills.get(shown).copied().flatten() {
+        let look = self.fills.get(shown).copied().flatten();
+        match look {
             None => {
                 painter.rect_filled(fill, round, fade(theme.accent()));
             }
@@ -139,7 +140,13 @@ impl EffortSlider<'_> {
                 }
             }
         }
-        for step in 0..=last {
+        // A sparkles fill shows its sparkles in place of the step dots.
+        let dots = if look == Some(ChatEffortSliderFill::Sparkles) {
+            0
+        } else {
+            last + 1
+        };
+        for step in 0..dots {
             let center = pos2(step_x(step), track.center().y);
             let color = if step <= shown {
                 theme.on_fill().gamma_multiply(0.7)

@@ -477,15 +477,27 @@ fn assistant_chat_defaults_to_submenus() {
 
 /// A picker over six stepped efforts whose top two have their own slider fills.
 fn stepped(animated: bool) -> Harness<'static, Vec<String>> {
-    let models = vec![ChatModelOption::new("one", "One").default_effort("ultra")];
-    let efforts = vec![
-        ChatEffortOption::new("light", "Light"),
-        ChatEffortOption::new("medium", "Medium"),
-        ChatEffortOption::new("high", "High"),
-        ChatEffortOption::new("extra-high", "Extra High"),
-        ChatEffortOption::new("max", "Max").slider_fill(ChatEffortSliderFill::Gradient),
-        ChatEffortOption::new("ultra", "Ultra").slider_fill(ChatEffortSliderFill::Sparkles),
-    ];
+    stepped_with(
+        animated,
+        "ultra",
+        vec![
+            ChatEffortOption::new("light", "Light"),
+            ChatEffortOption::new("medium", "Medium"),
+            ChatEffortOption::new("high", "High"),
+            ChatEffortOption::new("extra-high", "Extra High"),
+            ChatEffortOption::new("max", "Max").slider_fill(ChatEffortSliderFill::Gradient),
+            ChatEffortOption::new("ultra", "Ultra").slider_fill(ChatEffortSliderFill::Sparkles),
+        ],
+    )
+}
+
+/// One model taking the given efforts on a slider, starting on `start`.
+fn stepped_with(
+    animated: bool,
+    start: &str,
+    efforts: Vec<ChatEffortOption>,
+) -> Harness<'static, Vec<String>> {
+    let models = vec![ChatModelOption::new("one", "One").default_effort(start)];
     Harness::builder()
         .with_size(egui::vec2(500.0, 500.0))
         .with_max_steps(12)
@@ -528,4 +540,57 @@ fn sparkle_fill_floats_unless_still() {
         assert_eq!(harness.state().as_slice(), ["max"]);
         assert!(harness.try_run().is_ok(), "a gradient rests");
     }
+}
+
+/// How many step dots (the slider's 2px circles) the last frame painted.
+fn step_dots(harness: &Harness<'_, Vec<String>>) -> usize {
+    fn count(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().map(count).sum(),
+            egui::Shape::Circle(circle) if (circle.radius - 2.0).abs() < f32::EPSILON => 1,
+            _ => 0,
+        }
+    }
+    harness
+        .output()
+        .shapes
+        .iter()
+        .map(|clipped| count(&clipped.shape))
+        .sum()
+}
+
+/// RC-CHAT-MODEL-PICKER-5.5: the host's steps, as many as it lists with its names in its order,
+/// take a fill at any step; a sparkles fill draws no step dots.
+#[test]
+fn any_steps_take_any_fill_and_sparkles_hide_dots() {
+    let mut harness = stepped_with(
+        false,
+        "quick",
+        vec![
+            ChatEffortOption::new("quick", "Quick").slider_fill(ChatEffortSliderFill::Sparkles),
+            ChatEffortOption::new("steady", "Steady"),
+            ChatEffortOption::new("careful", "Careful").slider_fill(ChatEffortSliderFill::Gradient),
+        ],
+    );
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Model: One, Quick effort")
+        .click();
+    harness.run_steps(3);
+    let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
+    assert_eq!(slider.accesskit_node().value().as_deref(), Some("Quick"));
+    assert_eq!(slider.accesskit_node().max_numeric_value(), Some(2.0));
+    assert_eq!(step_dots(&harness), 0, "sparkles hide the dots");
+    harness
+        .get_by_role_and_label(Role::Slider, "Effort")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(harness.state().as_slice(), ["steady"]);
+    assert_eq!(step_dots(&harness), 3);
+    harness.key_press(egui::Key::End);
+    harness.run_steps(2);
+    assert_eq!(harness.state().as_slice(), ["steady", "careful"]);
+    assert_eq!(step_dots(&harness), 3, "a gradient keeps the dots");
 }

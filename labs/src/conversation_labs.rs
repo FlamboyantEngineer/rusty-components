@@ -3164,6 +3164,17 @@ fn lab_stepped_efforts() -> Vec<rusty_components::ChatEffortOption> {
     ]
 }
 
+/// Host-named steps in the host's order, with fills on steps other than the last.
+fn lab_custom_efforts() -> Vec<rusty_components::ChatEffortOption> {
+    use rusty_components::{ChatEffortOption, ChatEffortSliderFill};
+    vec![
+        ChatEffortOption::new("glance", "Glance"),
+        ChatEffortOption::new("read", "Read").slider_fill(ChatEffortSliderFill::Gradient),
+        ChatEffortOption::new("study", "Study").slider_fill(ChatEffortSliderFill::Sparkles),
+        ChatEffortOption::new("review", "Review"),
+    ]
+}
+
 /// The orders the lab offers for the menu's parts, named as the segmented choice shows them.
 const PART_ORDERS: [(&str, [rusty_components::ChatModelPickerPart; 3]); 3] = {
     use rusty_components::ChatModelPickerPart::{Effort, Models, More};
@@ -3333,7 +3344,7 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Effort steps",
-        "Six efforts, a dot at every step. Max sets slider_fill(Gradient), a blue-to-purple fill; Ultra sets slider_fill(Sparkles), the same gradient with sparkles floating in it. Turn Animate off (animated(false)) and the sparkles stay still, as they do when the host asks for reduced motion.",
+        "Six efforts, a dot at every step. Max sets slider_fill(Gradient), a blue-to-purple fill; Ultra sets slider_fill(Sparkles), the same gradient with sparkles floating in it and no dots. Turn Animate off (animated(false)) and the sparkles stay still, as they do when the host asks for reduced motion.",
         |ui| {
             ui.add(Switch::new(&mut samples.animate, "Animate"));
             let stepped = lab_stepped_efforts();
@@ -3344,6 +3355,26 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
             ];
             let _ = ChatModelPicker::new("lab-stepped-picker", &one)
                 .efforts(&stepped)
+                .menu_style(ChatModelMenuStyle::Submenus)
+                .effort_display(ChatEffortDisplay::Slider)
+                .effort_info(LAB_EFFORT_INFO)
+                .animated(samples.animate)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Custom steps",
+        "The host names the steps, sets how many there are and their order; any step may set a slider_fill. Here four steps, Read with the gradient and Study, the third, with sparkles.",
+        |ui| {
+            let custom = lab_custom_efforts();
+            let one = [
+                rusty_components::ChatModelOption::new("balanced", "Balanced")
+                    .description("Thoughtful answers for most work")
+                    .default_effort("study"),
+            ];
+            let _ = ChatModelPicker::new("lab-custom-steps-picker", &one)
+                .efforts(&custom)
                 .menu_style(ChatModelMenuStyle::Submenus)
                 .effort_display(ChatEffortDisplay::Slider)
                 .effort_info(LAB_EFFORT_INFO)
