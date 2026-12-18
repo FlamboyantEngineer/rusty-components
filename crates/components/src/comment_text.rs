@@ -2,9 +2,9 @@
 //! (`specs/COMMENT-THREAD.md`, RC-COMMENT-THREAD-3.2, after ui-components' `CommentText`).
 
 use egui::{
-    Rect, Response, Sense, Ui, Widget,
+    Response, Sense, Ui, Widget,
     accesskit::Role,
-    text::{CCursor, LayoutJob, TextFormat},
+    text::{LayoutJob, TextFormat},
 };
 use rusty_theme::{Theme, Weight};
 
@@ -174,18 +174,16 @@ fn mention_cards(
         if !card(None, &mention) {
             continue;
         }
-        let first = galley.pos_from_cursor(CCursor::new(start));
-        let last = galley.pos_from_cursor(CCursor::new(at));
-        // A chip that wraps opens from its first line's part.
-        let right = if (last.center().y - first.center().y).abs() < 1.0 {
-            last.left()
-        } else {
-            galley.rect.right()
+        // A chip that wraps opens from its first row's part.
+        let Some(first) = crate::inline_links::link_rects(&galley, &(start..at))
+            .into_iter()
+            .next()
+        else {
+            continue;
         };
-        let rect = Rect::from_min_max(
-            origin + first.min.to_vec2() - egui::vec2(4.0, 0.0),
-            origin + egui::vec2(right + 4.0, first.max.y),
-        );
+        let rect = first
+            .expand2(egui::vec2(4.0, 0.0))
+            .translate(origin.to_vec2());
         let chip_id = label.id.with(("mention", index));
         let chip = ui.interact(rect, chip_id, Sense::click());
         let name = mention.name.clone();

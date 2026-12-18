@@ -1570,6 +1570,7 @@ struct ComposerSamples {
     event: Option<String>,
     disabled_draft: ComposerMessage,
     narrow_mode: String,
+    wrapped_draft: ComposerMessage,
 }
 
 impl ComposerSamples {
@@ -1596,8 +1597,31 @@ impl ComposerSamples {
             event: None,
             disabled_draft: "Waiting for the room to open".into(),
             narrow_mode: "fast".to_owned(),
+            wrapped_draft: mention_draft(&[
+                "Review ",
+                "@first-board.layout",
+                " and ",
+                "@second-compute-module.layout",
+                " together",
+            ]),
         }
     }
+}
+
+/// A draft of plain runs and mention pills, alternating from a plain run.
+fn mention_draft(parts: &[&str]) -> ComposerMessage {
+    let mut message = ComposerMessage::plain("");
+    for (index, part) in parts.iter().enumerate() {
+        let start = message.text.len();
+        message.text.push_str(part);
+        if index % 2 == 1 {
+            let label = part.trim_start_matches('@');
+            let mut token = MessageToken::new(TokenKind::Mention, label, label);
+            token.range = start..message.text.len();
+            message.tokens.push(token);
+        }
+    }
+    message
 }
 
 fn approval_options() -> Vec<ComposerOption> {
@@ -1888,6 +1912,19 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                     "Not compact."
                 },
             );
+        },
+    );
+    section(
+        ui,
+        "Wrapped pills",
+        "A pill that does not fit on a row moves to the next row whole; its background stays on that row.",
+        |ui| {
+            let mentions = lab_mentions();
+            let _ = MessageComposer::new("lab-wrapped-pills")
+                .value(&mut samples.wrapped_draft)
+                .mentions(&mentions)
+                .width(330.0)
+                .show(ui);
         },
     );
 }
