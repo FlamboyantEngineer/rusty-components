@@ -41,3 +41,13 @@ pill of its label), hook classes and caller attributes.
   `Markdown::references` (RC-MARKDOWN-2.15); a host laying out its own wrapped row of words and
   chips sets `interact_size.y` to the text line's height, since egui gives each wrapped row at
   least a control's height.
+- **1.6** Inline: `variant: MessageReferenceVariant::Inline` draws a reference without its box,
+  as ui-components' `variant="inline"`: no frame alone and no pill in text, the label in the
+  medium weight, and its icon buttons 1.25em square instead of 1.5em, so it takes a word's room.
+  `Chip`, the default, keeps the box.
+- **1.7** Links menu: `links_menu: Some(text)` puts `links` in a menu instead of icon buttons, as
+  ui-components' `linksMenuLabel`: one small button after the label, showing a chevron and named
+  by the text (such as "Open in…" or "View in…"), opens a menu headed by that text whose rows
+  show each link's glyph and label and follow its `href` (reported in `opened`, or Markdown's
+  `clicked_link`). A secondary click on the reference opens the same menu at the pointer. Without
+  `links` there is no menu.

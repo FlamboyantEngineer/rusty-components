@@ -34,7 +34,8 @@ use crate::{
     common::memory::memo,
     inline_links::{InlineLink, interact_links_with},
     message_reference::{
-        ChipIcon, ChipLayout, ChipSpan, MessageReferencePresentation, paint_icons, paint_spans,
+        ChipIcon, ChipLayout, ChipSpan, MessageReferencePresentation, chip_context_menus,
+        paint_icons, paint_spans,
     },
     safe_url::is_safe_url,
 };
@@ -670,6 +671,11 @@ fn draw_inlines(
                     Sense::hover(),
                 );
                 paint_spans(ui, context.theme, &galley, rect.min, &spans);
+                // Under the links, so they keep their own presses.
+                let menus_key = context.key();
+                if let Some(href) = chip_context_menus(ui, &galley, rect.min, &icons, menus_key) {
+                    context.followed = Some(href);
+                }
                 let key = context.key();
                 let citations = context.citations;
                 let clicked = interact_links_with(
