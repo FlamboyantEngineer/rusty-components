@@ -126,7 +126,7 @@ fn with_mentions(
     message
 }
 
-fn team_messages() -> Vec<ChatMessageData> {
+pub(crate) fn team_messages() -> Vec<ChatMessageData> {
     let mut start = text_message("team-10", "ana", "2026-04-20T08:12:00", "8:30 start then?");
     start.reply_to = Some("team-4".to_owned());
     vec![

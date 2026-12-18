@@ -1626,7 +1626,7 @@ fn mention_draft(parts: &[&str]) -> ComposerMessage {
     message
 }
 
-fn approval_options() -> Vec<ComposerOption> {
+pub(crate) fn approval_options() -> Vec<ComposerOption> {
     vec![
         ComposerOption::new("ask", "Ask first")
             .glyph(rusty_components::Glyph::HandRaised)
@@ -4240,9 +4240,19 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     );
     let lab = &mut state.chat_lab;
     crate::chat_lab::look(ui, lab);
+    crate::chat_lab::everything(ui, lab);
+    crate::chat_lab::assistant_live(ui, lab);
+    crate::chat_lab::typing_while_streaming(ui, lab);
+    crate::chat_lab::shortcuts_and_queue(ui, lab);
+    crate::chat_lab::independent_queues(ui, lab);
+    crate::chat_lab::queue_files(ui, lab);
+    crate::chat_lab::slow_host(ui, lab);
     crate::chat_lab::thinking(ui, lab);
     crate::chat_lab::streaming_caret(ui, lab);
     crate::chat_lab::thinking_styles(ui, lab);
+    crate::chat_lab::host_controls(ui, lab);
+    crate::chat_lab::draft_files(ui, lab);
+    crate::chat_lab::edit_and_reply(ui, lab);
     let samples = state.chat.get_or_insert_with(ChatSamples::new);
     section(
         ui,
