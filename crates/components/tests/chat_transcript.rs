@@ -370,3 +370,48 @@ fn holds_the_sent_message_while_the_reply_streams() {
     harness.run_steps(6);
     assert!((top(&harness) - held).abs() < 0.5);
 }
+
+#[test]
+fn rc_chat_transcript_2_7_actions_stay_while_the_pointer_is_on_them() {
+    // The bar floats above the bubble, outside the message's own rect: moving the pointer from
+    // the message onto the bar keeps it shown, so its actions can be used.
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 300.0))
+        .build_ui_state(
+            |ui, clicks: &mut u32| {
+                ui.add_space(80.0);
+                let _ = ChatMessage::new("1")
+                    .origin(ChatOrigin::Sent)
+                    .actions(|ui| {
+                        if ui.button("Copy").clicked() {
+                            *clicks += 1;
+                        }
+                    })
+                    .show_text(ui, "Hello there");
+            },
+            0,
+        );
+    harness.run_steps(4);
+    harness.get_by_label("Hello there").hover();
+    harness.run_steps(4);
+    let bar = harness.get_by_role_and_label(Role::Button, "Copy");
+    let message = harness.get_by_label("Hello there").rect();
+    assert!(
+        bar.rect().center().y < message.min.y,
+        "the bar floats above the bubble"
+    );
+    bar.hover();
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "Copy").click();
+    harness.run_steps(2);
+    assert_eq!(*harness.state(), 1);
+    // Leaving both the message and the bar hides it again.
+    harness.event(egui::Event::PointerMoved(egui::pos2(590.0, 290.0)));
+    harness.run_steps(4);
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .count(),
+        0
+    );
+}

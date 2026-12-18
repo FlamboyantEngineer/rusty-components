@@ -303,6 +303,9 @@ pub struct ChatMessage<'a> {
 struct Memory {
     rect: Option<Rect>,
     bubble: Option<Rect>,
+    /// The actions bar as drawn last frame: it floats outside the message's rect, so the pointer
+    /// or focus on it still counts as on the message (RC-CHAT-TRANSCRIPT-2.7).
+    actions: Option<Rect>,
     actions_width: f32,
     readers_width: f32,
     reactions_width: f32,
@@ -602,11 +605,13 @@ impl<'a> ChatMessage<'a> {
         let memory_id = id.with("memory");
         let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
         let focused = ui.ctx().memory(egui::Memory::focused);
-        let hovered = memory
-            .rect
-            .is_some_and(|rect| ui.rect_contains_pointer(rect));
-        let focus_within =
-            focused == Some(id) || crate::common::focus_within(ui.ctx(), memory.rect);
+        let hovered = [memory.rect, memory.actions]
+            .into_iter()
+            .flatten()
+            .any(|rect| ui.rect_contains_pointer(rect));
+        let focus_within = focused == Some(id)
+            || crate::common::focus_within(ui.ctx(), memory.rect)
+            || crate::common::focus_within(ui.ctx(), memory.actions);
         let open = hovered || focus_within;
 
         let sent = self.origin == ChatOrigin::Sent;
@@ -869,11 +874,12 @@ impl<'a> ChatMessage<'a> {
                 self.side_time(ui, &theme, bubble_rect, sent, described.as_ref());
             }
             // The actions over the bubble's top corner (RC-CHAT-TRANSCRIPT-2.7).
+            memory.actions = None;
             if (open || self.actions_held)
                 && !self.deleted
                 && let Some(actions) = self.actions.take()
             {
-                memory.actions_width = Self::actions_bar(
+                let bar = Self::actions_bar(
                     ui,
                     &theme,
                     bubble_rect,
@@ -882,6 +888,8 @@ impl<'a> ChatMessage<'a> {
                     memory.actions_width,
                     actions,
                 );
+                memory.actions_width = bar.width();
+                memory.actions = Some(bar);
             }
             if row.is_some_and(|row| row.highlighted) {
                 let rect = Rect::from_min_max(pos2(start, top), pos2(end, body.max.y)).expand(4.0);
@@ -1169,7 +1177,7 @@ impl<'a> ChatMessage<'a> {
         ui.painter().galley(pos, words, theme.muted());
     }
 
-    /// The floating actions bar; returns its width for the next frame.
+    /// The floating actions bar; returns its rect, whose width lays it out next frame.
     fn actions_bar(
         ui: &mut Ui,
         theme: &Theme,
@@ -1178,11 +1186,11 @@ impl<'a> ChatMessage<'a> {
         plain: bool,
         last_width: f32,
         actions: Slot<'_>,
-    ) -> f32 {
+    ) -> Rect {
         let tokens = theme.tokens;
         // `inset-block-end: calc(100% - 4px)` (100% for a plain message), `inset-inline: 4px`,
         // `padding: 2px; gap: 2px`.
-        let height = tokens.control_height_xs + 6.0;
+        let height = tokens.control_height_xs + 4.0;
         let bottom = if plain {
             bubble.min.y
         } else {
@@ -1207,10 +1215,9 @@ impl<'a> ChatMessage<'a> {
             tokens.duration_fast,
             crate::motion::Ease::Out,
         ));
-        let background = child.painter().add(egui::Shape::Noop);
-        child.spacing_mut().item_spacing.x = 2.0;
+        // The bar draws no box of its own, only its buttons (RC-CHAT-TRANSCRIPT-2.7).
         let shown = Frame::new()
-            .inner_margin(Margin::same(3))
+            .inner_margin(Margin::same(2))
             .show(&mut child, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -1218,26 +1225,9 @@ impl<'a> ChatMessage<'a> {
                 });
             });
         let bar = shown.response.rect;
-        let shadow = crate::common::overlay_frame(theme).shadow;
-        child.painter().set(
-            background,
-            egui::Shape::Vec(vec![
-                shadow
-                    .as_shape(bar, rusty_theme::radius(tokens.radius))
-                    .into(),
-                egui::epaint::RectShape::new(
-                    bar,
-                    rusty_theme::radius(tokens.radius),
-                    theme.raised(),
-                    Stroke::new(1.0, theme.border()),
-                    egui::StrokeKind::Inside,
-                )
-                .into(),
-            ]),
-        );
         if (bar.width() - last_width).abs() > 0.5 {
             ui.ctx().request_repaint();
         }
-        bar.width()
+        bar
     }
 }
