@@ -47,7 +47,7 @@ attributes.
 - **2.2** Running (`.running(true)`): open, labelled by `title`, else "Working…", shimmering,
   with the spinner after the label: `.running_kind(kind)` (the latest running call's kind) shows
   that kind's animated glyph in its place ([RC-GLYPH-3.4](GLYPHS.md)), unless
-  `.animates_glyph(false)`, the kind is `Edit` or motion is reduced.
+  `.animates_glyph(false)` or motion is reduced.
   `.expands_automatically(false)` keeps it closed.
 - **2.3** End of the run: collapsed and labelled by its `actions`, each kind's phrase in the
   singular for one call and the plural for more ("read a file", "read files", "edited a file",
@@ -59,7 +59,7 @@ attributes.
   the run once it ended, in place of its actions' summary. `.glyph_kind(kind)` leads the line with
   that kind's glyph in place of the first action's: while the run goes on, its animated glyph
   ([RC-GLYPH-3.4](GLYPHS.md)) with no busy indicator after the label, and once it ended its still
-  glyph. Where the glyph cannot move (`Edit`, `.animates_glyph(false)`, reduced motion) the still
+  glyph. Where the glyph cannot move (`.animates_glyph(false)`, reduced motion) the still
   glyph leads and the busy indicator stays after the label (2.2).
 
 ## RC-CHAT-ACTIVITY-3 Plan

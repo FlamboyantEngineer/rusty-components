@@ -32,8 +32,8 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
 - **1.3** Status: Pending, Running, Needs approval, Done, Failed, Denied or Cancelled, beside a
   glyph: a clock (muted), the kind's animated glyph or the spinner (accent), a raised hand
   (warning), the kind's glyph (success), an exclamation circle (danger), a no symbol (danger) and
-  an x circle (muted). A running call's trigger is busy. A running call of any kind but `Edit`
-  shows its kind's animated glyph ([RC-GLYPH-3.4](GLYPHS.md)) unless `.animates_glyph(false)`, the
+  an x circle (muted). A running call's trigger is busy. A running call shows its kind's
+  animated glyph (the document for `Read` and `Edit`) ([RC-GLYPH-3.4](GLYPHS.md)) unless `.animates_glyph(false)`, the
   host gave the tool its own glyph or motion is reduced; then the spinner.
 - **1.4** Duration: `350 ms`, `1.2 s`, `2 min 5 s`, the unit following the rounded value (59 950
   ms reads `1 min`); the name reads it long (`1.2 seconds`, `2 minutes 5 seconds`).

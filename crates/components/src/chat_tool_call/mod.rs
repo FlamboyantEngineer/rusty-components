@@ -259,8 +259,7 @@ impl<'a> ChatToolCall<'a> {
         self
     }
 
-    /// Unless false, a running call of a kind with an animated glyph (every kind but `Edit`)
-    /// shows it in place of the spinner, as ui-components' `animatesGlyph` (RC-GLYPH-3.4).
+    /// Unless false, a running call shows its kind's animated glyph in place of the spinner, as ui-components' `animatesGlyph` (RC-GLYPH-3.4).
     pub fn animates_glyph(mut self, animates: bool) -> Self {
         self.animates_glyph = animates;
         self
@@ -476,10 +475,8 @@ enum StatusMark {
 fn status_mark(data: &ToolCallData, glyph: Option<Glyph>, animates: bool) -> StatusMark {
     match data.status {
         ToolCallStatus::Pending => StatusMark::Glyph(Glyph::Clock),
-        ToolCallStatus::Running => match data.kind.animated_glyph() {
-            Some(glyph) if animates => StatusMark::Animated(glyph),
-            _ => StatusMark::Spinner,
-        },
+        ToolCallStatus::Running if animates => StatusMark::Animated(data.kind.animated_glyph()),
+        ToolCallStatus::Running => StatusMark::Spinner,
         ToolCallStatus::ApprovalRequested => StatusMark::Glyph(Glyph::HandRaised),
         ToolCallStatus::Failed => StatusMark::Glyph(Glyph::ExclamationCircle),
         ToolCallStatus::Denied => StatusMark::Glyph(Glyph::NoSymbol),
@@ -730,8 +727,8 @@ mod glyph_tests {
         }
     }
 
-    // RC-GLYPH-3.4: a running call shows its kind's animated glyph, edit and still calls the
-    // spinner.
+    // RC-GLYPH-3.4: a running call shows its kind's animated glyph (an edit the document), still
+    // calls the spinner.
     #[test]
     fn running_calls_show_their_kind_animated_glyph() {
         let animated = |kind, animates| match status_mark(&running(kind), None, animates) {
@@ -758,7 +755,10 @@ mod glyph_tests {
             animated(ChatToolKind::Other, true),
             Some(AnimatedGlyph::Wrench)
         );
-        assert_eq!(animated(ChatToolKind::Edit, true), None);
+        assert_eq!(
+            animated(ChatToolKind::Edit, true),
+            Some(AnimatedGlyph::FileText)
+        );
         assert_eq!(animated(ChatToolKind::Search, false), None);
     }
 }
