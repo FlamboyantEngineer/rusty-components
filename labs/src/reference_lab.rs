@@ -270,3 +270,72 @@ fn data(id: &str, label: &str) -> MessageReferenceData {
         label: label.into(),
     }
 }
+
+/// The names that make some sample records wrap across lines in a narrow column.
+fn long_name(id: &str) -> &'static str {
+    match id {
+        "SKETCH-3" => "Garden layout for the north bed and the path beside it",
+        "PLAN-7" => "Day plan",
+        "NOTE-12" => "Packing list for the long weekend away",
+        _ => "Lisbon weekend",
+    }
+}
+
+/// The lab section: references as ordinary links among the words of Markdown and of Chat
+/// messages in both formats, in a narrow column so some wrap across lines.
+pub fn reference_link_text(ui: &mut Ui, opened: &mut Option<String>) {
+    section(
+        ui,
+        "References as links",
+        "variant Link draws a reference as an ordinary link in the text: no box, chevron or icons, so it wraps across lines and sits on the baseline like the words around it. A click, Enter or a right-click anywhere on it opens the same Open in… menu of its links; dragging across it opens nothing. First in Markdown, then in Chat messages in Markdown and in plain text.",
+        |ui| {
+            ui.allocate_ui(egui::vec2(300.0, 800.0), |ui| link_text(ui, opened));
+        },
+    );
+}
+
+fn link_text(ui: &mut Ui, opened: &mut Option<String>) {
+    let text = "Compare SKETCH-3 with **PLAN-7** and NOTE-12 before the review, then copy the changes into TRIP-4 so everyone sees the same version tomorrow.";
+    let labels = ["SKETCH-3", "PLAN-7", "NOTE-12", "TRIP-4"];
+    let resolve = |reference: &MessageReferenceData| {
+        let mut presentation = three_links(&reference.id);
+        presentation.name = Some(long_name(&reference.id).to_owned());
+        presentation.label_link = true;
+        presentation.variant = MessageReferenceVariant::Link;
+        presentation.links_menu = Some("Open in…".to_owned());
+        Some(presentation)
+    };
+    let tokens: Vec<MessageToken> = labels
+        .iter()
+        .map(|label| {
+            let start = text.find(label).unwrap_or(0);
+            let mut token = MessageToken::new(TokenKind::Reference, *label, *label);
+            token.range = start..start + label.len();
+            token
+        })
+        .collect();
+    let markdown = Markdown::new("reference-link-text", text)
+        .tokens(&tokens)
+        .references(&resolve)
+        .show(ui);
+    if let Some(href) = markdown.clicked_link {
+        *opened = Some(href);
+    }
+    ui.add_space(8.0);
+    let pairs: Vec<(&str, &str)> = labels.iter().map(|label| (*label, *label)).collect();
+    let plain = text.replace("**", "");
+    let parts = [
+        text_with(text, &pairs, ChatTextFormat::Markdown),
+        text_with(&plain, &pairs, ChatTextFormat::Plain),
+    ];
+    ChatParts::new("reference-link-text", &parts)
+        .references(&resolve)
+        .show(ui);
+    caption(
+        ui,
+        &format!(
+            "Last link followed: {}",
+            opened.as_deref().unwrap_or("none")
+        ),
+    );
+}
