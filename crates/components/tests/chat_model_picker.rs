@@ -498,9 +498,11 @@ fn stepped_with(
     efforts: Vec<ChatEffortOption>,
 ) -> Harness<'static, Vec<String>> {
     let models = vec![ChatModelOption::new("one", "One").default_effort(start)];
+    // Frames a 60th of a second apart, so a glide over the theme's duration takes several.
     Harness::builder()
         .with_size(egui::vec2(500.0, 500.0))
-        .with_max_steps(12)
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(40)
         .build_ui_state(
             move |ui, chosen: &mut Vec<String>| {
                 rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
@@ -593,4 +595,64 @@ fn any_steps_take_any_fill_and_sparkles_hide_dots() {
     harness.run_steps(2);
     assert_eq!(harness.state().as_slice(), ["steady", "careful"]);
     assert_eq!(step_dots(&harness), 3, "a gradient keeps the dots");
+}
+
+/// The x of the slider thumb's centre in the last frame (its 12px-radius circle).
+fn thumb_x(harness: &Harness<'_, Vec<String>>) -> f32 {
+    fn find(shape: &egui::Shape) -> Option<f32> {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(find),
+            egui::Shape::Circle(circle) if (circle.radius - 12.0).abs() < f32::EPSILON => {
+                Some(circle.center.x)
+            }
+            _ => None,
+        }
+    }
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| find(&clipped.shape))
+        .expect("the slider draws its thumb")
+}
+
+/// RC-CHAT-MODEL-PICKER-5.6: a new step glides the thumb (and the fill with it) over the theme's
+/// duration while animated; with animation off it moves at once.
+#[test]
+fn thumb_glides_to_a_new_step_unless_still() {
+    for animated in [true, false] {
+        let mut harness = stepped_with(
+            animated,
+            "two",
+            vec![
+                ChatEffortOption::new("one", "One"),
+                ChatEffortOption::new("two", "Two"),
+            ],
+        );
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::Button, "Model: One, Two effort")
+            .click();
+        harness.run_steps(3);
+        let end = thumb_x(&harness);
+        harness
+            .get_by_role_and_label(Role::Slider, "Effort")
+            .focus();
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Home);
+        harness.step();
+        let moving = thumb_x(&harness);
+        assert_eq!(harness.state().as_slice(), ["one"]);
+        harness.run_steps(20);
+        let start = thumb_x(&harness);
+        assert!(start < end, "the thumb ends on the first step");
+        if animated {
+            assert!(
+                start < moving && moving < end,
+                "mid-glide: {start} < {moving} < {end}"
+            );
+        } else {
+            assert!((moving - start).abs() < f32::EPSILON, "moves at once");
+        }
+    }
 }

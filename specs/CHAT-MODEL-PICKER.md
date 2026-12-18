@@ -92,3 +92,6 @@ classes and caller attributes.
   `animated` (on by default) lets them float; with `animated(false)` or reduced motion they rest
   on the fill's middle. Every step keeps its dot, inside the fill as beyond it, except while a
   `Sparkles` fill is chosen: then the slider draws no dots, only the sparkles (UIC-CHAT-23.9).
+- **5.6** Slider motion: while `animated`, a new step (a press on a step or the track, a drag or
+  a key) glides the thumb and the fill to it over the theme's duration, ease-out; with
+  `animated(false)` or reduced motion they move at once (UIC-CHAT-23.10).
