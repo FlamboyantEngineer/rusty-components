@@ -25,7 +25,7 @@ use rusty_components::{
 use crate::section::caption;
 
 pub(crate) use display::{display, long_conversation, wide_content};
-pub(crate) use hosting::{draft_files, edit_and_reply, host_controls};
+pub(crate) use hosting::{answered_tabs, draft_files, edit_and_reply, host_controls, menu_icons};
 pub(crate) use live::{assistant_live, everything, typing_while_streaming};
 pub(crate) use look::look;
 pub(crate) use people::{between_two, chrome, group};

@@ -4,13 +4,17 @@
 
 use egui::Ui;
 use rusty_components::{
-    AttachmentData, Button, Chat, ChatMessageData, ChatModelPicker, ChatOutgoingMessage,
-    ChatPreset, Checkbox, ComposerAction, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
-    ComposerSelect, ComposerToggle, Glyph, MessageToken, Size, Submission, TokenKind,
+    AnsweredMark, AttachmentData, Button, Chat, ChatMessageData, ChatMessageMenuAction,
+    ChatModelPicker, ChatOutgoingMessage, ChatPart, ChatPreset, ChatQuestionData, ChatQuestionItem,
+    ChatQuestionOption, Checkbox, ComposerAction, ComposerMenuEvent, ComposerMenuItem,
+    ComposerMenuSection, ComposerSelect, ComposerShortcuts, ComposerToggle, Glyph, MessageToken,
+    QuestionSelection, Size, Submission, TokenKind,
 };
 
 use super::host::lab_time;
-use super::{ChatLab, PLANNER, READER, ana, assistant_people, narrow, reader, text_message};
+use super::{
+    ChatLab, LAB_NOW, PLANNER, READER, ana, assistant_people, cells, narrow, reader, text_message,
+};
 use crate::conversation_labs::{
     LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, approval_options, chat_lab_models, lab_efforts,
 };
@@ -178,6 +182,7 @@ pub(crate) struct HostingState {
     host: Option<HostDemo>,
     drafts: Option<DraftFiles>,
     edit: Option<EditReply>,
+    copied: Option<String>,
 }
 
 /// The Host controls section.
@@ -191,7 +196,7 @@ pub(crate) fn host_controls(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Host controls",
-        "A host's own controls around the full Chat. Copy and Reply to any finished message; Escape or Cancel reply drops the quote, and the quote jumps to its message. The composer's row starts with the + menu (attach files, insert a goal prompt, insert the timetable command as a pill, turn on Plan mode, after which the reply outlines the steps first), an approval select and a Plan toggle that shares the menu's state; it ends with a toggle for the selection, the model picker and Send. In a narrow composer the controls show their icons alone. Enter breaks the line and Ctrl+Enter sends. The host accepts each message after a moment: while it waits the composer holds the message and sends it only once, and when it refuses (the first message, or whenever Refuse the next message is on) the text, its pills and the quote stay, the host shows its error, and sending again works.",
+        "A host's own controls around the full Chat. Copy and Reply to any finished message; Escape or Cancel reply drops the quote, and the quote jumps to its message. The composer's row starts with the + menu (attach files, insert a goal prompt, insert the timetable command as a pill, turn on Plan mode, after which the reply outlines the steps first), an approval select and a Plan toggle that shares the menu's state; it ends with a toggle for the selection, the model picker and Send. In a narrow composer the controls show their icons alone. Enter breaks the line and Ctrl+Enter sends; with Ask about the selection, a blank message sends too. The host accepts each message after a moment: while it waits the composer holds the message and sends it only once, and when it refuses (the first message, or whenever Refuse the next message is on) the text, its pills and the quote stay, the host shows its error, and sending again works.",
         |ui| {
             ui.add(Checkbox::new(
                 &mut host.refuse_next,
@@ -216,7 +221,15 @@ pub(crate) fn host_controls(ui: &mut Ui, lab: &mut ChatLab) {
                     .copies(true)
                     .replies(true)
                     .placeholder("Ask about the trains… (Ctrl+Enter sends)")
-                    .sends_with_modifier(true)
+                    .shortcuts(ComposerShortcuts {
+                        send: vec![egui::KeyboardShortcut::new(
+                            egui::Modifiers::COMMAND,
+                            egui::Key::Enter,
+                        )],
+                        ..ComposerShortcuts::default()
+                    })
+                    .rows(2, 6)
+                    .allows_empty_submit(selection)
                     .accepts_files(true)
                     .attachments(&host.files)
                     .submission(submission)
@@ -442,6 +455,120 @@ pub(crate) fn edit_and_reply(ui: &mut Ui, lab: &mut ChatLab) {
                     }
                 ),
             );
+        },
+    );
+}
+
+/// The Porto stay conversation of the composer options (`conversation`).
+fn stay() -> [ChatMessageData; 2] {
+    [
+        text_message(
+            "options-question",
+            READER,
+            "2026-04-20T10:00:00",
+            "Where should we stay in Porto?",
+        ),
+        text_message(
+            "options-answer",
+            PLANNER,
+            "2026-04-20T10:00:06",
+            "Ribeira is close to the river; Bonfim is quieter and cheaper.",
+        ),
+    ]
+}
+
+/// Copy draws no icon in the message menu and Good response a star; Bad response keeps its own.
+const MENU_ICONS: [(ChatMessageMenuAction, Option<Glyph>); 2] = [
+    (ChatMessageMenuAction::Copy, None),
+    (ChatMessageMenuAction::Up, Some(Glyph::Star)),
+];
+
+/// The Message menu icons section.
+pub(crate) fn menu_icons(ui: &mut Ui, lab: &mut ChatLab) {
+    let copied = &mut lab.hosting.copied;
+    section(
+        ui,
+        "Message menu icons",
+        "message_menu_icons replaces the message menu's icons: open a reply's menu with a secondary click or Shift+F10 to see Copy without an icon, Good response with a star and Bad response with its own.",
+        |ui| {
+            let messages = stay();
+            let people = assistant_people();
+            let out = narrow(ui, 560.0, |ui| {
+                Chat::new("lab-menu-icons", &messages, &people, READER)
+                    .label("Stay advice with menu icons")
+                    .now(LAB_NOW)
+                    .height(260.0)
+                    .message_menu_icons(&MENU_ICONS)
+                    .feedback(["Not accurate", "Too long"])
+                    .show(ui)
+            });
+            if let Some(id) = out.copied {
+                *copied = Some(id);
+            }
+            caption(
+                ui,
+                &format!("Copied: {}", copied.as_deref().unwrap_or("nothing")),
+            );
+        },
+    );
+}
+
+/// A reply asking two questions.
+fn stay_questions(mark: &str) -> Vec<ChatMessageData> {
+    let item =
+        |id: &str, question: &str, header: &str, options: [(&str, &str); 2]| ChatQuestionItem {
+            header: Some(header.to_owned()),
+            options: options
+                .into_iter()
+                .map(|(id, label)| ChatQuestionOption::new(id, label))
+                .collect(),
+            ..ChatQuestionItem::new(id, question, QuestionSelection::Single)
+        };
+    vec![ChatMessageData::new(
+        format!("mark-{mark}-ask"),
+        Some(PLANNER),
+        "2026-04-20T10:00:06Z",
+        vec![ChatPart::Question(ChatQuestionData {
+            id: format!("stay-questions-{mark}"),
+            questions: vec![
+                item(
+                    "area",
+                    "Which area suits you?",
+                    "Area",
+                    [("ribeira", "Ribeira"), ("bonfim", "Bonfim")],
+                ),
+                item(
+                    "nights",
+                    "How many nights?",
+                    "Nights",
+                    [("two", "Two"), ("three", "Three")],
+                ),
+            ],
+            ..ChatQuestionData::default()
+        })],
+    )]
+}
+
+/// The Answered question tabs section.
+pub(crate) fn answered_tabs(ui: &mut Ui, _lab: &mut ChatLab) {
+    section(
+        ui,
+        "Answered question tabs",
+        "question_answered_mark sets how a question card in the chat marks an answered tab: a check (Icon, the default) or the style alone (Style). Answer the first question to see its tab marked.",
+        |ui| {
+            let people = assistant_people();
+            let marks = [("icon", AnsweredMark::Icon), ("style", AnsweredMark::Style)];
+            let items = marks.map(|(name, mark)| (format!("mark: {name}"), (name, mark)));
+            cells(ui, 420.0, items, |ui, (name, mark)| {
+                let messages = stay_questions(name);
+                let _ = Chat::new(("lab-answered", name), &messages, &people, READER)
+                    .label(format!("Stay questions ({name})"))
+                    .now(LAB_NOW)
+                    .height(480.0)
+                    .questions(true, false)
+                    .question_answered_mark(mark)
+                    .show(ui);
+            });
         },
     );
 }

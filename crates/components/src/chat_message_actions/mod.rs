@@ -24,6 +24,25 @@ use crate::{
 /// How long Copy shows its outcome (`useClipboard`'s reset).
 const COPY_FEEDBACK: f64 = 2.0;
 
+/// A command of a message's menu (`ChatMessageMenuAction`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChatMessageMenuAction {
+    /// Copy.
+    Copy,
+    /// Good response.
+    Up,
+    /// Bad response.
+    Down,
+    /// Reply.
+    Reply,
+    /// Add reaction.
+    React,
+    /// Edit.
+    Edit,
+    /// Delete.
+    Delete,
+}
+
 /// A reply rated good (`Up`) or bad (`Down`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChatFeedbackRating {
@@ -150,6 +169,7 @@ pub struct ChatMessageActions<'a> {
     delete_request: Submission,
     size: Size,
     label: Cow<'a, str>,
+    menu_icons: &'a [(ChatMessageMenuAction, Option<Glyph>)],
 }
 
 impl<'a> ChatMessageActions<'a> {
@@ -171,7 +191,15 @@ impl<'a> ChatMessageActions<'a> {
             delete_request: Submission::Idle,
             size: Size::Sm,
             label: Cow::Borrowed(strings::MESSAGE_ACTIONS),
+            menu_icons: &[],
         }
+    }
+
+    /// Icons for the menu's commands (`menuIcons`): a glyph replaces the command's own, `None`
+    /// removes it (RC-CHAT-MESSAGE-ACTIONS-4.3). The action bar keeps its own icons.
+    pub fn menu_icons(mut self, icons: &'a [(ChatMessageMenuAction, Option<Glyph>)]) -> Self {
+        self.menu_icons = icons;
+        self
     }
 
     /// The text Copy puts on the clipboard; shows Copy (`copyText`).

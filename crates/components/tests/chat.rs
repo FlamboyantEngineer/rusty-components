@@ -9,8 +9,8 @@ use egui_kittest::{
 use rusty_components::{
     AttachmentData, AttachmentStatus, Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset,
     ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart, ChatToolGroup, ChatToolGroupLabels,
-    ChatToolKind, ComposerInsertions, InsertOutcome, MessageToken, PresenceStatus, Submission,
-    TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
+    ChatToolKind, ComposerInsertions, ComposerShortcuts, InsertOutcome, MessageToken,
+    PresenceStatus, Submission, TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
 };
 
 /// 2026-03-02 10:05 UTC.
@@ -35,6 +35,10 @@ struct Host {
     inserts: ComposerInsertions,
     outcomes: Vec<(u64, InsertOutcome)>,
     group_labels: bool,
+    shortcuts: Option<ComposerShortcuts>,
+    hint: bool,
+    allows_empty: bool,
+    group_gap: Option<f64>,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -77,6 +81,10 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         inserts: ComposerInsertions::new(),
         outcomes: Vec::new(),
         group_labels: false,
+        shortcuts: None,
+        hint: false,
+        allows_empty: false,
+        group_gap: None,
     }
 }
 
@@ -183,6 +191,19 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 }
                 if host.group_labels {
                     chat = chat.tool_group_labels(&inspection);
+                }
+                if let Some(shortcuts) = host.shortcuts.clone() {
+                    chat = chat.shortcuts(shortcuts);
+                }
+                if host.hint {
+                    chat = chat.placeholder_with(|hint| {
+                        let now = hint.send_now_shortcut.as_deref().unwrap_or("-");
+                        format!("{} / now {now}", hint.text)
+                    });
+                }
+                chat = chat.allows_empty_submit(host.allows_empty);
+                if let Some(gap) = host.group_gap {
+                    chat = chat.group_gap(gap);
                 }
                 let out = chat.show(ui);
                 host.outcomes.extend(out.insertions.iter().copied());
@@ -1008,4 +1029,94 @@ fn rc_chat_4_2_prompts_join_text_parts_with_their_pills() {
     assert_eq!(prompts[0].text, "Hi.\n\n@Ana look");
     assert_eq!(prompts[0].tokens[0].range, 5..9);
     assert_eq!(prompts[0].tokens[0].label, "Ana");
+}
+
+fn placeholder(harness: &Harness<'_, Host>) -> String {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .accesskit_node()
+        .placeholder()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[test]
+fn rc_chat_4_10_placeholder_names_the_send_keys() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.hint = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    assert_eq!(placeholder(&harness), "Enter to send / now Ctrl+Enter");
+    harness.state_mut().pending = true;
+    harness.run_steps(2);
+    assert_eq!(placeholder(&harness), "Enter to queue / now Ctrl+Enter");
+}
+
+#[test]
+fn rc_chat_4_10_host_shortcuts() {
+    let command_enter = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.hint = true;
+    host.shortcuts = Some(ComposerShortcuts {
+        send: vec![command_enter],
+        queue: vec![command_enter],
+        send_now: vec![egui::KeyboardShortcut::new(
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            egui::Key::Enter,
+        )],
+    });
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    assert_eq!(
+        placeholder(&harness),
+        "Ctrl+Enter to send / now Ctrl+Shift+Enter"
+    );
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Hello");
+    // Enter breaks the line; Ctrl+Enter sends.
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events.len(), 0);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["sent Hello\n reply_to -"]);
+}
+
+#[test]
+fn rc_chat_4_10_blank_messages_when_the_host_allows() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.allows_empty = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["sent  reply_to -"]);
+}
+
+#[test]
+fn rc_chat_1_9_group_gap_splits_bursts() {
+    let burst = vec![
+        message("b1", Some("ana"), "2026-03-02T10:00:00Z", "Leaving now"),
+        message("b2", Some("ana"), "2026-03-02T10:03:00Z", "On the bridge"),
+    ];
+    let names = |gap: Option<f64>| {
+        let mut host = host(burst.clone(), ChatPreset::Standard);
+        host.group_gap = gap;
+        host.every_message = true;
+        let mut harness = harness(host);
+        harness.run_steps(4);
+        harness.query_all_by_label("Ana Lopez").count()
+    };
+    let grouped = names(None);
+    // A one-minute gap splits the three-minute pause: Ana's name leads each message.
+    assert_eq!(names(Some(60.0)), grouped + 1);
 }

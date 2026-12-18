@@ -8,7 +8,7 @@ use egui::Ui;
 use rusty_components::{
     AttachmentData, Button, ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart,
     ChatQueueOperation, ChatQueuedMessage, ChatResponse, ChatSendOptions, ChatStreamEvent,
-    Checkbox, Choice, ChoiceGroup, ChoiceOrientation, Size, Submission,
+    Checkbox, Choice, ChoiceGroup, ChoiceOrientation, ComposerShortcuts, Size, Submission,
 };
 
 use super::agent::{ScriptedAgent, Step, pause, words};
@@ -21,8 +21,37 @@ enum Keys {
     /// Enter sends, and queues while a reply runs; Ctrl+Enter sends now.
     #[default]
     Default,
+    /// Enter sends; Ctrl+Enter queues while a reply runs and Ctrl+Shift+Enter sends now.
+    Busy,
     /// Always Ctrl+Enter.
     Modifier,
+}
+
+const ENTER: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
+const COMMAND_ENTER: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
+const COMMAND_SHIFT_ENTER: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
+    egui::Key::Enter,
+);
+
+impl Keys {
+    /// The chords the preset gives the chat; the composer's own without them.
+    fn shortcuts(self) -> ComposerShortcuts {
+        match self {
+            Self::Default => ComposerShortcuts::default(),
+            Self::Busy => ComposerShortcuts {
+                send: vec![ENTER],
+                queue: vec![COMMAND_ENTER],
+                send_now: vec![COMMAND_SHIFT_ENTER],
+            },
+            Self::Modifier => ComposerShortcuts {
+                send_now: vec![COMMAND_ENTER, COMMAND_SHIFT_ENTER],
+                ..ComposerShortcuts::default()
+            },
+        }
+    }
 }
 
 /// How long the slow host takes to accept (`delays`).
@@ -90,6 +119,7 @@ pub(crate) struct QueueState {
     pasted: usize,
     slow: Option<ScriptedAgent>,
     delay: Option<Delay>,
+    spinner: Option<bool>,
     deferred: Option<(Deferred, f64)>,
     room: Option<Room>,
     rooms: Option<[Vec<ChatQueuedMessage>; 2]>,
@@ -173,6 +203,7 @@ fn slow_answer(messages: &[ChatMessageData], _turn: usize) -> VecDeque<Step> {
 fn key_hints(keys: Keys, pending: bool, queued: bool, sends_now: bool) -> String {
     let (send, queue, now) = match keys {
         Keys::Default => ("Enter", "Enter", "Ctrl+Enter"),
+        Keys::Busy => ("Enter", "Ctrl+Enter", "Ctrl+Shift+Enter"),
         Keys::Modifier => ("Ctrl+Enter", "Ctrl+Enter", "Ctrl+Shift+Enter"),
     };
     let mut hints = if pending {
@@ -191,7 +222,7 @@ fn key_hints(keys: Keys, pending: bool, queued: bool, sends_now: bool) -> String
         vec![format!("{send} send")]
     };
     hints.push(match keys {
-        Keys::Default => "Shift+Enter new line".to_owned(),
+        Keys::Default | Keys::Busy => "Shift+Enter new line".to_owned(),
         Keys::Modifier => "Enter new line".to_owned(),
     });
     hints.push(if queued {
@@ -214,13 +245,14 @@ pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Shortcuts and queue",
-        "A slow assistant that echoes each message, to try the send keys and the queue. Attach a picture (Attach a sample image, or drop one on the composer): it uploads in a second and a half and goes out with the next message, or waits with it in the queue. Pick the keys: by default Enter sends (Shift+Enter breaks the line) and, while a reply runs, Enter queues and Ctrl+Enter stops the reply and sends at once; or Ctrl+Enter always (Ctrl+Shift+Enter sends now). Without Send now stops the reply, the send-now chord queues too. Queued messages wait above the composer in order; Up in the empty composer edits the newest one (Escape cancels, Save keeps the change), Steer stops the reply and sends that message at once, Edit and Remove act on any one, and once the reply ends the first goes out, then the next. The send button is Send while there is text and Stop while the composer is empty. The legend shows the keys for the current state.",
+        "A slow assistant that echoes each message, to try the send keys and the queue. Attach a picture (Attach a sample image, or drop one on the composer): it uploads in a second and a half and goes out with the next message, or waits with it in the queue. Pick the keys: by default Enter sends (Shift+Enter breaks the line) and, while a reply runs, Enter queues and Ctrl+Enter stops the reply and sends at once; or Enter sends while idle and Ctrl+Enter queues while a reply runs (Ctrl+Shift+Enter sends now); or Ctrl+Enter always. In that last preset, queueing takes Ctrl+Enter, so the placeholder shows the next available shortcut for sending now. Without Send now stops the reply, the send-now chord queues too. Queued messages wait above the composer in order; Up in the empty composer edits the newest one (Escape cancels, Save keeps the change), Steer stops the reply and sends that message at once, Edit and Remove act on any one, and once the reply ends the first goes out, then the next. The send button is Send while there is text and Stop while the composer is empty. The legend shows the keys for the current state.",
         |ui| {
             let keys = *state.keys.get_or_insert(Keys::Default);
             let _ = ChoiceGroup::new("Keys", &mut state.keys)
                 .orientation(ChoiceOrientation::Horizontal)
                 .choices([
                     Choice::new(Keys::Default, "Enter sends, and queues while a reply runs"),
+                    Choice::new(Keys::Busy, "Enter sends; Ctrl+Enter while a reply runs"),
                     Choice::new(Keys::Modifier, "Always Ctrl+Enter"),
                 ])
                 .show(ui);
@@ -252,6 +284,7 @@ pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
             let people = assistant_people();
             let now = agent.now();
             let controller = &mut agent.controller;
+            let pending = controller.is_pending();
             let out = narrow(ui, 560.0, |ui| {
                 controller
                     .chat("lab-queue", &people)
@@ -261,8 +294,12 @@ pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
                     .height(520.0)
                     .sends_now(!state.queues_now)
                     .sends_with_modifier(keys == Keys::Modifier)
+                    .shortcuts(keys.shortcuts())
                     .steers_while_pending(false)
-                    .placeholder("Send a few messages in a row…")
+                    .placeholder_with(move |hint| match (pending, &hint.send_now_shortcut) {
+                        (true, Some(now)) => format!("{} · {now} to send now", hint.text),
+                        _ => "Send a few messages in a row…".to_owned(),
+                    })
                     .composer_start_controls(|ui, controls| {
                         controls.attach(ui);
                     })
@@ -334,7 +371,7 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Slow host",
-        "The host takes a while to accept what the reader does, as a server would. Once it has waited 400 ms, the line above the composer says what the chat waits for (Sending…, Queuing… while a reply runs, Steering…, Saving… an edit of a queued message, Removing…) with a clock; the pressed button shows itself busy too, and the line is announced once. A host that answers within 400 ms shows nothing. The + menu always holds the reader's sending options, stored for every conversation, whether or not a reply runs: Steer automatically sends a message written during a reply at once instead of queuing it, and Send with Ctrl+Enter makes Enter break the line.",
+        "The host takes a while to accept what the reader does, as a server would. Once it has waited 400 ms, the line above the composer says what the chat waits for (Sending…, Queuing… while a reply runs, Steering…, Saving… an edit of a queued message, Removing…) with the clock a message waiting for delivery shows, or the spinner with Progress icon; the pressed button shows itself busy too, and the line is announced once. A host that answers within 400 ms shows nothing. The + menu always holds the reader's sending options, stored for every conversation, whether or not a reply runs: Steer automatically sends a message written during a reply at once instead of queuing it, and Send with Ctrl+Enter makes Enter break the line.",
         |ui| {
             let delay = *state.delay.get_or_insert(Delay::Slow);
             let _ = ChoiceGroup::new("The host accepts", &mut state.delay)
@@ -344,6 +381,14 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
                     Choice::new(Delay::Quick, "In 250 ms"),
                     Choice::new(Delay::Slow, "In 1.5 s"),
                     Choice::new(Delay::Stalled, "In 6 s"),
+                ])
+                .show(ui);
+            let spinner = *state.spinner.get_or_insert(false);
+            let _ = ChoiceGroup::new("Progress icon", &mut state.spinner)
+                .orientation(ChoiceOrientation::Horizontal)
+                .choices([
+                    Choice::new(false, "Clock (default)"),
+                    Choice::new(true, "Spinner"),
                 ])
                 .show(ui);
             let people = assistant_people();
@@ -358,6 +403,7 @@ pub(crate) fn slow_host(ui: &mut Ui, lab: &mut ChatLab) {
                     .height(480.0)
                     .placeholder("Send, queue or steer…")
                     .show_send_options(true)
+                    .progress_spinner(spinner)
                     .submission(if state.deferred.is_some() {
                         Submission::Pending
                     } else {

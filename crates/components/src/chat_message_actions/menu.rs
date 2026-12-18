@@ -2,7 +2,10 @@
 
 use egui::{Key, Modifiers, Response};
 
-use super::{ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, Command};
+use super::{
+    ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, ChatMessageMenuAction,
+    Command,
+};
 use crate::{Glyph, Menu, MenuItem, Tone, strings};
 
 impl ChatMessageActions<'_> {
@@ -42,6 +45,16 @@ impl ChatMessageActions<'_> {
         out
     }
 
+    /// The menu item of `action`, with the host's icon for it or its own `glyph`.
+    fn item(&self, action: ChatMessageMenuAction, glyph: Glyph, label: &str) -> MenuItem {
+        let icon = menu_icon(self.menu_icons, action, glyph);
+        let item = MenuItem::new(label);
+        match icon {
+            Some(glyph) => item.glyph(glyph),
+            None => item,
+        }
+    }
+
     /// The menu's rows, in the bar's order; the ratings are checkable.
     fn menu_rows(
         &self,
@@ -51,26 +64,32 @@ impl ChatMessageActions<'_> {
         let mut chosen = None;
         if self.copy_text.is_some()
             && menu
-                .add(MenuItem::new(strings::COPY).glyph(Glyph::DocumentDuplicate))
+                .add(self.item(
+                    ChatMessageMenuAction::Copy,
+                    Glyph::DocumentDuplicate,
+                    strings::COPY,
+                ))
                 .clicked()
         {
             chosen = Some(Command::Copy);
         }
         if self.ratings {
-            for (value, glyph, label) in [
+            for (value, action, glyph, label) in [
                 (
                     ChatFeedbackRating::Up,
+                    ChatMessageMenuAction::Up,
                     Glyph::HandThumbUp,
                     strings::GOOD_RESPONSE,
                 ),
                 (
                     ChatFeedbackRating::Down,
+                    ChatMessageMenuAction::Down,
                     Glyph::HandThumbDown,
                     strings::BAD_RESPONSE,
                 ),
             ] {
-                let item = MenuItem::new(label)
-                    .glyph(glyph)
+                let item = self
+                    .item(action, glyph, label)
                     .checked(rating == Some(value));
                 if menu.add(item).clicked() {
                     chosen = Some(Command::Rate(value));
@@ -81,27 +100,34 @@ impl ChatMessageActions<'_> {
             (
                 self.reply,
                 Command::Reply,
+                ChatMessageMenuAction::Reply,
                 Glyph::ArrowUturnLeft,
                 strings::REPLY,
             ),
             (
                 self.react,
                 Command::React,
+                ChatMessageMenuAction::React,
                 Glyph::FaceSmile,
                 strings::ADD_REACTION,
             ),
-            (self.edit, Command::Edit, Glyph::PencilSquare, strings::EDIT),
+            (
+                self.edit,
+                Command::Edit,
+                ChatMessageMenuAction::Edit,
+                Glyph::PencilSquare,
+                strings::EDIT,
+            ),
         ];
-        for (shown, command, glyph, label) in rows {
-            if shown && menu.add(MenuItem::new(label).glyph(glyph)).clicked() {
+        for (shown, command, action, glyph, label) in rows {
+            if shown && menu.add(self.item(action, glyph, label)).clicked() {
                 chosen = Some(command);
             }
         }
         if self.delete
             && menu
                 .add(
-                    MenuItem::new(strings::DELETE)
-                        .glyph(Glyph::Trash)
+                    self.item(ChatMessageMenuAction::Delete, Glyph::Trash, strings::DELETE)
                         .tone(Tone::Danger),
                 )
                 .clicked()
@@ -109,5 +135,48 @@ impl ChatMessageActions<'_> {
             chosen = Some(Command::Delete);
         }
         chosen
+    }
+}
+
+/// The host's icon for `action`, `None` when it removes it, else the command's own `glyph`
+/// (RC-CHAT-MESSAGE-ACTIONS-4.3).
+fn menu_icon(
+    icons: &[(ChatMessageMenuAction, Option<Glyph>)],
+    action: ChatMessageMenuAction,
+    glyph: Glyph,
+) -> Option<Glyph> {
+    icons
+        .iter()
+        .find(|(given, _)| *given == action)
+        .map_or(Some(glyph), |(_, icon)| *icon)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-CHAT-MESSAGE-ACTIONS-4.3: a host icon replaces the command's, `None` removes it.
+    #[test]
+    fn menu_icons_replace_or_remove() {
+        let icons = [
+            (ChatMessageMenuAction::Copy, None),
+            (ChatMessageMenuAction::Up, Some(Glyph::Star)),
+        ];
+        assert_eq!(
+            menu_icon(
+                &icons,
+                ChatMessageMenuAction::Copy,
+                Glyph::DocumentDuplicate
+            ),
+            None
+        );
+        assert_eq!(
+            menu_icon(&icons, ChatMessageMenuAction::Up, Glyph::HandThumbUp),
+            Some(Glyph::Star)
+        );
+        assert_eq!(
+            menu_icon(&icons, ChatMessageMenuAction::Down, Glyph::HandThumbDown),
+            Some(Glyph::HandThumbDown)
+        );
     }
 }

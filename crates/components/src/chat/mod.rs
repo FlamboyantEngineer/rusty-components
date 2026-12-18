@@ -2,6 +2,7 @@
 //! widget over the host's messages (`Chat`, `specs/CHAT.md`).
 
 mod header;
+mod hint;
 mod model;
 mod queue;
 mod row;
@@ -15,6 +16,8 @@ use egui::{Response, Sense, Ui, UiBuilder, vec2};
 use rusty_theme::{Theme, Weight};
 
 pub use header::ChatHeader;
+use hint::Placeholder;
+pub use hint::{ChatComposerHint, ChatHintAction};
 pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
     ChatQueuedMessage, ParticipantKind, ThinkingUntil, chat_prompts,
@@ -309,7 +312,13 @@ pub struct Chat<'a> {
     thinking_until: Option<ThinkingUntil>,
     thinking_icon: StatusLineIcon,
     composer: bool,
-    placeholder: Option<String>,
+    placeholder: Option<Placeholder<'a>>,
+    shortcuts: Option<ComposerShortcuts>,
+    group_gap: Option<f64>,
+    menu_icons: &'a [(crate::ChatMessageMenuAction, Option<crate::Glyph>)],
+    question_mark: crate::AnsweredMark,
+    allows_empty_submit: bool,
+    progress_spinner: bool,
     enabled: bool,
     pending: bool,
     submission: Submission,
@@ -398,6 +407,12 @@ impl<'a> Chat<'a> {
             thinking_icon: StatusLineIcon::Auto,
             composer: false,
             placeholder: None,
+            shortcuts: None,
+            group_gap: None,
+            menu_icons: &[],
+            question_mark: crate::AnsweredMark::Icon,
+            allows_empty_submit: false,
+            progress_spinner: false,
             enabled: true,
             pending: false,
             submission: Submission::Idle,
@@ -819,7 +834,64 @@ impl<'a> Chat<'a> {
 
     /// The composer's placeholder.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
+        self.placeholder = Some(Placeholder::Text(placeholder.into()));
+        self
+    }
+
+    /// The composer's placeholder from what a send would do now and its keys (`placeholder` as
+    /// a function of the [`ChatComposerHint`], RC-CHAT-4.10).
+    pub fn placeholder_with(
+        mut self,
+        placeholder: impl Fn(&ChatComposerHint) -> String + 'a,
+    ) -> Self {
+        self.placeholder = Some(Placeholder::Hint(Box::new(placeholder)));
+        self
+    }
+
+    /// The longest pause, in seconds, between two messages of one author's burst
+    /// (`groupGap`, in milliseconds there): a longer one starts a new group with the author's name
+    /// and avatar again, and the time shows on the last message of each burst. Five minutes by
+    /// default (RC-CHAT-1.9).
+    pub fn group_gap(mut self, seconds: f64) -> Self {
+        self.group_gap = Some(seconds);
+        self
+    }
+
+    /// Icons for the message menu's commands (`messageMenuIcons`): a glyph replaces the
+    /// command's own, `None` removes it (RC-CHAT-2.6).
+    pub fn message_menu_icons(
+        mut self,
+        icons: &'a [(crate::ChatMessageMenuAction, Option<crate::Glyph>)],
+    ) -> Self {
+        self.menu_icons = icons;
+        self
+    }
+
+    /// How a question card marks its answered tabs (`questionAnsweredMark`): a check
+    /// (`Icon`, the default) or the style alone (RC-CHAT-3.4).
+    pub fn question_answered_mark(mut self, mark: crate::AnsweredMark) -> Self {
+        self.question_mark = mark;
+        self
+    }
+
+    /// The composer's chords for sending, queuing and sending now (`shortcuts`, RC-CHAT-4.10).
+    /// With sending with a modifier on, Ctrl+Enter sends and queues and `send_now` stays.
+    pub fn shortcuts(mut self, shortcuts: ComposerShortcuts) -> Self {
+        self.shortcuts = Some(shortcuts);
+        self
+    }
+
+    /// A message without text or files can go, for a host that sends something else with it,
+    /// such as a selection (`allowsEmptySubmit`, RC-CHAT-4.10).
+    pub fn allows_empty_submit(mut self, allows: bool) -> Self {
+        self.allows_empty_submit = allows;
+        self
+    }
+
+    /// The progress line shows the library's spinner in place of the clock (`progressIcon`,
+    /// RC-CHAT-4.6).
+    pub fn progress_spinner(mut self, spinner: bool) -> Self {
+        self.progress_spinner = spinner;
         self
     }
 
@@ -1075,7 +1147,7 @@ impl<'a> Chat<'a> {
         }
         if self.composer {
             let now = ui.input(|i| i.time);
-            progress_line(&mut column, state.progress, now);
+            progress_line(&mut column, state.progress, now, self.progress_spinner);
             let edited = state.editing_queued.clone();
             let action = queue::show(
                 &mut column,
@@ -1284,6 +1356,7 @@ impl<'a> Chat<'a> {
     fn grouped(&self, state: &mut State) -> Arc<Vec<ChatSequenceItem>> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.first_unread.hash(&mut hasher);
+        self.group_gap.map(f64::to_bits).hash(&mut hasher);
         for m in self.messages {
             (&m.id, m.author_id.as_deref(), &m.created_at, m.delivery).hash(&mut hasher);
         }
@@ -1306,6 +1379,9 @@ impl<'a> Chat<'a> {
             .collect();
         let mut options = GroupOptions::new(self.time_zone.clone());
         options.first_unread_id = self.first_unread.map(str::to_owned);
+        if let Some(gap) = self.group_gap {
+            options.max_gap = gap;
+        }
         let items = Arc::new(group_chat_messages(&groupable, &options));
         state.grouped = Some(Grouped {
             key,
@@ -1425,7 +1501,7 @@ impl<'a> Chat<'a> {
             .mentions(&mentions)
             .commands(&commands)
             .accepts_files(self.accepts_files && editing.is_none())
-            .allows_empty_submit(uploaded);
+            .allows_empty_submit(uploaded || self.allows_empty_submit);
         if !files.is_empty() {
             let files = &files;
             let listed = &mut listed;
@@ -1441,15 +1517,8 @@ impl<'a> Chat<'a> {
                 *listed = Some(list.show(ui));
             });
         }
-        if with_modifier {
-            // Ctrl+Enter alone sends and queues; Enter breaks the line (RC-CHAT-4.7).
-            let chord = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
-            composer = composer.shortcuts(ComposerShortcuts {
-                send: vec![chord],
-                queue: vec![chord],
-                send_now: Vec::new(),
-            });
-        }
+        let shortcuts = self.composer_shortcuts(with_modifier);
+        composer = composer.shortcuts(shortcuts.clone());
         if let Some(key) = draft_key {
             composer = composer.persist_key(key);
         }
@@ -1458,8 +1527,33 @@ impl<'a> Chat<'a> {
                 .insertions(insertions)
                 .insert_target(self.conversation.map(str::to_owned));
         }
-        if let Some(placeholder) = &self.placeholder {
-            composer = composer.placeholder(placeholder.clone());
+        match &self.placeholder {
+            Some(Placeholder::Text(text)) => composer = composer.placeholder(text.clone()),
+            Some(Placeholder::Hint(hint)) => {
+                let saving = editing.is_some() || editing_queued.is_some();
+                let action = if saving {
+                    ChatHintAction::Save
+                } else if !pending {
+                    ChatHintAction::Send
+                } else if steers && self.sends_now {
+                    ChatHintAction::Steer
+                } else {
+                    ChatHintAction::Queue
+                };
+                let blocked = !self.enabled
+                    || (pending
+                        && !saving
+                        && !self.queue_changes
+                        && action != ChatHintAction::Steer);
+                composer = composer.placeholder(hint(&ChatComposerHint::new(
+                    ui.ctx(),
+                    &shortcuts,
+                    action,
+                    blocked,
+                    self.sends_now && self.enabled,
+                )));
+            }
+            None => {}
         }
         if let (Some(min), Some(max)) = (self.min_rows, self.max_rows) {
             composer = composer.min_rows(min).max_rows(max);
@@ -1797,7 +1891,12 @@ fn hash_of(value: &str) -> u64 {
 const PROGRESS_DELAY: f64 = 0.4;
 
 /// (`ui-chat__progress`, RC-CHAT-4.6).
-fn progress_line(ui: &mut Ui, progress: Option<(ChatProgressAction, f64)>, now: f64) {
+fn progress_line(
+    ui: &mut Ui,
+    progress: Option<(ChatProgressAction, f64)>,
+    now: f64,
+    spinner: bool,
+) {
     let Some((action, since)) = progress else {
         return;
     };
@@ -1815,7 +1914,11 @@ fn progress_line(ui: &mut Ui, progress: Option<(ChatProgressAction, f64)>, now: 
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.add_space(4.0);
         let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-        crate::Glyph::Clock.paint(ui.painter(), rect, theme.muted());
+        if spinner {
+            crate::Spinner::new().color(theme.muted()).paint(ui, rect);
+        } else {
+            crate::Glyph::Clock.paint(ui.painter(), rect, theme.muted());
+        }
         let label = ui.label(
             egui::RichText::new(text)
                 .font(theme.font(tokens.font_size_xs, Weight::Regular))

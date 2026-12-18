@@ -283,9 +283,9 @@ pub use chart::{
 };
 #[cfg(feature = "conversation")]
 pub use chat::{
-    Chat, ChatHeader, ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction,
-    ChatQueueOperation, ChatQueuedMessage, ChatResponse, ParticipantKind, ThinkingUntil,
-    chat_prompts,
+    Chat, ChatComposerHint, ChatHeader, ChatHintAction, ChatOutgoingMessage, ChatParticipant,
+    ChatPreset, ChatProgressAction, ChatQueueOperation, ChatQueuedMessage, ChatResponse,
+    ParticipantKind, ThinkingUntil, chat_prompts,
 };
 #[cfg(feature = "conversation")]
 pub use chat_activity::{
@@ -309,6 +309,7 @@ pub use chat_list::{
 #[cfg(feature = "conversation")]
 pub use chat_message_actions::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse,
+    ChatMessageMenuAction,
 };
 #[cfg(feature = "conversation")]
 pub use chat_model_picker::{

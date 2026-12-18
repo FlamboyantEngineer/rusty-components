@@ -63,6 +63,9 @@ classes and caller attributes.
   reaction, Edit, and Delete in the danger tone. Without commands there is no menu.
 - **4.2** Shared state: the menu and the bar share one state; a copy, a rating or an overlay opened
   from either shows in both. Overlays opened from the menu are placed against the message.
+- **4.3** `menu_icons` sets the menu's icons by `ChatMessageMenuAction` (`menuIcons`): a glyph
+  replaces the command's own, `None` removes it. The bar keeps its own icons, which name its
+  buttons.
 
 ## RC-CHAT-MESSAGE-ACTIONS-5 Reactions
 
