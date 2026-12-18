@@ -303,8 +303,9 @@ pub use chat_message_actions::{
 };
 #[cfg(feature = "conversation")]
 pub use chat_model_picker::{
-    ChatEffortDisplay, ChatEffortOption, ChatModelChip, ChatModelGroup, ChatModelMenuStyle,
-    ChatModelOption, ChatModelPicker, ChatModelPickerPart, ChatModelPickerResponse,
+    ChatEffortDisplay, ChatEffortOption, ChatEffortSliderFill, ChatModelChip, ChatModelGroup,
+    ChatModelMenuStyle, ChatModelOption, ChatModelPicker, ChatModelPickerPart,
+    ChatModelPickerResponse,
 };
 #[cfg(feature = "conversation")]
 pub use chat_parts::{

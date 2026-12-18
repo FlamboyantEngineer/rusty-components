@@ -2,17 +2,18 @@
 //! (`effortDisplay="slider"`, RC-CHAT-MODEL-PICKER-5.3).
 
 use egui::{
-    CursorIcon, EventFilter, Key, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2,
-    text::LayoutJob, vec2,
+    Color32, CursorIcon, EventFilter, Key, Mesh, Painter, Pos2, Rect, Response, Role, Sense,
+    Stroke, Ui, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::{
+    chat_model_picker::ChatEffortSliderFill,
     common::{
         access::{accesskit_node, info_labeled},
         focus_visible, galley, paint_focus_halo,
     },
-    strings,
+    motion, strings,
 };
 
 /// What the slider shows: the efforts' names, the current step, and info text below.
@@ -22,7 +23,27 @@ pub(crate) struct EffortSlider<'a> {
     pub(crate) index: usize,
     pub(crate) enabled: bool,
     pub(crate) info: Option<&'a str>,
+    /// Each step's fill look, in step order (RC-CHAT-MODEL-PICKER-5.5).
+    pub(crate) fills: Vec<Option<ChatEffortSliderFill>>,
+    /// Whether the sparkles may float.
+    pub(crate) animated: bool,
 }
+
+/// Where each sparkle sits along the fill, how large it is and how far through its float it
+/// starts: `.ui-chat-model-picker__slider-sparkle:nth-child(n)`.
+const SPARKLES: [(f32, f32, f32); 8] = [
+    (0.08, 0.8, 0.0),
+    (0.20, 1.1, 0.38),
+    (0.33, 0.7, 0.71),
+    (0.45, 1.0, 0.17),
+    (0.57, 0.9, 0.5),
+    (0.68, 1.2, 0.88),
+    (0.80, 0.75, 0.25),
+    (0.91, 1.0, 0.63),
+];
+
+/// `.ui-chat-model-picker__slider-sparkle { width: 7px; height: 7px }`.
+const SPARKLE: f32 = 7.0;
 
 // `.ui-chat-model-picker__slider-track { height: 20px }`, `__slider-thumb { 24px }`.
 const TRACK: f32 = 20.0;
@@ -104,7 +125,20 @@ impl EffortSlider<'_> {
         painter.rect_filled(track, round, fade(theme.pressed()));
         let thumb_x = step_x(shown);
         let fill = Rect::from_min_max(track.min, pos2(thumb_x + TRACK / 2.0, track.max.y));
-        painter.rect_filled(fill, round, fade(theme.accent()));
+        match self.fills.get(shown).copied().flatten() {
+            None => {
+                painter.rect_filled(fill, round, fade(theme.accent()));
+            }
+            Some(look) => {
+                // `[data-fill] .ui-chat-model-picker__slider-fill`: accent to category 2.
+                let from = fade(theme.accent());
+                let to = fade(Color32::from(tokens.category_2));
+                painter.add(gradient_pill(fill, from, to));
+                if look == ChatEffortSliderFill::Sparkles {
+                    self.paint_sparkles(ui, &painter.with_clip_rect(fill), fill, &theme);
+                }
+            }
+        }
         for step in 0..=last {
             let center = pos2(step_x(step), track.center().y);
             let color = if step <= shown {
@@ -143,6 +177,36 @@ impl EffortSlider<'_> {
         }
         ui.add_space(6.0);
         moved.filter(|step| *step != self.index)
+    }
+
+    /// The sparkles floating up through a `Sparkles` fill, or resting on its middle while still
+    /// (`animated(false)` or reduced motion).
+    fn paint_sparkles(&self, ui: &Ui, painter: &Painter, fill: Rect, theme: &Theme) {
+        let floating = self.animated && !motion::reduced(ui.ctx());
+        // `animation: ref-effort-sparkle calc(var(--ref-duration-loop) * 2) ease-in-out`.
+        let period = theme.tokens.duration_loop * 2.0;
+        let now = ui.input(|input| input.time) as f32;
+        for (at, scale, delay) in SPARKLES {
+            let size = SPARKLE * scale;
+            let center = pos2(fill.min.x + fill.width() * at, fill.center().y);
+            let (rise, opacity) = if floating {
+                // From 40% below the middle to 160% above, fading in by 40% of the way and out.
+                let t = ease_in_out((now / period + delay).fract());
+                let opacity = if t < 0.4 {
+                    0.95 * t / 0.4
+                } else {
+                    0.95 * (1.0 - t) / 0.6
+                };
+                (size * (0.4 - 2.0 * t), opacity)
+            } else {
+                (0.0, 0.85)
+            };
+            let color = theme.on_fill().gamma_multiply(opacity);
+            painter.add(sparkle(center + vec2(0.0, rise), size, color));
+        }
+        if floating {
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The step under the pointer while it presses or drags the track.
@@ -219,4 +283,67 @@ fn arrows() -> EventFilter {
         vertical_arrows: true,
         ..EventFilter::default()
     }
+}
+
+/// The CSS `ease-in-out` curve, close enough for a sparkle's float.
+fn ease_in_out(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A pill (a rectangle with fully rounded ends) shaded from `from` at its start to `to` at its end.
+fn gradient_pill(rect: Rect, from: Color32, to: Color32) -> Mesh {
+    const ARC: usize = 12;
+    let radius = (rect.height() / 2.0).min(rect.width() / 2.0);
+    let color_at = |x: f32| {
+        let t = if rect.width() > 0.0 {
+            (x - rect.min.x) / rect.width()
+        } else {
+            0.0
+        };
+        motion::mix(from, to, t)
+    };
+    let mut outline: Vec<Pos2> = Vec::with_capacity(2 * (ARC + 1));
+    let ends = [
+        (pos2(rect.max.x - radius, rect.center().y), -90.0_f32),
+        (pos2(rect.min.x + radius, rect.center().y), 90.0_f32),
+    ];
+    for (center, start) in ends {
+        for step in 0..=ARC {
+            let angle = (start + 180.0 * step as f32 / ARC as f32).to_radians();
+            outline.push(center + radius * vec2(angle.cos(), angle.sin()));
+        }
+    }
+    let mut mesh = Mesh::default();
+    let middle = rect.center();
+    mesh.colored_vertex(middle, color_at(middle.x));
+    for point in &outline {
+        mesh.colored_vertex(*point, color_at(point.x));
+    }
+    // A fan from the middle: the pill is convex.
+    let count = u32::try_from(outline.len()).unwrap_or(0);
+    for index in 0..count {
+        mesh.add_triangle(0, 1 + index, 1 + (index + 1) % count);
+    }
+    mesh
+}
+
+/// A four-pointed star `size` across: `clip-path: polygon(50% 0, 62% 38%, 100% 50%, …)`.
+fn sparkle(center: Pos2, size: f32, color: Color32) -> Mesh {
+    let half = size / 2.0;
+    let inner = half * 0.24;
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(center, color);
+    for point in 0..8_u16 {
+        let angle = (f32::from(point) * 45.0 - 90.0).to_radians();
+        let reach = if point % 2 == 0 {
+            half
+        } else {
+            inner * std::f32::consts::SQRT_2
+        };
+        mesh.colored_vertex(center + reach * vec2(angle.cos(), angle.sin()), color);
+    }
+    for point in 0..8_u32 {
+        mesh.add_triangle(0, 1 + point, 1 + (point + 1) % 8);
+    }
+    mesh
 }

@@ -7,9 +7,9 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    Chat, ChatEffortDisplay, ChatEffortOption, ChatModelChip, ChatModelGroup, ChatModelMenuStyle,
-    ChatModelOption, ChatModelPicker, ChatModelPickerPart, ChatParticipant, ChatPreset, Glyph,
-    Tone,
+    Chat, ChatEffortDisplay, ChatEffortOption, ChatEffortSliderFill, ChatModelChip, ChatModelGroup,
+    ChatModelMenuStyle, ChatModelOption, ChatModelPicker, ChatModelPickerPart, ChatParticipant,
+    ChatPreset, Glyph, Tone,
 };
 
 #[derive(Default)]
@@ -472,5 +472,60 @@ fn assistant_chat_defaults_to_submenus() {
                 .is_some(),
             !submenus
         );
+    }
+}
+
+/// A picker over six stepped efforts whose top two have their own slider fills.
+fn stepped(animated: bool) -> Harness<'static, Vec<String>> {
+    let models = vec![ChatModelOption::new("one", "One").default_effort("ultra")];
+    let efforts = vec![
+        ChatEffortOption::new("light", "Light"),
+        ChatEffortOption::new("medium", "Medium"),
+        ChatEffortOption::new("high", "High"),
+        ChatEffortOption::new("extra-high", "Extra High"),
+        ChatEffortOption::new("max", "Max").slider_fill(ChatEffortSliderFill::Gradient),
+        ChatEffortOption::new("ultra", "Ultra").slider_fill(ChatEffortSliderFill::Sparkles),
+    ];
+    Harness::builder()
+        .with_size(egui::vec2(500.0, 500.0))
+        .with_max_steps(12)
+        .build_ui_state(
+            move |ui, chosen: &mut Vec<String>| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                ui.add_space(300.0);
+                let out = ChatModelPicker::new("stepped", &models)
+                    .efforts(&efforts)
+                    .menu_style(ChatModelMenuStyle::Submenus)
+                    .effort_display(ChatEffortDisplay::Slider)
+                    .animated(animated)
+                    .show(ui);
+                chosen.extend(out.effort_changed);
+            },
+            Vec::new(),
+        )
+}
+
+/// RC-CHAT-MODEL-PICKER-5.5: Ultra's sparkles keep floating (the slider keeps asking for frames)
+/// until animation is off; Max's gradient and the plain fill rest.
+#[test]
+fn sparkle_fill_floats_unless_still() {
+    for animated in [true, false] {
+        let mut harness = stepped(animated);
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Model: One, Ultra effort")
+            .click();
+        harness.run_steps(3);
+        let slider = harness.get_by_role_and_label(Role::Slider, "Effort");
+        assert_eq!(slider.accesskit_node().value().as_deref(), Some("Ultra"));
+        assert_eq!(harness.try_run().is_err(), animated, "animated: {animated}");
+        harness
+            .get_by_role_and_label(Role::Slider, "Effort")
+            .focus();
+        harness.run_steps(2);
+        harness.key_press(egui::Key::ArrowLeft);
+        harness.run_steps(2);
+        assert_eq!(harness.state().as_slice(), ["max"]);
+        assert!(harness.try_run().is_ok(), "a gradient rests");
     }
 }

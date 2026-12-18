@@ -88,6 +88,15 @@ pub enum ChatEffortDisplay {
     Slider,
 }
 
+/// A distinct look for the effort slider's fill while an effort is chosen (`sliderFill`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatEffortSliderFill {
+    /// A blue-to-purple gradient from the start of the track.
+    Gradient,
+    /// That gradient with sparkles floating in it.
+    Sparkles,
+}
+
 /// A part of the menu, for [`ChatModelPicker::order`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatModelPickerPart {
@@ -230,6 +239,8 @@ pub struct ChatEffortOption {
     pub description: Option<String>,
     /// Short marks after its name, such as "Recommended" or a usage warning.
     pub chips: Vec<ChatModelChip>,
+    /// How the effort slider's fill looks while this effort is chosen; the accent without it.
+    pub slider_fill: Option<ChatEffortSliderFill>,
 }
 
 impl ChatEffortOption {
@@ -240,7 +251,15 @@ impl ChatEffortOption {
             label: label.into(),
             description: None,
             chips: Vec::new(),
+            slider_fill: None,
         }
+    }
+
+    /// How the effort slider's fill looks while this effort is chosen (RC-CHAT-MODEL-PICKER-5.5).
+    #[must_use]
+    pub fn slider_fill(mut self, fill: ChatEffortSliderFill) -> Self {
+        self.slider_fill = Some(fill);
+        self
     }
 
     /// What it trades.
@@ -314,6 +333,7 @@ pub struct ChatModelPicker<'a> {
     models_info: Option<&'a str>,
     effort_info: Option<&'a str>,
     more_models_info: Option<&'a str>,
+    animated: bool,
 }
 
 impl<'a> ChatModelPicker<'a> {
@@ -340,6 +360,7 @@ impl<'a> ChatModelPicker<'a> {
             models_info: None,
             effort_info: None,
             more_models_info: None,
+            animated: true,
         }
     }
 
@@ -378,6 +399,13 @@ impl<'a> ChatModelPicker<'a> {
     /// Info text at the head of the More models submenu.
     pub fn more_models_info(mut self, info: &'a str) -> Self {
         self.more_models_info = Some(info);
+        self
+    }
+
+    /// Whether the effort slider may animate, such as its floating sparkles; on by default, and
+    /// still while the host asks for reduced motion (RC-CHAT-MODEL-PICKER-5.5).
+    pub fn animated(mut self, animated: bool) -> Self {
+        self.animated = animated;
         self
     }
 
@@ -865,6 +893,8 @@ impl MenuView<'_, '_> {
             index,
             enabled: self.picker.enabled && self.picker.composer_enabled,
             info: self.picker.effort_info,
+            fills: self.efforts.iter().map(|e| e.slider_fill).collect(),
+            animated: self.picker.animated,
         }
         .show(menu.ui())?;
         self.efforts.get(step).map(|e| Pick::Slider(e.id.clone()))
