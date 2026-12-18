@@ -66,10 +66,11 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **2.5** An author with a presence `status` draws it on the avatar.
 - **2.6** `group_position`: a middle or last message sits 8 px closer, has no avatar or name, and
   shows its time beside the bubble while hovered or holding focus.
-- **2.7** While hovered or holding focus (on it or a control inside it), `actions` float in a
-  raised, bordered bar with the shadow just above the bubble's top corner: the end for a received
-  message, the start for a sent one, reaching 4 px into the bubble. `actions_held` keeps the bar
-  shown while one of its overlays is open (`data-open`).
+- **2.7** While hovered or holding focus (on it or a control inside it), `actions` float just
+  above the bubble's top corner, as buttons with no border, shadow or box of their own: the end
+  for a received message, the start for a sent one, reaching 4 px into the bubble. The pointer or
+  focus on the bar counts as on the message, so the bar stays while the pointer moves onto it.
+  `actions_held` keeps the bar shown while one of its overlays is open (`data-open`).
 - **2.8** `delivery` on a sent message shows a 14 px glyph (clock, check, check in a circle, eye,
   error) and the words (Sending, Sent, Delivered, Read, Not sent) in the footer, in the danger
   color when failed, the bubble outlined. A failed message with `retry` and no error adds a Retry
