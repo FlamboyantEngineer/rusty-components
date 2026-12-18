@@ -51,7 +51,8 @@
 - **3.3** `paint(ui, rect, color)` draws the current frame and asks for the next. Under reduced
   motion (egui's `animation_time` is zero) it rests on its first frame, which is its still
   glyph's drawing, and asks for none.
-- **3.4** `ChatToolKind::animated_glyph` gives every kind's but `Edit`'s. A running tool call
+- **3.4** `ChatToolKind::animated_glyph` gives each kind's: the document (`FileText`) for `Read`
+  and for `Edit`, the terminal, magnifier, globe and wrench for the others. A running tool call
   (`ChatToolCall`), a running group of steps (`ChatSteps::running_kind`) and so `ChatParts` and
   `Chat` show it in place of the spinner by default; `animates_glyph(false)` /
   `animated_tool_glyphs(false)`, a host glyph for the tool, or reduced motion bring the spinner

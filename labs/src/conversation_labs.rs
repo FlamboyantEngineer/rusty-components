@@ -2263,6 +2263,13 @@ impl ToolSamples {
                 "r3",
                 "edit_file",
                 ChatToolKind::Edit,
+                ToolCallStatus::Running,
+                Some("recipes/sourdough.md"),
+            ),
+            tool_call(
+                "r4",
+                "edit_file",
+                ChatToolKind::Edit,
                 ToolCallStatus::Pending,
                 Some("recipes/rye.md"),
             ),
