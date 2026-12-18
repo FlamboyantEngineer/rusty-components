@@ -70,7 +70,7 @@ impl LayoutState {
 }
 
 /// A fixed-size application frame on the lab stage, outlined, for `content` to fill.
-fn app_frame(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui)) {
+pub(crate) fn app_frame(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui)) {
     let theme = Theme::of(ui);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, theme.canvas());

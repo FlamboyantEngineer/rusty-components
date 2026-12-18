@@ -49,6 +49,7 @@ pub struct ConversationState {
     chat: Option<ChatSamples>,
     chat_lists: Option<ChatListSamples>,
     pub(crate) controller: Option<crate::chat_controller_lab::ControllerLab>,
+    chat_lab: crate::chat_lab::ChatLab,
 }
 
 /// The comment thread samples' comments and states.
@@ -3196,8 +3197,9 @@ const PART_ORDERS: [(&str, [rusty_components::ChatModelPickerPart; 3]); 3] = {
 };
 
 /// Info text the labs show at the head of the efforts and of the More models.
-const LAB_EFFORT_INFO: &str = "More effort gives more thorough replies, but takes longer.";
-const LAB_MORE_MODELS_INFO: &str = "Older and preview models.";
+pub(crate) const LAB_EFFORT_INFO: &str =
+    "More effort gives more thorough replies, but takes longer.";
+pub(crate) const LAB_MORE_MODELS_INFO: &str = "Older and preview models.";
 
 fn lab_models() -> Vec<rusty_components::ChatModelOption> {
     use rusty_components::{ChatModelChip, ChatModelOption, Glyph, Tone};
@@ -3224,7 +3226,7 @@ fn lab_models() -> Vec<rusty_components::ChatModelOption> {
 }
 
 /// The chat lab's models, as ui-components' Chat lab lists them (`labModels`): no glyphs.
-fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
+pub(crate) fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
     use rusty_components::{ChatModelChip, ChatModelGroup, ChatModelOption, Tone};
     vec![
         ChatModelOption::new("swift", "Swift")
@@ -3250,7 +3252,7 @@ fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
     ]
 }
 
-fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
+pub(crate) fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
     use rusty_components::{ChatEffortOption, ChatModelChip, Glyph, Tone};
     vec![
         ChatEffortOption::new("low", "Low").description("Fastest replies"),
@@ -3723,7 +3725,6 @@ fn stream_controls(ui: &mut Ui, samples: &mut StreamSamples) {
 #[derive(Debug)]
 pub(crate) struct ChatSamples {
     assistant: Vec<rusty_components::ChatMessageData>,
-    people: Vec<rusty_components::ChatMessageData>,
     /// The assistant's reply streaming in: its events and the next one's time.
     streaming: Option<(Vec<rusty_components::ChatStreamEvent>, f64)>,
     /// The reply holds still, so the queue can be tried.
@@ -3855,42 +3856,11 @@ fn look_reply() -> (
 
 impl ChatSamples {
     fn new() -> Self {
-        use rusty_components::{ChatDelivery, ChatReaction};
         let (question, answer) = look_reply();
-        let mut people = vec![
-            chat_message(
-                "p1",
-                Some("ana"),
-                "2026-03-02T09:40:00Z",
-                "Who is bringing the map for Saturday?",
-            ),
-            chat_message(
-                "p2",
-                Some("ben"),
-                "2026-03-02T09:41:00Z",
-                "I have the paper one. The trail app works offline too.",
-            ),
-            chat_message(
-                "p3",
-                Some("me"),
-                "2026-03-02T09:52:00Z",
-                "Great, I'll pack the first-aid kit and snacks.",
-            ),
-            chat_message(
-                "p4",
-                Some("ana"),
-                "2026-03-02T09:53:00Z",
-                "Perfect. Meet at the station at eight?",
-            ),
-        ];
-        people[1].reactions = vec![ChatReaction::by("👍", ["ana", "me"])];
-        people[2].delivery = Some(ChatDelivery::Read);
-        people[3].reply_to = Some("p3".to_owned());
         let mut assistant = vec![question, answer];
         assistant.extend(tool_group_history());
         Self {
             assistant,
-            people,
             streaming: None,
             hold: false,
             queue: Vec::new(),
@@ -4134,9 +4104,11 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
         }
         ui.ctx().request_repaint();
     }
+    crate::chat_lab::presets(ui, &mut state.chat_lab);
+    let samples = state.chat.get_or_insert_with(ChatSamples::new);
     section(
         ui,
-        "Assistant chat",
+        "Assistant tool groups",
         "The assistant preset with its defaults, as ui-components' Presets lab shows it: replies run plain and full width without avatars while the reader's messages stay in bubbles, the thinking line shows until the reply has content, and its steps fold into one parent between the reply's text. The host labels each group of tool calls with tool_group_labels: a group that only searches and reads shows Inspecting… led by the animated search glyph, then Inspected with the still magnifying glass (still, with the spinner, under reduced motion); a group that also edits keeps Working… and its summary. No status line repeats a running group. Send a question to stream a reply (ask to change or move something for a mixed group); Stop ends it (Hold the reply keeps it running). Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header shows no title or avatars, only its buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host. Typing /settings in the composer (or picking it in the + menu) opens the same AI settings.",
         |ui| {
             let pending = samples.streaming.is_some();
@@ -4266,83 +4238,29 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
             record_chat(&mut samples.events, &out);
         },
     );
-    section(
-        ui,
-        "Chat between people",
-        "The standard preset: a header with the people and who is typing, grouped messages with avatars, a quote, reactions that toggle and read receipts. Reply, React, Edit (or Up in the empty composer) and Delete act on the host's messages.",
-        |ui| {
-            let typing = vec!["ben".to_owned()];
-            let read = vec![
-                ("ana".to_owned(), "p3".to_owned()),
-                ("ben".to_owned(), "p3".to_owned()),
-            ];
-            let out = rusty_components::Chat::new(
-                "lab-chat-people",
-                &samples.people,
-                &participants[..3],
-                "me",
-            )
-            .conversation("walk")
-            .preset(rusty_components::ChatPreset::Standard)
-            .title("Saturday walk")
-            .searchable(true)
-            .typing(&typing)
-            .read_positions(&read)
-            .now(CHAT_NOW)
-            .height(520.0)
-            .composer(true)
-            .placeholder("Message the group")
-            .replies(true)
-            .reacts(true)
-            .edits(true)
-            .deletes(true)
-            .show(ui);
-            if let Some(message) = out.sent.clone() {
-                samples.sent += 1;
-                let mut mine = chat_message(
-                    &format!("m{}", samples.sent),
-                    Some("me"),
-                    "2026-03-02T10:05:00Z",
-                    &message.text,
-                );
-                mine.reply_to = message.reply_to;
-                mine.delivery = Some(rusty_components::ChatDelivery::Sent);
-                samples.people.push(mine);
-            }
-            if let Some((id, message)) = &out.edited
-                && let Some(edited) = samples.people.iter_mut().find(|m| &m.id == id)
-            {
-                edited.parts = vec![chat_text(&message.text)];
-                edited.edited = true;
-            }
-            if let Some(id) = &out.deleted
-                && let Some(deleted) = samples.people.iter_mut().find(|m| &m.id == id)
-            {
-                deleted.deleted = true;
-            }
-            if let Some((id, change)) = &out.reacted {
-                rusty_components::set_message_reaction(&mut samples.people, id, change);
-            }
-            record_chat(&mut samples.events, &out);
-            caption(
-                ui,
-                &format!(
-                    "Events: {}",
-                    if samples.events.is_empty() {
-                        "none yet".to_owned()
-                    } else {
-                        samples.events.join(", ")
-                    }
-                ),
-            );
-        },
-    );
+    let lab = &mut state.chat_lab;
+    crate::chat_lab::look(ui, lab);
+    crate::chat_lab::thinking(ui, lab);
+    crate::chat_lab::streaming_caret(ui, lab);
+    crate::chat_lab::thinking_styles(ui, lab);
+    let samples = state.chat.get_or_insert_with(ChatSamples::new);
     section(
         ui,
         "Mentions from outside the chat",
         "Controls outside the chat insert mentions into the shown conversation's draft through a queue (RC-CHAT-4.9). Tick people in the directory and press Mention: each becomes its own pill at the caret, and focus returns to the composer. The map viewer mentions an element by its path, without an @. The people need not be participants. Backspace takes a pill whole; Send reports the text with each token's id and byte range. Switch conversations to see each keep its own draft (a request for the other one is refused), and disable the composer to see requests refused.",
         |ui| mention_sample(ui, &mut samples.mentions, &participants),
     );
+    let lab = &mut state.chat_lab;
+    crate::chat_lab::between_two(ui, lab);
+    crate::chat_lab::group(ui, lab);
+    crate::chat_lab::chrome(ui, lab);
+    crate::chat_lab::surfaces(ui, lab);
+    crate::chat_lab::starting(ui, lab);
+    crate::chat_lab::states(ui, lab);
+    crate::chat_lab::display(ui, lab);
+    crate::chat_lab::wide_content(ui, lab);
+    crate::chat_lab::long_conversation(ui, lab);
+    crate::chat_lab::header(ui, lab);
 }
 
 /// The directory and viewer beside a chat, inserting mentions from outside it (RC-CHAT-4.9).
