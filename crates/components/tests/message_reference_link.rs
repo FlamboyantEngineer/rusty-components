@@ -237,7 +237,7 @@ fn opens_nothing_after_a_drag() {
         modifiers: egui::Modifiers::NONE,
     });
     harness.run_steps(3);
-    assert!(menu_items(&harness).is_empty());
+    assert_eq!(menu_items(&harness), Vec::<String>::new());
 }
 
 // RC-MESSAGE-REFERENCE-1.8: a link that wraps across lines opens its menu from its second row too.
