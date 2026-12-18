@@ -134,6 +134,8 @@ struct Context<'c, 'r> {
     render_block: Option<&'c mut MarkdownRenderBlock<'r>>,
     scroll_to: Option<String>,
     clicked: Option<String>,
+    /// The destination of a chip's icon link followed this frame, which opened it already.
+    followed: Option<String>,
     citations: &'c [ChatSource],
     /// The pills of the source's token markers: their text and kind, by position.
     pills: Vec<(String, TokenKind)>,
@@ -168,14 +170,16 @@ impl<'a> Markdown<'a> {
         }
     }
 
-    /// Draws reference tokens as record chips with what `resolve` returns (RC-CHAT-PARTS-2.4).
-    pub(crate) fn references(mut self, resolve: Option<MessageReferenceResolver<'a>>) -> Self {
-        self.references = resolve;
+    /// Draws the reference tokens among [`Markdown::tokens`] as record chips with what `resolve`
+    /// returns, in the flow of the text (RC-MARKDOWN-2.15, RC-CHAT-PARTS-2.4).
+    pub fn references(mut self, resolve: MessageReferenceResolver<'a>) -> Self {
+        self.references = Some(resolve);
         self
     }
 
-    /// Draws `tokens`, byte ranges of a text source, as pills (RC-CHAT-PARTS-2.3).
-    pub(crate) fn tokens(mut self, tokens: &'a [MessageToken]) -> Self {
+    /// Draws `tokens`, byte ranges of a text source, as pills (RC-MARKDOWN-2.15,
+    /// RC-CHAT-PARTS-2.3).
+    pub fn tokens(mut self, tokens: &'a [MessageToken]) -> Self {
         self.tokens = tokens;
         self
     }
@@ -224,6 +228,7 @@ impl<'a> Markdown<'a> {
             render_block: self.render_block.as_mut(),
             scroll_to: state.scroll_to.take(),
             clicked: None,
+            followed: None,
             citations: self.citations,
             pills,
             chips,
@@ -260,7 +265,7 @@ impl<'a> Markdown<'a> {
         MarkdownResponse {
             response: inner.response,
             document,
-            clicked_link: clicked,
+            clicked_link: clicked.or(context.followed.take()),
         }
     }
 
@@ -687,7 +692,11 @@ fn draw_inlines(
                     context.clicked = Some(links[index].href.clone());
                 }
                 let icons_key = context.key();
-                paint_icons(ui, context.theme, &galley, rect.min, &icons, icons_key);
+                if let Some(href) =
+                    paint_icons(ui, context.theme, &galley, rect.min, &icons, icons_key)
+                {
+                    context.followed = Some(href);
+                }
                 ui.painter().galley(rect.min, galley, context.theme.text());
                 response = Some(response.map_or(text.clone(), |all: Response| all.union(text)));
             }

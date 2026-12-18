@@ -216,3 +216,115 @@ fn drops_the_chip_links_inside_a_markdown_link() {
     );
     harness.get_by_role_and_label(Role::Link, "See NOTE-4 Packing list Shared here");
 }
+
+#[derive(Default)]
+struct Flow {
+    chip: Option<egui::Rect>,
+    line: f32,
+    clicked: Vec<String>,
+}
+
+// RC-MESSAGE-REFERENCE-1.5: a chip with icon links alone is one text line tall, so it keeps a
+// wrapped row of words at their height.
+#[test]
+fn takes_one_line_of_text() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 200.0))
+        .build_ui_state(
+            |ui, state: &mut Flow| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let mut job = egui::text::LayoutJob::default();
+                let theme = rusty_theme::Theme::of(ui);
+                job.append(
+                    "Word",
+                    0.0,
+                    egui::TextFormat::simple(
+                        theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular),
+                        theme.text(),
+                    ),
+                );
+                state.line = ui.fonts_mut(|fonts| fonts.layout_job(job)).size().y;
+                let response = MessageReference::new("NOTE-4")
+                    .presentation(presentation(false))
+                    .show(ui);
+                state.chip = Some(response.response.rect);
+            },
+            Flow::default(),
+        );
+    harness.run_steps(2);
+    let state = harness.state();
+    let chip = state.chip.expect("drawn");
+    assert!(
+        (chip.height() - state.line).abs() < 0.5,
+        "chip {} tall, line {}",
+        chip.height(),
+        state.line
+    );
+}
+
+fn markdown_flow(width: f32) -> Harness<'static, Flow> {
+    Harness::builder()
+        .with_size(egui::vec2(width, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Flow| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let text =
+                    "Compare NOTE-4 with the others before the review tomorrow, then NOTE-4 again.";
+                let tokens: Vec<MessageToken> = text
+                    .match_indices("NOTE-4")
+                    .map(|(start, label)| {
+                        let mut token = MessageToken::new(TokenKind::Reference, "note-4", label);
+                        token.range = start..start + label.len();
+                        token
+                    })
+                    .collect();
+                let resolve: &dyn Fn(
+                    &MessageReferenceData,
+                ) -> Option<MessageReferencePresentation> = &lookup;
+                let shown = rusty_components::Markdown::new("flow", text)
+                    .tokens(&tokens)
+                    .references(resolve)
+                    .show(ui);
+                state.clicked.extend(shown.clicked_link);
+            },
+            Flow::default(),
+        )
+}
+
+// RC-MARKDOWN-2.15, RC-MESSAGE-REFERENCE-1.5: Markdown draws a host's reference tokens as chips in
+// a wrapping text; at every width each icon link keeps its own place, and a followed one is
+// reported.
+#[test]
+fn flows_reference_chips_through_markdown() {
+    for width in (160..480).step_by(4) {
+        let mut harness = markdown_flow(width as f32);
+        harness.run_steps(3);
+        let mut rects: Vec<egui::Rect> = Vec::new();
+        for label in ["Open in diagram editor", "Open in text editor"] {
+            let found: Vec<_> = harness
+                .query_all_by_role_and_label(Role::Link, label)
+                .map(|link| link.rect())
+                .collect();
+            assert_eq!(found.len(), 2, "width {width}");
+            rects.extend(found);
+        }
+        for (index, rect) in rects.iter().enumerate() {
+            assert!(rect.width() > 4.0, "width {width}: {rect:?}");
+            for other in &rects[index + 1..] {
+                assert!(
+                    !rect.intersects(*other),
+                    "width {width}: icons overlap, {rect:?} {other:?}"
+                );
+            }
+        }
+    }
+    let mut harness = markdown_flow(220.0);
+    harness.run_steps(3);
+    harness
+        .query_all_by_role_and_label(Role::Link, "Open in diagram editor")
+        .nth(1)
+        .expect("second chip")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().clicked, ["#note-4/diagram".to_owned()]);
+}

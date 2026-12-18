@@ -2544,6 +2544,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
         },
     );
     crate::reference_lab::reference_links(ui, &mut state.reference_opened);
+    crate::reference_lab::reference_text_flow(ui, &mut state.reference_opened);
     let samples = state.parts.get_or_insert_with(PartsSamples::new);
     section(
         ui,

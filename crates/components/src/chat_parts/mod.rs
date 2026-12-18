@@ -586,13 +586,13 @@ impl Drawer<'_, '_> {
                     }
                     true
                 };
-                let response = Markdown::new("text", part.text.as_str())
+                let mut markdown = Markdown::new("text", part.text.as_str())
                     .citations(&self.citations)
-                    .tokens(&part.tokens)
-                    .references(self.references)
-                    .render_block(&mut render)
-                    .show(ui)
-                    .response;
+                    .tokens(&part.tokens);
+                if let Some(resolve) = self.references {
+                    markdown = markdown.references(resolve);
+                }
+                let response = markdown.render_block(&mut render).show(ui).response;
                 if applied.is_some() {
                     self.out.applied_code = applied;
                 }
