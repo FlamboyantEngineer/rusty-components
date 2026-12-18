@@ -300,7 +300,7 @@ fn rc_chat_controller_1_5_steer_and_send_now() {
     assert_eq!(f.controller.queue()[0].text, "Queued one");
     // The queue goes on once the new reply finishes.
     f.emit(2, [ChatStreamEvent::Finish]);
-    assert!(f.controller.queue().is_empty());
+    assert_eq!(f.controller.queue().len(), 0);
     assert_eq!(f.calls.borrow().len(), 4);
 }
 
@@ -392,7 +392,7 @@ fn rc_chat_controller_1_8_reactions_from_the_stream_and_the_host() {
         reacted: false,
         participant_id: None,
     });
-    assert!(f.controller.messages()[0].reactions.is_empty());
+    assert_eq!(f.controller.messages()[0].reactions.len(), 0);
 }
 
 #[test]
@@ -543,7 +543,7 @@ fn rc_chat_controller_3_1_removing_a_file_stops_its_upload() {
     let id = f.controller.attachments()[0].id.clone();
     f.controller.remove_attachment(&id);
     assert!(f.uploads.borrow()[0].1.is_stopped());
-    assert!(f.controller.attachments().is_empty());
+    assert_eq!(f.controller.attachments().len(), 0);
 }
 
 #[test]
@@ -579,8 +579,8 @@ fn rc_chat_controller_3_3_reset_drops_what_the_conversation_owned() {
     assert!(f.stream(0).is_stopped());
     assert!(f.uploads.borrow()[0].1.is_stopped());
     assert!(f.controller.messages().is_empty());
-    assert!(f.controller.queue().is_empty());
-    assert!(f.controller.attachments().is_empty());
+    assert_eq!(f.controller.queue().len(), 0);
+    assert_eq!(f.controller.attachments().len(), 0);
     assert!(!f.controller.is_pending());
     assert_ne!(f.controller.session_key(), key);
     // The old reply's late events never arrive.
