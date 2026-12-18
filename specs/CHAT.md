@@ -99,7 +99,10 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   (`.ui-chat__composer`): `radius_xl` corners and 8px padding, its "+", attach, send and Cancel
   buttons fully round, the "+" and attach buttons outlined.
 - **4.2** Up in the empty composer recalls `history` in an assistant chat and edits the reader's
-  last message between people (RC-CHAT-2.4).
+  last message between people (RC-CHAT-2.4). Without `history`, an assistant chat recalls the
+  reader's own messages that are not deleted, oldest first, as `chat_prompts` lists them (the
+  controller's `composer.history`, UIC-CHAT-12.6): a message's text parts joined by a blank line,
+  its pills moved to their place in the joined text, so a recalled message sends the same pills.
 - **4.3** `composer_start_controls` and `composer_end_controls` fill the row of controls.
 - **4.4** A send waits for the host: while `submission` is `Pending` the reply or edit stays; on
   `Idle` it ends; on `Failed` it stays for another try.

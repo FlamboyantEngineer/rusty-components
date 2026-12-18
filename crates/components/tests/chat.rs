@@ -961,3 +961,51 @@ fn rc_chat_3_2_a_running_group_carries_the_status() {
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Button, "Inspected");
 }
+
+#[test]
+fn rc_chat_4_2_up_recalls_the_readers_messages_in_an_assistant_chat() {
+    let messages = vec![
+        message("m1", Some("me"), "2026-03-02T09:40:00Z", "Plan a walk."),
+        message("m2", Some("bot"), "2026-03-02T09:41:00Z", "Here is a plan."),
+        message("m3", Some("me"), "2026-03-02T09:50:00Z", "Make it shorter."),
+    ];
+    // Without the host's history, Up recalls the reader's own messages, newest first.
+    let mut harness = harness(host(messages, ChatPreset::Assistant));
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["sent Plan a walk. reply_to -"]);
+}
+
+#[test]
+fn rc_chat_4_2_prompts_join_text_parts_with_their_pills() {
+    let mention = MessageToken {
+        range: 0..4,
+        kind: TokenKind::Mention,
+        id: "ana".to_owned(),
+        label: "Ana".to_owned(),
+        bare: false,
+    };
+    let mut first = message("m1", Some("me"), "2026-03-02T09:40:00Z", "Hi.");
+    first.parts.push(ChatPart::Text(ChatTextPart {
+        text: "@Ana look".to_owned(),
+        tokens: vec![mention.clone()],
+        ..ChatTextPart::default()
+    }));
+    let mut deleted = message("m2", Some("me"), "2026-03-02T09:41:00Z", "Gone.");
+    deleted.deleted = true;
+    let other = message("m3", Some("ana"), "2026-03-02T09:42:00Z", "Not mine.");
+    let prompts = rusty_components::chat_prompts(&[first, deleted, other], "me");
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0].text, "Hi.\n\n@Ana look");
+    assert_eq!(prompts[0].tokens[0].range, 5..9);
+    assert_eq!(prompts[0].tokens[0].label, "Ana");
+}
