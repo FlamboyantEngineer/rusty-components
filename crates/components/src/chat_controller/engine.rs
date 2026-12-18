@@ -1,0 +1,378 @@
+//! What the reader and the host do to the conversation: send, queue, steer, stop, retry,
+//! respond, edit and replace it (`chat-engine.ts`, `chat-responses.ts`).
+
+use std::collections::HashSet;
+
+use super::reply::{self, is_awaiting_reader, to_dismissal};
+use super::{ChatController, ChatControllerReaction, ChatReaderResponse, ChatSendOptions};
+use crate::{
+    ApprovalDecision, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatQuestionAnswer,
+    ChatQuestionStatus, ChatQueueOperation, ChatQueuedMessage, ChatReactionChange,
+    ChatReplyOutcome, ChatRequestTarget, ChatStatus, ChatStreamContext, cancel_unfinished_calls,
+    end_chat_reply, set_message_reaction,
+};
+
+impl ChatController {
+    /// The reply the controller answers for: the one it streams or last streamed into, wherever
+    /// the host's updates put it, or, before it streamed any, the conversation's last message.
+    pub(super) fn current_reply_index(&self) -> Option<usize> {
+        match &self.reply_id {
+            Some(id) => self.index_of(id),
+            None => self.messages.len().checked_sub(1),
+        }
+    }
+
+    /// Denies the approvals and dismisses the questions the reply `id` waits for, without
+    /// continuing it; a reply that is not running then never continues, so its unfinished
+    /// calls are cancelled.
+    fn dismiss_reply(&mut self, id: &str) {
+        self.continuations.remove(id);
+        let Some(index) = self.index_of(id) else {
+            return;
+        };
+        let waiting: Vec<(String, ChatReaderResponse)> = self.messages[index]
+            .parts
+            .iter()
+            .filter(|part| is_awaiting_reader(part))
+            .filter_map(|part| Some((part.id()?.to_owned(), to_dismissal(part))))
+            .collect();
+        for (part_id, response) in waiting {
+            let target = ChatRequestTarget {
+                message_id: id.to_owned(),
+                part_id,
+            };
+            self.respond(&target, response, false);
+        }
+        if self.run.as_ref().is_none_or(|run| run.reply_id != id) {
+            self.call_starts.remove(id);
+            if let Some(index) = self.index_of(id) {
+                cancel_unfinished_calls(&mut self.messages[index]);
+            }
+        }
+    }
+
+    /// A ready continuation can have run while an earlier question still holds the queue.
+    fn dismiss_waiting(&mut self) {
+        if let Some(index) = self.current_reply_index() {
+            let id = self.messages[index].id.clone();
+            self.dismiss_reply(&id);
+        }
+        for id in self.continuations.keys() {
+            let waits = self
+                .index_of(&id)
+                .is_some_and(|index| self.messages[index].parts.iter().any(is_awaiting_reader));
+            if waits {
+                self.dismiss_reply(&id);
+            }
+        }
+    }
+
+    /// The reader's message with the uploaded files, which leave the composer; nothing when it
+    /// is blank, unless `allows_empty`.
+    fn take_outgoing(
+        &mut self,
+        message: ChatOutgoingMessage,
+        options: ChatSendOptions,
+    ) -> Option<ChatQueuedMessage> {
+        if !options.allows_empty && message.text.trim().is_empty() && !self.has_uploaded_files() {
+            return None;
+        }
+        let attachments = self.take_uploaded_files(None);
+        Some(ChatQueuedMessage {
+            id: self.ids.next(),
+            text: message.text,
+            tokens: message.tokens,
+            reply_to: message.reply_to,
+            attachments,
+        })
+    }
+
+    /// Sends the reader's message, or queues it while a reply runs, quoting the message it
+    /// replies to (RC-CHAT-CONTROLLER-1.1, RC-CHAT-CONTROLLER-1.5). A blank message without
+    /// files is dropped unless `options.allows_empty`.
+    pub fn send(&mut self, message: ChatOutgoingMessage, options: ChatSendOptions) {
+        self.drain();
+        let Some(outgoing) = self.take_outgoing(message, options) else {
+            return;
+        };
+        self.dismiss_waiting();
+        if self.run.is_none() && self.queue.is_empty() {
+            self.start_turn(outgoing);
+            return;
+        }
+        self.queue.push(outgoing);
+        if self.run.is_none() {
+            self.send_next_queued();
+        }
+    }
+
+    fn interrupt_and_send(&mut self, outgoing: ChatQueuedMessage) {
+        if let Some(serial) = self.run_serial() {
+            self.end_run(serial, &ChatReplyOutcome::Cancelled);
+        } else {
+            self.dismiss_waiting();
+        }
+        if self.run.is_none() {
+            self.start_turn(outgoing);
+        }
+    }
+
+    /// Stops the running reply, keeping what it streamed, and sends the reader's message at
+    /// once, ahead of the queue (`sendNow`, RC-CHAT-CONTROLLER-1.5).
+    pub fn send_now(&mut self, message: ChatOutgoingMessage, options: ChatSendOptions) {
+        self.drain();
+        if let Some(outgoing) = self.take_outgoing(message, options) {
+            self.interrupt_and_send(outgoing);
+        }
+    }
+
+    /// Takes the queued message `id` out of the queue and sends it as
+    /// [`ChatController::send_now`] does; the message the reader edits does not steer
+    /// (RC-CHAT-CONTROLLER-1.5).
+    pub fn steer(&mut self, id: &str) {
+        self.drain();
+        if self.editing_queued.as_deref() == Some(id) {
+            return;
+        }
+        let Some(at) = self.queue.iter().position(|message| message.id == id) else {
+            return;
+        };
+        let outgoing = self.queue.remove(at);
+        self.interrupt_and_send(outgoing);
+    }
+
+    /// Stops the running reply, keeping what it streamed (RC-CHAT-CONTROLLER-1.3).
+    pub fn stop(&mut self) {
+        self.drain();
+        if let Some(serial) = self.run_serial() {
+            self.end_run(serial, &ChatReplyOutcome::Cancelled);
+        }
+    }
+
+    /// Records the queued message the reader edits, or the edit's end, when the queue goes on
+    /// from where it waited for the edit (`onQueuedEditChange`).
+    pub fn set_editing_queued(&mut self, id: Option<String>) {
+        self.editing_queued = id;
+        if self.held_for_edit && self.run.is_none() {
+            self.send_next_queued();
+        }
+    }
+
+    /// Replaces the queue, as the reader edits, reorders or removes queued messages
+    /// (`onQueueChange`); a saved edit takes the completed uploads it names.
+    pub fn set_queue(
+        &mut self,
+        queue: Vec<ChatQueuedMessage>,
+        operation: Option<&ChatQueueOperation>,
+    ) {
+        if let Some(ChatQueueOperation::Edit { attachments, .. }) = operation {
+            let ids: HashSet<String> = attachments.iter().map(|file| file.id.clone()).collect();
+            self.take_uploaded_files(Some(&ids));
+        }
+        self.queue = queue;
+        if self.held_for_edit && self.run.is_none() {
+            self.send_next_queued();
+        }
+    }
+
+    /// Whether the message is the controller's failed reply and it can run again now
+    /// (`canRetry`, RC-CHAT-CONTROLLER-1.4).
+    pub fn can_retry(&self, message: &ChatMessageData) -> bool {
+        if self.run.is_some() || message.status != ChatStatus::Error || message.deleted {
+            return false;
+        }
+        let current = match &self.reply_id {
+            Some(id) => Some(id.as_str()),
+            None => self.messages.last().map(|last| last.id.as_str()),
+        };
+        current == Some(message.id.as_str())
+    }
+
+    /// Runs the failed turn again (RC-CHAT-CONTROLLER-1.4): a new reply in place of the failed
+    /// one, or, when the failed run continued an earlier reply, that reply as it stood,
+    /// continued again. Nothing happens while a reply runs or when the reply did not fail.
+    pub fn retry(&mut self) {
+        self.retry_message(None);
+    }
+
+    /// Retries only when `message_id` is the failed reply (`onRetry`).
+    pub fn retry_message(&mut self, message_id: Option<&str>) {
+        self.drain();
+        let Some(index) = self.current_reply_index() else {
+            return;
+        };
+        let reply = self.messages[index].clone();
+        if !self.can_retry(&reply) || message_id.is_some_and(|id| id != reply.id) {
+            return;
+        }
+        let base = self
+            .last_run
+            .as_ref()
+            .filter(|last| last.reply_id == reply.id)
+            .and_then(|last| last.base_parts.clone());
+        match base {
+            Some(parts) => self.continue_reply(ChatMessageData { parts, ..reply }),
+            None => self.restart_reply(&reply.id),
+        }
+    }
+
+    /// Edits the conversation as it stands, such as to add a reaction or older messages; the
+    /// running reply, the queue and the uploads carry on (`updateMessages`,
+    /// RC-CHAT-CONTROLLER-3.3). An edit that changes what a requested call does is refused and
+    /// fails that reply; one that takes away a part the stream awaits fails the run.
+    pub fn update_messages(&mut self, update: impl FnOnce(&mut Vec<ChatMessageData>)) {
+        self.drain();
+        let mut next = self.messages.clone();
+        update(&mut next);
+        if let Some(changed) = reply::find_changed_approval(&self.requests, &next) {
+            let outcome = ChatReplyOutcome::Error(self.failure_text.clone());
+            let running = self
+                .run
+                .as_ref()
+                .filter(|run| run.reply_id == changed)
+                .and(self.run_serial());
+            if let Some(serial) = running {
+                self.end_run(serial, &outcome);
+            } else {
+                self.continuations.remove(&changed);
+                self.call_starts.remove(&changed);
+                if let Some(index) = self.index_of(&changed) {
+                    end_chat_reply(
+                        &mut self.messages[index],
+                        &outcome,
+                        &ChatStreamContext::default(),
+                    );
+                }
+            }
+            return;
+        }
+        reply::remember_requests(&mut self.requests, &next);
+        self.messages = next;
+        self.refresh_history();
+        self.check_awaited_targets();
+    }
+
+    /// Adds the assistant's reaction to a message, or takes it back; with `participant_id`,
+    /// another participant's, such as another agent's (`setReaction`, RC-CHAT-CONTROLLER-1.8).
+    pub fn set_reaction(&mut self, reaction: ChatControllerReaction) {
+        self.drain();
+        let change = ChatReactionChange {
+            emoji: reaction.emoji,
+            participant_id: reaction
+                .participant_id
+                .unwrap_or_else(|| self.assistant.clone()),
+            reacted: reaction.reacted,
+        };
+        set_message_reaction(&mut self.messages, &reaction.message_id, &change);
+    }
+
+    /// Replaces the conversation, such as to clear it or load another one, and drops at once
+    /// what the old one owned: the running reply, its waiters, the queue and its edit, the
+    /// composer's files and their uploads, the retry record and the tools always allowed
+    /// (`resetConversation`, RC-CHAT-CONTROLLER-3.3).
+    pub fn reset_conversation(&mut self, messages: Vec<ChatMessageData>) {
+        self.abandon_run();
+        self.abort_uploads();
+        self.requests.clear();
+        reply::remember_requests(&mut self.requests, &messages);
+        self.last_run = None;
+        self.continuations.clear();
+        self.call_starts.clear();
+        self.editing_queued = None;
+        self.held_for_edit = false;
+        self.messages = messages;
+        self.conversation = self.ids.next();
+        self.own_allowed.clear();
+        self.pending = false;
+        self.reply_id = None;
+        self.queue.clear();
+        self.attachments.clear();
+        self.refresh_history();
+    }
+
+    /// The name of the tool whose call `target` waits for the reader's decision.
+    fn waiting_tool(&self, target: &ChatRequestTarget) -> Option<String> {
+        let message = self
+            .messages
+            .iter()
+            .find(|message| message.id == target.message_id)?;
+        if reply::is_closed(message) {
+            return None;
+        }
+        message.parts.iter().find_map(|part| match part {
+            ChatPart::ToolCall(tool)
+                if tool.call.id == target.part_id && is_awaiting_reader(part) =>
+            {
+                Some(tool.call.name.clone())
+            }
+            _ => None,
+        })
+    }
+
+    fn approve_with(&mut self, target: &ChatRequestTarget, decision: ApprovalDecision) {
+        // A result can take the request away before it is answered.
+        self.drain();
+        let Some(name) = self.waiting_tool(target) else {
+            return;
+        };
+        if decision == ApprovalDecision::Always && !self.always_allowed().contains(&name) {
+            let mut next = self.always_allowed().to_vec();
+            next.push(name);
+            if self.held_allowed.is_none() {
+                self.own_allowed.clone_from(&next);
+            }
+            if let Some(change) = self.on_allowed_change.as_mut() {
+                change(&next);
+            }
+        }
+        let response = ChatReaderResponse::Approval {
+            decision,
+            reason: None,
+            auto_approved: false,
+        };
+        self.respond(target, response, true);
+    }
+
+    /// Lets the tool call run once (`onApprove`, RC-CHAT-CONTROLLER-2.1).
+    pub fn approve(&mut self, target: &ChatRequestTarget) {
+        self.approve_with(target, ApprovalDecision::Approved);
+    }
+
+    /// Lets the tool call run, and its tool run from then on without asking (`onAlwaysAllow`,
+    /// RC-CHAT-CONTROLLER-2.3).
+    pub fn always_allow(&mut self, target: &ChatRequestTarget) {
+        self.approve_with(target, ApprovalDecision::Always);
+    }
+
+    /// Refuses the tool call, with the reader's reason (`onDeny`).
+    pub fn deny(&mut self, target: &ChatRequestTarget, reason: Option<String>) {
+        let response = ChatReaderResponse::Approval {
+            decision: ApprovalDecision::Denied,
+            reason,
+            auto_approved: false,
+        };
+        self.respond(target, response, true);
+    }
+
+    /// Records the reader's answers to the question card (`onAnswerQuestion`).
+    pub fn answer_question(
+        &mut self,
+        target: &ChatRequestTarget,
+        answers: Vec<ChatQuestionAnswer>,
+    ) {
+        let response = ChatReaderResponse::Question {
+            status: ChatQuestionStatus::Answered,
+            answers,
+        };
+        self.respond(target, response, true);
+    }
+
+    /// Dismisses the question card (`onDismissQuestion`).
+    pub fn dismiss_question(&mut self, target: &ChatRequestTarget) {
+        let response = ChatReaderResponse::Question {
+            status: ChatQuestionStatus::Dismissed,
+            answers: Vec::new(),
+        };
+        self.respond(target, response, true);
+    }
+}

@@ -44,6 +44,8 @@ mod chat;
 #[cfg(feature = "conversation")]
 mod chat_activity;
 #[cfg(feature = "conversation")]
+mod chat_controller;
+#[cfg(feature = "conversation")]
 mod chat_conversation;
 #[cfg(feature = "conversation")]
 mod chat_effort_slider;
@@ -290,6 +292,12 @@ pub use chat_activity::{
     ActivityResponse, ChatPlan, ChatPlanStep, ChatReasoning, ChatStatusLine, ChatSteps,
     ChatToolKind, PlanStepStatus, ReasoningFormat, ReasoningStatus, StatusLineActivity,
     StatusLineIcon, StepsAction,
+};
+#[cfg(feature = "conversation")]
+pub use chat_controller::{
+    ChatController, ChatControllerReaction, ChatFile, ChatReaderResponse, ChatReplyEnded,
+    ChatSendContext, ChatSendFn, ChatSendOptions, ChatUploadContext, ChatUploadFn,
+    ChatUploadResult, ChatWaiter, is_awaiting_reader,
 };
 #[cfg(feature = "conversation")]
 pub use chat_conversation::{ChatMessageData, set_message_reaction};

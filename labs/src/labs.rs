@@ -242,6 +242,8 @@ pub enum Lab {
     ChatModelPicker,
     /// Chat stream.
     ChatStream,
+    /// Chat controller.
+    ChatController,
     /// The chat.
     Chat,
     /// The chat list.
@@ -499,6 +501,7 @@ impl Lab {
         Self::ChatMessageActions,
         Self::ChatModelPicker,
         Self::ChatStream,
+        Self::ChatController,
         Self::Chat,
         Self::ChatList,
         Self::NumberField,
@@ -679,6 +682,7 @@ impl Lab {
             Self::ChatMessageActions => "chat-message-actions",
             Self::ChatModelPicker => "chat-model-picker",
             Self::ChatStream => "chat-stream",
+            Self::ChatController => "chat-controller",
             Self::Chat => "chat",
             Self::ChatList => "chat-list",
             Self::NumberField => "number-field",
@@ -865,6 +869,7 @@ impl Lab {
             Self::ChatMessageActions => "Chat message actions",
             Self::ChatModelPicker => "Chat model picker",
             Self::ChatStream => "Chat stream",
+            Self::ChatController => "Chat controller",
             Self::Chat => "Chat",
             Self::ChatList => "Chat list",
             Self::NumberField => "Number field",
@@ -1200,6 +1205,9 @@ impl Lab {
                 "Choosing the model and its reasoning effort from a composer control."
             }
             Self::ChatStream => "A streamed reply folded event by event into a message's parts.",
+            Self::ChatController => {
+                "A chat whose conversation, replies, queue, approvals, history and uploads a controller keeps."
+            }
             Self::Chat => {
                 "A conversation in one widget: header, transcript, thinking line, composer and disclaimer."
             }
@@ -1545,6 +1553,9 @@ impl Lab {
                 conversation_labs::chat_model_picker(ui, &mut state.conversation);
             }
             Self::ChatStream => conversation_labs::chat_stream(ui, &mut state.conversation),
+            Self::ChatController => {
+                crate::chat_controller_lab::chat_controller(ui, &mut state.conversation.controller);
+            }
             Self::Chat => conversation_labs::chat(ui, &mut state.conversation),
             Self::ChatList => conversation_labs::chat_list(ui, &mut state.conversation),
             Self::NumberField => number_field_lab::number_field(ui, &mut state.number_field),

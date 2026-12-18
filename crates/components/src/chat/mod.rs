@@ -38,6 +38,7 @@ const MODIFIER_OPTION: &str = "chat-send-with-modifier";
 
 type Slot<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 type Controls<'a> = Box<dyn FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a>;
+type RetryCheck<'a> = Box<dyn Fn(&ChatMessageData) -> bool + 'a>;
 
 /// What a chat reported this frame. The host owns the conversation: it applies what the reader
 /// did and answers sends with [`Chat::submission`].
@@ -87,6 +88,10 @@ pub struct ChatResponse {
     pub attachment_removed: Option<String>,
     /// A failed composer file whose Retry was pressed, by id (`onRetryAttachment`).
     pub attachment_retried: Option<String>,
+    /// The queued message the reader began editing, or `None` when the edit ended
+    /// (`onQueuedEditChange`): a host holds that message back meanwhile, from the queue and
+    /// from Steer (RC-CHAT-4.5).
+    pub queued_edit_changed: Option<Option<String>>,
     /// A "+" menu item the reader chose.
     pub menu: Option<ComposerMenuEvent>,
     /// The transcript asks for older messages (`onLoadOlder`).
@@ -153,6 +158,7 @@ impl ChatResponse {
             dropped: Vec::new(),
             attachment_removed: None,
             attachment_retried: None,
+            queued_edit_changed: None,
             menu: None,
             load_older: false,
             read: None,
@@ -271,6 +277,8 @@ pub struct Chat<'a> {
     participants: &'a [ChatParticipant],
     current_user: &'a str,
     conversation: Option<&'a str>,
+    session: Option<&'a str>,
+    can_retry: Option<RetryCheck<'a>>,
     preset: ChatPreset,
     assistant: Option<bool>,
     title: Option<String>,
@@ -342,6 +350,8 @@ impl<'a> Chat<'a> {
             participants,
             current_user,
             conversation: None,
+            session: None,
+            can_retry: None,
             preset: ChatPreset::None,
             assistant: None,
             title: None,
@@ -413,6 +423,21 @@ impl<'a> Chat<'a> {
             sends_now: false,
             insertions: None,
         }
+    }
+
+    /// Starts the chat's view afresh whenever `key` changes, even when the conversation and its
+    /// message ids stay the same (`sessionKey`, RC-CHAT-1.10): the reply, edit and expansion
+    /// choices of the old one never carry over.
+    pub fn session(mut self, key: &'a str) -> Self {
+        self.session = Some(key);
+        self
+    }
+
+    /// Which failed messages offer Retry, with [`Chat::retries`] (`canRetry`, RC-CHAT-2.1); by
+    /// default every failed one.
+    pub fn can_retry(mut self, check: impl Fn(&ChatMessageData) -> bool + 'a) -> Self {
+        self.can_retry = Some(Box::new(check));
+        self
     }
 
     /// Ctrl+Enter sends at once while a reply runs, ahead of the queue (`onSendNow`).
@@ -925,7 +950,8 @@ impl<'a> Chat<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat", &self.id_salt));
-        let conversation = hash_of(self.conversation.unwrap_or(""));
+        let conversation = hash_of(self.conversation.unwrap_or(""))
+            ^ self.session.map_or(0, |key| hash_of(key).rotate_left(1));
         let state_id = id.with("state");
         // Taken out and put back at the end, so its maps are not cloned every frame.
         let mut state: State = ui.data_mut(|d| d.remove_temp(state_id)).unwrap_or_default();
@@ -947,6 +973,7 @@ impl<'a> Chat<'a> {
             self.sends_now = false;
         }
         let now = ui.input(|i| i.time);
+        let queued_edit_before = state.editing_queued.clone();
         self.settle(&mut state, now);
         let assistant = self.is_assistant();
         let total = self.height.unwrap_or_else(|| ui.available_height());
@@ -1103,6 +1130,9 @@ impl<'a> Chat<'a> {
         if (bottom - state.bottom_height).abs() > 0.5 {
             state.bottom_height = bottom;
             ui.ctx().request_repaint();
+        }
+        if state.editing_queued != queued_edit_before {
+            out.queued_edit_changed = Some(state.editing_queued.clone());
         }
         ui.data_mut(|d| d.insert_temp(state_id, state));
         out

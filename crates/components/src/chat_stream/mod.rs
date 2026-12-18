@@ -19,6 +19,9 @@ use crate::{
 /// How long the part or call with an id has run, in milliseconds.
 pub type ElapsedFn = dyn Fn(&str) -> Option<u64>;
 
+/// How long the part or call with an id has run, borrowing what it reads.
+pub type Elapsed<'a> = dyn Fn(&str) -> Option<u64> + 'a;
+
 /// What the reducer reads besides the event: the reader's settings and the clock
 /// (`ChatStreamContext`).
 #[derive(Clone, Copy, Default)]
@@ -27,7 +30,7 @@ pub struct ChatStreamContext<'a> {
     pub always_allowed: &'a [String],
     /// How long the reasoning part or tool call `id` has run, in milliseconds, for those the
     /// stream does not time.
-    pub elapsed: Option<&'a ElapsedFn>,
+    pub elapsed: Option<&'a Elapsed<'a>>,
 }
 
 impl fmt::Debug for ChatStreamContext<'_> {
@@ -101,6 +104,10 @@ pub enum ChatStreamEvent {
         id: String,
         /// What "Always allow" covers.
         scope_label: Option<String>,
+        /// The stream waits for the decision through
+        /// [`ChatSendContext::wait_for`](crate::ChatSendContext::wait_for) (`await`); else the
+        /// turn ends with the request waiting and the decision continues the reply.
+        awaits: bool,
     },
     /// Asks the reader the questions of the card `id` (`question`).
     Question {
@@ -108,6 +115,9 @@ pub enum ChatStreamEvent {
         id: String,
         /// The questions.
         questions: Vec<ChatQuestionItem>,
+        /// The stream waits for the answers through
+        /// [`ChatSendContext::wait_for`](crate::ChatSendContext::wait_for) (`await`).
+        awaits: bool,
     },
     /// Adds the plan `id`, or replaces its title and steps (`plan`).
     Plan {
@@ -221,7 +231,9 @@ pub fn reduce_chat_stream(
                     .or_else(|| context.elapsed(id));
             }
         }
-        ChatStreamEvent::ApprovalRequest { id, scope_label } => {
+        ChatStreamEvent::ApprovalRequest {
+            id, scope_label, ..
+        } => {
             if let Some(call) = tool_call(parts, id) {
                 let auto = context.always_allowed.contains(&call.name);
                 call.status = if auto {
@@ -236,7 +248,7 @@ pub fn reduce_chat_stream(
                 });
             }
         }
-        ChatStreamEvent::Question { id, questions } => add_part(
+        ChatStreamEvent::Question { id, questions, .. } => add_part(
             parts,
             ChatPart::Question(ChatQuestionData {
                 id: id.clone(),

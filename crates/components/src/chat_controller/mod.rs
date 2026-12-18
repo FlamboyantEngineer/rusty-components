@@ -1,0 +1,361 @@
+//! The chat controller: the conversation, its streaming reply, the queue of follow-ups, the
+//! reader's responses, prompt history and uploads, kept for a [`Chat`](crate::Chat) over a
+//! host's send function (`useChatController`, `specs/CHAT-CONTROLLER.md`).
+//!
+//! The host's send function streams the assistant's reply as [`ChatStreamEvent`]s through a
+//! [`ChatSendContext`]; the controller folds them into the reply with
+//! [`reduce_chat_stream`](crate::reduce_chat_stream) when it polls, once a frame. It has no backend
+//! of its own.
+
+mod chat;
+mod engine;
+mod reply;
+mod run;
+mod transport;
+mod uploads;
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::hash::{BuildHasher as _, Hasher as _};
+use std::sync::mpsc::{self, Receiver, Sender};
+
+pub use reply::is_awaiting_reader;
+pub use transport::{
+    ChatFile, ChatReaderResponse, ChatReplyEnded, ChatSendContext, ChatSendFn, ChatUploadContext,
+    ChatUploadFn, ChatUploadResult, ChatWaiter,
+};
+
+use crate::{
+    AttachmentData, ChatMessageData, ChatQueuedMessage, ComposerMessage, chat_prompts, strings,
+};
+use reply::Requests;
+use run::{LastRun, Run};
+use transport::{UploadReport, Wake};
+use uploads::Upload;
+
+/// How [`ChatController::send`] and [`ChatController::send_now`] take a message
+/// (`ChatSendOptions`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChatSendOptions {
+    /// Sends a blank message without files too, as when context the host adds carries the
+    /// request. The chat's composer sends this way.
+    pub allows_empty: bool,
+}
+
+/// A reaction the controller sets: the assistant's unless it names another participant
+/// (`ChatControllerReaction`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatControllerReaction {
+    /// The message reacted to.
+    pub message_id: String,
+    /// The emoji.
+    pub emoji: String,
+    /// Whether the participant now reacts with it.
+    pub reacted: bool,
+    /// Who reacts; the assistant by default.
+    pub participant_id: Option<String>,
+}
+
+type Clock = Box<dyn Fn() -> jiff::Timestamp>;
+type AllowedChange = Box<dyn FnMut(&[String])>;
+
+/// The replies waiting to continue once the running one ends, in the order their responses came,
+/// each with the parts responded to.
+#[derive(Debug, Default)]
+struct Continuations(Vec<(String, HashSet<String>)>);
+
+impl Continuations {
+    fn contains(&self, id: &str) -> bool {
+        self.0.iter().any(|(key, _)| key == id)
+    }
+
+    fn get(&self, id: &str) -> Option<&HashSet<String>> {
+        self.0
+            .iter()
+            .find_map(|(key, targets)| (key == id).then_some(targets))
+    }
+
+    fn entry(&mut self, id: &str) -> &mut HashSet<String> {
+        let index = self
+            .0
+            .iter()
+            .position(|(key, _)| key == id)
+            .unwrap_or_else(|| {
+                self.0.push((id.to_owned(), HashSet::new()));
+                self.0.len() - 1
+            });
+        &mut self.0[index].1
+    }
+
+    fn remove(&mut self, id: &str) {
+        self.0.retain(|(key, _)| key != id);
+    }
+
+    fn keys(&self) -> Vec<String> {
+        self.0.iter().map(|(key, _)| key.clone()).collect()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// Ids unique across sessions, so stored messages never clash with new ones: a counter after
+/// 16 random hexadecimal digits (`createIdFactory`).
+#[derive(Debug)]
+struct Ids {
+    prefix: String,
+    count: u64,
+}
+
+impl Ids {
+    fn new() -> Self {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_usize(std::ptr::from_ref(&hasher).addr());
+        Self {
+            prefix: format!("chat-{:016x}", hasher.finish()),
+            count: 0,
+        }
+    }
+
+    fn next(&mut self) -> String {
+        self.count += 1;
+        format!("{}-{}", self.prefix, self.count)
+    }
+}
+
+/// A chat's state over the host's send function (`useChatController`, RC-CHAT-CONTROLLER-1):
+/// the messages with their streaming reply, stop, retry, errors, a queue of follow-ups,
+/// approvals, questions, the reader's prompt history and uploads.
+///
+/// Each frame, poll it, draw the chat it sets up and hand the chat's response back:
+///
+/// ```ignore
+/// controller.poll(ui.ctx());
+/// let response = controller.chat("assistant", &participants).height(560.0).show(ui);
+/// controller.apply(&response);
+/// ```
+pub struct ChatController {
+    current_user: String,
+    assistant: String,
+    send_fn: ChatSendFn,
+    upload_fn: Option<ChatUploadFn>,
+    clock: Clock,
+    failure_text: String,
+    held_allowed: Option<Vec<String>>,
+    on_allowed_change: Option<AllowedChange>,
+    wake: Wake,
+    ids: Ids,
+    serial: u64,
+
+    messages: Vec<ChatMessageData>,
+    conversation: String,
+    pending: bool,
+    reply_id: Option<String>,
+    queue: Vec<ChatQueuedMessage>,
+    attachments: Vec<AttachmentData>,
+    own_allowed: Vec<String>,
+    history: Vec<ComposerMessage>,
+
+    run: Option<Run>,
+    requests: Requests,
+    continuations: Continuations,
+    /// First events of unfinished calls, by reply then call id, in milliseconds.
+    call_starts: HashMap<String, HashMap<String, i64>>,
+    editing_queued: Option<String>,
+    held_for_edit: bool,
+    last_run: Option<LastRun>,
+    uploads: HashMap<String, Upload>,
+    upload_reports: Receiver<(String, u64, UploadReport)>,
+    upload_sender: Sender<(String, u64, UploadReport)>,
+}
+
+impl fmt::Debug for ChatController {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatController")
+            .field("current_user", &self.current_user)
+            .field("assistant", &self.assistant)
+            .field("messages", &self.messages.len())
+            .field("pending", &self.pending)
+            .field("queue", &self.queue)
+            .field("attachments", &self.attachments)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChatController {
+    /// A controller for `current_user` (`currentUserId`) talking with `assistant`
+    /// (`assistantId`), streaming each reply through `send`.
+    pub fn new(
+        current_user: impl Into<String>,
+        assistant: impl Into<String>,
+        send: impl FnMut(&[ChatMessageData], ChatSendContext) + 'static,
+    ) -> Self {
+        let mut ids = Ids::new();
+        let conversation = ids.next();
+        let (upload_sender, upload_reports) = mpsc::channel();
+        Self {
+            current_user: current_user.into(),
+            assistant: assistant.into(),
+            send_fn: Box::new(send),
+            upload_fn: None,
+            clock: Box::new(jiff::Timestamp::now),
+            failure_text: strings::CHAT_REPLY_FAILED.to_owned(),
+            held_allowed: None,
+            on_allowed_change: None,
+            wake: Wake::default(),
+            ids,
+            serial: 0,
+            messages: Vec::new(),
+            conversation,
+            pending: false,
+            reply_id: None,
+            queue: Vec::new(),
+            attachments: Vec::new(),
+            own_allowed: Vec::new(),
+            history: Vec::new(),
+            run: None,
+            requests: Requests::new(),
+            continuations: Continuations::default(),
+            call_starts: HashMap::new(),
+            editing_queued: None,
+            held_for_edit: false,
+            last_run: None,
+            uploads: HashMap::new(),
+            upload_reports,
+            upload_sender,
+        }
+    }
+
+    /// The conversation at first (`initialMessages`).
+    #[must_use]
+    pub fn messages_at_first(mut self, messages: Vec<ChatMessageData>) -> Self {
+        reply::remember_requests(&mut self.requests, &messages);
+        self.messages = messages;
+        self.refresh_history();
+        self
+    }
+
+    /// Uploads the files the reader attaches (`upload`); without it, the reader cannot attach
+    /// files.
+    #[must_use]
+    pub fn upload(mut self, upload: impl FnMut(ChatFile, ChatUploadContext) + 'static) -> Self {
+        self.upload_fn = Some(Box::new(upload));
+        self
+    }
+
+    /// The wall clock that dates the messages the controller adds and times reasoning and tool
+    /// calls (the provider's `getNow`); `jiff::Timestamp::now` by default. On the web without
+    /// a clock of jiff's, give one.
+    #[must_use]
+    pub fn clock(mut self, clock: impl Fn() -> jiff::Timestamp + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    /// Receives the tools the reader always allows when Always allow adds one
+    /// (`onAlwaysAllowedChange`).
+    #[must_use]
+    pub fn on_always_allowed_change(mut self, change: impl FnMut(&[String]) + 'static) -> Self {
+        self.on_allowed_change = Some(Box::new(change));
+        self
+    }
+
+    /// Holds the tools the reader always allows (`alwaysAllowed`, controlled), or `None` to
+    /// let the controller keep them until [`ChatController::reset_conversation`].
+    pub fn set_always_allowed(&mut self, tools: Option<Vec<String>>) {
+        self.held_allowed = tools;
+    }
+
+    /// The conversation, with its streaming reply.
+    pub fn messages(&self) -> &[ChatMessageData] {
+        &self.messages
+    }
+
+    /// Whether a reply is running (`isPending`).
+    pub fn is_pending(&self) -> bool {
+        self.pending
+    }
+
+    /// The messages waiting for the running reply to end.
+    pub fn queue(&self) -> &[ChatQueuedMessage] {
+        &self.queue
+    }
+
+    /// What the assistant is doing while its reply runs, such as `Searching recipes…`
+    /// (`statusText`).
+    pub fn status_text(&self) -> Option<&str> {
+        if !self.pending {
+            return None;
+        }
+        self.current_reply_index()
+            .and_then(|index| self.messages[index].status_text.as_deref())
+    }
+
+    /// The reader's messages, oldest first, for the composer's Up-arrow recall (`history`,
+    /// RC-CHAT-CONTROLLER-1.6).
+    pub fn history(&self) -> &[ComposerMessage] {
+        &self.history
+    }
+
+    /// The files the composer holds for the next message.
+    pub fn attachments(&self) -> &[AttachmentData] {
+        &self.attachments
+    }
+
+    /// Identifies the conversation: it changes on every reset, even when the new one reuses
+    /// every id (`sessionKey`).
+    pub fn session_key(&self) -> &str {
+        &self.conversation
+    }
+
+    /// The tools the reader always allows: the host's, else the controller's own.
+    pub fn always_allowed(&self) -> &[String] {
+        self.held_allowed.as_deref().unwrap_or(&self.own_allowed)
+    }
+
+    /// The reader's participant id.
+    pub fn current_user(&self) -> &str {
+        &self.current_user
+    }
+
+    /// The assistant's participant id.
+    pub fn assistant(&self) -> &str {
+        &self.assistant
+    }
+
+    fn now(&self) -> jiff::Timestamp {
+        (self.clock)()
+    }
+
+    fn now_ms(&self) -> i64 {
+        self.now().as_millisecond()
+    }
+
+    fn refresh_history(&mut self) {
+        let next = chat_prompts(&self.messages, &self.current_user);
+        if next != self.history {
+            self.history = next;
+        }
+    }
+
+    fn index_of(&self, id: &str) -> Option<usize> {
+        self.messages.iter().rposition(|message| message.id == id)
+    }
+}
+
+impl Drop for ChatController {
+    /// Stops the running reply and the uploads, as when the hook's component unmounts.
+    fn drop(&mut self) {
+        if let Some(run) = self.run.take() {
+            run.shared.stop();
+        }
+        for upload in self.uploads.values() {
+            upload.attempt.stop();
+        }
+    }
+}

@@ -11,9 +11,10 @@ a pure function of the reply, the event and a `ChatStreamContext` (the tools the
 allows and a clock for durations). `end_chat_reply` settles a reply that finished, was stopped or
 failed; `cancel_unfinished_calls` cancels its running calls once nothing will continue it.
 
-Not ported: the controller (`useChatController`: sending, the queue, steering, retries, waiting
-for the reader, stream adapters); the chat widget takes the reducer's output. `Reaction` events
-leave the reply unchanged: the host applies them with `set_message_reaction`.
+The [Chat Controller](CHAT-CONTROLLER.md) folds a host's stream with this reducer and keeps the
+conversation; a host that keeps it itself uses the reducer directly. `Reaction` events leave the
+reply unchanged: the controller, or the host, applies them with `set_message_reaction`.
+`ApprovalRequest` and `Question` carry `awaits` (`await`), which only the controller reads.
 
 ## RC-CHAT-STREAM-1 Message model
 

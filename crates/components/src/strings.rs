@@ -1635,6 +1635,9 @@ pub const JUMP_TO_UNREAD: &str = "Jump";
 pub const LOADING_OLDER_MESSAGES: &str = "Loading older messages";
 /// `chatMessageDeleted`: replaces the content of a deleted message.
 pub const CHAT_MESSAGE_DELETED: &str = "Message deleted";
+/// `chatReplyFailed`: the error of a reply that failed without saying why.
+pub const CHAT_REPLY_FAILED: &str = "The reply could not be finished.";
+
 /// `chatStopped`: marks a reply the reader stopped before it finished.
 pub const CHAT_STOPPED: &str = "Stopped";
 /// `chatNewMessages`: marks where the messages the reader has not seen begin.
