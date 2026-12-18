@@ -17,7 +17,7 @@ use rusty_theme::{Theme, Weight};
 pub use header::ChatHeader;
 pub use model::{
     ChatOutgoingMessage, ChatParticipant, ChatPreset, ChatProgressAction, ChatQueueOperation,
-    ChatQueuedMessage, ParticipantKind, ThinkingUntil,
+    ChatQueuedMessage, ParticipantKind, ThinkingUntil, chat_prompts,
 };
 use model::{complete_files, editable_text, has_written_text, read_message_text, to_excerpt};
 
@@ -306,6 +306,7 @@ pub struct Chat<'a> {
     pending: bool,
     submission: Submission,
     history: &'a [ComposerMessage],
+    history_given: bool,
     slash_commands: &'a [ComposerSuggestion],
     accepts_files: bool,
     attachments: &'a [AttachmentData],
@@ -391,6 +392,7 @@ impl<'a> Chat<'a> {
             pending: false,
             submission: Submission::Idle,
             history: &[],
+            history_given: false,
             slash_commands: &[],
             accepts_files: false,
             attachments: &[],
@@ -816,9 +818,11 @@ impl<'a> Chat<'a> {
     }
 
     /// The reader's earlier messages, oldest first, which Up recalls in an assistant chat
-    /// (`history`).
+    /// (`history`). Without it, Up recalls the reader's messages in the chat, as
+    /// [`chat_prompts`] lists them (RC-CHAT-4.2).
     pub fn history(mut self, history: &'a [ComposerMessage]) -> Self {
         self.history = history;
+        self.history_given = true;
         self
     }
 
@@ -1378,6 +1382,7 @@ impl<'a> Chat<'a> {
         let with_modifier = self.sends_with_modifier.unwrap_or(state.with_modifier);
         let pending = self.pending && self.drives_assistant();
         let commands = self.chat_commands();
+        let prompts: Vec<ComposerMessage>;
         let mut composer = MessageComposer::new(self.id_salt_for("composer"))
             .chat_style()
             .assistant_preset(self.preset == ChatPreset::Assistant)
@@ -1434,8 +1439,13 @@ impl<'a> Chat<'a> {
         let queued_edit = self.queue_changes && !self.queue.is_empty();
         if queued_edit || !assistant {
             composer = composer.edit_last(queued_edit || self.commands.edit);
-        } else {
+        } else if self.history_given {
             composer = composer.history(self.history);
+        } else {
+            // Without the host's history, the reader's own messages are recalled, as the
+            // controller's `composer.history` lists them (RC-CHAT-4.2).
+            prompts = chat_prompts(self.messages, self.current_user);
+            composer = composer.history(&prompts);
         }
         if let Some(message) = editing_queued {
             composer = composer.edit(

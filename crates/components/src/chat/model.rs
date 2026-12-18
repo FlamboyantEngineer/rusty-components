@@ -252,6 +252,40 @@ pub(crate) fn editable_text(message: &ChatMessageData) -> Option<ComposerMessage
     })
 }
 
+/// Every message the reader wrote, oldest first, as the composer recalls it (`listPrompts`):
+/// deleted messages are left out, and a message's text parts are joined by a blank line with
+/// their pills moved to their place in the joined text (RC-CHAT-4.2).
+pub fn chat_prompts(messages: &[ChatMessageData], current_user: &str) -> Vec<ComposerMessage> {
+    messages
+        .iter()
+        .filter(|m| m.author_id.as_deref() == Some(current_user) && !m.deleted)
+        .filter_map(read_prompt)
+        .collect()
+}
+
+/// A message's text parts as one composer message, none when it has no text.
+fn read_prompt(message: &ChatMessageData) -> Option<ComposerMessage> {
+    let mut prompt = ComposerMessage::default();
+    for part in &message.parts {
+        let ChatPart::Text(part) = part else { continue };
+        if part.text.is_empty() {
+            continue;
+        }
+        if !prompt.text.is_empty() {
+            prompt.text.push_str("\n\n");
+        }
+        let offset = prompt.text.len();
+        prompt
+            .tokens
+            .extend(part.tokens.iter().map(|token| MessageToken {
+                range: token.range.start + offset..token.range.end + offset,
+                ..token.clone()
+            }));
+        prompt.text.push_str(&part.text);
+    }
+    (!prompt.text.is_empty()).then_some(prompt)
+}
+
 /// Whether a streaming reply waits for the reader: a call asks for approval or a question card
 /// waits for answers (RC-CHAT-1.2).
 pub(crate) fn awaits_reader(message: &ChatMessageData) -> bool {
