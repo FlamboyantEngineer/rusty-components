@@ -567,7 +567,10 @@ fn draw_toast(
     let card = ui.interact(rect, id, if swipe { Sense::DRAG } else { Sense::hover() });
     if swipe && !closing {
         if card.dragged() {
-            ui.data_mut(|data| data.insert_temp(drag_id, travel + card.drag_delta().x));
+            // `drag_delta` reads the context's input, so it is read before `data_mut` takes the
+            // context's lock: reading it inside the closure would lock the context twice.
+            let moved = travel + card.drag_delta().x;
+            ui.data_mut(|data| data.insert_temp(drag_id, moved));
         }
         if card.drag_stopped() {
             // Released 50 px or more toward the end: dismissed (RC-TOAST-4.2).
