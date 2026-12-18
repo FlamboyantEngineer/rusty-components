@@ -100,7 +100,9 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **4.3** Pills: a pill draws as one atomic pill (the accent tinted subtly, medium weight), the
   caret steps over it whole, and an edit that cuts into it (Backspace right after it, Delete
   right before it) removes it whole and announces "Maria Santos removed" politely. Pills move
-  with edits before them.
+  with edits before them. A pill's background covers only the rows its text reaches: a pill
+  wrapped whole to the next row draws nothing at the end of the row before, and a pill broken
+  across rows draws one piece a row.
 - **4.4** Mention and command completions: with `mentions` or `commands`
   (`ComposerSuggestion`: id, label, description, initials, color key, `runs`), typing `@` or `/` at a
   line's start or after a space opens a list ("Suggestions") of the suggestions whose label the

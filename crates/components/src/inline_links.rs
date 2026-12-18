@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use egui::{
     CornerRadius, CursorIcon, Galley, Id, Pos2, Rect, Sense, Ui, WidgetInfo, accesskit::Role,
-    epaint::text::cursor::CCursor, pos2,
+    epaint::text::CharIndex, pos2,
 };
 use rusty_theme::Theme;
 
@@ -19,20 +19,27 @@ pub(crate) struct InlineLink {
     pub(crate) text: String,
 }
 
-/// The rectangles a range of characters covers in a galley, one per row.
+/// The rectangles a range of characters covers in a galley, one per row it takes width on.
+/// Reading the rows rather than cursor positions keeps a range that wraps whole to the next row
+/// off the end of the row before (a cursor at a wrap belongs to the earlier row).
 pub(crate) fn link_rects(galley: &Galley, chars: &Range<usize>) -> Vec<Rect> {
-    let mut rects: Vec<Rect> = Vec::new();
-    for index in chars.clone() {
-        let start = galley.pos_from_cursor(CCursor::new(index));
-        let end = galley.pos_from_cursor(CCursor::new(index + 1));
-        if (start.top() - end.top()).abs() > 0.5 {
-            continue;
+    let mut rects = Vec::new();
+    let mut row_start = 0;
+    for row in &galley.rows {
+        let count = row.char_count_excluding_newline().0;
+        let from = chars.start.max(row_start);
+        let to = chars.end.min(row_start + count);
+        if from < to {
+            let left = row.pos.x + row.x_offset(CharIndex(from - row_start));
+            let right = row.pos.x + row.x_offset(CharIndex(to - row_start));
+            if right - left >= 0.5 {
+                rects.push(Rect::from_min_max(
+                    pos2(left, row.min_y()),
+                    pos2(right, row.max_y()),
+                ));
+            }
         }
-        let rect = Rect::from_min_max(start.min, pos2(end.max.x, start.max.y));
-        match rects.last_mut() {
-            Some(last) if (last.top() - rect.top()).abs() < 0.5 => *last = last.union(rect),
-            _ => rects.push(rect),
-        }
+        row_start += row.char_count_including_newline().0;
     }
     rects
 }

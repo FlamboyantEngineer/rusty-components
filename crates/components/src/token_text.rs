@@ -10,14 +10,14 @@ use std::ops::Range;
 
 use egui::{
     Color32, CornerRadius, FontId, Galley, Pos2, Rect, Shape,
-    text::{CCursor, LayoutJob, TextFormat},
+    text::{LayoutJob, TextFormat},
 };
 
 // The composers' editing helpers.
 #[cfg(feature = "conversation")]
 use crate::text_mask::MaskEdit;
 #[cfg(feature = "conversation")]
-use egui::text::CCursorRange;
+use egui::text::{CCursor, CCursorRange};
 #[cfg(feature = "conversation")]
 use rusty_theme::{Theme, Weight};
 
@@ -153,21 +153,9 @@ pub(crate) fn pill_shapes(
         if token.range.end > text.len() {
             continue;
         }
-        let start = galley.pos_from_cursor(CCursor::new(char_index(text, token.range.start)));
-        let end = galley.pos_from_cursor(CCursor::new(char_index(text, token.range.end)));
-        // A token wrapped across rows draws one piece a row.
-        let rows = if (start.top() - end.top()).abs() < 0.5 {
-            vec![Rect::from_min_max(
-                start.min,
-                egui::pos2(end.min.x, start.max.y),
-            )]
-        } else {
-            vec![
-                Rect::from_min_max(start.min, egui::pos2(galley.rect.right(), start.max.y)),
-                Rect::from_min_max(egui::pos2(galley.rect.left(), end.min.y), end.max),
-            ]
-        };
-        for rect in rows {
+        let first = char_index(text, token.range.start);
+        let last = char_index(text, token.range.end);
+        for rect in crate::inline_links::link_rects(galley, &(first..last)) {
             let rect = Rect::from_center_size(
                 rect.center(),
                 egui::vec2(rect.width(), rect.height().min(row_height)),
@@ -292,6 +280,67 @@ mod tests {
         assert_eq!(removed, vec!["Ana".to_owned()]);
         // Typing elsewhere is left alone.
         assert_eq!(repair_edit(old, "Hi @[Ana](1) there!", &tokens), None);
+    }
+
+    /// Lays `text` out with its tokens at `width` and returns the galley and the pills.
+    fn pills_at(text: &str, tokens: &[Token], width: f32) -> (std::sync::Arc<Galley>, Vec<Rect>) {
+        let ctx = egui::Context::default();
+        let mut out = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let look = TokenLook::new(&Theme::of(ui), &FontId::proportional(14.0), Color32::BLACK);
+            let measure = |font: &FontId, c: char| ui.fonts_mut(|fonts| fonts.glyph_width(font, c));
+            let mut job = token_job(text, tokens, &look, &measure);
+            job.wrap.max_width = width;
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let rects = pill_shapes(&galley, Pos2::ZERO, text, tokens, &look)
+                .into_iter()
+                .map(|shape| shape.visual_bounding_rect())
+                .collect();
+            out = Some((galley, rects));
+        });
+        output.textures_delta.clear();
+        out.unwrap()
+    }
+
+    #[test]
+    fn a_pill_wrapped_whole_to_the_next_row_draws_nothing_on_the_row_before() {
+        // RC-MESSAGE-COMPOSER-4.3: the second mention starts the second row.
+        let text = "Review @[first-board.layout](1) and @[second-board.layout](2) together";
+        let tokens = vec![
+            token(text, "@[first-board.layout](1)"),
+            token(text, "@[second-board.layout](2)"),
+        ];
+        let (_, wide) = pills_at(text, &tokens, 2000.0);
+        let one_row = wide[1].height();
+        // Narrow enough that the second mention cannot follow "and" on the first row.
+        let width = wide[1].left() + 4.0;
+        let (galley, pills) = pills_at(text, &tokens, width);
+        assert!(galley.rows.len() >= 2, "the text wraps");
+        assert_eq!(pills.len(), 2, "one pill a mention: {pills:?}");
+        let second_row = galley.rows[1].min_y();
+        assert!(
+            pills[0].bottom() <= second_row + 0.5,
+            "first pill on row one"
+        );
+        assert!(
+            pills[1].top() >= second_row - 0.5,
+            "second pill only on row two"
+        );
+        assert!((pills[1].height() - one_row).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_pill_broken_across_rows_draws_one_piece_a_row() {
+        // RC-MESSAGE-COMPOSER-4.3: a mention whose name has spaces may break inside it.
+        let text = "@[alpha beta gamma delta epsilon zeta eta theta](1)";
+        let tokens = vec![token(
+            text,
+            "@[alpha beta gamma delta epsilon zeta eta theta](1)",
+        )];
+        let (_, wide) = pills_at(text, &tokens, 2000.0);
+        let (galley, pills) = pills_at(text, &tokens, wide[0].width() / 3.0);
+        assert!(galley.rows.len() >= 3, "the mention spans three rows");
+        assert_eq!(pills.len(), galley.rows.len(), "{pills:?}");
     }
 
     #[test]
