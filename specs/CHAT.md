@@ -48,8 +48,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   ratings or Apply, no reasoning, tool call, question or plan parts, every message inset.
   `Assistant` hides avatars and names, in the messages and the header (`show_header_identity`
   defaults to false, so a header shows only a title the host gives and its buttons), keeps the reader's messages inset and replies full
-  width, shows Thinking… until the reply has content and keeps activity closed. A host's own
-  option wins.
+  width, shows Thinking… until the reply has content and keeps activity closed; a model picker
+  placed with `controls.model_picker` takes the submenus menu style (RC-CHAT-MODEL-PICKER-5.1).
+  A host's own option wins.
 - **1.7** A non-empty `disclaimer` draws last, in small muted text, centred and wrapping.
 - **1.8** The transcript is virtualized (RC-CHAT-TRANSCRIPT-1.6) unless `virtualized(false)`:
   only messages near the view draw, plus the one whose action menu or dialog is open. The chat's

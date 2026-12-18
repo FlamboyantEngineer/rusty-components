@@ -5,7 +5,9 @@ use egui::{
     Align2, Color32, Id, InnerResponse, Key, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
     Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, SubMenu},
-    pos2, vec2,
+    pos2,
+    text::LayoutJob,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -32,9 +34,10 @@ pub struct MenuItem {
     size: Size,
     trailing: Option<String>,
     highlight: bool,
-    badge: Option<String>,
+    chips: Vec<crate::Badge>,
     end_badge: Option<crate::Badge>,
     focusable_disabled: bool,
+    check_at_end: bool,
 }
 
 impl MenuItem {
@@ -53,15 +56,30 @@ impl MenuItem {
             size: Size::Md,
             trailing: None,
             highlight: false,
-            badge: None,
+            chips: Vec::new(),
             end_badge: None,
             focusable_disabled: false,
+            check_at_end: false,
         }
     }
 
     /// A small info badge after the label, such as "New" (RC-MENU-2.5).
     pub fn badge(mut self, badge: impl Into<String>) -> Self {
-        self.badge = Some(badge.into());
+        self.chips.push(crate::Badge::new(badge).tone(Tone::Info));
+        self
+    }
+
+    /// A chip after the label, drawn small: a badge of any tone, with its glyph, such as
+    /// "Recommended" or a usage warning (RC-MENU-2.7). Chips follow one another.
+    pub fn chip(mut self, chip: crate::Badge) -> Self {
+        self.chips.push(chip.size(Size::Sm));
+        self
+    }
+
+    /// Draws the check at the row's end instead of before the label, so a menu mixing checkable
+    /// rows and plain ones starts every label at the same place (RC-MENU-2.8).
+    pub fn check_at_end(mut self, at_end: bool) -> Self {
+        self.check_at_end = at_end;
         self
     }
 
@@ -176,23 +194,29 @@ impl Widget for MenuItem {
                 )
             });
         // A checkable row with a glyph keeps both: the check, then the glyph (RC-MENU-2.4).
-        let both = self.glyph.is_some() && self.checked.is_some();
+        let lead_check = self.checked.is_some() && !self.check_at_end;
+        let both = self.glyph.is_some() && lead_check;
         let lead = if both {
             LEAD * 2.0
-        } else if self.glyph.is_some() || self.checked.is_some() || self.inset {
+        } else if self.glyph.is_some() || lead_check || self.inset {
             LEAD
         } else {
             0.0
         };
-        // `<Badge size="sm" tone="info">` after the label and a space.
-        let badge = self.badge.as_ref().map(|text| {
-            crate::Badge::new(text.as_str())
-                .size(Size::Sm)
-                .tone(Tone::Info)
-        });
-        let badge_size = badge.as_ref().map(|badge| badge.desired_size(ui));
-        let badge_width = badge_size.map_or(0.0, |size| size.x + 6.0);
+        // `<Badge size="sm">` chips after the label, each after a space.
+        let chip_sizes: Vec<Vec2> = self
+            .chips
+            .iter()
+            .map(|chip| chip.desired_size(ui))
+            .collect();
+        let badge_width: f32 = chip_sizes.iter().map(|size| size.x + 6.0).sum();
         let arrow = if self.submenu { 14.0 + 8.0 } else { 0.0 };
+        // `.ui-menu-item__check { order: 1 }`: a 16 px check and the row's 8 px gap.
+        let end_check = if self.checked.is_some() && self.check_at_end {
+            16.0 + 8.0
+        } else {
+            0.0
+        };
         let end_badge_size = self.end_badge.as_ref().map(|badge| badge.desired_size(ui));
         let end_width = end_text.as_ref().map_or(0.0, |text| text.size().x + 24.0)
             + end_badge_size.map_or(0.0, |size| size.x + 24.0);
@@ -210,7 +234,8 @@ impl Widget for MenuItem {
                     .as_ref()
                     .map_or(0.0, |description| description.size().x),
             ) + end_width
-                + arrow;
+                + arrow
+                + end_check;
         let width = content_width + padding_x * 2.0;
         let sense = if enabled {
             Sense::click()
@@ -275,7 +300,7 @@ impl Widget for MenuItem {
             if let Some(glyph) = self.glyph {
                 glyph.paint(painter, slot(x + LEAD, 16.0), fade(base));
             }
-        } else if self.checked == Some(true) {
+        } else if lead_check && self.checked == Some(true) {
             Glyph::Check.paint(painter, slot(x, 16.0), fade(theme.accent_ink()));
         } else if let Some(glyph) = self.glyph {
             glyph.paint(painter, slot(x, 16.0), fade(base));
@@ -283,12 +308,11 @@ impl Widget for MenuItem {
         x += lead;
         let label_width = label.size().x;
         painter.galley(pos2(x, top), label.clone(), fade(base));
-        if let (Some(badge), Some(size)) = (badge, badge_size) {
-            let rect = Rect::from_min_size(
-                pos2(x + label_width + 6.0, label_center_y - size.y / 2.0),
-                size,
-            );
-            badge.paint(ui, rect);
+        let mut chip_x = x + label_width + 6.0;
+        for (chip, size) in self.chips.iter().zip(&chip_sizes) {
+            let rect = Rect::from_min_size(pos2(chip_x, label_center_y - size.y / 2.0), *size);
+            chip.paint(ui, rect);
+            chip_x += size.x + 6.0;
         }
         if let Some(description) = description {
             let color = if highlighted { base } else { theme.muted() };
@@ -299,6 +323,14 @@ impl Widget for MenuItem {
             );
         }
         let mut end = rect.max.x - padding_x;
+        if end_check > 0.0 {
+            if self.checked == Some(true) {
+                let check =
+                    Rect::from_center_size(pos2(end - 8.0, label_center_y), Vec2::splat(16.0));
+                Glyph::Check.paint(painter, check, fade(theme.accent_ink()));
+            }
+            end -= end_check;
+        }
         if self.submenu {
             let glyph_rect =
                 Rect::from_center_size(pos2(end - 7.0, label_center_y), Vec2::splat(14.0));
@@ -428,6 +460,34 @@ impl<'u> Menu<'u> {
         info_labeled(&response, Role::Heading, true, text.text());
         self.ui.painter().galley(
             pos2(rect.min.x + 8.0, rect.min.y + 4.0),
+            text,
+            theme.muted(),
+        );
+    }
+
+    /// Info text at the head of a section, after its title or alone, such as what the section's
+    /// choices trade: muted, wrapping at a reading width instead of widening the menu, and read
+    /// as a label (`MenuSection` `description`, RC-MENU-2.9).
+    pub fn description(&mut self, text: impl Into<String>) {
+        let theme = Theme::of(self.ui);
+        // `.ui-menu-section__description { max-width: 34ch }` at the xs size.
+        let wrap = (self.ui.available_width() - 16.0).clamp(120.0, 240.0);
+        let job = LayoutJob::simple(
+            text.into(),
+            theme.font(theme.tokens.font_size_xs, Weight::Regular),
+            theme.muted(),
+            wrap,
+        );
+        let text = self.ui.fonts_mut(|fonts| fonts.layout_job(job));
+        // `.ui-menu-section__header { padding: 4px 8px 2px }`, 6px above a leading description.
+        let response = self.ui.allocate_response(
+            vec2(text.size().x + 16.0, text.size().y + 8.0),
+            Sense::hover(),
+        );
+        let rect = response.rect;
+        info_labeled(&response, Role::Label, true, text.text());
+        self.ui.painter().galley(
+            pos2(rect.min.x + 8.0, rect.min.y + 5.0),
             text,
             theme.muted(),
         );

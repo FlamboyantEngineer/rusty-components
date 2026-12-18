@@ -3104,10 +3104,27 @@ struct PickerSamples {
     controlled_effort: Option<String>,
     events: Vec<String>,
     disabled: bool,
+    /// The order of the assistant-style pickers' parts, as an index into `PART_ORDERS`.
+    order: usize,
+    slider_order: usize,
 }
 
+/// The orders the lab offers for the menu's parts, named as the segmented choice shows them.
+const PART_ORDERS: [(&str, [rusty_components::ChatModelPickerPart; 3]); 3] = {
+    use rusty_components::ChatModelPickerPart::{Effort, Models, More};
+    [
+        ("models, effort, more", [Models, Effort, More]),
+        ("effort, models, more", [Effort, Models, More]),
+        ("more, models, effort", [More, Models, Effort]),
+    ]
+};
+
+/// Info text the labs show at the head of the efforts and of the More models.
+const LAB_EFFORT_INFO: &str = "More effort gives more thorough replies, but takes longer.";
+const LAB_MORE_MODELS_INFO: &str = "Older and preview models.";
+
 fn lab_models() -> Vec<rusty_components::ChatModelOption> {
-    use rusty_components::{ChatModelOption, Glyph};
+    use rusty_components::{ChatModelChip, ChatModelOption, Glyph, Tone};
     vec![
         ChatModelOption::new("swift", "Swift")
             .description("Quick answers to short questions")
@@ -3120,18 +3137,19 @@ fn lab_models() -> Vec<rusty_components::ChatModelOption> {
         ChatModelOption::new("deep", "Deep")
             .description("Long, careful problems")
             .glyph(Glyph::BookOpen)
-            .badge("New")
+            .chip(ChatModelChip::new("New").tone(Tone::Info))
             .efforts(["medium", "high"])
             .default_effort("high"),
         ChatModelOption::new("classic", "Classic")
             .glyph(Glyph::Clock)
+            .group(rusty_components::ChatModelGroup::More)
             .disabled(Some("Retired last month")),
     ]
 }
 
 /// The chat lab's models, as ui-components' Chat lab lists them (`labModels`): no glyphs.
 fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
-    use rusty_components::ChatModelOption;
+    use rusty_components::{ChatModelChip, ChatModelGroup, ChatModelOption, Tone};
     vec![
         ChatModelOption::new("swift", "Swift")
             .description("Quick answers to everyday questions")
@@ -3142,30 +3160,54 @@ fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
             .default_effort("medium"),
         ChatModelOption::new("deep", "Deep")
             .description("Careful reasoning for hard problems")
-            .badge("New")
+            .chip(ChatModelChip::new("New").tone(Tone::Info))
             .efforts(["medium", "high"])
             .default_effort("high"),
         ChatModelOption::new("classic", "Classic")
             .description("Answers straight away, without reasoning")
+            .group(ChatModelGroup::More)
             .efforts(Vec::<String>::new()),
         ChatModelOption::new("max", "Max")
-            .badge("Preview")
+            .chip(ChatModelChip::new("Preview").tone(Tone::Info))
+            .group(ChatModelGroup::More)
             .disabled(Some("Not available in this workspace")),
     ]
 }
 
 fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
-    use rusty_components::ChatEffortOption;
+    use rusty_components::{ChatEffortOption, ChatModelChip, Glyph, Tone};
     vec![
         ChatEffortOption::new("low", "Low").description("Fastest replies"),
-        ChatEffortOption::new("medium", "Medium").description("A balance of speed and depth"),
-        ChatEffortOption::new("high", "High").description("Most thorough"),
+        ChatEffortOption::new("medium", "Medium")
+            .description("A balance of speed and depth")
+            .chip(ChatModelChip::new("Recommended")),
+        ChatEffortOption::new("high", "High")
+            .description("Takes longer, thinks harder")
+            .chip(
+                ChatModelChip::new("2× usage")
+                    .tone(Tone::Warning)
+                    .glyph(Glyph::WarningTriangle),
+            ),
     ]
+}
+
+/// A segmented choice of the parts' order.
+fn order_choice(ui: &mut Ui, order: &mut usize) {
+    ui.add(
+        rusty_components::SegmentedChoice::new(
+            order,
+            PART_ORDERS
+                .iter()
+                .enumerate()
+                .map(|(index, (name, _))| (index, *name)),
+        )
+        .size(rusty_components::Size::Sm),
+    );
 }
 
 /// The chat model picker lab.
 pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
-    use rusty_components::ChatModelPicker;
+    use rusty_components::{ChatEffortDisplay, ChatModelMenuStyle, ChatModelPicker};
     let samples = state.pickers.get_or_insert_with(|| PickerSamples {
         controlled: Some("deep".to_owned()),
         controlled_effort: Some("high".to_owned()),
@@ -3176,7 +3218,7 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "In a composer",
-        "The picker sits among the composer's controls. Its menu lists the models with their descriptions, a badge and an unavailable model's reason, then the efforts the chosen model takes. Choosing a model that does not take the effort moves it to the model's default.",
+        "The picker sits among the composer's controls. Its menu lists the models with their descriptions and chips, then the efforts the chosen model takes with theirs, then More models with an unavailable model and its reason. Choosing a model that does not take the effort moves it to the model's default.",
         |ui| {
             let mut changes = Vec::new();
             let disabled = samples.disabled;
@@ -3197,6 +3239,39 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
                 .show(ui);
             ui.add(Switch::new(&mut samples.disabled, "Disable the composer"));
             samples.events.extend(changes);
+        },
+    );
+    section(
+        ui,
+        "Assistant style",
+        "menu_style(Submenus), the default in an assistant chat: the common models come alone, then an Effort row showing the current effort, whose submenu leads with info text and lists the efforts with their chips, then More models. Change the order of the three parts with the control.",
+        |ui| {
+            order_choice(ui, &mut samples.order);
+            let _ = ChatModelPicker::new("lab-submenus-picker", &models)
+                .efforts(&efforts)
+                .default_model("balanced")
+                .menu_style(ChatModelMenuStyle::Submenus)
+                .order(&PART_ORDERS[samples.order].1)
+                .effort_info(LAB_EFFORT_INFO)
+                .more_models_info(LAB_MORE_MODELS_INFO)
+                .show(ui);
+        },
+    );
+    section(
+        ui,
+        "Effort slider",
+        "effort_display(Slider): the effort is a slider with a step per effort the model takes, in the menu's popup, below the menu, or above it when the effort comes first. The arrow keys or a press on the track move it without closing the menu. Choose Swift, which takes no effort, and the slider goes.",
+        |ui| {
+            order_choice(ui, &mut samples.slider_order);
+            let _ = ChatModelPicker::new("lab-slider-picker", &models)
+                .efforts(&efforts)
+                .default_model("balanced")
+                .menu_style(ChatModelMenuStyle::Submenus)
+                .effort_display(ChatEffortDisplay::Slider)
+                .order(&PART_ORDERS[samples.slider_order].1)
+                .effort_info(LAB_EFFORT_INFO)
+                .more_models_info(LAB_MORE_MODELS_INFO)
+                .show(ui);
         },
     );
     section(
@@ -3871,7 +3946,9 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                                 &models,
                             )
                             .efforts(&efforts)
-                            .default_model("balanced"),
+                            .default_model("balanced")
+                            .effort_info(LAB_EFFORT_INFO)
+                            .more_models_info(LAB_MORE_MODELS_INFO),
                         );
                     })
                     .show(ui);

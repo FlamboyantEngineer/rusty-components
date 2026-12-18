@@ -28,21 +28,23 @@ classes and caller attributes.
 ## RC-CHAT-MODEL-PICKER-2 Menu
 
 - **2.1** Sections: the menu opens above the trigger's start (below when there is no room), at
-  least 280 px wide: a section headed "Model" with a row per model, then, while the current model
-  takes an effort, a section headed "Effort" with a row per effort it takes. Each section is a
-  single choice whose current row is checked.
+  least 280 px wide (200 px in the submenus style): a section headed "Model" with a row per model
+  of the `Common` group, then, while the current model takes an effort, a section headed
+  "Effort" with a row per effort it takes, then, while a model is in the `More` group, a "More
+  models" row (RC-CHAT-MODEL-PICKER-5.1). Each section is a single choice whose current row is
+  checked; a part with nothing to show is left out.
 
 ## RC-CHAT-MODEL-PICKER-3 Rows
 
 - **3.1** Choosing an available model or an effort reports it, closes the menu and returns focus
   to the trigger; Escape or a press outside closes it.
-- **3.2** Models: a row shows the model's glyph, its label, a small info badge with `badge`, and
-  its description. An unavailable model (`disabled`) shows its reason in place of its description
+- **3.2** Models: a row shows the model's glyph, its label followed by its `chip`s (small badges
+  of their tone and glyph, RC-MENU-2.7), its description and its `shortcut` at the row's end. An unavailable model (`disabled`) shows its reason in place of its description
   (its description without one), stays reachable by keyboard, and cannot be chosen: a press changes
   nothing, reports nothing and leaves the menu open.
 - **3.3** Efforts: a model takes the efforts its `efforts` ids name, in the picker's order: all of
   them when it names none, none when its list is empty, and none for any model without picker
-  efforts. An effort's row shows its label and description.
+  efforts. An effort's row shows its label, its chips and its description.
 
 ## RC-CHAT-MODEL-PICKER-4 State
 
@@ -59,3 +61,27 @@ classes and caller attributes.
 - **4.3** Held choice: the uncontrolled model and effort live in egui's memory, under `persist_key`
   when given and persisted with the `persistence` feature. A controlled value is never stored; a
   stored one no longer listed, available or taken falls back as above.
+
+## RC-CHAT-MODEL-PICKER-5 Layout (UIC-CHAT-23.5 to UIC-CHAT-23.8)
+
+- **5.1** Submenus style: `menu_style(Submenus)` leaves the common models unheaded and makes the
+  efforts, while the model takes one and they are rows, an "Effort" row ending in the current
+  effort's label that opens a submenu of the efforts. In both styles the `More` models are a
+  "More models" row, ending in the current model's label while it is one of them, that opens a
+  submenu of them. Choosing in a submenu reports it and closes the whole menu. In the submenus
+  style a separator stands between the parts and every check sits at the row's end
+  (RC-MENU-2.8). Without `menu_style`, a picker a chat with the assistant preset places through
+  `controls.model_picker` takes the submenus style; any other takes sections.
+- **5.2** Order: `order` sets the order of the parts (`Models`, `Effort`, `More`); each is drawn
+  once, at its first place, and the parts it leaves out follow in that default order.
+- **5.3** Effort slider: `effort_display(Slider)` draws the efforts the model takes, while it
+  takes one, as a slider in the menu's popup instead of rows: above the menu when `Effort` comes
+  first in the order, below it otherwise, apart by a separator. A header shows "Effort" (muted)
+  and the current effort's label; the 20 px rounded track has a dot per step, a fill up to the
+  current one and a 24 px round thumb (`.ui-chat-model-picker__slider-*`). It is a slider named
+  "Effort" whose value is the effort's label. A press or drag on the track, or the arrow keys,
+  Home and End while it has focus, choose the effort at that step, report it and keep the menu
+  open. A model that takes one effort shows it disabled.
+- **5.4** Info text: `models_info`, `effort_info` and `more_models_info` lead their part with
+  muted, wrapping info text (RC-MENU-2.9): the common models, the efforts' section or submenu,
+  the More models submenu; the slider shows `effort_info` below its track.

@@ -1,11 +1,15 @@
 //! Behaviour of the widgets, driven through their accessibility tree as a user would: by role and
 //! label, with clicks and keys.
 
+use egui::accesskit::Toggled;
 use egui::{Key, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
-    Button, Checkbox, DropdownMenu, Radio, SegmentedChoice, Select, Shortcut, Switch, Tabs,
-    ToggleButton,
+    Badge, Button, Checkbox, DropdownMenu, MenuItem, Radio, SegmentedChoice, Select, Shortcut,
+    Switch, Tabs, ToggleButton, Tone,
 };
 
 #[derive(Default)]
@@ -216,6 +220,40 @@ fn dropdown_menu_opens_reports_and_closes() {
     harness.run();
     assert_eq!(harness.state().chosen, Some("Undo"));
     assert!(harness.query_by_label("Undo").is_none());
+}
+
+// RC-MENU-2.7, 2.8, 2.9: chips follow the label, a check may sit at the row's end, and info
+// text leads a section as a label.
+#[test]
+fn menu_chips_end_checks_and_info_text() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = DropdownMenu::new("Effort").show(ui, |menu| {
+            menu.section("Effort");
+            menu.description("More effort takes longer.");
+            let _ = menu.add(
+                MenuItem::new("Low")
+                    .checked(false)
+                    .check_at_end(true)
+                    .chip(Badge::new("Fast")),
+            );
+            let _ = menu.add(
+                MenuItem::new("Medium")
+                    .checked(true)
+                    .check_at_end(true)
+                    .chip(Badge::new("Recommended"))
+                    .chip(Badge::new("2× usage").tone(Tone::Warning)),
+            );
+            let _ = menu.add(MenuItem::new("Plain"));
+        });
+    });
+    harness.get_by_label("Effort").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "More effort takes longer.");
+    let low = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Low");
+    assert_eq!(low.accesskit_node().toggled(), Some(Toggled::False));
+    let medium = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Medium");
+    assert_eq!(medium.accesskit_node().toggled(), Some(Toggled::True));
+    harness.get_by_role_and_label(Role::MenuItem, "Plain");
 }
 
 // RC-SELECT-1.1, 1.2: the select shows the current option and picks another from its list.
