@@ -310,8 +310,9 @@ pub use chat_model_picker::{
 pub use chat_parts::{
     AppliedCode, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart, ChatPart, ChatParts,
     ChatPartsExpansion, ChatPartsResponse, ChatPlanPart, ChatReasoningPart, ChatRequestTarget,
-    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, RenderPartFn, TextStatus,
-    ToolDecision, ToolGrouping, ToolRenderFn, ToolReplaces,
+    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolGroup,
+    ChatToolGroupLabels, RenderPartFn, TextStatus, ToolDecision, ToolGroupLabelsFn, ToolGrouping,
+    ToolRenderFn, ToolReplaces,
 };
 #[cfg(feature = "conversation")]
 pub use chat_question::{

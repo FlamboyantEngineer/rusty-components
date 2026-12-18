@@ -3770,8 +3770,10 @@ impl ChatSamples {
         people[1].reactions = vec![ChatReaction::by("👍", ["ana", "me"])];
         people[2].delivery = Some(ChatDelivery::Read);
         people[3].reply_to = Some("p3".to_owned());
+        let mut assistant = vec![question, answer];
+        assistant.extend(tool_group_history());
         Self {
-            assistant: vec![question, answer],
+            assistant,
             people,
             streaming: None,
             hold: false,
@@ -3844,28 +3846,141 @@ fn chat_participants() -> Vec<rusty_components::ChatParticipant> {
     ]
 }
 
-/// The reply the lab's assistant streams to each question.
+/// A group that only reads and searches inspects: "Inspecting…", then "Inspected", led by the
+/// search glyph; other groups keep their default labels (`toolGroupLabels`).
+fn lab_tool_group_labels(
+    group: &rusty_components::ChatToolGroup,
+) -> Option<rusty_components::ChatToolGroupLabels> {
+    group
+        .kinds
+        .iter()
+        .all(|kind| matches!(kind, ChatToolKind::Read | ChatToolKind::Search))
+        .then(|| rusty_components::ChatToolGroupLabels {
+            running: Some("Inspecting…".to_owned()),
+            complete: Some("Inspected".to_owned()),
+            glyph_kind: Some(ChatToolKind::Search),
+        })
+}
+
+/// A finished tool call of `kind` for the seeded replies.
+fn done_call(id: &str, name: &str, target: &str, kind: ChatToolKind) -> rusty_components::ChatPart {
+    use rusty_components::{
+        ChatPart, ChatToolCallPart, ToolCallData, ToolCallStatus, ToolGrouping,
+    };
+    let mut call = ToolCallData::new(id, name);
+    call.target = Some(target.to_owned());
+    call.kind = kind;
+    call.status = ToolCallStatus::Succeeded;
+    ChatPart::ToolCall(ChatToolCallPart {
+        call,
+        grouping: ToolGrouping::Auto,
+        default_expanded: None,
+    })
+}
+
+/// An inspection the host labels, then a mixed group that keeps the default labels, each between
+/// the reply's text.
+fn tool_group_history() -> [rusty_components::ChatMessageData; 4] {
+    use rusty_components::{ChatMessageData, ChatPart};
+    [
+        chat_message(
+            "groups-q1",
+            Some("me"),
+            "2026-03-02T10:00:00Z",
+            "Is the ferry on Sunday in the notes?",
+        ),
+        ChatMessageData::new(
+            "groups-r1",
+            Some("assistant"),
+            "2026-03-02T10:00:20Z",
+            vec![
+                ChatPart::text("Let me look through the trip notes."),
+                done_call(
+                    "groups-search",
+                    "search_notes",
+                    "ferry Sunday",
+                    ChatToolKind::Search,
+                ),
+                done_call(
+                    "groups-read",
+                    "read_file",
+                    "trip-notes.md",
+                    ChatToolKind::Read,
+                ),
+                ChatPart::text("Yes: the notes have the 9:40 ferry on Sunday, two seats."),
+            ],
+        ),
+        chat_message(
+            "groups-q2",
+            Some("me"),
+            "2026-03-02T10:02:00Z",
+            "Move it to the 11:10 one, please.",
+        ),
+        ChatMessageData::new(
+            "groups-r2",
+            Some("assistant"),
+            "2026-03-02T10:02:30Z",
+            vec![
+                ChatPart::text("I will find the line and change it."),
+                done_call("groups-find", "search_notes", "9:40", ChatToolKind::Search),
+                done_call(
+                    "groups-edit",
+                    "edit_file",
+                    "trip-notes.md",
+                    ChatToolKind::Edit,
+                ),
+                ChatPart::text("Done: the notes now say the 11:10 ferry."),
+            ],
+        ),
+    ]
+}
+
+/// The reply the lab's assistant streams to each question: a line, then a group of tool calls
+/// (search and read, plus an edit when the question asks to change, move or edit something),
+/// then the answer.
 fn chat_reply_script(question: &str) -> Vec<rusty_components::ChatStreamEvent> {
     use rusty_components::{ChatStreamEvent as E, ToolCallEvent};
-    let mut script = vec![
-        E::Status("Looking at the trail notes…".to_owned()),
-        E::ToolCall(ToolCallEvent {
-            id: format!("search-{}", question.len()),
-            name: "search_notes".to_owned(),
+    let asked = question.to_lowercase();
+    let edits = ["change", "move", "edit"]
+        .iter()
+        .any(|word| asked.contains(word));
+    let mut script: Vec<E> = "Let me look through the trail notes. "
+        .split_inclusive(' ')
+        .map(|word| E::TextDelta(word.to_owned()))
+        .collect();
+    script.push(E::Status("Looking at the trail notes…".to_owned()));
+    let mut kinds = vec![
+        ("search_notes", ChatToolKind::Search),
+        ("read_file", ChatToolKind::Read),
+    ];
+    if edits {
+        kinds.push(("edit_file", ChatToolKind::Edit));
+    }
+    for (index, (name, kind)) in kinds.into_iter().enumerate() {
+        let id = format!("{name}-{}-{index}", question.len());
+        script.push(E::ToolCall(ToolCallEvent {
+            id: id.clone(),
+            name: name.to_owned(),
             target: Some(question.chars().take(32).collect()),
-            kind: Some(ChatToolKind::Search),
+            kind: Some(kind),
             ..ToolCallEvent::default()
-        }),
-        E::ToolResult {
-            id: format!("search-{}", question.len()),
+        }));
+        // Each call runs for a moment (the script plays one event every 60 ms).
+        script.extend((0..20).map(|_| E::Status("Looking at the trail notes…".to_owned())));
+        script.push(E::ToolResult {
+            id,
             result: Some("3 notes".to_owned()),
             error: None,
-            duration_ms: Some(260),
-        },
-        E::Status(String::new()),
-    ];
-    let answer = "Here is what I found: the coastal path is about twelve kilometres a day, with \
-        a café at each end. Start early to catch the low tide at the second cove.";
+            duration_ms: Some(1_200),
+        });
+    }
+    script.push(E::Status(String::new()));
+    let answer = if edits {
+        "Changed: the notes now start the walk at the second cove."
+    } else {
+        "Here is what I found: the coastal path is about twelve kilometres a day, with \
+        a café at each end. Start early to catch the low tide at the second cove."
+    };
     script.extend(
         answer
             .split_inclusive(' ')
@@ -3906,7 +4021,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Assistant chat",
-        "The assistant preset with its defaults, as ui-components' Presets lab shows it: replies run full width without avatars, the thinking line shows until the reply has content, and its steps fold. Send a question to stream a reply; Stop ends it (Hold the reply keeps it running). Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header shows no title or avatars, only its buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host. Typing /settings in the composer (or picking it in the + menu) opens the same AI settings.",
+        "The assistant preset with its defaults, as ui-components' Presets lab shows it: replies run plain and full width without avatars while the reader's messages stay in bubbles, the thinking line shows until the reply has content, and its steps fold into one parent between the reply's text. The host labels each group of tool calls with tool_group_labels: a group that only searches and reads shows Inspecting… led by the animated search glyph, then Inspected with the still magnifying glass (still, with the spinner, under reduced motion); a group that also edits keeps Working… and its summary. No status line repeats a running group. Send a question to stream a reply (ask to change or move something for a mixed group); Stop ends it (Hold the reply keeps it running). Sends while it runs are queued above the composer: steer, edit, move or remove them; the + menu holds the commands and the sending options. The header shows no title or avatars, only its buttons, right to left: New chat, history, AI settings and the search, which finds words in the conversation; the others report to the host. Typing /settings in the composer (or picking it in the + menu) opens the same AI settings.",
         |ui| {
             let pending = samples.streaming.is_some();
             let commands = [
@@ -3922,6 +4037,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 rusty_components::Chat::new("lab-chat-assistant", &samples.assistant, &pair, "me")
                     .conversation("trip")
                     .preset(rusty_components::ChatPreset::Assistant)
+                    .tool_group_labels(&lab_tool_group_labels)
                     .now(CHAT_NOW)
                     .height(560.0)
                     .composer(true)

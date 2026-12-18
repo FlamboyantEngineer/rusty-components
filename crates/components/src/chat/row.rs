@@ -50,19 +50,7 @@ pub(super) fn draw(
     } else {
         TimePlacement::None
     };
-    let (variant, width) = if system {
-        (ChatVariant::Bubble, None)
-    } else if sent {
-        (
-            display.sent_variant,
-            display.sent_width.or(preset_width(chat, true)),
-        )
-    } else {
-        (
-            display.received_variant,
-            display.received_width.or(preset_width(chat, false)),
-        )
-    };
+    let (variant, width) = message_look(chat, origin);
     let caret = display.streaming_caret
         && chat.preset != super::ChatPreset::Standard
         && !sent
@@ -184,6 +172,9 @@ pub(super) fn draw(
             .dismisses_questions(chat.commands.dismiss && drives_assistant(chat))
             .animated_tool_glyphs(chat.animated_tool_glyphs)
             .expansion(expansion);
+        if let Some(labels) = chat.tool_group_labels {
+            part_view = part_view.tool_group_labels(labels);
+        }
         if let Some(expands) = chat
             .expands_activity
             .or_else(|| assistant_preset(chat).then_some(false))
@@ -278,6 +269,34 @@ fn assistant_preset(chat: &Chat<'_>) -> bool {
 /// feedback and Apply (RC-CHAT-1.6).
 fn drives_assistant(chat: &Chat<'_>) -> bool {
     chat.preset != super::ChatPreset::Standard
+}
+
+/// The variant and width of a message from `origin`: the host's, else the preset's, else a
+/// bubble at the message's own width; an assistant's replies are plain under its preset and the
+/// reader's stay in bubbles (RC-CHAT-1.6). A notice keeps the defaults.
+pub(super) fn message_look(
+    chat: &Chat<'_>,
+    origin: ChatOrigin,
+) -> (ChatVariant, Option<ChatWidth>) {
+    let display = &chat.display;
+    match origin {
+        ChatOrigin::System => (ChatVariant::Bubble, None),
+        ChatOrigin::Sent => (
+            display.sent_variant.unwrap_or(ChatVariant::Bubble),
+            display.sent_width.or(preset_width(chat, true)),
+        ),
+        ChatOrigin::Received => {
+            let preset = if assistant_preset(chat) {
+                ChatVariant::Plain
+            } else {
+                ChatVariant::Bubble
+            };
+            (
+                display.received_variant.unwrap_or(preset),
+                display.received_width.or(preset_width(chat, false)),
+            )
+        }
+    }
 }
 
 /// The preset's width for the reader's messages or everyone else's.
@@ -375,7 +394,19 @@ fn thinking(
         ThinkingUntil::Text
     });
     let _ = assistant;
-    if message.parts.is_empty() || message.status_text.is_some() {
+    if message.parts.is_empty() {
+        return Some((None, StatusLineActivity::Thinking));
+    }
+    // Until content, a running group at the reply's end says what it does itself (RC-CHAT-3.2).
+    if until == ThinkingUntil::Content
+        && matches!(
+            crate::chat_parts::group_chat_parts(&message.parts).last(),
+            Some(crate::chat_parts::PartsItem::Steps { .. })
+        )
+    {
+        return None;
+    }
+    if message.status_text.is_some() {
         return Some((message.status_text.clone(), StatusLineActivity::Thinking));
     }
     let latest_text = matches!(message.parts.last(), Some(ChatPart::Text(_)));

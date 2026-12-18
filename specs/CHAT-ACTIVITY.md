@@ -55,6 +55,12 @@ attributes.
   first letter in upper case. Without actions, by how long the run took ("Worked for 12 s",
   "Worked for a moment").
 - **2.4** Reader's choice: as for reasoning (1.5).
+- **2.6** Labels and lead glyph (`completeLabel`, `glyphKind`): `.complete_label(label)` labels
+  the run once it ended, in place of its actions' summary. `.glyph_kind(kind)` leads the line with
+  that kind's glyph in place of the first action's: while the run goes on, its animated glyph
+  ([RC-GLYPH-3.4](GLYPHS.md)) with no busy indicator after the label, and once it ended its still
+  glyph. Where the glyph cannot move (`Edit`, `.animates_glyph(false)`, reduced motion) the still
+  glyph leads and the busy indicator stays after the label (2.2).
 
 ## RC-CHAT-ACTIVITY-3 Plan
 

@@ -10,9 +10,9 @@ use egui_kittest::{
 use rusty_components::{
     AppliedCode, ChatPart, ChatParts, ChatPartsExpansion, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart, ChatRequestTarget, ChatSource,
-    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolKind, MessageToken,
-    QuestionSelection, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval, ToolCallData,
-    ToolCallStatus, ToolGrouping,
+    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolGroup,
+    ChatToolGroupLabels, ChatToolKind, MessageToken, QuestionSelection, ReasoningFormat,
+    ReasoningStatus, TokenKind, ToolApproval, ToolCallData, ToolCallStatus, ToolGrouping,
 };
 
 struct Host {
@@ -341,4 +341,112 @@ fn answers_a_question_part() {
             part_id: "ask".to_owned(),
         }]
     );
+}
+
+/// A group that only reads and searches inspects; others keep their defaults.
+fn inspection(group: &ChatToolGroup) -> Option<ChatToolGroupLabels> {
+    group
+        .kinds
+        .iter()
+        .all(|kind| matches!(kind, ChatToolKind::Read | ChatToolKind::Search))
+        .then(|| ChatToolGroupLabels {
+            running: Some("Inspecting\u{2026}".to_owned()),
+            complete: Some("Inspected".to_owned()),
+            glyph_kind: Some(ChatToolKind::Search),
+        })
+}
+
+struct Labelled {
+    parts: Vec<ChatPart>,
+    streaming: bool,
+    groups: Vec<ChatToolGroup>,
+}
+
+fn labelled(parts: Vec<ChatPart>, streaming: bool) -> Harness<'static, Labelled> {
+    Harness::builder()
+        .with_size(egui::vec2(640.0, 900.0))
+        .build_ui_state(
+            |ui, host: &mut Labelled| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let parts = host.parts.clone();
+                let seen = std::cell::RefCell::new(Vec::new());
+                let labels = |group: &ChatToolGroup| {
+                    seen.borrow_mut().push(group.clone());
+                    inspection(group)
+                };
+                let _ = ChatParts::new("m1", &parts)
+                    .streaming(host.streaming)
+                    .tool_group_labels(&labels)
+                    .show(ui);
+                host.groups = seen.into_inner();
+            },
+            Labelled {
+                parts,
+                streaming,
+                groups: Vec::new(),
+            },
+        )
+}
+
+// RC-CHAT-PARTS-5.4: the host reads each group's kinds, statuses and progress, labels an
+// inspection "Inspecting…" while it runs and "Inspected" once it ended, and the group stays one
+// parent between the text around it.
+#[test]
+fn labels_an_inspection_group() {
+    let parts = |status| {
+        vec![
+            ChatPart::text("Let me look."),
+            call(
+                "c1",
+                "search_notes",
+                ChatToolKind::Search,
+                ToolCallStatus::Succeeded,
+            ),
+            call("c2", "read_file", ChatToolKind::Read, status),
+        ]
+    };
+    let mut harness = labelled(parts(ToolCallStatus::Running), true);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Inspecting\u{2026}");
+    assert!(harness.query_by_label("Working\u{2026}").is_none());
+    assert_eq!(
+        harness.state().groups,
+        [ChatToolGroup {
+            kinds: vec![ChatToolKind::Search, ChatToolKind::Read],
+            statuses: vec![ToolCallStatus::Succeeded, ToolCallStatus::Running],
+            running: true,
+        }]
+    );
+    let mut done = parts(ToolCallStatus::Succeeded);
+    done.push(ChatPart::text("Found it."));
+    harness.state_mut().parts = done;
+    harness.state_mut().streaming = false;
+    harness.run_steps(3);
+    let trigger = harness.get_by_role_and_label(Role::Button, "Inspected");
+    assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(false));
+    harness.get_by_role_and_label(Role::Paragraph, "Let me look.");
+    harness.get_by_role_and_label(Role::Paragraph, "Found it.");
+}
+
+// RC-CHAT-PARTS-5.4: a mixed group the host leaves alone keeps "Working…" and its summary.
+#[test]
+fn keeps_the_defaults_of_a_mixed_group() {
+    let parts = |status| {
+        vec![
+            call(
+                "c1",
+                "search_notes",
+                ChatToolKind::Search,
+                ToolCallStatus::Succeeded,
+            ),
+            call("c2", "write_file", ChatToolKind::Edit, status),
+        ]
+    };
+    let mut harness = labelled(parts(ToolCallStatus::Running), true);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Working\u{2026}");
+    harness.state_mut().parts = parts(ToolCallStatus::Succeeded);
+    harness.state_mut().streaming = false;
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Ran a search, edited a file");
 }

@@ -252,8 +252,8 @@ struct Display {
     shows_every_time: bool,
     collapse_footer_time: bool,
     streaming_caret: bool,
-    sent_variant: ChatVariant,
-    received_variant: ChatVariant,
+    sent_variant: Option<ChatVariant>,
+    received_variant: Option<ChatVariant>,
     sent_width: Option<ChatWidth>,
     received_width: Option<ChatWidth>,
 }
@@ -296,6 +296,7 @@ pub struct Chat<'a> {
     text_format: ChatTextFormat,
     expands_activity: Option<bool>,
     animated_tool_glyphs: bool,
+    tool_group_labels: Option<crate::ToolGroupLabelsFn<'a>>,
     thinking_text: Option<String>,
     thinking_until: Option<ThinkingUntil>,
     thinking_icon: StatusLineIcon,
@@ -366,8 +367,8 @@ impl<'a> Chat<'a> {
                 shows_every_time: false,
                 collapse_footer_time: false,
                 streaming_caret: false,
-                sent_variant: ChatVariant::Bubble,
-                received_variant: ChatVariant::Bubble,
+                sent_variant: None,
+                received_variant: None,
                 sent_width: None,
                 received_width: None,
             },
@@ -380,6 +381,7 @@ impl<'a> Chat<'a> {
             text_format: ChatTextFormat::default(),
             expands_activity: None,
             animated_tool_glyphs: true,
+            tool_group_labels: None,
             thinking_text: None,
             thinking_until: None,
             thinking_icon: StatusLineIcon::Auto,
@@ -646,10 +648,11 @@ impl<'a> Chat<'a> {
     }
 
     /// The variants of the reader's messages and everyone else's (`sentVariant`,
-    /// `receivedVariant`).
+    /// `receivedVariant`). Both default to bubbles, except replies under
+    /// [`ChatPreset::Assistant`], which are plain.
     pub fn variants(mut self, sent: ChatVariant, received: ChatVariant) -> Self {
-        self.display.sent_variant = sent;
-        self.display.received_variant = received;
+        self.display.sent_variant = Some(sent);
+        self.display.received_variant = Some(received);
         self
     }
 
@@ -742,6 +745,13 @@ impl<'a> Chat<'a> {
     /// (`animatedToolGlyphs`, RC-GLYPH-3.4).
     pub fn animated_tool_glyphs(mut self, animates: bool) -> Self {
         self.animated_tool_glyphs = animates;
+        self
+    }
+
+    /// Labels each automatic group of tool calls from its kinds, statuses and progress
+    /// (`toolGroupLabels`, RC-CHAT-PARTS-5.4); a standard chat draws no groups.
+    pub fn tool_group_labels(mut self, labels: crate::ToolGroupLabelsFn<'a>) -> Self {
+        self.tool_group_labels = Some(labels);
         self
     }
 
@@ -1793,6 +1803,35 @@ mod tests {
             ..ChatTextPart::default()
         });
         ChatMessageData::new(id, Some("ana"), at, vec![part])
+    }
+
+    // RC-CHAT-1.6: an assistant chat draws its replies plain and the reader's messages in
+    // bubbles; a host's variants win, and other chats keep bubbles.
+    #[test]
+    fn assistant_preset_draws_plain_replies() {
+        use crate::{ChatOrigin, ChatVariant, ChatWidth};
+        let look = |chat: &Chat<'_>| {
+            [ChatOrigin::Sent, ChatOrigin::Received].map(|origin| row::message_look(chat, origin))
+        };
+        let assistant = Chat::new("c", &[], &[], "me").preset(ChatPreset::Assistant);
+        assert_eq!(
+            look(&assistant),
+            [
+                (ChatVariant::Bubble, Some(ChatWidth::Inset)),
+                (ChatVariant::Plain, Some(ChatWidth::Full)),
+            ]
+        );
+        let chosen = Chat::new("c", &[], &[], "me")
+            .preset(ChatPreset::Assistant)
+            .variants(ChatVariant::Bubble, ChatVariant::Bubble);
+        assert_eq!(look(&chosen)[1].0, ChatVariant::Bubble);
+        for preset in [ChatPreset::None, ChatPreset::Standard] {
+            let chat = Chat::new("c", &[], &[], "me").preset(preset);
+            assert_eq!(
+                look(&chat).map(|(variant, _)| variant),
+                [ChatVariant::Bubble; 2]
+            );
+        }
     }
 
     // RC-CHAT-1.7: a streaming update keeps the grouped sequence; a new message regroups.
