@@ -32,3 +32,12 @@ pill of its label), hook classes and caller attributes.
 - **1.4** Alone: `MessageReference` frames the chip as `.ui-message-reference` (field fill,
   1 px field border, the default radius, padding 0.125em 0.375em, gap 0.25em). `.removable(true)`
   adds an extra-small remove button named "Remove <label>", which `removed` reports.
+- **1.5** In running text: a chip takes one line of text, like a word. `MessageReference`
+  allocates the text line's height and paints its padding and border into the line's spacing
+  (`margin-block: calc(-0.125em - 1px)`), and its icon links and remove button are as tall as the
+  line, so a chip with links keeps a row of words at its height and baseline. A chip never wraps
+  between its icons: the room before each icon is a no-break space, so a chip in a wrapped text
+  wraps as a whole. Text with references flows best through `Markdown::tokens` and
+  `Markdown::references` (RC-MARKDOWN-2.15); a host laying out its own wrapped row of words and
+  chips sets `interact_size.y` to the text line's height, since egui gives each wrapped row at
+  least a control's height.

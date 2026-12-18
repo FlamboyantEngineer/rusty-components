@@ -3,7 +3,7 @@
 
 use egui::Ui;
 use rusty_components::{
-    ChatPart, ChatParts, ChatTextFormat, ChatTextPart, Glyph, MessageReference,
+    ChatPart, ChatParts, ChatTextFormat, ChatTextPart, Glyph, Markdown, MessageReference,
     MessageReferenceData, MessageReferenceLink, MessageReferencePresentation, MessageToken,
     TokenKind,
 };
@@ -147,6 +147,100 @@ pub fn reference_links(ui: &mut Ui, opened: &mut Option<String>) {
             );
         },
     );
+}
+
+/// A record with three editors: the diagram and text editors and an image view.
+fn three_links(record: &str) -> MessageReferencePresentation {
+    let mut links = editor_links(record);
+    links.push(MessageReferenceLink::new(
+        "Open in image view",
+        Glyph::Photo,
+        format!("#{record}/image"),
+    ));
+    MessageReferencePresentation {
+        href: Some(format!("#{record}")),
+        label_link: false,
+        links,
+        ..MessageReferencePresentation::default()
+    }
+}
+
+/// The lab section: chips that flow in running text, in a host's wrapped row of words and in
+/// Markdown, at a narrow width so lines wrap around them.
+pub fn reference_text_flow(ui: &mut Ui, opened: &mut Option<String>) {
+    section(
+        ui,
+        "References in running text",
+        "A reference chip sits in a line of text like a word: as tall as the line, on its baseline, wrapping to the next line as a whole, with the line spacing unchanged. Here a host lays out words and chips in a wrapped row, then the same text goes through Markdown with reference tokens.",
+        |ui| {
+            ui.allocate_ui(egui::vec2(360.0, 600.0), |ui| flow(ui, opened));
+        },
+    );
+}
+
+/// The section's text, as a host's wrapped row and as Markdown.
+fn flow(ui: &mut Ui, opened: &mut Option<String>) {
+    let words: [(&str, Option<&str>); 9] = [
+        ("Compare", None),
+        ("", Some("SKETCH-3")),
+        ("with", None),
+        ("", Some("PLAN-7")),
+        ("and", None),
+        ("", Some("NOTE-12")),
+        ("before the review, then copy the changes into", None),
+        ("", Some("TRIP-4")),
+        (
+            "so the whole team sees the same version tomorrow morning.",
+            None,
+        ),
+    ];
+    let mut followed = None;
+    ui.scope(|ui| {
+        // egui gives each row of a wrapped layout at least a control's height: a row of words and
+        // chips takes a text line's instead.
+        let line = ui.text_style_height(&egui::TextStyle::Body);
+        ui.spacing_mut().interact_size.y = line;
+        ui.horizontal_wrapped(|ui| {
+            for (index, (text, record)) in words.iter().enumerate() {
+                match record {
+                    Some(label) => {
+                        let response = MessageReference::new(label)
+                            .presentation(three_links(&format!("record-{index}")))
+                            .show(ui);
+                        if response.opened.is_some() {
+                            followed = response.opened;
+                        }
+                    }
+                    None => {
+                        ui.label(*text);
+                    }
+                }
+            }
+        });
+    });
+    ui.add_space(8.0);
+    let text = "Compare SKETCH-3 with **PLAN-7** and NOTE-12 before the review, then copy the changes into TRIP-4 so the whole team sees the same version tomorrow morning.";
+    let tokens: Vec<MessageToken> = ["SKETCH-3", "PLAN-7", "NOTE-12", "TRIP-4"]
+        .iter()
+        .map(|label| {
+            let start = text.find(label).unwrap_or(0);
+            let mut token = MessageToken::new(TokenKind::Reference, *label, *label);
+            token.range = start..start + label.len();
+            token
+        })
+        .collect();
+    let resolve: &dyn Fn(&MessageReferenceData) -> Option<MessageReferencePresentation> =
+        &|reference| Some(three_links(&reference.id));
+    let markdown = Markdown::new("reference-flow", text)
+        .tokens(&tokens)
+        .references(resolve)
+        .show(ui);
+    if let Some(href) = markdown.clicked_link {
+        followed = Some(href);
+    }
+    if let Some(href) = followed {
+        *opened = Some(href);
+    }
 }
 
 fn data(id: &str, label: &str) -> MessageReferenceData {

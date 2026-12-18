@@ -63,6 +63,11 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **2.14** `.images(MarkupImagePolicy::Show)` (the default) loads each image through Image, with
   its alt text as the fallback; `Link` loads none and draws each as an italic link to its
   source, named by its text or its source. Inside a link an image is its italic text.
+- **2.15** `.tokens(&tokens)` draws byte ranges of the source as pills, never read as Markdown;
+  `.references(resolve)` draws the reference tokens among them as record chips with the host's
+  presentation (RC-MESSAGE-REFERENCE), in the flow of the text: a chip's icon links work there,
+  and `clicked_link` reports the destination of one followed. Inside a Markdown link a chip
+  keeps no link of its own.
 
 ## RC-MARKDOWN-3 Accessibility
 

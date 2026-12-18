@@ -7,8 +7,8 @@
 //! the text.
 
 use egui::{
-    Color32, CursorIcon, FontId, Frame, Galley, Id, Margin, OpenUrl, Pos2, Rect, Response, Sense,
-    Stroke, Ui, WidgetInfo,
+    Color32, CursorIcon, FontId, Galley, Id, Margin, OpenUrl, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo,
     accesskit::Role,
     epaint::text::cursor::CCursor,
     pos2,
@@ -156,40 +156,44 @@ impl<'a> MessageReference<'a> {
         let id = ui.next_auto_id();
         let label = self.presentation.label.as_deref().unwrap_or(self.label);
         let base = TextFormat::simple(theme.font(size, Weight::Regular), theme.text());
-        let mut opened = None;
-        let mut removed = false;
         // .ui-message-reference { padding: 0.125em 0.375em; border: 1px field-border;
-        //   border-radius: radius; background: field-fill; gap: 0.25em }
-        let inner = Frame::new()
-            .fill(tokens.field_fill.color())
-            .stroke(Stroke::new(1.0, tokens.field_border.color()))
-            .corner_radius(rusty_theme::radius(tokens.radius))
-            .inner_margin(Margin::symmetric(
-                (size * 0.375).round() as i8,
-                (size * 0.125).round() as i8,
-            ))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = size * 0.25;
-                    let mut chip = ChipLayout::default();
-                    chip.append(&theme, &base, label, &self.presentation, true, &mut 0);
-                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(chip.job));
-                    let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
-                    opened =
-                        interact_chip(ui, &theme, &galley, rect.min, &chip.links, &chip.icons, id);
-                    ui.painter().galley(rect.min, galley, theme.text());
-                    if self.removable {
-                        let name = crate::strings::remove_item(self.label);
-                        removed = ui
-                            .add(Button::icon(Glyph::XMark, name).size(Size::Xs))
-                            .clicked();
-                    }
-                });
-            });
+        //   border-radius: radius; background: field-fill; gap: 0.25em;
+        //   margin-block: calc(-0.125em - 1px) }
+        // The chip takes one line of text, like a word: its padding and border reach into the
+        // line's spacing, so it keeps a wrapped row of words at their height and baseline.
+        let pad = vec2((size * 0.375).round() + 1.0, (size * 0.125).round() + 1.0);
+        let gap = size * 0.25;
+        let mut chip = ChipLayout::default();
+        chip.append(&theme, &base, label, &self.presentation, true, &mut 0);
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(chip.job));
+        let row = galley.size().y;
+        let remove = if self.removable { gap + row } else { 0.0 };
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(pad.x * 2.0 + galley.size().x + remove, row),
+            Sense::hover(),
+        );
+        ui.painter().rect(
+            rect.expand2(vec2(0.0, pad.y)),
+            rusty_theme::radius(tokens.radius),
+            tokens.field_fill.color(),
+            Stroke::new(1.0, tokens.field_border.color()),
+            StrokeKind::Inside,
+        );
+        let origin = pos2(rect.min.x + pad.x, rect.min.y);
+        let text_right = origin.x + galley.size().x;
+        let opened = interact_chip(ui, &theme, &galley, origin, &chip.links, &chip.icons, id);
+        ui.painter().galley(origin, galley, theme.text());
+        // The remove button is as tall as the line too.
+        let removed = self.removable && {
+            let name = crate::strings::remove_item(self.label);
+            let button = Rect::from_min_size(pos2(text_right + gap, rect.min.y), vec2(row, row));
+            ui.put(button, Button::icon(Glyph::XMark, name).size(Size::Xs))
+                .clicked()
+        };
         let text = chip_text(label, &self.presentation);
-        crate::common::access::info_labeled(&inner.response, Role::Group, true, &text);
+        crate::common::access::info_labeled(&response, Role::Group, true, &text);
         MessageReferenceResponse {
-            response: inner.response,
+            response,
             opened,
             removed,
         }
@@ -330,7 +334,7 @@ impl ChipLayout {
 
     /// Room for a pill's padding: `.ui-chat-parts__token { padding: 0 4px }`.
     fn pad(&mut self, base: &TextFormat, chars: &mut usize) {
-        self.job.append(" ", PILL_PAD, hidden(base));
+        self.job.append(HIDDEN, PILL_PAD, hidden(base));
         *chars += 1;
     }
 
@@ -349,13 +353,18 @@ impl ChipLayout {
             glyph,
             link,
         });
-        self.job.append(" ", width, hidden(base));
+        self.job.append(HIDDEN, width, hidden(base));
         *chars += 1;
     }
 }
 
 /// `.ui-chat-parts__token { padding: 0 4px }`.
 const PILL_PAD: f32 = 4.0;
+
+/// The character holding an icon's room or a pill's padding: a no-break space, so a line never
+/// wraps between a chip's icons, which would leave a room's position at the end of one row and
+/// its icon at the start of the next.
+const HIDDEN: &str = "\u{a0}";
 
 /// A character too small to see or to take room, keeping the line's height and background.
 fn hidden(base: &TextFormat) -> TextFormat {
