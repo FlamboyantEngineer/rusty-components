@@ -48,17 +48,17 @@ impl ChatToolKind {
         }
     }
 
-    /// The kind's animated glyph, shown while a call of the kind runs: every kind's but `Edit`'s,
-    /// which keeps the spinner (`animatedKindGlyphs`, RC-GLYPH-3.4).
+    /// The kind's animated glyph, shown while a call of the kind runs (`animatedKindGlyphs`,
+    /// RC-GLYPH-3.4). An edit writes a document, so it shows the document being generated, as a
+    /// read does.
     #[must_use]
-    pub fn animated_glyph(self) -> Option<AnimatedGlyph> {
+    pub fn animated_glyph(self) -> AnimatedGlyph {
         match self {
-            Self::Read => Some(AnimatedGlyph::FileText),
-            Self::Edit => None,
-            Self::Command => Some(AnimatedGlyph::Terminal),
-            Self::Search => Some(AnimatedGlyph::Search),
-            Self::Fetch => Some(AnimatedGlyph::Globe),
-            Self::Other => Some(AnimatedGlyph::Wrench),
+            Self::Read | Self::Edit => AnimatedGlyph::FileText,
+            Self::Command => AnimatedGlyph::Terminal,
+            Self::Search => AnimatedGlyph::Search,
+            Self::Fetch => AnimatedGlyph::Globe,
+            Self::Other => AnimatedGlyph::Wrench,
         }
     }
 
@@ -399,8 +399,8 @@ impl<'a> ChatSteps<'a> {
 
     /// The kind whose glyph leads the line, in place of the first action's (`glyphKind`,
     /// RC-CHAT-ACTIVITY-2.6): animated while the run goes on, with no busy indicator after the
-    /// label, and still once it ended. Where the glyph cannot move (`Edit`, `animates_glyph`
-    /// false, reduced motion) it stays still and the busy indicator stays after the label.
+    /// label, and still once it ended. Where the glyph cannot move (`animates_glyph` false,
+    /// reduced motion) it stays still and the busy indicator stays after the label.
     pub fn glyph_kind(mut self, kind: Option<ChatToolKind>) -> Self {
         self.glyph_kind = kind;
         self
@@ -482,10 +482,8 @@ impl<'a> ChatSteps<'a> {
 /// The icons of a group's line: the glyph that leads it and the busy indicator after its label
 /// (RC-CHAT-ACTIVITY-2.2, 2.6). `moves` is whether glyphs may animate.
 fn steps_icons(steps: &ChatSteps<'_>, moves: bool) -> (Option<TraceIcon>, Option<TraceIcon>) {
-    let animate = |kind: Option<ChatToolKind>| {
-        kind.and_then(ChatToolKind::animated_glyph)
-            .filter(|_| moves)
-    };
+    let animate =
+        |kind: Option<ChatToolKind>| kind.map(ChatToolKind::animated_glyph).filter(|_| moves);
     let lead_animated = animate(steps.glyph_kind).filter(|_| steps.running);
     let busy = (steps.running && lead_animated.is_none())
         .then_some(animate(steps.running_kind).map_or(TraceIcon::Spinner, TraceIcon::Animated));
@@ -536,6 +534,20 @@ mod tests {
             count: 1,
         },
     ];
+
+    // RC-CHAT-ACTIVITY-2.2: a group running an edit shows the animated document after its label.
+    #[test]
+    fn a_running_edit_shows_the_animated_document() {
+        let running = ChatSteps::new("g")
+            .running(true)
+            .running_kind(Some(ChatToolKind::Edit))
+            .actions(&MIXED);
+        assert_eq!(
+            steps_icons(&running, true).1,
+            Some(TraceIcon::Animated(AnimatedGlyph::FileText))
+        );
+        assert_eq!(steps_icons(&running, false).1, Some(TraceIcon::Spinner));
+    }
 
     // RC-CHAT-ACTIVITY-2.6: a group led by its kind animates that glyph in place while it runs,
     // with no busy indicator after the label, and shows it still once it ended or for reduced
