@@ -48,6 +48,7 @@ pub struct ConversationState {
     stream: Option<StreamSamples>,
     chat: Option<ChatSamples>,
     chat_lists: Option<ChatListSamples>,
+    pub(crate) controller: Option<crate::chat_controller_lab::ControllerLab>,
 }
 
 /// The comment thread samples' comments and states.
@@ -3606,6 +3607,7 @@ fn stream_script() -> Vec<rusty_components::ChatStreamEvent> {
     script.push(E::ApprovalRequest {
         id: STREAM_APPROVAL.to_owned(),
         scope_label: Some("Writing files".to_owned()),
+        awaits: false,
     });
     script.push(E::ToolResult {
         id: STREAM_APPROVAL.to_owned(),

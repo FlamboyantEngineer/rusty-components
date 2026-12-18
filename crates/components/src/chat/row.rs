@@ -111,7 +111,8 @@ pub(super) fn draw(
     }
     let failed =
         message.status == ChatStatus::Error || message.delivery == Some(ChatDelivery::Failed);
-    view = view.retry(chat.commands.retry && failed);
+    let retries = chat.can_retry.as_ref().is_none_or(|check| check(message));
+    view = view.retry(chat.commands.retry && failed && retries);
     if let Some(quoted) = message
         .reply_to
         .as_deref()

@@ -218,6 +218,7 @@ fn rc_chat_stream_2_3_approved_inputs_are_fixed() {
             ChatStreamEvent::ApprovalRequest {
                 id: "c1".to_owned(),
                 scope_label: None,
+                awaits: false,
             },
         ],
     );
@@ -259,11 +260,13 @@ fn rc_chat_stream_2_4_approvals_ask_or_pass() {
         ChatStreamEvent::ApprovalRequest {
             id: "c1".to_owned(),
             scope_label: None,
+            awaits: false,
         },
         call("c2", "send_mail", None),
         ChatStreamEvent::ApprovalRequest {
             id: "c2".to_owned(),
             scope_label: Some("Sending mail".to_owned()),
+            awaits: false,
         },
     ] {
         reduce_chat_stream(&mut r, &event, &context).expect("folds");
@@ -289,6 +292,7 @@ fn rc_chat_stream_2_5_questions_and_plans_merge_in_place() {
             ChatStreamEvent::Question {
                 id: "card".to_owned(),
                 questions: vec![question("Which?")],
+                awaits: false,
             },
             ChatStreamEvent::Plan {
                 id: "plan".to_owned(),
@@ -308,6 +312,7 @@ fn rc_chat_stream_2_5_questions_and_plans_merge_in_place() {
             ChatStreamEvent::Question {
                 id: "card".to_owned(),
                 questions: vec![question("Which one?")],
+                awaits: false,
             },
             ChatStreamEvent::Plan {
                 id: "plan".to_owned(),
@@ -395,6 +400,7 @@ fn rc_chat_stream_2_7_finish_settles_the_reply() {
             ChatStreamEvent::ApprovalRequest {
                 id: "approved".to_owned(),
                 scope_label: None,
+                awaits: false,
             },
             call("running", "fetch", None),
             text("Done"),
@@ -434,10 +440,12 @@ fn rc_chat_stream_2_7_a_cut_stream_cancels_waiting_requests() {
             ChatStreamEvent::ApprovalRequest {
                 id: "c1".to_owned(),
                 scope_label: None,
+                awaits: false,
             },
             ChatStreamEvent::Question {
                 id: "card".to_owned(),
                 questions: Vec::new(),
+                awaits: false,
             },
             ChatStreamEvent::Error("The service is busy".to_owned()),
         ],

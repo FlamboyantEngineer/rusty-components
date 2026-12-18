@@ -107,6 +107,10 @@ name = "chat"
 required-features = ["conversation"]
 
 [[test]]
+name = "chat_controller"
+required-features = ["conversation"]
+
+[[test]]
 name = "chat_activity"
 required-features = ["conversation"]
 

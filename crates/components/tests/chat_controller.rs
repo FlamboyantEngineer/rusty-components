@@ -1,0 +1,784 @@
+//! Behaviour of the chat controller: a scripted host streams replies through the send context,
+//! and the reader acts through the controller or through the chat it sets up.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use egui::accesskit::Role;
+use egui_kittest::{Harness, kittest::Queryable as _};
+
+use rusty_components::{
+    ApprovalDecision, AttachmentStatus, ChatController, ChatControllerReaction, ChatFile,
+    ChatMessageData, ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset,
+    ChatQuestionAnswer, ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation,
+    ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatSendContext, ChatSendOptions,
+    ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext, ChatUploadResult, ToolCallEvent,
+    ToolCallStatus, is_awaiting_reader,
+};
+
+/// 2026-03-02 10:05 UTC, in milliseconds.
+const START: i64 = 1_772_445_900_000;
+
+type Calls = Rc<RefCell<Vec<(Vec<ChatMessageData>, ChatSendContext)>>>;
+type Uploads = Rc<RefCell<Vec<(ChatFile, ChatUploadContext)>>>;
+
+struct Fixture {
+    controller: ChatController,
+    calls: Calls,
+    uploads: Uploads,
+    clock: Rc<Cell<i64>>,
+    ctx: egui::Context,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let calls = Calls::default();
+        let uploads = Uploads::default();
+        let clock = Rc::new(Cell::new(START));
+        let sends = Rc::clone(&calls);
+        let files = Rc::clone(&uploads);
+        let now = Rc::clone(&clock);
+        let controller = ChatController::new("me", "bot", move |messages, context| {
+            sends.borrow_mut().push((messages.to_vec(), context));
+        })
+        .upload(move |file, context| files.borrow_mut().push((file, context)))
+        .clock(move || jiff::Timestamp::from_millisecond(now.get()).expect("a valid time"));
+        Self {
+            controller,
+            calls,
+            uploads,
+            clock,
+            ctx: egui::Context::default(),
+        }
+    }
+
+    /// The context of the `n`th reply the controller asked for.
+    fn stream(&self, n: usize) -> ChatSendContext {
+        self.calls.borrow()[n].1.clone()
+    }
+
+    /// The conversation the host received for the `n`th reply.
+    fn sent(&self, n: usize) -> Vec<ChatMessageData> {
+        self.calls.borrow()[n].0.clone()
+    }
+
+    fn emit(&mut self, n: usize, events: impl IntoIterator<Item = ChatStreamEvent>) {
+        let stream = self.stream(n);
+        for event in events {
+            stream.emit(event);
+        }
+        self.controller.poll(&self.ctx);
+    }
+
+    fn send(&mut self, text: &str) {
+        self.controller
+            .send(outgoing(text), ChatSendOptions::default());
+    }
+
+    fn last(&self) -> &ChatMessageData {
+        self.controller.messages().last().expect("a message")
+    }
+}
+
+fn outgoing(text: &str) -> ChatOutgoingMessage {
+    ChatOutgoingMessage {
+        text: text.to_owned(),
+        ..ChatOutgoingMessage::default()
+    }
+}
+
+fn text_of(message: &ChatMessageData) -> String {
+    message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            ChatPart::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn delta(text: &str) -> ChatStreamEvent {
+    ChatStreamEvent::TextDelta(text.to_owned())
+}
+
+fn call(id: &str, name: &str) -> ChatStreamEvent {
+    ChatStreamEvent::ToolCall(ToolCallEvent {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        ..ToolCallEvent::default()
+    })
+}
+
+fn approval(id: &str, awaits: bool) -> ChatStreamEvent {
+    ChatStreamEvent::ApprovalRequest {
+        id: id.to_owned(),
+        scope_label: None,
+        awaits,
+    }
+}
+
+fn question(id: &str, awaits: bool) -> ChatStreamEvent {
+    ChatStreamEvent::Question {
+        id: id.to_owned(),
+        questions: vec![ChatQuestionItem::new(
+            "q",
+            "Which day?",
+            rusty_components::QuestionSelection::None,
+        )],
+        awaits,
+    }
+}
+
+fn target(message: &ChatMessageData, part: &str) -> ChatRequestTarget {
+    ChatRequestTarget {
+        message_id: message.id.clone(),
+        part_id: part.to_owned(),
+    }
+}
+
+fn call_status(message: &ChatMessageData, id: &str) -> ToolCallStatus {
+    message
+        .parts
+        .iter()
+        .find_map(|part| match part {
+            ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.status),
+            _ => None,
+        })
+        .expect("the call")
+}
+
+#[test]
+fn rc_chat_controller_1_1_send_streams_the_reply_and_finishes() {
+    let mut f = Fixture::new();
+    f.send("Plan a walk");
+    assert!(f.controller.is_pending());
+    let messages = f.controller.messages();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].author_id.as_deref(), Some("me"));
+    assert_eq!(text_of(&messages[0]), "Plan a walk");
+    assert_eq!(messages[0].created_at, "2026-03-02T10:05:00Z");
+    assert_eq!(messages[1].status, ChatStatus::Streaming);
+    assert!(messages[1].parts.is_empty());
+    assert!(messages[0].id.starts_with("chat-") && messages[0].id != messages[1].id);
+    // The host receives the conversation ending with the reader's message.
+    let sent = f.sent(0);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(text_of(&sent[0]), "Plan a walk");
+    f.emit(0, [delta("Start "), delta("early.")]);
+    assert_eq!(text_of(f.last()), "Start early.");
+    assert!(f.controller.is_pending());
+    f.emit(0, [ChatStreamEvent::Finish]);
+    assert!(!f.controller.is_pending());
+    assert_eq!(f.last().status, ChatStatus::Complete);
+    // Later events from that reply change nothing.
+    assert!(!f.stream(0).emit(delta(" More.")));
+    f.controller.poll(&f.ctx);
+    assert_eq!(text_of(f.last()), "Start early.");
+}
+
+#[test]
+fn rc_chat_controller_1_1_a_dropped_context_ends_the_reply() {
+    let mut f = Fixture::new();
+    f.send("Hello");
+    f.emit(0, [delta("Hi.")]);
+    f.calls.borrow_mut().clear();
+    f.controller.poll(&f.ctx);
+    assert!(!f.controller.is_pending());
+    assert_eq!(f.last().status, ChatStatus::Complete);
+}
+
+#[test]
+fn rc_chat_controller_1_1_blank_messages_send_nothing_unless_allowed() {
+    let mut f = Fixture::new();
+    f.send("   ");
+    assert!(f.controller.messages().is_empty());
+    f.controller
+        .send(outgoing(""), ChatSendOptions { allows_empty: true });
+    assert_eq!(f.controller.messages().len(), 2);
+    assert!(f.controller.messages()[0].parts.is_empty());
+}
+
+#[test]
+fn rc_chat_controller_1_2_status_line_while_it_runs() {
+    let mut f = Fixture::new();
+    f.send("Find a trail");
+    f.emit(0, [ChatStreamEvent::Status("Searching trails…".to_owned())]);
+    assert_eq!(f.controller.status_text(), Some("Searching trails…"));
+    f.emit(0, [ChatStreamEvent::Finish]);
+    assert_eq!(f.controller.status_text(), None);
+}
+
+#[test]
+fn rc_chat_controller_1_3_stop_keeps_the_text_and_fires_the_signal() {
+    let mut f = Fixture::new();
+    f.send("Write a list");
+    let stopped = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&stopped);
+    f.stream(0)
+        .on_stop(move || seen.store(true, Ordering::SeqCst));
+    f.emit(0, [delta("One, "), call("c1", "search")]);
+    // An event received before Stop still lands.
+    f.stream(0).emit(delta("two"));
+    f.controller.stop();
+    assert!(stopped.load(Ordering::SeqCst));
+    assert!(f.stream(0).is_stopped());
+    let reply = f.last();
+    assert_eq!(reply.status, ChatStatus::Cancelled);
+    assert_eq!(text_of(reply), "One, |two");
+    assert_eq!(call_status(reply, "c1"), ToolCallStatus::Cancelled);
+    assert!(!f.controller.is_pending());
+}
+
+#[test]
+fn rc_chat_controller_1_4_errors_and_retry_in_place() {
+    let mut f = Fixture::new();
+    f.send("Hello");
+    f.emit(0, [delta("Partial"), ChatStreamEvent::Error(String::new())]);
+    let failed = f.last().clone();
+    assert_eq!(failed.status, ChatStatus::Error);
+    assert_eq!(
+        failed.error.as_deref(),
+        Some("The reply could not be finished.")
+    );
+    assert!(f.controller.can_retry(&failed));
+    assert!(!f.controller.can_retry(&f.controller.messages()[0]));
+    // Retry names the failed reply only.
+    f.controller.retry_message(Some("other"));
+    assert_eq!(f.calls.borrow().len(), 1);
+    f.controller.retry();
+    assert_eq!(f.calls.borrow().len(), 2);
+    assert!(f.controller.is_pending());
+    let messages = f.controller.messages();
+    assert_eq!(messages.len(), 2);
+    assert_ne!(messages[1].id, failed.id);
+    assert_eq!(messages[1].status, ChatStatus::Streaming);
+    // The host gets the conversation before the failed reply.
+    assert_eq!(f.sent(1).len(), 1);
+    assert!(!f.controller.can_retry(&messages[1]));
+}
+
+#[test]
+fn rc_chat_controller_1_5_queue_goes_out_in_order() {
+    let mut f = Fixture::new();
+    f.send("First");
+    f.send("Second");
+    f.send("Third");
+    assert_eq!(f.controller.queue().len(), 2);
+    assert_eq!(f.controller.messages().len(), 2);
+    f.emit(0, [ChatStreamEvent::Finish]);
+    assert_eq!(f.controller.queue().len(), 1);
+    assert_eq!(text_of(&f.sent(1)[2]), "Second");
+    // A stopped reply holds the queue.
+    f.controller.stop();
+    assert_eq!(f.controller.queue().len(), 1);
+    assert_eq!(f.calls.borrow().len(), 2);
+    // The next message joins the end and the first queued one goes out.
+    f.send("Fourth");
+    assert_eq!(text_of(&f.sent(2)[4]), "Third");
+    assert_eq!(f.controller.queue()[0].text, "Fourth");
+}
+
+#[test]
+fn rc_chat_controller_1_5_steer_and_send_now() {
+    let mut f = Fixture::new();
+    f.send("First");
+    f.send("Queued one");
+    f.send("Queued two");
+    let steered = f.controller.queue()[1].id.clone();
+    f.emit(0, [delta("Working")]);
+    f.controller.steer(&steered);
+    assert_eq!(f.controller.messages()[1].status, ChatStatus::Cancelled);
+    assert_eq!(text_of(&f.sent(1)[2]), "Queued two");
+    assert_eq!(f.controller.queue().len(), 1);
+    f.controller
+        .send_now(outgoing("Right now"), ChatSendOptions::default());
+    assert_eq!(text_of(&f.sent(2)[4]), "Right now");
+    assert_eq!(f.controller.queue()[0].text, "Queued one");
+    // The queue goes on once the new reply finishes.
+    f.emit(2, [ChatStreamEvent::Finish]);
+    assert_eq!(f.controller.queue().len(), 0);
+    assert_eq!(f.calls.borrow().len(), 4);
+}
+
+#[test]
+fn rc_chat_controller_1_5_an_edited_queued_message_waits() {
+    let mut f = Fixture::new();
+    f.send("First");
+    f.send("Edit me");
+    let id = f.controller.queue()[0].id.clone();
+    f.controller.set_editing_queued(Some(id.clone()));
+    // It never steers while edited.
+    f.controller.steer(&id);
+    assert_eq!(f.calls.borrow().len(), 1);
+    f.emit(0, [ChatStreamEvent::Finish]);
+    assert_eq!(f.calls.borrow().len(), 1);
+    let mut queue = f.controller.queue().to_vec();
+    queue[0].text = "Edited".to_owned();
+    let operation = ChatQueueOperation::Edit {
+        id: id.clone(),
+        text: "Edited".to_owned(),
+        tokens: Vec::new(),
+        attachments: Vec::new(),
+    };
+    f.controller.set_queue(queue, Some(&operation));
+    f.controller.set_editing_queued(None);
+    assert_eq!(text_of(&f.sent(1)[2]), "Edited");
+}
+
+#[test]
+fn rc_chat_controller_1_6_history_lists_the_readers_messages() {
+    let mut f = Fixture::new();
+    let earlier = ChatMessageData::new("m0", Some("me"), "", vec![ChatPart::text("Earlier")]);
+    f.controller.reset_conversation(vec![earlier]);
+    f.send("Now");
+    f.emit(0, [delta("Reply text")]);
+    let history: Vec<&str> = f
+        .controller
+        .history()
+        .iter()
+        .map(|m| m.text.as_str())
+        .collect();
+    assert_eq!(history, ["Earlier", "Now"]);
+}
+
+#[test]
+fn rc_chat_controller_1_7_timing_from_the_first_event() {
+    let mut f = Fixture::new();
+    f.send("Search");
+    f.emit(0, [call("c1", "search")]);
+    f.clock.set(START + 1500);
+    f.emit(
+        0,
+        [ChatStreamEvent::ToolResult {
+            id: "c1".to_owned(),
+            result: Some("ok".to_owned()),
+            error: None,
+            duration_ms: None,
+        }],
+    );
+    let duration = f.last().parts.iter().find_map(|part| match part {
+        ChatPart::ToolCall(tool) => tool.call.duration_ms,
+        _ => None,
+    });
+    assert_eq!(duration, Some(1500));
+}
+
+#[test]
+fn rc_chat_controller_1_8_reactions_from_the_stream_and_the_host() {
+    let mut f = Fixture::new();
+    f.send("Thanks!");
+    f.emit(
+        0,
+        [ChatStreamEvent::Reaction {
+            emoji: "👍".to_owned(),
+            message_id: None,
+            reacted: true,
+        }],
+    );
+    let question = &f.controller.messages()[0];
+    assert_eq!(question.reactions.len(), 1);
+    assert_eq!(
+        question.reactions[0].participant_ids.as_deref(),
+        Some(&["bot".to_owned()][..])
+    );
+    let id = question.id.clone();
+    f.controller.set_reaction(ChatControllerReaction {
+        message_id: id,
+        emoji: "👍".to_owned(),
+        reacted: false,
+        participant_id: None,
+    });
+    assert_eq!(f.controller.messages()[0].reactions.len(), 0);
+}
+
+#[test]
+fn rc_chat_controller_2_1_awaited_approval_resolves_the_waiter() {
+    let mut f = Fixture::new();
+    f.send("Delete the draft");
+    let waiter = f.stream(0).wait_for("c1");
+    f.emit(0, [call("c1", "delete_file"), approval("c1", true)]);
+    let reply = f.last().clone();
+    assert!(reply.parts.iter().any(is_awaiting_reader));
+    assert_eq!(waiter.try_take(), None);
+    f.controller.approve(&target(&reply, "c1"));
+    assert_eq!(
+        waiter.try_take(),
+        Some(Ok(ChatReaderResponse::Approval {
+            decision: ApprovalDecision::Approved,
+            reason: None,
+            auto_approved: false,
+        }))
+    );
+    assert_eq!(call_status(f.last(), "c1"), ToolCallStatus::Running);
+    assert!(f.controller.is_pending());
+    // A waiter still open when the reply stops fails.
+    let open = f.stream(0).wait_for("later");
+    f.controller.stop();
+    assert_eq!(open.try_take(), Some(Err(ChatReplyEnded)));
+}
+
+#[test]
+fn rc_chat_controller_2_2_a_response_continues_the_reply() {
+    let mut f = Fixture::new();
+    f.send("Plan the day");
+    f.emit(0, [question("card", false), ChatStreamEvent::Finish]);
+    let reply = f.last().clone();
+    assert!(!f.controller.is_pending());
+    let answer = ChatQuestionAnswer {
+        question_id: "q".to_owned(),
+        option_ids: Vec::new(),
+        other_text: Some("Saturday".to_owned()),
+    };
+    // A decision does not fit a question card: nothing happens.
+    f.controller.approve(&target(&reply, "card"));
+    assert_eq!(f.calls.borrow().len(), 1);
+    f.controller
+        .answer_question(&target(&reply, "card"), vec![answer]);
+    assert_eq!(f.calls.borrow().len(), 2);
+    // The host gets the conversation ending with the answered reply, which streams on in place.
+    let sent = f.sent(1);
+    assert_eq!(sent.last().map(|m| m.id.as_str()), Some(reply.id.as_str()));
+    let ChatPart::Question(card) = &sent.last().expect("the reply").parts[0] else {
+        panic!("the card");
+    };
+    assert_eq!(card.status, ChatQuestionStatus::Answered);
+    assert_eq!(f.last().id, reply.id);
+    assert_eq!(f.last().status, ChatStatus::Streaming);
+}
+
+#[test]
+fn rc_chat_controller_2_3_always_allow_approves_later_calls() {
+    let mut f = Fixture::new();
+    let reported = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&reported);
+    f.controller = std::mem::replace(
+        &mut f.controller,
+        ChatController::new("me", "bot", |_, _| {}),
+    )
+    .on_always_allowed_change(move |tools| seen.borrow_mut().push(tools.to_vec()));
+    f.send("Read the notes");
+    f.emit(0, [call("c1", "read_file"), approval("c1", true)]);
+    let reply = f.last().clone();
+    f.controller.always_allow(&target(&reply, "c1"));
+    assert_eq!(f.controller.always_allowed(), ["read_file"]);
+    assert_eq!(*reported.borrow(), [vec!["read_file".to_owned()]]);
+    let waiter = f.stream(0).wait_for("c2");
+    f.emit(0, [call("c2", "read_file"), approval("c2", true)]);
+    assert_eq!(
+        waiter.try_take(),
+        Some(Ok(ChatReaderResponse::Approval {
+            decision: ApprovalDecision::Approved,
+            reason: None,
+            auto_approved: true,
+        }))
+    );
+    assert_eq!(call_status(f.last(), "c2"), ToolCallStatus::Running);
+}
+
+#[test]
+fn rc_chat_controller_2_4_sending_dismisses_what_waits() {
+    let mut f = Fixture::new();
+    f.send("Pick a day");
+    f.emit(0, [question("card", false), ChatStreamEvent::Finish]);
+    f.send("Never mind, Sunday");
+    let ChatPart::Question(card) = &f.controller.messages()[1].parts[0] else {
+        panic!("the card");
+    };
+    assert_eq!(card.status, ChatQuestionStatus::Dismissed);
+    // The reader's message goes out as the next turn.
+    assert_eq!(f.calls.borrow().len(), 2);
+    assert_eq!(text_of(&f.sent(1)[2]), "Never mind, Sunday");
+}
+
+#[test]
+fn rc_chat_controller_2_1_a_repeated_request_fails_the_run() {
+    let mut f = Fixture::new();
+    f.send("Go");
+    f.emit(0, [question("card", false), question("card", false)]);
+    assert_eq!(f.last().status, ChatStatus::Error);
+    assert!(f.stream(0).is_stopped());
+}
+
+#[test]
+fn rc_chat_controller_3_1_uploads_progress_complete_and_retry() {
+    let mut f = Fixture::new();
+    f.controller
+        .attach(vec![ChatFile::new("notes.txt").media_type("text/plain")]);
+    let file = &f.controller.attachments()[0];
+    assert_eq!(file.status, Some(AttachmentStatus::Uploading));
+    assert_eq!(file.progress, Some(0.0));
+    let context = f.uploads.borrow()[0].1.clone();
+    context.progress(0.5);
+    f.controller.poll(&f.ctx);
+    assert_eq!(f.controller.attachments()[0].progress, Some(0.5));
+    context.fail(Some("Offline".to_owned()));
+    f.controller.poll(&f.ctx);
+    let failed = &f.controller.attachments()[0];
+    assert_eq!(failed.status, Some(AttachmentStatus::Error));
+    assert_eq!(failed.error.as_deref(), Some("Offline"));
+    let id = failed.id.clone();
+    f.controller.retry_attachment(&id);
+    assert_eq!(f.uploads.borrow().len(), 2);
+    let retry = f.uploads.borrow()[1].1.clone();
+    // The failed attempt's late report changes nothing.
+    context.complete(ChatUploadResult::default());
+    retry.complete(ChatUploadResult {
+        remote_id: Some("stored-1".to_owned()),
+        ..ChatUploadResult::default()
+    });
+    f.controller.poll(&f.ctx);
+    let done = &f.controller.attachments()[0];
+    assert_eq!(done.status, Some(AttachmentStatus::Complete));
+    assert_eq!(done.remote_id.as_deref(), Some("stored-1"));
+}
+
+#[test]
+fn rc_chat_controller_3_1_removing_a_file_stops_its_upload() {
+    let mut f = Fixture::new();
+    f.controller.attach(vec![ChatFile::new("a.png")]);
+    let id = f.controller.attachments()[0].id.clone();
+    f.controller.remove_attachment(&id);
+    assert!(f.uploads.borrow()[0].1.is_stopped());
+    assert_eq!(f.controller.attachments().len(), 0);
+}
+
+#[test]
+fn rc_chat_controller_3_2_the_next_message_carries_the_uploaded_files() {
+    let mut f = Fixture::new();
+    f.controller
+        .attach(vec![ChatFile::new("a.txt"), ChatFile::new("b.txt")]);
+    let done = f.uploads.borrow()[0].1.clone();
+    done.complete(ChatUploadResult::default());
+    f.controller.poll(&f.ctx);
+    // A file without text sends a message.
+    f.send("");
+    let sent = &f.controller.messages()[0];
+    let ChatPart::Files(files) = &sent.parts[0] else {
+        panic!("the files");
+    };
+    assert_eq!(files.attachments.len(), 1);
+    assert_eq!(files.attachments[0].name, "a.txt");
+    assert_eq!(files.attachments[0].status, None);
+    // The file still uploading stays for a later message.
+    assert_eq!(f.controller.attachments().len(), 1);
+    assert_eq!(f.controller.attachments()[0].name, "b.txt");
+}
+
+#[test]
+fn rc_chat_controller_3_3_reset_drops_what_the_conversation_owned() {
+    let mut f = Fixture::new();
+    f.send("First");
+    f.send("Queued");
+    f.controller.attach(vec![ChatFile::new("a.txt")]);
+    let key = f.controller.session_key().to_owned();
+    f.controller.reset_conversation(Vec::new());
+    assert!(f.stream(0).is_stopped());
+    assert!(f.uploads.borrow()[0].1.is_stopped());
+    assert!(f.controller.messages().is_empty());
+    assert_eq!(f.controller.queue().len(), 0);
+    assert_eq!(f.controller.attachments().len(), 0);
+    assert!(!f.controller.is_pending());
+    assert_ne!(f.controller.session_key(), key);
+    // The old reply's late events never arrive.
+    f.stream(0).emit(delta("late"));
+    f.controller.poll(&f.ctx);
+    assert!(f.controller.messages().is_empty());
+}
+
+#[test]
+fn rc_chat_controller_3_3_updates_keep_the_reply_and_refuse_changed_calls() {
+    let mut f = Fixture::new();
+    f.send("Run it");
+    f.emit(0, [delta("Hello")]);
+    f.controller.update_messages(|messages| {
+        messages.push(ChatMessageData::new(
+            "note",
+            Some("ana"),
+            "",
+            vec![ChatPart::text("Ana joined")],
+        ));
+    });
+    f.emit(0, [delta(" there"), ChatStreamEvent::Finish]);
+    assert_eq!(text_of(&f.controller.messages()[1]), "Hello there");
+    assert_eq!(f.controller.messages()[2].id, "note");
+    f.send("Delete it");
+    f.emit(1, [call("c1", "delete_file"), approval("c1", false)]);
+    let reply = f.controller.messages()[4].clone();
+    f.controller.update_messages(|messages| {
+        if let Some(ChatPart::ToolCall(tool)) = messages[4].parts.first_mut() {
+            tool.call.name = "format_disk".to_owned();
+        }
+    });
+    let after = &f.controller.messages()[4];
+    assert_eq!(after.id, reply.id);
+    assert_eq!(after.status, ChatStatus::Error);
+    let ChatPart::ToolCall(tool) = &after.parts[0] else {
+        panic!("the call");
+    };
+    assert_eq!(tool.call.name, "delete_file");
+}
+
+fn participants() -> Vec<ChatParticipant> {
+    vec![
+        ChatParticipant::new("me", "Sam Rivera"),
+        ChatParticipant::assistant("bot", "Trip planner"),
+    ]
+}
+
+struct Host {
+    fixture: Fixture,
+}
+
+fn harness() -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let people = participants();
+                let controller = &mut host.fixture.controller;
+                controller.poll(ui.ctx());
+                let response = controller
+                    .chat("assistant", &people)
+                    .conversation("trip")
+                    .preset(ChatPreset::Assistant)
+                    .placeholder("Write a message")
+                    .show(ui);
+                controller.apply(&response);
+            },
+            Host {
+                fixture: Fixture::new(),
+            },
+        )
+}
+
+#[test]
+fn rc_chat_controller_3_4_a_chat_sends_through_the_controller() {
+    let mut harness = harness();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Plan a walk");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().fixture.calls.borrow().len(), 1);
+    let stream = harness.state().fixture.stream(0);
+    stream.emit(delta("Start at the lake."));
+    stream.emit(ChatStreamEvent::Error("The service is busy".to_owned()));
+    harness.run_steps(3);
+    harness.get_by_label("Start at the lake.");
+    // Retry shows on the failed reply and runs the turn again.
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().fixture.calls.borrow().len(), 2);
+    assert!(harness.state().fixture.controller.is_pending());
+    // Stop ends it.
+    harness.get_by_role_and_label(Role::Button, "Stop").click();
+    harness.run_steps(2);
+    assert!(!harness.state().fixture.controller.is_pending());
+    assert_eq!(harness.state().fixture.last().status, ChatStatus::Cancelled);
+}
+
+#[test]
+fn rc_chat_controller_3_4_approvals_in_the_chat() {
+    let mut harness = harness();
+    harness.state_mut().fixture.send("Delete the draft");
+    harness.run_steps(2);
+    let stream = harness.state().fixture.stream(0);
+    let waiter = stream.wait_for("c1");
+    stream.emit(call("c1", "delete_file"));
+    stream.emit(approval("c1", true));
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::Button, "Approve")
+        .click();
+    harness.run_steps(2);
+    assert!(matches!(
+        waiter.try_take(),
+        Some(Ok(ChatReaderResponse::Approval {
+            decision: ApprovalDecision::Approved,
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn rc_chat_controller_text_parts_keep_tokens() {
+    // The reader's message keeps its pills as the text part's tokens.
+    let mut f = Fixture::new();
+    let token = rusty_components::MessageToken {
+        range: 0..4,
+        kind: rusty_components::TokenKind::Mention,
+        id: "ana".to_owned(),
+        label: "Ana".to_owned(),
+        bare: false,
+    };
+    f.controller.send(
+        ChatOutgoingMessage {
+            text: "@Ana hi".to_owned(),
+            tokens: vec![token.clone()],
+            ..ChatOutgoingMessage::default()
+        },
+        ChatSendOptions::default(),
+    );
+    let ChatPart::Text(ChatTextPart { tokens, .. }) = &f.controller.messages()[0].parts[0] else {
+        panic!("the text");
+    };
+    assert_eq!(tokens, &[token]);
+    assert_eq!(f.controller.history()[0].tokens.len(), 1);
+}
+
+#[test]
+fn rc_chat_controller_3_4_a_queued_edit_in_the_chat_holds_the_queue() {
+    let mut harness = harness();
+    harness.state_mut().fixture.send("First");
+    harness.state_mut().fixture.send("Edit me");
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    harness.get_by_label("Editing a queued message");
+    let stream = harness.state().fixture.stream(0);
+    stream.emit(ChatStreamEvent::Finish);
+    harness.run_steps(2);
+    // The edited message waits for its edit.
+    assert_eq!(harness.state().fixture.calls.borrow().len(), 1);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert_eq!(harness.state().fixture.calls.borrow().len(), 2);
+    assert_eq!(text_of(&harness.state().fixture.sent(1)[2]), "Edit me");
+}
+
+#[test]
+fn rc_chat_controller_3_4_a_send_while_a_reply_runs_is_queued() {
+    let mut harness = harness();
+    harness.state_mut().fixture.send("First");
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Second");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    let fixture = &harness.state().fixture;
+    assert_eq!(fixture.calls.borrow().len(), 1);
+    assert!(fixture.controller.is_pending());
+    assert_eq!(fixture.controller.queue().len(), 1);
+    assert_eq!(fixture.controller.queue()[0].text, "Second");
+}

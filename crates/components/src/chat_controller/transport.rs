@@ -1,0 +1,553 @@
+//! What the host's functions receive: the channel a reply streams its events through, the
+//! reader's responses it waits for, and the stop signal (`ChatSendContext`, `ChatUploadContext`,
+//! RC-CHAT-CONTROLLER-1.2, RC-CHAT-CONTROLLER-3.1).
+//!
+//! Both contexts are `Send + Sync` and cheap to clone, so the host can stream from a thread, an
+//! async task or its own frame loop; each event wakes the controller's [`egui::Context`].
+
+use std::any::Any;
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, Waker};
+
+use crate::{
+    ApprovalDecision, AttachmentData, ChatMessageData, ChatQuestionAnswer, ChatQuestionStatus,
+    ChatStreamEvent,
+};
+
+/// Streams the assistant's reply to the conversation, which ends with the reader's message
+/// (`ChatSendFunction`): emit [`ChatStreamEvent`]s through the context, from anywhere, until
+/// `Finish` or `Error`, or drop every clone of the context to end the reply as complete.
+pub type ChatSendFn = Box<dyn FnMut(&[ChatMessageData], ChatSendContext)>;
+
+/// Uploads a file the reader attaches (`ChatUploadFunction`): report progress through the
+/// context and settle it with [`ChatUploadContext::complete`] or [`ChatUploadContext::fail`].
+pub type ChatUploadFn = Box<dyn FnMut(ChatFile, ChatUploadContext)>;
+
+/// Locks a mutex whose holder never panics mid-update: the data stays whole either way.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Wakes the frame loop when a reply or an upload changes (`request_repaint`).
+#[derive(Clone, Default)]
+pub(super) struct Wake(Arc<Mutex<Option<egui::Context>>>);
+
+impl Wake {
+    pub(super) fn set(&self, ctx: &egui::Context) {
+        let mut slot = lock(&self.0);
+        if slot.is_none() {
+            *slot = Some(ctx.clone());
+        }
+    }
+
+    fn wake(&self) {
+        if let Some(ctx) = lock(&self.0).as_ref() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Callbacks to run once when a reply or an upload stops.
+type StopCallbacks = Mutex<Vec<Box<dyn FnOnce() + Send>>>;
+
+/// The stop signal both contexts share (`AbortSignal`).
+#[derive(Default)]
+struct Signal {
+    stopped: AtomicBool,
+    on_stop: StopCallbacks,
+}
+
+impl Signal {
+    fn stop(&self) {
+        if self.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let callbacks = std::mem::take(&mut *lock(&self.on_stop));
+        for callback in callbacks {
+            callback();
+        }
+    }
+
+    fn on_stop(&self, callback: Box<dyn FnOnce() + Send>) {
+        let mut callbacks = lock(&self.on_stop);
+        if self.stopped.load(Ordering::SeqCst) {
+            drop(callbacks);
+            callback();
+        } else {
+            callbacks.push(callback);
+        }
+    }
+}
+
+/// The reader's decision on an approval request, or their answers to a question card, as a
+/// waiter receives it (`ChatReaderResponse`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatReaderResponse {
+    /// A decision on a tool call (`ChatApprovalResponse`).
+    Approval {
+        /// Approved once, always, or denied.
+        decision: ApprovalDecision,
+        /// The reader's reason for a denial.
+        reason: Option<String>,
+        /// Approved without asking, because the reader always allows the tool.
+        auto_approved: bool,
+    },
+    /// Answers to a question card, or its dismissal (`ChatQuestionResponse`).
+    Question {
+        /// `Answered` or `Dismissed`.
+        status: ChatQuestionStatus,
+        /// One answer per question when answered; empty when dismissed.
+        answers: Vec<ChatQuestionAnswer>,
+    },
+}
+
+/// The reply ended (stopped, failed, finished or replaced) before the reader responded: a
+/// waiter's error (`AbortError`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatReplyEnded;
+
+impl fmt::Display for ChatReplyEnded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the reply ended")
+    }
+}
+
+impl std::error::Error for ChatReplyEnded {}
+
+/// What a waiter holds.
+enum Slot {
+    Waiting(Vec<Waker>),
+    Done(Result<ChatReaderResponse, ChatReplyEnded>),
+}
+
+/// The state a running reply shares with its host.
+pub(super) struct RunShared {
+    signal: Signal,
+    /// The reply ended: new waiters fail at once.
+    ended: AtomicBool,
+    waiters: Mutex<HashMap<String, Slot>>,
+    settled: Condvar,
+    wake: Wake,
+}
+
+impl RunShared {
+    pub(super) fn new(wake: Wake) -> Arc<Self> {
+        Arc::new(Self {
+            signal: Signal::default(),
+            ended: AtomicBool::new(false),
+            waiters: Mutex::new(HashMap::new()),
+            settled: Condvar::new(),
+            wake,
+        })
+    }
+
+    /// Hands the response to the waiter `id`, made now when the host has not asked yet; a waiter
+    /// settles once.
+    pub(super) fn resolve(&self, id: &str, response: ChatReaderResponse) {
+        let mut waiters = lock(&self.waiters);
+        let slot = waiters
+            .entry(id.to_owned())
+            .or_insert_with(|| Slot::Waiting(Vec::new()));
+        if let Slot::Waiting(wakers) = slot {
+            let wakers = std::mem::take(wakers);
+            *slot = Slot::Done(Ok(response));
+            drop(waiters);
+            self.settled.notify_all();
+            wakers.into_iter().for_each(Waker::wake);
+        }
+    }
+
+    /// Ends the reply: every open waiter fails, and so does every later one.
+    pub(super) fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        let mut wakers = Vec::new();
+        for slot in lock(&self.waiters).values_mut() {
+            if let Slot::Waiting(waiting) = slot {
+                wakers.append(waiting);
+                *slot = Slot::Done(Err(ChatReplyEnded));
+            }
+        }
+        self.settled.notify_all();
+        wakers.into_iter().for_each(Waker::wake);
+    }
+
+    /// Stops the reply: its signal fires, after which nothing it sends arrives.
+    pub(super) fn stop(&self) {
+        self.end();
+        self.signal.stop();
+    }
+}
+
+/// What the host's send function receives (`ChatSendContext`): where the reply's events go, the
+/// stop signal and the reader's responses.
+#[derive(Clone)]
+pub struct ChatSendContext {
+    events: Sender<ChatStreamEvent>,
+    shared: Arc<RunShared>,
+}
+
+impl fmt::Debug for ChatSendContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatSendContext")
+            .field("stopped", &self.is_stopped())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChatSendContext {
+    pub(super) fn new(events: Sender<ChatStreamEvent>, shared: Arc<RunShared>) -> Self {
+        Self { events, shared }
+    }
+
+    /// Streams one event into the reply; `false` once the reply has ended, when the event is
+    /// dropped. `Finish` or `Error` ends it.
+    pub fn emit(&self, event: ChatStreamEvent) -> bool {
+        if self.shared.ended.load(Ordering::SeqCst) {
+            return false;
+        }
+        let sent = self.events.send(event).is_ok();
+        self.shared.wake.wake();
+        sent
+    }
+
+    /// Whether the reader stopped the reply, or it failed or was replaced (`signal.aborted`).
+    pub fn is_stopped(&self) -> bool {
+        self.shared.signal.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Runs `callback` once when the reply stops, fails or is replaced; at once if it already
+    /// has (`signal.addEventListener('abort')`). A reply that finishes runs none.
+    pub fn on_stop(&self, callback: impl FnOnce() + Send + 'static) {
+        self.shared.signal.on_stop(Box::new(callback));
+    }
+
+    /// The reader's response to the approval request or question `id` that the stream asked
+    /// with `awaits: true` (`waitFor`); it fails once the reply ends without one.
+    pub fn wait_for(&self, id: impl Into<String>) -> ChatWaiter {
+        let id = id.into();
+        let mut waiters = lock(&self.shared.waiters);
+        if self.shared.ended.load(Ordering::SeqCst) && !waiters.contains_key(&id) {
+            waiters.insert(id.clone(), Slot::Done(Err(ChatReplyEnded)));
+        }
+        waiters
+            .entry(id.clone())
+            .or_insert_with(|| Slot::Waiting(Vec::new()));
+        drop(waiters);
+        ChatWaiter {
+            id,
+            shared: Arc::clone(&self.shared),
+        }
+    }
+}
+
+/// The reader's response to one request, as it arrives (`waitFor`'s promise): poll it with
+/// [`ChatWaiter::try_take`], block a thread on [`ChatWaiter::wait`], or `.await` it.
+#[derive(Clone)]
+pub struct ChatWaiter {
+    id: String,
+    shared: Arc<RunShared>,
+}
+
+impl fmt::Debug for ChatWaiter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatWaiter")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChatWaiter {
+    /// The response or the reply's end, once either has come; `None` while the reader has not
+    /// responded.
+    pub fn try_take(&self) -> Option<Result<ChatReaderResponse, ChatReplyEnded>> {
+        match lock(&self.shared.waiters).get(&self.id) {
+            Some(Slot::Done(result)) => Some(result.clone()),
+            _ => None,
+        }
+    }
+
+    /// Blocks the thread until the reader responds or the reply ends. Never call it on the
+    /// thread that draws the chat.
+    ///
+    /// # Errors
+    ///
+    /// [`ChatReplyEnded`] when the reply ended first.
+    pub fn wait(&self) -> Result<ChatReaderResponse, ChatReplyEnded> {
+        let mut waiters = lock(&self.shared.waiters);
+        loop {
+            if let Some(Slot::Done(result)) = waiters.get(&self.id) {
+                return result.clone();
+            }
+            waiters = self
+                .shared
+                .settled
+                .wait(waiters)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
+
+impl Future for ChatWaiter {
+    type Output = Result<ChatReaderResponse, ChatReplyEnded>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut waiters = lock(&self.shared.waiters);
+        match waiters
+            .entry(self.id.clone())
+            .or_insert_with(|| Slot::Waiting(Vec::new()))
+        {
+            Slot::Done(result) => Poll::Ready(result.clone()),
+            Slot::Waiting(wakers) => {
+                if !wakers.iter().any(|waker| waker.will_wake(cx.waker())) {
+                    wakers.push(cx.waker().clone());
+                }
+                Poll::Pending
+            }
+        }
+    }
+}
+
+/// A file the reader attaches, for the host's upload function (`File`).
+#[derive(Clone, Default)]
+pub struct ChatFile {
+    /// The file's name.
+    pub name: String,
+    /// Its media type; empty when unknown, when its name's extension tells its kind.
+    pub media_type: String,
+    /// Its size in bytes.
+    pub size: Option<u64>,
+    /// The file egui reports dropped, to read its contents from.
+    pub dropped: Option<egui::DroppedFileHandle>,
+    /// The host's own handle, such as the path its file chooser picked.
+    pub data: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl fmt::Debug for ChatFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatFile")
+            .field("name", &self.name)
+            .field("media_type", &self.media_type)
+            .field("size", &self.size)
+            .field("dropped", &self.dropped)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChatFile {
+    /// A file `name`.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Its media type.
+    #[must_use]
+    pub fn media_type(mut self, media_type: impl Into<String>) -> Self {
+        self.media_type = media_type.into();
+        self
+    }
+
+    /// Its size in bytes.
+    #[must_use]
+    pub fn size(mut self, size: u64) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    /// The host's own handle to the file.
+    #[must_use]
+    pub fn data(mut self, data: Arc<dyn Any + Send + Sync>) -> Self {
+        self.data = Some(data);
+        self
+    }
+
+    /// A file dropped on the chat, named by its path's last part.
+    pub fn from_dropped(file: egui::DroppedFileHandle) -> Self {
+        let name = file
+            .path()
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Self {
+            name,
+            dropped: Some(file),
+            ..Self::default()
+        }
+    }
+}
+
+/// The uploaded file's metadata, merged into the attachment (`ChatUploadResult`); the controller
+/// owns its id and upload status.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatUploadResult {
+    /// Identifies the stored file (`remoteId`).
+    pub remote_id: Option<String>,
+    /// A name in place of the file's.
+    pub name: Option<String>,
+    /// A media type in place of the file's.
+    pub media_type: Option<String>,
+    /// Its size in bytes.
+    pub size: Option<u64>,
+    /// Where it opens.
+    pub url: Option<String>,
+    /// Its thumbnail.
+    pub thumbnail_url: Option<String>,
+    /// An image's size.
+    pub dimensions: Option<egui::Vec2>,
+}
+
+impl ChatUploadResult {
+    pub(super) fn merge_into(self, file: &mut AttachmentData) {
+        if self.remote_id.is_some() {
+            file.remote_id = self.remote_id;
+        }
+        if let Some(name) = self.name {
+            file.name = name;
+        }
+        if let Some(media_type) = self.media_type {
+            file.media_type = media_type;
+        }
+        if self.size.is_some() {
+            file.size = self.size;
+        }
+        if self.url.is_some() {
+            file.url = self.url;
+        }
+        if self.thumbnail_url.is_some() {
+            file.thumbnail_url = self.thumbnail_url;
+        }
+        if self.dimensions.is_some() {
+            file.dimensions = self.dimensions;
+        }
+    }
+}
+
+/// What an upload reports.
+#[derive(Debug)]
+pub(super) enum UploadReport {
+    Progress(f32),
+    Complete(ChatUploadResult),
+    /// Failed, with the reason; also when every context was dropped unsettled.
+    Failed(Option<String>),
+}
+
+/// One attempt to upload a file, which its contexts share.
+pub(super) struct UploadAttempt {
+    pub(super) id: String,
+    pub(super) serial: u64,
+    reports: Sender<(String, u64, UploadReport)>,
+    settled: AtomicBool,
+    signal: Signal,
+    wake: Wake,
+}
+
+impl UploadAttempt {
+    pub(super) fn new(
+        id: String,
+        serial: u64,
+        reports: Sender<(String, u64, UploadReport)>,
+        wake: Wake,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            id,
+            serial,
+            reports,
+            settled: AtomicBool::new(false),
+            signal: Signal::default(),
+            wake,
+        })
+    }
+
+    pub(super) fn stop(&self) {
+        self.settled.store(true, Ordering::SeqCst);
+        self.signal.stop();
+    }
+
+    fn report(&self, report: UploadReport) {
+        if self.signal.stopped.load(Ordering::SeqCst) {
+            return;
+        }
+        let settles = !matches!(report, UploadReport::Progress(_));
+        if settles && self.settled.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if !settles && self.settled.load(Ordering::SeqCst) {
+            return;
+        }
+        let _ = self.reports.send((self.id.clone(), self.serial, report));
+        self.wake.wake();
+    }
+}
+
+/// The host's hold on an attempt, which its contexts share.
+struct UploadHandle(Arc<UploadAttempt>);
+
+impl Drop for UploadHandle {
+    fn drop(&mut self) {
+        // An upload whose host let go without settling it failed: Retry can try again.
+        self.0.report(UploadReport::Failed(None));
+    }
+}
+
+/// What the host's upload function receives (`ChatUploadContext`): progress and the outcome go
+/// back through it, and its stop signal fires when the reader removes the file.
+#[derive(Clone)]
+pub struct ChatUploadContext {
+    handle: Arc<UploadHandle>,
+}
+
+impl fmt::Debug for ChatUploadContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatUploadContext")
+            .field("id", &self.attempt().id)
+            .field("stopped", &self.is_stopped())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChatUploadContext {
+    pub(super) fn new(attempt: Arc<UploadAttempt>) -> Self {
+        Self {
+            handle: Arc::new(UploadHandle(attempt)),
+        }
+    }
+
+    fn attempt(&self) -> &UploadAttempt {
+        &self.handle.0
+    }
+
+    /// Reports the uploaded share, from 0 to 1 (`onProgress`).
+    pub fn progress(&self, progress: f32) {
+        self.attempt()
+            .report(UploadReport::Progress(progress.clamp(0.0, 1.0)));
+    }
+
+    /// The file is uploaded, with what the host stored (the promise resolves).
+    pub fn complete(&self, result: ChatUploadResult) {
+        self.attempt().report(UploadReport::Complete(result));
+    }
+
+    /// The upload failed, with the reason to show (the promise rejects). Dropping every clone
+    /// of the context without settling it fails the upload too.
+    pub fn fail(&self, reason: Option<String>) {
+        self.attempt().report(UploadReport::Failed(reason));
+    }
+
+    /// Whether the reader removed the file or the conversation was replaced (`signal.aborted`).
+    pub fn is_stopped(&self) -> bool {
+        self.attempt().signal.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Runs `callback` once when the upload is stopped; at once if it already is.
+    pub fn on_stop(&self, callback: impl FnOnce() + Send + 'static) {
+        self.attempt().signal.on_stop(Box::new(callback));
+    }
+}

@@ -9,7 +9,8 @@ reactions and read receipts, a thinking line on a streaming reply, the typing li
 ([MESSAGE-COMPOSER](MESSAGE-COMPOSER.md)) that replies to and edits messages, and a disclaimer.
 The host owns the conversation: `ChatResponse` reports what the reader did (sent, edited,
 reacted, deleted, rated, approved…) and the host applies it, answering sends with
-`.submission(…)`.
+`.submission(…)`, or hands it to a [Chat Controller](CHAT-CONTROLLER.md), which sets the chat up
+with `ChatController::chat` and applies the response with `ChatController::apply`.
 
 Not ported yet: the built-in model picker (a host places
 `ChatModelPicker` with `composer_end_controls`). Not ported: dragging queued messages (Move up
@@ -29,7 +30,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   (`retries`) on a message whose status is error or whose delivery failed reports `retried`. A
   streaming reply waiting for the reader (a call asking approval, a pending question) is not
   busy. A message whose `reply_to` is loaded shows its quote. The reply, the edit and the
-  reader's open parts belong to the `conversation`: another conversation starts afresh.
+  reader's open parts belong to the `conversation`: another conversation starts afresh, and so
+  does another `session` key (`sessionKey`), even when the conversation and its message ids
+  stay the same. `can_retry` narrows Retry to the messages it accepts (`canRetry`).
 - **1.3** An assistant chat is the assistant preset's, else `assistant(…)`, else a chat with an
   assistant participant: it scrolls anchored, recalls `history` on Up and offers no React, Edit
   or Delete.
@@ -112,7 +115,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   `queue_changes`, a send while the reply runs is a follow-up the host queues; Edit loads the
   message into the composer under "Editing a queued message", and Up in the empty composer edits
   the newest one. Each change reports `queue_change` with the next queue and the operation
-  (`Edit`, `Remove`, `Reorder`).
+  (`Edit`, `Remove`, `Reorder`). The edit's start and its end (Save, Cancel, Escape, Remove, the
+  message leaving the queue, another edit or reply) report `queued_edit_changed`
+  (`onQueuedEditChange`), only when it changes, so the host holds that message back meanwhile.
 - **4.6** While the host answers a send, a queue change or a steer (`submission` `Pending`), a
   progress line ("Sending…", "Queuing…", "Steering…", "Saving…", "Removing…") shows above the
   composer after 400 ms, as a status.

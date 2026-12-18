@@ -1,0 +1,131 @@
+# Chat Controller
+
+Reference: ui-components `specs/CHAT.md` (Chat Controller: UIC-CHAT-12 to UIC-CHAT-15),
+`src/components/chat/chat-controller.ts`, `chat-engine.ts`, `chat-run.ts`, `chat-turns.ts`,
+`chat-reply.ts`, `chat-requests.ts`, `chat-responses.ts`, `chat-uploads.ts`.
+
+`ChatController` turns a host's send function, which streams an assistant's reply as
+[`ChatStreamEvent`s](CHAT-STREAM.md), into a chat's state: the messages with their streaming
+reply, stop, retry, errors, a queue of follow-ups, approvals, questions, the reader's prompt
+history and uploads. It has no backend of its own. `ChatController::new(current_user, assistant,
+send)` takes the reader's and the assistant's participant ids and the send function;
+`messages_at_first`, `upload`, `clock` and `on_always_allowed_change` set the rest.
+
+Each frame the host polls it, draws the chat it sets up and hands the chat's response back:
+
+```rust
+controller.poll(ui.ctx());
+let response = controller.chat("assistant", &participants).height(560.0).show(ui);
+controller.apply(&response);
+```
+
+The React hook's promises and async iterables become a channel: the send function receives the
+conversation and a `ChatSendContext` (`Send + Sync`, cheap to clone) to stream from anywhere: a
+thread, an async task or the host's own frame loop. Each event wakes the polled
+`egui::Context`, and the controller folds what arrived when it polls, so a burst of events in one
+frame draws once.
+
+Not ported: unmounting (dropping the controller stops its reply and uploads instead), React
+`Activity`, the props' callback identities (a response is applied in the frame it comes from),
+and the stream adapter examples of UIC-CHAT-15.2.
+
+## RC-CHAT-CONTROLLER-1 Runs
+
+- **1.1** Sending (UIC-CHAT-12.1): `send(message, options)` adds the reader's message (its
+  uploaded files as a files part, then a text part with its pills as `tokens`, quoting
+  `reply_to`) and an empty assistant reply with status `Streaming`, sets `is_pending`, and calls
+  the send function with the conversation ending with the reader's message. `poll` folds every
+  event received since the last poll into the reply in order; `Finish`, or every clone of the
+  context being dropped, completes it and clears `is_pending`. `ChatSendContext::emit` returns
+  `false` once the reply has ended, and later events change nothing. Stop, Send now, Steer, a
+  response and `update_messages` first fold what arrived. A blank message without uploaded
+  files sends nothing unless `ChatSendOptions { allows_empty: true }`, which the chat's composer
+  sends with. New message ids are a counter after 16 random hexadecimal digits, unique across
+  sessions.
+- **1.2** Status line (UIC-CHAT-12.2): while a reply runs, `status_text` is its status line,
+  which `Status` events set; none once it ends.
+- **1.3** Stop (UIC-CHAT-12.3): `stop()` ends the reply at once as `Cancelled`, keeping what it
+  streamed, cancelling unfinished calls and approvals and dismissing pending questions; the
+  context's stop signal fires (`is_stopped`, `on_stop`). Dropping the controller stops the
+  running reply and the uploads.
+- **1.4** Errors and retry (UIC-CHAT-12.4): an `Error` event ends the reply as `Error` with its
+  message, or "The reply could not be finished." when it has none. `retry()` runs the failed
+  turn again: a new reply in place of the failed one, streamed to the conversation before it,
+  or, when the failed run continued an earlier reply, that reply as it stood, continued again.
+  It does nothing while a reply runs or when the controller's reply did not fail;
+  `retry_message(Some(id))` retries only that reply. `can_retry(message)` is true only for the
+  current failed reply while idle. The controller finds its reply by id, so messages the host
+  adds after it stay after it.
+- **1.5** Queue (UIC-CHAT-12.5): a message sent while a reply runs waits in `queue`, and when a
+  reply finishes the first queued message goes out, and so on. A stopped or failed reply, or a
+  finished one still waiting for the reader, holds the queue: the reader's next message joins
+  its end and the first goes out. `send_now` stops the running reply and sends at once, ahead of
+  the queue; `steer(id)` does the same with a queued message, except the one being edited.
+  `set_queue(queue, operation)` replaces the queue; `set_editing_queued(id)` holds the edited
+  message back, so when it is next the queue waits and goes on once the edit ends.
+- **1.6** History (UIC-CHAT-12.6): `history` lists the reader's messages that are not deleted,
+  oldest first, as `chat_prompts` does, for the composer's Up-arrow recall; streaming a reply
+  leaves it as it is.
+- **1.7** Timing (UIC-CHAT-12.7): the controller times each reasoning part and tool call from
+  its first event on its `clock` (`jiff::Timestamp::now` by default; give one on the web) and
+  gives the reducer that duration where the stream gives none; unfinished calls keep their
+  start across continuations of the same reply. The clock dates the messages it adds.
+- **1.8** Reactions (UIC-CHAT-12.8): a `Reaction` event adds or takes back the assistant's
+  reaction on the message it names, by default the reader's last message before the reply.
+  `set_reaction` does the same at any time, as another participant with `participant_id`.
+
+## RC-CHAT-CONTROLLER-2 Reader responses
+
+- **2.1** Awaited responses (UIC-CHAT-13.1): each approval request or question in a reply needs
+  a unique id; a repeated one fails the run. With `awaits: true` the stream stays open and the
+  host waits on `ChatSendContext::wait_for(id)`, a `ChatWaiter` it can poll (`try_take`), block
+  a thread on (`wait`) or `.await`. The reader's response (`approve`, `deny`, `always_allow`,
+  `answer_question`, `dismiss_question`) is recorded on the part and hands the waiter a
+  `ChatReaderResponse`; the reply streams on. A waiter still open when the reply ends fails
+  with `ChatReplyEnded`. A host update that takes away an awaited part, or a result for a call
+  the stream awaits approval of, fails the run.
+- **2.2** Responses that continue the reply (UIC-CHAT-13.2): without `awaits` the turn ends with
+  the part waiting; once nothing in the reply waits any more, the send function runs again with
+  the conversation ending with that reply, which streams on in place. A response that does not
+  fit the part (a decision for a card, answers for a call) or a part that does not wait changes
+  nothing. A response given while another reply runs continues its reply once that one
+  finishes, ahead of the queue; stop or failure cancels it.
+- **2.3** Always allow (UIC-CHAT-13.3): `always_allow` adds the call's tool to the tools always
+  allowed, kept until `reset_conversation` unless the host holds them with
+  `set_always_allowed(Some(…))`, and reports the list to `on_always_allowed_change`. Later
+  requests for that tool run without asking: an awaited one hands its waiter an automatic
+  approval, another continues the reply once it finishes. A host edit that changes a requested
+  call's name, target or arguments is refused, and that reply fails with the call unchanged.
+- **2.4** Sending dismisses (UIC-CHAT-13.4): sending a message dismisses the questions and
+  denies the approval requests waiting in the controller's reply, without continuing it, and
+  cancels its unfinished calls.
+- **2.5** `is_awaiting_reader(part)` tells whether a part waits for the reader (UIC-CHAT-13.5).
+
+## RC-CHAT-CONTROLLER-3 Files and integration
+
+- **3.1** Uploads (UIC-CHAT-14.1): with `upload`, `attach(files)` adds each file to
+  `attachments` as uploading at 0 and calls the upload function with a `ChatFile` and a
+  `ChatUploadContext`; `progress` updates it, `complete(ChatUploadResult)` merges the host's
+  metadata (such as `remote_id`) and marks it complete, and `fail(reason)`, or dropping every
+  clone of the context unsettled, marks it failed. `retry_attachment(id)` uploads a failed file
+  again; `remove_attachment(id)` removes it and fires its context's stop signal. Reports from a
+  stopped or replaced attempt change nothing. Without `upload` nothing is attached and the chat
+  accepts no files.
+- **3.2** Files on the next message (UIC-CHAT-14.2): the next message sent or queued carries the
+  complete files without their upload status and takes them out of the composer; files still
+  uploading or failed stay. Files send a message without text. A saved queued edit takes only
+  the completed files it names.
+- **3.3** Replacing the conversation (UIC-CHAT-15.3): `update_messages(f)` edits the
+  conversation as it stands, such as to add a reaction or older messages; the running reply,
+  queue and uploads carry on. `reset_conversation(messages)` replaces it and drops at once what
+  the old one owned: the running reply (its signal fires, its waiters fail, nothing it streams
+  later arrives), the queue and its edit, the composer's files and their uploads, the retry
+  record and the tools always allowed. `session_key` changes on every reset, even when every
+  id repeats.
+- **3.4** Chat (UIC-CHAT-15.1): `chat(id_salt, participants)` returns a `Chat` set up with the
+  messages, the session key, the composer with the pending reply, queue changes, Steer, Send
+  now, `history` and the files (accepted only with `upload`), Retry on the failed reply only,
+  approvals with Always allow, and question cards. `apply(response)` applies sends, Send now,
+  Stop, Retry, Steer, queue changes and queued edits, decisions, answers, and files dropped,
+  removed or retried. Edits, deletions, the reader's reactions, copies, ratings, the "+" menu
+  and the file chooser that `attach` asks for stay with the host.
