@@ -1,7 +1,7 @@
 //! Behaviour of the overlays, driven through their accessibility tree as a user would: by role and
 //! label, with clicks and keys.
 
-use egui::{Key, Modifiers, Role, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -9,8 +9,8 @@ use egui_kittest::{
 use rusty_components::{
     Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
     DialogActionKind, Disclosure, Drawer, LeaveCheck, LeaveDecision, LoadingCard, LoadingRegion,
-    Politeness, Popover, ToastContent, ToastList, ToastOptions, ToastQueue, Tone, Tour, TourStep,
-    TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    Politeness, Popover, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, Tone,
+    Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
 /// The label of the node with keyboard focus.
@@ -711,6 +711,78 @@ fn dismiss_closes_a_toast() {
     harness.run();
     assert_eq!(*harness.state(), [key]);
     assert!(queue.toasts().iter().all(|(open, _)| *open != key));
+}
+
+// RC-TOAST-4.1, RC-TOAST-4.2: a toast in a region follows a drag toward the end, springs back
+// when released short of 50 px, and a later swipe far enough dismisses it. Dragging once locked
+// the context twice (the drag delta was read inside `data_mut`), so the first drag hung.
+#[test]
+fn swiping_a_toast_springs_back_then_dismisses() {
+    let queue = ToastQueue::new();
+    let key = queue.add(
+        ToastContent::new("Saved"),
+        ToastOptions::default().timeout(0),
+    );
+    let shown = queue.clone();
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, dismissed: &mut Vec<_>| {
+                dismissed.extend(ToastRegion::new(&shown).show(ui.ctx()).dismissed);
+            },
+            Vec::new(),
+        );
+    harness.run_steps(PASSES);
+    let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+    // The card's start padding, left of its glyph: no button or selectable text there.
+    let grab = |harness: &Harness<'_, Vec<_>>| {
+        let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+        Pos2::new(900.0 - 16.0 - 400.0 + 4.0, title.center().y)
+    };
+    let start = grab(&harness);
+
+    swipe(&mut harness, start, 30.0);
+    assert!(harness.state().is_empty(), "released short, it is kept");
+    assert!(queue.toasts().iter().any(|(open, _)| *open == key));
+    assert_eq!(
+        harness.get_by_role_and_label(Role::Status, "Saved").rect(),
+        title,
+        "released short, it springs back"
+    );
+
+    let again = grab(&harness);
+    swipe(&mut harness, again, 80.0);
+    assert_eq!(
+        *harness.state(),
+        [key],
+        "swiped far enough, it is dismissed"
+    );
+    assert!(queue.toasts().iter().all(|(open, _)| *open != key));
+}
+
+/// Presses at `from`, drags `distance` toward the end in four moves, and releases.
+fn swipe<S>(harness: &mut Harness<'_, S>, from: Pos2, distance: f32) {
+    let press = |harness: &mut Harness<'_, S>, pos: Pos2, pressed: bool| {
+        harness.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run_steps(2);
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.run_steps(2);
+    press(harness, from, true);
+    let to = from + vec2(distance, 0.0);
+    for step in 1..=4 {
+        harness.event(Event::PointerMoved(
+            from + vec2(distance * step as f32 / 4.0, 0.0),
+        ));
+        harness.run_steps(2);
+    }
+    press(harness, to, false);
+    harness.run_steps(PASSES);
 }
 
 // --- Announcer ----------------------------------------------------------------------------------
