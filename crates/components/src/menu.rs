@@ -517,12 +517,13 @@ impl<'u> Menu<'u> {
             .show(self.ui, &response, |ui| {
                 // A submenu aligns either its first or its last row with the trigger.
                 // Fit the larger of those spans so the popup can flip to either side
-                // without falling back over the parent. As for .ui-menu-popover,
-                // reserve 8 px at the window edge and 4 px plus the border per side.
+                // without falling back over the parent. As for .ui-menu-popover, keep
+                // 8 px clear of the window edge. Only the far side's 4 px padding and
+                // border add to the rows: the near side's sits beside the trigger row.
                 let window = ui.ctx().content_rect();
                 let span = (window.bottom() - response.rect.top())
                     .max(response.rect.bottom() - window.top());
-                let room = (span - 8.0 - 2.0 * 5.0).max(ui.spacing().interact_size.y);
+                let room = (span - 8.0 - 5.0).max(ui.spacing().interact_size.y);
                 egui::ScrollArea::vertical()
                     .max_height(room)
                     .show(ui, |ui| content(&mut Menu::new(ui, size)));

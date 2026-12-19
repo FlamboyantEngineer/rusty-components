@@ -222,7 +222,8 @@ fn dropdown_menu_opens_reports_and_closes() {
     assert!(harness.query_by_label("Undo").is_none());
 }
 
-// RC-MENU-1.2, 3.3: a tall submenu near the right edge flips to the left and scrolls.
+// RC-MENU-1.2, 3.3: a tall submenu near the right edge flips to the left, keeps 8 px from the
+// window edge and scrolls.
 #[test]
 fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
     let mut harness = Harness::builder()
@@ -254,13 +255,16 @@ fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
     let first = harness
         .get_by_role_and_label(Role::MenuItem, "Page 1")
         .rect();
-    assert!(first.right() <= parent.left() && first.top() >= 0.0);
+    assert!(first.right() <= parent.left());
+    // The popup opens upward and its frame (4 px padding, 1 px border) stops 8 px below the
+    // window's top edge, as `.ui-menu-popover` does.
+    assert!((first.top() - (8.0 + 5.0)).abs() < 0.5);
     let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
     assert!(last.rect().bottom() > 400.0);
     last.scroll_to_me();
     harness.run();
     let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
-    assert!(last.rect().bottom() <= 400.0);
+    assert!(last.rect().bottom() <= parent.bottom());
     last.click();
     harness.run();
     assert_eq!(*harness.state(), 60);
