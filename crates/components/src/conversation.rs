@@ -112,6 +112,7 @@ pub struct Bubble {
     variant: BubbleVariant,
     align: MessageAlign,
     reactions: Option<(ReactionSide, MessageAlign)>,
+    fill: Option<Color32>,
 }
 
 impl Bubble {
@@ -123,6 +124,12 @@ impl Bubble {
     /// Its surface.
     pub fn variant(mut self, variant: BubbleVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    /// A fill in place of the variant's, such as an embedded transcript's received wash.
+    pub(crate) fn fill(mut self, fill: Color32) -> Self {
+        self.fill = Some(fill);
         self
     }
 
@@ -147,6 +154,7 @@ impl Bubble {
             .size()
             .x;
         let (fill, border, text) = self.variant.colors(&theme);
+        let fill = self.fill.unwrap_or(fill);
         // padding: 8px 14px, none inline for ghost.
         let padding_x: i8 = if self.variant == BubbleVariant::Ghost {
             0

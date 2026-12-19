@@ -46,9 +46,10 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   with a part right before it), the newest two and streaming messages; each run of undrawn rows keeps
   its measured height (the average measured height until measured). `loading_initial` holds
   announcements until the opening history settles.
-- **1.7** `presentation`: `Framed` (the default) draws the canvas in a 1 px border with the
-  radius; `Embedded` draws no frame, and its received bubbles take the canvas so they stand off
-  the panel.
+- **1.7** `presentation`: `Embedded` (the default) draws no frame, so the messages sit directly
+  on the surrounding surface, and its received bubbles take a faint wash of the text color
+  (half the subtle tint) over that surface, so they stand off a canvas and a panel alike;
+  `Framed` draws the canvas in a 1 px border with the radius.
 - **1.8** `overlay` draws over the log. `inert` makes the log unavailable (drawn disabled, no
   scrolling, no jump controls), pauses read reports and holds announcements until it ends.
 

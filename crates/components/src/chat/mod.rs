@@ -410,7 +410,7 @@ impl<'a> Chat<'a> {
                 received_variant: None,
                 sent_width: None,
                 received_width: None,
-                presentation: crate::TranscriptPresentation::Framed,
+                presentation: crate::TranscriptPresentation::Embedded,
                 delivery: crate::DeliveryPresentation::Label,
             },
             commands: Commands {
@@ -647,8 +647,8 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// The transcript's frame (`presentation`, RC-CHAT-1.11): framed on its own canvas by
-    /// default, or embedded, drawing no frame so a host's panel shows through.
+    /// The transcript's frame (`presentation`, RC-CHAT-1.11): embedded by default, drawing no
+    /// frame so the messages sit directly on the host's surface, or framed on its own canvas.
     pub fn presentation(mut self, presentation: crate::TranscriptPresentation) -> Self {
         self.display.presentation = presentation;
         self
