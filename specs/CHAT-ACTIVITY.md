@@ -41,9 +41,10 @@ attributes.
 
 ## RC-CHAT-ACTIVITY-2 Steps
 
-- **2.1** Group: a trace step like reasoning whose line starts with the glyph of its first
-  action's kind (read a text file badge, edit a pencil, command a terminal, search a magnifier, fetch a
-  globe, other a wrench), and whose panel holds the steps, 2 px apart.
+- **2.1** Group: a trace step like reasoning whose line starts with the still glyph of its first
+  action's kind, the first frame of its animated glyph ([RC-GLYPH-3.5](GLYPHS.md): read and edit
+  a document, command a terminal, search a magnifier, fetch a globe, other a wrench), and whose
+  panel holds the steps, 2 px apart.
 - **2.2** Running (`.running(true)`): open, labelled by `title`, else "Working…", shimmering,
   with the spinner after the label: `.running_kind(kind)` (the latest running call's kind) shows
   that kind's animated glyph in its place ([RC-GLYPH-3.4](GLYPHS.md)), unless

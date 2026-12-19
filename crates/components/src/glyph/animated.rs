@@ -22,7 +22,8 @@ const HOLD: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 pub enum AnimatedGlyph {
     /// The document (`file-text`) breaks up into pixels, then assembles from the top down.
     FileText,
-    /// The terminal (`terminal`) prints three chunks of text and its prompt comes back.
+    /// The terminal (`terminal`) blinks, prints three chunks of text in three fast bursts and its
+    /// prompt comes back.
     Terminal,
     /// The magnifier (`search`) shrinks toward lines of text and reads them sharp in its lens.
     Search,
@@ -68,7 +69,7 @@ impl AnimatedGlyph {
     pub fn period(self) -> f32 {
         match self {
             Self::FileText => 2.6,
-            Self::Terminal => 2.65,
+            Self::Terminal => 1.725,
             Self::Search => 3.0,
             Self::Globe => 2.7,
             Self::Wrench => 2.4,
@@ -88,12 +89,18 @@ impl AnimatedGlyph {
         }
     }
 
+    /// Paints the glyph's still form, the first frame of its animation (RC-GLYPH-3.5): what a
+    /// call that succeeded and a group of steps that ended show for their kind.
+    pub fn paint_still(self, painter: &Painter, rect: Rect, color: Color32) {
+        self.paint_at(painter, rect, color, 0.0);
+    }
+
     /// Paints the glyph at the current time and asks for the next frame; under reduced motion
     /// (egui's `animation_time` is zero) it rests on its first frame and asks for none
     /// (RC-GLYPH-3.3).
     pub fn paint(self, ui: &Ui, rect: Rect, color: Color32) {
         if is_reduced_motion(ui) {
-            self.paint_at(ui.painter(), rect, color, 0.0);
+            self.paint_still(ui.painter(), rect, color);
             return;
         }
         let time = ui.input(|input| input.time);
@@ -205,10 +212,14 @@ fn file_text(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
 }
 
 // The terminal: a frame whose inside scrolls a prompt, three chunks of text and a copy of the
-// prompt `SCROLL` units below, so the loop starts over where it ends.
+// prompt `SCROLL` units below, so the loop starts over where it ends. Its 1.725 s loop: the
+// underscore blinks twice, the text scrolls a third of the way in each of three fast bursts, then
+// the prompt holds still for 0.75 s.
 
 const TERMINAL_FRAME: &str = "M4 21.75h16a2.5 2.5 0 0 0 2.5-2.5V4.75A2.5 2.5 0 0 0 20 2.25H4a2.5 2.5 0 0 0-2.5 2.5v14.5a2.5 2.5 0 0 0 2.5 2.5Z";
 const SCROLL: f32 = 58.5;
+/// A fast start that slows into place, the spline of a burst of scrolling.
+const BURST: [f32; 4] = [0.4, 0.0, 0.2, 1.0];
 /// The printed lines: where each starts down the scroll and how long it is.
 const PRINTED: [(f32, f32); 10] = [
     (22.25, 9.0),
@@ -223,19 +234,30 @@ const PRINTED: [(f32, f32); 10] = [
     (60.75, 6.5),
 ];
 
+/// How far the terminal's inside has scrolled at `t`: a third of `SCROLL` in each burst.
+fn terminal_scroll(t: f32) -> f32 {
+    let third = SCROLL / 3.0;
+    track(
+        t,
+        &[0.0, 0.4, 0.525, 0.625, 0.75, 0.85, 0.975, 1.725],
+        &[
+            0.0,
+            0.0,
+            -third,
+            -third,
+            -2.0 * third,
+            -2.0 * third,
+            -SCROLL,
+            -SCROLL,
+        ],
+        &[HOLD, BURST, HOLD, BURST, HOLD, BURST, HOLD],
+    )
+}
+
 fn terminal(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
     stroke(painter, view, TERMINAL_FRAME, |p| p, STROKE, color);
-    let scroll = track(
-        t,
-        &[0.0, 0.8, 1.95, 2.65],
-        &[0.0, 0.0, -SCROLL, -SCROLL],
-        &[HOLD, [0.4, 0.0, 0.2, 1.0], HOLD],
-    );
-    let flicker = discrete(
-        t,
-        &[0.0, 0.2, 0.4, 0.6, 0.8, 1.95, 2.1, 2.25, 2.4],
-        &[1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0],
-    );
+    let scroll = terminal_scroll(t);
+    let flicker = discrete(t, &[0.0, 0.1, 0.2, 0.3, 0.4], &[1.0, 0.0, 1.0, 0.0, 1.0]);
     let clipped =
         painter.with_clip_rect(view.rect(Rect::from_min_size(pos2(2.25, 3.75), vec2(19.5, 17.25))));
     let width = view.width(STROKE);
@@ -567,6 +589,19 @@ mod tests {
         let runs = knock_out(&crossing, &leaps);
         assert_eq!(runs.len(), 2);
         assert!(runs[0].last().unwrap().x <= 10.0 && runs[1][0].x >= 14.0);
+    }
+
+    // RC-GLYPH-3.1: the terminal blinks twice, scrolls in three bursts a moment apart and holds
+    // its prompt still for the last 0.75 s of its 1.725 s loop.
+    #[test]
+    fn the_terminal_scrolls_in_three_bursts() {
+        let scroll = terminal_scroll;
+        assert!((AnimatedGlyph::Terminal.period() - 1.725).abs() < 1e-6);
+        assert!(scroll(0.39).abs() < 1e-6);
+        assert!((scroll(0.55) + SCROLL / 3.0).abs() < 1e-4);
+        assert!((scroll(0.8) + 2.0 * SCROLL / 3.0).abs() < 1e-4);
+        assert!((scroll(1.0) + SCROLL).abs() < 1e-4);
+        assert!((scroll(1.7) + SCROLL).abs() < 1e-4);
     }
 
     #[test]

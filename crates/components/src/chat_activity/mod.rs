@@ -35,7 +35,8 @@ pub enum ChatToolKind {
 }
 
 impl ChatToolKind {
-    /// The kind's glyph (`toolCallKindGlyphs`).
+    /// The kind's drawn glyph (`toolCallKindGlyphs`). Succeeded calls and ended groups draw the
+    /// first frame of [`Self::animated_glyph`] instead (RC-GLYPH-3.5).
     #[must_use]
     pub fn glyph(self) -> Glyph {
         match self {
@@ -491,7 +492,7 @@ fn steps_icons(steps: &ChatSteps<'_>, moves: bool) -> (Option<TraceIcon>, Option
         steps
             .glyph_kind
             .or_else(|| steps.actions.first().map(|action| action.kind))
-            .map(|kind| TraceIcon::Glyph(kind.glyph()))
+            .map(|kind| TraceIcon::Still(kind.animated_glyph()))
     });
     (lead, busy)
 }
@@ -566,7 +567,7 @@ mod tests {
         assert_eq!(
             steps_icons(&running, false),
             (
-                Some(TraceIcon::Glyph(Glyph::MagnifyingGlass)),
+                Some(TraceIcon::Still(AnimatedGlyph::Search)),
                 Some(TraceIcon::Spinner)
             )
         );
@@ -575,7 +576,7 @@ mod tests {
             .actions(&SEARCHES);
         assert_eq!(
             steps_icons(&ended, true),
-            (Some(TraceIcon::Glyph(Glyph::MagnifyingGlass)), None)
+            (Some(TraceIcon::Still(AnimatedGlyph::Search)), None)
         );
     }
 
@@ -590,7 +591,7 @@ mod tests {
         assert_eq!(
             steps_icons(&running, true),
             (
-                Some(TraceIcon::Glyph(Glyph::MagnifyingGlass)),
+                Some(TraceIcon::Still(AnimatedGlyph::Search)),
                 Some(TraceIcon::Animated(AnimatedGlyph::Search))
             )
         );
