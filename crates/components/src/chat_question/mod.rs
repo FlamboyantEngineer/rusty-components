@@ -329,7 +329,7 @@ impl<'a> ChatQuestion<'a> {
             .collect();
         let icons = answered
             .iter()
-            .map(|done| (*done && self.mark == AnsweredMark::Icon).then_some(Glyph::Check))
+            .map(|done| answered_icon(*done, self.mark))
             .collect();
         let descriptions = answered
             .iter()
@@ -499,9 +499,23 @@ impl<'a> ChatQuestion<'a> {
     }
 }
 
+/// The glyph of a question's tab: a check once answered, unless the mark is the style alone
+/// (RC-CHAT-QUESTION-3.3, RC-CHAT-3.4).
+fn answered_icon(answered: bool, mark: AnsweredMark) -> Option<Glyph> {
+    (answered && mark == AnsweredMark::Icon).then_some(Glyph::Check)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-CHAT-QUESTION-3.3, RC-CHAT-3.4: a check marks an answered tab unless the style alone does.
+    #[test]
+    fn answered_tabs_take_a_check_by_their_mark() {
+        assert_eq!(answered_icon(true, AnsweredMark::Icon), Some(Glyph::Check));
+        assert_eq!(answered_icon(true, AnsweredMark::Style), None);
+        assert_eq!(answered_icon(false, AnsweredMark::Icon), None);
+    }
 
     // RC-CHAT-QUESTION-1.2: the title and body, parsed once while the question is drawn.
     #[test]

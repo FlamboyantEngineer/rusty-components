@@ -30,6 +30,7 @@ pub(crate) struct DisplayState {
     activity_time: Option<TimePlacement>,
     wide_bubble: bool,
     whole: bool,
+    short_gap: bool,
 }
 
 impl Default for DisplayState {
@@ -48,6 +49,7 @@ impl Default for DisplayState {
             activity_time: Some(TimePlacement::None),
             wide_bubble: false,
             whole: false,
+            short_gap: false,
         }
     }
 }
@@ -354,6 +356,10 @@ pub(crate) fn display(ui: &mut Ui, lab: &mut ChatLab) {
                     "Full width for replies",
                 ));
             });
+            ui.add(Checkbox::new(
+                &mut state.short_gap,
+                "One-minute bursts (group_gap; five minutes by default)",
+            ));
             let _ = ChoiceGroup::new("Message times", &mut state.time)
                 .orientation(ChoiceOrientation::Horizontal)
                 .choices(placement_choices())
@@ -381,6 +387,7 @@ pub(crate) fn display(ui: &mut Ui, lab: &mut ChatLab) {
                 state.time.unwrap_or_default(),
                 state.activity_time.unwrap_or_default(),
             );
+            let gap = if state.short_gap { 60.0 } else { 300.0 };
             let (avatars, names, every, collapse) = (
                 state.avatars,
                 state.names,
@@ -404,6 +411,7 @@ pub(crate) fn display(ui: &mut Ui, lab: &mut ChatLab) {
                     .activity_time_placement(activity)
                     .collapse_footer_time(collapse)
                     .shows_every_time(every)
+                    .group_gap(gap)
                     .variants(sent.0, received.0)
                     .widths(sent.1, received.1)
                     .copies(true)

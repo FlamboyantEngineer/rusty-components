@@ -60,6 +60,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   only messages near the view draw, plus the one whose action menu or dialog is open. The chat's
   search reads the history whole. Off, every message draws every frame, at a cost that grows
   with the conversation.
+- **1.9** Messages group by author while each is within `group_gap` seconds of the one before
+  (five minutes by default, `groupGap`): a longer pause starts a new group, and the time
+  placement's footer time shows on the last message of each group.
 
 ## RC-CHAT-2 Message commands
 
@@ -80,6 +83,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   text), puts the composer in edit mode with the message's first text part under "Editing your
   message"; Save reports `edited` and the edit ends once accepted; Cancel or Escape leaves it.
 - **2.5** Delete reports `deleted` once the reader confirms.
+- **2.6** `message_menu_icons` sets the context menu's icons by command (Copy, Good response,
+  Bad response, Reply, Add reaction, Edit, Delete; `messageMenuIcons`): a glyph replaces the
+  command's own and `None` removes it; the bar keeps its icons.
 
 ## RC-CHAT-3 Activity and receipts
 
@@ -92,6 +98,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   gone while the reply waits for the reader.
 - **3.3** Read receipts: under each message, the participants whose `read_positions` name it,
   the reader left out.
+- **3.4** A question card in the chat marks an answered tab as `question_answered_mark` says
+  (`questionAnsweredMark`): a check (`Icon`, the default) or the style alone (`Style`).
 
 ## RC-CHAT-4 Composer
 
@@ -120,7 +128,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   (`onQueuedEditChange`), only when it changes, so the host holds that message back meanwhile.
 - **4.6** While the host answers a send, a queue change or a steer (`submission` `Pending`), a
   progress line ("Sending…", "Queuing…", "Steering…", "Saving…", "Removing…") shows above the
-  composer after 400 ms, as a status.
+  composer after 400 ms, as a status, with a clock, or the library's spinner with
+  `progress_spinner` (`progressIcon`).
 - **4.7** The composer's "+" menu lists the `commands` as pills to insert
   (`show_command_menu`, on by default in the Assistant preset) and, in an assistant chat, the
   sending options (`show_send_options`): "Steer automatically", which turns a send while the
@@ -145,6 +154,14 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   draft stay. Editing a message or a queued message refuses it (`Editing`), as does a pending
   send (`Submitting`) or `enabled(false)` (`Disabled`). A chat without a composer refuses every
   request as `Unavailable`. `ChatResponse::insertions` lists the outcomes by request id.
+- **4.10** `shortcuts` sets the composer's chords for sending, queuing and sending now
+  (`shortcuts`); with sending with a modifier on, Ctrl+Enter sends and queues and the host's
+  send-now chords stay. `placeholder_with` makes the placeholder from a `ChatComposerHint`
+  (`placeholder` as a function): what sending does now (`Send`, `Queue` while a reply runs,
+  `Steer` when steering, `Save` while editing), its first chord in words (none while the
+  composer is disabled or a reply runs without queuing), the first send-now chord when sending
+  now is offered, and the text "<chord> to <action>". `allows_empty_submit` lets a message go
+  without text or files (`allowsEmptySubmit`).
 
 ## RC-CHAT-5 Header
 

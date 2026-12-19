@@ -172,6 +172,7 @@ pub(super) fn draw(
             .answers_questions(chat.commands.answer && drives_assistant(chat))
             .dismisses_questions(chat.commands.dismiss && drives_assistant(chat))
             .animated_tool_glyphs(chat.animated_tool_glyphs)
+            .question_answered_mark(chat.question_mark)
             .expansion(expansion);
         if let Some(labels) = chat.tool_group_labels {
             part_view = part_view.tool_group_labels(labels);
@@ -359,6 +360,7 @@ fn actions_of<'m>(
     let composer = chat.composer;
     let mut actions = ChatMessageActions::new(("chat-message", &message.id))
         .size(rusty_theme::Size::Xs)
+        .menu_icons(chat.menu_icons)
         .reply(offered && commands.reply && composer && (!assistant || (complete && has_text)));
     if offered && commands.copy && complete && has_text {
         actions = actions.copy_text(text);

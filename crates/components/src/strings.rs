@@ -1801,6 +1801,18 @@ pub fn chat_progress(action: crate::ChatProgressAction) -> &'static str {
         ChatProgressAction::Remove => "Removing\u{2026}",
     }
 }
+/// `chatComposerHint`: what a chord does in the composer, such as "Enter to queue".
+#[cfg(feature = "conversation")]
+pub fn chat_composer_hint(action: crate::ChatHintAction, shortcut: &str) -> String {
+    use crate::ChatHintAction;
+    let action = match action {
+        ChatHintAction::Send => "send",
+        ChatHintAction::Queue => "queue",
+        ChatHintAction::Steer => "steer",
+        ChatHintAction::Save => "save",
+    };
+    format!("{shortcut} to {action}")
+}
 /// `chatPlan`: names a plan without a title.
 pub const CHAT_PLAN: &str = "Plan";
 
