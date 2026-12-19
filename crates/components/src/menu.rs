@@ -524,6 +524,8 @@ impl<'u> Menu<'u> {
                 let span = (window.bottom() - response.rect.top())
                     .max(response.rect.bottom() - window.top());
                 let room = (span - 8.0 - 5.0).max(ui.spacing().interact_size.y);
+                // The popup's first pass is capped at egui's default area height (400).
+                ui.set_max_height(room);
                 egui::ScrollArea::vertical()
                     .max_height(room)
                     .show(ui, |ui| content(&mut Menu::new(ui, size)));
@@ -615,6 +617,8 @@ fn show_menu_placed_dyn(
         // frame's 4 px padding and border.
         let room = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 8.0 - 5.0)
             .max(ui.spacing().interact_size.y * 3.0);
+        // The popup's first pass is capped at egui's default area height (400).
+        ui.set_max_height(room);
         egui::ScrollArea::vertical()
             .max_height(room)
             .auto_shrink([true, true])

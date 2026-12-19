@@ -227,11 +227,11 @@ fn dropdown_menu_opens_reports_and_closes() {
 #[test]
 fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
     let mut harness = Harness::builder()
-        .with_size(egui::vec2(1000.0, 400.0))
+        .with_size(egui::vec2(1000.0, 800.0))
         .build_ui_state(
             |ui, picked: &mut usize| {
                 ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                    ui.add_space(240.0);
+                    ui.add_space(640.0);
                     let _ = DropdownMenu::new("View").show(ui, |menu| {
                         let _ = menu.submenu(MenuItem::new("Go to page"), |menu| {
                             for page in 1..=60 {
@@ -260,7 +260,7 @@ fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
     // window's top edge, as `.ui-menu-popover` does.
     assert!((first.top() - (8.0 + 5.0)).abs() < 0.5);
     let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
-    assert!(last.rect().bottom() > 400.0);
+    assert!(last.rect().bottom() > 800.0);
     last.scroll_to_me();
     harness.run();
     let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
@@ -269,6 +269,35 @@ fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
     harness.run();
     assert_eq!(*harness.state(), 60);
     assert!(harness.query_by_label("Go to page").is_none());
+}
+
+// RC-MENU-1.2: a menu in a window taller than egui's 400 px default area fills the room below
+// its trigger, down to 8 px above the window's edge, before it scrolls.
+#[test]
+fn long_menu_uses_the_whole_room_below_its_trigger() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 900.0))
+        .build_ui(|ui| {
+            let _ = DropdownMenu::new("Pages").show(ui, |menu| {
+                for page in 1..=60 {
+                    let _ = menu.item(format!("Page {page}"));
+                }
+            });
+        });
+    harness.get_by_label("Pages").click();
+    harness.run();
+    let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
+    last.scroll_to_me();
+    harness.run();
+    // The rows end above the frame's 4 px padding and 1 px border.
+    let bottom = harness
+        .get_by_role_and_label(Role::MenuItem, "Page 60")
+        .rect()
+        .bottom();
+    assert!(
+        (bottom - (900.0 - 8.0 - 5.0)).abs() < 0.5,
+        "rows end at {bottom}"
+    );
 }
 
 // RC-MENU-2.7, 2.8, 2.9: chips follow the label, a check may sit at the row's end, and info
