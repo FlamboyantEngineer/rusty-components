@@ -114,6 +114,7 @@ fn with_mentions(
                 id: (*person).to_owned(),
                 label: label.trim_start_matches('@').to_owned(),
                 bare: false,
+                trigger: None,
             })
         })
         .collect();

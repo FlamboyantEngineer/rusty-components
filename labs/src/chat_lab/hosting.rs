@@ -7,8 +7,9 @@ use rusty_components::{
     AnsweredMark, AttachmentData, Button, Chat, ChatMessageData, ChatMessageMenuAction,
     ChatModelPicker, ChatOutgoingMessage, ChatPart, ChatPreset, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, Checkbox, ComposerAction, ComposerMenuEvent, ComposerMenuItem,
-    ComposerMenuSection, ComposerSelect, ComposerShortcuts, ComposerToggle, Glyph, MessageToken,
-    QuestionSelection, Size, Submission, TokenKind,
+    ComposerMenuSection, ComposerMessage, ComposerPaste, ComposerSelect, ComposerShortcuts,
+    ComposerSuggestion, ComposerToggle, ComposerTrigger, Glyph, MessageToken, PasteAnswer,
+    QuestionSelection, Size, Submission, TokenKind, TriggerAnswer,
 };
 
 use super::host::lab_time;
@@ -183,6 +184,143 @@ pub(crate) struct HostingState {
     drafts: Option<DraftFiles>,
     edit: Option<EditReply>,
     copied: Option<String>,
+    hooks: Option<Hooks>,
+}
+
+/// The Composer hooks demo: the messages sent, and what the hooks last reported.
+#[derive(Debug)]
+struct Hooks {
+    messages: Vec<ChatMessageData>,
+    pasted: String,
+    selection: Option<std::ops::Range<usize>>,
+    draft: String,
+    focus_until: u64,
+}
+
+/// `%` opens the host's neighbourhoods.
+const PLACES: [(&str, &str); 3] = [("ribeira", "Ribeira"), ("bonfim", "Bonfim"), ("foz", "Foz")];
+
+/// The Composer hooks section's text box id.
+fn composer_id() -> egui::Id {
+    egui::Id::NULL.with("lab-chat-composer")
+}
+
+/// Refuses pasted text holding a card number, turns a trip link into a reference and leaves any
+/// other paste to the composer; says what it did.
+fn check_paste(paste: &ComposerPaste, pasted: &mut String) -> PasteAnswer {
+    let digits: String = paste.text.chars().filter(|c| !c.is_whitespace()).collect();
+    if digits.len() >= 16 && digits.chars().all(|c| c.is_ascii_digit()) {
+        "refused a card number".clone_into(pasted);
+        return PasteAnswer::Refuse;
+    }
+    let Some(trip) = paste
+        .text
+        .trim()
+        .strip_prefix("https://example.test/trip/")
+        .filter(|trip| {
+            !trip.is_empty() && trip.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+        })
+    else {
+        "plain text".clone_into(pasted);
+        return PasteAnswer::Plain;
+    };
+    let label = format!("Trip: {trip}");
+    *pasted = format!("replaced a link with {label}");
+    PasteAnswer::Replace(ComposerMessage {
+        tokens: vec![MessageToken {
+            range: 0..label.len(),
+            ..MessageToken::new(TokenKind::Reference, trip, &label)
+        }],
+        text: label,
+    })
+}
+
+/// The Composer hooks section.
+pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
+    let hooks = lab.hosting.hooks.get_or_insert_with(|| Hooks {
+        messages: stay().to_vec(),
+        pasted: "nothing".to_owned(),
+        selection: None,
+        draft: String::new(),
+        focus_until: 0,
+    });
+    section(
+        ui,
+        "Composer hooks",
+        "composer_input_id gives the composer's text box an id, which Write a message, outside the chat, focuses. on_composer_paste sees each paste first: it refuses a card number (1234 5678 9012 3456), turns a link such as https://example.test/trip/porto into a reference, and leaves other text alone. composer_selection reports the selection, draft_changed the draft, and composer_trigger adds the host's % vocabulary of neighbourhoods.",
+        |ui| {
+            let pass = ui.ctx().cumulative_pass_nr();
+            if ui
+                .add(Button::new("Write a message").size(Size::Sm))
+                .clicked()
+            {
+                // The button takes focus back as its click ends: ask for two more passes.
+                hooks.focus_until = pass + 2;
+            }
+            if pass <= hooks.focus_until {
+                ui.memory_mut(|m| m.request_focus(composer_id()));
+            }
+            let people = assistant_people();
+            let pasted = &mut hooks.pasted;
+            let places = ComposerTrigger::new("places", '%', |query| {
+                let query = query.to_lowercase();
+                TriggerAnswer::Ready(
+                    PLACES
+                        .iter()
+                        .filter(|(_, label)| label.to_lowercase().contains(&query))
+                        .map(|(id, label)| ComposerSuggestion::new(*id, *label))
+                        .collect(),
+                )
+            })
+            .label("Neighbourhoods");
+            let out = narrow(ui, 560.0, |ui| {
+                Chat::new("lab-composer-hooks", &hooks.messages, &people, READER)
+                    .label("Planning the stay")
+                    .conversation("stay")
+                    .now(LAB_NOW)
+                    .composer(true)
+                    .height(320.0)
+                    .composer_input_id(composer_id())
+                    .on_composer_paste(|paste| check_paste(paste, pasted))
+                    .composer_trigger(places)
+                    .show(ui)
+            });
+            if let Some(sent) = out.sent {
+                let mut message = text_message(
+                    &format!("hooks-sent-{}", hooks.messages.len()),
+                    READER,
+                    "2026-04-20T10:01:00",
+                    &sent.text,
+                );
+                if let Some(ChatPart::Text(part)) = message.parts.first_mut() {
+                    part.tokens = sent.tokens;
+                }
+                hooks.messages.push(message);
+            }
+            if let Some(range) = out.composer_selection {
+                hooks.selection = Some(range);
+            }
+            if let Some(draft) = out.draft_changed {
+                hooks.draft = draft.text;
+            }
+            let selection = hooks.selection.as_ref().map_or("none".to_owned(), |r| {
+                format!("{}\u{2013}{}", r.start, r.end)
+            });
+            caption(ui, &format!("Pasted: {}", hooks.pasted));
+            caption(ui, &format!("Selection: {selection}"));
+            caption(
+                ui,
+                &format!(
+                    "Draft: {}",
+                    if hooks.draft.is_empty() {
+                        "empty"
+                    } else {
+                        &hooks.draft
+                    }
+                ),
+            );
+        },
+    );
 }
 
 /// The Host controls section.

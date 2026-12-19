@@ -9,7 +9,6 @@ use egui::{Context, Id, Rect, Ui};
 use rusty_theme::Size;
 
 use crate::picker::{PickerOption, Row, RowKey, list};
-use crate::strings;
 use crate::token_text::char_index;
 
 /// The keys the open list took this frame.
@@ -49,7 +48,7 @@ pub(crate) struct Shown {
     pub active_row: Option<Id>,
 }
 
-/// Shows `options` under `anchor` as the text box's suggestions, `message` in place of options
+/// Shows `options` under `anchor` as the text box's suggestions, named `label`, `message` in place of options
 /// when there are none. `active` is the active option's key, kept while it is offered, else the
 /// first; the arrow keys step it round. A press inside the list returns focus to `control_id`.
 #[allow(clippy::too_many_arguments, reason = "the list's parts, all needed")]
@@ -60,6 +59,7 @@ pub(crate) fn suggestions(
     anchor: Rect,
     options: &[PickerOption],
     message: Option<&str>,
+    label: &str,
     active: &mut Option<String>,
     keys: ListKeys,
 ) -> Shown {
@@ -90,7 +90,7 @@ pub(crate) fn suggestions(
         size: Size::Md,
         selected: &[],
         multiple: false,
-        label: strings::SUGGESTIONS,
+        label,
         query: None,
         header: None,
         checkboxes: false,

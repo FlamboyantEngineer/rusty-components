@@ -3,6 +3,7 @@
 //! a pending state (`specs/MESSAGE-COMPOSER.md`, after ui-components' `MessageComposer`).
 
 mod controls;
+mod hooks;
 mod insert;
 mod keys;
 mod message;
@@ -22,9 +23,10 @@ pub use controls::{
     ComposerAction, ComposerControls, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
     ComposerOption, ComposerSelect, ComposerToggle,
 };
+pub use hooks::{ComposerPaste, ComposerTrigger, PasteAnswer, TriggerAnswer};
 pub use insert::{ComposerInsertion, ComposerInsertions, InsertOutcome};
 pub use keys::ComposerShortcuts;
-pub use message::{ComposerMessage, MessageToken, TokenKind};
+pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::completion::set_caret;
 use crate::{
@@ -37,6 +39,7 @@ use crate::{
     },
 };
 use controls::{ActionState, ControlEvents};
+use hooks::PasteHook;
 use insert::InsertGate;
 use keys::{Chord, Recall};
 use message::{label_matches, trigger_query};
@@ -111,6 +114,13 @@ const INPUT_PAD: Margin = Margin::symmetric(6, 4);
 /// A sent message shows its busy state once the host takes this long (RC-MESSAGE-COMPOSER-3.9).
 const BUSY_AFTER: f64 = 0.4;
 
+/// What opens a completion list: `@` or `/`, or one of the host's triggers by index.
+#[derive(Clone, Copy, Debug)]
+enum Opener {
+    BuiltIn(TokenKind),
+    Host(usize),
+}
+
 /// Whether a sent message was a message or an edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sent {
@@ -157,6 +167,10 @@ struct Memory {
     dismissed: Option<(String, usize)>,
     /// Typing that came after a choice from the list, for the next pass.
     deferred: Vec<Event>,
+    /// The open list shows only a message (loading, no results, failed): its keys still wait.
+    list_message: bool,
+    /// The selection last reported, in bytes.
+    reported: Option<std::ops::Range<usize>>,
 }
 
 impl Default for Memory {
@@ -180,6 +194,8 @@ impl Default for Memory {
             active: None,
             dismissed: None,
             deferred: Vec::new(),
+            list_message: false,
+            reported: None,
         }
     }
 }
@@ -240,6 +256,9 @@ pub struct MessageComposer<'a> {
     width: Option<f32>,
     touch: Option<bool>,
     insertions: Option<&'a mut ComposerInsertions>,
+    input_id: Option<Id>,
+    paste: Option<PasteHook<'a>>,
+    triggers: Vec<ComposerTrigger<'a>>,
     /// The conversation insertions are matched against, when not the persist key (a chat's).
     insert_target: InsertTarget,
 }
@@ -274,6 +293,10 @@ pub struct MessageComposerResponse {
     pub changed: bool,
     /// The draft after this frame.
     pub draft: ComposerMessage,
+    /// The selection, or the caret as an empty range, in bytes of the shown message's text,
+    /// when it moved this frame, by the reader or an edit (`onSelectionChange`,
+    /// RC-MESSAGE-COMPOSER-4.11).
+    pub selection_changed: Option<std::ops::Range<usize>>,
     /// The row of controls is compact.
     pub compact: bool,
     /// What became of each [`ComposerInsertion`] taken this frame, by request id, in order
@@ -318,6 +341,9 @@ impl<'a> MessageComposer<'a> {
             width: None,
             touch: None,
             insertions: None,
+            input_id: None,
+            paste: None,
+            triggers: Vec::new(),
             insert_target: InsertTarget::PersistKey,
         }
     }
@@ -553,12 +579,35 @@ impl<'a> MessageComposer<'a> {
         self
     }
 
+    /// The text box's id, apart from the composer's own (`inputId`, RC-MESSAGE-COMPOSER-4.11): a
+    /// control outside the composer focuses it with `ctx.memory_mut(|m| m.request_focus(id))`.
+    pub fn input_id(mut self, id: Id) -> Self {
+        self.input_id = Some(id);
+        self
+    }
+
+    /// Sees pasted text first, with the range it replaces, and answers whether the composer
+    /// pastes it, refuses it or pastes a fragment in its place (`onPaste`,
+    /// RC-MESSAGE-COMPOSER-4.12).
+    pub fn on_paste(mut self, paste: impl FnMut(&ComposerPaste) -> PasteAnswer + 'a) -> Self {
+        self.paste = Some(Box::new(paste));
+        self
+    }
+
+    /// Adds one of the host's own vocabularies, opened by its character (`triggers`,
+    /// RC-MESSAGE-COMPOSER-4.13); one whose character is `@` or `/` takes the place of
+    /// [`MessageComposer::mentions`] or [`MessageComposer::commands`].
+    pub fn trigger(mut self, trigger: ComposerTrigger<'a>) -> Self {
+        self.triggers.push(trigger);
+        self
+    }
+
     /// Shows the composer.
     #[allow(clippy::too_many_lines)]
     pub fn show(mut self, ui: &mut Ui) -> MessageComposerResponse {
         crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
-        let control_id = id.with("text");
+        let control_id = self.input_id.unwrap_or_else(|| id.with("text"));
         let list_id = id.with("list");
         let memory_id = id.with("memory");
         // After a control inserted text, the input keeps focus for two more passes: the emoji
@@ -588,6 +637,20 @@ impl<'a> MessageComposer<'a> {
         }
         if !self.commands.is_empty() {
             kinds.push(TokenKind::Command);
+        }
+        // What opens a list: the host's triggers, and `@` and `/` unless a trigger takes them.
+        let mut openers: Vec<(char, bool, Opener)> = Vec::new();
+        for (character, kind) in [('@', TokenKind::Mention), ('/', TokenKind::Command)] {
+            if kinds.contains(&kind) && !self.triggers.iter().any(|t| t.character == character) {
+                openers.push((character, true, Opener::BuiltIn(kind)));
+            }
+        }
+        for (index, trigger) in self.triggers.iter().enumerate() {
+            openers.push((
+                trigger.character,
+                trigger.allows_spaces,
+                Opener::Host(index),
+            ));
         }
         let announcer = Announcer::new(id.with("status"));
 
@@ -670,7 +733,7 @@ impl<'a> MessageComposer<'a> {
         } else {
             draft.clone()
         };
-        let list_open = memory.active.is_some();
+        let list_open = memory.active.is_some() || memory.list_message;
 
         // Keys, read against last frame's focus: egui drops focus on Escape before the frame.
         let mut chord = None;
@@ -761,6 +824,14 @@ impl<'a> MessageComposer<'a> {
             }
             if escape || list_keys.dismiss {
                 ui.memory_mut(|m| m.request_focus(control_id));
+            }
+            // The host sees pasted text first (RC-MESSAGE-COMPOSER-4.12).
+            if let Some(hook) = self.paste.as_mut()
+                && !editing
+                && !submitting
+                && paste_through(ui, control_id, &mut message, hook)
+            {
+                memory.selection = None;
             }
         }
         let mut edit_last = false;
@@ -945,6 +1016,15 @@ impl<'a> MessageComposer<'a> {
         }
         let selection = state.cursor.char_range();
         memory.selection = selection;
+        let selection_changed = selection
+            .map(|range| {
+                let [a, b] = range.sorted_cursors();
+                byte_index(&message.text, a.index.0)..byte_index(&message.text, b.index.0)
+            })
+            .filter(|range| memory.reported.as_ref() != Some(range));
+        if let Some(range) = &selection_changed {
+            memory.reported = Some(range.clone());
+        }
         let caret = selection
             .filter(|range| range.primary.index == range.secondary.index)
             .map(|range| byte_index(&message.text, range.primary.index.0));
@@ -956,23 +1036,57 @@ impl<'a> MessageComposer<'a> {
             &message.text,
             caret,
         );
+        let characters: Vec<(char, bool)> = openers.iter().map(|(c, s, _)| (*c, *s)).collect();
         let query = caret
-            .filter(|_| text_focused && enabled && memory.dismissed.is_none() && !kinds.is_empty())
-            .and_then(|caret| trigger_query(&message, caret, &kinds).map(|q| (q, caret)));
+            .filter(|_| {
+                text_focused && enabled && memory.dismissed.is_none() && !openers.is_empty()
+            })
+            .and_then(|caret| trigger_query(&message, caret, &characters).map(|q| (q, caret)));
         let mut list_shown = false;
+        let mut list_message = false;
         let mut active_row = None;
         let mut chosen = None;
-        if let Some(((at, kind, query), caret)) = query {
-            let source = match kind {
-                TokenKind::Command => self.commands,
-                _ => self.mentions,
+        if let Some(((at, opener, query), caret)) = query {
+            let (kind, answer) = match openers[opener].2 {
+                Opener::BuiltIn(kind) => {
+                    let source = if kind == TokenKind::Command {
+                        self.commands
+                    } else {
+                        self.mentions
+                    };
+                    let found: Vec<ComposerSuggestion> = source
+                        .iter()
+                        .filter(|s| label_matches(&s.label, &query))
+                        .cloned()
+                        .collect();
+                    // A built-in list with nothing to offer stays closed.
+                    let answer = (!found.is_empty()).then_some(TriggerAnswer::Ready(found));
+                    (kind, answer)
+                }
+                Opener::Host(index) => {
+                    let answer = (self.triggers[index].completions)(&query);
+                    // A spaced query nobody matches stops the search.
+                    let closes = matches!(&answer, TriggerAnswer::Ready(found)
+                        if found.is_empty() && query.contains(' '));
+                    (TokenKind::Trigger, (!closes).then_some(answer))
+                }
             };
-            let found: Vec<&ComposerSuggestion> = source
-                .iter()
-                .filter(|s| label_matches(&s.label, &query))
-                .collect();
-            if !found.is_empty() {
+            if let Some(answer) = answer {
+                let (found, message) = match answer {
+                    TriggerAnswer::Ready(found) if found.is_empty() => {
+                        (found, Some(strings::NO_RESULTS))
+                    }
+                    TriggerAnswer::Ready(found) => (found, None),
+                    TriggerAnswer::Loading => (Vec::new(), Some(strings::LOADING)),
+                    TriggerAnswer::Failed => (Vec::new(), Some(strings::ACTION_FAILED)),
+                };
                 list_shown = true;
+                list_message = found.is_empty();
+                let list_label = match openers[opener].2 {
+                    Opener::Host(index) => self.triggers[index].label.as_deref(),
+                    Opener::BuiltIn(_) => None,
+                }
+                .unwrap_or(strings::SUGGESTIONS);
                 let options: Vec<PickerOption> =
                     found.iter().map(|s| suggestion_option(s, kind)).collect();
                 let anchor = if memory.root.is_finite() {
@@ -986,7 +1100,8 @@ impl<'a> MessageComposer<'a> {
                     list_id,
                     anchor,
                     &options,
-                    None,
+                    message,
+                    list_label,
                     &mut memory.active,
                     list_keys,
                 );
@@ -994,12 +1109,24 @@ impl<'a> MessageComposer<'a> {
                 if let Some(key) = picked
                     && let Some(found) = found.iter().find(|s| s.id == key)
                 {
-                    let token = MessageToken::new(kind, &found.id, &found.label);
+                    let token = match openers[opener].2 {
+                        Opener::Host(index) => {
+                            let trigger = &self.triggers[index];
+                            MessageToken::from_trigger(
+                                &trigger.id,
+                                trigger.character,
+                                &found.id,
+                                &found.label,
+                            )
+                        }
+                        Opener::BuiltIn(kind) => MessageToken::new(kind, &found.id, &found.label),
+                    };
                     chosen = Some((at, caret, token, found.runs));
                 }
                 active_row = shown.active_row;
             }
         }
+        memory.list_message = list_message;
         if !list_shown {
             memory.active = None;
             if list_keys.choose {
@@ -1027,7 +1154,7 @@ impl<'a> MessageComposer<'a> {
             ui.ctx(),
             control_id,
             label.clone(),
-            !kinds.is_empty(),
+            !openers.is_empty(),
             list_shown,
             active_row,
             enabled,
@@ -1286,6 +1413,7 @@ impl<'a> MessageComposer<'a> {
             draft,
             compact: memory.compact,
             insertions,
+            selection_changed,
         }
     }
 }
@@ -1353,6 +1481,52 @@ fn suggestion_option(suggestion: &ComposerSuggestion, kind: TokenKind) -> Picker
         });
     }
     option
+}
+
+/// Hands this frame's pastes to the host's hook first, in place of the text box: a refused
+/// paste goes, a fragment replaces the selection, and a plain one stays for the text box
+/// (RC-MESSAGE-COMPOSER-4.12). Returns whether the message changed.
+fn paste_through(
+    ui: &mut Ui,
+    control_id: Id,
+    message: &mut ComposerMessage,
+    hook: &mut PasteHook<'_>,
+) -> bool {
+    let pastes: Vec<String> = ui.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    });
+    if pastes.is_empty() {
+        return false;
+    }
+    let mut answers = Vec::new();
+    let mut changed = false;
+    for text in pastes {
+        let (from, to) = selection_bytes(ui, control_id, &message.text);
+        let answer = hook(&ComposerPaste {
+            text,
+            range: from..to,
+        });
+        if let PasteAnswer::Replace(fragment) = &answer {
+            let end = message.replace_with(from, to, fragment);
+            set_caret(ui, control_id, &message.text, end);
+            changed = true;
+        }
+        answers.push(answer);
+    }
+    let mut answers = answers.into_iter();
+    ui.input_mut(|input| {
+        input.events.retain(|event| {
+            !matches!(event, Event::Paste(_)) || matches!(answers.next(), Some(PasteAnswer::Plain))
+        });
+    });
+    changed
 }
 
 /// The selection as byte offsets, sorted; the end of the text without one.

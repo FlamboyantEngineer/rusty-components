@@ -552,9 +552,10 @@ pub use merge_view::{
 #[cfg(feature = "conversation")]
 pub use message_composer::{
     ComposerAction, ComposerControls, ComposerInsertion, ComposerInsertions, ComposerMenuEvent,
-    ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
-    ComposerShortcuts, ComposerSuggestion, ComposerToggle, InsertOutcome, MessageComposer,
-    MessageComposerResponse, MessageToken, TokenKind,
+    ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerPaste,
+    ComposerSelect, ComposerShortcuts, ComposerSuggestion, ComposerToggle, ComposerTrigger,
+    InsertOutcome, MessageComposer, MessageComposerResponse, MessageToken, PasteAnswer, TokenKind,
+    TokenTrigger, TriggerAnswer,
 };
 #[cfg(feature = "conversation")]
 pub use message_reference::{

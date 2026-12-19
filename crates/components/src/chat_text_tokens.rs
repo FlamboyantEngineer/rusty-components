@@ -147,7 +147,7 @@ pub(crate) fn token_format(theme: &Theme, kind: TokenKind, mut format: TextForma
     let size = format.font_id.size;
     let (tint, font) = match kind {
         TokenKind::Command => (tokens.category_2.color(), theme.mono(size)),
-        TokenKind::Mention | TokenKind::Reference => {
+        TokenKind::Mention | TokenKind::Reference | TokenKind::Trigger => {
             (theme.accent(), theme.font(size, Weight::Medium))
         }
     };
