@@ -151,11 +151,11 @@ pub enum ScrollMode {
 /// The transcript's frame (`presentation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TranscriptPresentation {
-    /// Its own canvas in a rounded border. The default.
+    /// No frame: the messages draw directly on the surrounding surface. The default.
     #[default]
-    Framed,
-    /// No frame: the surrounding surface shows through.
     Embedded,
+    /// Its own canvas in a rounded border.
+    Framed,
 }
 
 /// What [`ChatTranscript::show`] reports.
@@ -222,7 +222,7 @@ impl<'a> ChatTranscript<'a> {
             first_unread: None,
             virtualized: false,
             kept: None,
-            presentation: TranscriptPresentation::Framed,
+            presentation: TranscriptPresentation::Embedded,
             conversation: None,
             height: None,
             inert: false,

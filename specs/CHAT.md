@@ -68,8 +68,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   name, icon, links and description, or a replaced label such as "Missing item"; without it, or
   when it returns nothing, a reference draws as a pill of its label. The composer's pills keep
   their labels.
-- **1.11** `presentation` frames the transcript on its own canvas (`Framed`, the default) or
-  embeds it in the host's panel without a frame (`Embedded`, RC-CHAT-TRANSCRIPT); the reader's
+- **1.11** `presentation` draws the transcript directly on the host's surface without a frame
+  (`Embedded`, the default) or frames it on its own canvas (`Framed`, RC-CHAT-TRANSCRIPT); the reader's
   sending messages show their delivery as a label, or faded with the words only in the message's
   name (`delivery_presentation`, `Fade`).
 

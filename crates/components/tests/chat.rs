@@ -1240,7 +1240,7 @@ fn rc_chat_1_11_faded_delivery_and_embedded_transcript() {
                 };
                 let _ = Chat::new("chat", &messages, &participants, "me")
                     .now(NOW)
-                    .presentation(rusty_components::TranscriptPresentation::Embedded)
+                    .presentation(rusty_components::TranscriptPresentation::Framed)
                     .delivery_presentation(delivery)
                     .show(ui);
             });

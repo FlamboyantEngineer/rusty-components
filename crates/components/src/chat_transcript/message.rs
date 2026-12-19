@@ -475,7 +475,7 @@ impl<'a> ChatMessage<'a> {
         self
     }
 
-    /// Draws a received bubble raised, for a transcript embedded in a panel.
+    /// Draws a received bubble as a faint wash over the surface below, for an embedded transcript.
     pub fn embedded(mut self, embedded: bool) -> Self {
         self.embedded = embedded;
         self
@@ -767,14 +767,22 @@ impl<'a> ChatMessage<'a> {
                         let r = ui.scope(draw);
                         (r.response.rect, r.inner)
                     } else {
-                        let variant = if sent {
-                            BubbleVariant::Secondary
+                        let mut bubble = Bubble::new().align(align);
+                        bubble = if sent {
+                            bubble.variant(BubbleVariant::Secondary)
                         } else if self.embedded {
-                            BubbleVariant::Default
+                            // A faint wash of the text color over whatever surface the
+                            // transcript sits on, a page's canvas or a panel's surface.
+                            let tokens = theme.tokens;
+                            bubble.fill(Theme::mix(
+                                egui::Color32::TRANSPARENT,
+                                theme.text(),
+                                tokens.tint_subtle / 2.0,
+                            ))
                         } else {
-                            BubbleVariant::Muted
+                            bubble.variant(BubbleVariant::Muted)
                         };
-                        let r = Bubble::new().variant(variant).align(align).show(ui, draw);
+                        let r = bubble.show(ui, draw);
                         (r.response.rect, r.inner)
                     }
                 })
