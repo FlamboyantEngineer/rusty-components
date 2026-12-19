@@ -384,6 +384,14 @@ def pending_size(held, preview):
                 continue
             require(inspect(child) and child.is_dir() and re.fullmatch(r"old-[a-f0-9]{32}", child.name),
                     f"foreign content in pending cleanup: {child}")
+            # The extra old-<uuid> directory can take an ordinary Cargo path over
+            # MAX_PATH. Use the extended path for the staging scan only, preserving
+            # the canonical checkout paths used by Git, Cargo and the build lease.
+            if os.name == "nt" and not str(child).startswith("\\\\?\\"):
+                name = str(child)
+                if name.startswith("\\\\"):
+                    name = "UNC\\" + name[2:]
+                child = Path("\\\\?\\" + name)
             _, size = scan(child, held, preview, [], set())
             total += size
     return total

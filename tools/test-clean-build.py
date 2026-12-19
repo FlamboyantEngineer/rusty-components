@@ -44,6 +44,18 @@ class CleanBuild(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", self.script, *args], cwd=self.root,
                               text=True, capture_output=True, timeout=60)
 
+    def test_staging_rechecks_artifacts_that_cross_max_path(self):
+        m = self.m
+        unit = m.WORK / "wasm32-unknown-unknown/web/build/widget/0123456789abcdef/out"
+        path = self.seed(unit / ("a" * (234 - len(str(unit))) + ".rmeta"))
+        self.assertLess(len(str(path)), 260)
+        staged = m.TRASH / ("old-" + "a" * 32) / path.relative_to(m.WORK)
+        self.assertGreater(len(str(staged)), 260)
+        with m.exclusive():
+            m.clean()
+        self.assertFalse(path.exists())
+        self.assertFalse(m.TRASH.exists())
+
     def test_profiles_custom_scratch_and_multi_stage(self):
         m = self.m
         run = "a" * 32
