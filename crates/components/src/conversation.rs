@@ -128,6 +128,7 @@ impl Bubble {
     }
 
     /// A fill in place of the variant's, such as an embedded transcript's received wash.
+    #[cfg(feature = "conversation")]
     pub(crate) fn fill(mut self, fill: Color32) -> Self {
         self.fill = Some(fill);
         self
