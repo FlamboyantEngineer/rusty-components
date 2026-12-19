@@ -278,6 +278,8 @@ struct Display {
     received_variant: Option<ChatVariant>,
     sent_width: Option<ChatWidth>,
     received_width: Option<ChatWidth>,
+    presentation: crate::TranscriptPresentation,
+    delivery: crate::DeliveryPresentation,
 }
 
 /// A conversation in one widget, as ui-components' `Chat` (RC-CHAT): a header with the title,
@@ -408,6 +410,8 @@ impl<'a> Chat<'a> {
                 received_variant: None,
                 sent_width: None,
                 received_width: None,
+                presentation: crate::TranscriptPresentation::Framed,
+                delivery: crate::DeliveryPresentation::Label,
             },
             commands: Commands {
                 copy: true,
@@ -640,6 +644,20 @@ impl<'a> Chat<'a> {
     /// every message draws every frame, at a cost that grows with the conversation.
     pub fn virtualized(mut self, virtualized: bool) -> Self {
         self.virtualized = virtualized;
+        self
+    }
+
+    /// The transcript's frame (`presentation`, RC-CHAT-1.11): framed on its own canvas by
+    /// default, or embedded, drawing no frame so a host's panel shows through.
+    pub fn presentation(mut self, presentation: crate::TranscriptPresentation) -> Self {
+        self.display.presentation = presentation;
+        self
+    }
+
+    /// How the reader's messages show their delivery (`deliveryPresentation`, RC-CHAT-1.11): a
+    /// label by default, or faded while sending.
+    pub fn delivery_presentation(mut self, presentation: crate::DeliveryPresentation) -> Self {
+        self.display.delivery = presentation;
         self
     }
 
@@ -1367,6 +1385,7 @@ impl<'a> Chat<'a> {
             .first_unread(self.first_unread)
             .conversation(conversation)
             .highlighted(highlighted.as_deref())
+            .presentation(self.display.presentation)
             .height(height);
         if let Some(empty) = empty {
             transcript = transcript.empty_state(empty);

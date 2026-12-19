@@ -83,6 +83,7 @@ pub(super) fn draw(
         .origin(origin)
         .group_position(position)
         .time(message.created_at.as_str())
+        .delivery_presentation(chat.display.delivery)
         .now(chat.now)
         .status(message.status)
         .awaiting_response(waiting)
