@@ -3214,6 +3214,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_extras",
+ "egui_kittest",
  "image",
  "jiff",
  "rusty-components",

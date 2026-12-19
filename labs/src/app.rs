@@ -1,9 +1,11 @@
 //! The lab window: a bar to pick the lab, stylesheet and theme over the lab's page.
 
+use std::sync::LazyLock;
+
 use egui::{CentralPanel, Frame, Margin, Panel, RichText, ScrollArea, Stroke, ThemePreference, Ui};
 use rusty_components::{
-    Density, Flavor, LabelLayout, Outline, OutlineHeading, PickerOption, PickerSection,
-    SegmentedChoice, SelectField, Size, Theme, scroll_spy, theme::Weight,
+    Density, Flavor, LabelLayout, Outline, OutlineHeading, PickerEntry, PickerOption,
+    PickerSection, SegmentedChoice, SelectField, Size, Theme, scroll_spy, theme::Weight,
 };
 
 use crate::lab_groups::LabGroup;
@@ -94,23 +96,28 @@ impl PageOutline {
     }
 }
 
-/// The lab picker: a select of every lab under the headings of ui-components' lab index, with a
-/// search box that narrows it by title (RC-LABS-1.4). Returns whether the lab changed.
-fn lab_picker(ui: &mut Ui, lab: &mut Lab) -> bool {
-    let sections = LabGroup::ALL.iter().map(|group| {
-        PickerSection::new(
-            group.title(),
-            group
+/// The index is fixed, so group and sort it just once across all frames (RC-LABS-1.4).
+static LAB_INDEX: LazyLock<Vec<PickerEntry>> = LazyLock::new(|| {
+    LabGroup::ALL
+        .iter()
+        .map(|group| {
+            let options = group
                 .labs()
                 .into_iter()
-                .map(|lab| PickerOption::new(lab.id(), lab.title())),
-        )
-        .label(group.title())
-    });
+                .map(|lab| PickerOption::new(lab.id(), lab.title()));
+            PickerSection::new(group.title(), options)
+                .label(group.title())
+                .into()
+        })
+        .collect()
+});
+
+/// The lab picker narrows the grouped index by title (RC-LABS-1.4).
+fn lab_picker(ui: &mut Ui, lab: &mut Lab) {
     let mut id = Some(lab.id().to_owned());
     let response = SelectField::single("Lab", &mut id)
         .id_salt("lab-picker")
-        .options(sections)
+        .options_ref(&LAB_INDEX)
         .label_layout(LabelLayout::ControlOnly)
         // No reserved message line, so the field is as tall as the bar's other controls.
         .density(Density::Compact)
@@ -119,12 +126,10 @@ fn lab_picker(ui: &mut Ui, lab: &mut Lab) -> bool {
         // Wide enough for the longest title, so picking never resizes the bar.
         .width(260.0)
         .show(ui);
-    match id.as_deref().and_then(Lab::from_id) {
-        Some(picked) if response.changed && picked != *lab => {
-            *lab = picked;
-            true
-        }
-        _ => false,
+    if response.changed
+        && let Some(picked) = id.as_deref().and_then(Lab::from_id)
+    {
+        *lab = picked;
     }
 }
 
@@ -288,7 +293,6 @@ impl eframe::App for LabApp {
                 });
         }
         let ctx = ui.ctx().clone();
-        begin_page_sections(&ctx);
         CentralPanel::no_frame()
             .frame(Frame::new().fill(theme.canvas()))
             .show(ui, |ui| {
@@ -302,6 +306,7 @@ impl eframe::App for LabApp {
                         .show(ui, |ui| {
                             ui.set_max_width(980.0);
                             let lab = self.options.lab;
+                            begin_page_sections(ui, lab);
                             ui.label(
                                 RichText::new(lab.title())
                                     .font(theme.font(theme.tokens.font_size_2xl, Weight::Strong))
@@ -361,6 +366,32 @@ mod tests {
         assert_eq!(read(&["--theme", "system"]).theme, ThemePreference::System);
     }
 
+    // RC-LABS-1.4: filtering the borrowed index leaves every lab available on the next opening.
+    #[test]
+    fn the_picker_reuses_the_full_index_after_a_search() {
+        use egui::Role;
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let mut harness = Harness::new_ui_state(lab_picker, Lab::Button);
+        harness.get_by_role_and_label(Role::ComboBox, "Lab").click();
+        harness.run();
+        harness.get_by_label("Filter Lab").type_text("GLYPH");
+        harness.run();
+        assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 1);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Glyphs")
+            .click();
+        harness.run();
+        assert_eq!(*harness.state(), Lab::Glyphs);
+
+        harness.get_by_role_and_label(Role::ComboBox, "Lab").click();
+        harness.run();
+        assert_eq!(
+            harness.query_all_by_role(Role::ListBoxOption).count(),
+            Lab::ALL.len()
+        );
+    }
+
     fn sections(titles: &[(&str, u8, f32)]) -> Vec<PageSection> {
         titles
             .iter()
@@ -414,7 +445,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut recorded = Vec::new();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            begin_page_sections(ui.ctx());
+            begin_page_sections(ui, Lab::Chat);
             crate::section::section(ui, "Outer", "", |ui| {
                 crate::section::section(ui, "Inner", "", |_| {});
             });

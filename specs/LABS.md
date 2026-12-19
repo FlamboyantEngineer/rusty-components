@@ -13,7 +13,8 @@
   groups, the assemblies and the widgets, in that order), each lab in the group its
   ui-components lab names (or, without a page there, the group of the widget it shows), by title
   within a group. Its search box, focused on opening, narrows the list to the labs whose title
-  holds the typed text, ignoring case and accents, and hides groups left empty.
+  holds the typed text, ignoring case and accents, and hides groups left empty. The bar reuses
+  the same sorted index across frames and searches. Opening it again restores the full list.
 - **1.5** `--parity <case>` natively, or `?parity=<case>` on the web, draws only that pixel-parity
   case (`labs/src/parity.rs`, the ids of `tools/pixel-parity/cases.json`) on the canvas color with
   a 16 px margin and no bar, for the pixel comparison of RC-LABS-3.2.
@@ -23,6 +24,11 @@
   drawn inside another nested under it, and follows the page as the lab redraws. Following an
   entry scrolls the page so its title sits just under the top; otherwise scroll tracking marks
   the section being read. A narrower window or a lab with fewer sections shows no outline.
+- **1.7** On long pages with independent samples, a fully offscreen sample can keep its measured
+  space until it returns to view. Its heading and any nested headings stay in the outline.
+  Changing the lab, available space, scale or theme triggers fresh measurements. Keyboard focus,
+  dragging, Tab navigation and the accessibility tree still reach the controls. The long transcript
+  and pinned table reuse grouping and row order while their data and settings stay the same.
 
 ## RC-LABS-2 Web labs
 

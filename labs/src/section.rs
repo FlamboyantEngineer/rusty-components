@@ -1,7 +1,9 @@
 //! The lab page's building blocks: a titled section with a short note over a framed stage.
 
-use egui::{Frame, Id, Margin, RichText, Stroke, Ui};
+use egui::{Frame, Id, Margin, Pos2, Rect, RichText, Stroke, Ui};
 use rusty_components::{Theme, theme::Weight};
+
+use crate::Lab;
 
 /// A section title the page drew this frame, for the outline beside the lab (RC-LABS-1.6).
 #[derive(Clone, Debug, PartialEq)]
@@ -21,6 +23,17 @@ pub struct PageSection {
 struct PageSections {
     sections: Vec<PageSection>,
     depth: u8,
+    layout: Option<Id>,
+    stages: Vec<Option<Stage>>,
+    active: [Option<Pos2>; 2],
+    draw_all: bool,
+}
+
+/// Last pass's content bounds for a section without nested headings (RC-LABS-1.7).
+#[derive(Clone, Copy, Debug)]
+struct Stage {
+    key: Id,
+    rect: Rect,
 }
 
 fn page_sections_id() -> Id {
@@ -28,16 +41,59 @@ fn page_sections_id() -> Id {
 }
 
 /// Starts a frame's record of the page's sections.
-pub fn begin_page_sections(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(page_sections_id(), PageSections::default()));
+pub fn begin_page_sections(ui: &Ui, lab: Lab) {
+    let ctx = ui.ctx();
+    let theme = Theme::of(ui);
+    let layout = Id::unique((
+        lab,
+        theme.flavor,
+        theme.dark,
+        ui.pixels_per_point().to_bits(),
+        ui.available_width().to_bits(),
+        ctx.content_rect().height().to_bits(),
+    ));
+    // Only independent samples can be skipped. Other labs use their stages to drive the
+    // rest of the page (e.g. the tour needs its targets even when they are out of view).
+    let independent = matches!(
+        lab,
+        Lab::Chart
+            | Lab::Chat
+            | Lab::ChatParts
+            | Lab::ChatTranscript
+            | Lab::Glyphs
+            | Lab::LinkedLineChart
+            | Lab::MessageScroller
+            | Lab::PivotTable
+            | Lab::StateMachineView
+            | Lab::Table
+            | Lab::TableRows
+    );
+    let draw_all = !independent
+        || ctx.has_accesskit_node(egui::accesskit_root_id())
+        || ui.input(|input| input.key_pressed(egui::Key::Tab));
+    let active = [ctx.memory(egui::Memory::focused), ctx.dragged_id()].map(|id| {
+        id.and_then(|id| ctx.read_response(id))
+            .map(|r| r.rect.center())
+    });
+    ctx.data_mut(|data| {
+        let page = data.get_temp_mut_or_default::<PageSections>(page_sections_id());
+        if page.layout != Some(layout) {
+            page.stages.clear();
+            page.layout = Some(layout);
+        }
+        page.draw_all = draw_all;
+        page.active = active;
+        page.sections.clear();
+        page.depth = 0;
+    });
 }
 
 /// The sections the page drew since [`begin_page_sections`], in page order.
 pub fn take_page_sections(ctx: &egui::Context) -> Vec<PageSection> {
     ctx.data_mut(|data| {
-        data.remove_temp::<PageSections>(page_sections_id())
-            .map(|page| page.sections)
-            .unwrap_or_default()
+        let page = data.get_temp_mut_or_default::<PageSections>(page_sections_id());
+        page.stages.truncate(page.sections.len());
+        std::mem::take(&mut page.sections)
     })
 }
 
@@ -56,7 +112,8 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
             .font(theme.font(tokens.font_size_lg, Weight::Strong))
             .color(theme.text()),
     );
-    ui.data_mut(|data| {
+    let width = ui.available_width();
+    let (index, key, previous) = ui.data_mut(|data| {
         let page = data.get_temp_mut_or_default::<PageSections>(page_sections_id());
         let index = page.sections.len();
         page.depth += 1;
@@ -66,6 +123,20 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
             level: page.depth,
             top: heading.rect.top(),
         });
+        let key = Id::unique((title, page.depth, width.to_bits()));
+        if index == page.stages.len() {
+            page.stages.push(None);
+        }
+        let previous = page.stages[index].filter(|stage| {
+            !page.draw_all
+                && stage.key == key
+                && !page
+                    .active
+                    .iter()
+                    .flatten()
+                    .any(|pos| stage.rect.contains(*pos))
+        });
+        (index, key, previous)
     });
     if !note.is_empty() {
         ui.label(
@@ -75,17 +146,31 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
         );
     }
     ui.add_space(4.0);
-    Frame::new()
+    let stage = Frame::new()
         .fill(theme.canvas())
         .stroke(Stroke::new(1.0, theme.border()))
         .corner_radius(rusty_components::theme::radius(tokens.radius_lg))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if let Some(stage) = previous {
+                // Keep the frame in the layout so scrolling and the following widget ids
+                // stay stable. Test the bounds at this pass's position, after scrolling.
+                let rect = Rect::from_min_size(ui.min_rect().min, stage.rect.size());
+                if !ui.is_sizing_pass() && !ui.is_rect_visible(rect) {
+                    ui.set_min_size(rect.size());
+                    return rect;
+                }
+            }
             content(ui);
-        });
+            ui.min_rect()
+        })
+        .inner;
     ui.data_mut(|data| {
         let page = data.get_temp_mut_or_default::<PageSections>(page_sections_id());
+        // Always enter a parent so its children can register their outline entries.
+        page.stages[index] =
+            (page.sections.len() == index + 1).then_some(Stage { key, rect: stage });
         page.depth = page.depth.saturating_sub(1);
     });
 }
@@ -109,4 +194,90 @@ pub fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 10.0);
         content(ui);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, RawInput, UiBuilder, vec2};
+
+    /// Scroll a page of fixed-height samples through a viewport one sample tall.
+    fn page(ctx: &Context, lab: Lab, width: f32, offset: f32) -> (Vec<PageSection>, Vec<usize>) {
+        let mut sections = Vec::new();
+        let mut drawn = Vec::new();
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let viewport = Rect::from_min_size(Pos2::ZERO, vec2(width, 180.0));
+            ui.set_clip_rect(viewport);
+            let mut child =
+                ui.new_child(UiBuilder::new().max_rect(viewport.translate(vec2(0.0, -offset))));
+            let ui = &mut child;
+            begin_page_sections(ui, lab);
+            section(ui, "First", "", |ui| {
+                drawn.push(0);
+                ui.set_min_height(240.0);
+                ui.interact(ui.min_rect(), Id::unique("first"), egui::Sense::click());
+            });
+            section(ui, "Parent", "", |ui| {
+                section(ui, "Second", "", |ui| {
+                    drawn.push(1);
+                    ui.set_min_height(240.0);
+                });
+            });
+            section(ui, "Third", "", |ui| {
+                drawn.push(2);
+                ui.set_min_height(240.0);
+            });
+            sections = take_page_sections(ctx);
+            for section in &mut sections {
+                section.top += offset;
+            }
+        });
+        output.textures_delta.clear();
+        (sections, drawn)
+    }
+
+    // RC-LABS-1.7: scrolling a focused control out of view keeps it registered.
+    #[test]
+    fn scrolling_keeps_the_focused_sample_live() {
+        let ctx = Context::default();
+        let (sections, _) = page(&ctx, Lab::Chat, 600.0, 0.0);
+        let first = Id::unique("first");
+        ctx.memory_mut(|memory| memory.request_focus(first));
+        let (_, drawn) = page(&ctx, Lab::Chat, 600.0, sections[3].top);
+        assert_eq!(drawn, [0, 2]);
+        assert!(ctx.memory(|memory| memory.has_focus(first)));
+    }
+
+    // RC-LABS-1.6, RC-LABS-1.7: the work follows the viewport, including a nested
+    // sample, without moving the headings that the outline jumps to.
+    #[test]
+    fn scrolling_reuses_offscreen_sizes_and_keeps_the_outline() {
+        let ctx = Context::default();
+        let (all, drawn) = page(&ctx, Lab::Chat, 600.0, 0.0);
+        assert_eq!(drawn, [0, 1, 2]);
+        for (sample, heading) in [0, 2, 3].into_iter().enumerate() {
+            let (sections, drawn) = page(&ctx, Lab::Chat, 600.0, all[heading].top);
+            assert_eq!(sections, all);
+            assert_eq!(drawn, [sample]);
+        }
+    }
+
+    // RC-LABS-1.7: remeasure after a resize or a lab change, and build a complete
+    // accessibility tree even for a previously measured page.
+    #[test]
+    fn measurements_belong_to_one_layout_and_never_hide_accessible_controls() {
+        let ctx = Context::default();
+        let draw = |lab, width| page(&ctx, lab, width, 0.0).1;
+        assert_eq!(draw(Lab::Chat, 600.0), [0, 1, 2]);
+        assert_eq!(draw(Lab::Chat, 600.0), [0]);
+        assert_eq!(draw(Lab::Chat, 480.0), [0, 1, 2]);
+        assert_eq!(draw(Lab::Chart, 480.0), [0, 1, 2]);
+        assert_eq!(draw(Lab::Chart, 480.0), [0]);
+        assert_eq!(draw(Lab::Tour, 480.0), [0, 1, 2]);
+        assert_eq!(draw(Lab::Tour, 480.0), [0, 1, 2]);
+        assert_eq!(draw(Lab::Chat, 480.0), [0, 1, 2]);
+        assert_eq!(draw(Lab::Chat, 480.0), [0]);
+        ctx.enable_accesskit();
+        assert_eq!(draw(Lab::Chat, 480.0), [0, 1, 2]);
+    }
 }
