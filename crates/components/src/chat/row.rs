@@ -177,6 +177,9 @@ pub(super) fn draw(
         if let Some(labels) = chat.tool_group_labels {
             part_view = part_view.tool_group_labels(labels);
         }
+        if let Some(resolve) = chat.references {
+            part_view = part_view.references(resolve);
+        }
         if let Some(expands) = chat
             .expands_activity
             .or_else(|| assistant_preset(chat).then_some(false))

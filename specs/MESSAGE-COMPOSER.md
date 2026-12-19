@@ -170,8 +170,9 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **5.3** Actions: choosing an item reports `menu` (`ComposerMenuEvent::Chosen`) and closes the
   menu, then does its `ComposerAction`: `InsertText` inserts at the caret in place of the
   selection and focuses the text box, `InsertPill` inserts a pill after the caret (a space
-  before it after a word; its text in the plain composer), `AttachFiles` reports `attach`,
-  `FocusInput` focuses the text box.
+  before it after a word; its text in the plain composer) and focuses the text box, `AttachFiles`
+  reports `attach`, `FocusInput` focuses the text box. The text box keeps that focus for two
+  more passes, as the closing menu hands focus back to its button.
 - **5.4** Toggles: an item with `selected` is a check item; choosing it reports
   `ComposerMenuEvent::Toggled` with the new state and keeps the menu open.
 - **5.6** The composer's own sections: `menu_sections` are added to every "+" menu among the

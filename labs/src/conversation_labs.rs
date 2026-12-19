@@ -4264,6 +4264,8 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
         |ui| mention_sample(ui, &mut samples.mentions, &participants),
     );
     let lab = &mut state.chat_lab;
+    crate::chat_lab::record_references(ui, lab);
+    crate::chat_lab::records_from_sidebar(ui, lab);
     crate::chat_lab::between_two(ui, lab);
     crate::chat_lab::group(ui, lab);
     crate::chat_lab::chrome(ui, lab);

@@ -321,6 +321,7 @@ pub struct Chat<'a> {
     expands_activity: Option<bool>,
     animated_tool_glyphs: bool,
     tool_group_labels: Option<crate::ToolGroupLabelsFn<'a>>,
+    references: Option<crate::MessageReferenceResolver<'a>>,
     thinking_text: Option<String>,
     thinking_until: Option<ThinkingUntil>,
     thinking_icon: StatusLineIcon,
@@ -418,6 +419,7 @@ impl<'a> Chat<'a> {
             expands_activity: None,
             animated_tool_glyphs: true,
             tool_group_labels: None,
+            references: None,
             thinking_text: None,
             thinking_until: None,
             thinking_icon: StatusLineIcon::Auto,
@@ -813,6 +815,15 @@ impl<'a> Chat<'a> {
     /// (`toolGroupLabels`, RC-CHAT-PARTS-5.4); a standard chat draws no groups.
     pub fn tool_group_labels(mut self, labels: crate::ToolGroupLabelsFn<'a>) -> Self {
         self.tool_group_labels = Some(labels);
+        self
+    }
+
+    /// Draws reference tokens in the transcript as record chips with what `resolve` returns for
+    /// each record's id (`getReference`, RC-CHAT-1.10, RC-CHAT-PARTS-2.4): its name, icon, links
+    /// and description, or a replaced label for a missing or restricted record. Without it a
+    /// reference draws as a pill of its label.
+    pub fn references(mut self, resolve: crate::MessageReferenceResolver<'a>) -> Self {
+        self.references = Some(resolve);
         self
     }
 

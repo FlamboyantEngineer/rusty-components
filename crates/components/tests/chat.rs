@@ -1184,3 +1184,40 @@ fn rc_chat_4_11_composer_hooks_and_draft_changes() {
     assert!(!harness.state().drafts.iter().any(|d| d.contains("secret")));
     assert_eq!(harness.state().selection, Some(13..13));
 }
+
+#[test]
+fn rc_chat_1_10_reference_chips_from_the_hosts_lookup() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui(|ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let text = "Please review NOTE-9 first";
+            let mut token = MessageToken::new(TokenKind::Reference, "note-9", "NOTE-9");
+            token.range = 14..20;
+            let mut first = message("m1", Some("me"), "2026-03-02T09:40:00Z", "");
+            first.parts = vec![ChatPart::Text(ChatTextPart {
+                text: text.to_owned(),
+                tokens: vec![token],
+                ..ChatTextPart::default()
+            })];
+            let messages = [first];
+            let participants = people();
+            let lookup = |reference: &rusty_components::MessageReferenceData| {
+                (reference.id == "note-9").then(|| rusty_components::MessageReferencePresentation {
+                    name: Some("Packing list".to_owned()),
+                    links: vec![rusty_components::MessageReferenceLink::new(
+                        "Open in notes",
+                        rusty_components::Glyph::Star,
+                        "#note-9",
+                    )],
+                    ..rusty_components::MessageReferencePresentation::default()
+                })
+            };
+            let _ = Chat::new("chat", &messages, &participants, "me")
+                .now(NOW)
+                .references(&lookup)
+                .show(ui);
+        });
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Link, "Open in notes");
+}
