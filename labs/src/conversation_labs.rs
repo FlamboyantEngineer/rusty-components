@@ -762,6 +762,7 @@ struct TranscriptSamples {
     loading_since: Option<f64>,
     highlight: Option<String>,
     long: Vec<Sample>,
+    long_items: Vec<ChatSequenceItem>,
     long_entries: Vec<TranscriptEntry<'static>>,
     retried: bool,
 }
@@ -865,7 +866,8 @@ impl TranscriptSamples {
                 Sample::new(format!("v{n}"), who, minutes_ago(6000 - i64::try_from(n).unwrap_or(0)), text)
             })
             .collect();
-        let long_entries = entries_of(&long, None);
+        // This history is fixed. Keep its grouping alongside the virtualized entries.
+        let (long_items, long_entries) = transcript_rows(&long, None);
         Self {
             chat: chat_samples(),
             anchor: false,
@@ -878,14 +880,18 @@ impl TranscriptSamples {
             loading_since: None,
             highlight: None,
             long,
+            long_items,
             long_entries,
             retried: false,
         }
     }
 }
 
-/// The grouped sequence of `samples`.
-fn sequence(samples: &[Sample], first_unread: Option<&str>) -> Vec<ChatSequenceItem> {
+/// Group once so the transcript and its row renderer use the same sequence.
+fn transcript_rows(
+    samples: &[Sample],
+    first_unread: Option<&str>,
+) -> (Vec<ChatSequenceItem>, Vec<TranscriptEntry<'static>>) {
     let messages: Vec<GroupableMessage> = samples
         .iter()
         .map(|s| {
@@ -897,12 +903,8 @@ fn sequence(samples: &[Sample], first_unread: Option<&str>) -> Vec<ChatSequenceI
         .collect();
     let mut options = GroupOptions::in_zone("UTC");
     options.first_unread_id = first_unread.map(str::to_owned);
-    group_chat_messages(&messages, &options)
-}
-
-/// The transcript entries of `samples`.
-fn entries_of(samples: &[Sample], first_unread: Option<&str>) -> Vec<TranscriptEntry<'static>> {
-    sequence(samples, first_unread)
+    let items = group_chat_messages(&messages, &options);
+    let entries = items
         .iter()
         .map(|item| match item {
             ChatSequenceItem::Message { key, index, .. } => {
@@ -927,7 +929,8 @@ fn entries_of(samples: &[Sample], first_unread: Option<&str>) -> Vec<TranscriptE
             }
             other => TranscriptEntry::part(other.key().to_owned()),
         })
-        .collect()
+        .collect();
+    (items, entries)
 }
 
 /// Draws one row of a grouped sequence.
@@ -1058,8 +1061,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 }
                 ui.ctx().request_repaint();
             }
-            let items = sequence(&samples.chat, None);
-            let entries = entries_of(&samples.chat, None);
+            let (items, entries) = transcript_rows(&samples.chat, None);
             let mode = if samples.anchor {
                 ScrollMode::Anchor
             } else {
@@ -1179,8 +1181,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 }
             });
             ui.add_space(8.0);
-            let items = sequence(&samples.history, Some("h18"));
-            let entries = entries_of(&samples.history, Some("h18"));
+            let (items, entries) = transcript_rows(&samples.history, Some("h18"));
             let history = &mut samples.history;
             let out = ChatTranscript::new("lab-history", &entries)
                 .has_older(samples.older_left > 0)
@@ -1328,7 +1329,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
         "Virtualized and embedded",
         "Five thousand messages with only those near the view drawn, and an empty, embedded transcript on a panel showing suggested questions.",
         |ui| {
-            let items = sequence(&samples.long, None);
+            let items = &samples.long_items;
             let long = &mut samples.long;
             let entries = &samples.long_entries;
             let _ = ChatTranscript::new("lab-virtual", entries)
@@ -4660,4 +4661,24 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
             ui.label(format!("Events: {last}"));
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-LABS-1.7, RC-CHAT-TRANSCRIPT-6.1: date dividers and messages in the fixed
+    // history must line up with the renderer even when jumping far down the list.
+    #[test]
+    fn long_history_keys_match_the_grouped_rows() {
+        let samples = TranscriptSamples::new();
+        assert!(samples.long_items.len() > samples.long.len());
+        assert_eq!(samples.long_entries.len(), samples.long_items.len());
+        for (entry, item) in samples.long_entries.iter().zip(&samples.long_items) {
+            assert_eq!(entry.key, item.key());
+            if let ChatSequenceItem::Message { index, .. } = item {
+                assert_eq!(entry.key, samples.long[*index].id);
+            }
+        }
+    }
 }

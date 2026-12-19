@@ -34,8 +34,11 @@ pub fn glyphs(ui: &mut Ui) {
 
 /// One cell: the glyph at 24 px over its name, the name also its tooltip.
 fn cell(ui: &mut Ui, name: &str, paint: impl FnOnce(&Ui, Rect)) {
-    let theme = Theme::of(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(128.0, 56.0), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let theme = Theme::of(ui);
     let glyph = Rect::from_center_size(rect.center_top() + vec2(0.0, 18.0), vec2(24.0, 24.0));
     paint(ui, glyph);
     ui.painter().text(

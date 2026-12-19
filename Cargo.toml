@@ -33,6 +33,18 @@ cast_sign_loss = "allow"
 too_many_lines = "allow"
 struct_excessive_bools = "allow"
 
+# Keep the default native lab run responsive while debugging the workspace crates.
+[profile.dev.package]
+# Layout and tessellation on every frame.
+egui.opt-level = 2
+epaint.opt-level = 2
+# Shaping and rasterizing new text when opening a lab or scrolling samples into view.
+harfrust.opt-level = 2
+read-fonts.opt-level = 2
+skrifa.opt-level = 2
+vello_common.opt-level = 2
+vello_cpu.opt-level = 2
+
 # The web labs' build (`tools/build-web.sh`): small code, one codegen unit, no unwinding. A
 # workspace profile does not reach applications that depend on these crates.
 [profile.web]

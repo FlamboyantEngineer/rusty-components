@@ -1535,6 +1535,7 @@ fn pinned_rows(ui: &mut Ui, lab: &mut TableLab) {
             let mut table = Table::new("Pinned stock", &lab.large_rows, &columns, |row| {
                 row.id.clone()
             })
+            .revision(0)
             .filterable(true)
             .sticky_header(true)
             .max_height(360.0)
