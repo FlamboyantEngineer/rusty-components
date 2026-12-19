@@ -66,6 +66,13 @@ fn harness(host: Host) -> Harness<'static, Host> {
                         ComposerMenuItem::new("hello", "Greeting")
                             .action(ComposerAction::InsertText("Hello".to_owned())),
                         ComposerMenuItem::new("files", "Files").action(ComposerAction::AttachFiles),
+                        ComposerMenuItem::new("note", "Reference NOTE-9").action(
+                            ComposerAction::InsertPill(MessageToken::new(
+                                TokenKind::Reference,
+                                "note-9",
+                                "NOTE-9",
+                            )),
+                        ),
                         ComposerMenuItem::new("plan", "Plan first").selected(false),
                     ],
                 )];
@@ -376,6 +383,26 @@ fn controls_act_on_the_composer() {
         .click();
     harness.run_steps(2);
     assert!(harness.state().toggle);
+}
+
+// RC-MESSAGE-COMPOSER-5.3: a menu item's pill goes in and the text box keeps focus as the menu
+// closes, so typing follows the pill.
+#[test]
+fn a_menu_pill_keeps_focus() {
+    let mut state = host();
+    state.rich = true;
+    let mut harness = harness(state);
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Add and more")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("Reference NOTE-9").click();
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("first".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(harness.state().draft.text, "NOTE-9 first");
+    assert_eq!(harness.state().draft.tokens.len(), 1);
 }
 
 // RC-MESSAGE-COMPOSER-3.7: the emoji button opens the emoji picker; the chosen emoji goes in at the

@@ -63,6 +63,11 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **1.9** Messages group by author while each is within `group_gap` seconds of the one before
   (five minutes by default, `groupGap`): a longer pause starts a new group, and the time
   placement's footer time shows on the last message of each group.
+- **1.10** `references` (`getReference`) draws each reference token in the transcript as a
+  record chip from what the host's lookup returns for its id (RC-CHAT-PARTS-2.4): the record's
+  name, icon, links and description, or a replaced label such as "Missing item"; without it, or
+  when it returns nothing, a reference draws as a pill of its label. The composer's pills keep
+  their labels.
 
 ## RC-CHAT-2 Message commands
 

@@ -1325,7 +1325,9 @@ impl<'a> MessageComposer<'a> {
                     token.clone(),
                     !kinds.is_empty(),
                 );
+                // The menu hands focus back to its button as it closes.
                 ui.memory_mut(|m| m.request_focus(control_id));
+                ui.data_mut(|d| d.insert_temp(refocus_id, pass + 2));
             }
         }
         match &events.action {

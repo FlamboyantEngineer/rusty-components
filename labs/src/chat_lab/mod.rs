@@ -11,6 +11,7 @@ mod people;
 mod planner;
 mod presets;
 mod queue;
+mod records;
 mod states;
 mod surfaces;
 mod thinking;
@@ -33,6 +34,7 @@ pub(crate) use look::look;
 pub(crate) use people::{between_two, chrome, group};
 pub(crate) use presets::{header, presets};
 pub(crate) use queue::{independent_queues, queue_files, shortcuts_and_queue, slow_host};
+pub(crate) use records::{record_references, records_from_sidebar};
 pub(crate) use states::{starting, states};
 pub(crate) use surfaces::surfaces;
 pub(crate) use thinking::{streaming_caret, thinking, thinking_styles};
@@ -58,6 +60,7 @@ pub(crate) struct ChatLab {
     surfaces: surfaces::SurfacesState,
     queue: queue::QueueState,
     hosting: hosting::HostingState,
+    records: records::RecordsState,
     live: live::LiveState,
 }
 
