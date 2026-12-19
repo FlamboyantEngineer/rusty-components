@@ -38,8 +38,9 @@
 
 - **3.1** `AnimatedGlyph` holds ui-components' animated tool glyphs (UIC-CHAT-39.10): `FileText`
   (a document without its badge box breaks up into a 6 by 7 grid of 3 unit pixels, then assembles
-  row by row from the top, 2.6 s), `Terminal` (the underscore flickers, three chunks of text
-  scroll up and the prompt comes back from below, 2.65 s), `Search` (the magnifier shrinks toward
+  row by row from the top, 2.6 s), `Terminal` (the underscore blinks twice, three chunks of
+  text scroll up in three fast bursts a moment apart and the prompt comes back from below and
+  holds still for 0.75 s, 1.725 s), `Search` (the magnifier shrinks toward
   lines of text, blurred outside its lens and sharp inside it, moves about them and grows back,
   3 s), `Globe` (three meridians sweep across the globe while three links leap off its face and
   land again, breaking its lines where they pass, 2.7 s) and `Wrench` (it shrinks, swings twice
@@ -57,3 +58,8 @@
   `Chat` show it in place of the spinner by default; `animates_glyph(false)` /
   `animated_tool_glyphs(false)`, a host glyph for the tool, or reduced motion bring the spinner
   back.
+- **3.5** Still glyph (UIC-CHAT-39.10): `paint_still(painter, rect, color)` draws the animation's
+  first frame. A succeeded tool call without a glyph of its own (RC-CHAT-TOOL-CALL-1.7) and a
+  group of steps whose lead glyph is not moving (RC-CHAT-ACTIVITY-2.1, 2.6) show their kind's
+  still glyph, `ChatToolKind::animated_glyph`'s first frame: the document for `Read` and `Edit`,
+  the terminal, magnifier, globe and wrench for the others (`TraceIcon::Still`).

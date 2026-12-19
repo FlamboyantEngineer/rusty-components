@@ -33,6 +33,8 @@ pub enum TraceIcon {
     Spinner,
     /// An animated glyph, for a step under way: a running tool call's (RC-GLYPH-3.4).
     Animated(AnimatedGlyph),
+    /// The first frame of an animated glyph, for a step that ended (RC-GLYPH-3.5).
+    Still(AnimatedGlyph),
 }
 
 /// One step: an icon, a title and a description after it, such as its duration
@@ -158,6 +160,7 @@ impl TraceLine {
                 TraceIcon::Glyph(glyph) => glyph.paint(painter, rect, color),
                 TraceIcon::Spinner => Spinner::new().size(icon_size).color(color).paint(ui, rect),
                 TraceIcon::Animated(glyph) => glyph.paint(ui, rect, color),
+                TraceIcon::Still(glyph) => glyph.paint_still(painter, rect, color),
             }
             x += icon_size + gap;
         }
@@ -201,6 +204,7 @@ impl TraceLine {
                     .color(base)
                     .paint(ui, rect),
                 TraceIcon::Animated(glyph) => glyph.paint(ui, rect, base),
+                TraceIcon::Still(glyph) => glyph.paint_still(painter, rect, base),
             }
             x += trailing_size;
         }

@@ -31,7 +31,7 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   `get_HTTP_status` reads `Get HTTP status`). A name without words is the label as given.
 - **1.3** Status: Pending, Running, Needs approval, Done, Failed, Denied or Cancelled, beside a
   glyph: a clock (muted), the kind's animated glyph or the spinner (accent), a raised hand
-  (warning), the kind's glyph (success), an exclamation circle (danger), a no symbol (danger) and
+  (warning), the kind's still glyph (success, 1.7), an exclamation circle (danger), a no symbol (danger) and
   an x circle (muted). A running call's trigger is busy. A running call shows its kind's
   animated glyph (the document for `Read` and `Edit`) ([RC-GLYPH-3.4](GLYPHS.md)) unless `.animates_glyph(false)`, the
   host gave the tool its own glyph or motion is reduced; then the spinner.
@@ -44,8 +44,10 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   line but stay in its name. Its body sits 21 px in under a rule, each part a rounded surface card.
   A call waiting for approval keeps its card.
 - **1.7** Tool glyph and letter: once a call succeeded its glyph is the tool's own (`.glyph`),
-  else its kind's, else for `ChatToolKind::Other` a letter in a rounded outline box: the first
-  letter or digit of `source`, else of `name`, else the wrench.
+  else for `ChatToolKind::Other` a letter in a rounded outline box: the first
+  letter or digit of `source`, else of `name`; else the kind's still glyph, the first frame of
+  its animated glyph ([RC-GLYPH-3.5](GLYPHS.md)): the document for `Read` and `Edit`, the
+  terminal, magnifier, globe and, for `Other`, the wrench.
 
 ## RC-CHAT-TOOL-CALL-2 Body
 

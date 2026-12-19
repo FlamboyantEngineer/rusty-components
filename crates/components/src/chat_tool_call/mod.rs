@@ -470,6 +470,8 @@ enum StatusMark {
     Letter(char),
     Spinner,
     Animated(AnimatedGlyph),
+    /// The first frame of an animated glyph: a succeeded call's kind glyph (RC-GLYPH-3.5).
+    Still(AnimatedGlyph),
 }
 
 fn status_mark(data: &ToolCallData, glyph: Option<Glyph>, animates: bool) -> StatusMark {
@@ -487,11 +489,11 @@ fn status_mark(data: &ToolCallData, glyph: Option<Glyph>, animates: bool) -> Sta
                 let from = data.source.as_deref().unwrap_or(&data.name);
                 from.chars()
                     .find(|ch| ch.is_alphanumeric())
-                    .map_or(StatusMark::Glyph(Glyph::Wrench), |ch| {
+                    .map_or(StatusMark::Still(AnimatedGlyph::Wrench), |ch| {
                         StatusMark::Letter(ch.to_uppercase().next().unwrap_or(ch))
                     })
             }
-            (None, kind) => StatusMark::Glyph(kind.glyph()),
+            (None, kind) => StatusMark::Still(kind.animated_glyph()),
         },
     }
 }
@@ -501,6 +503,7 @@ fn paint_mark(ui: &Ui, mark: &StatusMark, rect: Rect, color: Color32) {
     match mark {
         StatusMark::Glyph(glyph) => glyph.paint(ui.painter(), rect, color),
         StatusMark::Animated(glyph) => glyph.paint(ui, rect, color),
+        StatusMark::Still(glyph) => glyph.paint_still(ui.painter(), rect, color),
         StatusMark::Spinner => Spinner::new()
             .size(rect.width())
             .color(color)
@@ -760,5 +763,46 @@ mod glyph_tests {
             Some(AnimatedGlyph::FileText)
         );
         assert_eq!(animated(ChatToolKind::Search, false), None);
+    }
+
+    // RC-GLYPH-3.5, RC-CHAT-TOOL-CALL-1.7: a succeeded call shows the first frame of its kind's
+    // animated glyph (the document for an edit too); the tool's own glyph and a letter still win.
+    #[test]
+    fn succeeded_calls_show_their_kind_first_frame() {
+        let succeeded = |kind| ToolCallData {
+            status: ToolCallStatus::Succeeded,
+            ..running(kind)
+        };
+        let still = |data: &ToolCallData, glyph| match status_mark(data, glyph, true) {
+            StatusMark::Still(glyph) => Some(glyph),
+            _ => None,
+        };
+        for kind in [
+            ChatToolKind::Read,
+            ChatToolKind::Edit,
+            ChatToolKind::Command,
+            ChatToolKind::Search,
+            ChatToolKind::Fetch,
+        ] {
+            assert_eq!(still(&succeeded(kind), None), Some(kind.animated_glyph()));
+        }
+        assert_eq!(
+            still(&succeeded(ChatToolKind::Edit), None),
+            Some(AnimatedGlyph::FileText)
+        );
+        assert_eq!(
+            still(&succeeded(ChatToolKind::Read), Some(Glyph::Sparkles)),
+            None
+        );
+        assert!(matches!(
+            status_mark(&succeeded(ChatToolKind::Other), None, true),
+            StatusMark::Letter('T')
+        ));
+        let nameless = ToolCallData {
+            kind: ChatToolKind::Other,
+            status: ToolCallStatus::Succeeded,
+            ..ToolCallData::new("c1", "--")
+        };
+        assert_eq!(still(&nameless, None), Some(AnimatedGlyph::Wrench));
     }
 }

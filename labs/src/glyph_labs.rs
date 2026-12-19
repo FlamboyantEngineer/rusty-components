@@ -1,10 +1,10 @@
 //! The glyphs lab: every glyph of ui-components by its provider name, the full-color file glyphs,
-//! the animated tool glyphs live and frame by frame, running tool calls that show them, and every
-//! drawn glyph by its source name (RC-GLYPH).
+//! the animated tool glyphs live and frame by frame, running and finished tool calls that show
+//! them and their first frames, and every drawn glyph by its source name (RC-GLYPH).
 
 use egui::{Rect, Sense, Ui, vec2};
 use rusty_components::{
-    AnimatedGlyph, Button, ChatSteps, ChatToolCall, ChatToolKind, Glyph, ToolCallData,
+    AnimatedGlyph, Button, ChatSteps, ChatToolCall, ChatToolKind, Glyph, StepsAction, ToolCallData,
     ToolCallStatus, ToolCallVariant,
 };
 use rusty_theme::{Theme, Weight};
@@ -28,6 +28,7 @@ pub fn glyphs(ui: &mut Ui) {
     full_color(ui);
     animated(ui);
     running_calls(ui);
+    finished_calls(ui);
     drawn(ui);
 }
 
@@ -164,7 +165,7 @@ fn running_calls(ui: &mut Ui) {
     section(
         ui,
         "Running tool calls",
-        "Each kind's call while it runs: an animated glyph in the accent color for every kind but edit, which keeps the spinner. The last group of steps shows its latest running call's glyph; turning animated tool glyphs off brings the spinner back.",
+        "Each kind's call while it runs: its animated glyph in the accent color, the document for an edit as for a read. The last group of steps shows its latest running call's glyph; turning animated tool glyphs off brings the spinner back.",
         |ui| {
             for (kind, name, target) in KINDS {
                 let call = ToolCallData {
@@ -216,6 +217,48 @@ fn running_calls(ui: &mut Ui) {
                 ..ToolCallData::default()
             };
             ChatToolCall::new(&call).animates_glyph(false).show(ui);
+        },
+    );
+}
+
+fn finished_calls(ui: &mut Ui) {
+    section(
+        ui,
+        "Finished tool calls",
+        "Once a call succeeded it shows the first frame of its kind's animated glyph, the document for an edit as for a read; a call of another kind shows the letter of its tool, else the wrench. A group of steps that ended leads with the same still glyph.",
+        |ui| {
+            for (kind, name, target) in KINDS {
+                let call = ToolCallData {
+                    id: format!("done-{name}"),
+                    name: name.to_owned(),
+                    target: Some(target.to_owned()),
+                    kind,
+                    status: ToolCallStatus::Succeeded,
+                    duration_ms: Some(1200),
+                    ..ToolCallData::default()
+                };
+                ui.push_id(("done", name), |ui| ChatToolCall::new(&call).show(ui));
+                ui.add_space(6.0);
+            }
+            let nameless = ToolCallData {
+                id: "done-nameless".to_owned(),
+                name: "--".to_owned(),
+                kind: ChatToolKind::Other,
+                status: ToolCallStatus::Succeeded,
+                ..ToolCallData::default()
+            };
+            ChatToolCall::new(&nameless).show(ui);
+            caption(ui, "Groups of steps that ended:");
+            for (kind, name, _) in KINDS {
+                let actions = [StepsAction { kind, count: 2 }];
+                let mut open = Some(false);
+                ui.push_id(("ended", name), |ui| {
+                    ChatSteps::new(("ended", name))
+                        .actions(&actions)
+                        .expanded(&mut open)
+                        .show(ui, |_| {})
+                });
+            }
         },
     );
 }
