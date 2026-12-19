@@ -2406,6 +2406,13 @@ fn dropdown(ui: &mut Ui, state: &mut State) {
                             let _ = menu.radio(&mut state.zoom, value, label);
                         }
                     });
+                    let _ = menu.submenu(MenuItem::new("Go to page").inset(true), |menu| {
+                        for page in 1..=60 {
+                            if menu.item(format!("Page {page}")).clicked() {
+                                state.log(format!("Chose page {page}"));
+                            }
+                        }
+                    });
                     let _ = menu.submenu(MenuItem::new("Sort by").inset(true), |menu| {
                         for (value, label) in [(0, "Name"), (1, "Date modified"), (2, "Size")] {
                             let _ = menu.radio(&mut state.sort, value, label);

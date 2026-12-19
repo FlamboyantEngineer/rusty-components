@@ -222,6 +222,51 @@ fn dropdown_menu_opens_reports_and_closes() {
     assert!(harness.query_by_label("Undo").is_none());
 }
 
+// RC-MENU-1.2, 3.3: a tall submenu near the right edge flips to the left and scrolls.
+#[test]
+fn long_submenu_stays_beside_its_parent_and_scrolls_to_the_last_item() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1000.0, 400.0))
+        .build_ui_state(
+            |ui, picked: &mut usize| {
+                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                    ui.add_space(240.0);
+                    let _ = DropdownMenu::new("View").show(ui, |menu| {
+                        let _ = menu.submenu(MenuItem::new("Go to page"), |menu| {
+                            for page in 1..=60 {
+                                if menu.item(format!("Page {page}")).clicked() {
+                                    *picked = page;
+                                }
+                            }
+                        });
+                    });
+                });
+            },
+            0,
+        );
+    harness.get_by_label("View").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Go to page")
+        .hover();
+    harness.run();
+    let parent = harness.get_by_label("Go to page").rect();
+    let first = harness
+        .get_by_role_and_label(Role::MenuItem, "Page 1")
+        .rect();
+    assert!(first.right() <= parent.left() && first.top() >= 0.0);
+    let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
+    assert!(last.rect().bottom() > 400.0);
+    last.scroll_to_me();
+    harness.run();
+    let last = harness.get_by_role_and_label(Role::MenuItem, "Page 60");
+    assert!(last.rect().bottom() <= 400.0);
+    last.click();
+    harness.run();
+    assert_eq!(*harness.state(), 60);
+    assert!(harness.query_by_label("Go to page").is_none());
+}
+
 // RC-MENU-2.7, 2.8, 2.9: chips follow the label, a check may sit at the row's end, and info
 // text leads a section as a label.
 #[test]
