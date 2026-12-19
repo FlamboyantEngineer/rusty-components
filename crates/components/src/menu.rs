@@ -613,6 +613,97 @@ fn show_menu_placed_dyn(
     .map(|inner| inner.response)
 }
 
+/// Where a menu that grows its anchor's band draws: ui-components' dock user menu over a panel
+/// that holds it (`.ui-dock-panel-user-menu__popover:not([data-compact])`).
+pub(crate) struct Band {
+    /// What it may draw in: the panel above the anchor, so it never covers the anchor.
+    pub(crate) clip: Rect,
+    /// Its rows' height at most before they scroll: the room left in the panel.
+    pub(crate) room: f32,
+    /// How far it is open, from 0 to 1; it fades with it.
+    pub(crate) openness: f32,
+}
+
+/// A menu popup drawn as the band above its anchor grown upward: the panel's surface, a top
+/// line and no corners or shadow, clipped to `band.clip` and faded to `band.openness`. The
+/// caller places it (`gap`) to make it rise.
+pub(crate) fn show_menu_band(
+    ui: &Ui,
+    popup: Popup<'_>,
+    (size, min_width): (Size, f32),
+    band: &Band,
+    content: &mut dyn FnMut(&mut Menu<'_>),
+) -> Option<Response> {
+    let theme = Theme::of(ui);
+    menu_popup(popup, egui::Frame::NONE, theme)
+        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .show(|ui| band_body(ui, theme, (size, min_width), band, content))
+        .map(|inner| inner.response)
+}
+
+/// A band menu leaving: drawn at `top_left` without taking input, as the popover still draws
+/// while `[data-exiting]` plays.
+pub(crate) fn show_menu_band_leaving(
+    ctx: &egui::Context,
+    id: Id,
+    top_left: egui::Pos2,
+    (size, min_width): (Size, f32),
+    band: &Band,
+    content: &mut dyn FnMut(&mut Menu<'_>),
+) {
+    let theme = Theme::of_ctx(ctx);
+    egui::Area::new(id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(top_left)
+        .interactable(false)
+        .sizing_pass(false)
+        .fade_in(false)
+        .show(ctx, |ui| {
+            menu_style(theme)(ui.style_mut());
+            band_body(ui, theme, (size, min_width), band, content);
+        });
+}
+
+/// The band's surface, rows and top line.
+fn band_body(
+    ui: &mut Ui,
+    theme: Theme,
+    (size, min_width): (Size, f32),
+    band: &Band,
+    content: &mut dyn FnMut(&mut Menu<'_>),
+) {
+    ui.shrink_clip_rect(band.clip);
+    ui.multiply_opacity(band.openness);
+    // `border-block-start: 1px` over the menu's 4 px padding.
+    let margin = egui::Margin {
+        left: 4,
+        right: 4,
+        top: 5,
+        bottom: 4,
+    };
+    let rect = egui::Frame::new()
+        .fill(theme.surface())
+        .inner_margin(margin)
+        .show(ui, |ui| {
+            ui.set_min_width(min_width);
+            ui.set_max_width(min_width);
+            egui::ScrollArea::vertical()
+                .max_height(band.room.max(ui.spacing().interact_size.y))
+                .auto_shrink([true, true])
+                .show(ui, |ui| {
+                    ui.set_min_width(min_width);
+                    content(&mut Menu::new(ui, size));
+                });
+        })
+        .response
+        .rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top() + 0.5,
+        egui::Stroke::new(1.0, theme.border()),
+    );
+}
+
 /// A menu popup's frame, style and the menu tag egui's menus read.
 fn menu_popup(popup: Popup<'_>, frame: egui::Frame, theme: Theme) -> Popup<'_> {
     popup

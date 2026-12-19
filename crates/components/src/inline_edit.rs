@@ -372,7 +372,7 @@ impl<'a> InlineEdit<'a> {
             response.id.with("pencil"),
             enabled && (hovered || keyboard_focus),
             theme.tokens.duration_fast,
-            crate::motion::Ease::Ease,
+            crate::motion::Ease::Smooth,
         );
         if pencil > 0.0 {
             let at = Rect::from_center_size(

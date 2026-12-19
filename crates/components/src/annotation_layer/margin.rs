@@ -323,7 +323,7 @@ impl<'a> AnnotationMargin<'a> {
                     entry_id(key).with("top"),
                     placement.top,
                     place.theme.tokens.duration_fast,
-                    crate::motion::Ease::Ease,
+                    crate::motion::Ease::Smooth,
                 );
             let sense = match (icons, is_tab) {
                 (false, true) => Sense::FOCUSABLE | Sense::CLICK,

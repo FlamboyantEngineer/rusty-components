@@ -259,7 +259,7 @@ impl Widget for ProgressBar {
                 response.id.with("fill"),
                 value.clamp(0.0, 1.0),
                 tokens.duration,
-                crate::motion::Ease::Ease,
+                crate::motion::Ease::Smooth,
             );
             Rect::from_min_size(track_rect.min, vec2(track_rect.width() * value, track))
         } else if crate::motion::reduced(ui.ctx()) {

@@ -407,7 +407,8 @@ impl<'a> DockPanel<'a> {
             // `.ui-dock-panel__user`: a border between the expanded panel's content and its
             // foot; the collapsed rail keeps the space above the avatar without a line
             // (`[data-compact] { border-block-start: 0 }`).
-            if docked_expanded {
+            // Open, the menu grows the foot upward and the line moves up with it.
+            if docked_expanded && !DockUserMenu::is_open(ui.ctx(), self.id) {
                 let line = Stroke::new(1.0, theme.border());
                 ui.painter().hline(foot.x_range(), foot.min.y + 0.5, line);
             }
@@ -416,6 +417,7 @@ impl<'a> DockPanel<'a> {
             let placement = Placement {
                 compact: !docked_expanded,
                 can_expand: !overlay && !collapse_forced,
+                panel: rect,
             };
             if menu.show(&mut foot_ui, self.id, root, placement) {
                 state.expanded = true;

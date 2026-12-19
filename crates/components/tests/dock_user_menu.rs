@@ -45,12 +45,19 @@ fn harness(
     width: f32,
     overlay_below: f32,
 ) -> Harness<'static, Person> {
-    Harness::builder()
-        .with_size(vec2(width, 480.0))
-        .build_ui_state(
-            move |ui, person: &mut Person| show(ui, person, id, expanded, overlay_below),
-            Person::default(),
-        )
+    sized(id, expanded, vec2(width, 480.0), overlay_below)
+}
+
+fn sized(
+    id: &'static str,
+    expanded: bool,
+    size: egui::Vec2,
+    overlay_below: f32,
+) -> Harness<'static, Person> {
+    Harness::builder().with_size(size).build_ui_state(
+        move |ui, person: &mut Person| show(ui, person, id, expanded, overlay_below),
+        Person::default(),
+    )
 }
 
 // RC-DOCK-PANEL-5.1, 5.2: the expanded foot names its button by the person; a press opens the
@@ -130,4 +137,62 @@ fn user_appearance_picks_a_mode_and_keeps_the_menu_open() {
     harness.run();
     assert_eq!(harness.state().mode, AppearanceMode::Dark);
     assert!(harness.query_by_label("Logout").is_some());
+}
+
+// RC-DOCK-PANEL-5.2: the menu grows the foot inside the panel: as wide as the foot, its bottom on
+// the foot's edge, and in a panel shorter than it, below the panel's top, its rows scrolling.
+#[test]
+fn user_menu_stays_inside_a_short_panel() {
+    let mut harness = sized("test-user-short", true, vec2(900.0, 150.0), 0.0);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
+        .click();
+    harness.run();
+    let foot = harness
+        .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
+        .rect();
+    let title = harness.get_by_label("Maria Santos").rect();
+    assert!(title.min.y >= 0.0, "the menu stays below the panel's top");
+    assert!(title.max.y <= foot.min.y, "the menu stays above the foot");
+    let logout = harness.get_by_label("Logout").rect();
+    assert!(
+        logout.max.y > foot.min.y - 8.0,
+        "rows past the room scroll out under the foot's edge: {logout:?}"
+    );
+}
+
+// RC-DOCK-PANEL-5.2: with motion, the closed menu keeps drawing while it sinks and fades out,
+// then goes.
+#[test]
+fn user_menu_sinks_back_when_it_closes() {
+    // Steps of a 60 Hz display, so the 0.2 s motion spans several of them.
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 480.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, person: &mut Person| show(ui, person, "test-user-leave", true, 0.0),
+            Person::default(),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Maria Santos Engineer")
+        .click();
+    harness.run();
+    let duration = rusty_theme::Theme::of_ctx(&harness.ctx).tokens.duration;
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = duration);
+    let open = harness.get_by_label("Logout").rect();
+    harness.key_press(egui::Key::Escape);
+    for _ in 0..3 {
+        harness.step();
+    }
+    let leaving = harness.get_by_label("Logout").rect();
+    assert!(
+        leaving.min.y > open.min.y,
+        "it sinks towards the foot: {open:?} then {leaving:?}"
+    );
+    harness.run_steps(30);
+    assert!(harness.query_by_label("Logout").is_none());
 }

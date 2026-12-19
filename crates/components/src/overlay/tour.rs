@@ -168,7 +168,7 @@ impl<'a> Tour<'a> {
                 self.id.with("spotlight-rect"),
                 target,
                 theme.tokens.duration,
-                crate::motion::Ease::Ease,
+                crate::motion::Ease::Smooth,
             )
         });
         let mut action = None;

@@ -399,7 +399,7 @@ impl NavigationMenuUi<'_> {
             trigger_id.with("indicator"),
             is_open_now,
             tokens.duration_fast,
-            crate::motion::Ease::Ease,
+            crate::motion::Ease::Smooth,
         );
         Glyph::ChevronDown.paint_turned(
             self.ui.painter(),
@@ -515,7 +515,7 @@ impl NavigationMenuUi<'_> {
                         self.id.with("panel-box"),
                         Rect::from_min_size(pos, target),
                         tokens.duration,
-                        crate::motion::Ease::Ease,
+                        crate::motion::Ease::Smooth,
                     )
                     .size()
                 });

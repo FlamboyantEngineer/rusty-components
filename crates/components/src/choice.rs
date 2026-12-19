@@ -411,7 +411,7 @@ impl Switch<'_> {
                 response.id.with("thumb"),
                 on,
                 theme.tokens.duration_fast,
-                crate::motion::Ease::Ease,
+                crate::motion::Ease::Smooth,
             );
             let left =
                 track.min.x + 1.0 + inset + travel * (track_width - 2.0 - thumb - 2.0 * inset);
@@ -588,7 +588,7 @@ fn segmented_core(
             target,
             frame.min,
             tokens.duration,
-            crate::motion::Ease::Ease,
+            crate::motion::Ease::Smooth,
         );
         let inner = corner.at_least(1) - 1;
         let thumb_corner = CornerRadius {

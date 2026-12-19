@@ -34,6 +34,7 @@ Every animation of the reference stylesheet and where it lives here.
 | `.ui-switch` thumb slides | [Switch](CHOICE.md) RC-SWITCH-1.1 |
 | `.ui-button` background and border colors | [Button](BUTTON.md) RC-BUTTON-1.10 |
 | `.ui-dropdown-menu__caret` turns | [Dropdown menu](MENU.md) RC-MENU-3.5 |
+| `.ui-dock-panel-user-menu__popover` rises and sinks with the foot (`ref-dock-user-menu-rise`) | [Dock panel](DOCK-PANEL.md) RC-DOCK-PANEL-5.2 |
 | `.ui-card__toggle svg` turns | [Card](CARD.md) RC-CARD-6.5 |
 | `.ui-navigation-menu__indicator` turns | [Navigation menu](NAVIGATION-MENU.md) RC-NAVIGATION-MENU-1.4 |
 | `.ui-choice__indicator` border width | [Choice group](CHOICE-GROUP.md) RC-CHOICE-GROUP-1.5 |

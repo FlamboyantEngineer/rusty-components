@@ -2,8 +2,8 @@
 //! `DockPanelUserMenu` and `DockPanelUserAppearance` (specs/DOCK-PANEL.md, RC-DOCK-PANEL-5).
 
 use egui::{
-    Align2, Id, ImageSource, Popup, PopupCloseBehavior, RectAlign, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, Widget, WidgetInfo,
+    Align2, Id, ImageSource, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
     epaint::text::{LayoutJob, TextFormat, TextWrapping},
     pos2, vec2,
 };
@@ -11,7 +11,8 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::{focus_visible, galley, paint_focus_halo};
 use crate::glyph::Glyph;
-use crate::menu::{Menu, show_menu_placed};
+use crate::menu::{Band, Menu, show_menu_band, show_menu_band_leaving, show_menu_placed};
+use crate::motion::{self, Ease};
 use crate::people::{Avatar, AvatarVariant};
 use crate::strings;
 use crate::tooltip::tooltip;
@@ -207,41 +208,26 @@ impl<'a> DockUserMenu<'a> {
         if expand {
             ctx.request_discard("dock user menu expands its panel");
         }
-        // Counted only on the passes the menu shows, so each opening fades in again.
-        let opacity = if open || response.clicked() {
-            crate::overlay::fade(&ctx, popup_id)
-        } else {
-            1.0
-        };
-        // Opened from a rail that stays collapsed, the menu keeps its own width.
-        let min_width = if compact && !placement.can_expand {
-            220.0
-        } else {
-            root.width() - 10.0
-        };
-        let popup = Popup::menu(&response)
-            .id(popup_id)
-            .anchor(root)
-            .align(RectAlign::TOP_START)
-            .align_alternatives(&[RectAlign::TOP_END, RectAlign::BOTTOM_START])
-            .accessible_name(
-                self.menu_label
-                    .clone()
-                    .unwrap_or_else(|| strings::USER_ACTIONS.to_owned()),
-            );
-        let content = self.content;
+        let menu_label = self
+            .menu_label
+            .clone()
+            .unwrap_or_else(|| strings::USER_ACTIONS.to_owned());
         ctx.data_mut(|data| data.remove::<bool>(keep_open_id()));
-        show_menu_placed(
-            ui,
-            popup,
-            (Size::Md, min_width),
-            PopupCloseBehavior::CloseOnClick,
-            (0.0, opacity),
-            |menu| {
-                menu.ui().set_max_width(min_width);
-                content(menu);
-            },
-        );
+        if compact && !placement.can_expand {
+            show_floating(ui, &response, popup_id, root, menu_label, self.content);
+        } else {
+            // Opened now, or closed now, when this pass's press toggles it.
+            let opening = open != response.clicked();
+            show_band(
+                ui,
+                &response,
+                popup_id,
+                (root, placement.panel),
+                opening,
+                menu_label,
+                self.content,
+            );
+        }
         // An appearance press keeps the menu open, as a section title of the menu does.
         if ctx.data_mut(|data| data.remove_temp::<bool>(keep_open_id())) == Some(true) {
             Popup::open_id(&ctx, popup_id);
@@ -354,7 +340,123 @@ impl<'a> DockUserMenu<'a> {
 pub(crate) struct Placement {
     pub(crate) compact: bool,
     pub(crate) can_expand: bool,
+    /// The panel's rect, which the open menu stays inside.
+    pub(crate) panel: Rect,
 }
+
+/// Over a rail that stays collapsed (a drawer layout), the menu keeps its own width and floats
+/// as a menu, fading in (`.ui-dock-panel-user-menu__popover[data-compact]`).
+fn show_floating(
+    ui: &Ui,
+    response: &Response,
+    popup_id: Id,
+    root: Rect,
+    menu_label: String,
+    content: Box<dyn FnOnce(&mut Menu<'_>) + '_>,
+) {
+    let ctx = &response.ctx;
+    // Counted only on the passes the menu shows, so each opening fades in again.
+    let opacity = if Popup::is_id_open(ctx, popup_id) || response.clicked() {
+        crate::overlay::fade(ctx, popup_id)
+    } else {
+        1.0
+    };
+    let popup = Popup::menu(response)
+        .id(popup_id)
+        .anchor(root)
+        .align(RectAlign::TOP_START)
+        .align_alternatives(&[RectAlign::TOP_END, RectAlign::BOTTOM_START])
+        .accessible_name(menu_label);
+    show_menu_placed(
+        ui,
+        popup,
+        (Size::Md, FLOATING_WIDTH),
+        PopupCloseBehavior::CloseOnClick,
+        (0.0, opacity),
+        |menu| {
+            menu.ui().set_max_width(FLOATING_WIDTH);
+            content(menu);
+        },
+    );
+}
+
+/// The menu as the foot grown upward inside the panel: as wide as the foot, never below it and
+/// never above the panel, scrolling when the panel is short. It rises out of the foot while
+/// fading in over `--ref-duration` (ease-out), and sinks back while fading out (ease-in); a clip
+/// at the foot's edge keeps it off the identity row the whole way.
+fn show_band(
+    ui: &Ui,
+    response: &Response,
+    popup_id: Id,
+    (root, panel): (Rect, Rect),
+    opening: bool,
+    menu_label: String,
+    content: Box<dyn FnOnce(&mut Menu<'_>) + '_>,
+) {
+    let ctx = &response.ctx;
+    let theme = Theme::of(ui);
+    let ease = if opening { Ease::Out } else { Ease::In };
+    let openness = motion::toggle(
+        ctx,
+        popup_id.with("band"),
+        opening,
+        theme.tokens.duration,
+        ease,
+    );
+    let height_id = popup_id.with("band-height");
+    let height: f32 = ctx.data(|data| data.get_temp(height_id)).unwrap_or(0.0);
+    let band = Band {
+        clip: Rect::from_x_y_ranges(panel.x_range(), panel.top()..=root.top()),
+        // The rows' room: the panel above the foot less the band's line and padding.
+        room: root.top() - panel.top() - BAND_CHROME,
+        openness,
+    };
+    let sizes = (Size::Md, root.width() - 8.0);
+    let mut content = Some(content);
+    let ran = std::cell::Cell::new(false);
+    let mut draw = |menu: &mut Menu<'_>| {
+        if let Some(content) = content.take() {
+            ran.set(true);
+            content(menu);
+        }
+    };
+    let sunk = height * (1.0 - openness);
+    let mut shown = false;
+    if Popup::is_id_open(ctx, popup_id) || response.clicked() {
+        let popup = Popup::menu(response)
+            .id(popup_id)
+            .anchor(root)
+            .align(RectAlign::TOP_START)
+            .align_alternatives(&[])
+            .gap(-sunk)
+            .accessible_name(menu_label);
+        if let Some(drawn) = show_menu_band(ui, popup, sizes, &band, &mut draw) {
+            shown = true;
+            let drawn = drawn.rect.height();
+            if (drawn - height).abs() > 0.5 {
+                ctx.data_mut(|data| data.insert_temp(height_id, drawn));
+            }
+        }
+    }
+    // Closed, by now or by a key in this pass, it keeps drawing while it sinks and fades out; a
+    // pass whose rows already ran (a chosen item) skips its one frame.
+    if !shown && openness > 0.0 && height > 0.0 && !ran.get() {
+        let top_left = pos2(root.left(), root.top() - height + sunk);
+        show_menu_band_leaving(
+            ctx,
+            popup_id.with("leaving"),
+            top_left,
+            sizes,
+            &band,
+            &mut draw,
+        );
+    }
+}
+
+/// The band's top line and padding around its rows: 1 + 4 above, 4 below.
+const BAND_CHROME: f32 = 9.0;
+/// The menu's own width over a rail that stays collapsed.
+const FLOATING_WIDTH: f32 = 220.0;
 
 /// The id of the user menu popup of the panel `panel`.
 fn popup_id(panel: Id) -> Id {

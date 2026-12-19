@@ -745,9 +745,9 @@ fn person_menu(menu: &mut Menu<'_>, mode: &mut AppearanceMode, events: &mut Vec<
     }
 }
 
-/// A start panel with the person's menu at its foot, expanded or as a rail.
-fn user_menu_frame(ui: &mut Ui, state: &mut LayoutState, id: &str, expanded: bool) {
-    app_frame(ui, 460.0, |ui| {
+/// A start panel `height` tall with the person's menu at its foot, expanded or as a rail.
+fn user_menu_frame(ui: &mut Ui, state: &mut LayoutState, id: &str, expanded: bool, height: f32) {
+    app_frame(ui, height, |ui| {
         let mut mode = state.appearance;
         let mut events = Vec::new();
         let response = DockPanel::new(id, "Navigation")
@@ -784,14 +784,20 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
     section(
         ui,
         "User menu",
-        "The signed-in person at the panel's foot: the avatar, name and role open their menu above the whole foot, as wide as the panel. The Theme row picks an appearance without closing the menu.",
-        |ui| user_menu_frame(ui, state, "lab-user-menu", true),
+        "The signed-in person at the panel's foot: the avatar, name and role open their menu by growing the foot upward inside the panel, rising out of it while fading in. The Theme row picks an appearance without closing the menu.",
+        |ui| user_menu_frame(ui, state, "lab-user-menu", true, 460.0),
+    );
+    section(
+        ui,
+        "User menu in a short panel",
+        "The menu stays inside the panel and scrolls when the panel is shorter than it.",
+        |ui| user_menu_frame(ui, state, "lab-user-menu-short", true, 260.0),
     );
     section(
         ui,
         "User menu in the collapsed rail",
         "Collapsed, the foot holds the avatar alone, named in a tooltip; opening the menu expands the panel.",
-        |ui| user_menu_frame(ui, state, "lab-user-menu-rail", false),
+        |ui| user_menu_frame(ui, state, "lab-user-menu-rail", false, 460.0),
     );
     section(
         ui,
