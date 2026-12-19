@@ -439,17 +439,11 @@ fn show_band(
         }
     }
     // Closed, by now or by a key in this pass, it keeps drawing while it sinks and fades out; a
-    // pass whose rows already ran (a chosen item) skips its one frame.
+    // pass whose rows already ran (a chosen item) skips its one frame. It reuses the popup's area,
+    // whose kept size spares it the hidden first pass a new area takes.
     if !shown && openness > 0.0 && height > 0.0 && !ran.get() {
         let top_left = pos2(root.left(), root.top() - height + sunk);
-        show_menu_band_leaving(
-            ctx,
-            popup_id.with("leaving"),
-            top_left,
-            sizes,
-            &band,
-            &mut draw,
-        );
+        show_menu_band_leaving(ctx, popup_id, top_left, sizes, &band, &mut draw);
     }
 }
 
