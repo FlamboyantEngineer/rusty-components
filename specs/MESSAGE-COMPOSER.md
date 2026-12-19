@@ -138,6 +138,26 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   accept a sent message (`Submitting`); while a reply is pending it inserts. The response lists
   each request's `InsertOutcome` in `insertions`, by id. Inserted pills are ordinary pills:
   Backspace takes each one whole (4.3), and sending reports them with their byte ranges (4.8).
+- **4.11** Input id and selection: `input_id` puts the host's id on the text box, apart from the
+  composer's own, so a control outside it focuses it. `selection_changed` reports the
+  selection, or the caret as an empty range, in bytes of the shown message's text whenever it
+  moves, by the reader or an edit; a pill is atomic, so no end stands inside one.
+- **4.12** Interceptable paste: with `on_paste`, pasted text goes first to the host with the range
+  it replaces (`ComposerPaste`). `PasteAnswer::Plain` lets the text box paste it,
+  `PasteAnswer::Refuse` drops it, and `PasteAnswer::Replace` puts a fragment (its pills in its own
+  text) in place of the range, the caret after it. Pastes are not offered while editing a sent
+  message or waiting for the host to accept one. Answers are synchronous: a host that resolves a
+  paste later inserts the result through `insertions` (4.10).
+- **4.13** Host triggers: `trigger` adds a `ComposerTrigger`: an id, the one character that opens
+  it at a line's start or after a space, an optional list label and `allows_spaces`. A trigger
+  with `@` or `/` takes that character from `mentions` or `commands`. Its source is asked each
+  frame the list is wanted for the query up to the caret, which ends at a pill, and at a space
+  unless the trigger allows spaces; it answers `TriggerAnswer::Ready` (already filtered),
+  `Loading` ("Loading") or `Failed` ("The action could not be completed."), and an empty answer
+  shows "No results", except for a spaced query, which closes the list. While the list shows only
+  such a line, Enter and Tab wait and Escape closes it. The chosen entry replaces the character
+  and query with a pill (`TokenKind::Trigger`, `MessageToken::trigger` naming the trigger and its
+  character) whose text is the character and the label, followed by a space.
 
 ## RC-MESSAGE-COMPOSER-5 Menu
 

@@ -39,6 +39,9 @@ struct Host {
     hint: bool,
     allows_empty: bool,
     group_gap: Option<f64>,
+    hooks: bool,
+    drafts: Vec<String>,
+    selection: Option<std::ops::Range<usize>>,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -85,6 +88,9 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         hint: false,
         allows_empty: false,
         group_gap: None,
+        hooks: false,
+        drafts: Vec::new(),
+        selection: None,
     }
 }
 
@@ -205,7 +211,33 @@ fn harness(host: Host) -> Harness<'static, Host> {
                 if let Some(gap) = host.group_gap {
                     chat = chat.group_gap(gap);
                 }
+                if host.hooks {
+                    chat = chat
+                        .composer_input_id(egui::Id::NULL.with("chat-input"))
+                        .on_composer_paste(|paste| {
+                            if paste.text.contains("secret") {
+                                rusty_components::PasteAnswer::Refuse
+                            } else {
+                                rusty_components::PasteAnswer::Plain
+                            }
+                        })
+                        .composer_trigger(rusty_components::ComposerTrigger::new(
+                            "places",
+                            '%',
+                            |_| {
+                                rusty_components::TriggerAnswer::Ready(vec![
+                                    rusty_components::ComposerSuggestion::new("foz", "Foz"),
+                                ])
+                            },
+                        ));
+                }
                 let out = chat.show(ui);
+                if let Some(draft) = &out.draft_changed {
+                    host.drafts.push(draft.text.clone());
+                }
+                if let Some(range) = &out.composer_selection {
+                    host.selection = Some(range.clone());
+                }
                 host.outcomes.extend(out.insertions.iter().copied());
                 record(host, &out);
             },
@@ -1014,6 +1046,7 @@ fn rc_chat_4_2_prompts_join_text_parts_with_their_pills() {
         id: "ana".to_owned(),
         label: "Ana".to_owned(),
         bare: false,
+        trigger: None,
     };
     let mut first = message("m1", Some("me"), "2026-03-02T09:40:00Z", "Hi.");
     first.parts.push(ChatPart::Text(ChatTextPart {
@@ -1119,4 +1152,35 @@ fn rc_chat_1_9_group_gap_splits_bursts() {
     let grouped = names(None);
     // A one-minute gap splits the three-minute pause: Ana's name leads each message.
     assert_eq!(names(Some(60.0)), grouped + 1);
+}
+
+#[test]
+fn rc_chat_4_11_composer_hooks_and_draft_changes() {
+    let mut host = host(conversation(), ChatPreset::Standard);
+    host.hooks = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    // The draft is reported when the conversation loads.
+    assert_eq!(harness.state().drafts, [""]);
+    harness.run_steps(1);
+    harness
+        .ctx
+        .memory_mut(|m| m.request_focus(egui::Id::NULL.with("chat-input")));
+    harness.run_steps(2);
+    harness.event(egui::Event::Paste("my secret".to_owned()));
+    harness.run_steps(2);
+    harness.event(egui::Event::Paste("Meet in ".to_owned()));
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("%f");
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().drafts.last().map(String::as_str),
+        Some("Meet in %Foz ")
+    );
+    assert!(!harness.state().drafts.iter().any(|d| d.contains("secret")));
+    assert_eq!(harness.state().selection, Some(13..13));
 }

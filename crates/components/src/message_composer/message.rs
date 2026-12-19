@@ -15,6 +15,9 @@ pub enum TokenKind {
     Command,
     /// A record the host names, written as its label.
     Reference,
+    /// An entry of one of the host's own trigger vocabularies, written as the trigger's character
+    /// and its label ([`MessageToken::trigger`], RC-MESSAGE-COMPOSER-4.13).
+    Trigger,
 }
 
 impl TokenKind {
@@ -23,7 +26,7 @@ impl TokenKind {
         match self {
             Self::Mention => "@",
             Self::Command => "/",
-            Self::Reference => "",
+            Self::Reference | Self::Trigger => "",
         }
     }
 }
@@ -45,6 +48,19 @@ pub struct MessageToken {
     /// mentioned by its path (RC-MESSAGE-COMPOSER-4.10).
     #[cfg_attr(feature = "persistence", serde(default))]
     pub bare: bool,
+    /// The host trigger a [`TokenKind::Trigger`] pill came from (RC-MESSAGE-COMPOSER-4.13).
+    #[cfg_attr(feature = "persistence", serde(default))]
+    pub trigger: Option<TokenTrigger>,
+}
+
+/// The host trigger a pill came from: the vocabulary's id and the character that opened it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
+pub struct TokenTrigger {
+    /// The vocabulary's id ([`ComposerTrigger`](super::ComposerTrigger)'s).
+    pub id: String,
+    /// The character its text starts with.
+    pub character: char,
 }
 
 impl MessageToken {
@@ -56,6 +72,24 @@ impl MessageToken {
             id: id.into(),
             label: label.into(),
             bare: false,
+            trigger: None,
+        }
+    }
+
+    /// A pill for an entry of the host trigger `id` that `character` opens
+    /// (RC-MESSAGE-COMPOSER-4.13).
+    pub fn from_trigger(
+        trigger: impl Into<String>,
+        character: char,
+        id: impl Into<String>,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            trigger: Some(TokenTrigger {
+                id: trigger.into(),
+                character,
+            }),
+            ..Self::new(TokenKind::Trigger, id, label)
         }
     }
 
@@ -70,10 +104,12 @@ impl MessageToken {
     /// The text the pill stands as in the message: its trigger and label, or its label alone when
     /// [`MessageToken::bare`].
     pub fn text(&self) -> String {
-        if self.bare {
-            self.label.clone()
-        } else {
-            format!("{}{}", self.kind.trigger(), self.label)
+        match &self.trigger {
+            _ if self.bare => self.label.clone(),
+            Some(trigger) if self.kind == TokenKind::Trigger => {
+                format!("{}{}", trigger.character, self.label)
+            }
+            _ => format!("{}{}", self.kind.trigger(), self.label),
         }
     }
 }
@@ -149,6 +185,21 @@ impl ComposerMessage {
         at + pill.len() + 1
     }
 
+    /// Replaces `from..to` with `fragment`, whose pills lie in its own text, and returns the byte
+    /// after it. Fragment pills that do not hold their text, or overlap, are dropped
+    /// (RC-MESSAGE-COMPOSER-4.12).
+    pub(crate) fn replace_with(&mut self, from: usize, to: usize, fragment: &Self) -> usize {
+        let fragment = fragment.clone().sanitized();
+        self.replace(from, to, &fragment.text);
+        let index = self.tokens.partition_point(|t| t.range.start < from);
+        let moved = fragment.tokens.into_iter().map(|mut token| {
+            token.range = token.range.start + from..token.range.end + from;
+            token
+        });
+        self.tokens.splice(index..index, moved);
+        from + fragment.text.len()
+    }
+
     /// Replaces `from..to` with `insert`, dropping pills inside and moving those after.
     pub(crate) fn replace(&mut self, from: usize, to: usize, insert: &str) {
         self.text.replace_range(from..to, insert);
@@ -202,41 +253,40 @@ fn shift_range(range: &Range<usize>, shift: isize) -> Range<usize> {
     range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
 }
 
-/// A trigger being typed: the byte of its `@` or `/`, its kind and the query after it, when it
-/// starts a line or follows a space and the caret is after it on the same line, outside pills
-/// (RC-MESSAGE-COMPOSER-4.4).
+/// A trigger being typed: the byte of its character, the index of its opener in `openers`
+/// (each a character and whether its query may hold single spaces) and the query after it, when
+/// it starts a line or follows a space and the caret is after it on the same line, outside pills
+/// (RC-MESSAGE-COMPOSER-4.4, 4.13).
 pub(crate) fn trigger_query(
     message: &ComposerMessage,
     caret: usize,
-    kinds: &[TokenKind],
-) -> Option<(usize, TokenKind, String)> {
+    openers: &[(char, bool)],
+) -> Option<(usize, usize, String)> {
     let text = &message.text;
     let line_start = text[..caret].rfind('\n').map_or(0, |i| i + 1);
     let line = &text[line_start..caret];
     let mut found = None;
     for (i, c) in line.char_indices() {
-        let kind = match c {
-            '@' => TokenKind::Mention,
-            '/' => TokenKind::Command,
-            _ => continue,
-        };
-        if !kinds.contains(&kind) {
+        let Some(opener) = openers.iter().position(|(o, _)| *o == c) else {
             continue;
-        }
+        };
         let starts = i == 0 || line[..i].ends_with([' ', '\t']);
         let in_pill = message
             .tokens
             .iter()
             .any(|t| t.range.start <= line_start + i && line_start + i < t.range.end);
         if starts && !in_pill {
-            found = Some((line_start + i, kind));
+            found = Some((line_start + i, opener, c.len_utf8()));
         }
     }
-    let (at, kind) = found?;
-    let query = &text[at + 1..caret];
-    // A query runs to the caret over words, but a pill or a double space ends it.
+    let (at, opener, width) = found?;
+    let query = &text[at + width..caret];
+    let spaces = openers[opener].1;
+    // A query runs to the caret over words, but a pill or a double space ends it, and any space
+    // when its opener takes none.
     if query.starts_with(' ')
         || query.contains("  ")
+        || (!spaces && query.contains(' '))
         || message
             .tokens
             .iter()
@@ -244,7 +294,7 @@ pub(crate) fn trigger_query(
     {
         return None;
     }
-    Some((at, kind, query.to_owned()))
+    Some((at, opener, query.to_owned()))
 }
 
 /// Whether `label` matches `query`: every word of the query starts a word of the label, ignoring
@@ -290,21 +340,60 @@ mod tests {
     // RC-MESSAGE-COMPOSER-4.4: `@` and `/` start a query at a line's start or after a space.
     #[test]
     fn finds_trigger_queries() {
-        let kinds = [TokenKind::Mention, TokenKind::Command];
+        let kinds = [('@', true), ('/', true)];
         let message = ComposerMessage::plain("Ask @an");
         assert_eq!(
             trigger_query(&message, 7, &kinds),
-            Some((4, TokenKind::Mention, "an".to_owned()))
+            Some((4, 0, "an".to_owned()))
         );
         let message = ComposerMessage::plain("/sum");
         assert_eq!(
             trigger_query(&message, 4, &kinds),
-            Some((0, TokenKind::Command, "sum".to_owned()))
+            Some((0, 1, "sum".to_owned()))
         );
         let message = ComposerMessage::plain("a/b mail@x");
         assert_eq!(trigger_query(&message, 3, &kinds), None);
         assert_eq!(trigger_query(&message, 10, &kinds), None);
         assert_eq!(trigger_query(&with_pill(), 13, &kinds), None);
+    }
+
+    // RC-MESSAGE-COMPOSER-4.13: a host trigger's query ends at a space unless it takes spaces.
+    #[test]
+    fn host_trigger_queries() {
+        let openers = [('%', false), ('#', true)];
+        let message = ComposerMessage::plain("Near %rib");
+        assert_eq!(
+            trigger_query(&message, 9, &openers),
+            Some((5, 0, "rib".to_owned()))
+        );
+        let message = ComposerMessage::plain("%rib x");
+        assert_eq!(trigger_query(&message, 6, &openers), None);
+        let message = ComposerMessage::plain("#two words");
+        assert_eq!(
+            trigger_query(&message, 10, &openers),
+            Some((0, 1, "two words".to_owned()))
+        );
+        let token = MessageToken::from_trigger("places", '%', "foz", "Foz");
+        assert_eq!(token.text(), "%Foz");
+    }
+
+    // RC-MESSAGE-COMPOSER-4.12: a fragment goes in with its pills moved to where it lands.
+    #[test]
+    fn replaces_with_a_fragment() {
+        let mut message = with_pill();
+        let label = "Trip: porto";
+        let fragment = ComposerMessage {
+            text: label.to_owned(),
+            tokens: vec![MessageToken {
+                range: 0..label.len(),
+                ..MessageToken::new(TokenKind::Reference, "porto", label)
+            }],
+        };
+        let end = message.replace_with(0, 2, &fragment);
+        assert_eq!(message.text, "Trip: porto @Ana Lopez there");
+        assert_eq!(end, label.len());
+        assert_eq!(message.tokens.len(), 2);
+        assert_eq!(&message.text[message.tokens[1].range.clone()], "@Ana Lopez");
     }
 
     // UIC-COMPLETION-LIST-2.1: words of the query start words of the label.

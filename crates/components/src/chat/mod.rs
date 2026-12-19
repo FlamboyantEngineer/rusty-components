@@ -121,6 +121,12 @@ pub struct ChatResponse {
     /// What became of each [`ComposerInsertion`](crate::ComposerInsertion) taken this frame, by
     /// request id, in order (RC-CHAT-4.9).
     pub insertions: Vec<(u64, crate::InsertOutcome)>,
+    /// The conversation's draft, when it loaded and after each edit, as when a pill is added or
+    /// removed (`onDraftChange`, RC-CHAT-4.11).
+    pub draft_changed: Option<crate::ComposerMessage>,
+    /// The composer's selection, or its caret as an empty range, in bytes of the shown text, when
+    /// it moved (`onComposerSelectionChange`, RC-CHAT-4.11).
+    pub composer_selection: Option<std::ops::Range<usize>>,
 }
 
 /// The built-in command's name, typed after `/`, and its id (RC-CHAT-5.4).
@@ -172,11 +178,16 @@ impl ChatResponse {
             settings_opened: false,
             command_ran: None,
             insertions: Vec::new(),
+            draft_changed: None,
+            composer_selection: None,
             history_opened: false,
             new_chat: false,
         }
     }
 }
+
+/// A closure answering the composer's pastes.
+type ComposerPasteHook<'a> = Box<dyn FnMut(&crate::ComposerPaste) -> crate::PasteAnswer + 'a>;
 
 /// What a send waits for: the host's answer ends the reply or the edit once accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,6 +227,8 @@ struct State {
     actions_open: Option<String>,
     /// The grouped messages, kept while their grouping inputs stay the same.
     grouped: Option<Grouped>,
+    /// The conversation whose draft was last reported.
+    draft_reported: Option<u64>,
 }
 
 /// The chat's grouped messages and what they were grouped from.
@@ -343,6 +356,9 @@ pub struct Chat<'a> {
     show_command_menu: Option<bool>,
     sends_now: bool,
     insertions: Option<&'a mut crate::ComposerInsertions>,
+    composer_input_id: Option<egui::Id>,
+    composer_paste: Option<ComposerPasteHook<'a>>,
+    triggers: Vec<crate::ComposerTrigger<'a>>,
 }
 
 impl<'a> Chat<'a> {
@@ -437,6 +453,9 @@ impl<'a> Chat<'a> {
             show_command_menu: None,
             sends_now: false,
             insertions: None,
+            composer_input_id: None,
+            composer_paste: None,
+            triggers: Vec::new(),
         }
     }
 
@@ -829,6 +848,30 @@ impl<'a> Chat<'a> {
     /// [`InsertOutcome::Unavailable`](crate::InsertOutcome).
     pub fn insertions(mut self, insertions: &'a mut crate::ComposerInsertions) -> Self {
         self.insertions = Some(insertions);
+        self
+    }
+
+    /// The composer's text box id, apart from the chat's own (`composerInputId`, RC-CHAT-4.11):
+    /// a control outside the chat focuses it by this id.
+    pub fn composer_input_id(mut self, id: egui::Id) -> Self {
+        self.composer_input_id = Some(id);
+        self
+    }
+
+    /// Sees text pasted into the composer first (`onComposerPaste`, RC-CHAT-4.11,
+    /// [`MessageComposer::on_paste`]).
+    pub fn on_composer_paste(
+        mut self,
+        paste: impl FnMut(&crate::ComposerPaste) -> crate::PasteAnswer + 'a,
+    ) -> Self {
+        self.composer_paste = Some(Box::new(paste));
+        self
+    }
+
+    /// Adds one of the host's own vocabularies to the composer, opened by its character
+    /// (`triggers`, RC-CHAT-4.11, [`MessageComposer::trigger`]).
+    pub fn composer_trigger(mut self, trigger: crate::ComposerTrigger<'a>) -> Self {
+        self.triggers.push(trigger);
         self
     }
 
@@ -1522,6 +1565,12 @@ impl<'a> Chat<'a> {
         if let Some(key) = draft_key {
             composer = composer.persist_key(key);
         }
+        if let Some(id) = self.composer_input_id {
+            composer = composer.input_id(id);
+        }
+        for trigger in std::mem::take(&mut self.triggers) {
+            composer = composer.trigger(trigger);
+        }
         if let Some(insertions) = self.insertions.take() {
             composer = composer
                 .insertions(insertions)
@@ -1622,8 +1671,19 @@ impl<'a> Chat<'a> {
         if let Some(end) = self.end_controls.as_mut() {
             composer = composer.end_controls(|ui, controls| end(ui, controls));
         }
+        if let Some(paste) = self.composer_paste.as_mut() {
+            composer = composer.on_paste(|pasted| paste(pasted));
+        }
         let shown = composer.show(ui);
         state.text_id = Some(shown.response.id);
+        // The draft when the conversation loads and after each edit; an edit session's text
+        // is not the draft (RC-CHAT-4.11).
+        let edits = state.editing.is_some() || state.editing_queued.is_some();
+        if !edits && (shown.changed || state.draft_reported != Some(state.conversation)) {
+            state.draft_reported = Some(state.conversation);
+            out.draft_changed = Some(shown.draft.clone());
+        }
+        out.composer_selection.clone_from(&shown.selection_changed);
         if let Some(id) = shown.ran.clone() {
             out.run_command(id);
         }

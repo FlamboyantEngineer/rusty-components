@@ -565,6 +565,7 @@ impl<'a> CommentComposer<'a> {
                             field_rect,
                             &options,
                             message,
+                            strings::SUGGESTIONS,
                             &mut memory.completion.active,
                             list_keys,
                         );

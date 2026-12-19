@@ -721,6 +721,7 @@ fn rc_chat_controller_text_parts_keep_tokens() {
         id: "ana".to_owned(),
         label: "Ana".to_owned(),
         bare: false,
+        trigger: None,
     };
     f.controller.send(
         ChatOutgoingMessage {

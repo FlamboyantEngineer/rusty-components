@@ -4252,6 +4252,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     crate::chat_lab::thinking_styles(ui, lab);
     crate::chat_lab::host_controls(ui, lab);
     crate::chat_lab::draft_files(ui, lab);
+    crate::chat_lab::composer_hooks(ui, lab);
     crate::chat_lab::edit_and_reply(ui, lab);
     crate::chat_lab::menu_icons(ui, lab);
     crate::chat_lab::answered_tabs(ui, lab);

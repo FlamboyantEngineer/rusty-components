@@ -175,6 +175,10 @@ name = "composer_insertions"
 required-features = ["conversation"]
 
 [[test]]
+name = "composer_hooks"
+required-features = ["conversation"]
+
+[[test]]
 name = "message_scroller"
 required-features = ["conversation"]
 
