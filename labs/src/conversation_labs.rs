@@ -4275,6 +4275,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     crate::chat_lab::display(ui, lab);
     crate::chat_lab::wide_content(ui, lab);
     crate::chat_lab::long_conversation(ui, lab);
+    crate::chat_lab::native_embedded(ui, lab);
     crate::chat_lab::header(ui, lab);
 }
 

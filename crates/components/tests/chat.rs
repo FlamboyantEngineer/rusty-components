@@ -1221,3 +1221,33 @@ fn rc_chat_1_10_reference_chips_from_the_hosts_lookup() {
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Link, "Open in notes");
 }
+
+#[test]
+fn rc_chat_1_11_faded_delivery_and_embedded_transcript() {
+    let shown = |fade: bool| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(720.0, 640.0))
+            .build_ui(move |ui| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let mut sending = message("m1", Some("me"), "2026-03-02T09:40:00Z", "On my way");
+                sending.delivery = Some(rusty_components::ChatDelivery::Sending);
+                let messages = [sending];
+                let participants = people();
+                let delivery = if fade {
+                    rusty_components::DeliveryPresentation::Fade
+                } else {
+                    rusty_components::DeliveryPresentation::Label
+                };
+                let _ = Chat::new("chat", &messages, &participants, "me")
+                    .now(NOW)
+                    .presentation(rusty_components::TranscriptPresentation::Embedded)
+                    .delivery_presentation(delivery)
+                    .show(ui);
+            });
+        harness.run_steps(4);
+        harness.query_all_by_label("Sending").count()
+    };
+    // The label shows the words; a faded message keeps them only in its name.
+    assert_eq!(shown(false), 1);
+    assert_eq!(shown(true), 0);
+}

@@ -7,6 +7,7 @@ mod host;
 mod hosting;
 mod live;
 mod look;
+mod native;
 mod people;
 mod planner;
 mod presets;
@@ -31,6 +32,7 @@ pub(crate) use hosting::{
 };
 pub(crate) use live::{assistant_live, everything, typing_while_streaming};
 pub(crate) use look::look;
+pub(crate) use native::native_embedded;
 pub(crate) use people::{between_two, chrome, group};
 pub(crate) use presets::{header, presets};
 pub(crate) use queue::{independent_queues, queue_files, shortcuts_and_queue, slow_host};
@@ -61,6 +63,7 @@ pub(crate) struct ChatLab {
     queue: queue::QueueState,
     hosting: hosting::HostingState,
     records: records::RecordsState,
+    native: Option<native::NativeState>,
     live: live::LiveState,
 }
 
