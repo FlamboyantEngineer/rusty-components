@@ -478,7 +478,7 @@ impl Run<'_> {
             ui.scope_id().with(("tile-lift", &placed.id)),
             moving.is_some(),
             tokens.duration,
-            crate::motion::Ease::Ease,
+            crate::motion::Ease::Smooth,
         );
         let painter = ui.painter();
         if lift > 0.0 {

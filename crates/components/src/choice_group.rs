@@ -494,7 +494,7 @@ fn paint_mark(
                 id.with("ring"),
                 selected,
                 theme.tokens.duration_fast,
-                crate::motion::Ease::Ease,
+                crate::motion::Ease::Smooth,
             );
             let width = 1.0 + thickness * (side * 0.3 - 1.0);
             if selected {

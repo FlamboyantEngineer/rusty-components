@@ -953,7 +953,7 @@ fn paint_tab_indicator(
         target,
         origin,
         theme.tokens.duration,
-        crate::motion::Ease::Ease,
+        crate::motion::Ease::Smooth,
     );
     ui.painter()
         .rect_filled(bar, CornerRadius::ZERO, theme.accent());

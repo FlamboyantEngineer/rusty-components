@@ -275,7 +275,7 @@ fn panel<R>(
         id.with("openness"),
         expanded,
         theme.tokens.duration,
-        crate::motion::Ease::Ease,
+        crate::motion::Ease::Smooth,
     );
     if openness <= 0.0 {
         return None;

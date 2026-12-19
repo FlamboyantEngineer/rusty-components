@@ -92,13 +92,19 @@ ui-components `DockPanelUserMenu` and `DockPanelUserAppearance` (UIC-DOCK-PANEL-
   spaced 0.06 em at the end, then a 12 px muted caret pointing up while closed and down while
   open. The name ends in an ellipsis when it does not fit. Without its own `label` the button is
   named by the name and description.
-- **5.2** A press opens a menu of the caller's rows above the whole foot at its start, with no
-  gap, as wide as the foot, fading in over `--ref-duration-fast`. Escape, a press outside or a
-  row closes it. In a side rail the foot holds the medium avatar alone, 4 px below the foot's
-  top and with no line above it, named "Account menu for <name>" and showing the name in a
-  tooltip while closed; at the bottom edge's rail it sits at the inline end. Opened from the
-  docked rail, the menu expands the panel in the same press and stays open above the expanded foot; in a drawer layout or a
-  forced collapse the panel stays as it is and the menu keeps its own width.
+- **5.2** A press opens a menu of the caller's rows by growing the foot upward inside the panel:
+  above the whole foot at its start, with no gap, as wide as the foot, on the panel's surface
+  with no corners or shadow, the foot's border line moved up to the menu's top edge. It never
+  opens below the foot and never above the panel: shorter room makes its rows scroll. It rises
+  out of the foot while fading in over `--ref-duration` (ease-out), and sinks back into it while
+  fading out (ease-in), clipped at the foot's edge so it never covers the button; without motion
+  it opens and closes at once. Escape, a press outside or a row closes it. In a side rail the
+  foot holds the medium avatar alone, 4 px below the foot's top and with no line above it, named
+  "Account menu for <name>" and showing the name in a tooltip while closed; at the bottom edge's
+  rail it sits at the inline end. Opened from the docked rail, the menu expands the panel in the
+  same press and stays open above the expanded foot; in a drawer layout or a forced collapse the
+  panel stays as it is and the menu keeps its own width as a raised menu, fading in over
+  `--ref-duration-fast`.
 - **5.3** `DockUserAppearance`, added to the menu's rows, is a section title row: its label
   ("Theme", strong, small, muted) at the start and, at the end, a bordered group named
   "Appearance mode" of three 24 px mode buttons (sun, moon and desktop glyphs, named "Light

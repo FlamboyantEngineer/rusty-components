@@ -340,7 +340,7 @@ impl Look {
             id.with("travel"),
             target,
             theme.tokens.duration_fast,
-            crate::motion::Ease::Ease,
+            crate::motion::Ease::Smooth,
         );
         let left = track.min.x + 1.0 + inset + travel * (track_width - 2.0 - thumb - 2.0 * inset);
         painter.circle_filled(

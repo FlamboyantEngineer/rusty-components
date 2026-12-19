@@ -13,17 +13,20 @@ use egui::{Color32, Context, Id, Rect, Ui, Vec2, emath::TSTransform, pos2};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ease {
     /// CSS `ease`, the default.
-    Ease,
+    Smooth,
     /// CSS `ease-out`.
     Out,
+    /// CSS `ease-in`.
+    In,
 }
 
 impl Ease {
     /// Progress at `t` (0 to 1) along this curve.
     pub(crate) fn at(self, t: f32) -> f32 {
         let (x1, y1, x2, y2) = match self {
-            Self::Ease => (0.25, 0.1, 0.25, 1.0),
+            Self::Smooth => (0.25, 0.1, 0.25, 1.0),
             Self::Out => (0.0, 0.0, 0.58, 1.0),
+            Self::In => (0.42, 0.0, 1.0, 1.0),
         };
         cubic_bezier(x1, y1, x2, y2, t.clamp(0.0, 1.0))
     }
@@ -224,7 +227,7 @@ pub(crate) fn reveal<R>(
     seconds: f32,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    let openness = toggle(ui.ctx(), id.with("openness"), open, seconds, Ease::Ease);
+    let openness = toggle(ui.ctx(), id.with("openness"), open, seconds, Ease::Smooth);
     if openness <= 0.0 {
         return None;
     }
@@ -262,12 +265,12 @@ mod tests {
 
     #[test]
     fn ease_curves_keep_their_ends() {
-        for ease in [Ease::Ease, Ease::Out] {
+        for ease in [Ease::Smooth, Ease::Out] {
             assert!(ease.at(0.0).abs() < 1e-4);
             assert!((ease.at(1.0) - 1.0).abs() < 1e-4);
         }
         // CSS `ease` is ahead of linear in the middle; `ease-out` more so early on.
-        assert!(Ease::Ease.at(0.5) > 0.75);
+        assert!(Ease::Smooth.at(0.5) > 0.75);
         assert!(Ease::Out.at(0.25) > 0.35);
     }
 

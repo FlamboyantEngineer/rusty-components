@@ -333,7 +333,7 @@ impl LoadingRegion {
             id.with("cover"),
             blocking,
             theme.tokens.duration,
-            crate::motion::Ease::Ease,
+            crate::motion::Ease::Smooth,
         );
         let inner = ui.scope(|ui| {
             if blocking {

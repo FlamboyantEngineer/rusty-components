@@ -209,7 +209,7 @@ impl Image {
                             ui.ctx(),
                             id.with("img"),
                             tokens.duration,
-                            crate::motion::Ease::Ease,
+                            crate::motion::Ease::Smooth,
                         );
                         egui::Image::new((texture.id, texture.size))
                             .corner_radius(corner)

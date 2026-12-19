@@ -598,7 +598,7 @@ fn draw_toast(
         id.with("exit"),
         !closing,
         tokens.duration_fast,
-        crate::motion::Ease::Ease,
+        crate::motion::Ease::Smooth,
     );
     if closing {
         child.disable();

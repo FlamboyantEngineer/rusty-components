@@ -462,13 +462,13 @@ impl Widget for Button {
             // `.ui-button { transition: background-color, border-color var(--ref-duration-fast) }`
             // (RC-BUTTON-1.10).
             let fast = theme.tokens.duration_fast;
-            let fill = motion::tween(ui.ctx(), response.id.with("fill"), fill, fast, Ease::Ease);
+            let fill = motion::tween(ui.ctx(), response.id.with("fill"), fill, fast, Ease::Smooth);
             let border = motion::tween(
                 ui.ctx(),
                 response.id.with("border"),
                 border,
                 fast,
-                Ease::Ease,
+                Ease::Smooth,
             );
             let corner = this.corner(&theme);
             let painter = ui.painter();
@@ -492,7 +492,13 @@ impl Widget for Button {
             };
             let mut x = rect.center().x - content_width / 2.0;
             let turns = this.turned.map_or(0.0, |turned| {
-                motion::toggle(ui.ctx(), response.id.with("turn"), turned, fast, Ease::Ease) / 2.0
+                motion::toggle(
+                    ui.ctx(),
+                    response.id.with("turn"),
+                    turned,
+                    fast,
+                    Ease::Smooth,
+                ) / 2.0
             });
             let glyph_at = |glyph: Glyph, x: &mut f32, turns: f32| {
                 let glyph_rect = egui::Rect::from_min_size(
