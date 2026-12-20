@@ -33,6 +33,14 @@ cast_sign_loss = "allow"
 too_many_lines = "allow"
 struct_excessive_bools = "allow"
 
+[profile.dev]
+debug = 0
+incremental = true
+
+[profile.test]
+debug = 0
+incremental = false
+
 # Keep the default native lab run responsive while debugging the workspace crates.
 [profile.dev.package]
 # Layout and tessellation on every frame.
