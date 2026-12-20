@@ -45,7 +45,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **3.4** Picking in a multiple select toggles the option, draws a checkbox on each row and keeps
   the list open.
 - **3.5** `filterable` leads the list with a search box ("Filter {label}") that filters options by
-  label, ignoring case and accents; it is on by default past ten options. With no match the list
+  label, ignoring case and accents. It is on by default past ten options and takes focus each
+  time the list opens. A key that opened the list appears only once. With no match the list
   says "No results".
 - **3.6** Escape, or a press outside the trigger and the list, closes the list without changing
   the value; Escape returns focus to the trigger. A printable key on the closed trigger opens the

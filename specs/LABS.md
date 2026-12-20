@@ -12,7 +12,8 @@
   ui-components' lab index (`LAB_TIERS`: Setup and Layout, then Display to Overlays, the field
   groups, the assemblies and the widgets, in that order), each lab in the group its
   ui-components lab names (or, without a page there, the group of the widget it shows), by title
-  within a group. Its search box, focused on opening, narrows the list to the labs whose title
+  within a group. Each time the picker opens, its search box takes keyboard focus so typing
+  immediately filters the list without a second click. It narrows the list to the labs whose title
   holds the typed text, ignoring case and accents, and hides groups left empty. The bar reuses
   the same sorted index across frames and searches. Opening it again restores the full list.
 - **1.5** `--parity <case>` natively, or `?parity=<case>` on the web, draws only that pixel-parity

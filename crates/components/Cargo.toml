@@ -74,7 +74,8 @@ math = ["dep:pulldown-latex"]
 code = ["dep:regex-automata", "dep:alumina-code", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message
 # scrollers. Chat draws fenced code and tool calls with the code widgets.
-conversation = ["code", "dep:pulldown-cmark"]
+# The history menu also needs a wall clock when the host omits now on the web.
+conversation = ["code", "dep:pulldown-cmark", "jiff/js"]
 # Bundles the IANA time zone database (about 0.2 MB) on every platform, so zone names resolve the
 # same on every desktop and on the web. The web and Windows bundle it in any case.
 time-zones = ["jiff/tzdb-bundle-always"]

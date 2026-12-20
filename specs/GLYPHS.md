@@ -51,7 +51,8 @@
   (`book-open`, `file-text`, `terminal`, `search`, `globe`, `wrench`).
 - **3.2** `paint_at(painter, rect, color, seconds)` draws the frame at a time in the loop from
   ui-components' key times, values and splines (holds, eases, discrete steps); masks and clips
-  are cut from the strokes, and the blur is drawn as two soft strokes.
+  are cut from the strokes, and the blur is drawn as two soft strokes. The book's turning page
+  stays within the glyph's view box even as it passes edge-on through the spine.
 - **3.3** `paint(ui, rect, color)` draws the current frame and asks for the next. Under reduced
   motion (egui's `animation_time` is zero) it rests on its first frame, which is its still
   glyph's drawing, and asks for none.

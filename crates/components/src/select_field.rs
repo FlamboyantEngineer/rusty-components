@@ -691,6 +691,15 @@ impl SelectField<'_> {
                 .or_else(|| step_key(&navigable, None, 1));
             memory.scroll = true;
             memory.focus_search = filterable;
+            if filterable {
+                // A new filter starts with a fresh caret, after any text typed on the trigger.
+                TextEdit::store_state(
+                    ui.ctx(),
+                    search_id,
+                    egui::text_edit::TextEditState::default(),
+                );
+                ui.ctx().request_repaint();
+            }
         }
 
         // The open list.
@@ -705,14 +714,20 @@ impl SelectField<'_> {
         let mut check_pressed = None;
         if memory.open {
             let mut filter = std::mem::take(&mut memory.filter);
-            let focus_search = std::mem::take(&mut memory.focus_search);
+            let focus_search = &mut memory.focus_search;
             let mut filter_changed = false;
             let filter_label = strings::filter_label(&self.options.label);
             let header: Option<list::Header<'_>> = filterable.then(|| {
                 let filter = &mut filter;
                 let changed = &mut filter_changed;
                 let header: list::Header<'_> = Box::new(move |ui: &mut Ui| {
-                    *changed = search_box(ui, search_id, filter, &filter_label, focus_search);
+                    // The opening pass can be a disabled sizing pass. Focus before TextEdit
+                    // handles the next keystroke, without replaying a key that opened the list.
+                    if *focus_search && open_changed.is_none() && ui.is_enabled() {
+                        ui.memory_mut(|m| m.request_focus(search_id));
+                        *focus_search = false;
+                    }
+                    *changed = search_box(ui, search_id, filter, &filter_label);
                 });
                 header
             });
@@ -1040,7 +1055,7 @@ impl SelectField<'_> {
 
 /// `.ui-select-field__search`: a framed search input above the list, `padding: 4px` and a rule
 /// under it; returns whether its text changed.
-fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, focus: bool) -> bool {
+fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let height = tokens.control_height_md;
@@ -1080,8 +1095,5 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str, focus: bool) 
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(label.clone());
     });
-    if focus {
-        response.request_focus();
-    }
     response.changed()
 }

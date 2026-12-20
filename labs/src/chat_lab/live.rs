@@ -167,7 +167,7 @@ pub(crate) fn assistant_live(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Assistant, live",
-        "A full agent chat: earlier conversations with a fake trip planner in a list beside the open one. The planner reacts to the reader's messages: 👀 while it works on a message, then 👍 (❤️ for a thank-you) once it has answered. Send a message for the full answer streamed through the controller: tool calls with a live status line, Markdown with a table, code and sources. Type / for the other behaviours: book (an approval awaited in the stream: Approve, Deny with a reason, Always allow), cancel (an approval answered by a new turn), ask (questions), plan (a plan, a diff and a terminal block) or ferry (fails once: Retry). A reply goes on streaming while another conversation is open, and its row says it is working. The header's icon buttons read, from the right, New chat, history, AI settings and search: New chat (here or in the list) opens an empty conversation, its first message naming it, while history and AI settings report to the host callbacks below. Stop ends a reply and keeps its text; messages sent while it runs wait in the queue above the composer. Attach files with the paperclip, press Up in the empty composer to recall earlier prompts, and copy or rate a reply. The model picker beside the send button chooses the model and effort of your next message.",
+        "A full agent chat: earlier conversations with a fake trip planner in a list beside the open one. The planner reacts to the reader's messages: 👀 while it works on a message, then 👍 (❤️ for a thank-you) once it has answered. Send a message for the full answer streamed through the controller: tool calls with a live status line, Markdown with a table, code and sources. Type / for the other behaviours: book (an approval awaited in the stream: Approve, Deny with a reason, Always allow), cancel (an approval answered by a new turn), ask (questions), plan (a plan, a diff and a terminal block) or ferry (fails once: Retry). A reply goes on streaming while another conversation is open, and its row says it is working. The header's icon buttons read, from the right, New chat, history, AI settings and search: New chat (here or in the list) opens an empty conversation, its first message naming it, and Chat history searches the same conversations as the list. AI settings reports to the host below. Stop ends a reply and keeps its text; messages sent while it runs wait in the queue above the composer. Attach files with the paperclip, press Up in the empty composer to recall earlier prompts, and copy or rate a reply. The model picker beside the send button chooses the model and effort of your next message.",
         |ui| {
             let rows: Vec<ChatConversation> = state.conversations.iter().map(list_row).collect();
             let commands = planner_commands();
@@ -213,6 +213,7 @@ pub(crate) fn assistant_live(ui: &mut Ui, lab: &mut ChatLab) {
                             controls.attach(ui);
                         });
                     let out = assistant_chat(chat, &commands, &models, &efforts, "lab-live-picker")
+                        .history_menu(&rows)
                         .show(ui);
                     controller.apply(&out);
                     react(controller, &out);
@@ -231,6 +232,11 @@ pub(crate) fn assistant_live(ui: &mut Ui, lab: &mut ChatLab) {
                         state.log.push(format!("rated {id}"));
                     }
                     record_header(&mut state.log, &out);
+                    if let Some(id) = &out.history_selected
+                        && let Some(at) = rows.iter().position(|row| row.id == *id)
+                    {
+                        state.open = at;
+                    }
                     new_chat |= out.new_chat;
                 });
             });

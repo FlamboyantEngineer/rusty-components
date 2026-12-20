@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(read(&["--theme", "system"]).theme, ThemePreference::System);
     }
 
-    // RC-LABS-1.4: filtering the borrowed index leaves every lab available on the next opening.
+    // RC-LABS-1.4: type immediately on each opening, without focusing the search box by hand.
     #[test]
     fn the_picker_reuses_the_full_index_after_a_search() {
         use egui::Role;
@@ -375,7 +375,8 @@ mod tests {
         let mut harness = Harness::new_ui_state(lab_picker, Lab::Button);
         harness.get_by_role_and_label(Role::ComboBox, "Lab").click();
         harness.run();
-        harness.get_by_label("Filter Lab").type_text("GLYPH");
+        assert!(harness.get_by_label("Filter Lab").is_focused());
+        harness.event(egui::Event::Text("GLYPH".into()));
         harness.run();
         assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 1);
         harness
@@ -386,6 +387,7 @@ mod tests {
 
         harness.get_by_role_and_label(Role::ComboBox, "Lab").click();
         harness.run();
+        assert!(harness.get_by_label("Filter Lab").is_focused());
         assert_eq!(
             harness.query_all_by_role(Role::ListBoxOption).count(),
             Lab::ALL.len()
