@@ -179,13 +179,37 @@ fn the_chosen_option_is_selected_in_the_list() {
 fn the_search_box_filters_the_options() {
     let mut harness = single(|select| select.filterable(true));
     open(&mut harness);
-    let search = harness.get_by_label("Filter Fruit");
-    search.type_text("ap");
+    assert!(harness.get_by_label("Filter Fruit").is_focused());
+    harness.event(egui::Event::Text("ap".into()));
     harness.run();
     assert_eq!(options(&harness), ["Apple", "Apricot"]);
     let mut harness = single(|select| select);
     open(&mut harness);
     assert!(harness.query_by_label("Filter Fruit").is_none());
+}
+
+// RC-SELECT-FIELD-3.5, RC-SELECT-FIELD-3.6: returning to the trigger and typing opens
+// a fresh search. The first letter is handled exactly once, then typing continues there.
+#[test]
+fn typing_on_the_trigger_continues_in_the_filter() {
+    let mut harness = single(|select| select.filterable(true));
+    open(&mut harness);
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.event(egui::Event::Text("a".into()));
+    harness.run();
+    assert!(harness.get_by_label("Filter Fruit").is_focused());
+    assert_eq!(
+        harness.get_by_label("Filter Fruit").value().as_deref(),
+        Some("a")
+    );
+    harness.event(egui::Event::Text("p".into()));
+    harness.run();
+    assert_eq!(
+        harness.get_by_label("Filter Fruit").value().as_deref(),
+        Some("ap")
+    );
+    assert_eq!(options(&harness), ["Apple", "Apricot"]);
 }
 
 // RC-SELECT-FIELD-3.4, RC-SELECT-FIELD-4.1: a multiple select toggles options and keeps its list
