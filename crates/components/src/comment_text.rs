@@ -46,6 +46,9 @@ pub struct CommentText<'a> {
     format: CommentFormat,
     id_salt: Option<egui::IdSalt>,
     card: Option<MentionCard<'a>>,
+    math: bool,
+    #[cfg(feature = "math")]
+    math_renderer: Option<crate::MathRenderer<'a>>,
 }
 
 impl<'a> CommentText<'a> {
@@ -56,7 +59,25 @@ impl<'a> CommentText<'a> {
             format: CommentFormat::Plain,
             id_salt: None,
             card: None,
+            math: true,
+            #[cfg(feature = "math")]
+            math_renderer: None,
         }
+    }
+
+    /// Whether Markdown text typesets `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on by
+    /// default; off keeps the dollars as text. Plain text never reads math, nor does a build
+    /// without the `math` feature.
+    pub fn math(mut self, math: bool) -> Self {
+        self.math = math;
+        self
+    }
+
+    /// Typesets comment math with `renderer` instead of [`crate::render_latex_math`].
+    #[cfg(feature = "math")]
+    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
+        self.math_renderer = Some(renderer);
+        self
     }
 
     /// The card a mention's chip opens while the pointer rests on it or focus reaches it, and
@@ -81,23 +102,82 @@ impl<'a> CommentText<'a> {
 }
 
 /// The source with each mention written as its name, and a chip token over each name, for the
-/// Markdown reader, which draws a token as a pill and never reads it as Markdown.
-fn markdown_source(text: &str) -> (String, Vec<MessageToken>) {
-    let mut out = String::with_capacity(text.len());
-    let mut tokens = Vec::new();
+/// Markdown reader, which draws a token as a pill and never reads it as Markdown. With `math`,
+/// each math span of the text between mentions is a token too, which Markdown typesets.
+fn markdown_source(text: &str, math: bool) -> MarkdownSource {
+    let mut out = MarkdownSource::default();
     for segment in parse_mentions(text) {
         match segment {
-            CommentTextSegment::Text(run) => out.push_str(&run),
+            CommentTextSegment::Text(run) => out.push_text(&run, math),
             CommentTextSegment::Mention { id, name, .. } => {
-                let start = out.len();
-                out.push_str(&name);
+                let start = out.text.len();
+                out.text.push_str(&name);
                 let mut token = MessageToken::new(TokenKind::Reference, id, name);
-                token.range = start..out.len();
-                tokens.push(token);
+                token.range = start..out.text.len();
+                out.push_token(token, None);
             }
         }
     }
-    (out, tokens)
+    out
+}
+
+/// A comment's text as Markdown reads it: the text, its tokens, and the math each token stands
+/// for, by the tokens' order.
+#[derive(Default)]
+struct MarkdownSource {
+    text: String,
+    tokens: Vec<MessageToken>,
+    #[cfg(feature = "math")]
+    math: Vec<Option<crate::markdown::TokenMath>>,
+}
+
+impl MarkdownSource {
+    #[cfg(feature = "math")]
+    fn push_token(&mut self, token: MessageToken, math: Option<crate::markdown::TokenMath>) {
+        self.tokens.push(token);
+        self.math.push(math);
+    }
+
+    #[cfg(not(feature = "math"))]
+    fn push_token(&mut self, token: MessageToken, _math: Option<()>) {
+        self.tokens.push(token);
+    }
+
+    /// Text between mentions: as written, or with each math span a token over its source as
+    /// written.
+    #[cfg(feature = "math")]
+    fn push_text(&mut self, run: &str, math: bool) {
+        use crate::comment_math::{CommentMathPart, split_comment_math};
+        if !math {
+            self.text.push_str(run);
+            return;
+        }
+        for part in split_comment_math(run) {
+            match part {
+                CommentMathPart::Text(text) => self.text.push_str(text),
+                CommentMathPart::Math {
+                    source,
+                    display,
+                    raw,
+                } => {
+                    let start = self.text.len();
+                    self.text.push_str(raw);
+                    let mut token = MessageToken::new(TokenKind::Reference, "math", raw);
+                    token.range = start..self.text.len();
+                    let math = crate::markdown::TokenMath {
+                        source: source.to_owned(),
+                        display,
+                    };
+                    self.push_token(token, Some(math));
+                }
+            }
+        }
+    }
+
+    #[cfg(not(feature = "math"))]
+    fn push_text(&mut self, run: &str, _math: bool) {
+        self.text.push_str(run);
+    }
 }
 
 /// The text with its mentions as chips: `.ui-comment-text__mention { padding: 0 4px;
@@ -140,11 +220,14 @@ impl Widget for CommentText<'_> {
                 let salt = self
                     .id_salt
                     .unwrap_or_else(|| egui::IdSalt::new(ui.next_auto_id()));
-                let (source, tokens) = markdown_source(self.text);
-                Markdown::new(salt, source.as_str())
-                    .tokens(&tokens)
-                    .show(ui)
-                    .response
+                let source = markdown_source(self.text, self.math);
+                let markdown = Markdown::new(salt, source.text.as_str()).tokens(&source.tokens);
+                #[cfg(feature = "math")]
+                let markdown = markdown.math(crate::markdown::MarkdownMath {
+                    tokens: &source.math,
+                    renderer: self.math_renderer,
+                });
+                markdown.show(ui).response
             }
         }
     }
@@ -218,8 +301,8 @@ mod tests {
     // RC-COMMENT-THREAD-3.3: a mention reaches Markdown as its name under a chip token.
     #[test]
     fn markdown_reads_mentions_as_chips() {
-        let (source, tokens) = markdown_source("Ask @[Ana *L*](1) now");
-        assert_eq!(source, "Ask Ana *L* now");
+        let MarkdownSource { text, tokens, .. } = markdown_source("Ask @[Ana *L*](1) now", true);
+        assert_eq!(text, "Ask Ana *L* now");
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].range, 4..11);
         assert_eq!(tokens[0].id, "1");
