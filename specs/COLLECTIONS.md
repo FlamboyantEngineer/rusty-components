@@ -10,6 +10,8 @@
   width and the rest of the width in proportion; when the width is short, cells wrap down to
   their longest word. Cells are padded 4 by 8 px under 1 px borders shared between neighbours;
   headings take the surface fill and the strong weight.
+- **1.5** The outer borders lie inside the table's width and height, so a frame that clips at
+  the table's edge (a Markdown table's scroll area) shows all four.
 
 ## RC-PROSE-TABLE-2 Parts
 

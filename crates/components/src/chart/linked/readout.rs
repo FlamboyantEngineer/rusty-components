@@ -183,7 +183,8 @@ pub(super) fn show(
         galley(ui, &row.name, strong.clone()).size().x + note + 16.0
     });
     widths[0] = names.fold(widths[0], f32::max);
-    let available = ui.available_width();
+    // The outer borders are centred on the table's edge; keep their outer half in the frame.
+    let available = ui.available_width() - 1.0;
     let total: f32 = widths.iter().sum();
     if total < available && widths.len() > 1 {
         let extra = (available - total) / (widths.len() - 1) as f32;
@@ -197,7 +198,10 @@ pub(super) fn show(
     ScrollArea::horizontal()
         .id_salt(id.with("readings-scroll"))
         .show(ui, |ui| {
-            let (rect, table) = ui.allocate_exact_size(size, Sense::hover());
+            let (frame, table) = ui.allocate_exact_size(size + vec2(1.0, 1.0), Sense::hover());
+            // Cell borders are centred on the cell edges: inset by half a border so the frame's
+            // clip keeps the outer ones whole.
+            let rect = frame.shrink(0.5);
             access::widget_info(&table, &|| {
                 WidgetInfo::labeled(Role::Table, true, "Cursor readings")
             });
