@@ -324,6 +324,41 @@ fn prose_table_keeps_table_semantics() {
     );
 }
 
+// RC-PROSE-TABLE-1.5: in a frame that clips at its width, as a Markdown table's scroll area does,
+// every border, the outer right and bottom ones included, is drawn inside the clip.
+#[test]
+fn prose_table_borders_stay_inside_a_clipping_frame() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(320.0, 240.0))
+        .build_ui(|ui| {
+            egui::ScrollArea::horizontal()
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.add(
+                        ProseTable::new([ProseColumn::new("Pad"), ProseColumn::new("Net")])
+                            .row(ProseRow::new(["left column", "SDA"]))
+                            .row(ProseRow::new(["right column", "+3V3"])),
+                    );
+                });
+        });
+    harness.run();
+    let mut strokes = 0;
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape
+            && rect.stroke.width > 0.0
+        {
+            strokes += 1;
+            let outer = rect.rect.expand(rect.stroke.width / 2.0);
+            assert!(
+                clipped.clip_rect.contains_rect(outer),
+                "border {outer:?} reaches past the clip {:?}",
+                clipped.clip_rect
+            );
+        }
+    }
+    assert_eq!(strokes, 6, "every cell draws its border");
+}
+
 #[derive(Default)]
 struct Shown {
     status: Option<ImageStatus>,

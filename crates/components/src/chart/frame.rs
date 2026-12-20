@@ -456,7 +456,10 @@ fn table(ui: &mut Ui, id: Id, label: &str, table: &Table, theme: &Theme) {
     ScrollArea::horizontal()
         .id_salt(id.with("table-scroll"))
         .show(ui, |ui| {
-            let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
+            let (frame, response) = ui.allocate_exact_size(total + vec2(1.0, 1.0), Sense::hover());
+            // Cell borders are centred on the cell edges: inset by half a border so the scroll
+            // area's clip keeps the outer ones whole.
+            let rect = frame.shrink(0.5);
             access::widget_info(&response, &|| WidgetInfo::labeled(Role::Table, true, label));
             let painter = ui.painter();
             let border = Stroke::new(1.0, theme.border());

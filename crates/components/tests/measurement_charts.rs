@@ -211,11 +211,13 @@ fn delete_removes_all_but_permanent_cursors() {
     assert_eq!(cursor(&harness, "O"), Some(0.0));
 }
 
-// RC-CHART-15.2: the readings list cursors, fixed references, B − A and peak-to-peak per channel.
+// RC-CHART-15.2, RC-CHART-15.3: the readings list cursors, fixed references, B − A and
+// peak-to-peak per channel, their borders whole in the frame.
 #[test]
 fn readings_table_lists_cursors_and_results() {
     let mut harness = linked_harness();
     let _ = harness.get_by_role_and_label(Role::Table, "Cursor readings");
+    expect_borders_inside_clip(&harness);
     for cell in ["3.5", "≈3.5", "≈1.35", "Visible range", "4", "1"] {
         assert!(
             harness
@@ -253,4 +255,24 @@ fn plot_menu_inserts_and_places_cursors() {
     harness.get_by_label("Insert cursor").click();
     harness.run();
     assert!(cursor(&harness, "C").is_some());
+}
+
+/// Asserts every centred cell border is drawn whole inside its clip (RC-CHART-1.3, RC-CHART-15.3).
+fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
+    let mut strokes = 0;
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape
+            && rect.stroke.width > 0.0
+            && rect.stroke_kind == egui::StrokeKind::Middle
+        {
+            strokes += 1;
+            let outer = rect.rect.expand(rect.stroke.width / 2.0);
+            assert!(
+                clipped.clip_rect.contains_rect(outer),
+                "border {outer:?} reaches past the clip {:?}",
+                clipped.clip_rect
+            );
+        }
+    }
+    assert!(strokes > 0, "the table draws its cell borders");
 }
