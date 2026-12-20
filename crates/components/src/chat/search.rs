@@ -24,7 +24,7 @@ pub(super) struct Search {
     focus_button: bool,
 }
 
-const OPTIONS: MatchOptions = MatchOptions {
+pub(super) const OPTIONS: MatchOptions = MatchOptions {
     match_words: false,
     ignore_accents: true,
 };

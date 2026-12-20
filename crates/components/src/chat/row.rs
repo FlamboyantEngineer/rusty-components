@@ -84,7 +84,7 @@ pub(super) fn draw(
         .group_position(position)
         .time(message.created_at.as_str())
         .delivery_presentation(chat.display.delivery)
-        .now(chat.now)
+        .now(chat.now.unwrap_or_default())
         .status(message.status)
         .awaiting_response(waiting)
         .edited(message.edited)

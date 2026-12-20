@@ -1735,6 +1735,8 @@ pub const CHAT_SETTINGS: &str = "AI settings";
 pub const CHAT_SETTINGS_COMMAND: &str = "Open the AI settings";
 /// `chatHistory`: names the header button that opens the host's earlier conversations.
 pub const CHAT_HISTORY: &str = "Chat history";
+/// Names and hints the search field in the chat history menu.
+pub const CHAT_HISTORY_SEARCH: &str = "Search recent chats";
 /// `chatNew`: names the header button that starts a new conversation.
 pub const CHAT_NEW: &str = "New chat";
 /// `chatReplyingTo`: leads the banner above the composer while the reader writes a reply.

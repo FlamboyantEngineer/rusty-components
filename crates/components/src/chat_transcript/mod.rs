@@ -22,6 +22,7 @@ use rusty_theme::{Size, Theme};
 
 use crate::{Announcer, Button, Glyph, Politeness, Spinner, Variant, motion, strings};
 
+pub(crate) use grouping::chat_timestamp;
 pub use grouping::{ChatSequenceItem, GroupOptions, GroupableMessage, group_chat_messages};
 pub use message::{
     ChatAuthor, ChatDelivery, ChatMessage, ChatMessageResponse, ChatOrigin, ChatQuoteData,

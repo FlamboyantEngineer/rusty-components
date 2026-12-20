@@ -110,13 +110,16 @@ struct Moment {
 
 /// Reads a date and time: with an offset or `Z` as that instant, a floating one as wall time in
 /// `zone` (RC-CHAT-TRANSCRIPT-6.3).
+pub(crate) fn chat_timestamp(text: &str, zone: &jiff::tz::TimeZone) -> Option<jiff::Timestamp> {
+    if let Ok(stamp) = text.parse::<jiff::Timestamp>() {
+        return Some(stamp);
+    }
+    let civil = text.parse::<jiff::civil::DateTime>().ok()?;
+    Some(civil.to_zoned_datetime(zone.clone()).ok()?.timestamp())
+}
+
 fn read_moment(text: &str, zone: &jiff::tz::TimeZone) -> Option<Moment> {
-    let instant = if let Ok(stamp) = text.parse::<jiff::Timestamp>() {
-        stamp
-    } else {
-        let civil = text.parse::<jiff::civil::DateTime>().ok()?;
-        civil.to_zoned_datetime(zone.clone()).ok()?.timestamp()
-    };
+    let instant = chat_timestamp(text, zone)?;
     let local = instant.as_second() + i64::from(zone.to_offset(instant).seconds());
     Some(Moment {
         instant: instant.as_second(),

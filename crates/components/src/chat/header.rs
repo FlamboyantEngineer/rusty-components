@@ -159,10 +159,10 @@ pub(super) struct HeaderButtons {
 }
 
 /// Which of the header's own buttons was pressed this frame.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 pub(super) struct HeaderPresses {
     pub(super) settings: bool,
-    pub(super) history: bool,
+    pub(super) history: Option<egui::Response>,
     pub(super) new_chat: bool,
 }
 
@@ -173,32 +173,39 @@ impl HeaderButtons {
     }
 
     /// Draws the shown buttons in their order and reports the pressed one.
-    pub(super) fn show(self, ui: &mut Ui, id: egui::Id) -> HeaderPresses {
-        let mut button = |shown: bool, glyph: crate::Glyph, label: &str| {
-            shown
-                && ui
-                    .push_id(id.with(label), |ui| {
-                        ui.add(crate::Button::icon(glyph, label).variant(crate::Variant::Ghost))
-                    })
-                    .inner
-                    .clicked()
+    pub(super) fn show(self, ui: &mut Ui, id: egui::Id, history_open: bool) -> HeaderPresses {
+        let mut button = |glyph: crate::Glyph, label: &str, selected| {
+            ui.push_id(id.with(label), |ui| {
+                ui.add(
+                    crate::Button::icon(glyph, label)
+                        .variant(crate::Variant::Ghost)
+                        .selected(selected),
+                )
+            })
+            .inner
         };
         HeaderPresses {
-            settings: button(
-                self.settings,
-                crate::Glyph::Cog6Tooth,
-                crate::strings::CHAT_SETTINGS,
-            ),
-            history: button(
-                self.history,
-                crate::Glyph::History,
-                crate::strings::CHAT_HISTORY,
-            ),
-            new_chat: button(
-                self.new_chat,
-                crate::Glyph::ChatBubbleLeftPlus,
-                crate::strings::CHAT_NEW,
-            ),
+            settings: self.settings
+                && button(
+                    crate::Glyph::Cog6Tooth,
+                    crate::strings::CHAT_SETTINGS,
+                    false,
+                )
+                .clicked(),
+            history: self.history.then(|| {
+                button(
+                    crate::Glyph::History,
+                    crate::strings::CHAT_HISTORY,
+                    history_open,
+                )
+            }),
+            new_chat: self.new_chat
+                && button(
+                    crate::Glyph::ChatBubbleLeftPlus,
+                    crate::strings::CHAT_NEW,
+                    false,
+                )
+                .clicked(),
         }
     }
 }
