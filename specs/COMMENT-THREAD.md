@@ -100,7 +100,7 @@ caller attributes.
   card; a mention without one stays a plain chip. Plain text only: Markdown chips open no card.
 - **3.5** Emoji in comments, in the reply box and in reactions draw in color
   (RC-EMOJI-PICKER-5.5).
-- **3.6** With the `math` feature, `CommentFormat::Markdown` reads `$…$` as inline math and
+- **3.7** With the `math` feature, `CommentFormat::Markdown` reads `$…$` as inline math and
   `$$…$$` as display math before Markdown, as ui-components does (UIC-COMMENT-THREAD-3.7): an
   inline span opens on a `$` followed by a non-space and closes on a `$` after a non-space that no
   digit follows, a `$` after an odd run of backslashes is escaped, and math holds no backtick and

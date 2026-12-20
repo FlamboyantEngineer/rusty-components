@@ -1,4 +1,4 @@
-//! Math among a Markdown text's tokens (RC-MARKDOWN-2.16, RC-COMMENT-THREAD-3.6): a token that
+//! Math among a Markdown text's tokens (RC-MARKDOWN-2.16, RC-COMMENT-THREAD-3.7): a token that
 //! stands for math is typeset in the flow of its line, or on a line of its own for display math,
 //! and shows its source as written while it does not typeset.
 

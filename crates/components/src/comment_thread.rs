@@ -577,7 +577,7 @@ impl<'a> CommentThread<'a> {
         self
     }
 
-    /// Whether Markdown comments typeset `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.6): on
+    /// Whether Markdown comments typeset `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on
     /// by default.
     pub fn math(mut self, math: bool) -> Self {
         self.math = math;

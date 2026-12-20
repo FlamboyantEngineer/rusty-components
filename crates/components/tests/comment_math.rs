@@ -1,4 +1,4 @@
-//! Math in comment text (RC-COMMENT-THREAD-3.6, RC-MARKDOWN-2.16), read by role and label as
+//! Math in comment text (RC-COMMENT-THREAD-3.7, RC-MARKDOWN-2.16), read by role and label as
 //! assistive technology would.
 
 use egui::Role;
@@ -41,7 +41,7 @@ fn reads(harness: &Harness<'_>, text: &str) -> bool {
     harness.query_by_label_contains(text).is_some()
 }
 
-// RC-COMMENT-THREAD-3.6: inline and display math typeset in Markdown comments, each named by its
+// RC-COMMENT-THREAD-3.7: inline and display math typeset in Markdown comments, each named by its
 // source; the text around them stays.
 #[test]
 fn typesets_inline_and_display_math() {
@@ -55,7 +55,7 @@ fn typesets_inline_and_display_math() {
     assert!(reads(&harness, "after."));
 }
 
-// RC-COMMENT-THREAD-3.6: prices stay text; math that does not typeset shows its source as
+// RC-COMMENT-THREAD-3.7: prices stay text; math that does not typeset shows its source as
 // written.
 #[test]
 fn keeps_prices_and_shows_invalid_math_as_written() {
@@ -64,7 +64,7 @@ fn keeps_prices_and_shows_invalid_math_as_written() {
     assert!(reads(&harness, "Costs $5 and $10, see $\\frac{a}$ there"));
 }
 
-// RC-COMMENT-THREAD-3.6: `math(false)` and plain text keep the dollars as text.
+// RC-COMMENT-THREAD-3.7: `math(false)` and plain text keep the dollars as text.
 #[test]
 fn reads_no_math_when_off_or_plain() {
     for reading in [
@@ -83,7 +83,7 @@ fn reads_no_math_when_off_or_plain() {
     }
 }
 
-// RC-COMMENT-THREAD-3.6: math in a code span stays code; a mention beside math stays a chip.
+// RC-COMMENT-THREAD-3.7: math in a code span stays code; a mention beside math stays a chip.
 #[test]
 fn leaves_code_and_mentions_alone() {
     let harness = harness("Run `$x$` for @[Ana Lopez](1) and $y$", MARKDOWN);
@@ -98,7 +98,7 @@ fn refuse(_: &str, _: MathDisplay) -> MathTypeset {
     MathTypeset::Invalid("No math here.".to_owned())
 }
 
-// RC-COMMENT-THREAD-3.6: the thread typesets Markdown comments with its renderer.
+// RC-COMMENT-THREAD-3.7: the thread typesets Markdown comments with its renderer.
 #[test]
 fn thread_uses_its_renderer() {
     let comments = vec![

@@ -65,7 +65,7 @@ impl<'a> CommentText<'a> {
         }
     }
 
-    /// Whether Markdown text typesets `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.6): on by
+    /// Whether Markdown text typesets `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on by
     /// default; off keeps the dollars as text. Plain text never reads math, nor does a build
     /// without the `math` feature.
     pub fn math(mut self, math: bool) -> Self {

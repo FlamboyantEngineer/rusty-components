@@ -1,5 +1,5 @@
 //! Math in a comment's text, found before Markdown reads it (`specs/COMMENT-THREAD.md`,
-//! RC-COMMENT-THREAD-3.6, after ui-components' `splitCommentMath`): `$…$` inline and `$$…$$`
+//! RC-COMMENT-THREAD-3.7, after ui-components' `splitCommentMath`): `$…$` inline and `$$…$$`
 //! display. The rules keep prices and other dollar signs text: an inline span opens on a `$`
 //! followed by a non-space and closes on a `$` after a non-space that no digit follows. A `$`
 //! after an odd run of backslashes is escaped. Math holds no backtick and no blank line, so code
@@ -160,7 +160,7 @@ mod tests {
         }
     }
 
-    // RC-COMMENT-THREAD-3.6: inline and display math between text.
+    // RC-COMMENT-THREAD-3.7: inline and display math between text.
     #[test]
     fn splits_inline_and_display_math() {
         assert_eq!(
@@ -175,7 +175,7 @@ mod tests {
         );
     }
 
-    // RC-COMMENT-THREAD-3.6: prices, escaped dollars and spaced dollars stay text.
+    // RC-COMMENT-THREAD-3.7: prices, escaped dollars and spaced dollars stay text.
     #[test]
     fn keeps_dollar_signs_that_are_not_math() {
         for text in [
@@ -193,7 +193,7 @@ mod tests {
         }
     }
 
-    // RC-COMMENT-THREAD-3.6: a close followed by a digit is skipped for a later one.
+    // RC-COMMENT-THREAD-3.7: a close followed by a digit is skipped for a later one.
     #[test]
     fn skips_a_close_before_a_digit() {
         assert_eq!(
@@ -210,7 +210,7 @@ mod tests {
         );
     }
 
-    // RC-COMMENT-THREAD-3.6: a spaced dollar inside math, an escaped backslash, display lines.
+    // RC-COMMENT-THREAD-3.7: a spaced dollar inside math, an escaped backslash, display lines.
     #[test]
     fn reads_math_as_ui_components_does() {
         assert_eq!(
