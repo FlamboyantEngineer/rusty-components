@@ -20,8 +20,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   padding around a line of small text, a 1 px `--ref-border` border and `--ref-radius`; pressed
   it is `--ref-selected`, hovered `--ref-hover`. Pressing it switches between the drawing and a
   table of the values: a `ProseTable` in body text named by the chart's title, as wide as the
-  frame, each row headed by its first cell (RC-PROSE-TABLE). `default_table_view(true)` starts
-  in the table. The response reports `table_view` and `view_changed`.
+  frame, each row headed by its first cell, its outer borders inside the table so the frame
+  never clips them (RC-PROSE-TABLE). `default_table_view(true)` starts in the table. The
+  response reports `table_view` and `view_changed`.
 
 ## RC-CHART-2 Legend
 
@@ -221,7 +222,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   `LinkedResponse` reports them.
 - **15.3** The readings table lists each cursor, marker, fixed x reference (noted `Fixed`) and
   point, a column per channel with its unit, a footer of B − A and peak-to-peak over the visible
-  range, and |Δx| in its caption. Columns size from their headings. A row's name is a button
+  range, and |Δx| in its caption. Columns size from their headings; the outer borders lie inside
+  the table, so its scrolling frame never clips them. A row's name is a button
   that selects the row: a cursor or marker draws in the focus color, B − A selects A and B,
   peak-to-peak rings each channel's lowest and highest sample in view. Clicking a point selects
   its row too.

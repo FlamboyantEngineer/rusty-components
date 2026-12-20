@@ -12,6 +12,8 @@
   their longest word. Cells are padded 4 by 8 px under 1 px borders shared between neighbours,
   their text on `line-height: 1.5` lines (RC-THEME-3.2); headings take the surface fill and the
   strong weight.
+- **1.5** The outer borders lie inside the table's width and height, so a frame that clips at
+  the table's edge (a Markdown table's scroll area) shows all four.
 
 ## RC-PROSE-TABLE-2 Parts
 
