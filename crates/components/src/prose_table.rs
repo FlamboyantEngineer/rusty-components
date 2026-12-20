@@ -142,6 +142,10 @@ enum Part {
 /// `.ui-prose-table :is(th, td) { padding: 4px 8px }`.
 const PAD_X: f32 = 8.0;
 const PAD_Y: f32 = 4.0;
+/// The cell border width. Borders are centred on cell edges, so the outer ones stick out by half
+/// of it; the table keeps that half inside its own box, as the collapsing border model does,
+/// so a clipping frame (the Markdown scroll area) never cuts the outer edges off.
+const BORDER: f32 = 1.0;
 
 /// Column widths for `natural` (unwrapped) and `least` (longest word) content widths filling
 /// `width`, as an automatic table layout does: extra room goes to each column by its natural
@@ -227,7 +231,7 @@ impl egui::Widget for ProseTable {
             }
         }
         let width = ui.available_width();
-        let widths = column_widths(&natural, &least, width);
+        let widths = column_widths(&natural, &least, (width - BORDER).max(0.0));
         let table_width: f32 = widths.iter().sum();
         let layout = |text: &str, font: egui::FontId, wrap: f32| -> Arc<Galley> {
             let mut job = LayoutJob::simple(text.to_owned(), font, theme.text(), wrap);
@@ -288,14 +292,16 @@ impl egui::Widget for ProseTable {
         ui.scope_builder(builder, |ui| {
             // .ui-prose-table { margin-block: 8px }; sticky tables drop the top margin.
             let top = ui.cursor().min.y + if sticky { 0.0 } else { 8.0 };
-            let left = ui.cursor().min.x;
+            let edge = ui.cursor().min.x;
+            let left = edge + BORDER / 2.0;
             let mut y = top;
             if let Some(galley) = caption {
                 // .ui-prose-table__caption { padding-block-end: 4px }
                 ui.painter()
-                    .galley(pos2(left, y), galley.clone(), theme.muted());
+                    .galley(pos2(edge, y), galley.clone(), theme.muted());
                 y += galley.size().y + 4.0;
             }
+            y += BORDER / 2.0;
             let border = theme.border();
             let row_ui = |ui: &mut Ui,
                           y: f32,
@@ -343,7 +349,7 @@ impl egui::Widget for ProseTable {
                             painter.rect_stroke(
                                 cell,
                                 0.0,
-                                Stroke::new(1.0, border),
+                                Stroke::new(BORDER, border),
                                 egui::StrokeKind::Middle,
                             );
                             if part == Part::Foot {
@@ -394,7 +400,7 @@ impl egui::Widget for ProseTable {
                     painter.rect_stroke(
                         cell,
                         0.0,
-                        Stroke::new(1.0, border),
+                        Stroke::new(BORDER, border),
                         egui::StrokeKind::Middle,
                     );
                     let align = columns.get(column).map(|c| c.align).unwrap_or_default();
@@ -409,11 +415,11 @@ impl egui::Widget for ProseTable {
                 }
                 let _ = head_rect;
             }
-            let bottom = y + 8.0;
+            let bottom = y + BORDER / 2.0 + 8.0;
             ui.allocate_rect(
                 Rect::from_min_max(
-                    pos2(left, top - if sticky { 0.0 } else { 8.0 }),
-                    pos2(left + table_width, bottom),
+                    pos2(edge, top - if sticky { 0.0 } else { 8.0 }),
+                    pos2(left + table_width + BORDER / 2.0, bottom),
                 ),
                 Sense::hover(),
             );

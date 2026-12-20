@@ -116,3 +116,11 @@ caller attributes.
   resolver to each comment's text, the reply box and the comment editors, with `uploads` and
   `insert_images(ThreadComposerKey, images)`; the response's `add_image` names the composer whose
   button was pressed and `images` gathers the composers' drops, retries and dropped uploads.
+- **3.7** With the `math` feature, `CommentFormat::Markdown` reads `$…$` as inline math and
+  `$$…$$` as display math before Markdown, as ui-components does (UIC-COMMENT-THREAD-3.7): an
+  inline span opens on a `$` followed by a non-space and closes on a `$` after a non-space that no
+  digit follows, a `$` after an odd run of backslashes is escaped, and math holds no backtick and
+  no blank line and is not blank, so prices and code spans stay text. Math is on by default;
+  `math(false)` (on `CommentText` and the thread) keeps the dollars as text, and plain text never
+  reads math. `math_renderer` typesets with the host's renderer instead of `render_latex_math`.
+  Math is drawn as RC-MARKDOWN-2.16 says; math that does not typeset shows its source as written.

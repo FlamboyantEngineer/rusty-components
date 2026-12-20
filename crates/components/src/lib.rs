@@ -89,6 +89,8 @@ mod comment_composer;
 mod comment_composer_images;
 #[cfg(feature = "conversation")]
 mod comment_images;
+#[cfg(all(feature = "conversation", feature = "math"))]
+mod comment_math;
 #[cfg(feature = "conversation")]
 mod comment_mentions;
 #[cfg(feature = "conversation")]

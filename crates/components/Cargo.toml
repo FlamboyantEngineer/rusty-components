@@ -168,6 +168,10 @@ name = "comment_thread"
 required-features = ["conversation"]
 
 [[test]]
+name = "comment_math"
+required-features = ["conversation", "math"]
+
+[[test]]
 name = "markdown"
 required-features = ["conversation"]
 
