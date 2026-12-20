@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use super::state::{ChannelState, StateStyle, States};
+use super::state::{Bus, BusValue, ChannelState, Radix, StateStyle, States};
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
 
@@ -14,6 +14,8 @@ pub(crate) struct Sample {
     pub limits: Option<(f64, f64)>,
     /// The state of a state channel's sample (RC-CHART-17.1).
     pub state: Option<usize>,
+    /// The value of a bus channel's sample (RC-CHART-17.7).
+    pub value: Option<u64>,
 }
 
 /// A fixed, labelled point on one channel (RC-CHART-15.2).
@@ -100,6 +102,7 @@ impl LinkedChannel {
                 limits: (lower.is_finite() && upper.is_finite() && lower <= upper)
                     .then_some((lower, upper)),
                 state: None,
+                value: None,
             }),
             |sample| sample.x,
         );
@@ -152,12 +155,69 @@ impl LinkedChannel {
         channel
     }
 
+    /// A bus channel named `label`, keyed by `id`, `bits` wide: each `(x, value)` sample is a
+    /// value written in the bus's radix, one of the named `marks` (a start, an acknowledgement)
+    /// or idle, and draws as a segment until the next sample (RC-CHART-17.7).
+    pub fn bus(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        bits: u32,
+        marks: impl IntoIterator<Item = ChannelState>,
+        samples: impl IntoIterator<Item = (f64, BusValue)>,
+    ) -> Self {
+        let samples: Vec<(f64, BusValue)> = samples.into_iter().collect();
+        let mut channel = Self::states(
+            id,
+            label,
+            marks,
+            samples.iter().map(|(x, value)| match value {
+                BusValue::Mark(mark) => (*x, *mark),
+                BusValue::Value(_) | BusValue::Idle => (*x, usize::MAX),
+            }),
+        );
+        let values = ordered(samples, |sample| sample.0);
+        for (sample, (_, value)) in channel.samples.iter_mut().zip(values) {
+            if let BusValue::Value(value) = value {
+                sample.value = Some(value);
+                sample.y = 0.5;
+            }
+        }
+        if let Some(states) = &mut channel.states {
+            states.style = StateStyle::Segments;
+            states.bus = Some(Bus {
+                bits: bits.clamp(1, 64),
+                radix: Radix::Hex,
+            });
+        }
+        channel
+    }
+
+    /// Writes a bus channel's values in hexadecimal (the default), decimal or binary.
+    pub fn radix(mut self, radix: Radix) -> Self {
+        if let Some(bus) = self.states.as_mut().and_then(|states| states.bus.as_mut()) {
+            bus.radix = radix;
+        }
+        self
+    }
+
+    /// The bus's radix, if the channel is a bus.
+    pub(crate) fn bus_radix(&self) -> Option<Radix> {
+        self.states.as_ref()?.bus.map(|bus| bus.radix)
+    }
+
     /// Draws a state channel's states as steps (the default) or labelled segments.
     pub fn state_style(mut self, style: StateStyle) -> Self {
         if let Some(states) = &mut self.states {
             states.style = style;
             for sample in &mut self.samples {
-                sample.y = sample.state.map_or(f64::NAN, |state| states.y(state));
+                sample.y = sample.state.map_or(
+                    if sample.value.is_some() {
+                        0.5
+                    } else {
+                        f64::NAN
+                    },
+                    |state| states.y(state),
+                );
             }
         }
         self
@@ -182,6 +242,7 @@ impl LinkedChannel {
                 y,
                 limits: None,
                 state,
+                value: None,
             };
             match self.samples.last() {
                 Some(last) if last.x > x => {
@@ -295,9 +356,13 @@ impl LinkedChannel {
 
     /// A reading as the readout writes it: the state's name, else `≈` before an interpolated
     /// amplitude.
-    pub(crate) fn text(&self, reading: Reading) -> String {
+    pub(crate) fn text(&self, reading: Reading, radix: Option<Radix>) -> String {
         if let (Some(states), Some(state)) = (&self.states, reading.state) {
             return states.list[state].label.clone();
+        }
+        if let (Some(bus), Some(value)) = (self.states.as_ref().and_then(|s| s.bus), reading.value)
+        {
+            return bus.write(value, radix.unwrap_or(bus.radix));
         }
         let approx = if reading.interpolated { "≈" } else { "" };
         format!("{approx}{}", self.write(reading.y))
@@ -404,10 +469,11 @@ impl LinkedChannel {
             // A state holds from its sample to the next (RC-CHART-17.4).
             let held = self.samples.partition_point(|s| s.x <= x).checked_sub(1)?;
             let sample = self.samples[held];
-            return sample.state.map(|state| Reading {
+            return (sample.state.is_some() || sample.value.is_some()).then_some(Reading {
                 y: sample.y,
                 interpolated: false,
-                state: Some(state),
+                state: sample.state,
+                value: sample.value,
             });
         }
         let after = self.samples.partition_point(|s| s.x < x);
@@ -420,6 +486,7 @@ impl LinkedChannel {
                 y: exact.y,
                 interpolated: false,
                 state: None,
+                value: None,
             });
         }
         let (a, b) = (
@@ -440,6 +507,7 @@ impl LinkedChannel {
             y: self.y_scale.back(ya + (yb - ya) * t),
             interpolated: true,
             state: None,
+            value: None,
         })
     }
 
@@ -520,6 +588,8 @@ pub(crate) struct Reading {
     pub interpolated: bool,
     /// A state channel's state there.
     pub state: Option<usize>,
+    /// A bus channel's value there.
+    pub value: Option<u64>,
 }
 
 /// Where a placement looks (RC-CHART-15.3).
@@ -603,6 +673,7 @@ mod tests {
                 y: 2.0,
                 interpolated: false,
                 state: None,
+                value: None,
             })
         );
         let between = channel.sample_at(0.5, AxisScale::Linear);
@@ -612,6 +683,7 @@ mod tests {
                 y: 1.0,
                 interpolated: true,
                 state: None,
+                value: None,
             })
         );
         assert_eq!(channel.sample_at(1.5, AxisScale::Linear), None);

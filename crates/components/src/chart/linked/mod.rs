@@ -3,6 +3,7 @@
 
 mod channel;
 mod draw;
+mod range;
 mod readout;
 mod state;
 mod stream;
@@ -14,7 +15,7 @@ use egui::Ui;
 
 pub use channel::LinkedChannel;
 use channel::next_id;
-pub use state::{ChannelState, StateStyle};
+pub use state::{BusValue, ChannelState, Radix, StateStyle};
 pub use stream::ChannelStream;
 
 use super::frame::{self, Parts, Table};
@@ -143,6 +144,12 @@ pub(crate) struct LinkedMemory {
     pub paused: bool,
     /// The visible range the chart set while following, to tell the reader's moves from its own.
     pub followed: Option<(f64, f64)>,
+    /// The radix the reader chose for each bus channel, by id (RC-CHART-17.7).
+    pub radixes: Vec<(String, state::Radix)>,
+    /// The axis whose Set range dialog is open (RC-CHART-15.10).
+    pub range_dialog: Option<range::RangeDraft>,
+    /// The span the live view follows with: the reader's zoom, else the chart's `live` span.
+    pub live_span: Option<f64>,
     /// Each amplitude row's range fitted to what is visible, by channel id (RC-CHART-17.6).
     pub fitted: Vec<(String, (f64, f64))>,
     /// The rows' name column width: it only grows, so streaming ranges never shake the plot.
@@ -167,6 +174,22 @@ impl LinkedMemory {
             .iter()
             .find(|(key, _)| key == channel)
             .map(|(_, range)| *range)
+    }
+
+    /// A bus channel's radix: the reader's choice, else the channel's own.
+    pub fn radix(&self, channel: &LinkedChannel) -> Option<state::Radix> {
+        let own = channel.bus_radix()?;
+        Some(
+            self.radixes
+                .iter()
+                .find(|(key, _)| *key == channel.id)
+                .map_or(own, |(_, radix)| *radix),
+        )
+    }
+
+    pub fn set_radix(&mut self, channel: &str, radix: state::Radix) {
+        self.radixes.retain(|(key, _)| key != channel);
+        self.radixes.push((channel.to_owned(), radix));
     }
 
     pub fn set_y_range(&mut self, channel: &str, range: Option<(f64, f64)>) {
@@ -389,6 +412,14 @@ impl LinkedLineChart {
     frame_options!();
     viewport_options!();
 
+    /// The newest sample's x across the channels: where a live view's right edge follows.
+    fn newest(&self) -> Option<f64> {
+        self.channels
+            .iter()
+            .filter_map(|channel| channel.samples.last().map(|sample| sample.x))
+            .reduce(f64::max)
+    }
+
     /// The x extent of every channel's samples, reference and band.
     fn extent(&self) -> Option<(f64, f64)> {
         let scale = self.view.scale;
@@ -495,15 +526,13 @@ impl LinkedLineChart {
             linked.y_ranges.clone(),
         );
         let paused_before = linked.paused;
-        if let (Some(span), Some((_, newest))) = (self.live, extent) {
-            // The reader moved the view since the chart last set it: stop following.
-            if linked.followed.is_some() && view.range != linked.followed {
-                linked.paused = true;
-            }
+        let newest = self.newest();
+        if let (Some(span), Some(newest)) = (self.live, newest) {
             if !linked.paused {
+                let span = linked.live_span.unwrap_or(span);
                 view.range = Some((newest - span, newest));
-                linked.followed = view.range;
             }
+            linked.followed = view.range;
         }
         let table = |_: &frame::Memory| self.table();
         let parts = Parts {
@@ -526,6 +555,7 @@ impl LinkedLineChart {
                 if self.show_readings {
                     readout::show(&self, ui, id, shown, &mut linked);
                 }
+                range::dialog(ui, id, &mut linked);
                 None
             },
         );
@@ -536,14 +566,15 @@ impl LinkedLineChart {
                 linked.y_ranges.clone(),
             );
         let range_changed = view.range != view_before;
-        if self.live.is_some() {
-            // The reader moved or zoomed the followed view this frame: pause.
-            if linked.followed.is_some() && view.range != linked.followed {
-                linked.paused = true;
-            }
-            if linked.paused {
-                linked.followed = None;
-            }
+        // The reader moved or zoomed the view: it follows the stream again when it reaches the
+        // newest sample, at the reader's zoom, and stays where it is otherwise (RC-CHART-18.2).
+        if let (Some(_), Some(newest), Some(extent)) = (self.live, newest, extent)
+            && view.range != linked.followed
+        {
+            let (low, high) = view.visible(self.view.scale, extent);
+            let span = high - low;
+            linked.live_span = Some(span);
+            linked.paused = high < newest - span * 0.005;
         }
         if changed || range_changed || paused_before != linked.paused {
             ui.ctx().request_repaint();

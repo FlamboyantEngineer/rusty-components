@@ -3,7 +3,7 @@
 use egui::{Align2, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
-use super::{BOTTOM, Lane, RIGHT, lane_view, lines, paint_lane, x_label};
+use super::{BOTTOM, Lane, RIGHT, lane_view, lines, paint_lane, x_label, y_axis};
 use crate::chart::frame::{self, Side, Tick};
 use crate::chart::linked::{LinkedLineChart, LinkedMemory};
 use crate::chart::viewport::{Axis, ViewState};
@@ -37,28 +37,31 @@ fn fit(chart: &LinkedLineChart, visible: (f64, f64)) -> Vec<(String, (f64, f64))
         .collect()
 }
 
-/// What an amplitude row writes beside its name: its visible low and high.
-fn range_text(chart: &LinkedLineChart, index: usize, linked: &LinkedMemory) -> Option<String> {
+/// An amplitude row's miniature y axis: its lowest and highest nice tick in view, or the
+/// ends of its range when none fits (RC-CHART-17.6).
+fn row_ticks(
+    chart: &LinkedLineChart,
+    index: usize,
+    linked: &LinkedMemory,
+    plot: Rect,
+) -> Vec<Tick> {
     let channel = &chart.channels[index];
     if channel.states.is_some() {
-        return None;
+        return Vec::new();
     }
-    let (low, high) = linked
-        .fitted
-        .iter()
-        .find(|(key, _)| *key == channel.id)
-        .map(|(_, range)| *range)?;
-    // The fitted range is padded a tenth of the span each way: write the data's own ends.
-    let pad = (high - low) / 12.0;
-    let unit = channel
-        .unit
-        .as_deref()
-        .map_or_else(String::new, |unit| format!(" {unit}"));
-    Some(format!(
-        "{} – {}{unit}",
-        channel.write(low + pad),
-        channel.write(high - pad)
-    ))
+    let axis = y_axis(channel, linked, plot);
+    let format_y = |value: f64| channel.write(value);
+    let ticks = axis.ticks_every(8.0, Some(&format_y));
+    let ends: Vec<(f64, String)> = match (ticks.first(), ticks.last()) {
+        (Some(low), Some(high)) if ticks.len() > 1 => vec![low.clone(), high.clone()],
+        _ => vec![
+            (axis.domain.0, channel.write(axis.domain.0)),
+            (axis.domain.1, channel.write(axis.domain.1)),
+        ],
+    };
+    ends.into_iter()
+        .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
+        .collect()
 }
 
 pub(in super::super) fn draw(
@@ -74,25 +77,24 @@ pub(in super::super) fn draw(
     linked.fitted = fit(chart, view.visible(scale, extent));
     let name_font = theme.font(theme.tokens.font_size_sm, Weight::Medium);
     let range_font = theme.font(theme.tokens.font_size_xs, Weight::Regular);
-    let texts: Vec<(String, Option<String>)> = (0..chart.channels.len())
-        .map(|index| {
-            (
-                chart.channels[index].title(),
-                range_text(chart, index, linked),
-            )
-        })
-        .collect();
-    // The name column: the widest name, 8, the widest range and 12, growing only.
-    let names = frame::widest_label(ui, texts.iter().map(|t| t.0.clone()));
-    let ranges = texts
+    let names: Vec<String> = chart
+        .channels
         .iter()
-        .filter_map(|t| t.1.as_ref())
-        .map(|text| galley(ui, text, range_font.clone()).size().x)
+        .map(|channel| channel.title())
+        .collect();
+    let height = chart.row_height;
+    // The name column: the widest name, 8, the widest tick label, 8 and the 4px tick, growing
+    // only so zooming or streaming never shakes the plot.
+    let probe = Rect::from_min_size(pos2(0.0, 0.0), vec2(1.0, height));
+    let ticks = (0..chart.channels.len())
+        .flat_map(|index| row_ticks(chart, index, linked, probe))
+        .map(|tick| galley(ui, &tick.label, range_font.clone()).size().x)
         .fold(0.0, f32::max);
-    let gutter = (names + 8.0 + ranges + 12.0).ceil().max(linked.row_gutter);
+    let gutter = (frame::widest_label(ui, names.iter().cloned()) + 8.0 + ticks + 12.0)
+        .ceil()
+        .max(linked.row_gutter);
     linked.row_gutter = gutter;
     let rows = chart.channels.len();
-    let height = chart.row_height;
     let width = ui.available_width();
     // .ui-linked-line-chart rows: a 16px strip above the first row names the cursors.
     let strip = 16.0;
@@ -145,15 +147,23 @@ pub(in super::super) fn draw(
                 Stroke::new(1.0, theme.border()),
             );
         }
-        let (name, range) = &texts[index];
         let middle = lane.plot.center().y;
-        let text = galley(ui, name, name_font.clone());
+        let text = galley(ui, &names[index], name_font.clone());
         let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.min.x, middle), text.size());
         painter.galley(at.min, text, theme.text());
-        if let Some(range) = range {
-            let text = galley(ui, range, range_font.clone());
-            let at = Align2::RIGHT_CENTER.anchor_size(pos2(all.min.x - 8.0, middle), text.size());
-            painter.galley(at.min, text, theme.muted());
+        let ticks = row_ticks(chart, index, linked, lane.plot);
+        if !ticks.is_empty() {
+            let x = lane.plot.min.x;
+            let stroke = Stroke::new(1.0, theme.border_strong());
+            painter.vline(x, lane.plot.min.y + 2.0..=lane.plot.max.y - 2.0, stroke);
+            for tick in ticks {
+                painter.hline(x - 4.0..=x, tick.position, stroke);
+                let text = galley(ui, &tick.label, range_font.clone());
+                // Labels stay inside their row.
+                let y = (tick.position - text.size().y / 2.0)
+                    .clamp(lane.plot.min.y, lane.plot.max.y - text.size().y);
+                painter.galley(pos2(x - 6.0 - text.size().x, y), text, theme.muted());
+            }
         }
     }
     for lane in &lanes {

@@ -45,6 +45,82 @@ pub enum StateStyle {
     Segments,
 }
 
+/// How a bus writes its values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Radix {
+    /// `0xA5`, padded to the bus's width. The default.
+    #[default]
+    Hex,
+    /// `165`.
+    Dec,
+    /// `0b1010_0101`, padded to the bus's width.
+    Bin,
+}
+
+impl Radix {
+    /// Every radix, in menu order.
+    pub const ALL: [Self; 3] = [Self::Hex, Self::Dec, Self::Bin];
+
+    /// The radix's menu name.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hex => "Hexadecimal",
+            Self::Dec => "Decimal",
+            Self::Bin => "Binary",
+        }
+    }
+}
+
+/// One sample of a bus channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BusValue {
+    /// A value, written in the bus's radix.
+    Value(u64),
+    /// One of the bus's named marks, by index: a start, an acknowledgement, a stop.
+    Mark(usize),
+    /// Nothing on the bus: no segment until the next sample.
+    Idle,
+}
+
+/// A bus channel's width and radix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Bus {
+    pub bits: u32,
+    pub radix: Radix,
+}
+
+impl Bus {
+    /// A value as the bus writes it in `radix`.
+    pub fn write(self, value: u64, radix: Radix) -> String {
+        let mask = if self.bits >= 64 {
+            u64::MAX
+        } else {
+            (1u64 << self.bits) - 1
+        };
+        let value = value & mask;
+        match radix {
+            Radix::Dec => value.to_string(),
+            Radix::Hex => {
+                let digits = self.bits.div_ceil(4) as usize;
+                format!("0x{value:0digits$X}")
+            }
+            Radix::Bin => {
+                let digits = self.bits as usize;
+                let text = format!("{value:0digits$b}");
+                // Groups of four from the right, as `0b1010_0101`.
+                let mut grouped = String::new();
+                for (index, digit) in text.chars().enumerate() {
+                    if index > 0 && (digits - index).is_multiple_of(4) {
+                        grouped.push('_');
+                    }
+                    grouped.push(digit);
+                }
+                format!("0b{grouped}")
+            }
+        }
+    }
+}
+
 /// A channel's states, their style and the level each draws at.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct States {
@@ -53,6 +129,8 @@ pub(crate) struct States {
     /// The level of each state on the y axis: solid states 0, 1, 2… in list order, floating
     /// ones between the lowest and highest solid level.
     pub levels: Vec<f64>,
+    /// A bus channel's width and radix: its samples carry values as well as states.
+    pub bus: Option<Bus>,
 }
 
 impl States {
@@ -82,6 +160,7 @@ impl States {
             list,
             style: StateStyle::Steps,
             levels,
+            bus: None,
         }
     }
 
@@ -127,5 +206,19 @@ mod tests {
             ChannelState::new("Fault"),
         ]);
         assert_eq!(three.levels, vec![0.0, 1.5, 1.0, 2.0]);
+    }
+
+    // RC-CHART-17.7: a bus writes its values padded to its width in each radix.
+    #[test]
+    fn bus_values_follow_the_radix() {
+        let bus = Bus {
+            bits: 8,
+            radix: Radix::Hex,
+        };
+        assert_eq!(bus.write(0xA5, Radix::Hex), "0xA5");
+        assert_eq!(bus.write(0x5, Radix::Hex), "0x05");
+        assert_eq!(bus.write(0xA5, Radix::Dec), "165");
+        assert_eq!(bus.write(0xA5, Radix::Bin), "0b1010_0101");
+        assert_eq!(bus.write(0x1A5, Radix::Hex), "0xA5");
     }
 }

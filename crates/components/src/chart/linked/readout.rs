@@ -34,9 +34,10 @@ fn rows(
             .channels
             .iter()
             .map(|channel| {
-                channel
-                    .sample_at(x, scale)
-                    .map_or_else(|| "No data".to_owned(), |reading| channel.text(reading))
+                channel.sample_at(x, scale).map_or_else(
+                    || "No data".to_owned(),
+                    |reading| channel.text(reading, linked.radix(channel)),
+                )
             })
             .collect()
     };

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use egui::Ui;
 use rusty_components::{
-    Button, ChannelState, ChannelStream, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart,
-    SegmentedChoice, StateStyle, Switch, Tone,
+    BusValue, Button, ChannelState, ChannelStream, ChartCursor, LinkedChannel, LinkedLayout,
+    LinkedLineChart, Radix, SegmentedChoice, StateStyle, Switch, Tone,
 };
 
 use crate::section::{row, section};
@@ -18,6 +18,7 @@ pub struct SignalState {
     readings: bool,
     rows: usize,
     live_layout: usize,
+    radix: usize,
     capture: Option<Signals>,
     live: Option<Live>,
 }
@@ -209,11 +210,41 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
             }
             let mut chart = LinkedLineChart::new("signals-rows", "Logic capture")
                 .layout(LinkedLayout::Rows)
+                .allows_y_zoom(true)
+                .allows_y_pan(true)
                 .default_cursors(vec![ChartCursor::new("A", 2.0), ChartCursor::new("B", 3.0)])
                 .show_readings(state.readings)
                 .format_x(seconds)
                 .x_label("Time");
             for channel in channels.into_iter().take(state.rows) {
+                chart = chart.channel(channel);
+            }
+            chart.show(ui);
+        },
+    );
+    section(
+        ui,
+        "SPI bus",
+        "Two SPI transfers in rows: the clock, chip select (active low), each data line's bits and the bytes decoded from them. Decoded rows mark the start and stop of each transfer and name the acknowledgement byte. Choose how values are written, or right-click a decoded row's name.",
+        |ui| {
+            row(ui, |ui| {
+                ui.add(SegmentedChoice::new(
+                    &mut state.radix,
+                    [(0, "Hex"), (1, "Dec"), (2, "Bin")],
+                ));
+            });
+            ui.add_space(8.0);
+            let radix = [Radix::Hex, Radix::Dec, Radix::Bin][state.radix.min(2)];
+            let mut chart = LinkedLineChart::new("signals-spi", "SPI transfers")
+                .layout(LinkedLayout::Rows)
+                .default_cursors(vec![
+                    ChartCursor::new("A", 2.0),
+                    ChartCursor::new("B", 10.0),
+                ])
+                .show_readings(state.readings)
+                .format_x(|value| format!("{value:.1} µs"))
+                .x_label("Time");
+            for channel in spi(radix) {
                 chart = chart.channel(channel);
             }
             chart.show(ui);
@@ -241,6 +272,8 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
             let mut chart = LinkedLineChart::new(("signals-live", state.live_layout), "Live")
                 .layout(layout)
                 .live(10.0)
+                .allows_y_zoom(true)
+                .allows_y_pan(true)
                 .channel_height(120.0)
                 .show_readings(state.readings)
                 .format_x(seconds)
@@ -252,6 +285,112 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
             ui.ctx().request_repaint();
         },
     );
+}
+
+/// One SPI transfer: where chip select falls, and the bytes sent and received.
+struct Transfer {
+    at: f64,
+    mosi: &'static [u64],
+    miso: &'static [u64],
+}
+
+/// The byte a device sends to acknowledge a command, named ACK on the decoded row.
+const ACK: u64 = 0x06;
+
+/// Two SPI transfers (mode 0, MSB first, one bit a microsecond) as the rows of a capture.
+fn spi(radix: Radix) -> Vec<LinkedChannel> {
+    let transfers = [
+        Transfer {
+            at: 1.0,
+            mosi: &[0x9F, 0x00, 0x00],
+            miso: &[ACK, 0xEF, 0x40],
+        },
+        Transfer {
+            at: 35.0,
+            mosi: &[0x05, 0x00],
+            miso: &[ACK, 0x02],
+        },
+    ];
+    let mut clock = vec![(0.0, 0)];
+    let mut select = vec![(0.0, 1)];
+    let mut mosi = vec![(0.0, 0)];
+    let mut miso = vec![(0.0, 2)];
+    let mut mosi_bus = vec![(0.0, BusValue::Idle)];
+    let mut miso_bus = vec![(0.0, BusValue::Idle)];
+    for transfer in &transfers {
+        select.push((transfer.at, 0));
+        let first = transfer.at + 3.0;
+        mosi_bus.push((transfer.at, BusValue::Mark(0)));
+        miso_bus.push((transfer.at, BusValue::Mark(0)));
+        for (index, (&out, &back)) in transfer.mosi.iter().zip(transfer.miso).enumerate() {
+            let start = first + 8.0 * index as f64;
+            mosi_bus.push((start, BusValue::Value(out)));
+            miso_bus.push((
+                start,
+                if back == ACK {
+                    BusValue::Mark(1)
+                } else {
+                    BusValue::Value(back)
+                },
+            ));
+            for bit in 0..8u32 {
+                let t = start + f64::from(bit);
+                let shift = 7 - bit;
+                clock.push((t, 0));
+                clock.push((t + 0.5, 1));
+                mosi.push((t, usize::from((out >> shift) & 1 == 1)));
+                miso.push((t, usize::from((back >> shift) & 1 == 1)));
+            }
+        }
+        let end = first + 8.0 * transfer.mosi.len() as f64;
+        clock.push((end, 0));
+        mosi.push((end, 0));
+        miso.push((end, 2));
+        mosi_bus.push((end, BusValue::Mark(2)));
+        miso_bus.push((end, BusValue::Mark(2)));
+        select.push((end + 3.0, 1));
+        mosi_bus.push((end + 3.0, BusValue::Idle));
+        miso_bus.push((end + 3.0, BusValue::Idle));
+    }
+    let close = 60.0;
+    for line in [&mut clock, &mut select, &mut mosi, &mut miso] {
+        let last = line.last().map_or(0, |sample| sample.1);
+        line.push((close, last));
+    }
+    mosi_bus.push((close, BusValue::Idle));
+    miso_bus.push((close, BusValue::Idle));
+    let marks = || {
+        vec![
+            ChannelState::new("Start").tone(Tone::Info),
+            ChannelState::new("ACK").tone(Tone::Success),
+            ChannelState::new("Stop"),
+        ]
+    };
+    vec![
+        LinkedChannel::states("clk", "CLK", bit_states(), clock),
+        LinkedChannel::states(
+            "cs",
+            "CS",
+            vec![
+                ChannelState::new("Active").tone(Tone::Info),
+                ChannelState::new("Idle"),
+            ],
+            select,
+        ),
+        LinkedChannel::states("mosi", "MOSI", bit_states(), mosi),
+        LinkedChannel::bus("mosi-bytes", "MOSI data", 8, marks(), mosi_bus).radix(radix),
+        LinkedChannel::states(
+            "miso",
+            "MISO",
+            vec![
+                ChannelState::new("0"),
+                ChannelState::new("1"),
+                ChannelState::new("Hi-Z").floating(true),
+            ],
+            miso,
+        ),
+        LinkedChannel::bus("miso-bytes", "MISO data", 8, marks(), miso_bus).radix(radix),
+    ]
 }
 
 /// Streams fed from the frame clock, standing in for samples arriving from devices.

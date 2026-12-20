@@ -8,7 +8,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::channel::{LinkedChannel, Sample, Target};
-use super::state::StateStyle;
+use super::state::{Radix, StateStyle};
 use super::{Layer, LinkedLayout, LinkedLineChart, LinkedMemory, YDrag};
 use crate::MenuItem;
 use crate::chart::frame::{self, RefAxis, Side, Tick};
@@ -112,7 +112,8 @@ pub(super) fn draw(
 ) -> (f64, f64) {
     let theme = Theme::of(ui);
     if chart.live.is_some() {
-        live_row(ui, id, linked);
+        let (low, high) = view.visible(chart.view.scale, extent);
+        live_row(ui, id, linked, high - low);
     }
     if chart.layout == LinkedLayout::Rows {
         return rows::draw(chart, ui, id, extent, view, linked);
@@ -243,9 +244,7 @@ fn gutters(
     widths: &[f32],
     linked: &mut LinkedMemory,
 ) {
-    if !chart.allows_y_zoom && !chart.allows_y_pan {
-        return;
-    }
+    // Every y axis has its menu (Set range…); zoom and offset are opt-in.
     let plot = lane.plot;
     let mut right = plot.min.x;
     for &index in &lane.channels {
@@ -408,6 +407,20 @@ fn axis_menu(
                 set_shown(linked, channel, (low, low + span), home);
             }
         }
+    }
+    if let Some(mut radix) = linked.radix(channel) {
+        let before = radix;
+        for choice in Radix::ALL {
+            menu.radio(&mut radix, choice, choice.label());
+        }
+        if radix != before {
+            linked.set_radix(&channel.id, radix);
+        }
+        menu.separator();
+    }
+    // A state channel's levels are fixed: only amplitudes take a typed range.
+    if channel.states.is_none() && menu.item("Set range…").clicked() {
+        linked.range_dialog = Some(super::range::RangeDraft::new(channel, axis.domain));
     }
     if menu
         .add(MenuItem::new("Reset axis").enabled(linked.y_range(&channel.id).is_some()))
@@ -902,12 +915,9 @@ pub(super) fn paint_lane(
             if let Some(states) = &channel.states {
                 // The last state holds to the end of the capture, the newest sample of all
                 // channels (RC-CHART-17.4).
-                let hold = chart
-                    .channels
-                    .iter()
-                    .filter_map(|channel| channel.samples.last().map(|s| s.x))
-                    .reduce(f64::max);
-                states::paint(ui, &painter, states, window, axis, &y, color, hold);
+                let hold = chart.newest();
+                let radix = linked.radix(channel);
+                states::paint(ui, &painter, (states, radix), window, axis, &y, color, hold);
             } else {
                 for run in trace(window, axis, &y) {
                     painter.add(Shape::line(run, Stroke::new(1.5, color)));
@@ -934,8 +944,8 @@ pub(super) fn paint_lane(
 }
 
 /// The Live toggle above the plots: pressed while the view follows the newest data; pressing
-/// it again resumes following (RC-CHART-18.2).
-fn live_row(ui: &mut Ui, id: Id, linked: &mut LinkedMemory) {
+/// it again resumes following at the current zoom (RC-CHART-18.2).
+fn live_row(ui: &mut Ui, id: Id, linked: &mut LinkedMemory, span: f64) {
     let mut following = !linked.paused;
     ui.horizontal(|ui| {
         ui.spacing_mut().interact_size.y = 0.0;
@@ -949,9 +959,10 @@ fn live_row(ui: &mut Ui, id: Id, linked: &mut LinkedMemory) {
                     )
                 })
                 .inner;
+            // Following again keeps the reader's zoom.
             if response.changed() {
                 linked.paused = !following;
-                linked.followed = None;
+                linked.live_span = Some(span);
             }
         });
     });
@@ -1224,7 +1235,7 @@ pub(super) fn lines(
                     - scale.forward(axis.domain.0).unwrap_or(0.0))
                     / span
                     * 100.0;
-                let text = slider_text(chart, value, lanes);
+                let text = slider_text(chart, value, lanes, linked);
                 access::widget_info(&response, &|| WidgetInfo::slider(true, percent, &name));
                 access::accesskit_node(ui.ctx(), slider_id, &mut |node| {
                     node.set_value(text.clone());
@@ -1331,7 +1342,12 @@ pub(super) fn lines(
 }
 
 /// What a cursor's slider reads: `x 1.25, Voltage ≈3.2 V, Current 0.4 A`.
-fn slider_text(chart: &LinkedLineChart, value: f64, lanes: &[Lane]) -> String {
+fn slider_text(
+    chart: &LinkedLineChart,
+    value: f64,
+    lanes: &[Lane],
+    linked: &LinkedMemory,
+) -> String {
     let mut parts = vec![format!(
         "{} {}",
         chart.view.label(),
@@ -1347,7 +1363,7 @@ fn slider_text(chart: &LinkedLineChart, value: f64, lanes: &[Lane]) -> String {
                         (Some(unit), None) => format!(" {unit}"),
                         _ => String::new(),
                     };
-                    format!("{}{unit}", channel.text(reading))
+                    format!("{}{unit}", channel.text(reading, linked.radix(channel)))
                 },
             );
             parts.push(format!("{} {reading}", channel.label));
@@ -1434,6 +1450,7 @@ mod tests {
             y,
             limits: None,
             state: None,
+            value: None,
         }
     }
 

@@ -137,7 +137,7 @@ mod tests {
         let read = |x: f64| {
             channel
                 .sample_at(x, crate::chart::AxisScale::Linear)
-                .map(|reading| channel.text(reading))
+                .map(|reading| channel.text(reading, None))
         };
         assert_eq!(read(0.5).as_deref(), Some("ON"));
         assert_eq!(read(1.5).as_deref(), Some("OFF"));
