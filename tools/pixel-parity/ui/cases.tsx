@@ -11,16 +11,21 @@ import {
   Avatar,
   Badge,
   Banner,
+  BarChart,
   Breadcrumb,
   Button,
   ButtonGroup,
+  CalendarHeatmap,
+  type CalendarHeatmapDay,
   Card,
   Checkbox,
   Cluster,
   DeleteGlyph,
+  DonutChart,
   EmptyState,
   FileGlyph,
   InlineError,
+  LineChart,
   Link,
   MoreGlyph,
   NumberField,
@@ -29,11 +34,13 @@ import {
   ProgressBar,
   RadioGroup,
   RadioGroupItem,
+  ScatterChart,
   SearchField,
   SegmentedChoice,
   SelectField,
   Separator,
   Shortcut,
+  Sparkline,
   Stack,
   Switch,
   Tabs,
@@ -57,6 +64,47 @@ function Row({ children }: { children: ReactNode }) {
 
 function Column({ children }: { children: ReactNode }) {
   return <Stack space="md">{children}</Stack>;
+}
+
+
+// The chart cases' data, as the chart labs use it.
+const quarters = ['Q1', 'Q2', 'Q3', 'Q4'];
+const crates = [
+  { id: 'apples', label: 'Apples', values: [42, 55, 61, 48] },
+  { id: 'pears', label: 'Pears', values: [24, 31, 28, 35] },
+  { id: 'plums', label: 'Plums', values: [12, 18, 26, 15] },
+];
+const sprintDays = [
+  '2026-03-02',
+  '2026-03-03',
+  '2026-03-04',
+  '2026-03-05',
+  '2026-03-06',
+  '2026-03-09',
+  '2026-03-10',
+  '2026-03-11',
+  '2026-03-12',
+  '2026-03-13',
+];
+const remaining = [40, 38, 35, 35, 30, Number.NaN, 24, 19, 14, 9];
+const week = [4, 9, 7, 12, 18, 11, 15];
+
+/** Daily counts over a quarter from `first`, as the heatmap lab draws them. */
+function quarterDays(first: string, length: number, seed: number): CalendarHeatmapDay[] {
+  const start = Date.parse(`${first}T00:00:00Z`);
+  const days: CalendarHeatmapDay[] = [];
+  for (let offset = 0; offset < length; offset += 1) {
+    if (offset % 23 === 22) continue;
+    const day = new Date(start + offset * 86_400_000);
+    const base = day.getUTCDay() === 0 || day.getUTCDay() === 6 ? 1 : 6;
+    const value = offset % 17 === 16 ? null : base + ((offset * 7 + seed) % 11);
+    days.push({ date: day.toISOString().slice(0, 10), value: offset === 40 ? 48 : value });
+  }
+  return days;
+}
+
+function Box({ width, children }: { width: number; children: ReactNode }) {
+  return <div style={{ width }}>{children}</div>;
 }
 
 const cases: Record<string, () => ReactNode> = {
@@ -337,6 +385,147 @@ const cases: Record<string, () => ReactNode> = {
         Standalone
       </Link>
     </Row>
+  ),
+  'chart-bar': () => (
+    <Box width={480}>
+      <BarChart label="Crates sold" categories={quarters} series={crates} categoryLabel="Quarter" />
+    </Box>
+  ),
+  'chart-bar-stacked': () => (
+    <Box width={480}>
+      <BarChart
+        label="Checks per week"
+        categories={['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5']}
+        layout="stacked"
+        orientation="horizontal"
+        height={200}
+        showSummary
+        series={[
+          { id: 'passed', label: 'Passed', tone: 'success', values: [180, 192, 201, 188, 214] },
+          { id: 'failed', label: 'Failed', tone: 'danger', values: [14, 9, 11, 22, 6] },
+          { id: 'skipped', label: 'Skipped', tone: 'neutral', values: [6, 4, 3, 5, 2] },
+        ]}
+      />
+    </Box>
+  ),
+  'chart-line': () => (
+    <Box width={480}>
+      <LineChart
+        label="Sprint burndown"
+        timeZone="UTC"
+        series={[
+          {
+            id: 'remaining',
+            label: 'Remaining',
+            points: sprintDays.map((x, index) => ({ x, y: remaining[index] ?? Number.NaN })),
+          },
+          {
+            id: 'ideal',
+            label: 'Ideal',
+            tone: 'neutral',
+            points: [
+              { x: '2026-03-02', y: 40 },
+              { x: '2026-03-13', y: 0 },
+            ],
+          },
+        ]}
+      />
+    </Box>
+  ),
+  'chart-line-area': () => (
+    <Box width={480}>
+      <LineChart
+        label="Build minutes"
+        variant="area"
+        height={180}
+        series={[
+          {
+            id: 'minutes',
+            label: 'Build minutes',
+            points: [6.2, 6.8, 6.1, 7.4, 9.2, 8.1, 7.3, 6.9].map((y, index) => ({
+              x: 1201 + index,
+              y,
+            })),
+          },
+        ]}
+      />
+    </Box>
+  ),
+  'chart-donut': () => (
+    <Box width={480}>
+      <DonutChart
+        label="Test results"
+        segments={[
+          { id: 'passed', label: 'Passed', tone: 'success', value: 214 },
+          { id: 'failed', label: 'Failed', tone: 'danger', value: 6 },
+          { id: 'blocked', label: 'Blocked', tone: 'warning', value: 9 },
+          { id: 'skipped', label: 'Skipped', tone: 'neutral', value: 2 },
+        ]}
+      />
+    </Box>
+  ),
+  'chart-scatter': () => (
+    <Box width={480}>
+      <ScatterChart
+        label="Rainfall and yield"
+        xLabel="Rain (mm)"
+        yLabel="Yield (t)"
+        series={[
+          {
+            id: 'east',
+            label: 'East field',
+            points: [
+              { id: 'e1', x: 12, y: 3.1 },
+              { id: 'e2', x: 18, y: 4.2 },
+              { id: 'e3', x: 25, y: 4.8 },
+              { id: 'e4', x: 31, y: 5.6 },
+            ],
+          },
+          {
+            id: 'west',
+            label: 'West field',
+            tone: 'info',
+            points: [
+              { id: 'w1', x: 14, y: 3.3 },
+              { id: 'w2', x: 22, y: 3.6 },
+              { id: 'w3', x: 28, y: 5.1 },
+              { id: 'w4', x: 35, y: 4.9 },
+            ],
+          },
+        ]}
+      />
+    </Box>
+  ),
+  'chart-heatmap': () => (
+    <Box width={480}>
+      <CalendarHeatmap
+        label="Daily sign-ins"
+        days={quarterDays('2028-01-01', 91, 3)}
+        start="2028-01-01"
+        end="2028-03-31"
+        firstDayOfWeek="sun"
+        maxValue={20}
+      />
+    </Box>
+  ),
+  'chart-sparkline': () => (
+    <Row>
+      <Sparkline aria-label="Line" values={week} />
+      <Sparkline aria-label="Area" values={week} variant="area" />
+      <Sparkline aria-label="Markers" values={week} markers={['min', 'max', 'last']} />
+      <Sparkline aria-label="Wide" values={week} variant="area" width={200} height={40} />
+    </Row>
+  ),
+  'chart-table': () => (
+    <Box width={480}>
+      <BarChart
+        label="Crates sold"
+        categories={quarters}
+        series={crates}
+        categoryLabel="Quarter"
+        defaultView="table"
+      />
+    </Box>
   ),
 };
 

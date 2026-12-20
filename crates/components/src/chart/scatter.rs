@@ -190,6 +190,7 @@ impl ScatterChart {
         let legend = self.options.legend(
             &theme,
             self.series.len() > 1 || !memory.hidden.is_empty(),
+            false,
             &mut self
                 .series
                 .iter()
@@ -342,7 +343,8 @@ impl ScatterChart {
             } else {
                 Stroke::new(1.0, color)
             };
-            painter.circle(centre, radius, fill, stroke);
+            // An SVG stroke straddles the circle's edge; egui's lies outside it.
+            painter.circle(centre, radius - stroke.width / 2.0, fill, stroke);
         }
         marks::active_ref(&marks, state)
     }

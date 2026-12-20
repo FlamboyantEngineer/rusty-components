@@ -119,6 +119,7 @@ impl DonutChart {
         let legend = self.options.legend(
             &theme,
             true,
+            false,
             &mut self
                 .segments
                 .iter()

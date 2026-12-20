@@ -5,10 +5,13 @@
 
 use egui::Ui;
 use rusty_components::{
-    Avatar, Badge, BadgeVariant, Banner, Breadcrumb, Button, ButtonGroup, Card, Checkbox, Choice,
-    ChoiceGroup, Cluster, Crumb, EmptyState, Glyph, InlineError, Link, NumberField, Pagination,
-    PickerOption, ProgressBar, SearchField, SegmentedChoice, SelectField, Separator, Shortcut,
-    Size, Space, Stack, Switch, Tabs, TextField, Tone, Underline, Variant,
+    Avatar, Badge, BadgeVariant, Banner, BarChart, BarLayout, BarOrientation, BarSeries,
+    Breadcrumb, Button, ButtonGroup, CalendarHeatmap, Card, Checkbox, Choice, ChoiceGroup, Cluster,
+    Crumb, Date, DonutChart, DonutSegment, EmptyState, Glyph, InlineError, LineChart, LineSeries,
+    LineVariant, Link, NumberField, Pagination, PickerOption, ProgressBar, ScatterChart,
+    ScatterPoint, ScatterSeries, SearchField, SegmentedChoice, SelectField, Separator, Shortcut,
+    Size, Space, Sparkline, SparklineMarker, SparklineVariant, Stack, Switch, Tabs, TextField,
+    Tone, Underline, Variant,
 };
 
 /// Every case the tool compares, in `tools/pixel-parity/cases.json` order.
@@ -43,6 +46,15 @@ pub const CASES: &[&str] = &[
     "pagination",
     "link",
     "form-stack",
+    "chart-bar",
+    "chart-bar-stacked",
+    "chart-line",
+    "chart-line-area",
+    "chart-donut",
+    "chart-scatter",
+    "chart-heatmap",
+    "chart-sparkline",
+    "chart-table",
 ];
 
 /// The case named `id`, if there is one.
@@ -60,6 +72,7 @@ pub fn show(ui: &mut Ui, id: &str) {
         | "progress" => choices(ui, id),
         "text-field" | "text-field-invalid" | "select-field" | "search-field" | "number-field"
         | "form-stack" => fields(ui, id),
+        id if id.starts_with("chart-") => charts(ui, id),
         _ => display(ui, id),
     }
 }
@@ -350,6 +363,184 @@ fn display(ui: &mut Ui, id: &str) {
             let _ = ui.add(Link::new("Secondary").secondary(true));
             let _ = ui.add(Link::new("Standalone").standalone(true));
         }),
+    }
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).unwrap_or_else(|| Date::from_days(0))
+}
+
+fn crates() -> [BarSeries; 3] {
+    [
+        BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0, 48.0]),
+        BarSeries::new("pears", "Pears", [24.0, 31.0, 28.0, 35.0]),
+        BarSeries::new("plums", "Plums", [12.0, 18.0, 26.0, 15.0]),
+    ]
+}
+
+/// Daily counts over a quarter from `first`, as the heatmap lab draws them.
+fn quarter_days(first: &str, length: i64, seed: i64) -> Vec<(Date, f64)> {
+    let start = date(first);
+    (0..length)
+        .filter(|offset| offset % 23 != 22)
+        .map(|offset| {
+            let day = start.add_days(offset);
+            let base = if matches!(day.weekday(), 0 | 6) { 1 } else { 6 };
+            let value = if offset == 40 {
+                48.0
+            } else if offset % 17 == 16 {
+                f64::NAN
+            } else {
+                (base + (offset * 7 + seed) % 11) as f64
+            };
+            (day, value)
+        })
+        .collect()
+}
+
+fn charts(ui: &mut Ui, id: &str) {
+    const QUARTERS: [&str; 4] = ["Q1", "Q2", "Q3", "Q4"];
+    let week = [4.0, 9.0, 7.0, 12.0, 18.0, 11.0, 15.0];
+    match id {
+        "chart-bar" | "chart-table" => width(ui, 480.0, |ui| {
+            let [apples, pears, plums] = crates();
+            let _ = BarChart::new(id, "Crates sold")
+                .categories(QUARTERS)
+                .series(apples)
+                .series(pears)
+                .series(plums)
+                .category_label("Quarter")
+                .default_table_view(id == "chart-table")
+                .show(ui);
+        }),
+        "chart-bar-stacked" => width(ui, 480.0, |ui| {
+            let _ = BarChart::new(id, "Checks per week")
+                .categories(["Week 1", "Week 2", "Week 3", "Week 4", "Week 5"])
+                .layout(BarLayout::Stacked)
+                .orientation(BarOrientation::Horizontal)
+                .height(200.0)
+                .show_summary(true)
+                .series(
+                    BarSeries::new("passed", "Passed", [180.0, 192.0, 201.0, 188.0, 214.0])
+                        .tone(Tone::Success),
+                )
+                .series(
+                    BarSeries::new("failed", "Failed", [14.0, 9.0, 11.0, 22.0, 6.0])
+                        .tone(Tone::Danger),
+                )
+                .series(
+                    BarSeries::new("skipped", "Skipped", [6.0, 4.0, 3.0, 5.0, 2.0])
+                        .tone(Tone::Neutral),
+                )
+                .show(ui);
+        }),
+        "chart-line" => width(ui, 480.0, |ui| {
+            let days = [
+                "2026-03-02",
+                "2026-03-03",
+                "2026-03-04",
+                "2026-03-05",
+                "2026-03-06",
+                "2026-03-09",
+                "2026-03-10",
+                "2026-03-11",
+                "2026-03-12",
+                "2026-03-13",
+            ];
+            let remaining = [
+                40.0,
+                38.0,
+                35.0,
+                35.0,
+                30.0,
+                f64::NAN,
+                24.0,
+                19.0,
+                14.0,
+                9.0,
+            ];
+            let _ = LineChart::new(id, "Sprint burndown")
+                .series(LineSeries::new(
+                    "remaining",
+                    "Remaining",
+                    days.iter().map(|day| date(day)).zip(remaining),
+                ))
+                .series(
+                    LineSeries::new(
+                        "ideal",
+                        "Ideal",
+                        [(date(days[0]), 40.0), (date(days[9]), 0.0)],
+                    )
+                    .tone(Tone::Neutral),
+                )
+                .show(ui);
+        }),
+        "chart-line-area" => width(ui, 480.0, |ui| {
+            let minutes = [6.2, 6.8, 6.1, 7.4, 9.2, 8.1, 7.3, 6.9];
+            let _ = LineChart::new(id, "Build minutes")
+                .series(LineSeries::new(
+                    "minutes",
+                    "Build minutes",
+                    (1201..).map(f64::from).zip(minutes),
+                ))
+                .variant(LineVariant::Area)
+                .height(180.0)
+                .show(ui);
+        }),
+        "chart-donut" => width(ui, 480.0, |ui| {
+            let _ = DonutChart::new(id, "Test results")
+                .segment(DonutSegment::new("passed", "Passed", 214.0).tone(Tone::Success))
+                .segment(DonutSegment::new("failed", "Failed", 6.0).tone(Tone::Danger))
+                .segment(DonutSegment::new("blocked", "Blocked", 9.0).tone(Tone::Warning))
+                .segment(DonutSegment::new("skipped", "Skipped", 2.0).tone(Tone::Neutral))
+                .show(ui);
+        }),
+        "chart-scatter" => width(ui, 480.0, |ui| {
+            let east = [(12.0, 3.1), (18.0, 4.2), (25.0, 4.8), (31.0, 5.6)];
+            let west = [(14.0, 3.3), (22.0, 3.6), (28.0, 5.1), (35.0, 4.9)];
+            let _ = ScatterChart::new(id, "Rainfall and yield")
+                .series(ScatterSeries::new(
+                    "east",
+                    "East field",
+                    east.map(ScatterPoint::from),
+                ))
+                .series(
+                    ScatterSeries::new("west", "West field", west.map(ScatterPoint::from))
+                        .tone(Tone::Info),
+                )
+                .x_label("Rain (mm)")
+                .y_label("Yield (t)")
+                .show(ui);
+        }),
+        "chart-heatmap" => width(ui, 480.0, |ui| {
+            let _ = CalendarHeatmap::new(id, "Daily sign-ins")
+                .days(quarter_days("2028-01-01", 91, 3))
+                .start(date("2028-01-01"))
+                .end(date("2028-03-31"))
+                .first_day_of_week(0)
+                .max_value(20.0)
+                .show(ui);
+        }),
+        "chart-sparkline" => cluster(ui, |ui| {
+            let _ = ui.add(Sparkline::new(week).label("Line"));
+            let _ = ui.add(
+                Sparkline::new(week)
+                    .label("Area")
+                    .variant(SparklineVariant::Area),
+            );
+            let _ = ui.add(Sparkline::new(week).label("Markers").markers([
+                SparklineMarker::Min,
+                SparklineMarker::Max,
+                SparklineMarker::Last,
+            ]));
+            let _ = ui.add(
+                Sparkline::new(week)
+                    .label("Wide")
+                    .variant(SparklineVariant::Area)
+                    .size(200.0, 40.0),
+            );
+        }),
+        _ => {}
     }
 }
 

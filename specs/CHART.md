@@ -10,18 +10,18 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-1 Frame
 
 - **1.1** A chart draws a header with its title (`--ref-font-size`, strong) and the view toggle at
-  the end; then its summary when shown; then, in the chart view, its legend and its drawing, 8 px
-  apart. An empty title draws none.
+  the end, both centred in a row as tall as the taller (a line of body text, or the toggle); then
+  its summary when shown; then, in the chart view, its legend and its drawing, 8 px apart. Text
+  lines are `line-height: 1.5` tall (RC-THEME-3.2). An empty title draws none.
 - **1.2** The summary describes the chart's figure (its accessibility description). It is hidden
   unless `show_summary(true)`, which draws it in muted `--ref-font-size-md` text. `summary(text)`
   replaces the generated one.
 - **1.3** The view toggle is a toggle button named `Show as table` with the table glyph, 2×8
-  padding, a 1 px border and `--ref-radius`; pressed it is `--ref-selected` with an
-  `--ref-accent-ink` border. Pressing it switches between the drawing and a table of the values
-  (role `Table`, named by the chart's title): a header row on the surface in strong text, each
-  row headed (strong) by its first cell, 4×8 cell padding and 1 px borders, scrolling sideways
-  when wider than the frame. `default_table_view(true)` starts in the table. The response
-  reports `table_view` and `view_changed`.
+  padding around a line of small text, a 1 px `--ref-border` border and `--ref-radius`; pressed
+  it is `--ref-selected`, hovered `--ref-hover`. Pressing it switches between the drawing and a
+  table of the values: a `ProseTable` in body text named by the chart's title, as wide as the
+  frame, each row headed by its first cell (RC-PROSE-TABLE). `default_table_view(true)` starts
+  in the table. The response reports `table_view` and `view_changed`.
 
 ## RC-CHART-2 Legend
 
@@ -35,14 +35,19 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **2.2** Pressing the only shown series leaves it shown.
 - **2.3** The legend is one tab stop; the arrow keys move focus between its items, Home and End
   to the first and last.
+- **2.4** A line chart's legend draws each swatch as an 18×2 px line, dashed for a neutral series
+  (a hidden one solid). Hovering or focusing the item of a shown series, or showing a hidden one
+  again, highlights it: the line chart draws that series' line and points over the others, in
+  its own color and keeping the keyboard's order.
 
 ## RC-CHART-3 Axes
 
 - **3.1** Axes are a 1 px `--ref-border-strong` line with ticks 4 px outward and labels 8 px
-  outward in muted `--ref-font-size-xs`: centred under a bottom axis, end-aligned beside a left
-  one. They are not in the accessibility tree.
-- **3.2** The value axis draws `--ref-border` grid lines, dashed 2 3, across the plot (both axes
-  of a scatter chart), leaving out the one on the other axis's line.
+  outward in muted `--ref-font-size-xs`: centred under a bottom axis (hanging from 8 px below
+  it), end-aligned beside a left one (centred on the tick's em box). They are not in the
+  accessibility tree.
+- **3.2** The value axis draws `--ref-border` grid lines from the axis across the plot at every
+  tick, dashed 2 3 (both axes of a scatter chart), under the axis line.
 - **3.3** Value axes run over a nice domain (steps of 1, 2 or 5 times a power of ten) that holds
   zero and every drawn value, about one tick per 40 px up or 80 px across, labelled with the
   step's decimals. `min_value` and `max_value` fix an end; the other stays nice.
@@ -60,14 +65,18 @@ view, the keyboard's value) and returns a `ChartResponse`.
   the series' ends. Keys with modifiers do nothing. Clicking a value focuses it without a ring;
   keyboard focus draws a 3 px `--ref-focus` stroke.
 - **4.4** Hovering or focusing a value makes it active (`ChartResponse::active`) and opens a
-  tooltip beside it: its place (not for a donut) in 85 % text, then a swatch, the series and the
-  value in strong, drawn as the label tooltip. Escape closes it until another value is active.
+  tooltip 8 px above it (below without room), drawn as the label tooltip (RC-TOOLTIP) with an
+  8×4 px arrow from its edge pointing at the value's centre: its place
+  (not for a donut) in regular 85 % text, then an 8 px swatch, the series in medium and, 6 px
+  after it, the value in strong, on lines 1.4 tall. Escape closes it until another value is
+  active.
 - **4.5** Without a `summary`, a bar, line or scatter chart reads `<n> series, <m> values, from
   <low> to <high>`, then `. Marked: ` and its references; a chart with no drawn value shows `No
   data` (muted, centred, 24 px padding), which is also its summary.
-- **4.6** Bar and line charts are 240 px tall (`height`) and as wide as the space; the plot leaves
-  the widest left label plus 12 px, 24 below, 8 above and 16 (bar) or 24 (line, scatter) to the
-  right.
+- **4.6** Bar and line charts are 240 px tall (`height`) and as wide as the space, in whole pixels;
+  the plot leaves the widest left label plus 12 px, 24 below, 8 above and 16 (bar) or 24 (line,
+  scatter) to the right. Left labels are measured in the chart's body font and rounded up, as
+  ui-components measures them in the frame's font, so the room is wider than the small labels.
 
 ## RC-CHART-5 Bar chart
 
@@ -89,7 +98,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
   or every k-th tick; labels `Mar 5`, `Apr 2026`, `2026`. Names and tables write dates as `Mar 5,
   2026`.
 - **6.2** Each shown series draws a 2 px line through its points in x order and a 3 px point on
-  each finite value (canvas fill, 2 px series stroke, filled while active); the neutral tone is
+  each finite value (canvas fill, 2 px series stroke centred on its edge, filled while active); the neutral tone is
   dashed 4 4. `LineVariant::Area` also fills under each line at 15 %, toward zero or the edge
   nearest it.
 - **6.3** A y that is not finite is missing: it breaks the line, takes no name, focus or place in
@@ -129,7 +138,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-10 Scatter chart
 
 - **10.1** `ScatterChart` draws each shown series' observations as 4 px points (60 % fill, 1 px
-  stroke, full while active) on two linear axes over nice extents (one value widens a tenth
+  stroke centred on the edge, full while active) on two linear axes over nice extents (one value widens a tenth
   either side, or 1 for zero), or `x_range` and `y_range`. An observation with a coordinate that
   is not finite draws nothing.
 - **10.2** Observations are named `<series>, <label>: <x name> <x>, <y name> <y>` (no label part
@@ -143,14 +152,19 @@ view, the keyboard's value) and returns a `ChartResponse`.
   given) as a square, a week per column from `first_day_of_week` (Sunday by default) and a
   weekday per row, 2 px apart. Squares are 14 px (`cell_size`) and shrink to fit the width, down
   to 8. Month names label each month's first column (when the next is at least 3 columns away)
-  and weekday names every other row, in muted `--ref-font-size-sm`.
+  and weekday names every other row, 4 px from the edge, in muted `--ref-font-size-sm`; the
+  days start after the widest weekday name (measured as the axes measure, RC-CHART-4.6) plus
+  12 px and 18 px below the top.
 - **11.2** A value's level runs from 0 (at or below `min_value`, zero or the lowest value) to
   `levels` (4) (at or above `max_value`, the highest value), each level an equal step; its square
   is `--ref-category-0` mixed into the canvas at level / levels. A day given without a finite
   value is missing (dashed 2 2); a day not given is absent (faded to the disabled opacity).
-  Squares have a 1 px border, the text color while active and a 2 px focus stroke. A list named
-  `Scale` names each level (`0 or less`, `0 to 5`, `15 or more`), then `Not recorded` and `No
-  data` when such days draw; `show_scale(false)` hides it.
+  Squares have square corners and a 1 px `--ref-border` stroke on their edge, the text color
+  while active and a 2 px focus stroke. A list named `Scale`, above the days as a legend, names
+  each level (`0 or less`, `0 to 5`, `15 or more`), then `Not recorded` and `No data` when such
+  days draw, each item a 14 px swatch (a 1 px border inside, `--ref-radius-xs`) and its label in
+  `--ref-font-size-sm`, on lines 18 px tall, 4×12 apart and wrapping; `show_scale(false)` hides
+  it.
 - **11.3** Days are named `<date>: <value>` (`Not recorded`, `No data`). One tab stop; up and down
   move a day, left and right a week, Home and End to the first and last of that weekday. The
   summary reads `<n> days, <m> values, from <low> to <high>`; the table lists every given day
