@@ -326,7 +326,11 @@ fn book(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
             }
         }
     }
-    draw::polyline(painter, &view.points(&page), true, width, color, true);
+    // At the midpoint of a turn the edges nearly double back on themselves. egui limits
+    // sharp joins on open strokes only, so close the page explicitly at the spine.
+    let mut outline = view.points(&page);
+    outline.push(outline[0]);
+    draw::polyline(painter, &outline, false, width, color, true);
 }
 
 // The document: a page with lines of text, masked by a grid of 6 by 7 pixels of 3 units. Each
@@ -781,6 +785,30 @@ mod tests {
         }
         assert!((page_angle(BOOK_LOOP) - REST_ANGLE).abs() < 1e-6);
         assert!((AnimatedGlyph::Book.period() - BOOK_LOOP).abs() < 1e-6);
+    }
+
+    // RC-GLYPH-3.2: the stroke joins must stay inside the book's view box even edge-on.
+    #[test]
+    fn the_turning_page_stays_in_bounds() {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(pos2(80.0, 80.0), Vec2::splat(48.0));
+        let color = Color32::GREEN;
+        for time in [0.0, 1.32, 1.339, 1.34, 1.341, 1.36, 1.58] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                AnimatedGlyph::Book.paint_at(ui.painter(), rect, color, time);
+            });
+            output.textures_delta.clear();
+            let mut painted = false;
+            for primitive in ctx.tessellate(output.shapes, output.pixels_per_point) {
+                if let egui::epaint::Primitive::Mesh(mesh) = primitive.primitive {
+                    for vertex in mesh.vertices.iter().filter(|v| v.color == color) {
+                        painted = true;
+                        assert!(rect.contains(vertex.pos), "at {time}s: {:?}", vertex.pos);
+                    }
+                }
+            }
+            assert!(painted);
+        }
     }
 
     // RC-GLYPH-3.2: the lifted page hides the book's lines behind it.
