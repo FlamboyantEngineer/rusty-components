@@ -4106,7 +4106,13 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
         }
         ui.ctx().request_repaint();
     }
-    crate::chat_lab::presets(ui, &mut state.chat_lab);
+    // The page can extend past the window. Keep both preset headers and the history
+    // trigger in view, leaving the page's 24px right padding beside the outline.
+    ui.scope(|ui| {
+        let room = ui.clip_rect().right() - ui.next_widget_position().x - 24.0;
+        ui.set_width(ui.available_width().min(room.max(0.0)));
+        crate::chat_lab::presets(ui, &mut state.chat_lab);
+    });
     let samples = state.chat.get_or_insert_with(ChatSamples::new);
     section(
         ui,

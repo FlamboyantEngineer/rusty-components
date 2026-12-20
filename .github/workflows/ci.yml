@@ -9,11 +9,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_INCREMENTAL: 0
-  # File and line in panics, without full debug info: smaller test executables, faster links.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
-
 # actions/checkout initialises a SHA-1 repository and cannot fetch from this SHA-256 one, so
 # every job checks out by hand.
 jobs:

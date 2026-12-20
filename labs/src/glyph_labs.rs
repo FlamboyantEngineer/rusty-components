@@ -121,7 +121,7 @@ fn animated(ui: &mut Ui) {
     section(
         ui,
         "Animated tool glyphs",
-        "What a running tool call shows in place of the spinner: the book turns its pages, the document assembles, the terminal prints, the magnifier reads, the globe turns and sends links, the wrench turns a nut. Live at 24 and 48 px, then eight frames of one loop. Under reduced motion they rest on their first frame.",
+        "Live at 24 and 48 px, then eight frames. The book shows a single turn, including the page edge-on at the spine. The other glyphs show a full loop. Under reduced motion the live glyphs rest on their first frame.",
         |ui| {
             let theme = Theme::of(ui);
             let color = theme.text();
@@ -148,7 +148,12 @@ fn animated(ui: &mut Ui) {
                     for frame in 0..8 {
                         let (rect, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
                         #[allow(clippy::cast_precision_loss)]
-                        let seconds = glyph.period() * frame as f32 / 8.0;
+                        let seconds = if glyph == AnimatedGlyph::Book {
+                            // Sample the first turn (1.10–1.58 s) just before, at and after edge-on.
+                            [1.10, 1.20, 1.30, 1.33, 1.34, 1.35, 1.42, 1.58][frame]
+                        } else {
+                            glyph.period() * frame as f32 / 8.0
+                        };
                         ui.painter().rect_stroke(
                             rect,
                             rusty_components::theme::radius(theme.tokens.radius_sm),
