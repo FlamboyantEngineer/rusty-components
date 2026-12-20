@@ -35,12 +35,20 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   with the arrow-down glyph shows centred 12 px above the log's bottom edge, icon-only and named
   "Jump to latest", or reading the count of new messages (4.4). Pressing it follows again,
   clears the count and focuses the latest message.
-- **1.5** Anchoring: in `ScrollMode::Anchor` a `Sent` arrival is scrolled to the top of the view
-  (below the padding) and held there while the reply fills in below; a spacer after the feed
-  keeps the scroll range. Scrolling away lets go; reaching the bottom follows; removing the
-  anchored message releases its space. An offset past the previous frame's end, which egui
-  clamps before the content grows, is not the reader's scroll, so the anchor holds as the reply
-  streams in.
+- **1.5** Anchoring: in `ScrollMode::Anchor` a `Sent` arrival glides to the top of the view
+  (below the padding) and is held there while the reply fills in below; a spacer after the feed
+  keeps the scroll range. The glide speeds up evenly through the first 6/13 of its time, travels
+  at full speed and slows down evenly through the last 6/13, over 292.5 to 520 ms (195 ms plus
+  0.2925 ms a point of travel); with reduced motion (`animation_time` 0, RC-MOTION-1.3) it jumps.
+  The reader's own scroll stops it, and no jump button shows while it runs. A reply that fills
+  the space below the message is followed to the end from then on. A message sent while
+  `replying` that stopped the running reply (its last reply `Cancelled`), a steer, keeps the
+  view, and the message held at the top, where they are; one sent once the reply ended, such as a queued message sent
+  automatically, glides. Scrolling away lets go: the space below then shrinks to what the view
+  still shows and never grows back, so scrolling back down stops at the end of the
+  conversation. Reaching the bottom follows; removing the anchored message releases its space.
+  An offset past the previous frame's end, which egui clamps before the content grows, is not
+  the reader's scroll, so the anchor holds as the reply streams in.
 - **1.6** Virtualized: with `virtualized`, only rows within one view height above and below the
   view are drawn, plus the focused, anchored, pending-focus, highlighted and `keep` rows (each
   with a part right before it), the newest two and streaming messages; each run of undrawn rows keeps

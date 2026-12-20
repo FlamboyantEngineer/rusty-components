@@ -3,6 +3,7 @@
 //! moves by keyboard, announces arrivals and reports what the reader read
 //! (`specs/CHAT-TRANSCRIPT.md`, after ui-components' `ChatTranscript`).
 
+mod glide;
 mod grouping;
 mod message;
 mod parts;
@@ -19,7 +20,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::{Announcer, Button, Glyph, Politeness, Spinner, Variant, strings};
+use crate::{Announcer, Button, Glyph, Politeness, Spinner, Variant, motion, strings};
 
 pub use grouping::{ChatSequenceItem, GroupOptions, GroupableMessage, group_chat_messages};
 pub use message::{
@@ -31,6 +32,7 @@ pub use parts::{
     chat_day_label,
 };
 
+use glide::Glide;
 use state::{Memory, Notice, Paging, Seen, classify, group_notices, window};
 
 /// What the transcript knows of a message: who sent it and what to announce
@@ -184,6 +186,7 @@ pub struct ChatTranscript<'a> {
     entries: &'a [TranscriptEntry<'a>],
     label: Option<String>,
     scroll_mode: ScrollMode,
+    replying: bool,
     has_older: bool,
     loading_older: bool,
     loading_initial: bool,
@@ -215,6 +218,7 @@ impl<'a> ChatTranscript<'a> {
             entries,
             label: None,
             scroll_mode: ScrollMode::Follow,
+            replying: false,
             has_older: false,
             loading_older: false,
             loading_initial: false,
@@ -240,6 +244,13 @@ impl<'a> ChatTranscript<'a> {
     /// Follows the latest message or anchors the reader's (RC-CHAT-TRANSCRIPT-1.2, 1.5).
     pub fn scroll_mode(mut self, mode: ScrollMode) -> Self {
         self.scroll_mode = mode;
+        self
+    }
+
+    /// A reply is running (`isReplying`): a message sent now that stops it is a steer, which
+    /// keeps the view where it is rather than gliding (RC-CHAT-TRANSCRIPT-1.5).
+    pub fn replying(mut self, replying: bool) -> Self {
+        self.replying = replying;
         self
     }
 
@@ -373,7 +384,9 @@ impl<'a> ChatTranscript<'a> {
             changes = classify(&memory.known, self.entries);
         }
         let quiet = !memory.started || self.loading_initial || memory.known.is_empty();
-        self.track_changes(&mut memory, &changes, quiet);
+        let glides = !motion::reduced(&ctx);
+        self.track_changes(&mut memory, &changes, quiet, glides.then_some(now));
+        memory.was_replying = self.replying;
         if !self.loading_initial {
             memory.started = true;
         }
@@ -483,8 +496,9 @@ impl<'a> ChatTranscript<'a> {
         if memory.anchor.is_some() && anchor_index.is_none() {
             memory.anchor = None;
         }
+        let kept_space = memory.kept_space;
         let spacer = |feed_bottom: f32, anchor_top: Option<f32>| {
-            anchor_top.map_or(0.0, |top| {
+            anchor_top.map_or(kept_space, |top| {
                 (viewport - PADDING - (feed_bottom - (top - PADDING))).max(0.0)
             })
         };
@@ -495,10 +509,18 @@ impl<'a> ChatTranscript<'a> {
         let max_offset = |content: f32| (content - viewport).max(0.0);
         let pending_index = memory.pending_focus.as_deref().and_then(index_of);
         let mut offset = memory.offset;
+        if pending_index.is_some() || !(anchor_index.is_some() || memory.following) {
+            memory.glide = None;
+        }
         if let Some(index) = pending_index {
             offset = self.focus_offset(&memory, tops[index], heights[index], offset, viewport);
         } else if let Some(index) = anchor_index {
             offset = tops[index] - PADDING;
+            if let Some(glide) = memory.glide.as_mut() {
+                offset = glide.at(offset, now).0;
+            }
+        } else if let Some(glide) = memory.glide.as_mut() {
+            offset = glide.at(max_offset(content_estimate), now).0;
         } else if memory.following {
             offset = max_offset(content_estimate);
         } else if let Some((key, delta)) = &memory.place
@@ -713,6 +735,8 @@ impl<'a> ChatTranscript<'a> {
         let clamped = offset_used > scrolled_to && scrolled_to >= previous_limit.min(limit) - 0.5;
         let at_bottom = scrolled_to >= limit - 2.0;
         if moved >= 1.0 && !clamped {
+            // The reader's own scroll stops a glide (`readerInputs`).
+            memory.glide = None;
             memory.following = at_bottom;
             if !at_bottom {
                 memory.anchor = None;
@@ -725,18 +749,30 @@ impl<'a> ChatTranscript<'a> {
         let mut next = scrolled_to;
         // Settle this frame's position against what the rows measured.
         let actual_top = |key: &str| index_of(key).and_then(|i| measured[i].map(|(t, _)| t));
+        // A reply that fills the anchor's reserve is followed from then on.
+        if let Some(top) = memory.anchor.as_deref().and_then(actual_top) {
+            memory.kept_space = spacer(feed_end, Some(top));
+            if memory.kept_space <= 0.0 && memory.following {
+                memory.anchor = None;
+            }
+        }
+        let gliding = memory.glide.is_some();
         let target = if let Some(index) = memory.pending_focus.as_deref().and_then(index_of)
             && let Some((top, h)) = measured[index]
         {
             Some(self.focus_offset(&memory, top, h, scrolled_to, viewport))
         } else if let Some(top) = memory.anchor.as_deref().and_then(actual_top) {
             if memory.following || moved < 1.0 {
-                Some(top - PADDING)
+                Some(Self::glide_to(&mut memory, top - PADDING, now))
             } else {
                 None
             }
         } else if memory.following {
-            Some(limit)
+            Some(if gliding {
+                Self::glide_to(&mut memory, limit, now)
+            } else {
+                limit
+            })
         } else if moved < 1.0
             && let Some((key, delta)) = &memory.place
             && let Some(top) = actual_top(key)
@@ -749,11 +785,18 @@ impl<'a> ChatTranscript<'a> {
             let target = target.clamp(0.0, limit);
             if (target - scrolled_to).abs() > 0.5 {
                 next = target;
-                ctx.request_discard("chat transcript settles its scroll position");
+                if !gliding {
+                    ctx.request_discard("chat transcript settles its scroll position");
+                }
                 ctx.request_repaint();
             }
         }
         memory.offset = next;
+        // Once the anchor lets go, the space below shrinks to what the view still shows, so
+        // scrolling back down stops at the conversation's end.
+        if memory.anchor.is_none() {
+            memory.kept_space = glide::trim(memory.kept_space, next + viewport, feed_end, PADDING);
+        }
         // The first message in view, to keep the reader's place (RC-CHAT-TRANSCRIPT-4.2).
         memory.place = measured
             .iter()
@@ -793,7 +836,7 @@ impl<'a> ChatTranscript<'a> {
         if !self.inert {
             self.unread_bar(ui, &mut memory, log_rect, &measured, next, &message_keys);
             let at_bottom = next >= limit - 2.0;
-            if !at_bottom && !self.entries.is_empty() {
+            if !at_bottom && memory.glide.is_none() && !self.entries.is_empty() {
                 let label = if memory.unseen > 0 {
                     strings::new_message_count(memory.unseen)
                 } else {
@@ -878,7 +921,39 @@ impl<'a> ChatTranscript<'a> {
     }
 
     /// Records arrivals, older history, completions and failures (RC-CHAT-TRANSCRIPT-3.6, 4.4).
-    fn track_changes(&self, memory: &mut Memory, changes: &state::Changes, quiet: bool) {
+    /// Where the glide is this frame towards `target`, ending it there once its time is up.
+    fn glide_to(memory: &mut Memory, target: f32, now: f64) -> f32 {
+        let Some(glide) = memory.glide.as_mut() else {
+            return target;
+        };
+        let (at, done) = glide.at(target, now);
+        if done {
+            memory.glide = None;
+        }
+        at
+    }
+
+    /// Whether the reader's message at `index` stopped the reply that was running: a steer
+    /// (`isAfterStoppedReply`).
+    fn steers(&self, memory: &Memory, index: usize) -> bool {
+        memory.was_replying
+            && self.entries[..index]
+                .iter()
+                .rev()
+                .filter_map(TranscriptEntry::message_ref)
+                .find(|message| message.origin != ChatOrigin::Sent)
+                .is_some_and(|message| message.status == ChatStatus::Cancelled)
+    }
+
+    /// Records arrivals, older history, completions and failures (RC-CHAT-TRANSCRIPT-3.6, 4.4);
+    /// a sent message glides to the top from `glide_from`'s time, or jumps without one.
+    fn track_changes(
+        &self,
+        memory: &mut Memory,
+        changes: &state::Changes,
+        quiet: bool,
+        glide_from: Option<f64>,
+    ) {
         if changes.older > 0 && !quiet {
             memory.load_requested = false;
             memory
@@ -896,15 +971,17 @@ impl<'a> ChatTranscript<'a> {
             if message.origin == ChatOrigin::Sent {
                 memory.following = true;
                 memory.unseen = 0;
-                if self.scroll_mode == ScrollMode::Anchor {
+                // A steer keeps the view, and any anchor, where they are.
+                if self.scroll_mode == ScrollMode::Anchor && !self.steers(memory, index) {
                     memory.anchor = Some(entry.key.to_string());
+                    memory.glide = glide_from.map(|time| Glide::new(memory.offset, time));
                 }
                 continue;
             }
             if quiet {
                 continue;
             }
-            if !(at_bottom && memory.following) {
+            if !(at_bottom && memory.following) && memory.anchor.is_none() {
                 memory.unseen += 1;
             }
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
@@ -915,6 +992,7 @@ impl<'a> ChatTranscript<'a> {
         }
         if self.scroll_mode == ScrollMode::Follow {
             memory.anchor = None;
+            memory.glide = None;
         }
         // Completions and failures of messages already there.
         let arrived: HashSet<usize> = changes.arrivals.iter().copied().collect();

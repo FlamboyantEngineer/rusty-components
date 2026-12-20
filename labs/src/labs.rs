@@ -244,6 +244,8 @@ pub enum Lab {
     ChatStream,
     /// Chat controller.
     ChatController,
+    /// Chat reply scroll.
+    ChatReplyScroll,
     /// The chat.
     Chat,
     /// The chat list.
@@ -502,6 +504,7 @@ impl Lab {
         Self::ChatModelPicker,
         Self::ChatStream,
         Self::ChatController,
+        Self::ChatReplyScroll,
         Self::Chat,
         Self::ChatList,
         Self::NumberField,
@@ -683,6 +686,7 @@ impl Lab {
             Self::ChatModelPicker => "chat-model-picker",
             Self::ChatStream => "chat-stream",
             Self::ChatController => "chat-controller",
+            Self::ChatReplyScroll => "chat-reply-scroll",
             Self::Chat => "chat",
             Self::ChatList => "chat-list",
             Self::NumberField => "number-field",
@@ -870,6 +874,7 @@ impl Lab {
             Self::ChatModelPicker => "Chat model picker",
             Self::ChatStream => "Chat stream",
             Self::ChatController => "Chat controller",
+            Self::ChatReplyScroll => "Chat reply scroll",
             Self::Chat => "Chat",
             Self::ChatList => "Chat list",
             Self::NumberField => "Number field",
@@ -1207,6 +1212,9 @@ impl Lab {
             Self::ChatStream => "A streamed reply folded event by event into a message's parts.",
             Self::ChatController => {
                 "A chat whose conversation, replies, queue, approvals, history and uploads a controller keeps."
+            }
+            Self::ChatReplyScroll => {
+                "A message sent to an idle chat glides to the top, leaving room for the reply, and the range ends at the conversation."
             }
             Self::Chat => {
                 "A conversation in one widget: header, transcript, thinking line, composer and disclaimer."
@@ -1555,6 +1563,12 @@ impl Lab {
             Self::ChatStream => conversation_labs::chat_stream(ui, &mut state.conversation),
             Self::ChatController => {
                 crate::chat_controller_lab::chat_controller(ui, &mut state.conversation.controller);
+            }
+            Self::ChatReplyScroll => {
+                crate::chat_reply_scroll_lab::chat_reply_scroll(
+                    ui,
+                    &mut state.conversation.reply_scroll,
+                );
             }
             Self::Chat => conversation_labs::chat(ui, &mut state.conversation),
             Self::ChatList => conversation_labs::chat_list(ui, &mut state.conversation),
