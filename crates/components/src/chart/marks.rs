@@ -330,9 +330,13 @@ fn tooltip(ui: &Ui, chart: Id, mark: &Mark, tip: &Tip) {
         .inner_margin(Margin::symmetric(8, 4))
         .shadow(rusty_theme::shadow(&theme));
     let color = theme.canvas();
+    // .ui-tooltip: small medium text on lines 1.4 tall; the title is regular, the value strong.
     let regular = theme.font(tokens.font_size_sm, Weight::Regular);
+    let medium = theme.font(tokens.font_size_sm, Weight::Medium);
     let strong = theme.font(tokens.font_size_sm, Weight::Strong);
-    egui::Popup::new(
+    let line = (tokens.font_size_sm * 1.4).round();
+    let anchor = mark.hit.bounds();
+    let shown = egui::Popup::new(
         chart.with("tooltip"),
         ui.ctx().clone(),
         mark.hit.bounds(),
@@ -340,32 +344,100 @@ fn tooltip(ui: &Ui, chart: Id, mark: &Mark, tip: &Tip) {
     )
     .kind(egui::PopupKind::Tooltip)
     .open(true)
-    .gap(6.0)
+    // The Tooltip's `placement = 'top'` and 8px offset; egui flips it below without room above.
+    .align(egui::RectAlign::TOP)
+    .gap(8.0)
     .frame(frame)
     .interactable(false)
+    .width(280.0)
     .show(|ui| {
-        ui.style_mut().interaction.selectable_labels = false;
-        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-        if let Some(title) = &tip.title {
-            ui.label(
-                egui::RichText::new(title)
-                    .color(color.gamma_multiply(0.85))
-                    .font(regular.clone()),
-            );
+        // Each line is laid out by hand, `line` tall with its text centred (CSS half-leading);
+        // the swatch's bottom sits on the text's baseline (`vertical-align: baseline`).
+        let title = tip
+            .title
+            .as_ref()
+            .map(|title| crate::common::galley(ui, title, regular.clone()));
+        let label = crate::common::galley(ui, &tip.label, medium);
+        let value = crate::common::galley(ui, &tip.value, strong);
+        let second = 12.0 + label.size().x + 6.0 + value.size().x;
+        let width = title
+            .as_ref()
+            .map_or(second, |title| title.size().x.max(second));
+        let rows = if title.is_some() { 2.0 } else { 1.0 };
+        let (rect, _) = ui.allocate_exact_size(vec2(width, line * rows), Sense::hover());
+        let centred = |top: f32, height: f32| top + (line - height) / 2.0;
+        // Paints one text and names it for assistive technology, as a Label would.
+        let text = |ui: &mut Ui, at: Pos2, galley: std::sync::Arc<egui::Galley>, tint: Color32| {
+            let rect = Rect::from_min_size(at, galley.size());
+            let name = galley.text().to_owned();
+            ui.interact(
+                rect,
+                ui.scope_id().with(("tooltip-text", &name)),
+                Sense::hover(),
+            )
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
+            ui.painter().galley(at, galley, tint);
+        };
+        let mut top = rect.min.y;
+        if let Some(title) = title {
+            let y = centred(top, title.size().y);
+            text(ui, pos2(rect.min.x, y), title, color.gamma_multiply(0.85));
+            top += line;
         }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let (rect, _) = ui.allocate_exact_size(vec2(12.0, 8.0), Sense::hover());
-            ui.painter().rect_filled(
-                Rect::from_min_size(pos2(rect.min.x, rect.min.y), Vec2::splat(8.0)),
-                rusty_theme::radius(tokens.radius_xs),
-                mark.color,
-            );
-            ui.label(egui::RichText::new(&tip.label).color(color).font(regular));
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(&tip.value).color(color).font(strong));
+        let y = centred(top, label.size().y);
+        let baseline = y + label.rows.first().map_or(label.size().y, |row| {
+            row.pos.y + row.glyphs.first().map_or(row.size.y, |glyph| glyph.pos.y)
         });
+        ui.painter().rect_filled(
+            Rect::from_min_size(pos2(rect.min.x, baseline - 8.0), Vec2::splat(8.0)),
+            rusty_theme::radius(tokens.radius_xs),
+            mark.color,
+        );
+        let x = rect.min.x + 12.0;
+        let label_width = label.size().x;
+        text(ui, pos2(x, y), label, color);
+        let value_y = centred(top, value.size().y);
+        text(ui, pos2(x + label_width + 6.0, value_y), value, color);
     });
+    if let Some(shown) = shown {
+        paint_arrow(
+            ui.ctx(),
+            shown.response.layer_id,
+            shown.response.rect,
+            anchor,
+            &theme,
+        );
+    }
+}
+
+/// The tooltip's arrow (`.ui-tooltip__arrow`, a 4px border triangle): 8px wide and 4px deep,
+/// pointing from the panel's edge at the value's centre, down when the panel is above the value
+/// and up when it flipped below.
+fn paint_arrow(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    panel: Rect,
+    anchor: Rect,
+    theme: &Theme,
+) {
+    let radius = rusty_theme::radius(theme.tokens.radius_sm);
+    let inset = f32::from(radius.ne.max(radius.nw)) + 4.0;
+    let x = anchor.center().x.clamp(
+        panel.min.x + inset,
+        (panel.max.x - inset).max(panel.min.x + inset),
+    );
+    let points = if panel.max.y <= anchor.center().y {
+        let y = panel.max.y;
+        vec![pos2(x - 4.0, y), pos2(x + 4.0, y), pos2(x, y + 4.0)]
+    } else {
+        let y = panel.min.y;
+        vec![pos2(x - 4.0, y), pos2(x, y - 4.0), pos2(x + 4.0, y)]
+    };
+    ctx.layer_painter(layer).add(egui::Shape::convex_polygon(
+        points,
+        theme.text(),
+        egui::Stroke::NONE,
+    ));
 }
 
 #[cfg(test)]

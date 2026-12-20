@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, EventFilter, Galley, Id, Key, Painter, Pos2, Rect,
-    Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Options, Reference, XValue};
-use crate::Glyph;
 use crate::common::{focus_visible, galley, paint_focus_halo};
+use crate::{Glyph, ProseColumn, ProseRow, ProseTable};
 
 /// A drawn value, by its series' id and its place along the series.
 pub(crate) type Key2 = (String, usize);
@@ -25,6 +25,9 @@ pub(crate) struct Memory {
     pub current: Option<Key2>,
     pub dismissed: Option<Key2>,
     pub legend_focus: usize,
+    /// The series whose legend item is hovered or focused, or was just shown again, while it
+    /// shows: a line chart draws it last (RC-CHART-2.4).
+    pub highlight: Option<String>,
 }
 
 impl Memory {
@@ -78,6 +81,28 @@ pub(crate) struct LegendItem {
     pub id: String,
     pub label: String,
     pub color: Color32,
+    pub swatch: Swatch,
+}
+
+/// How a legend item's swatch draws its series (`.ui-chart-legend__swatch[data-swatch]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Swatch {
+    /// An 8px square, as bars, slices and scatter points fill.
+    Square,
+    /// An 18px line 2px thick, as a line chart draws a series.
+    Line,
+    /// [`Swatch::Line`] dashed, as a line chart draws a neutral series.
+    Dashed,
+}
+
+impl Swatch {
+    /// The swatch's box.
+    fn size(self) -> Vec2 {
+        match self {
+            Self::Square => Vec2::splat(8.0),
+            Self::Line | Self::Dashed => vec2(18.0, 2.0),
+        }
+    }
 }
 
 /// The table view's columns and rows; each row's first cell heads it.
@@ -124,7 +149,8 @@ pub(crate) fn show(
                 egui::Label::new(
                     egui::RichText::new(&summary)
                         .color(theme.muted())
-                        .font(theme.font(theme.tokens.font_size_md, Weight::Regular)),
+                        .font(theme.font(theme.tokens.font_size_md, Weight::Regular))
+                        .line_height(Some(theme.line_height(theme.tokens.font_size_md))),
                 )
                 .wrap(),
             );
@@ -132,7 +158,7 @@ pub(crate) fn show(
         if parts.empty {
             empty(ui, &theme);
         } else if memory.table {
-            table(ui, id, label, &(parts.table)(&memory), &theme);
+            table(ui, label, &(parts.table)(&memory));
         } else {
             if let Some(items) = &parts.legend {
                 legend(ui, id, items, &mut memory, &theme);
@@ -173,14 +199,17 @@ fn header(ui: &mut Ui, id: Id, label: &str, memory: &mut Memory, theme: &Theme) 
         theme.font(tokens.font_size_sm, Weight::Regular),
     );
     let icon = Size::Sm.icon_size(tokens);
-    // .ui-chart__view-toggle: padding 2px 8px, gap 4px, a 1px border.
+    // .ui-chart__view-toggle: padding 2px 8px, gap 4px, a 1px border around a line of small text.
     let toggle_size = vec2(
         8.0 + icon + 4.0 + text.size().x + 8.0 + 2.0,
-        (text.size().y.max(icon) + 4.0 + 2.0).round(),
+        theme.line_height(tokens.font_size_sm).max(icon) + 4.0 + 2.0,
     );
-    let height = title
-        .as_ref()
-        .map_or(toggle_size.y, |title| title.size().y.max(toggle_size.y));
+    // The title is a line of body text; the row is as tall as its taller item, both centred.
+    let height = if title.is_some() {
+        theme.line_height(tokens.font_size).max(toggle_size.y)
+    } else {
+        toggle_size.y
+    };
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     if let Some(title) = title {
         let pos = pos2(row.min.x, row.center().y - title.size().y / 2.0);
@@ -211,16 +240,11 @@ fn header(ui: &mut Ui, id: Id, label: &str, memory: &mut Memory, theme: &Theme) 
     } else {
         theme.canvas()
     };
-    let border = if memory.table {
-        theme.accent_ink()
-    } else {
-        theme.border()
-    };
     painter.rect(
         rect,
         corner,
         fill,
-        Stroke::new(1.0, border),
+        Stroke::new(1.0, theme.border()),
         StrokeKind::Inside,
     );
     let icon_rect = Rect::from_center_size(
@@ -266,10 +290,18 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
         .iter()
         .map(|item| galley(ui, &item.label, font.clone()))
         .collect();
-    // .ui-chart-legend__item: padding 2px 4px, an 8px swatch and 4px after it; gap 4px 12px.
+    // .ui-chart-legend__item: padding 2px 4px around a line of small text, the swatch and 4px
+    // after it; gap 4px 12px.
+    let line = theme.line_height(tokens.font_size_sm);
     let sizes: Vec<Vec2> = galleys
         .iter()
-        .map(|text| vec2(4.0 + 8.0 + 4.0 + text.size().x + 4.0, text.size().y + 4.0))
+        .zip(items)
+        .map(|(text, item)| {
+            vec2(
+                4.0 + item.swatch.size().x + 4.0 + text.size().x + 4.0,
+                line + 4.0,
+            )
+        })
         .collect();
     let width = ui.available_width();
     let mut places = Vec::with_capacity(sizes.len());
@@ -290,6 +322,7 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
         WidgetInfo::labeled(Role::Toolbar, true, "Legend")
     });
     let count = items.len();
+    memory.highlight = None;
     memory.legend_focus = memory.legend_focus.min(count.saturating_sub(1));
     let focused = (0..count).find(|index| ui.memory(|m| m.has_focus(group_id.with(index))));
     if let Some(index) = focused {
@@ -349,18 +382,22 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
             }
         }
         let shown = !memory.is_hidden(&item.id);
+        if shown && (response.hovered() || response.has_focus()) {
+            memory.highlight = Some(item.id.clone());
+        }
         let swatch_corner = rusty_theme::radius(tokens.radius_xs);
         paint_legend_item(
             ui,
             &response,
-            Vec2::splat(8.0),
+            item.swatch.size(),
             text,
             shown,
             theme,
-            &|painter, swatch| {
-                if shown {
+            &|painter, swatch| match item.swatch {
+                Swatch::Square if shown => {
                     painter.rect_filled(swatch, swatch_corner, item.color);
-                } else {
+                }
+                Swatch::Square => {
                     painter.rect_stroke(
                         swatch,
                         swatch_corner,
@@ -368,10 +405,27 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
                         StrokeKind::Inside,
                     );
                 }
+                // A hidden item's outline replaces the dashes with a solid 1px border all
+                // round, which on a 2px-tall swatch reads as a solid line.
+                Swatch::Dashed if shown => {
+                    let y = swatch.center().y;
+                    painter.extend(Shape::dashed_line(
+                        &[pos2(swatch.min.x, y), pos2(swatch.max.x, y)],
+                        Stroke::new(2.0, item.color),
+                        DASHED_BORDER.0,
+                        DASHED_BORDER.1,
+                    ));
+                }
+                Swatch::Line | Swatch::Dashed => {
+                    painter.rect_filled(swatch, CornerRadius::ZERO, item.color);
+                }
             },
         );
     }
 }
+
+/// The dash and gap of a 2px dashed border as Chromium draws it on an 18px edge.
+const DASHED_BORDER: (f32, f32) = (6.0, 6.0);
 
 /// Paints one legend item (`.ui-chart-legend__item`, padding 2px 4px, the swatch and 4px after
 /// it) over its response: the hover fill, the swatch that `paint_swatch` draws in its box, the
@@ -412,91 +466,25 @@ pub(super) fn paint_legend_item(
     }
 }
 
-/// The values as a table: a header row on the surface, each row headed by its first cell
+/// The values as a prose table named by the chart, each row headed by its first cell
 /// (RC-CHART-1.3).
-fn table(ui: &mut Ui, id: Id, label: &str, table: &Table, theme: &Theme) {
-    let tokens = theme.tokens;
-    let strong = theme.font(tokens.font_size, Weight::Strong);
-    let regular = theme.font(tokens.font_size, Weight::Regular);
-    let heads: Vec<_> = table
+fn table(ui: &mut Ui, label: &str, table: &Table) {
+    let columns = table
         .columns
         .iter()
-        .map(|text| galley(ui, text, strong.clone()))
-        .collect();
-    let cells: Vec<Vec<_>> = table
-        .rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .enumerate()
-                .map(|(column, text)| {
-                    galley(
-                        ui,
-                        text,
-                        if column == 0 {
-                            strong.clone()
-                        } else {
-                            regular.clone()
-                        },
-                    )
-                })
-                .collect()
-        })
-        .collect();
-    let columns = heads.len();
-    // .ui-prose-table th, td: padding 4px 8px, a 1px border.
-    let mut widths: Vec<f32> = heads.iter().map(|g| g.size().x + 16.0).collect();
-    for row in &cells {
-        for (column, cell) in row.iter().enumerate().take(columns) {
-            widths[column] = widths[column].max(cell.size().x + 16.0);
-        }
-    }
-    let row_height = ui.fonts_mut(|fonts| fonts.row_height(&regular)) + 8.0;
-    let total = vec2(widths.iter().sum(), row_height * (cells.len() + 1) as f32);
-    ScrollArea::horizontal()
-        .id_salt(id.with("table-scroll"))
-        .show(ui, |ui| {
-            let (frame, response) = ui.allocate_exact_size(total + vec2(1.0, 1.0), Sense::hover());
-            // Cell borders are centred on the cell edges: inset by half a border so the scroll
-            // area's clip keeps the outer ones whole.
-            let rect = frame.shrink(0.5);
-            access::widget_info(&response, &|| WidgetInfo::labeled(Role::Table, true, label));
-            let painter = ui.painter();
-            let border = Stroke::new(1.0, theme.border());
-            painter.rect_filled(
-                Rect::from_min_size(rect.min, vec2(total.x, row_height)),
-                CornerRadius::ZERO,
-                theme.surface(),
-            );
-            let mut y = rect.min.y;
-            let rows = std::iter::once(&heads).chain(cells.iter());
-            for (row_index, row) in rows.enumerate() {
-                let mut x = rect.min.x;
-                for (column, width) in widths.iter().enumerate() {
-                    let cell = Rect::from_min_size(pos2(x, y), vec2(*width, row_height));
-                    painter.rect_stroke(cell, CornerRadius::ZERO, border, StrokeKind::Middle);
-                    if let Some(text) = row.get(column) {
-                        let role = match (row_index, column) {
-                            (0, _) => Role::ColumnHeader,
-                            (_, 0) => Role::RowHeader,
-                            _ => Role::Cell,
-                        };
-                        let response =
-                            ui.interact(cell, id.with(("cell", row_index, column)), Sense::hover());
-                        access::widget_info(&response, &|| {
-                            WidgetInfo::labeled(role, true, text.text())
-                        });
-                        painter.galley(
-                            pos2(cell.min.x + 8.0, cell.center().y - text.size().y / 2.0),
-                            text.clone(),
-                            theme.text(),
-                        );
-                    }
-                    x += width;
-                }
-                y += row_height;
-            }
-        });
+        .enumerate()
+        .map(|(index, heading)| ProseColumn::new(heading).row_header(index == 0));
+    ui.add(
+        ProseTable::new(columns)
+            .name(label)
+            .text_size(Theme::of(ui).tokens.font_size)
+            .rows(
+                table
+                    .rows
+                    .iter()
+                    .map(|row| ProseRow::new(row.iter().cloned())),
+            ),
+    );
 }
 
 /// A tick on an axis: where it sits and its label.
@@ -505,7 +493,6 @@ pub(crate) struct Tick {
     pub label: String,
 }
 
-/// The widest of `labels` in the axis font, for the left margin (RC-CHART-4.6).
 /// Allocates a chart body `height` tall across the available width and returns it with its plot, inset
 /// by `(top, right, bottom, left)`; the plot keeps its left edge when the body is too narrow
 /// (RC-CHART-4.6).
@@ -514,7 +501,8 @@ pub(crate) fn plot_rect(
     height: f32,
     (top, right, bottom, left): (f32, f32, f32, f32),
 ) -> (Rect, Rect) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width().floor(), height), Sense::hover());
     let plot = Rect::from_min_max(
         pos2(rect.min.x + left, rect.min.y + top),
         pos2(
@@ -525,13 +513,17 @@ pub(crate) fn plot_rect(
     (rect, plot)
 }
 
+/// The widest of `labels` in the chart's body font, rounded up, for the left margin
+/// (RC-CHART-4.6).
 pub(crate) fn widest_label(ui: &Ui, labels: impl IntoIterator<Item = String>) -> f32 {
     let theme = Theme::of(ui);
-    let font = theme.font(theme.tokens.font_size_xs, Weight::Regular);
+    // ui-components measures the labels in the chart's own font, the body text, and rounds up.
+    let font = theme.font(theme.tokens.font_size, Weight::Regular);
     labels
         .into_iter()
         .map(|label| galley(ui, label, font.clone()).size().x)
         .fold(0.0, f32::max)
+        .ceil()
 }
 
 /// Where an axis runs.
@@ -562,32 +554,35 @@ pub(crate) fn paint_axis_in(
     let label_color = color.unwrap_or(theme.muted());
     let grid_stroke = Stroke::new(1.0, theme.border());
     let font = theme.font(theme.tokens.font_size_xs, Weight::Regular);
-    let crisp = |value: f32| value.round() + 0.5;
+    // As the SVG axis draws them: lines on the exact coordinates (a 1px line on a whole pixel
+    // spreads over the two pixels it straddles), a grid line from the axis across the plot at
+    // every tick, dashed 2 3 from the axis, then the axis line over the grid.
     match side {
         Side::Bottom => {
-            let y = crisp(plot.max.y);
+            let y = plot.max.y;
             for tick in ticks {
-                let x = crisp(tick.position);
-                // A grid line on the plot's edge would dash over the other axis's line.
-                if grid && x > plot.min.x + 1.0 {
+                let x = tick.position;
+                if grid {
                     painter.extend(Shape::dashed_line(
-                        &[pos2(x, plot.min.y), pos2(x, y)],
+                        &[pos2(x, y), pos2(x, plot.min.y)],
                         grid_stroke,
                         2.0,
                         3.0,
                     ));
                 }
                 painter.vline(x, y..=y + 4.0, line);
+                // `dominant-baseline: hanging` 8px below the axis puts the line box's top
+                // about 6px below it.
                 let text = galley(ui, &tick.label, font.clone());
                 painter.galley(pos2(x - text.size().x / 2.0, y + 6.0), text, label_color);
             }
             painter.hline(plot.min.x..=plot.max.x, y, line);
         }
         Side::Left => {
-            let x = crisp(plot.min.x);
+            let x = plot.min.x;
             for tick in ticks {
-                let y = crisp(tick.position);
-                if grid && y < plot.max.y - 1.0 {
+                let y = tick.position;
+                if grid {
                     painter.extend(Shape::dashed_line(
                         &[pos2(x, y), pos2(plot.max.x, y)],
                         grid_stroke,
@@ -596,9 +591,11 @@ pub(crate) fn paint_axis_in(
                     ));
                 }
                 painter.hline(x - 4.0..=x, y, line);
+                // `dominant-baseline: middle` centres the em box, which sits a pixel above the
+                // line box's centre.
                 let text = galley(ui, &tick.label, font.clone());
                 painter.galley(
-                    pos2(x - 8.0 - text.size().x, y - text.size().y / 2.0),
+                    pos2(x - 8.0 - text.size().x, y - text.size().y / 2.0 - 1.0),
                     text,
                     label_color,
                 );

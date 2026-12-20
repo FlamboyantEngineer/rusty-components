@@ -255,19 +255,23 @@ impl CalendarHeatmap {
             high,
             count: self.levels,
         };
+        // The scale of levels shows above the days, as a chart's legend does (RC-CHART-11.2).
+        if self.show_scale {
+            let states: Vec<DayState> = (0..=(last.days() - first.days()))
+                .map(|offset| self.state(first.add_days(offset)))
+                .collect();
+            Self::scale(ui, &levels, &states, &theme);
+        }
         let first_week = first.add_days(-i64::from(
             (first.weekday() + 7 - self.first_day_of_week) % 7,
         ));
         let weeks = ((last.days() - first_week.days()) / 7 + 1) as usize;
-        // Room for the weekday names (the widest plus 12) and 18 for the month names.
-        let left = (0..7)
-            .map(|row| {
-                galley(ui, first_week.add_days(row).weekday_name(), font.clone())
-                    .size()
-                    .x
-            })
-            .fold(0.0, f32::max)
-            + 12.0;
+        // Room for the weekday names (the widest, measured as the axes measure theirs, plus 12)
+        // and 18 for the month names.
+        let left = frame::widest_label(
+            ui,
+            (0..7).map(|row| first_week.add_days(row).weekday_name().to_owned()),
+        ) + 12.0;
         let top = 18.0;
         let gap = 2.0;
         let room = (ui.available_width() - left) / weeks as f32 - gap;
@@ -279,7 +283,7 @@ impl CalendarHeatmap {
         for row in [1, 3, 5] {
             let text = galley(ui, first_week.add_days(row).weekday_name(), font.clone());
             let y = rect.min.y + top + row as f32 * pitch + cell / 2.0 - text.size().y / 2.0;
-            painter.galley(pos2(rect.min.x, y), text, theme.muted());
+            painter.galley(pos2(rect.min.x + 4.0, y), text, theme.muted());
         }
         let mut months: Vec<(usize, Date)> = Vec::new();
         let mut marks = Vec::new();
@@ -351,9 +355,6 @@ impl CalendarHeatmap {
             };
             paint_square(painter, square, mark.color, border, *day, &theme);
         }
-        if self.show_scale {
-            Self::scale(ui, &levels, &states, &theme);
-        }
         marks::active_ref(&marks, state)
     }
 
@@ -386,44 +387,91 @@ impl CalendarHeatmap {
         if states.contains(&DayState::Absent) {
             items.push((theme.canvas(), DayState::Absent, "No data".to_owned()));
         }
+        // .ui-calendar-heatmap__legend: wrapping items of small text, gap 4px 12px; each a 14px
+        // swatch (12px and its border), 4px, then the label, on a line of small text.
         let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
-        let response = ui
-            .horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(12.0, 4.0);
-                for (fill, state, label) in items {
-                    let text = galley(ui, &label, font.clone());
-                    let size = vec2(12.0 + 4.0 + text.size().x, text.size().y.max(12.0));
-                    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-                    access::widget_info(&response, &|| {
-                        WidgetInfo::labeled(Role::ListItem, true, &label)
-                    });
-                    let square = Rect::from_min_size(
-                        pos2(rect.min.x, rect.center().y - 6.0),
-                        Vec2::splat(12.0),
-                    );
-                    paint_square(
-                        ui.painter(),
-                        square,
-                        fill,
-                        Stroke::new(1.0, theme.border()),
-                        state,
-                        theme,
-                    );
-                    ui.painter().galley(
-                        pos2(square.max.x + 4.0, rect.center().y - text.size().y / 2.0),
-                        text,
-                        theme.text(),
-                    );
-                }
-            })
-            .response;
+        let line = theme.line_height(theme.tokens.font_size_sm);
+        let texts: Vec<_> = items
+            .iter()
+            .map(|(_, _, label)| galley(ui, label, font.clone()))
+            .collect();
+        let width = ui.available_width();
+        let mut places = Vec::with_capacity(texts.len());
+        let (mut x, mut y) = (0.0_f32, 0.0_f32);
+        for text in &texts {
+            let size = vec2(14.0 + 4.0 + text.size().x, line);
+            if x > 0.0 && x + size.x > width {
+                x = 0.0;
+                y += line + 4.0;
+            }
+            places.push(Rect::from_min_size(pos2(x, y), size));
+            x += size.x + 12.0;
+        }
+        let (bar, response) = ui.allocate_exact_size(vec2(width, y + line), Sense::hover());
         access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::List, true, "Scale")
         });
+        for (((fill, state, label), text), place) in items.into_iter().zip(texts).zip(places) {
+            let rect = place.translate(bar.min.to_vec2());
+            let item = ui.interact(rect, response.id.with(&label), Sense::hover());
+            access::widget_info(&item, &|| WidgetInfo::labeled(Role::ListItem, true, &label));
+            let square =
+                Rect::from_min_size(pos2(rect.min.x, rect.center().y - 7.0), Vec2::splat(14.0));
+            paint_swatch(ui.painter(), square, fill, state, theme);
+            ui.painter().galley(
+                pos2(square.max.x + 4.0, rect.center().y - text.size().y / 2.0),
+                text,
+                theme.text(),
+            );
+        }
     }
 }
 
-/// A day's square: its fill and border, dashed when missing, faded when absent.
+/// A scale swatch: a box with a 1px border inside it and small corners, dashed when missing,
+/// faded when absent.
+fn paint_swatch(
+    painter: &egui::Painter,
+    square: Rect,
+    fill: Color32,
+    state: DayState,
+    theme: &Theme,
+) {
+    let corner = rusty_theme::radius(theme.tokens.radius_xs);
+    let border = Stroke::new(1.0, theme.border());
+    match state {
+        DayState::Missing => {
+            painter.rect_filled(square, corner, fill);
+            dashed_outline(painter, square.shrink(0.5), border);
+        }
+        DayState::Absent => {
+            painter.rect(
+                square,
+                corner,
+                theme.disabled(fill),
+                Stroke::new(1.0, theme.disabled(border.color)),
+                StrokeKind::Inside,
+            );
+        }
+        DayState::Value(_) => {
+            painter.rect(square, corner, fill, border, StrokeKind::Inside);
+        }
+    }
+}
+
+/// A rectangle's outline dashed 2 2, as `stroke-dasharray: 2 2` draws it.
+fn dashed_outline(painter: &egui::Painter, edge: Rect, border: Stroke) {
+    let outline = [
+        edge.left_top(),
+        edge.right_top(),
+        edge.right_bottom(),
+        edge.left_bottom(),
+        edge.left_top(),
+    ];
+    painter.extend(Shape::dashed_line(&outline, border, 2.0, 2.0));
+}
+
+/// A day's square as the SVG cell draws it: square corners and a 1px stroke on its edge,
+/// dashed when missing, the whole cell faded when absent.
 fn paint_square(
     painter: &egui::Painter,
     square: Rect,
@@ -432,19 +480,11 @@ fn paint_square(
     state: DayState,
     theme: &Theme,
 ) {
-    let corner = rusty_theme::radius(theme.tokens.radius_xs);
+    let corner = egui::CornerRadius::ZERO;
     match state {
         DayState::Missing => {
             painter.rect_filled(square, corner, fill);
-            let edge = square.shrink(0.5);
-            let outline = [
-                edge.left_top(),
-                edge.right_top(),
-                edge.right_bottom(),
-                edge.left_bottom(),
-                edge.left_top(),
-            ];
-            painter.extend(Shape::dashed_line(&outline, border, 2.0, 2.0));
+            dashed_outline(painter, square, border);
         }
         DayState::Absent => {
             painter.rect(
@@ -452,11 +492,11 @@ fn paint_square(
                 corner,
                 theme.disabled(fill),
                 Stroke::new(border.width, theme.disabled(border.color)),
-                StrokeKind::Inside,
+                StrokeKind::Middle,
             );
         }
         DayState::Value(_) => {
-            painter.rect(square, corner, fill, border, StrokeKind::Inside);
+            painter.rect(square, corner, fill, border, StrokeKind::Middle);
         }
     }
 }

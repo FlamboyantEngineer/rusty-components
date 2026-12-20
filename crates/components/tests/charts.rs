@@ -149,7 +149,77 @@ fn hovered_value_is_active() {
     harness.hover_at(bar.center());
     harness.run();
     assert_eq!(harness.state().active, Some(("pears".to_owned(), 2)));
-    let _ = harness.get_by_label("28");
+    let value = harness.get_by_label("28").rect();
+    assert!(
+        value.max.y <= bar.min.y - 8.0,
+        "the tooltip sits 8 px above the value, as the Tooltip places it"
+    );
+}
+
+/// The stroke color of the last point a frame painted.
+fn last_point_stroke(harness: &Harness<'_>) -> Option<egui::Color32> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Circle(circle) => Some(circle.stroke.color),
+            _ => None,
+        })
+        .next_back()
+}
+
+// RC-CHART-2.4: hovering a series' legend item draws that series over the others, in its own
+// color; leaving it restores the series order.
+#[test]
+fn legend_highlight_draws_the_series_last() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("levels", "Levels")
+                .series(LineSeries::new("first", "First", [(1.0, 4.0), (2.0, 6.0)]))
+                .series(LineSeries::new(
+                    "second",
+                    "Second",
+                    [(1.0, 5.0), (2.0, 3.0)],
+                ))
+                .show(ui);
+        });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let first = rusty_components::series_color(&theme, 0, None);
+    let second = rusty_components::series_color(&theme, 1, None);
+    assert_eq!(last_point_stroke(&harness), Some(second), "series order");
+    harness.get_by_role_and_label(Role::Button, "First").hover();
+    harness.run();
+    assert_eq!(last_point_stroke(&harness), Some(first), "highlighted last");
+    harness.hover_at(egui::pos2(630.0, 410.0));
+    harness.run();
+    assert_eq!(last_point_stroke(&harness), Some(second), "order restored");
+}
+
+// RC-CHART-1.3: the table view is a prose table named by the chart's title, as wide as the chart.
+#[test]
+fn table_view_is_a_named_prose_table() {
+    let mut harness = bar_harness(BarOrientation::Vertical);
+    harness
+        .get_by_role_and_label(Role::Button, "Show as table")
+        .click();
+    harness.run();
+    let figure = harness
+        .get_by_role_and_label(Role::Figure, "Crates sold")
+        .rect();
+    let _ = harness.get_by_role_and_label(Role::Table, "Crates sold");
+    let first = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Category")
+        .rect();
+    let last = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Pears")
+        .rect();
+    assert!(
+        (last.max.x - first.min.x - figure.width()).abs() <= 1.0,
+        "the columns span the chart's {figure:?}"
+    );
 }
 
 // RC-CHART-2.1, RC-CHART-2.2: legend toggles hide a series; the last shown one stays.
@@ -364,6 +434,12 @@ fn heatmap_days_are_named_and_moved_by_weeks() {
     let _ = harness.get_by_role_and_label(Role::Image, "Mar 4, 2026: Not recorded");
     let _ = harness.get_by_role_and_label(Role::Image, "Mar 9, 2026: No data");
     let _ = harness.get_by_role_and_label(Role::ListItem, "Not recorded");
+    // RC-CHART-11.2: the scale shows above the days, as a legend does.
+    let scale = harness.get_by_role_and_label(Role::List, "Scale").rect();
+    let day = harness
+        .get_by_role_and_label(Role::Image, "Mar 1, 2026: 0")
+        .rect();
+    assert!(scale.max.y < day.min.y, "{scale:?} above {day:?}");
     harness
         .get_by_role_and_label(Role::Image, "Mar 1, 2026: 0")
         .focus();
