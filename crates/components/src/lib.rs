@@ -86,9 +86,15 @@ mod command_palette;
 #[cfg(feature = "conversation")]
 mod comment_composer;
 #[cfg(feature = "conversation")]
+mod comment_composer_images;
+#[cfg(feature = "conversation")]
+mod comment_images;
+#[cfg(feature = "conversation")]
 mod comment_mentions;
 #[cfg(feature = "conversation")]
 mod comment_text;
+#[cfg(feature = "conversation")]
+mod comment_text_images;
 #[cfg(feature = "conversation")]
 mod comment_thread;
 mod common;
@@ -386,6 +392,17 @@ pub use comment_composer::{
     CommentComposer, CommentComposerResponse, MentionSearch, MentionSource, Submission,
 };
 #[cfg(feature = "conversation")]
+pub use comment_composer_images::{
+    CommentComposerImagesResponse, DroppedImage, ImageUpload, ImageUploadStatus,
+};
+#[cfg(feature = "conversation")]
+pub use comment_images::{
+    CommentImageData, CommentImageSegment, CommentImageSize, InvalidImageSource,
+    holds_pending_image, is_image_line, is_pending_image_source, parse_comment_images,
+    pending_image_id, pending_image_source, read_comment_image, serialize_comment_image,
+    settle_pending_images,
+};
+#[cfg(feature = "conversation")]
 pub use comment_mentions::{
     CommentTextSegment, MentionCandidate, MentionError, can_mention_at, mention_key,
     parse_mentions, serialize_mention,
@@ -393,9 +410,11 @@ pub use comment_mentions::{
 #[cfg(feature = "conversation")]
 pub use comment_text::{CommentFormat, CommentMention, CommentText, MentionCard};
 #[cfg(feature = "conversation")]
+pub use comment_text_images::ImageResolver;
+#[cfg(feature = "conversation")]
 pub use comment_thread::{
     ActivityKind, CommentAuthor, CommentThread, CommentThreadResponse, ReplyOptions, ThreadAction,
-    ThreadActivity, ThreadComment,
+    ThreadActivity, ThreadComment, ThreadComposerKey,
 };
 pub use common::{
     Tone,

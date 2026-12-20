@@ -159,6 +159,10 @@ name = "comment_composer"
 required-features = ["conversation"]
 
 [[test]]
+name = "comment_images"
+required-features = ["conversation"]
+
+[[test]]
 name = "comment_thread"
 required-features = ["conversation"]
 

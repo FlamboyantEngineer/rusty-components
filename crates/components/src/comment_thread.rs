@@ -11,10 +11,11 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Avatar, Badge, Button, CommentComposer, CommentFormat, CommentMention, CommentText,
-    ConfirmDialog, ConfirmOutcome, DropdownMenu, ExpandToggle, Glyph, InlineError, MentionSource,
-    MenuEntry, MenuItem, RelativeTime, Spinner, Submission, Tone, Variant,
-    menu_entries::show_entries, strings,
+    Avatar, Badge, Button, CommentComposer, CommentComposerImagesResponse, CommentFormat,
+    CommentImageData, CommentMention, CommentText, ConfirmDialog, ConfirmOutcome, DropdownMenu,
+    ExpandToggle, Glyph, ImageResolver, ImageUpload, InlineError, MentionSource, MenuEntry,
+    MenuItem, RelativeTime, Spinner, Submission, Tone, Variant, menu_entries::show_entries,
+    strings,
 };
 
 /// Who wrote a comment: a name, and optionally the initials and color key of their avatar.
@@ -268,6 +269,21 @@ pub struct CommentThreadResponse {
     pub cancel_activity: Option<String>,
     /// The activity row whose Retry was pressed, by key.
     pub retry_activity: Option<String>,
+    /// The composer whose add-image button was pressed: the host opens its chooser and puts the
+    /// images in with [`CommentThread::insert_images`] (RC-COMMENT-THREAD-3.6).
+    pub add_image: Option<ThreadComposerKey>,
+    /// What the reader did with images in the thread's composers: dropped files, retries and
+    /// uploads to stop.
+    pub images: CommentComposerImagesResponse,
+}
+
+/// One of a thread's composers: the reply box, or the editor of a comment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThreadComposerKey {
+    /// The reply box (or the new thread's first comment).
+    Reply,
+    /// The editor of the comment with this id.
+    Comment(String),
 }
 
 /// A comment's open editor.
@@ -363,6 +379,9 @@ pub struct CommentThread<'a> {
     reactions: Option<CommentReactions<'a>>,
     mention_card: Option<ThreadMentionCard<'a>>,
     composer: Option<ThreadComposer<'a>>,
+    images: Option<ImageResolver<'a>>,
+    uploads: &'a [ImageUpload],
+    insert: Option<(ThreadComposerKey, Vec<CommentImageData>)>,
 }
 
 impl<'a> CommentThread<'a> {
@@ -407,7 +426,31 @@ impl<'a> CommentThread<'a> {
             reactions: None,
             mention_card: None,
             composer: None,
+            images: None,
+            uploads: &[],
+            insert: None,
         }
+    }
+
+    /// Shows the images comments name and lets the reply box and each comment's editor take
+    /// images (`images`, RC-COMMENT-THREAD-3.6): `resolve` gives the address a source loads
+    /// from, as [`CommentText::images`] and [`CommentComposer::images`] take it.
+    pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
+        self.images = Some(resolve);
+        self
+    }
+
+    /// Where the uploads of the composers' pending images stand ([`CommentComposer::uploads`]).
+    pub fn uploads(mut self, uploads: &'a [ImageUpload]) -> Self {
+        self.uploads = uploads;
+        self
+    }
+
+    /// Puts `images` into the draft of composer `key` this frame
+    /// ([`CommentComposer::insert_images`]).
+    pub fn insert_images(mut self, key: ThreadComposerKey, images: Vec<CommentImageData>) -> Self {
+        self.insert = Some((key, images));
+        self
     }
 
     /// Names the group; "Comment thread" by default.
@@ -631,6 +674,8 @@ impl<'a> CommentThread<'a> {
             expanded: None,
             cancel_activity: None,
             retry_activity: None,
+            add_image: None,
+            images: CommentComposerImagesResponse::default(),
         };
 
         // Outcomes of edits and deletions the host reports (RC-COMMENT-THREAD-2.3, 2.4).
@@ -1141,8 +1186,15 @@ impl<'a> CommentThread<'a> {
                 if let Some(search) = self.mentions.as_mut() {
                     composer = composer.mentions(&mut **search);
                 }
+                composer = composer_images(
+                    composer,
+                    (self.images, self.uploads),
+                    &mut self.insert,
+                    &ThreadComposerKey::Reply,
+                );
                 let shown = composer.show(ui);
                 out.replied = shown.submitted;
+                take_image_events(out, ThreadComposerKey::Reply, shown.images);
             }
         }
     }
@@ -1277,6 +1329,9 @@ impl<'a> CommentThread<'a> {
                             if let Some(card) = self.mention_card.as_mut() {
                                 text = text.mention_card(&mut **card);
                             }
+                            if let Some(resolve) = self.images {
+                                text = text.images(resolve);
+                            }
                             ui.add(text);
                         }
                         if let Some(reactions) = self.reactions.as_mut() {
@@ -1358,7 +1413,15 @@ impl<'a> CommentThread<'a> {
         if let Some(search) = self.mentions.as_mut() {
             composer = composer.mentions(&mut **search);
         }
-        let shown = composer.show(ui);
+        let key = ThreadComposerKey::Comment(comment.id.clone());
+        composer = composer_images(
+            composer,
+            (self.images, self.uploads),
+            &mut self.insert,
+            &key,
+        );
+        let mut shown = composer.show(ui);
+        take_image_events(out, key, std::mem::take(&mut shown.images));
         if shown.changed {
             editor.failed = false;
         }
@@ -1578,4 +1641,38 @@ fn activity_row(ui: &mut Ui, id: egui::Id, row: &ThreadActivity, out: &mut Comme
             }
         });
     });
+}
+
+/// Gives a composer the thread's images, and the images to put into it this frame.
+fn composer_images<'c>(
+    mut composer: CommentComposer<'c>,
+    (images, uploads): (Option<ImageResolver<'c>>, &'c [ImageUpload]),
+    insert: &mut Option<(ThreadComposerKey, Vec<CommentImageData>)>,
+    key: &ThreadComposerKey,
+) -> CommentComposer<'c> {
+    if let Some(resolve) = images {
+        composer = composer.images(resolve).uploads(uploads);
+        if insert.as_ref().is_some_and(|(target, _)| target == key)
+            && let Some((_, images)) = insert.take()
+        {
+            composer = composer.insert_images(images);
+        }
+    }
+    composer
+}
+
+/// Adds what a composer reported about images to the thread's response.
+fn take_image_events(
+    out: &mut CommentThreadResponse,
+    key: ThreadComposerKey,
+    images: CommentComposerImagesResponse,
+) {
+    if images.add_image {
+        out.add_image = Some(key);
+    }
+    out.images.dropped.extend(images.dropped);
+    out.images.refused += images.refused;
+    out.images.retried.extend(images.retried);
+    out.images.dropped_uploads.extend(images.dropped_uploads);
+    out.images.add_image |= images.add_image;
 }

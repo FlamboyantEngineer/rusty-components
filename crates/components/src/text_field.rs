@@ -339,6 +339,16 @@ fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>) -> Re
             pills.look,
         );
         ui.painter().set(slot, Shape::Vec(shapes));
+        let pictures = crate::token_text::picture_rects(
+            &output.galley,
+            output.galley_pos,
+            text,
+            pills.tokens,
+            pills.look,
+        );
+        for (rect, uri) in pictures {
+            crate::token_text::paint_picture(ui, rect, uri, pills.look);
+        }
     }
     output.response.response
 }
