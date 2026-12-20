@@ -141,6 +141,9 @@ pub struct ChatParts<'a> {
     questions: Questions,
     references: Option<MessageReferenceResolver<'a>>,
     group_labels: Option<ToolGroupLabelsFn<'a>>,
+    math: bool,
+    #[cfg(feature = "math")]
+    math_renderer: Option<crate::MathRenderer<'a>>,
 }
 
 /// How question parts take answers.
@@ -174,6 +177,9 @@ impl<'a> ChatParts<'a> {
             questions: Questions::default(),
             references: None,
             group_labels: None,
+            math: true,
+            #[cfg(feature = "math")]
+            math_renderer: None,
         }
     }
 
@@ -225,6 +231,21 @@ impl<'a> ChatParts<'a> {
     /// The message still streams: a group of steps at its end runs.
     pub fn streaming(mut self, streaming: bool) -> Self {
         self.streaming = streaming;
+        self
+    }
+
+    /// Whether Markdown text typesets `$…$` and `$$…$$` as math, with the comments' rules
+    /// (RC-CHAT-PARTS-2.5): on by default; off keeps the dollars as text. Plain text never reads
+    /// math, nor does a build without the `math` feature.
+    pub fn math(mut self, math: bool) -> Self {
+        self.math = math;
+        self
+    }
+
+    /// Typesets math with `renderer` instead of [`crate::render_latex_math`].
+    #[cfg(feature = "math")]
+    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
+        self.math_renderer = Some(renderer);
         self
     }
 
@@ -357,6 +378,9 @@ impl<'a> ChatParts<'a> {
             questions: self.questions,
             references: self.references,
             group_labels: self.group_labels,
+            math: self.math,
+            #[cfg(feature = "math")]
+            math_renderer: self.math_renderer,
             citations,
             store,
             out: Outcome::default(),
@@ -460,6 +484,9 @@ struct Drawer<'d, 'a> {
     questions: Questions,
     references: Option<MessageReferenceResolver<'a>>,
     group_labels: Option<ToolGroupLabelsFn<'a>>,
+    math: bool,
+    #[cfg(feature = "math")]
+    math_renderer: Option<crate::MathRenderer<'a>>,
     citations: Cow<'d, [ChatSource]>,
     store: &'d mut ChatPartsExpansion,
     out: Outcome,
@@ -561,7 +588,19 @@ impl Drawer<'_, '_> {
         let response = match format {
             ChatTextFormat::Plain => plain_text(ui, part, self.references),
             ChatTextFormat::Markdown => {
-                let labels: Vec<String> = list_text_tokens(&part.text, &part.tokens)
+                #[cfg(feature = "math")]
+                let found = self
+                    .math
+                    .then(|| crate::markdown::math_tokens(&part.text, &part.tokens));
+                #[cfg(feature = "math")]
+                let tokens: &[MessageToken] = found.as_ref().map_or(&part.tokens, |f| &f.tokens);
+                #[cfg(not(feature = "math"))]
+                let tokens: &[MessageToken] = {
+                    // Without the `math` feature no text reads math.
+                    let _ = self.math;
+                    &part.tokens
+                };
+                let labels: Vec<String> = list_text_tokens(&part.text, tokens)
                     .into_iter()
                     .map(token_label)
                     .collect();
@@ -602,7 +641,14 @@ impl Drawer<'_, '_> {
                 };
                 let mut markdown = Markdown::new("text", part.text.as_str())
                     .citations(&self.citations)
-                    .tokens(&part.tokens);
+                    .tokens(tokens);
+                #[cfg(feature = "math")]
+                if let Some(found) = &found {
+                    markdown = markdown.math(crate::markdown::MarkdownMath {
+                        tokens: &found.math,
+                        renderer: self.math_renderer,
+                    });
+                }
                 if let Some(resolve) = self.references {
                     markdown = markdown.references(resolve);
                 }
