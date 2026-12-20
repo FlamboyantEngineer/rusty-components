@@ -2,6 +2,8 @@
 //! drawn as prose (`specs/MARKDOWN.md`, after ui-components' `Markdown`).
 
 mod headings;
+#[cfg(feature = "math")]
+mod math;
 mod parse;
 
 use std::{hash::Hash, sync::Arc};
@@ -17,6 +19,8 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 pub use headings::{list_markdown_headings, markdown_plain_text};
+#[cfg(feature = "math")]
+pub(crate) use math::{MarkdownMath, TokenMath};
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,
     MarkdownTable, parse_markdown,
@@ -105,6 +109,8 @@ pub struct Markdown<'a> {
     citations: &'a [ChatSource],
     tokens: &'a [MessageToken],
     references: Option<MessageReferenceResolver<'a>>,
+    #[cfg(feature = "math")]
+    math: MarkdownMath<'a>,
 }
 
 /// What a Markdown widget keeps between frames, in temp memory.
@@ -142,6 +148,9 @@ struct Context<'c, 'r> {
     pills: Vec<(String, TokenKind)>,
     /// The host's presentation of each pill that is a record reference, by position.
     chips: Vec<Option<(String, MessageReferencePresentation)>>,
+    /// The math among the pills.
+    #[cfg(feature = "math")]
+    math: MarkdownMath<'r>,
     /// A counter that keys the links, images and tables in drawing order.
     next: usize,
 }
@@ -168,7 +177,17 @@ impl<'a> Markdown<'a> {
             citations: &[],
             tokens: &[],
             references: None,
+            #[cfg(feature = "math")]
+            math: MarkdownMath::default(),
         }
+    }
+
+    /// Typesets the tokens among [`Markdown::tokens`] that stand for math, by the tokens' order
+    /// (RC-MARKDOWN-2.16).
+    #[cfg(feature = "math")]
+    pub(crate) fn math(mut self, math: MarkdownMath<'a>) -> Self {
+        self.math = math;
+        self
     }
 
     /// Draws the reference tokens among [`Markdown::tokens`] as record chips with what `resolve`
@@ -233,6 +252,8 @@ impl<'a> Markdown<'a> {
             citations: self.citations,
             pills,
             chips,
+            #[cfg(feature = "math")]
+            math: self.math,
             next: 0,
         };
         let inner = ui.scope_builder(
@@ -649,11 +670,19 @@ struct TextPiece {
     icons: Vec<ChipIcon>,
     menus: Vec<ChipMenu>,
     spans: Vec<ChipSpan>,
+    #[cfg(feature = "math")]
+    rooms: Vec<math::MathRoom>,
 }
 
 enum Piece {
     Text(TextPiece),
-    Image { src: String, alt: String },
+    Image {
+        src: String,
+        alt: String,
+    },
+    /// Display math, by the id that keeps its state.
+    #[cfg(feature = "math")]
+    Math(TokenMath, Id),
 }
 
 /// Lays inline nodes out and draws them, images between runs of text when they show; answers
@@ -678,6 +707,8 @@ fn draw_inlines(
                 icons,
                 menus,
                 spans,
+                #[cfg(feature = "math")]
+                rooms,
             }) => {
                 job.wrap.max_width = width;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
@@ -720,6 +751,8 @@ fn draw_inlines(
                 {
                     context.followed = Some(href);
                 }
+                #[cfg(feature = "math")]
+                math::paint_rooms(ui, (&galley, rect.min), &rooms, context.key());
                 ui.painter().galley(rect.min, galley, context.theme.text());
                 response = Some(response.map_or(text.clone(), |all: Response| all.union(text)));
             }
@@ -727,6 +760,11 @@ fn draw_inlines(
                 let key = context.key();
                 let image = Image::new(key, src, alt.clone()).fallback(alt);
                 let shown = image.show(ui).response;
+                response = Some(response.map_or(shown.clone(), |all: Response| all.union(shown)));
+            }
+            #[cfg(feature = "math")]
+            Piece::Math(token, id) => {
+                let shown = math::draw_display(ui, id, &token, context.math.renderer);
                 response = Some(response.map_or(shown.clone(), |all: Response| all.union(shown)));
             }
         }
@@ -778,6 +816,8 @@ fn layout_inlines(
     let mut icons: Vec<ChipIcon> = Vec::new();
     let mut menus: Vec<ChipMenu> = Vec::new();
     let mut spans: Vec<ChipSpan> = Vec::new();
+    #[cfg(feature = "math")]
+    let mut rooms: Vec<math::MathRoom> = Vec::new();
     let mut chars = 0;
     // The link being laid out: its index in `links`.
     let mut open_link: Vec<Option<usize>> = Vec::new();
@@ -799,6 +839,8 @@ fn layout_inlines(
             color,
             italics: style.italic,
             line_height: Some(size * line_height),
+            // Centered in a row that inline math makes taller; rows without it are unchanged.
+            valign: Align::Center,
             background: if code {
                 theme.surface()
             } else {
@@ -857,6 +899,45 @@ fn layout_inlines(
                     let text = match run {
                         TokenPiece::Text(text) => text,
                         TokenPiece::Token(index) => {
+                            #[cfg(feature = "math")]
+                            if let Some(token) = context.math.of(index) {
+                                let id = context.id.with(("math", index));
+                                let renderer = context.math.renderer;
+                                let typeset = math::typeset(ui, id, token, renderer);
+                                match typeset {
+                                    Some(_) if token.display && !in_link => {
+                                        if !job.text.is_empty() {
+                                            pieces.push(Piece::Text(TextPiece {
+                                                job: std::mem::take(&mut job),
+                                                links: std::mem::take(&mut links),
+                                                icons: std::mem::take(&mut icons),
+                                                menus: std::mem::take(&mut menus),
+                                                spans: std::mem::take(&mut spans),
+                                                rooms: std::mem::take(&mut rooms),
+                                            }));
+                                            chars = 0;
+                                        }
+                                        pieces.push(Piece::Math(token.clone(), id));
+                                    }
+                                    Some(typeset) => rooms.push(math::append_room(
+                                        ui,
+                                        id.with("laid"),
+                                        (typeset, token),
+                                        (&mut job, &mut chars),
+                                        &format(style, false),
+                                    )),
+                                    // `.ui-comment-text__math-source`: the source as written.
+                                    None => append(
+                                        &mut job,
+                                        &mut links,
+                                        &mut chars,
+                                        &open_link,
+                                        &context.pills[index].0,
+                                        format(style, false),
+                                    ),
+                                }
+                                continue;
+                            }
                             if let Some(Some((label, presentation))) = context.chips.get(index) {
                                 let base =
                                     token_format(theme, TokenKind::Reference, format(style, false));
@@ -1023,6 +1104,8 @@ fn layout_inlines(
                             icons: std::mem::take(&mut icons),
                             menus: std::mem::take(&mut menus),
                             spans: std::mem::take(&mut spans),
+                            #[cfg(feature = "math")]
+                            rooms: std::mem::take(&mut rooms),
                         }));
                         chars = 0;
                     }
@@ -1082,6 +1165,8 @@ fn layout_inlines(
             icons,
             menus,
             spans,
+            #[cfg(feature = "math")]
+            rooms,
         }));
     }
     let _ = tokens;

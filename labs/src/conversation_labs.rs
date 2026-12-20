@@ -8,17 +8,17 @@ use rusty_components::{
     ChatListParticipant, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
     ChatReadReceipts, ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps,
     ChatToolCall, ChatToolKind, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
-    ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentMention, CommentThread,
-    ComposerAction, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection, ComposerMessage,
-    ComposerOption, ComposerSelect, ComposerSuggestion, ComposerToggle, DeliveryPresentation,
-    Glyph, GroupOptions, GroupableMessage, ListLoading, MentionCandidate, MentionSearch, MenuEntry,
-    MenuItem, MessageComposer, MessageScroller, MessageToken, PlanStepStatus, PresenceStatus,
-    Reaction, ReactionBar, ReasoningFormat, ReasoningStatus, ReplyOptions, ScrollMode,
-    ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening, StatusLineActivity, StatusLineIcon,
-    StepsAction, Submission, Switch, ThreadActivity, ThreadComment, TimePlacement, TokenKind, Tone,
-    ToolApproval, ToolCallData, ToolCallStatus, ToolCallVariant, TranscriptEntry,
-    TranscriptMessage, TranscriptPresentation, TranscriptRow, group_chat_messages, parse_mentions,
-    serialize_mention,
+    ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentMention, CommentText,
+    CommentThread, ComposerAction, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
+    ComposerMessage, ComposerOption, ComposerSelect, ComposerSuggestion, ComposerToggle,
+    DeliveryPresentation, Glyph, GroupOptions, GroupableMessage, ListLoading, MentionCandidate,
+    MentionSearch, MenuEntry, MenuItem, MessageComposer, MessageScroller, MessageToken,
+    PlanStepStatus, PresenceStatus, Reaction, ReactionBar, ReasoningFormat, ReasoningStatus,
+    ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening,
+    StatusLineActivity, StatusLineIcon, StepsAction, Submission, Switch, TextField, ThreadActivity,
+    ThreadComment, TimePlacement, TokenKind, Tone, ToolApproval, ToolCallData, ToolCallStatus,
+    ToolCallVariant, TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow,
+    group_chat_messages, parse_mentions, serialize_mention,
 };
 
 use crate::section::{caption, section};
@@ -71,6 +71,8 @@ struct ThreadSamples {
     rich_reactions: Vec<Vec<Reaction>>,
     recent_emoji: Vec<String>,
     folded_long: bool,
+    math: Vec<ThreadComment>,
+    math_draft: String,
 }
 
 /// The lab's clock: comment times are written relative to it.
@@ -174,9 +176,37 @@ impl ThreadSamples {
             rich_reactions,
             recent_emoji: Vec::new(),
             folded_long: false,
+            math: math_comments(),
+            math_draft: MATH_DRAFT.to_owned(),
         }
     }
 }
+
+/// The math section's opening comments, in Markdown.
+fn math_comments() -> Vec<ThreadComment> {
+    let markdown = |id: &str, who: &str, text: &str, time: &str| {
+        ThreadComment::new(id, person(who), text)
+            .time(time)
+            .format(CommentFormat::Markdown)
+    };
+    vec![
+        markdown(
+            "q1",
+            "Ben Okafor",
+            "Scaling the recipe by $k$ scales the flour too: $m_f = k \\cdot 450\\,\\text{g}$. Does the rise time follow $t \\propto \\sqrt{k}$?",
+            "2025-12-15T09:00:00Z",
+        ),
+        markdown(
+            "q2",
+            "Ana Lopez",
+            "Not quite. The proof time is closer to\n\n$$t = t_0 \\left(1 + \\frac{\\Delta T}{10}\\right)^{-1}$$\n\nso it depends on the room, not $k$. Flour still costs $4 a bag.",
+            "2025-12-15T09:20:00Z",
+        ),
+    ]
+}
+
+/// The math playground's first text.
+const MATH_DRAFT: &str = "Inline $e^{i\\pi} + 1 = 0$, a price of $5, and display math:\n\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$";
 
 /// A sample person card for a mention chip (ui-components' `renderSampleCard`): people only.
 fn mention_card(ui: Option<&mut Ui>, mention: &CommentMention) -> bool {
@@ -568,6 +598,55 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 );
                 samples.rich_reactions.push(Vec::new());
             }
+        },
+    );
+    section(
+        ui,
+        "Math",
+        "Markdown comments typeset $…$ inline and $$…$$ on a line of their own; prices such as $4 stay text. Reply with math to see it typeset.",
+        |ui| {
+            let thread = CommentThread::new("lab-math", &samples.math)
+                .quote("Proof the dough until doubled")
+                .now(NOW)
+                .reply(ReplyOptions::default())
+                .width(460.0)
+                .show(ui);
+            if let Some(text) = thread.replied {
+                let id = format!("q{}", samples.math.len() + 1);
+                samples.math.push(
+                    ThreadComment::new(id, person("Ana Lopez"), text)
+                        .time("2025-12-15T12:00:00Z")
+                        .format(CommentFormat::Markdown)
+                        .editable(true, true),
+                );
+            }
+        },
+    );
+    section(
+        ui,
+        "Math playground",
+        "Type a comment: the first row reads it as Markdown with math, the second with math off, which keeps the dollars as text.",
+        |ui| {
+            ui.set_max_width(460.0);
+            TextField::new("Comment", &mut samples.math_draft)
+                .multiline(true)
+                .rows(3, Some(8))
+                .show(ui);
+            ui.add_space(8.0);
+            caption(ui, "Markdown with math");
+            ui.add(
+                CommentText::new(&samples.math_draft)
+                    .format(CommentFormat::Markdown)
+                    .id_salt("lab-math-on"),
+            );
+            ui.add_space(8.0);
+            caption(ui, "Math off");
+            ui.add(
+                CommentText::new(&samples.math_draft)
+                    .format(CommentFormat::Markdown)
+                    .math(false)
+                    .id_salt("lab-math-off"),
+            );
         },
     );
     section(
