@@ -1,5 +1,5 @@
 //! The animated glyphs of ui-components' tool calls (`tool-call-animated-*.tsx`, UIC-CHAT-39.10):
-//! a document that breaks up and assembles, a terminal printing, a magnifier reading, a globe
+//! an open book turning its pages, a document that breaks up and assembles, a terminal printing, a magnifier reading, a globe
 //! turning with links leaping off it and a wrench at work (RC-GLYPH-3). ui-components moves them
 //! with SVG animation elements; here each frame is computed from the same key times, values and
 //! splines, and its masks and clips are cut from the strokes.
@@ -20,6 +20,9 @@ const HOLD: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 /// A glyph that moves while a tool call runs (RC-GLYPH-3.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AnimatedGlyph {
+    /// The open book (`book-open`): a page lifted on the left lands, three pages turn from right
+    /// to left and a new page rises back to the lifted pose.
+    Book,
     /// The document (`file-text`) breaks up into pixels, then assembles from the top down.
     FileText,
     /// The terminal (`terminal`) blinks, prints three chunks of text in three fast bursts and its
@@ -35,7 +38,8 @@ pub enum AnimatedGlyph {
 
 impl AnimatedGlyph {
     /// Every animated glyph.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::Book,
         Self::FileText,
         Self::Terminal,
         Self::Search,
@@ -46,6 +50,7 @@ impl AnimatedGlyph {
     /// The provider name of the drawn glyph it stands for.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Book => "book-open",
             Self::FileText => "file-text",
             Self::Terminal => "terminal",
             Self::Search => "search",
@@ -57,6 +62,7 @@ impl AnimatedGlyph {
     /// The still glyph it stands for: what a host's replacement or reduced motion shows.
     pub fn still(self) -> Glyph {
         match self {
+            Self::Book => Glyph::BookOpen,
             Self::FileText => Glyph::FileBadgeText,
             Self::Terminal => Glyph::CommandLine,
             Self::Search => Glyph::MagnifyingGlass,
@@ -68,6 +74,7 @@ impl AnimatedGlyph {
     /// The length of one loop, in seconds.
     pub fn period(self) -> f32 {
         match self {
+            Self::Book => BOOK_LOOP,
             Self::FileText => 2.6,
             Self::Terminal => 1.725,
             Self::Search => 3.0,
@@ -81,6 +88,7 @@ impl AnimatedGlyph {
         let view = ViewBox::new(rect);
         let t = seconds.rem_euclid(self.period());
         match self {
+            Self::Book => book(painter, view, color, t),
             Self::FileText => file_text(painter, view, color, t),
             Self::Terminal => terminal(painter, view, color, t),
             Self::Search => search(painter, view, color, t),
@@ -163,6 +171,162 @@ fn stroke(
             true,
         );
     }
+}
+
+// The open book (`tool-call-animated-book.tsx`): the book-open glyph with one page lifted on the
+// left. A page turned by an angle about the spine keeps its outline, moved across by the angle's
+// cosine and raised by its sine; the book's lines behind it are cut away.
+
+/// How wide a page is, from the spine to its outer edge.
+const PAGE_WIDTH: f32 = 9.0;
+/// How far a standing page rises above the open pages at its outer edge.
+const PAGE_RISE: f32 = 3.0;
+/// The lifted page's angle at rest (127°), from lying open on the right (0) to the left (π).
+const REST_ANGLE: f32 = 127.0 * std::f32::consts::PI / 180.0;
+/// The book's 3.54 s loop.
+const BOOK_LOOP: f32 = 3.54;
+/// The turns of a loop: when each starts and ends, in seconds, and its angles. The lifted page
+/// lands, three pages turn a moment apart, then a new page rises to the rest pose.
+const PAGE_TURNS: [(f32, f32, f32, f32); 5] = [
+    (0.6, 0.9, REST_ANGLE, std::f32::consts::PI),
+    (1.1, 1.58, 0.0, std::f32::consts::PI),
+    (1.78, 2.26, 0.0, std::f32::consts::PI),
+    (2.46, 2.94, 0.0, std::f32::consts::PI),
+    (BOOK_LOOP - 0.4, BOOK_LOOP, 0.0, REST_ANGLE),
+];
+/// The right page's bottom edge from the spine out, then its top edge from the outer edge back,
+/// each two cubic curves `(u, y)`, `u` across from the spine.
+const PAGE_BOTTOM: [(f32, f32); 7] = [
+    (0.0, 20.292),
+    (1.592, 18.867),
+    (3.695, 18.0),
+    (6.0, 18.0),
+    (7.052, 18.0),
+    (8.062, 18.18),
+    (9.0, 18.512),
+];
+const PAGE_TOP: [(f32, f32); 7] = [
+    (9.0, 4.262),
+    (8.062, 3.93),
+    (7.052, 3.75),
+    (6.0, 3.75),
+    (3.695, 3.75),
+    (1.592, 4.617),
+    (0.0, 6.042),
+];
+/// How wide the cut around the lifted page is, as ui-components' mask stroke.
+const PAGE_CUT: f32 = 2.5;
+
+/// The lifted page's angle at `t`: a smooth start and stop through each turn, resting between.
+fn page_angle(t: f32) -> f32 {
+    let mut angle = REST_ANGLE;
+    for (start, end, from, to) in PAGE_TURNS {
+        if t < start {
+            break;
+        }
+        let progress = ((t - start) / (end - start)).clamp(0.0, 1.0);
+        angle = from + (to - from) * progress * progress * (3.0 - 2.0 * progress);
+    }
+    angle
+}
+
+/// The outline of the page turned `angle` about the spine, as path data.
+fn page_outline(angle: f32) -> String {
+    let (lift, across) = angle.sin_cos();
+    let point = |(u, y): (f32, f32)| {
+        format!(
+            "{} {}",
+            12.0 + u * across,
+            y - PAGE_RISE * u / PAGE_WIDTH * lift
+        )
+    };
+    let curves = |edge: &[(f32, f32); 7]| {
+        format!(
+            "C{} {} {}C{} {} {}",
+            point(edge[1]),
+            point(edge[2]),
+            point(edge[3]),
+            point(edge[4]),
+            point(edge[5]),
+            point(edge[6])
+        )
+    };
+    format!(
+        "M{}{}L{}{}Z",
+        point(PAGE_BOTTOM[0]),
+        curves(&PAGE_BOTTOM),
+        point(PAGE_TOP[0]),
+        curves(&PAGE_TOP)
+    )
+}
+
+/// Whether `point` lies inside the closed polygon `outline` (even-odd).
+fn is_inside(point: Pos2, outline: &[Pos2]) -> bool {
+    let mut inside = false;
+    let mut previous = outline[outline.len() - 1];
+    for &current in outline {
+        if (current.y > point.y) != (previous.y > point.y)
+            && point.x
+                < (previous.x - current.x) * (point.y - current.y) / (previous.y - current.y)
+                    + current.x
+        {
+            inside = !inside;
+        }
+        previous = current;
+    }
+    inside
+}
+
+/// Splits a polyline into finely spaced runs that keep out of `page` and its cut.
+fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
+    // The outline closed back to its start, the spine, for the distance to its edges.
+    let edges: Vec<Pos2> = page.iter().chain(page.first()).copied().collect();
+    let mut runs = vec![Vec::new()];
+    let mut keep = |point: Pos2| {
+        let hidden = is_inside(point, page) || distance_to(point, &edges) < PAGE_CUT / 2.0;
+        let run = runs.last_mut().expect("runs starts with one run");
+        if hidden {
+            if !run.is_empty() {
+                runs.push(Vec::new());
+            }
+        } else {
+            run.push(point);
+        }
+    };
+    for pair in points.windows(2) {
+        let steps = (pair[0].distance(pair[1]) / 0.2).ceil().max(1.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        for step in 0..steps as usize {
+            #[allow(clippy::cast_precision_loss)]
+            keep(pair[0].lerp(pair[1], step as f32 / steps));
+        }
+    }
+    if let Some(last) = points.last() {
+        keep(*last);
+    }
+    runs.into_iter().filter(|run| run.len() > 1).collect()
+}
+
+fn book(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
+    let page: Vec<Pos2> = path::flatten(&page_outline(page_angle(t)), 0.1)
+        .into_iter()
+        .flat_map(|subpath| subpath.points)
+        .collect();
+    let width = view.width(STROKE);
+    for part in Glyph::BookOpen.strokes() {
+        for subpath in path::flattened(part.d).iter() {
+            let mut points = subpath.points.clone();
+            if subpath.closed
+                && let Some(first) = points.first().copied()
+            {
+                points.push(first);
+            }
+            for run in behind_page(&points, &page) {
+                draw::polyline(painter, &view.points(&run), false, width, color, true);
+            }
+        }
+    }
+    draw::polyline(painter, &view.points(&page), true, width, color, true);
 }
 
 // The document: a page with lines of text, masked by a grid of 6 by 7 pixels of 3 units. Each
@@ -602,6 +766,36 @@ mod tests {
         assert!((scroll(0.8) + 2.0 * SCROLL / 3.0).abs() < 1e-4);
         assert!((scroll(1.0) + SCROLL).abs() < 1e-4);
         assert!((scroll(1.7) + SCROLL).abs() < 1e-4);
+    }
+
+    // RC-GLYPH-3.1: the book rests with its page lifted on the left, lands it, turns three pages
+    // from right to left a moment apart and raises a new page back to rest in its 3.54 s loop.
+    #[test]
+    fn the_book_turns_three_pages_and_comes_back_to_rest() {
+        assert!((page_angle(0.0) - REST_ANGLE).abs() < 1e-6);
+        assert!((page_angle(0.95) - std::f32::consts::PI).abs() < 1e-6);
+        for (start, end, _, _) in &PAGE_TURNS[1..4] {
+            assert!(page_angle(*start).abs() < 1e-6);
+            let middle = page_angle((start + end) / 2.0);
+            assert!((middle - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
+        }
+        assert!((page_angle(BOOK_LOOP) - REST_ANGLE).abs() < 1e-6);
+        assert!((AnimatedGlyph::Book.period() - BOOK_LOOP).abs() < 1e-6);
+    }
+
+    // RC-GLYPH-3.2: the lifted page hides the book's lines behind it.
+    #[test]
+    fn the_lifted_page_cuts_the_book_lines_behind_it() {
+        let page: Vec<Pos2> = path::flatten(&page_outline(REST_ANGLE), 0.1)
+            .into_iter()
+            .flat_map(|subpath| subpath.points)
+            .collect();
+        assert!(is_inside(pos2(10.0, 12.0), &page));
+        assert!(!is_inside(pos2(16.0, 12.0), &page));
+        let across = [pos2(2.0, 12.0), pos2(22.0, 12.0)];
+        let runs = behind_page(&across, &page);
+        assert_eq!(runs.len(), 2);
+        assert!(runs[0].last().unwrap().x < 6.0 && runs[1][0].x > 13.0);
     }
 
     #[test]
