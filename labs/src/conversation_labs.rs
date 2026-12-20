@@ -49,6 +49,7 @@ pub struct ConversationState {
     chat: Option<ChatSamples>,
     chat_lists: Option<ChatListSamples>,
     pub(crate) controller: Option<crate::chat_controller_lab::ControllerLab>,
+    pub(crate) reply_scroll: Option<crate::chat_reply_scroll_lab::ReplyScrollLab>,
     chat_lab: crate::chat_lab::ChatLab,
 }
 

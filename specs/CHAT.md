@@ -35,7 +35,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   stay the same. `can_retry` narrows Retry to the messages it accepts (`canRetry`).
 - **1.3** An assistant chat is the assistant preset's, else `assistant(…)`, else a chat with an
   assistant participant: it scrolls anchored, recalls `history` on Up and offers no React, Edit
-  or Delete.
+  or Delete. `pending` tells the transcript a reply runs (`replying`), so a steer does not glide
+  (RC-CHAT-TRANSCRIPT-1.5).
 - **1.4** Display: `show_avatars`, `show_author_names`, `time_placement` (footer by default),
   `activity_time_placement` for messages without written text, a time only on the last
   message of a group unless `shows_every_time`, `collapse_footer_time`, `variants` and

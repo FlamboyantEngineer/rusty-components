@@ -47,6 +47,7 @@ struct Host {
     reads: Vec<String>,
     escapes: u32,
     anchor: bool,
+    replying: bool,
     virtualized: bool,
     kept: Option<String>,
 }
@@ -68,8 +69,14 @@ fn host(count: usize) -> Host {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
+    harness_stepping(host, 1.0 / 4.0)
+}
+
+/// A harness whose frames are `step` seconds apart.
+fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
     Harness::builder()
         .with_size(vec2(600.0, 500.0))
+        .with_step_dt(step)
         .build_ui_state(
             |ui, host: &mut Host| {
                 let entries: Vec<TranscriptEntry> = host
@@ -90,6 +97,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .keep(host.kept.as_deref())
                     .height(host.height)
                     .has_older(host.has_older)
+                    .replying(host.replying)
                     .scroll_mode(if host.anchor {
                         ScrollMode::Anchor
                     } else {
@@ -358,7 +366,7 @@ fn holds_the_sent_message_while_the_reply_streams() {
     let mut reply = item("reply", "Ben", "Short");
     reply.status = ChatStatus::Streaming;
     harness.state_mut().items.push(reply);
-    harness.run_steps(6);
+    harness.run_steps(45);
     // The transcript starts at the top of the window, 300 points tall.
     let top =
         |harness: &Harness<'_, Host>| harness.get_by_label_contains("My question").rect().min.y;
@@ -414,4 +422,167 @@ fn rc_chat_transcript_2_7_actions_stay_while_the_pointer_is_on_them() {
             .count(),
         0
     );
+}
+
+/// The top of the message reading `text`, in window points.
+fn top_of(harness: &Harness<'_, Host>, text: &str) -> f32 {
+    harness.get_by_label_contains(text).rect().min.y
+}
+
+/// Turns motion on: `egui_kittest` turns it off, as reduced motion asks (RC-MOTION-1.3).
+fn with_motion(harness: &Harness<'_, Host>) {
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 1.0 / 12.0);
+}
+
+/// An anchored transcript of `count` notes, with motion, and the reader's question just sent.
+fn sent_question(count: usize) -> Harness<'static, Host> {
+    let mut host = host(count);
+    host.anchor = true;
+    let mut harness = harness_stepping(host, 1.0 / 60.0);
+    with_motion(&harness);
+    harness.run_steps(6);
+    harness
+        .state_mut()
+        .items
+        .push(item("mine", "Ana", "My question"));
+    harness
+}
+
+fn wheel(harness: &mut Harness<'_, Host>, delta: f32) {
+    harness.event(egui::Event::PointerMoved(egui::pos2(300.0, 150.0)));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: the sent message glides to the top, speeding up then slowing down,
+// with no jump button while it moves, and ends below the padding.
+#[test]
+fn glides_the_sent_message_to_the_top() {
+    let mut harness = sent_question(20);
+    harness.run_steps(1);
+    let start = top_of(&harness, "My question");
+    let mut tops = vec![start];
+    for _ in 0..40 {
+        harness.run_steps(1);
+        tops.push(top_of(&harness, "My question"));
+        if tops.len() == 6 {
+            assert!(
+                harness
+                    .query_by_role_and_label(Role::Button, "Jump to latest")
+                    .is_none()
+            );
+        }
+    }
+    let end = *tops.last().unwrap_or(&start);
+    assert!(end < 60.0 && start > end + 100.0, "{start} -> {end}");
+    let steps: Vec<f32> = tops.windows(2).map(|w| w[0] - w[1]).collect();
+    let fastest = steps.iter().copied().fold(0.0, f32::max);
+    assert!(steps[1] < fastest && fastest > 10.0, "{steps:?}");
+    assert!(steps.iter().all(|step| *step >= -0.5), "{steps:?}");
+    // Between 18 and 32 frames of 1/60 s: the glide lasts 292.5 to 520 ms.
+    let moving = steps.iter().filter(|step| **step > 0.5).count();
+    assert!((15..=32).contains(&moving), "{moving} {steps:?}");
+}
+
+// RC-CHAT-TRANSCRIPT-1.5, RC-MOTION-1.3: with reduced motion the sent message jumps to the top.
+#[test]
+fn jumps_with_reduced_motion() {
+    let mut harness = sent_question(20);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.0);
+    harness.run_steps(3);
+    assert!(top_of(&harness, "My question") < 60.0);
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: once the reader scrolls up out of the space below the message,
+// scrolling back down stops at the end of the conversation.
+#[test]
+fn scrolling_back_down_stops_at_the_conversation() {
+    let mut harness = sent_question(20);
+    harness.run_steps(45);
+    for _ in 0..6 {
+        wheel(&mut harness, 120.0);
+        harness.run_steps(2);
+    }
+    harness.run_steps(30);
+    for _ in 0..10 {
+        wheel(&mut harness, -400.0);
+        harness.run_steps(2);
+    }
+    harness.run_steps(30);
+    // The log is 300 points tall from the top of the window, with 12 points of padding.
+    let bottom = harness.get_by_label_contains("My question").rect().max.y;
+    assert!((bottom - (300.0 - 1.0 - 12.0)).abs() < 8.0, "{bottom}");
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a wheel turn during the glide stops it where the reader took over.
+#[test]
+fn the_reader_stops_the_glide() {
+    let mut harness = sent_question(20);
+    harness.run_steps(6);
+    wheel(&mut harness, 60.0);
+    harness.run_steps(40);
+    let top = top_of(&harness, "My question");
+    assert!(top > 100.0, "{top}");
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a reply taller than the space below the message is followed down.
+#[test]
+fn follows_a_reply_that_fills_the_view() {
+    let mut harness = sent_question(20);
+    let mut reply = item("reply", "Ben", "Start");
+    reply.status = ChatStatus::Streaming;
+    harness.state_mut().items.push(reply);
+    harness.run_steps(45);
+    let long = (0..40)
+        .map(|n| format!("Line {n} of a reply that keeps going."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if let Some(reply) = harness.state_mut().items.last_mut() {
+        reply.text = long;
+    }
+    harness.run_steps(10);
+    let bottom = harness.get_by_label_contains("Line 39").rect().max.y;
+    assert!(bottom <= 300.0 && bottom > 250.0, "{bottom}");
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a message that stops the running reply (a steer) keeps the view, and
+// the message held at the top, where they are; one sent after the reply completed, such as a
+// queued one, glides.
+#[test]
+fn a_steer_stays_and_a_queued_message_glides() {
+    let mut harness = sent_question(20);
+    let mut reply = item("reply", "Ben", "Half a reply");
+    reply.status = ChatStatus::Streaming;
+    harness.state_mut().items.push(reply);
+    harness.state_mut().replying = true;
+    harness.run_steps(45);
+    let held = top_of(&harness, "My question");
+    assert!(held < 60.0, "{held}");
+    let state = harness.state_mut();
+    if let Some(reply) = state.items.last_mut() {
+        reply.status = ChatStatus::Cancelled;
+    }
+    state.items.push(item("steer", "Ana", "Change of plan"));
+    let mut next = item("next", "Ben", "New reply");
+    next.status = ChatStatus::Streaming;
+    state.items.push(next);
+    harness.run_steps(45);
+    assert!((top_of(&harness, "My question") - held).abs() < 0.5);
+    assert!(top_of(&harness, "Change of plan") > held + 40.0);
+    let state = harness.state_mut();
+    if let Some(reply) = state.items.last_mut() {
+        reply.status = ChatStatus::Complete;
+    }
+    state.items.push(item("queued", "Ana", "Queued question"));
+    harness.run_steps(45);
+    assert!(top_of(&harness, "Queued question") < 60.0);
 }

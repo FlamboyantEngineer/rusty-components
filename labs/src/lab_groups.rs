@@ -308,6 +308,7 @@ impl Lab {
             | Self::ChatModelPicker
             | Self::ChatStream
             | Self::ChatController
+            | Self::ChatReplyScroll
             | Self::Chat
             | Self::ChatList
             | Self::Trace
