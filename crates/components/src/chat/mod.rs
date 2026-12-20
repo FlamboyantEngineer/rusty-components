@@ -1379,6 +1379,7 @@ impl<'a> Chat<'a> {
             .keep(kept.as_deref())
             .label(label)
             .scroll_mode(mode)
+            .replying(self.pending)
             .has_older(self.has_older)
             .loading_older(self.loading_older)
             .loading_initial(self.loading_initial)

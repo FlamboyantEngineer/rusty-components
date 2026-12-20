@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{ChatStatus, EntryKind, TranscriptEntry};
+use super::{ChatStatus, EntryKind, TranscriptEntry, glide::Glide};
 
 /// How the messages changed since last frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -127,6 +127,12 @@ pub(crate) struct Memory {
     pub(crate) offset: f32,
     pub(crate) following: bool,
     pub(crate) anchor: Option<String>,
+    /// The glide bringing the anchor to the top, or the end once the reply fills the view.
+    pub(crate) glide: Option<Glide>,
+    /// The space below the feed: the anchor's reserve, then what the view still shows of it.
+    pub(crate) kept_space: f32,
+    /// Whether a reply was running last frame, to tell a steer from a new turn.
+    pub(crate) was_replying: bool,
     /// The first message in view and its top's distance below the view's top.
     pub(crate) place: Option<(String, f32)>,
     pub(crate) viewport: f32,

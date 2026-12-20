@@ -1251,3 +1251,70 @@ fn rc_chat_1_11_faded_delivery_and_embedded_transcript() {
     assert_eq!(shown(false), 1);
     assert_eq!(shown(true), 0);
 }
+
+/// An assistant conversation of `count` turns, with motion on and frames 1/60 s apart, its last
+/// reply streaming while the host reports it pending.
+fn replying_assistant(count: usize) -> Harness<'static, Host> {
+    let mut messages: Vec<ChatMessageData> = (0..count)
+        .map(|n| {
+            message(
+                &format!("m{n}"),
+                Some(["me", "bot"][n % 2]),
+                &format!("2026-03-02T09:{:02}:00Z", n % 60),
+                &format!("Note {n}"),
+            )
+        })
+        .collect();
+    if let Some(last) = messages.last_mut() {
+        last.status = ChatStatus::Streaming;
+    }
+    let mut host = host(messages, ChatPreset::Assistant);
+    host.pending = true;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = people();
+                let _ = Chat::new("chat", &host.messages, &participants, "me")
+                    .preset(host.preset)
+                    .now(NOW)
+                    .placeholder("Write a message")
+                    .pending(host.pending)
+                    .show(ui);
+            },
+            host,
+        );
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 1.0 / 12.0);
+    harness.run_steps(8);
+    harness
+}
+
+/// The reader sends `text` after the running reply ends with `status`.
+fn send_after(harness: &mut Harness<'_, Host>, status: ChatStatus, text: &str) {
+    let host = harness.state_mut();
+    if let Some(last) = host.messages.last_mut() {
+        last.status = status;
+    }
+    host.messages
+        .push(message("sent", Some("me"), "2026-03-02T10:00:00Z", text));
+    harness.run_steps(45);
+}
+
+// RC-CHAT-1.3, RC-CHAT-TRANSCRIPT-1.5: Chat tells the transcript a reply runs while the host
+// reports it pending, so a message that stops it (a steer) stays at the bottom, while one sent
+// after the reply completed glides to the top.
+#[test]
+fn rc_chat_1_3_a_steer_does_not_glide() {
+    let mut steer = replying_assistant(20);
+    send_after(&mut steer, ChatStatus::Cancelled, "Change of plan");
+    let steered = steer.get_by_label_contains("Change of plan").rect().min.y;
+
+    let mut turn = replying_assistant(20);
+    send_after(&mut turn, ChatStatus::Complete, "Change of plan");
+    let glided = turn.get_by_label_contains("Change of plan").rect().min.y;
+    assert!(steered > glided + 150.0, "{steered} {glided}");
+}
