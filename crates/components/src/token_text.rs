@@ -152,13 +152,14 @@ fn pad_run(
     if lead > 0.0
         && let Some((at, second)) = chars.next()
     {
-        // A picture's room goes between the first two characters, in the box's face, so the row
-        // keeps its height: egui spaces letters only inside a section.
+        // The first character is the start padding. A picture's room rides on the second, in
+        // the box's face so the row keeps its height: egui adds a section's letter spacing
+        // before each of its characters, so the room lands between the two, inside the pill.
         let split = at + second.len_utf8();
-        let used = measure(&look.font, first) + measure(&look.font, second);
+        job.append(&run[..at], 0.0, spacer(look, measure, first, PILL_PAD));
         let mut format = TextFormat::simple(look.font.clone(), Color32::TRANSPARENT);
-        format.extra_letter_spacing = (PILL_PAD + lead - used).max(0.0);
-        job.append(&run[..split], 0.0, format);
+        format.extra_letter_spacing = (lead - measure(&look.font, second)).max(0.0);
+        job.append(&run[at..split], 0.0, format);
         job.append(&run[split..], 0.0, hidden.clone());
         return;
     }
@@ -395,6 +396,24 @@ mod tests {
         });
         output.textures_delta.clear();
         out.unwrap()
+    }
+
+    // RC-COMMENT-COMPOSER-3.4: a picture pill starts where the text before it ends, with its
+    // picture inside it.
+    #[test]
+    fn a_picture_pill_takes_no_room_before_it() {
+        let text = "The badge ![Badge|small](badge:1) sits";
+        let mut badge = token(text, "![Badge|small](badge:1)");
+        badge.shown = std::iter::once(badge.range.start + 2..badge.range.start + 7).collect();
+        badge.picture = Some("badge:1".to_owned());
+        let (galley, pills) = pills_at(text, std::slice::from_ref(&badge), 2000.0);
+        let space = &galley.rows[0].glyphs[9];
+        let gap = pills[0].left() - (space.pos.x + space.advance_width);
+        assert!(gap.abs() < 0.5, "gap before the pill: {gap}");
+        let label = &galley.rows[0].glyphs[12];
+        let room = label.pos.x - pills[0].left();
+        let want = PILL_PAD + picture_side(14.0) + PICTURE_GAP;
+        assert!((room - want).abs() < 0.5, "room before the label: {room}");
     }
 
     #[test]

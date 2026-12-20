@@ -664,7 +664,12 @@ impl<'a> CommentComposer<'a> {
 
                 // The draft's images, with their uploads and menus (RC-COMMENT-COMPOSER-3.4).
                 if let Some(pictures) = pictures {
-                    let list = image_list(ui, id.with("images"), &draft, pictures, can_act);
+                    let list = ui
+                        .allocate_ui(vec2(width, 0.0), |ui| {
+                            ui.set_max_width(width);
+                            image_list(ui, id.with("images"), &draft, pictures, can_act)
+                        })
+                        .inner;
                     if let Some((range, image)) = list.rewrite {
                         draft = rewrite_image(&draft, &range, image.as_ref());
                         if image.is_none() {

@@ -183,8 +183,9 @@ impl TextJob<'_, '_> {
     }
 
     /// Two transparent no-break spaces `width` wide together, in the run's face, as tall as
-    /// `height`: egui spaces letters only between the characters of a section, so the room goes
-    /// between the two.
+    /// `height`. egui adds a section's letter spacing before each of its characters but the
+    /// first of a paragraph, so the room rides on the second space alone, which keeps it between
+    /// the two and none before the first.
     fn spacer(&mut self, ui: &Ui, plain: &TextFormat, width: f32, height: f32) -> Range<usize> {
         // The pair as egui lays it out, which a glyph's own width can differ from.
         let pair = ui.fonts_mut(|f| {
@@ -198,11 +199,13 @@ impl TextJob<'_, '_> {
         });
         let mut format = plain.clone();
         format.color = egui::Color32::TRANSPARENT;
-        format.extra_letter_spacing = width - pair;
         if height > 0.0 {
             format.line_height = Some(height.max(plain.font_id.size));
         }
-        self.push("\u{a0}\u{a0}", format)
+        let first = self.push("\u{a0}", format.clone());
+        format.extra_letter_spacing = width - pair;
+        let second = self.push("\u{a0}", format);
+        first.start..second.end
     }
 
     fn mentions(&mut self, run: &str, plain: &TextFormat, chip: &TextFormat) {
@@ -490,6 +493,10 @@ mod tests {
                 "{}",
                 rects[0].width()
             );
+            // No room hides before the picture: it starts where the space before it ends.
+            let space = &galley.rows[0].glyphs[2];
+            let gap = rects[0].left() - (space.pos.x + space.advance_width);
+            assert!(gap.abs() < 0.5, "gap before the room: {gap}");
         });
         output.textures_delta.clear();
     }
