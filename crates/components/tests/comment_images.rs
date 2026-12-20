@@ -1,0 +1,313 @@
+//! Images in comments: the composer's add-image button, uploads, image menu and drops, and the
+//! images a comment's text shows, driven by role and label as a user would.
+
+use std::sync::Arc;
+
+use egui::{
+    ColorImage, Context, Role,
+    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
+};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+
+use rusty_components::{
+    CommentComposer, CommentFormat, CommentImageData, CommentImageSize, CommentText, ImageUpload,
+    ImageUploadStatus, pending_image_source, serialize_comment_image,
+};
+
+/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
+struct TestImages;
+
+impl ImageLoader for TestImages {
+    fn id(&self) -> &'static str {
+        "comment-image-test-images"
+    }
+
+    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+        let Some(size) = uri.strip_prefix("test://") else {
+            return Err(LoadError::NotSupported);
+        };
+        let mut parts = size.split('x').map(str::parse::<usize>);
+        match (parts.next(), parts.next()) {
+            (Some(Ok(w)), Some(Ok(h))) => Ok(ImagePoll::Ready {
+                image: Arc::new(ColorImage::filled([w, h], egui::Color32::BLUE)),
+            }),
+            _ => Err(LoadError::Loading("missing".to_owned())),
+        }
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+/// A file dropped in a test: a path and no bytes.
+#[derive(Debug)]
+struct TestFile(std::path::PathBuf);
+
+impl egui::DroppedFile for TestFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+}
+
+fn install(ctx: &Context) {
+    let id = egui::Id::unique("comment-image-test-loader");
+    if ctx.data(|d| d.get_temp::<bool>(id)).is_none() {
+        ctx.add_image_loader(Arc::new(TestImages));
+        ctx.data_mut(|d| d.insert_temp(id, true));
+    }
+}
+
+/// The host keeps `stored:<w>x<h>` sources.
+fn resolve(source: &str) -> Option<String> {
+    source
+        .strip_prefix("stored:")
+        .map(|size| format!("test://{size}"))
+}
+
+fn token(source: &str, alt: &str, size: Option<CommentImageSize>) -> String {
+    let mut image = CommentImageData::new(source, alt);
+    image.size = size;
+    serialize_comment_image(&image).unwrap()
+}
+
+#[derive(Default)]
+struct Host {
+    uploads: Vec<ImageUpload>,
+    insert: Vec<CommentImageData>,
+    add_pressed: u32,
+    retried: Vec<String>,
+    stopped: Vec<String>,
+    dropped: Vec<String>,
+    submitted: Option<String>,
+    draft: String,
+}
+
+fn harness(host: Host) -> Harness<'static, Host> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 700.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                install(ui.ctx());
+                let shown = CommentComposer::new("composer")
+                    .label("Reply")
+                    .width(480.0)
+                    .images(&resolve)
+                    .uploads(&host.uploads)
+                    .insert_images(std::mem::take(&mut host.insert))
+                    .show(ui);
+                if shown.images.add_image {
+                    host.add_pressed += 1;
+                }
+                host.retried.extend(shown.images.retried);
+                host.stopped.extend(shown.images.dropped_uploads);
+                host.dropped
+                    .extend(shown.images.dropped.into_iter().map(|d| d.id));
+                if shown.submitted.is_some() {
+                    host.submitted = shown.submitted;
+                }
+                host.draft = shown.draft;
+            },
+            host,
+        )
+}
+
+fn submit_enabled(harness: &Harness<'_, Host>) -> bool {
+    !harness
+        .get_by_role_and_label(Role::Button, "Comment")
+        .accesskit_node()
+        .is_disabled()
+}
+
+// RC-COMMENT-COMPOSER-3.2, RC-COMMENT-COMPOSER-3.3: the add-image button asks the host for files;
+// a pending image uploads with its progress and holds the submit back until the host stores it,
+// and the stored source replaces the pending one, keeping the host's alt text.
+#[test]
+fn added_images_upload_before_submitting() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Add image")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().add_pressed, 1);
+
+    harness.state_mut().insert = vec![CommentImageData::new(pending_image_source("u1"), "")];
+    harness.state_mut().uploads = vec![
+        ImageUpload::new("u1")
+            .status(ImageUploadStatus::Uploading(Some(0.4)))
+            .preview("test://40x30"),
+    ];
+    harness.run();
+    assert!(harness.state().draft.contains("pending-upload:u1"));
+    harness.get_by_label("Uploading image");
+    assert!(!submit_enabled(&harness));
+
+    harness.state_mut().uploads[0].status = ImageUploadStatus::Stored {
+        source: "stored:40x30".to_owned(),
+        alt: Some("Chart".to_owned()),
+    };
+    harness.run();
+    assert_eq!(harness.state().draft, "![Chart](stored:40x30)\n");
+    assert!(harness.query_by_label("Uploading image").is_none());
+    assert!(submit_enabled(&harness));
+    harness
+        .get_by_role_and_label(Role::Button, "Comment")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().submitted.as_deref(),
+        Some("![Chart](stored:40x30)\n")
+    );
+}
+
+// RC-COMMENT-COMPOSER-3.3: a failed upload shows the error with Retry, which the host hears.
+#[test]
+fn failed_uploads_offer_retry() {
+    let host = Host {
+        draft: format!("See {}", token(&pending_image_source("u2"), "", None)),
+        uploads: vec![ImageUpload::new("u2").status(ImageUploadStatus::Failed)],
+        ..Host::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 700.0))
+        .build_ui_state(
+            |ui, host: &mut Host| {
+                install(ui.ctx());
+                let shown = CommentComposer::new("failed")
+                    .label("Reply")
+                    .default_value(host.draft.clone())
+                    .images(&resolve)
+                    .uploads(&host.uploads)
+                    .show(ui);
+                host.retried.extend(shown.images.retried);
+            },
+            host,
+        );
+    harness.run();
+    harness.get_by_label_contains("could not be uploaded");
+    harness.get_by_label("Retry").click();
+    harness.run();
+    assert_eq!(harness.state().retried, vec!["u2".to_owned()]);
+}
+
+// RC-COMMENT-COMPOSER-3.4: the image's menu sets its size and removes it; removing a pending
+// image tells the host to stop its upload.
+#[test]
+fn the_menu_sizes_and_removes() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness.state_mut().insert = vec![CommentImageData::new("stored:40x30", "Plan")];
+    harness.run();
+    assert_eq!(harness.state().draft, "![Plan](stored:40x30)\n");
+    harness
+        .get_by_role_and_label(Role::Button, "Image options")
+        .click();
+    harness.run();
+    harness.get_by_label("Small").click();
+    harness.run();
+    assert_eq!(harness.state().draft, "![Plan|small](stored:40x30)\n");
+
+    harness.state_mut().insert = vec![CommentImageData::new(pending_image_source("u3"), "")];
+    harness.state_mut().uploads = vec![ImageUpload::new("u3")];
+    harness.run();
+    let menus = harness.get_all_by_role_and_label(Role::Button, "Image options");
+    menus.last().unwrap().click();
+    harness.run();
+    harness.get_by_label("Remove image").click();
+    harness.run();
+    assert!(!harness.state().draft.contains("pending-upload"));
+    assert_eq!(harness.state().stopped, vec!["u3".to_owned()]);
+}
+
+// RC-COMMENT-COMPOSER-3.2: image files dropped on the composer go into the draft as pending
+// images for the host to upload; other files are refused.
+#[test]
+fn dropped_images_go_in() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    let field = harness.get_by_role_and_label(Role::MultilineTextInput, "Reply");
+    field.hover();
+    harness.run();
+    harness
+        .input_mut()
+        .dropped_files
+        .push(Arc::new(TestFile("/tmp/diagram.png".into())));
+    harness
+        .input_mut()
+        .dropped_files
+        .push(Arc::new(TestFile("/tmp/notes.txt".into())));
+    harness.run();
+    assert_eq!(harness.state().dropped.len(), 1);
+    let id = &harness.state().dropped[0];
+    assert!(harness.state().draft.contains(&pending_image_source(id)));
+}
+
+/// Shows `text` with images.
+fn text_harness(text: String, format: CommentFormat) -> Harness<'static> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 800.0))
+        .build_ui(move |ui| {
+            install(ui.ctx());
+            ui.add(
+                CommentText::new(&text)
+                    .format(format)
+                    .images(&resolve)
+                    .id_salt("text"),
+            );
+        })
+}
+
+// RC-COMMENT-THREAD-3.6: each image that loads is a button named by its alt text that opens the
+// viewer; a source the host keeps nothing for shows its alt text.
+#[test]
+fn text_shows_images_and_opens_the_viewer() {
+    let text = format!(
+        "Look:\n{} {}\nThe mark {} sits inline. {}",
+        token("stored:80x40", "Wide", None),
+        token("stored:40x40", "Square", Some(CommentImageSize::Small)),
+        token("stored:20x20", "Mark", None),
+        token("https://example.com/a.png", "Outside picture", None),
+    );
+    let mut harness = text_harness(text, CommentFormat::Plain);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "View image: Wide");
+    harness.get_by_role_and_label(Role::Button, "View image: Square");
+    harness.get_by_role_and_label(Role::Button, "View image: Mark");
+    harness.get_by_label_contains("Outside picture");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "View image: Outside picture")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "View image: Square")
+        .click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Square");
+    harness.get_by_label("2 of 3");
+}
+
+// RC-COMMENT-THREAD-3.6: in Markdown, a line of images is a row of buttons too.
+#[test]
+fn markdown_rows_show_images() {
+    let text = format!(
+        "**Before**\n\n{}\n\nAfter",
+        token("stored:80x40", "Diagram", Some(CommentImageSize::Full)),
+    );
+    let mut harness = text_harness(text, CommentFormat::Markdown);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "View image: Diagram");
+    harness.get_by_label_contains("After");
+}

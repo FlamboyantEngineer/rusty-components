@@ -1460,6 +1460,7 @@ fn pill_tokens(message: &ComposerMessage) -> Vec<Token> {
             range: t.range.clone(),
             shown: vec![t.range.clone()],
             label: t.label.clone(),
+            picture: None,
         })
         .collect()
 }

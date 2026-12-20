@@ -81,3 +81,52 @@ classes and caller attributes.
   literal, and `@Ana` stays text. A backslash quotes a backslash, an `@` or the part's closer; a
   fresh unquoted opener starts a new token, so `@[First](oops and @[Ana](a)` mentions Ana. A code
   span may cross one line break; a blank line ends it. The runs always join back into the text.
+
+## RC-COMMENT-COMPOSER-3 Images
+
+egui has no promises or file chooser: the host opens its own chooser, stores files and reports
+each upload's state, as it reports submits.
+
+- **3.1** Image tokens: the draft names each image as `![alt|size](source)`, Markdown's image
+  syntax with an optional size word (`small`, `medium` or `full`) after a bar at the end of the alt
+  text. `source` is the host's own name for a stored image (an asset id, a file it keeps on disk),
+  a nonblank run of up to 2048 UTF-16 units without spaces, line breaks or control characters.
+  A backslash quotes `\`, `[`, `]` and `|` in the alt text and `\`, `(` and `)` in the source.
+  `serialize_comment_image` writes a token (line breaks in the alt text become spaces, the first
+  thousand characters kept) or answers `InvalidImageSource`; `parse_comment_images` splits text
+  into `Text` runs and `Image` segments that join back into it; a token in a code span, after a
+  backslash or with a break in its source or alt text stays text. A host or an agent writes
+  comments with images without the composer: an image alone on its line stands as a block at its
+  size, images sharing a line with only spaces between them form a row, and an image inside a
+  sentence sits in it at the text's height (RC-COMMENT-THREAD-3.6).
+- **3.2** Adding: with `images(resolve)`, the button row starts with an icon-only ghost button
+  with the `image` glyph (`Photo`), named and tipped "Add image"; a press reports
+  `images.add_image`, and the host puts the images its chooser answered with into the draft with
+  `insert_images`, on a line of their own at the caret. Image files dropped on the composer (by
+  extension: png, jpg, jpeg, gif, webp, bmp, svg, avif) go in the same way under pending sources
+  the composer names and reports in `images.dropped`; other files are counted in
+  `images.refused` and announced ("1 file is not an image this comment can take."). egui hands
+  over no pasted images, so paste is not ported.
+- **3.3** Uploads: until stored, an image's source is `pending_image_source(id)` and `uploads`
+  reports it as an `ImageUpload` of that id: `Uploading(share)` shows a small progress bar named
+  "Uploading image" (indeterminate without a share), `Failed` shows "The image could not be
+  uploaded." with Retry, reported in `images.retried`; a pending image with no upload, as after a
+  restart, shows the error without Retry. `Stored { source, alt }` writes the host's source in
+  place of the pending one, keeping the reader's size and alt text (the host's alt text when the
+  reader gave none). While the draft holds a pending image the submit button is disabled and the
+  chord submits nothing. A pending image that leaves the draft (removed, cut, cancelled) is
+  reported in `images.dropped_uploads` so the host stops its upload.
+- **3.4** Images in the draft: in the text box each image token is a pill showing its picture at
+  the text's height (the host's address for its source, or the upload's `preview` while
+  pending) and its alt text, without quoting or the size word; the caret steps over it and one
+  Backspace or Delete removes it whole, as a mention pill (2.2). Below the text box each image of
+  the draft has a row: a 32 px thumbnail (the image glyph while there is no picture), its alt
+  text or "Image", its upload state (3.3) or "Image unavailable" for a source `resolve` keeps
+  nothing for, and while the composer is editable a ghost menu button named "Image options" with
+  the sizes under "Size" as check items ("Small", "Medium", "Full width", the current one
+  checked; checking it again clears it), "Edit description", which shows an "Image description"
+  field with Save under the row (Enter or Save writes it), and "Remove image". Each change
+  rewrites the image's token.
+- **3.5** Sources the host keeps: `resolve(source)` is the only way an image's address reaches
+  the composer; a source it answers nothing for, such as a web address typed as a token, shows
+  its alt text and loads nothing.

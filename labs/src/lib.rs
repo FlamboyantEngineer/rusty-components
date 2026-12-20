@@ -19,6 +19,7 @@ mod chat_reply_scroll_lab;
 mod code_editor_labs;
 mod code_labs;
 mod collection_labs;
+mod comment_image_labs;
 mod conversation_labs;
 mod data_view_labs;
 mod display_labs;

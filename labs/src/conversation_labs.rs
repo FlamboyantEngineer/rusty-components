@@ -51,6 +51,7 @@ pub struct ConversationState {
     pub(crate) controller: Option<crate::chat_controller_lab::ControllerLab>,
     pub(crate) reply_scroll: Option<crate::chat_reply_scroll_lab::ReplyScrollLab>,
     chat_lab: crate::chat_lab::ChatLab,
+    images: crate::comment_image_labs::ImageLabState,
 }
 
 /// The comment thread samples' comments and states.
@@ -457,6 +458,7 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
             );
         },
     );
+    crate::comment_image_labs::composer_images(ui, &mut state.images);
 }
 
 /// The comment thread lab.
@@ -762,6 +764,7 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
             }
         },
     );
+    crate::comment_image_labs::thread_images(ui, &mut state.images);
 }
 
 /// Adds or removes the reader's reaction with `emoji`.
