@@ -2661,6 +2661,9 @@ fn record_parts(
 
 /// A message's parts: text with citations, pills and code, groups of steps, sources, files,
 /// code, diffs and approvals.
+/// The math section's reply.
+const MATH_REPLY: &str = "A circle of radius $r$ has area $A = \\pi r^2$, so doubling $r$ gives $4A$. Tiles cost $3 each.\n\n$$\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$$\n\nIn code, `$x$` stays as written.";
+
 pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
     let samples = state.parts.get_or_insert_with(PartsSamples::new);
     section(
@@ -2671,6 +2674,25 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
             let parts = samples.answer.clone();
             let response = rusty_components::ChatParts::new("answer", &parts).show(ui);
             record_parts(&mut samples.events, "answer", &response);
+        },
+    );
+    section(
+        ui,
+        "Math",
+        "Markdown messages typeset $…$ inline and $$…$$ on a line of their own, as comments do; prices such as $3 and code stay text. The second reply turns math off, which keeps the dollars as written.",
+        |ui| {
+            let parts = [rusty_components::ChatPart::Text(
+                rusty_components::ChatTextPart {
+                    text: MATH_REPLY.to_owned(),
+                    ..rusty_components::ChatTextPart::default()
+                },
+            )];
+            let _ = rusty_components::ChatParts::new("math", &parts).show(ui);
+            ui.add_space(12.0);
+            caption(ui, "Math off");
+            let _ = rusty_components::ChatParts::new("math-off", &parts)
+                .math(false)
+                .show(ui);
         },
     );
     crate::reference_lab::reference_links(ui, &mut state.reference_opened);

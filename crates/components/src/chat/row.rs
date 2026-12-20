@@ -167,6 +167,7 @@ pub(super) fn draw(
         let mut part_view = ChatParts::new(&message.id, &parts)
             .streaming(streaming)
             .text_format(chat.text_format)
+            .math(chat.math)
             .approvable(chat.commands.approve && drives_assistant(chat))
             .deniable(chat.commands.deny && drives_assistant(chat))
             .always_allowable(chat.commands.always && drives_assistant(chat))
@@ -180,6 +181,10 @@ pub(super) fn draw(
         }
         if let Some(resolve) = chat.references {
             part_view = part_view.references(resolve);
+        }
+        #[cfg(feature = "math")]
+        if let Some(renderer) = chat.math_renderer {
+            part_view = part_view.math_renderer(renderer);
         }
         if let Some(expands) = chat
             .expands_activity

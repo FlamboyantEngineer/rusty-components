@@ -46,6 +46,11 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   icon links and description; without `resolve`, or when it returns nothing, it draws as a pill of
   its label. Inside a Markdown link the chip drops its label link and icon links, so no link nests
   in another.
+- **2.5** Math: with the `math` feature, Markdown text reads `$…$` as inline math and `$$…$$` as
+  display math between its tokens, by the comments' rules (RC-COMMENT-THREAD-3.7), and draws them
+  as RC-MARKDOWN-2.16 says; math in code shows as written. Math is on by default; `.math(false)`
+  (also on `Chat`) keeps the dollars as text, plain text never reads math, and the composer is
+  unchanged. `.math_renderer` (also on `Chat`) typesets with the host's renderer.
 
 ## RC-CHAT-PARTS-3 Agent parts
 
