@@ -15,7 +15,7 @@ use egui::Ui;
 
 pub use channel::LinkedChannel;
 use channel::next_id;
-pub use state::{BusValue, ChannelState, Radix, StateStyle};
+pub use state::{BusValue, ChannelState, ClockEdge, Radix, StateStyle};
 pub use stream::ChannelStream;
 
 use super::frame::{self, Parts, Table};

@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use super::state::{Bus, BusValue, ChannelState, Radix, StateStyle, States};
+use super::state::{Bus, BusValue, ChannelState, ClockEdge, Radix, Sampling, StateStyle, States};
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
 
@@ -51,6 +51,8 @@ pub struct LinkedChannel {
     pub(crate) has_limits: bool,
     /// A state channel's states (RC-CHART-17).
     pub(crate) states: Option<States>,
+    /// Where the channel is sampled, from another channel's edges (RC-CHART-17.8).
+    pub(crate) sampling: Option<Sampling>,
     /// The fitted y range, found on first use and kept while the channel lives (UIC-CHART-1.5).
     home: OnceLock<(f64, f64)>,
 }
@@ -122,6 +124,7 @@ impl LinkedChannel {
             threshold: None,
             baseline: None,
             points: Vec::new(),
+            sampling: None,
         }
     }
 
@@ -221,6 +224,62 @@ impl LinkedChannel {
             }
         }
         self
+    }
+
+    /// Writes state names in their runs (the default), or leaves them to the axis, the readings
+    /// and the hover readout, where a trace's levels say enough, such as a data line's 0 and 1.
+    pub fn state_names(mut self, show: bool) -> Self {
+        if let Some(states) = &mut self.states {
+            states.names = show;
+        }
+        self
+    }
+
+    /// Marks where the channel is sampled: a point at each `edge` of the channel keyed `clock`,
+    /// `delay` later on the x axis (RC-CHART-17.8). Two data lines can follow one clock with
+    /// different edges and delays.
+    pub fn sampled_on(mut self, clock: impl Into<String>, edge: ClockEdge, delay: f64) -> Self {
+        self.sampling = Some(Sampling {
+            clock: clock.into(),
+            edge,
+            delay,
+        });
+        self
+    }
+
+    /// The x of each `edge` in `range`: where the trace crosses the middle of its fitted range,
+    /// at the sample for a state channel, interpolated for an amplitude (RC-CHART-17.8).
+    pub(crate) fn edges(&self, edge: ClockEdge, range: (f64, f64)) -> Vec<f64> {
+        let (low, high) = self.home();
+        let middle = f64::midpoint(low, high);
+        let held = self.states.is_some();
+        let window = self.window(range);
+        let mut found = Vec::new();
+        for pair in window.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if !a.y.is_finite() || !b.y.is_finite() {
+                continue;
+            }
+            let rising = a.y < middle && b.y > middle;
+            let falling = a.y > middle && b.y < middle;
+            let wanted = match edge {
+                ClockEdge::Rising => rising,
+                ClockEdge::Falling => falling,
+                ClockEdge::Both => rising || falling,
+            };
+            if !wanted {
+                continue;
+            }
+            let x = if held {
+                b.x
+            } else {
+                a.x + (middle - a.y) / (b.y - a.y) * (b.x - a.x)
+            };
+            if x >= range.0 && x <= range.1 {
+                found.push(x);
+            }
+        }
+        found
     }
 
     /// Adds samples after the last one: a stream's appends (RC-CHART-18.1). Samples are kept
@@ -645,6 +704,25 @@ pub(crate) fn next_id(taken: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-CHART-17.8: a clock's edges are where it crosses the middle of its levels.
+    #[test]
+    fn clock_edges_follow_the_chosen_edge() {
+        let clock = LinkedChannel::states(
+            "clk",
+            "Clock",
+            [ChannelState::new("0"), ChannelState::new("1")],
+            [(0.0, 0), (1.0, 1), (2.0, 0), (3.0, 1), (4.0, 1)],
+        );
+        let range = (0.0, 4.0);
+        assert_eq!(clock.edges(ClockEdge::Rising, range), vec![1.0, 3.0]);
+        assert_eq!(clock.edges(ClockEdge::Falling, range), vec![2.0]);
+        assert_eq!(clock.edges(ClockEdge::Both, range), vec![1.0, 2.0, 3.0]);
+        let ramp = LinkedChannel::new("v", "Voltage", [(0.0, 0.0), (2.0, 4.0), (4.0, 0.0)]);
+        let rising = ramp.edges(ClockEdge::Rising, range);
+        assert_eq!(rising.len(), 1);
+        assert!((rising[0] - 1.0).abs() < 1e-9, "{rising:?}");
+    }
 
     fn wave() -> LinkedChannel {
         LinkedChannel::new(

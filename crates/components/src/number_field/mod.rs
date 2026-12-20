@@ -405,11 +405,15 @@ impl<'a> NumberField<'a> {
 
         // The keys the field takes before the input sees them.
         let mut enter = false;
+        let mut submit = false;
         let mut escape = false;
         let mut step_key = None;
         if focused_before && editable {
             ui.input_mut(|input| {
                 enter = input.consume_key(Modifiers::NONE, Key::Enter);
+                // Control+Enter submits what holds the field: read the draft first, and leave
+                // the key to the submit (RC-NUMBER-FIELD-2.1).
+                submit = input.modifiers.command && input.key_pressed(Key::Enter);
                 escape = input.consume_key(Modifiers::NONE, Key::Escape);
                 if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
                     step_key = Some(true);
@@ -514,7 +518,7 @@ impl<'a> NumberField<'a> {
 
         // Reads the draft: Enter commits, focus leaving commits (RC-NUMBER-FIELD-2.1).
         let left = response.lost_focus() && editable;
-        if (enter || left)
+        if (enter || submit || left)
             && let Ok(typed) = parsed
         {
             if draft.edited {

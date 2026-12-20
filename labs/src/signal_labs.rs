@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use egui::Ui;
 use rusty_components::{
-    BusValue, Button, ChannelState, ChannelStream, ChartCursor, LinkedChannel, LinkedLayout,
-    LinkedLineChart, Radix, SegmentedChoice, StateStyle, Switch, Tone,
+    BusValue, Button, ChannelState, ChannelStream, ChartCursor, ClockEdge, LinkedChannel,
+    LinkedLayout, LinkedLineChart, Radix, SegmentedChoice, StateStyle, Switch, Tone,
 };
 
 use crate::section::{row, section};
@@ -225,7 +225,7 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
     section(
         ui,
         "SPI bus",
-        "Two SPI transfers in rows: the clock, chip select (active low), each data line's bits and the bytes decoded from them. Decoded rows mark the start and stop of each transfer and name the acknowledgement byte. Choose how values are written, or right-click a decoded row's name.",
+        "Two SPI transfers in rows: the clock, chip select (active low), each data line's bits and the bytes decoded from them. Decoded rows mark the start and stop of each transfer and name the acknowledgement byte. Points mark where each data line is read: MOSI on the clock's rising edge, MISO 0.15 µs after it. Choose how values are written, or right-click a decoded row's name.",
         |ui| {
             row(ui, |ui| {
                 ui.add(SegmentedChoice::new(
@@ -245,6 +245,27 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
                 .format_x(|value| format!("{value:.1} µs"))
                 .x_label("Time");
             for channel in spi(radix) {
+                chart = chart.channel(channel);
+            }
+            chart.show(ui);
+        },
+    );
+    section(
+        ui,
+        "I2C bus",
+        "One I2C transaction at 100 kHz: a write of register 0x10 to device 0x50, then a repeated start and a one-byte read ended by NACK. SDA is read in the middle of each SCL high, 2.5 µs after the rising edge; the decoded row names start, address, direction, ACK, NACK and stop, shortened to a letter where a name does not fit until you zoom in.",
+        |ui| {
+            let radix = [Radix::Hex, Radix::Dec, Radix::Bin][state.radix.min(2)];
+            let mut chart = LinkedLineChart::new("signals-i2c", "I2C transaction")
+                .layout(LinkedLayout::Rows)
+                .default_cursors(vec![
+                    ChartCursor::new("A", 17.5),
+                    ChartCursor::new("B", 97.5),
+                ])
+                .show_readings(state.readings)
+                .format_x(|value| format!("{value:.1} µs"))
+                .x_label("Time");
+            for channel in i2c(radix) {
                 chart = chart.channel(channel);
             }
             chart.show(ui);
@@ -367,7 +388,7 @@ fn spi(radix: Radix) -> Vec<LinkedChannel> {
         ]
     };
     vec![
-        LinkedChannel::states("clk", "CLK", bit_states(), clock),
+        LinkedChannel::states("clk", "CLK", bit_states(), clock).state_names(false),
         LinkedChannel::states(
             "cs",
             "CS",
@@ -377,7 +398,11 @@ fn spi(radix: Radix) -> Vec<LinkedChannel> {
             ],
             select,
         ),
-        LinkedChannel::states("mosi", "MOSI", bit_states(), mosi),
+        // Mode 0: both lines are read on the clock's rising edge; MISO a little later, as its
+        // device answers after a delay.
+        LinkedChannel::states("mosi", "MOSI", bit_states(), mosi)
+            .state_names(false)
+            .sampled_on("clk", ClockEdge::Rising, 0.0),
         LinkedChannel::bus("mosi-bytes", "MOSI data", 8, marks(), mosi_bus).radix(radix),
         LinkedChannel::states(
             "miso",
@@ -388,8 +413,116 @@ fn spi(radix: Radix) -> Vec<LinkedChannel> {
                 ChannelState::new("Hi-Z").floating(true),
             ],
             miso,
-        ),
+        )
+        .state_names(false)
+        .sampled_on("clk", ClockEdge::Rising, 0.15),
         LinkedChannel::bus("miso-bytes", "MISO data", 8, marks(), miso_bus).radix(radix),
+    ]
+}
+
+/// The marks of a decoded I2C row, by index.
+const I2C_START: usize = 0;
+const I2C_WRITE: usize = 1;
+const I2C_READ: usize = 2;
+const I2C_ACK: usize = 3;
+const I2C_NACK: usize = 4;
+const I2C_STOP: usize = 5;
+
+/// Builds an I2C capture: SCL and SDA levels and the decoded row, one bit 10 µs.
+#[derive(Default)]
+struct I2c {
+    at: f64,
+    scl: Vec<(f64, usize)>,
+    sda: Vec<(f64, usize)>,
+    decoded: Vec<(f64, BusValue)>,
+}
+
+impl I2c {
+    /// A start (or repeated start): SDA falls while SCL is high.
+    fn start(&mut self) {
+        let t = self.at;
+        self.decoded.push((t, BusValue::Mark(I2C_START)));
+        self.sda.push((t + 1.0, 1));
+        self.scl.push((t + 5.0, 1));
+        self.sda.push((t + 7.5, 0));
+        self.scl.push((t + 10.0, 0));
+        self.at += 10.0;
+    }
+
+    /// One bit: SDA set while SCL is low, held through the SCL high.
+    fn bit(&mut self, high: bool) {
+        let t = self.at;
+        self.sda.push((t + 1.0, usize::from(high)));
+        self.scl.push((t + 5.0, 1));
+        self.scl.push((t + 10.0, 0));
+        self.at += 10.0;
+    }
+
+    /// `count` bits of `value`, most significant first, decoded as one value.
+    fn value(&mut self, value: u64, count: u32) {
+        self.decoded.push((self.at, BusValue::Value(value)));
+        for bit in (0..count).rev() {
+            self.bit((value >> bit) & 1 == 1);
+        }
+    }
+
+    /// A one-bit field decoded as a mark: direction, ACK or NACK.
+    fn mark(&mut self, high: bool, mark: usize) {
+        self.decoded.push((self.at, BusValue::Mark(mark)));
+        self.bit(high);
+    }
+
+    /// A stop: SDA rises while SCL is high.
+    fn stop(&mut self) {
+        let t = self.at;
+        self.decoded.push((t, BusValue::Mark(I2C_STOP)));
+        self.sda.push((t + 1.0, 0));
+        self.scl.push((t + 5.0, 1));
+        self.sda.push((t + 7.5, 1));
+        self.decoded.push((t + 10.0, BusValue::Idle));
+        self.at += 10.0;
+    }
+}
+
+/// A register write then a one-byte read, through a repeated start, as I2C rows.
+fn i2c(radix: Radix) -> Vec<LinkedChannel> {
+    let mut bus = I2c {
+        at: 5.0,
+        scl: vec![(0.0, 1)],
+        sda: vec![(0.0, 1)],
+        decoded: vec![(0.0, BusValue::Idle)],
+    };
+    bus.start();
+    bus.value(0x50, 7);
+    bus.mark(false, I2C_WRITE);
+    bus.mark(false, I2C_ACK);
+    bus.value(0x10, 8);
+    bus.mark(false, I2C_ACK);
+    bus.start();
+    bus.value(0x50, 7);
+    bus.mark(true, I2C_READ);
+    bus.mark(false, I2C_ACK);
+    bus.value(0x5A, 8);
+    bus.mark(true, I2C_NACK);
+    bus.stop();
+    let close = bus.at + 5.0;
+    bus.scl.push((close, 1));
+    bus.sda.push((close, 1));
+    bus.decoded.push((close, BusValue::Idle));
+    let marks = vec![
+        ChannelState::new("Start").tone(Tone::Info),
+        ChannelState::new("W"),
+        ChannelState::new("R"),
+        ChannelState::new("ACK").tone(Tone::Success),
+        ChannelState::new("NACK").tone(Tone::Warning),
+        ChannelState::new("Stop"),
+    ];
+    vec![
+        LinkedChannel::states("scl", "SCL", bit_states(), bus.scl).state_names(false),
+        LinkedChannel::states("sda", "SDA", bit_states(), bus.sda)
+            .state_names(false)
+            .sampled_on("scl", ClockEdge::Rising, 2.5),
+        LinkedChannel::bus("sda-bytes", "SDA data", 8, marks, bus.decoded).radix(radix),
     ]
 }
 

@@ -3,7 +3,7 @@
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2};
 use rusty_theme::{Theme, Weight};
 
-use super::super::channel::Sample;
+use super::super::channel::{LinkedChannel, Sample};
 use super::super::state::{Radix, StateStyle, States};
 use crate::chart::series_color;
 use crate::chart::viewport::Axis;
@@ -130,6 +130,9 @@ fn steps(
         } else {
             painter.line_segment(line, Stroke::new(1.5, tint));
         }
+        if !states.names {
+            continue;
+        }
         let text = galley(ui, &states.list[state].label, font.clone());
         if text.size().x + 8.0 <= width {
             // The name sits just above its level, or below it at the plot's top.
@@ -164,7 +167,11 @@ fn segments(
         let (tint, label, floating) = match (run.state, run.value, states.bus) {
             (Some(state), _, _) => (
                 color_of(states, state, theme, color),
-                states.list[state].label.clone(),
+                if states.names {
+                    states.list[state].label.clone()
+                } else {
+                    String::new()
+                },
                 states.list[state].floating,
             ),
             (None, Some(value), Some(bus)) => {
@@ -204,8 +211,15 @@ fn segments(
             tint.gamma_multiply(0.15),
             Stroke::new(1.0, tint),
         ));
-        let text = galley(ui, &label, font.clone());
-        if text.size().x + 2.0 * point + 4.0 <= width {
+        // A name too long for its segment shortens to its first letter (A for ACK).
+        let fits = |text: &std::sync::Arc<egui::Galley>| text.size().x + 2.0 * point + 4.0 <= width;
+        let mut text = galley(ui, &label, font.clone());
+        if !fits(&text)
+            && let Some(first) = label.chars().next()
+        {
+            text = galley(ui, first.to_string(), font.clone());
+        }
+        if fits(&text) {
             // Centred in what is visible of the segment, so a long run keeps its name in view.
             let from = run.from.max(clip.min.x);
             let to = run.to.min(clip.max.x);
@@ -218,6 +232,49 @@ fn segments(
                 text,
                 theme.text(),
             );
+        }
+    }
+}
+
+/// Paints a point where `channel` is sampled: at each chosen edge of its clock channel, moved by
+/// its delay, on the level the channel holds there; none on a floating state or a gap
+/// (RC-CHART-17.8).
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn sampling(
+    ui: &Ui,
+    painter: &Painter,
+    channels: &[std::sync::Arc<LinkedChannel>],
+    channel: &LinkedChannel,
+    x: &Axis,
+    y: &Axis,
+    color: Color32,
+) {
+    let Some(sampling) = &channel.sampling else {
+        return;
+    };
+    let Some(clock) = channels.iter().find(|other| other.id == sampling.clock) else {
+        return;
+    };
+    let theme = Theme::of(ui);
+    let range = (x.domain.0 - sampling.delay, x.domain.1 - sampling.delay);
+    let edges = clock.edges(sampling.edge, range);
+    // Points closer than 4 px crowd into a bar: draw none until the reader zooms in.
+    if edges.len() as f32 > (x.range.1 - x.range.0).abs() / 4.0 {
+        return;
+    }
+    for edge in edges {
+        let at = edge + sampling.delay;
+        let Some(reading) = channel.sample_at(at, x.scale) else {
+            continue;
+        };
+        let tint = match (reading.state, &channel.states) {
+            (Some(state), Some(states)) if states.list[state].floating => continue,
+            (Some(state), Some(states)) => color_of(states, state, &theme, color),
+            _ => color,
+        };
+        if let (Some(px), Some(py)) = (x.map(at), y.map(reading.y)) {
+            painter.circle_filled(pos2(px, py), 3.0, tint);
+            painter.circle_stroke(pos2(px, py), 3.0, Stroke::new(1.0, theme.surface()));
         }
     }
 }

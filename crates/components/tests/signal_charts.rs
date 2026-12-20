@@ -15,6 +15,7 @@ struct Live {
     stream: Arc<ChannelStream>,
     newest: f64,
     visible: (f64, f64),
+    y_ranges: Vec<(String, (f64, f64))>,
 }
 
 fn live_harness(layout: LinkedLayout) -> Harness<'static, Live> {
@@ -31,11 +32,13 @@ fn live_harness(layout: LinkedLayout) -> Harness<'static, Live> {
                     .show_readings(false)
                     .show(ui);
                 live.visible = response.view.visible_range;
+                live.y_ranges = response.y_ranges;
             },
             Live {
                 stream,
                 newest: 20.0,
                 visible: (0.0, 0.0),
+                y_ranges: Vec::new(),
             },
         );
     harness.run();
@@ -154,5 +157,74 @@ fn dragging_to_the_newest_sample_follows_again() {
         (harness.state().visible.1 - 22.0).abs() < 1e-6,
         "{:?}",
         harness.state().visible
+    );
+}
+
+// RC-CHART-15.10: Set range opens on the minimum with its text selected; Enter keeps a field's
+// value, Control+Enter applies both.
+#[test]
+fn set_range_focuses_the_minimum_and_applies_on_control_enter() {
+    let mut harness = live_harness(LinkedLayout::Stacked);
+    let plot = harness
+        .get_by_role_and_label(Role::Pane, "Voltage plot")
+        .rect();
+    let axis = egui::pos2(plot.left() - 12.0, plot.center().y);
+    harness.event(egui::Event::PointerMoved(axis));
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: axis,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    harness.get_by_label("Set range…").click();
+    for _ in 0..6 {
+        harness.run();
+    }
+    let minimum = harness.get_by_role_and_label(Role::TextInput, "Minimum");
+    assert!(minimum.is_focused(), "the minimum takes focus");
+    minimum.type_text("-2");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Minimum")
+            .value()
+            .as_deref(),
+        Some("-2"),
+        "typing replaced the selected bound"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Set range")
+            .is_some(),
+        "Enter keeps the dialog"
+    );
+    let maximum = harness.get_by_role_and_label(Role::TextInput, "Maximum");
+    maximum.focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Maximum")
+        .type_text("9");
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
+    for _ in 0..3 {
+        harness.run();
+    }
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Set range")
+            .is_none(),
+        "applied and closed"
+    );
+    assert_eq!(
+        harness.state().y_ranges,
+        vec![("v".to_owned(), (-2.0, 9.0))]
     );
 }

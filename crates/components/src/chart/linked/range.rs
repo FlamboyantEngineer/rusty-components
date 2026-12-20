@@ -1,11 +1,13 @@
 //! The Set range dialog of a y axis (RC-CHART-15.10).
 
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
 use egui::{Id, Ui};
 
 use super::LinkedMemory;
 use super::channel::LinkedChannel;
 use crate::chart::viewport::AxisScale;
-use crate::{Decimal, Dialog, DialogAction, DialogActionKind, NumberField};
+use crate::{Decimal, Density, Dialog, DialogAction, DialogActionKind, DialogSize, NumberField};
 
 /// The bounds a reader is typing for one axis.
 #[derive(Clone, Debug)]
@@ -16,7 +18,12 @@ pub(crate) struct RangeDraft {
     min: Option<Decimal>,
     max: Option<Decimal>,
     open: bool,
+    /// Passes since the dialog opened, while the minimum still takes focus.
+    opening: u8,
 }
+
+/// The passes the minimum asks for focus on: the dialog moves focus in during its first ones.
+const OPENING_PASSES: u8 = 4;
 
 /// A value as the fields first show it: four significant digits, as an axis writes it.
 fn decimal(value: f64) -> Option<Decimal> {
@@ -30,6 +37,18 @@ fn decimal(value: f64) -> Option<Decimal> {
     };
     let places = (4 - magnitude).clamp(0, 12) as usize;
     format!("{value:.places$}").parse().ok()
+}
+
+/// Focuses the field's text and selects it, so typing replaces the bound.
+fn focus_all(ui: &Ui, control: Id, value: Option<Decimal>) {
+    let length = value.map_or(0, |value| value.to_string().chars().count());
+    ui.memory_mut(|memory| memory.request_focus(control));
+    let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
+    state.cursor.set_char_range(Some(CCursorRange::two(
+        CCursor::new(0),
+        CCursor::new(length),
+    )));
+    state.store(ui.ctx(), control);
 }
 
 fn number(value: Decimal) -> Option<f64> {
@@ -50,6 +69,7 @@ impl RangeDraft {
             min: decimal(shown.0),
             max: decimal(shown.1),
             open: true,
+            opening: 0,
         }
     }
 
@@ -80,10 +100,25 @@ pub(crate) fn dialog(ui: &Ui, id: Id, linked: &mut LinkedMemory) {
         .description(format!("The visible range of the {} axis.", draft.title))
         .primary_action(DialogAction::new("Apply").enabled(problem.is_none()))
         .error(problem.filter(|_| draft.min.is_some() || draft.max.is_some()))
+        .size(DialogSize::Sm)
         .show(ui.ctx(), &mut open, |ui, _| {
-            NumberField::new("Minimum", &mut draft.min).show(ui);
-            ui.add_space(8.0);
-            NumberField::new("Maximum", &mut draft.max).show(ui);
+            // The two bounds side by side, the gap of `.ui-dialog__body` fields (12px).
+            let width = (ui.available_width() - 12.0) / 2.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let min = NumberField::new("Minimum", &mut draft.min)
+                    .density(Density::Compact)
+                    .width(width)
+                    .show(ui);
+                NumberField::new("Maximum", &mut draft.max)
+                    .density(Density::Compact)
+                    .width(width)
+                    .show(ui);
+                if draft.opening < OPENING_PASSES {
+                    focus_all(ui, min.response.id, draft.min);
+                    draft.opening += 1;
+                }
+            });
         });
     if response.action == Some(DialogActionKind::Primary)
         && draft.problem().is_none()

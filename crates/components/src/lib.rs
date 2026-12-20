@@ -278,11 +278,11 @@ pub use character_grid::{
 };
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap,
-    ChannelState, ChannelStream, ChartCursor, ChartEvent, ChartResponse, Date, DonutChart,
-    DonutSegment, EventChart, LineChart, LineSeries, LineVariant, LinkedChannel, LinkedLayout,
-    LinkedLineChart, LinkedResponse, Radix, Reference, ScatterChart, ScatterPoint, ScatterSeries,
-    Sparkline, SparklineMarker, SparklineVariant, StateStyle, ValueRef, ViewResponse, XValue,
-    series_color,
+    ChannelState, ChannelStream, ChartCursor, ChartEvent, ChartResponse, ClockEdge, Date,
+    DonutChart, DonutSegment, EventChart, LineChart, LineSeries, LineVariant, LinkedChannel,
+    LinkedLayout, LinkedLineChart, LinkedResponse, Radix, Reference, ScatterChart, ScatterPoint,
+    ScatterSeries, Sparkline, SparklineMarker, SparklineVariant, StateStyle, ValueRef,
+    ViewResponse, XValue, series_color,
 };
 #[cfg(feature = "conversation")]
 pub use chat::{

@@ -924,6 +924,9 @@ pub(super) fn paint_lane(
                 }
             }
         }
+        if linked.shows(&channel.id, Layer::Trace) {
+            states::sampling(ui, &painter, &chart.channels, channel, axis, &y, color);
+        }
         points(chart, ui, id, index, axis, &y, plot, linked, theme);
     }
     // Peak-to-peak rings each channel's lowest and highest sample in view.

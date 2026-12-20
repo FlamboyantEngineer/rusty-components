@@ -102,6 +102,17 @@ fn leaving_the_field_commits() {
     assert_eq!(harness.state().commits, 1);
 }
 
+// RC-NUMBER-FIELD-2.1: Control+Enter reads the draft and leaves the key to the submit.
+#[test]
+fn control_enter_reads_the_draft_for_the_submit() {
+    let mut harness = harness(Some(d("1")), |value| NumberField::new("Level", value));
+    typed(&mut harness, "Level", "4");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("4")));
+    assert_eq!(harness.state().commits, 1);
+}
+
 // RC-NUMBER-FIELD-2.2: partial text stays and reports, and never becomes a value.
 #[test]
 fn partial_text_stays_and_reports() {

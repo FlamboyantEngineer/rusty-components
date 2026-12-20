@@ -30,7 +30,9 @@ serves every use.
 
 - **2.1** Typing changes the input's text only. Enter reads the draft into the value and
   commits; focus leaving the input (Tab, a click elsewhere) does the same. Enter keeps focus and
-  reports `entered`, a form's implicit submission. A commit reports `committed` only when the
+  reports `entered`, a form's implicit submission. Control+Enter (Command+Enter on macOS) reads
+  the draft the same way and leaves the key to what submits, such as a dialog's primary action,
+  so the submit sees the typed value. A commit reports `committed` only when the
   value differs from the committed value. Text the reader did not edit is never read back as a
   change.
 - **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off)

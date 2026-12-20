@@ -45,6 +45,27 @@ pub enum StateStyle {
     Segments,
 }
 
+/// The clock edges that place a channel's sampling points (RC-CHART-17.8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ClockEdge {
+    /// Where the clock rises through the middle of its range. The default.
+    #[default]
+    Rising,
+    /// Where the clock falls through the middle of its range.
+    Falling,
+    /// Both.
+    Both,
+}
+
+/// Where a channel is sampled: at each `edge` of the channel keyed `clock`, `delay` later on
+/// the x axis (negative is earlier). The chart knows no protocol: a mode is an edge and a delay.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Sampling {
+    pub clock: String,
+    pub edge: ClockEdge,
+    pub delay: f64,
+}
+
 /// How a bus writes its values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Radix {
@@ -131,6 +152,8 @@ pub(crate) struct States {
     pub levels: Vec<f64>,
     /// A bus channel's width and radix: its samples carry values as well as states.
     pub bus: Option<Bus>,
+    /// Whether state names are written in their runs.
+    pub names: bool,
 }
 
 impl States {
@@ -161,6 +184,7 @@ impl States {
             style: StateStyle::Steps,
             levels,
             bus: None,
+            names: true,
         }
     }
 
