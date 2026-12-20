@@ -40,7 +40,7 @@ impl ChatToolKind {
     #[must_use]
     pub fn glyph(self) -> Glyph {
         match self {
-            Self::Read => Glyph::FileBadgeText,
+            Self::Read => Glyph::BookOpen,
             Self::Edit => Glyph::PencilSquare,
             Self::Command => Glyph::CommandLine,
             Self::Search => Glyph::MagnifyingGlass,
@@ -50,12 +50,13 @@ impl ChatToolKind {
     }
 
     /// The kind's animated glyph, shown while a call of the kind runs (`animatedKindGlyphs`,
-    /// RC-GLYPH-3.4). An edit writes a document, so it shows the document being generated, as a
-    /// read does.
+    /// RC-GLYPH-3.4): a read turns the pages of an open book; an edit writes a document, so it
+    /// shows the document being generated.
     #[must_use]
     pub fn animated_glyph(self) -> AnimatedGlyph {
         match self {
-            Self::Read | Self::Edit => AnimatedGlyph::FileText,
+            Self::Read => AnimatedGlyph::Book,
+            Self::Edit => AnimatedGlyph::FileText,
             Self::Command => AnimatedGlyph::Terminal,
             Self::Search => AnimatedGlyph::Search,
             Self::Fetch => AnimatedGlyph::Globe,

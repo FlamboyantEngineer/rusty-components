@@ -36,7 +36,10 @@
 
 ## RC-GLYPH-3 Animated glyphs
 
-- **3.1** `AnimatedGlyph` holds ui-components' animated tool glyphs (UIC-CHAT-39.10): `FileText`
+- **3.1** `AnimatedGlyph` holds ui-components' animated tool glyphs (UIC-CHAT-39.10): `Book`
+  (the open book with one page lifted on the left, a little above the pages; the page lands,
+  three pages turn from right to left a moment apart and a new page rises back to the lifted
+  pose, the book's lines cut away behind the turning page, 3.54 s), `FileText`
   (a document without its badge box breaks up into a 6 by 7 grid of 3 unit pixels, then assembles
   row by row from the top, 2.6 s), `Terminal` (the underscore blinks twice, three chunks of
   text scroll up in three fast bursts a moment apart and the prompt comes back from below and
@@ -45,15 +48,15 @@
   3 s), `Globe` (three meridians sweep across the globe while three links leap off its face and
   land again, breaking its lines where they pass, 2.7 s) and `Wrench` (it shrinks, swings twice
   about its jaw and grows back, 2.4 s). Each stands for the still glyph of its provider name
-  (`file-text`, `terminal`, `search`, `globe`, `wrench`).
+  (`book-open`, `file-text`, `terminal`, `search`, `globe`, `wrench`).
 - **3.2** `paint_at(painter, rect, color, seconds)` draws the frame at a time in the loop from
   ui-components' key times, values and splines (holds, eases, discrete steps); masks and clips
   are cut from the strokes, and the blur is drawn as two soft strokes.
 - **3.3** `paint(ui, rect, color)` draws the current frame and asks for the next. Under reduced
   motion (egui's `animation_time` is zero) it rests on its first frame, which is its still
   glyph's drawing, and asks for none.
-- **3.4** `ChatToolKind::animated_glyph` gives each kind's: the document (`FileText`) for `Read`
-  and for `Edit`, the terminal, magnifier, globe and wrench for the others. A running tool call
+- **3.4** `ChatToolKind::animated_glyph` gives each kind's: the open book (`Book`) for `Read`,
+  the document (`FileText`) for `Edit`, the terminal, magnifier, globe and wrench for the others. A running tool call
   (`ChatToolCall`), a running group of steps (`ChatSteps::running_kind`) and so `ChatParts` and
   `Chat` show it in place of the spinner by default; `animates_glyph(false)` /
   `animated_tool_glyphs(false)`, a host glyph for the tool, or reduced motion bring the spinner
@@ -61,5 +64,5 @@
 - **3.5** Still glyph (UIC-CHAT-39.10): `paint_still(painter, rect, color)` draws the animation's
   first frame. A succeeded tool call without a glyph of its own (RC-CHAT-TOOL-CALL-1.7) and a
   group of steps whose lead glyph is not moving (RC-CHAT-ACTIVITY-2.1, 2.6) show their kind's
-  still glyph, `ChatToolKind::animated_glyph`'s first frame: the document for `Read` and `Edit`,
-  the terminal, magnifier, globe and wrench for the others (`TraceIcon::Still`).
+  still glyph, `ChatToolKind::animated_glyph`'s first frame: the book with its page lifted for
+  `Read`, the document for `Edit`, the terminal, magnifier, globe and wrench for the others (`TraceIcon::Still`).

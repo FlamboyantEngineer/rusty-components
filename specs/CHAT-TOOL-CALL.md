@@ -33,7 +33,7 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   glyph: a clock (muted), the kind's animated glyph or the spinner (accent), a raised hand
   (warning), the kind's still glyph (success, 1.7), an exclamation circle (danger), a no symbol (danger) and
   an x circle (muted). A running call's trigger is busy. A running call shows its kind's
-  animated glyph (the document for `Read` and `Edit`) ([RC-GLYPH-3.4](GLYPHS.md)) unless `.animates_glyph(false)`, the
+  animated glyph (the open book for `Read`, the document for `Edit`) ([RC-GLYPH-3.4](GLYPHS.md)) unless `.animates_glyph(false)`, the
   host gave the tool its own glyph or motion is reduced; then the spinner.
 - **1.4** Duration: `350 ms`, `1.2 s`, `2 min 5 s`, the unit following the rounded value (59 950
   ms reads `1 min`); the name reads it long (`1.2 seconds`, `2 minutes 5 seconds`).
@@ -46,8 +46,8 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
 - **1.7** Tool glyph and letter: once a call succeeded its glyph is the tool's own (`.glyph`),
   else for `ChatToolKind::Other` a letter in a rounded outline box: the first
   letter or digit of `source`, else of `name`; else the kind's still glyph, the first frame of
-  its animated glyph ([RC-GLYPH-3.5](GLYPHS.md)): the document for `Read` and `Edit`, the
-  terminal, magnifier, globe and, for `Other`, the wrench.
+  its animated glyph ([RC-GLYPH-3.5](GLYPHS.md)): the book for `Read`, the document for `Edit`,
+  the terminal, magnifier, globe and, for `Other`, the wrench.
 
 ## RC-CHAT-TOOL-CALL-2 Body
 

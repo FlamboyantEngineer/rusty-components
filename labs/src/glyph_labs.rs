@@ -121,7 +121,7 @@ fn animated(ui: &mut Ui) {
     section(
         ui,
         "Animated tool glyphs",
-        "What a running tool call shows in place of the spinner: the document assembles, the terminal prints, the magnifier reads, the globe turns and sends links, the wrench turns a nut. Live at 24 and 48 px, then eight frames of one loop. Under reduced motion they rest on their first frame.",
+        "What a running tool call shows in place of the spinner: the book turns its pages, the document assembles, the terminal prints, the magnifier reads, the globe turns and sends links, the wrench turns a nut. Live at 24 and 48 px, then eight frames of one loop. Under reduced motion they rest on their first frame.",
         |ui| {
             let theme = Theme::of(ui);
             let color = theme.text();
@@ -168,7 +168,7 @@ fn running_calls(ui: &mut Ui) {
     section(
         ui,
         "Running tool calls",
-        "Each kind's call while it runs: its animated glyph in the accent color, the document for an edit as for a read. The last group of steps shows its latest running call's glyph; turning animated tool glyphs off brings the spinner back.",
+        "Each kind's call while it runs: its animated glyph in the accent color: the open book for a read, the document for an edit. The last group of steps shows its latest running call's glyph; turning animated tool glyphs off brings the spinner back.",
         |ui| {
             for (kind, name, target) in KINDS {
                 let call = ToolCallData {
@@ -228,7 +228,7 @@ fn finished_calls(ui: &mut Ui) {
     section(
         ui,
         "Finished tool calls",
-        "Once a call succeeded it shows the first frame of its kind's animated glyph, the document for an edit as for a read; a call of another kind shows the letter of its tool, else the wrench. A group of steps that ended leads with the same still glyph.",
+        "Once a call succeeded it shows the first frame of its kind's animated glyph: the book with its page lifted for a read, the document for an edit; a call of another kind shows the letter of its tool, else the wrench. A group of steps that ended leads with the same still glyph.",
         |ui| {
             for (kind, name, target) in KINDS {
                 let call = ToolCallData {

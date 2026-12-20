@@ -740,7 +740,7 @@ mod glyph_tests {
         };
         assert_eq!(
             animated(ChatToolKind::Read, true),
-            Some(AnimatedGlyph::FileText)
+            Some(AnimatedGlyph::Book)
         );
         assert_eq!(
             animated(ChatToolKind::Command, true),
