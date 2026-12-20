@@ -3,6 +3,7 @@
 
 mod header;
 mod hint;
+mod history;
 mod model;
 mod queue;
 mod row;
@@ -113,6 +114,8 @@ pub struct ChatResponse {
     pub settings_opened: bool,
     /// The header's history button was pressed (`onOpenHistory`, RC-CHAT-5.4).
     pub history_opened: bool,
+    /// Conversation id chosen in the header's [history menu](Chat::history_menu).
+    pub history_selected: Option<String>,
     /// The header's New chat button was pressed (`onNewChat`, RC-CHAT-5.4).
     pub new_chat: bool,
     /// A host command that runs ([`ComposerSuggestion::runs`]) was picked, from the `/` list or
@@ -181,6 +184,7 @@ impl ChatResponse {
             draft_changed: None,
             composer_selection: None,
             history_opened: false,
+            history_selected: None,
             new_chat: false,
         }
     }
@@ -208,6 +212,7 @@ struct State {
     /// How far last frame's column ran past its rect, taken off the transcript.
     excess: f32,
     search: search::Search,
+    history_menu: history::Menu,
     editing_queued: Option<String>,
     /// What the chat waits for the host to do, since when.
     progress: Option<(ChatProgressAction, f64)>,
@@ -306,7 +311,7 @@ pub struct Chat<'a> {
     typing: &'a [String],
     read_positions: &'a [(String, String)],
     first_unread: Option<&'a str>,
-    now: f64,
+    now: Option<f64>,
     time_zone: jiff::tz::TimeZone,
     height: Option<f32>,
     scroll_mode: Option<ScrollMode>,
@@ -350,6 +355,7 @@ pub struct Chat<'a> {
     disclaimer: Option<String>,
     searchable: bool,
     header_buttons: header::HeaderButtons,
+    recent_chats: Option<&'a [crate::ChatConversation]>,
     queue: &'a [ChatQueuedMessage],
     queue_changes: bool,
     queue_steers: bool,
@@ -389,7 +395,7 @@ impl<'a> Chat<'a> {
             typing: &[],
             read_positions: &[],
             first_unread: None,
-            now: 0.0,
+            now: None,
             time_zone: jiff::tz::TimeZone::UTC,
             height: None,
             scroll_mode: None,
@@ -450,6 +456,7 @@ impl<'a> Chat<'a> {
             disclaimer: None,
             searchable: false,
             header_buttons: header::HeaderButtons::default(),
+            recent_chats: None,
             queue: &[],
             queue_changes: false,
             queue_steers: false,
@@ -501,10 +508,22 @@ impl<'a> Chat<'a> {
     }
 
     /// A history button in the header after AI settings; pressing it reports
-    /// [`ChatResponse::history_opened`] (`onOpenHistory`, RC-CHAT-5.4).
+    /// [`ChatResponse::history_opened`] (`onOpenHistory`, RC-CHAT-5.4). Use
+    /// [`Self::history_menu`] for the built-in dropdown.
     pub fn history_button(mut self, shown: bool) -> Self {
         self.header_buttons.history = shown;
         self
+    }
+
+    /// Shows the history button with a searchable dropdown (RC-CHAT-5.5). Supply recent
+    /// conversations in display order. Each row shows its title and optional time relative to
+    /// [`Self::now`] or the system clock. [`Self::conversation`] marks the current chat. Switch conversations
+    /// when [`ChatResponse::history_selected`] reports a choice.
+    ///
+    /// This is independent of the composer's [prompt history](Self::history).
+    pub fn history_menu(mut self, conversations: &'a [crate::ChatConversation]) -> Self {
+        self.recent_chats = Some(conversations);
+        self.history_button(true)
     }
 
     /// A New chat button at the header's end; pressing it reports [`ChatResponse::new_chat`]
@@ -624,7 +643,7 @@ impl<'a> Chat<'a> {
 
     /// Now, in seconds since 1970 (UTC), for the times and days (`getNow`).
     pub fn now(mut self, now: f64) -> Self {
-        self.now = now;
+        self.now = Some(now);
         self
     }
 
@@ -1144,6 +1163,10 @@ impl<'a> Chat<'a> {
         let gap = 8.0;
         column.spacing_mut().item_spacing.y = gap;
         let buttons = self.header_buttons;
+        if !buttons.history || self.recent_chats.is_none() {
+            state.history_menu = history::Menu::default();
+        }
+        let history_open = state.history_menu.open;
         let mut presses = header::HeaderPresses::default();
         if self.title.is_some() || self.header_actions.is_some() || self.searchable || buttons.any()
         {
@@ -1182,13 +1205,18 @@ impl<'a> Chat<'a> {
                     if searchable {
                         search.button(ui, search_id);
                     }
-                    *pressed_slot = buttons.show(ui, id.with("header-buttons"));
+                    *pressed_slot = buttons.show(ui, id.with("header-buttons"), history_open);
                 });
             }
             header.show(&mut column);
         }
         out.settings_opened = presses.settings;
-        out.history_opened = presses.history;
+        if let Some(trigger) = presses.history {
+            out.history_opened = trigger.clicked() && !history_open;
+            if let Some(chats) = self.recent_chats {
+                out.history_selected = state.history_menu.show(&trigger, rect, chats, &self);
+            }
+        }
         out.new_chat = presses.new_chat;
         if self.searchable {
             state
@@ -1397,7 +1425,7 @@ impl<'a> Chat<'a> {
             match &items[transcript_row.index] {
                 ChatSequenceItem::Date { date, .. } => {
                     ui.add(
-                        crate::ChatDateSeparator::new(date.clone(), this.now)
+                        crate::ChatDateSeparator::new(date.clone(), this.now.unwrap_or_default())
                             .utc_offset_minutes(offset),
                     );
                 }
@@ -1471,7 +1499,7 @@ impl<'a> Chat<'a> {
 
     fn utc_offset_minutes(&self) -> i32 {
         #[expect(clippy::cast_possible_truncation, reason = "whole seconds since 1970")]
-        let seconds = self.now as i64;
+        let seconds = self.now.unwrap_or_default() as i64;
         jiff::Timestamp::from_second(seconds)
             .map_or(0, |at| self.time_zone.to_offset(at).seconds() / 60)
     }

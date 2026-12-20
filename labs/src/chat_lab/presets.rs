@@ -3,8 +3,8 @@
 
 use egui::Ui;
 use rusty_components::{
-    Avatar, Button, Chat, ChatHeader, ChatMessageData, ChatModelPicker, ChatPreset, ChatResponse,
-    ComposerSuggestion, DockPane, DockPanel, Glyph, Size, ToolCallStatus,
+    Avatar, Button, Chat, ChatConversation, ChatHeader, ChatMessageData, ChatModelPicker,
+    ChatPreset, ChatResponse, ComposerSuggestion, DockPane, DockPanel, Glyph, Size, ToolCallStatus,
 };
 
 use super::host::PeopleHost;
@@ -31,8 +31,130 @@ const PLANNER_REPLIES: [&str; 3] = [
 /// The presets' conversations and header logs.
 #[derive(Debug, Default)]
 pub(crate) struct PresetsState {
-    hosts: Option<[PeopleHost; 3]>,
+    standard: Option<PeopleHost>,
+    assistants: [History; 2],
     logs: [Vec<String>; 2],
+}
+
+/// Each assistant keeps its own conversations, including drafts and replies in progress.
+#[derive(Debug, Default)]
+struct History {
+    rows: Vec<ChatConversation>,
+    hosts: Vec<PeopleHost>,
+    open: usize,
+}
+
+impl History {
+    fn load(&mut self, prefix: &str) {
+        let mut add = |title: &str, messages: Vec<ChatMessageData>| {
+            let id = format!("{prefix}-{}", self.rows.len());
+            self.rows.push(ChatConversation::new(id, title));
+            self.hosts
+                .push(PeopleHost::new(messages, Some((PLANNER, &PLANNER_REPLIES))));
+        };
+        add("Add a dark mode toggle", super::look::look_reply().into());
+        for (title, time, reply) in [
+            (
+                "Plan a weekend in Lisbon",
+                "2026-04-19T12:30:00",
+                "Start at the castle on Saturday morning and take the ferry on Sunday.",
+            ),
+            (
+                "Find a café near the station",
+                "2026-04-16T10:00:00",
+                "The garden café is a short walk from the main entrance.",
+            ),
+            (
+                "Compare train and ferry schedules for the return journey on Sunday",
+                "2026-04-16T09:00:00",
+                "The train runs every hour. The last ferry leaves at six.",
+            ),
+            (
+                "Pack for a day on the coast",
+                "2026-04-10T09:00:00",
+                "Bring a light jacket and walking shoes.",
+            ),
+            (
+                "Estimate the weekend budget",
+                "2026-03-23T10:00:00",
+                "Allow about €240 per person for two nights.",
+            ),
+            (
+                "Check museum opening hours",
+                "2026-03-23T09:00:00",
+                "The galleries open at ten and close at six.",
+            ),
+            (
+                "Sketch a walking route",
+                "2026-03-19T09:00:00",
+                "Follow the river from the pier to the market.",
+            ),
+            (
+                "Choose a picnic spot",
+                "2026-03-12T09:00:00",
+                "The orchard has shaded tables by the pond.",
+            ),
+            (
+                "Reserve a table for four",
+                "2026-02-14T09:00:00",
+                "Would you prefer the terrace or a table inside?",
+            ),
+            (
+                "Find a quiet beach",
+                "2026-01-12T09:00:00",
+                "Try the cove just past the lighthouse.",
+            ),
+        ] {
+            add(
+                title,
+                vec![
+                    text_message("ask", READER, time, title),
+                    text_message("answer", PLANNER, time, reply),
+                ],
+            );
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui, picker: &'static str, height: f32) -> ChatResponse {
+        if self.rows.is_empty() {
+            self.load(picker);
+        }
+        for (row, host) in self.rows.iter_mut().zip(&mut self.hosts) {
+            host.tick(ui);
+            if let Some(last) = host.messages.last() {
+                row.time
+                    .get_or_insert_default()
+                    .clone_from(&last.created_at);
+            }
+        }
+        let people = assistant_people();
+        let host = &mut self.hosts[self.open];
+        let row = &self.rows[self.open];
+        let chat = Chat::new((picker, "chat"), &host.messages, &people, READER)
+            .composer(true)
+            .conversation(&row.id)
+            .title(&row.title)
+            .history_menu(&self.rows)
+            .now(LAB_NOW)
+            .height(height)
+            .typing(&host.typing)
+            .replies(true);
+        let out = assistant_chat(
+            chat,
+            &planner_commands(),
+            &chat_lab_models(),
+            &lab_efforts(),
+            picker,
+        )
+        .show(ui);
+        host.apply(&out, ui);
+        if let Some(id) = &out.history_selected
+            && let Some(index) = self.rows.iter().position(|row| row.id == *id)
+        {
+            self.open = index;
+        }
+        out
+    }
 }
 
 /// A team conversation: bursts from Ana and Ben, and a planner reply with its work trace.
@@ -127,7 +249,6 @@ pub(crate) fn assistant_chat<'a>(
     chat.preset(ChatPreset::Assistant)
         .searchable(true)
         .settings_button(true)
-        .history_button(true)
         .new_chat_button(true)
         .commands(commands)
         .placeholder("Ask the planner, or type / for a command")
@@ -162,30 +283,17 @@ pub(crate) fn record_header(log: &mut Vec<String>, out: &ChatResponse) {
 /// The Presets section.
 pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
     let state = &mut lab.presets;
-    let hosts = state.hosts.get_or_insert_with(|| {
-        let [question, reply] = super::look::look_reply();
-        [
-            PeopleHost::new(standard_messages(), Some(("ana", &ANA_REPLIES))),
-            PeopleHost::new(
-                vec![question.clone(), reply.clone()],
-                Some((PLANNER, &PLANNER_REPLIES)),
-            ),
-            PeopleHost::new(vec![question, reply], Some((PLANNER, &PLANNER_REPLIES))),
-        ]
-    });
-    for host in hosts.iter_mut() {
-        host.tick(ui);
-    }
+    let standard = state
+        .standard
+        .get_or_insert_with(|| PeopleHost::new(standard_messages(), Some(("ana", &ANA_REPLIES))));
+    standard.tick(ui);
     let logs = &mut state.logs;
     section(
         ui,
         "Presets",
-        "Two ready styles a host picks with preset. Standard is a chat between people, with or without agents: the default look without agent controls (no reasoning, tool calls, Stop, queue, feedback or approvals). Assistant is a person talking to an agent: the default look without avatars or names, in the transcript or the header, with the model picker and the + menu (commands and sending options). Here its header row reads, from the right, New chat, history, AI settings and search, and typing /settings in the composer runs the same AI settings; each press shows under the chat. In both, a message's time keeps its line below the bubble and shows on hover, only on the last message of a burst (one author's messages within 5 minutes). Below them, the assistant chat docked beside a page.",
+        "Standard shows a group conversation. Assistant includes a model picker, commands and sending options. Open Chat history next to New chat and start typing to filter recent titles. Try “Sunday” to find a long title by its ending. Use the arrow keys and Enter to switch chats. Each keeps its draft. The magnifying glass in the header searches the open conversation. Try the same menu in the docked assistant below.",
         |ui| {
-            let commands = planner_commands();
-            let models = chat_lab_models();
-            let efforts = lab_efforts();
-            let [standard, assistant, docked] = hosts;
+            let [assistant, docked] = &mut state.assistants;
             let column = ((ui.available_width() - 16.0) / 2.0).max(320.0);
             cells(
                 ui,
@@ -217,26 +325,7 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
                                 .show(ui);
                         standard.apply(&out, ui);
                     } else {
-                        let people = assistant_people();
-                        let typing = assistant.typing.clone();
-                        let chat =
-                            Chat::new("lab-preset-assistant", &assistant.messages, &people, READER)
-                                .composer(true)
-                                .conversation("lab-preset-assistant")
-                                .label("Conversation with the planner")
-                                .now(LAB_NOW)
-                                .height(560.0)
-                                .typing(&typing)
-                                .replies(true);
-                        let out = assistant_chat(
-                            chat,
-                            &commands,
-                            &models,
-                            &efforts,
-                            "lab-preset-assistant-picker",
-                        )
-                        .show(ui);
-                        assistant.apply(&out, ui);
+                        let out = assistant.show(ui, "lab-preset-assistant-picker", 560.0);
                         record_header(&mut logs[0], &out);
                         log_line(ui, "Header and /settings", &logs[0]);
                     }
@@ -250,29 +339,8 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
                     .pane(DockPane::new("assistant", "Assistant").glyph(Glyph::QuestionMarkCircle))
                     .show(ui, |pane| {
                         pane.content(|ui| {
-                            let people = assistant_people();
-                            let typing = docked.typing.clone();
-                            let chat = Chat::new(
-                                "lab-preset-docked-chat",
-                                &docked.messages,
-                                &people,
-                                READER,
-                            )
-                            .composer(true)
-                            .conversation("lab-preset-assistant-docked")
-                            .label("Conversation with the docked assistant")
-                            .now(LAB_NOW)
-                            .typing(&typing)
-                            .replies(true);
-                            let out = assistant_chat(
-                                chat,
-                                &commands,
-                                &models,
-                                &efforts,
-                                "lab-preset-docked-picker",
-                            )
-                            .show(ui);
-                            docked.apply(&out, ui);
+                            let out =
+                                docked.show(ui, "lab-preset-docked-picker", ui.available_height());
                             record_header(&mut logs[1], &out);
                         });
                     });

@@ -200,8 +200,24 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   `cog-6-tooth` glyph, named "AI settings"), `history_button` (the `history` glyph, "Chat
   history") and `new_chat_button` (the `chat-bubble-left-plus` glyph, "New chat"), in that order
   after the search. Pressing one reports `settings_opened`, `history_opened` or `new_chat`; the
-  host opens its settings or history, or starts the conversation. With `settings_button` the
+  host opens its settings or custom history, or starts the conversation. For the built-in
+  history dropdown see 5.5. With `settings_button` the
   composer's commands also offer `/settings` ("Open the AI settings") after the host's, unless
   the host has a command labelled `settings`: choosing it from the `/` list or the "+" menu
   reports `settings_opened` as the button does and inserts nothing. A host command that `runs`
   is reported in `command_ran` from either place.
+- **5.5** `history_menu(&[ChatConversation])` shows Chat history and opens a dropdown at the
+  header's end. Opening reports `history_opened` and focuses an empty "Search recent chats"
+  field above the scrolling rows. Each row shows just its title and optional time in the order
+  supplied. The current `conversation` is selected. The title fits on one line with an ellipsis
+  where needed, reserving space for the muted, right-aligned time. The full title stays available
+  to search and assistive technology. Times use the chat's `now` (the system clock when omitted)
+  and `time_zone`, in whole
+  elapsed units (`now`, `3m`, `22h`, `4d`, `4w`, `1mo`, `1y`, using 30-day months and 365-day
+  years). Missing or unreadable times leave no gap.
+  Typing matches every term anywhere in the title, ignoring case and accents. An empty list
+  reads "No conversations yet" or, while filtering, "No matching conversations". The first
+  match starts highlighted. Up and Down wrap through results and scroll the highlight into
+  view while focus stays in the search field. Enter or a click reports `history_selected` with
+  the conversation id for the host to open. Selection, Escape and outside clicks close the menu.
+  This dropdown is separate from searching the open conversation (5.3) and prompt recall (4.2).

@@ -7,10 +7,11 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    AttachmentData, AttachmentStatus, Chat, ChatMessageData, ChatPart, ChatParticipant, ChatPreset,
-    ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart, ChatToolGroup, ChatToolGroupLabels,
-    ChatToolKind, ComposerInsertions, ComposerShortcuts, InsertOutcome, MessageToken,
-    PresenceStatus, Submission, TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
+    AttachmentData, AttachmentStatus, Chat, ChatConversation, ChatMessageData, ChatPart,
+    ChatParticipant, ChatPreset, ChatQueuedMessage, ChatResponse, ChatStatus, ChatTextPart,
+    ChatToolGroup, ChatToolGroupLabels, ChatToolKind, ComposerInsertions, ComposerShortcuts,
+    InsertOutcome, MessageToken, PresenceStatus, Submission, TokenKind, ToolApproval, ToolCallData,
+    ToolCallStatus,
 };
 
 /// 2026-03-02 10:05 UTC.
@@ -29,6 +30,7 @@ struct Host {
     attachments: Vec<AttachmentData>,
     every_message: bool,
     header_buttons: bool,
+    recent: Option<Vec<ChatConversation>>,
     header_identity: Option<bool>,
     conversation: &'static str,
     composer: bool,
@@ -78,6 +80,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         attachments: Vec::new(),
         every_message: false,
         header_buttons: false,
+        recent: None,
         header_identity: None,
         conversation: "c1",
         composer: true,
@@ -95,6 +98,9 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
 }
 
 fn record(host: &mut Host, out: &ChatResponse) {
+    if let Some(id) = &out.history_selected {
+        host.events.push(format!("open {id}"));
+    }
     if let Some(sent) = &out.sent {
         host.events.push(format!(
             "sent {} reply_to {}",
@@ -186,6 +192,9 @@ fn harness(host: Host) -> Harness<'static, Host> {
                     .settings_button(host.header_buttons)
                     .history_button(host.header_buttons)
                     .new_chat_button(host.header_buttons);
+                if let Some(chats) = &host.recent {
+                    chat = chat.history_menu(chats);
+                }
                 if let Some(show) = host.header_identity {
                     chat = chat.show_header_identity(show);
                 }
@@ -324,6 +333,145 @@ fn rc_chat_5_4_header_buttons_in_order_and_reported() {
         harness.run_steps(2);
     }
     assert_eq!(harness.state().events, ["settings", "history", "new chat"]);
+}
+
+fn open_history(harness: &mut Harness<'_, Host>) {
+    harness
+        .get_by_role_and_label(Role::Button, "Chat history")
+        .click();
+    harness.run_steps(8);
+    // AccessKit reports the active descendant. Check the actual keyboard focus too.
+    let search = harness.get_by_role_and_label(Role::SearchInput, "Search recent chats");
+    assert_eq!(
+        harness
+            .ctx
+            .memory(egui::Memory::focused)
+            .map(|id| id.accesskit_id()),
+        Some(search.accesskit_node().locate().0),
+        "events {:?}",
+        harness.state().events
+    );
+}
+
+#[test]
+fn rc_chat_5_5_search_recent_chats_and_choose_by_id() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.recent = Some(vec![
+        ChatConversation::new("c1", "Packing list").time("2026-03-02T10:02:00Z"),
+        ChatConversation::new("c2", "Café by the river").time("2026-03-01T14:05:00+02:00"),
+        ChatConversation::new("c3", "Café on the square").time("2026-02-26T10:05:00Z"),
+        ChatConversation::new("c4", "Tickets").time("2026-02-02T10:05:00Z"),
+        ChatConversation::new("c5", "Budget").time("2026-01-30T10:05:00Z"),
+        ChatConversation::new("c6", "Notes").time("unknown"),
+    ]);
+    let mut h = harness(host);
+    h.run_steps(4);
+    open_history(&mut h);
+    for (title, age) in [
+        ("Packing list", Some("3m")),
+        ("Café by the river", Some("22h")),
+        ("Café on the square", Some("4d")),
+        ("Tickets", Some("4w")),
+        ("Budget", Some("1mo")),
+        ("Notes", None),
+    ] {
+        let item = h.get_by_role_and_label(Role::ListBoxOption, title);
+        assert_eq!(item.accesskit_node().description().as_deref(), age);
+        assert_eq!(
+            item.accesskit_node().is_selected(),
+            Some(title == "Packing list")
+        );
+    }
+    h.get_by_role(Role::SearchInput).type_text("CAFE");
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_role(Role::ListBoxOption).count(), 2);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    assert!(
+        h.get_by_role_and_label(Role::ListBoxOption, "Café on the square")
+            .is_focused()
+    );
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert!(h.query_by_role(Role::SearchInput).is_none());
+    assert_eq!(h.state().events, ["history", "open c3"]);
+    open_history(&mut h);
+    h.get_by_role_and_label(Role::ListBoxOption, "Tickets")
+        .click();
+    h.run_steps(4);
+    assert!(h.query_by_role(Role::SearchInput).is_none());
+    assert_eq!(
+        h.state().events,
+        ["history", "open c3", "history", "open c4"]
+    );
+}
+
+#[test]
+fn rc_chat_5_5_truncation_reserves_time_and_preserves_full_title() {
+    const TITLE: &str = "Compare the train and ferry schedules for our return journey on Sunday";
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.recent = Some(vec![
+        ChatConversation::new("train", TITLE).time("2026-03-01T12:05:00Z"),
+        ChatConversation::new("boat", "Ferry tickets").time("2026-02-26T10:05:00Z"),
+    ]);
+    let mut h = harness(host);
+    h.run_steps(4);
+    open_history(&mut h);
+    h.get_by_role_and_label(Role::ListBoxOption, TITLE);
+    let painted = |label: &str| {
+        h.output()
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.job.text == label => Some((
+                    egui::Rect::from_min_size(t.pos, t.galley.size()),
+                    t.galley.elided,
+                )),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let (title, cut) = painted(TITLE);
+    let (time, _) = painted("22h");
+    assert!(cut && title.right() < time.left());
+    assert!((time.right() - painted("4d").0.right()).abs() < 1.0);
+    h.get_by_role(Role::SearchInput).type_text("Sunday");
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::ListBoxOption, TITLE);
+    assert_eq!(h.query_all_by_role(Role::ListBoxOption).count(), 1);
+}
+
+#[test]
+fn rc_chat_5_5_history_empty_search_escape_and_scroll() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.recent = Some(vec![]);
+    let mut h = harness(host);
+    h.run_steps(4);
+    open_history(&mut h);
+    h.get_by_label("No conversations yet");
+    h.state_mut().recent = Some(
+        (1..=40)
+            .map(|i| ChatConversation::new(i.to_string(), format!("Trip {i}")))
+            .collect(),
+    );
+    h.run_steps(3);
+    h.get_by_role(Role::SearchInput).type_text("missing");
+    h.run_steps(3);
+    h.get_by_label("No matching conversations");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Chat history")
+            .is_focused()
+    );
+    assert_eq!(h.state().events, ["history"]);
+    open_history(&mut h);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::ListBoxOption, "Trip 40");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert_eq!(h.state().events, ["history", "history", "open 40"]);
 }
 
 // RC-CHAT-5.4: `/settings` reports `settings_opened` from the `/` list and the "+" menu.
