@@ -28,6 +28,8 @@ pub struct ChartState {
     log_x: bool,
     /// The linked chart's capture, built once and shared with the chart every frame.
     capture: Option<Capture>,
+    /// The state channel, rows and live stream samples.
+    signals: crate::signal_labs::SignalState,
 }
 
 /// The two channels of the linked chart samples.
@@ -572,6 +574,7 @@ pub fn linked_line_chart(ui: &mut Ui, state: &mut ChartState) {
             linked(ui, state, LinkedLayout::Overlay);
         },
     );
+    crate::signal_labs::signals_lab(ui, &mut state.signals);
 }
 
 fn linked(ui: &mut Ui, state: &mut ChartState, layout: LinkedLayout) {

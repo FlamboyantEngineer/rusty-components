@@ -4,6 +4,8 @@
 mod channel;
 mod draw;
 mod readout;
+mod state;
+mod stream;
 
 use std::hash::Hash;
 use std::sync::Arc;
@@ -12,6 +14,8 @@ use egui::Ui;
 
 pub use channel::LinkedChannel;
 use channel::next_id;
+pub use state::{ChannelState, StateStyle};
+pub use stream::ChannelStream;
 
 use super::frame::{self, Parts, Table};
 use super::viewport::{self, AxisScale, ViewOptions, ViewResponse, ViewState, viewport_options};
@@ -80,6 +84,9 @@ pub enum LinkedLayout {
     /// Every channel in one plot, each with its own y axis and color, beside a legend of layers
     /// (RC-CHART-15.5).
     Overlay,
+    /// Every channel a compact row in one plot, like a logic analyzer: amplitude rows fitted to
+    /// what is visible, state rows as steps or segments (RC-CHART-17.5).
+    Rows,
 }
 
 /// A layer a channel draws, which the legend toggles.
@@ -132,6 +139,14 @@ pub(crate) struct LinkedMemory {
     pub y_drag: Option<YDrag>,
     /// The overlay channel drawn above the others while its legend item is hovered or focused.
     pub front: Option<usize>,
+    /// The reader paused following a live stream by moving or zooming the view (RC-CHART-18.2).
+    pub paused: bool,
+    /// The visible range the chart set while following, to tell the reader's moves from its own.
+    pub followed: Option<(f64, f64)>,
+    /// Each amplitude row's range fitted to what is visible, by channel id (RC-CHART-17.6).
+    pub fitted: Vec<(String, (f64, f64))>,
+    /// The rows' name column width: it only grows, so streaming ranges never shake the plot.
+    pub row_gutter: f32,
 }
 
 impl LinkedMemory {
@@ -251,6 +266,8 @@ pub struct LinkedLineChart {
     allows_y_zoom: bool,
     allows_y_pan: bool,
     show_readings: bool,
+    row_height: f32,
+    live: Option<f64>,
     view: ViewOptions,
     options: Options,
 }
@@ -273,6 +290,8 @@ impl LinkedLineChart {
             allows_y_zoom: false,
             allows_y_pan: false,
             show_readings: true,
+            row_height: 32.0,
+            live: None,
             view: ViewOptions::default(),
             options: Options::default(),
         }
@@ -352,6 +371,21 @@ impl LinkedLineChart {
         self
     }
 
+    /// Each row's height in the rows layout, 32 by default.
+    pub fn row_height(mut self, height: f32) -> Self {
+        if height.is_finite() && height >= 16.0 {
+            self.row_height = height;
+        }
+        self
+    }
+
+    /// Follows streaming data: the view shows the newest `span` of x until the reader moves or
+    /// zooms it, and a Live button resumes following (RC-CHART-18.2).
+    pub fn live(mut self, span: f64) -> Self {
+        self.live = (span.is_finite() && span > 0.0).then_some(span);
+        self
+    }
+
     frame_options!();
     viewport_options!();
 
@@ -363,7 +397,13 @@ impl LinkedLineChart {
             .iter()
             .filter_map(|channel| channel.x_extent(scale))
             .flat_map(|(low, high)| [low, high]);
-        viewport::extent(ends, scale)
+        let (low, high) = viewport::extent(ends, scale)?;
+        // A live chart always spans at least its window: a new stream fills it from the left,
+        // then scrolls, and the view never collapses to one sample (RC-CHART-18.2).
+        match self.live {
+            Some(span) if scale == AxisScale::Linear => Some((low, high.max(low + span))),
+            _ => Some((low, high)),
+        }
     }
 
     fn describe(&self) -> String {
@@ -454,6 +494,17 @@ impl LinkedLineChart {
             linked.markers.clone(),
             linked.y_ranges.clone(),
         );
+        let paused_before = linked.paused;
+        if let (Some(span), Some((_, newest))) = (self.live, extent) {
+            // The reader moved the view since the chart last set it: stop following.
+            if linked.followed.is_some() && view.range != linked.followed {
+                linked.paused = true;
+            }
+            if !linked.paused {
+                view.range = Some((newest - span, newest));
+                linked.followed = view.range;
+            }
+        }
         let table = |_: &frame::Memory| self.table();
         let parts = Parts {
             summary: self.describe(),
@@ -485,7 +536,16 @@ impl LinkedLineChart {
                 linked.y_ranges.clone(),
             );
         let range_changed = view.range != view_before;
-        if changed || range_changed {
+        if self.live.is_some() {
+            // The reader moved or zoomed the followed view this frame: pause.
+            if linked.followed.is_some() && view.range != linked.followed {
+                linked.paused = true;
+            }
+            if linked.paused {
+                linked.followed = None;
+            }
+        }
+        if changed || range_changed || paused_before != linked.paused {
             ui.ctx().request_repaint();
         }
         view.store(ui, id);

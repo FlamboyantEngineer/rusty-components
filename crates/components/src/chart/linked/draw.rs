@@ -8,6 +8,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::channel::{LinkedChannel, Sample, Target};
+use super::state::StateStyle;
 use super::{Layer, LinkedLayout, LinkedLineChart, LinkedMemory, YDrag};
 use crate::MenuItem;
 use crate::chart::frame::{self, RefAxis, Side, Tick};
@@ -17,27 +18,37 @@ use crate::chart::{XValue, series_color};
 use crate::common::{focus_visible, galley};
 use crate::menu::{Menu, context_menu};
 
+mod rows;
+mod states;
+
 /// Stacked plots are 160 tall, the overlay 320; the plot leaves 12 above (24 in the overlay,
 /// for the axis titles), 28 below for the x axis and 32 on the right.
 const STACKED_HEIGHT: f32 = 160.0;
 const OVERLAY_HEIGHT: f32 = 320.0;
-const BOTTOM: f32 = 28.0;
-const RIGHT: f32 = 32.0;
+pub(super) const BOTTOM: f32 = 28.0;
+pub(super) const RIGHT: f32 = 32.0;
 /// Marks snap to a sample within 8 plot pixels; so do zeros while an axis moves.
 const SNAP: f32 = 8.0;
 
 /// One plot: its rect and the channels it draws.
-struct Lane {
-    plot: Rect,
-    channels: Vec<usize>,
+pub(super) struct Lane {
+    pub plot: Rect,
+    pub channels: Vec<usize>,
 }
 
 /// A channel's y axis this frame.
-fn y_axis(channel: &LinkedChannel, linked: &LinkedMemory, plot: Rect) -> Axis {
+pub(super) fn y_axis(channel: &LinkedChannel, linked: &LinkedMemory, plot: Rect) -> Axis {
     let domain = linked
         .y_range(&channel.id)
         .filter(|(low, high)| {
             low < high && channel.y_scale.forward(*low).is_some() && high.is_finite()
+        })
+        .or_else(|| {
+            linked
+                .fitted
+                .iter()
+                .find(|(key, _)| *key == channel.id)
+                .map(|(_, range)| *range)
         })
         .unwrap_or_else(|| channel.home());
     Axis {
@@ -47,7 +58,19 @@ fn y_axis(channel: &LinkedChannel, linked: &LinkedMemory, plot: Rect) -> Axis {
     }
 }
 
-fn y_ticks(channel: &LinkedChannel, axis: &Axis) -> Vec<(f64, String)> {
+pub(super) fn y_ticks(channel: &LinkedChannel, axis: &Axis) -> Vec<(f64, String)> {
+    if let Some(states) = &channel.states {
+        // A state channel's axis names its states at their levels (RC-CHART-17.3).
+        return match states.style {
+            StateStyle::Segments => Vec::new(),
+            StateStyle::Steps => states
+                .list
+                .iter()
+                .zip(&states.levels)
+                .map(|(state, level)| (*level, state.label.clone()))
+                .collect(),
+        };
+    }
     let format_y = |value: f64| channel.write(value);
     axis.ticks_every(40.0, Some(&format_y))
 }
@@ -71,9 +94,9 @@ fn layers(channel: &LinkedChannel) -> Vec<(Layer, String)> {
 }
 
 /// The color a channel draws in: the accent ink when stacked, its series color in the overlay.
-fn channel_color(chart: &LinkedLineChart, theme: &Theme, index: usize) -> Color32 {
+pub(super) fn channel_color(chart: &LinkedLineChart, theme: &Theme, index: usize) -> Color32 {
     match chart.layout {
-        LinkedLayout::Stacked => theme.accent_ink(),
+        LinkedLayout::Stacked | LinkedLayout::Rows => theme.accent_ink(),
         LinkedLayout::Overlay => series_color(theme, index, None),
     }
 }
@@ -88,6 +111,12 @@ pub(super) fn draw(
     linked: &mut LinkedMemory,
 ) -> (f64, f64) {
     let theme = Theme::of(ui);
+    if chart.live.is_some() {
+        live_row(ui, id, linked);
+    }
+    if chart.layout == LinkedLayout::Rows {
+        return rows::draw(chart, ui, id, extent, view, linked);
+    }
     let overlay = chart.layout == LinkedLayout::Overlay;
     let height = chart.channel_height.unwrap_or(if overlay {
         OVERLAY_HEIGHT
@@ -173,7 +202,7 @@ pub(super) fn draw(
 
 /// The viewport, gutters and menus of one plot; returns its x axis.
 #[allow(clippy::too_many_arguments)]
-fn lane_view(
+pub(super) fn lane_view(
     chart: &LinkedLineChart,
     ui: &mut Ui,
     id: Id,
@@ -187,7 +216,7 @@ fn lane_view(
     let plot = lane.plot;
     let scale = chart.view.scale;
     let name = match chart.layout {
-        LinkedLayout::Stacked => chart.channels[index].label.clone(),
+        LinkedLayout::Stacked | LinkedLayout::Rows => chart.channels[index].label.clone(),
         LinkedLayout::Overlay => chart.label.clone(),
     };
     let (axis, surface) = viewport::viewport(
@@ -222,7 +251,9 @@ fn gutters(
     for &index in &lane.channels {
         let channel = &chart.channels[index];
         let width = match chart.layout {
-            LinkedLayout::Stacked => widths.iter().copied().fold(24.0, f32::max),
+            LinkedLayout::Stacked | LinkedLayout::Rows => {
+                widths.iter().copied().fold(24.0, f32::max)
+            }
             LinkedLayout::Overlay => widths[index],
         };
         let strip = Rect::from_x_y_ranges(right - width..=right, plot.y_range());
@@ -524,7 +555,7 @@ fn plot_menu(
 }
 
 /// The x axis's name under a plot.
-fn x_label(chart: &LinkedLineChart, ui: &mut Ui, theme: &Theme, span: egui::Rangef) {
+pub(super) fn x_label(chart: &LinkedLineChart, ui: &mut Ui, theme: &Theme, span: egui::Rangef) {
     let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
     let text = galley(ui, chart.view.label(), font);
     // .ui-linked-line-chart__x-label: margin-block 4px 8px.
@@ -680,14 +711,14 @@ fn toggle(
 
 fn reference_color(chart: &LinkedLineChart, theme: &Theme, color: Color32) -> Color32 {
     match chart.layout {
-        LinkedLayout::Stacked => theme.muted(),
+        LinkedLayout::Stacked | LinkedLayout::Rows => theme.muted(),
         LinkedLayout::Overlay => color.gamma_multiply(0.6),
     }
 }
 
 fn baseline_color(chart: &LinkedLineChart, theme: &Theme, color: Color32) -> Color32 {
     match chart.layout {
-        LinkedLayout::Stacked => theme.muted(),
+        LinkedLayout::Stacked | LinkedLayout::Rows => theme.muted(),
         LinkedLayout::Overlay => color,
     }
 }
@@ -741,7 +772,7 @@ fn overlay_legend(
 
 /// Paints one plot: axes, references, bands, traces, levels and points.
 #[allow(clippy::too_many_arguments)]
-fn paint_lane(
+pub(super) fn paint_lane(
     chart: &LinkedLineChart,
     ui: &mut Ui,
     id: Id,
@@ -760,7 +791,13 @@ fn paint_lane(
         .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
         .collect();
     let mut offset = 0.0;
-    for (place, &index) in lane.channels.iter().enumerate() {
+    // Rows draw their own names, separators and one x axis (RC-CHART-17.5).
+    let y_axes = if chart.layout == LinkedLayout::Rows {
+        &[][..]
+    } else {
+        &lane.channels[..]
+    };
+    for (place, &index) in y_axes.iter().enumerate() {
         let channel = &chart.channels[index];
         let y = y_axis(channel, linked, plot);
         let ticks: Vec<Tick> = y_ticks(channel, &y)
@@ -784,7 +821,9 @@ fn paint_lane(
         }
         offset += widths[index];
     }
-    frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, true);
+    if chart.layout != LinkedLayout::Rows {
+        frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, true);
+    }
     frame::paint_references(
         ui,
         plot,
@@ -860,8 +899,19 @@ fn paint_lane(
             ));
         }
         if linked.shows(&channel.id, Layer::Trace) {
-            for run in trace(window, axis, &y) {
-                painter.add(Shape::line(run, Stroke::new(1.5, color)));
+            if let Some(states) = &channel.states {
+                // The last state holds to the end of the capture, the newest sample of all
+                // channels (RC-CHART-17.4).
+                let hold = chart
+                    .channels
+                    .iter()
+                    .filter_map(|channel| channel.samples.last().map(|s| s.x))
+                    .reduce(f64::max);
+                states::paint(ui, &painter, states, window, axis, &y, color, hold);
+            } else {
+                for run in trace(window, axis, &y) {
+                    painter.add(Shape::line(run, Stroke::new(1.5, color)));
+                }
             }
         }
         points(chart, ui, id, index, axis, &y, plot, linked, theme);
@@ -883,12 +933,36 @@ fn paint_lane(
     }
 }
 
+/// The Live toggle above the plots: pressed while the view follows the newest data; pressing
+/// it again resumes following (RC-CHART-18.2).
+fn live_row(ui: &mut Ui, id: Id, linked: &mut LinkedMemory) {
+    let mut following = !linked.paused;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let response = ui
+                .push_id(id.with("live"), |ui| {
+                    ui.add(
+                        crate::ToggleButton::new(&mut following, "Live").button(|button| {
+                            button.size(crate::Size::Sm).start_glyph(crate::Glyph::Play)
+                        }),
+                    )
+                })
+                .inner;
+            if response.changed() {
+                linked.paused = !following;
+                linked.followed = None;
+            }
+        });
+    });
+}
+
 /// Dash and gap of the reference trace, in points.
 const DASH: (f32, f32) = (5.0, 3.0);
 
 /// The trace's runs, keeping each pixel column's first, lowest, highest and last sample
 /// (RC-CHART-15.1).
-fn trace(window: &[Sample], x: &Axis, y: &Axis) -> Vec<Vec<Pos2>> {
+pub(super) fn trace(window: &[Sample], x: &Axis, y: &Axis) -> Vec<Vec<Pos2>> {
     let placed: Vec<Option<Pos2>> = window
         .iter()
         .map(|sample| {
@@ -1075,7 +1149,7 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
 
 /// The cursors and markers: draggable, focusable sliders across every plot (RC-CHART-15.2).
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn lines(
+pub(super) fn lines(
     chart: &LinkedLineChart,
     ui: &mut Ui,
     id: Id,
@@ -1213,7 +1287,8 @@ fn lines(
             theme.text()
         };
         let stroke = Stroke::new(if active { 2.0 } else { 1.0 }, color);
-        for lane in lanes {
+        let rows = chart.layout == LinkedLayout::Rows;
+        for (place, lane) in lanes.iter().enumerate() {
             let plot = lane.plot;
             let painter = ui.painter_at(plot.expand(1.0));
             let ends = [pos2(px, plot.min.y), pos2(px, plot.max.y)];
@@ -1222,14 +1297,22 @@ fn lines(
             } else {
                 painter.extend(Shape::dashed_line(&ends, stroke, 2.0, 3.0));
             }
-            let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
-            let text = galley(ui, &short, font);
-            let at = if px + 4.0 + text.size().x > plot.max.x {
-                Align2::RIGHT_TOP.anchor_size(pos2(px - 4.0, plot.min.y + 2.0), text.size())
-            } else {
-                Align2::LEFT_TOP.anchor_size(pos2(px + 4.0, plot.min.y + 2.0), text.size())
-            };
-            painter.galley(at.min, text, color);
+            // Rows name each line once, in the strip above the first row (RC-CHART-17.5).
+            if !rows || place == 0 {
+                let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
+                let text = galley(ui, &short, font);
+                let top = if rows {
+                    plot.min.y - text.size().y - 1.0
+                } else {
+                    plot.min.y + 2.0
+                };
+                let at = if px + 4.0 + text.size().x > plot.max.x {
+                    Align2::RIGHT_TOP.anchor_size(pos2(px - 4.0, top), text.size())
+                } else {
+                    Align2::LEFT_TOP.anchor_size(pos2(px + 4.0, top), text.size())
+                };
+                ui.painter().galley(at.min, text, color);
+            }
             for &index in &lane.channels {
                 let channel = &chart.channels[index];
                 if !linked.shows(&channel.id, Layer::Trace) {
@@ -1260,12 +1343,11 @@ fn slider_text(chart: &LinkedLineChart, value: f64, lanes: &[Lane]) -> String {
             let reading = channel.sample_at(value, chart.view.scale).map_or_else(
                 || "No data".to_owned(),
                 |reading| {
-                    let approx = if reading.interpolated { "≈" } else { "" };
-                    let unit = channel
-                        .unit
-                        .as_deref()
-                        .map_or_else(String::new, |unit| format!(" {unit}"));
-                    format!("{approx}{}{unit}", channel.write(reading.y))
+                    let unit = match (&channel.unit, reading.state) {
+                        (Some(unit), None) => format!(" {unit}"),
+                        _ => String::new(),
+                    };
+                    format!("{}{unit}", channel.text(reading))
                 },
             );
             parts.push(format!("{} {reading}", channel.label));
@@ -1347,7 +1429,12 @@ mod tests {
     use super::*;
 
     fn sample(x: f64, y: f64) -> Sample {
-        Sample { x, y, limits: None }
+        Sample {
+            x,
+            y,
+            limits: None,
+            state: None,
+        }
     }
 
     // RC-CHART-15.1: within each unbroken run the trace keeps each pixel column's first, lowest,

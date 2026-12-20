@@ -288,7 +288,8 @@ fn clamp_shown(scale: AxisScale, extent: (f64, f64), wanted: (f64, f64)) -> (f64
     let (e0, e1) = (shown(extent.0), shown(extent.1));
     let full = e1 - e0;
     let span = (wanted.1 - wanted.0).clamp(full * 1e-6, full);
-    let start = wanted.0.clamp(e0, e1 - span);
+    // Rounding can leave `e1 - span` a hair below `e0` when the view spans the whole extent.
+    let start = wanted.0.clamp(e0, (e1 - span).max(e0));
     (scale.back(start), scale.back(start + span))
 }
 

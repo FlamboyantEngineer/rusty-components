@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use super::state::{ChannelState, StateStyle, States};
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
 
@@ -11,6 +12,8 @@ pub(crate) struct Sample {
     pub x: f64,
     pub y: f64,
     pub limits: Option<(f64, f64)>,
+    /// The state of a state channel's sample (RC-CHART-17.1).
+    pub state: Option<usize>,
 }
 
 /// A fixed, labelled point on one channel (RC-CHART-15.2).
@@ -44,6 +47,8 @@ pub struct LinkedChannel {
     pub(crate) points: Vec<ChannelPoint>,
     /// Whether any sample carries limits, found once when the samples are read.
     pub(crate) has_limits: bool,
+    /// A state channel's states (RC-CHART-17).
+    pub(crate) states: Option<States>,
     /// The fitted y range, found on first use and kept while the channel lives (UIC-CHART-1.5).
     home: OnceLock<(f64, f64)>,
 }
@@ -94,6 +99,7 @@ impl LinkedChannel {
                 y,
                 limits: (lower.is_finite() && upper.is_finite() && lower <= upper)
                     .then_some((lower, upper)),
+                state: None,
             }),
             |sample| sample.x,
         );
@@ -102,6 +108,7 @@ impl LinkedChannel {
             label: label.into(),
             has_limits: samples.iter().any(|s| s.limits.is_some()),
             home: OnceLock::new(),
+            states: None,
             samples,
             unit: None,
             format_y: None,
@@ -112,6 +119,96 @@ impl LinkedChannel {
             threshold: None,
             baseline: None,
             points: Vec::new(),
+        }
+    }
+
+    /// A state channel named `label`, keyed by `id`: `samples` are `(x, state)`, each state an
+    /// index into `states`, held until the next sample; an index past the list is missing and
+    /// breaks the trace (RC-CHART-17.1).
+    pub fn states(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        states: impl IntoIterator<Item = ChannelState>,
+        samples: impl IntoIterator<Item = (f64, usize)>,
+    ) -> Self {
+        let states = States::new(states.into_iter().collect());
+        let samples: Vec<(f64, f64, Option<usize>)> = samples
+            .into_iter()
+            .map(|(x, state)| {
+                let known = state < states.list.len();
+                (
+                    x,
+                    if known { states.y(state) } else { f64::NAN },
+                    known.then_some(state),
+                )
+            })
+            .collect();
+        let mut channel = Self::new(id, label, samples.iter().map(|(x, y, _)| (*x, *y)));
+        let codes = ordered(samples, |sample| sample.0);
+        for (sample, (_, _, state)) in channel.samples.iter_mut().zip(codes) {
+            sample.state = state;
+        }
+        channel.states = Some(states);
+        channel
+    }
+
+    /// Draws a state channel's states as steps (the default) or labelled segments.
+    pub fn state_style(mut self, style: StateStyle) -> Self {
+        if let Some(states) = &mut self.states {
+            states.style = style;
+            for sample in &mut self.samples {
+                sample.y = sample.state.map_or(f64::NAN, |state| states.y(state));
+            }
+        }
+        self
+    }
+
+    /// Adds samples after the last one: a stream's appends (RC-CHART-18.1). Samples are kept
+    /// in x order; one earlier than the last is placed among the others.
+    pub(crate) fn append(&mut self, samples: impl IntoIterator<Item = (f64, f64, Option<usize>)>) {
+        for (x, y, state) in samples {
+            if !x.is_finite() {
+                continue;
+            }
+            let (y, state) = match &self.states {
+                Some(states) => match state.filter(|state| *state < states.list.len()) {
+                    Some(state) => (states.y(state), Some(state)),
+                    None => (f64::NAN, None),
+                },
+                None => (y, None),
+            };
+            let sample = Sample {
+                x,
+                y,
+                limits: None,
+                state,
+            };
+            match self.samples.last() {
+                Some(last) if last.x > x => {
+                    let at = self.samples.partition_point(|s| s.x <= x);
+                    self.samples.insert(at, sample);
+                }
+                _ => self.samples.push(sample),
+            }
+            // The fitted range only grows while samples stream in.
+            if let Some(home) = self.home.get_mut()
+                && y.is_finite()
+                && (y < home.0 || y > home.1)
+            {
+                self.home = OnceLock::new();
+            }
+        }
+    }
+
+    /// Drops the oldest samples beyond `count`, and those more than `span` before the newest.
+    pub(crate) fn keep(&mut self, count: Option<usize>, span: Option<f64>) {
+        let mut start = count.map_or(0, |count| self.samples.len().saturating_sub(count));
+        if let (Some(span), Some(last)) = (span, self.samples.last()) {
+            let from = last.x - span;
+            start = start.max(self.samples.partition_point(|s| s.x < from));
+        }
+        if start > 0 {
+            self.samples.drain(..start);
         }
     }
 
@@ -196,6 +293,16 @@ impl LinkedChannel {
         }
     }
 
+    /// A reading as the readout writes it: the state's name, else `≈` before an interpolated
+    /// amplitude.
+    pub(crate) fn text(&self, reading: Reading) -> String {
+        if let (Some(states), Some(state)) = (&self.states, reading.state) {
+            return states.list[state].label.clone();
+        }
+        let approx = if reading.interpolated { "≈" } else { "" };
+        format!("{approx}{}", self.write(reading.y))
+    }
+
     /// An amplitude as the channel writes it.
     pub(crate) fn write(&self, value: f64) -> String {
         self.format_y
@@ -206,9 +313,10 @@ impl LinkedChannel {
     /// The y axis's full range: `y_range`, else the samples, limits, reference, band, threshold
     /// and baseline, rounded outward on a linear axis.
     pub(crate) fn home(&self) -> (f64, f64) {
-        match self.y_range {
-            Some(range) => range,
-            None => *self.home.get_or_init(|| self.fit()),
+        match (self.y_range, &self.states) {
+            (Some(range), _) => range,
+            (None, Some(states)) => states.home(),
+            (None, None) => *self.home.get_or_init(|| self.fit()),
         }
     }
 
@@ -292,6 +400,16 @@ impl LinkedChannel {
     /// along the plotted segment between two valid samples, in the axes' displayed scales; `None`
     /// across a gap or outside the samples.
     pub(crate) fn sample_at(&self, x: f64, x_scale: AxisScale) -> Option<Reading> {
+        if self.states.is_some() {
+            // A state holds from its sample to the next (RC-CHART-17.4).
+            let held = self.samples.partition_point(|s| s.x <= x).checked_sub(1)?;
+            let sample = self.samples[held];
+            return sample.state.map(|state| Reading {
+                y: sample.y,
+                interpolated: false,
+                state: Some(state),
+            });
+        }
         let after = self.samples.partition_point(|s| s.x < x);
         if let Some(exact) = self
             .samples
@@ -301,6 +419,7 @@ impl LinkedChannel {
             return exact.y.is_finite().then_some(Reading {
                 y: exact.y,
                 interpolated: false,
+                state: None,
             });
         }
         let (a, b) = (
@@ -320,6 +439,7 @@ impl LinkedChannel {
         Some(Reading {
             y: self.y_scale.back(ya + (yb - ya) * t),
             interpolated: true,
+            state: None,
         })
     }
 
@@ -379,6 +499,9 @@ impl LinkedChannel {
 
     /// The largest minus the smallest valid sample in `range`.
     pub(crate) fn peak_to_peak(&self, range: (f64, f64)) -> Option<f64> {
+        if self.states.is_some() {
+            return None;
+        }
         let (low, high) = self
             .inside(range)
             .filter(|s| s.y.is_finite())
@@ -395,6 +518,8 @@ pub(crate) struct Reading {
     pub y: f64,
     /// Read between two samples rather than at one.
     pub interpolated: bool,
+    /// A state channel's state there.
+    pub state: Option<usize>,
 }
 
 /// Where a placement looks (RC-CHART-15.3).
@@ -476,7 +601,8 @@ mod tests {
             exact,
             Some(Reading {
                 y: 2.0,
-                interpolated: false
+                interpolated: false,
+                state: None,
             })
         );
         let between = channel.sample_at(0.5, AxisScale::Linear);
@@ -484,7 +610,8 @@ mod tests {
             between,
             Some(Reading {
                 y: 1.0,
-                interpolated: true
+                interpolated: true,
+                state: None,
             })
         );
         assert_eq!(channel.sample_at(1.5, AxisScale::Linear), None);

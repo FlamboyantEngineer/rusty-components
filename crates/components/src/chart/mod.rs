@@ -33,7 +33,10 @@ pub use event::{ChartEvent, EventChart};
 pub use frame::{ChartResponse, ValueRef};
 pub use heatmap::CalendarHeatmap;
 pub use line::{LineChart, LineSeries, LineVariant};
-pub use linked::{ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart, LinkedResponse};
+pub use linked::{
+    ChannelState, ChannelStream, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart,
+    LinkedResponse, StateStyle,
+};
 pub use scatter::{ScatterChart, ScatterPoint, ScatterSeries};
 pub use sparkline::{Sparkline, SparklineMarker, SparklineVariant};
 pub use viewport::{AxisScale, ViewResponse};
