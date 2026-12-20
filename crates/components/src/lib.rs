@@ -85,6 +85,8 @@ mod combobox;
 mod command_palette;
 #[cfg(feature = "conversation")]
 mod comment_composer;
+#[cfg(all(feature = "conversation", feature = "math"))]
+mod comment_math;
 #[cfg(feature = "conversation")]
 mod comment_mentions;
 #[cfg(feature = "conversation")]

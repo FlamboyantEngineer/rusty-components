@@ -23,7 +23,8 @@ use crate::{
     sideways_scroll::scroll_sideways,
     strings,
 };
-use layout::{MathBox, MathColors, layout_math};
+use layout::layout_math;
+pub(crate) use layout::{MathBox, MathColors};
 
 /// The longest source a preview typesets, in characters, unless told otherwise.
 pub const DEFAULT_MATH_MAX_LENGTH: usize = 10_000;
@@ -106,7 +107,7 @@ struct Kept {
 /// Math laid out for a frame, kept while the math, its size, bold family, colors and the
 /// display's scale stay the same and egui's fonts still hold the glyphs it points into.
 #[derive(Clone)]
-struct KeptLayout {
+pub(crate) struct KeptLayout {
     math: Arc<MathElement>,
     /// The size and the display's scale, as bits.
     scale: [u32; 2],
@@ -120,7 +121,8 @@ struct KeptLayout {
 }
 
 impl KeptLayout {
-    fn of(
+    /// The math laid out at `size`, kept under `id` while nothing it depends on changes.
+    pub(crate) fn of(
         ui: &Ui,
         id: Id,
         math: Arc<MathElement>,

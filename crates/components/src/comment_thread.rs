@@ -363,6 +363,9 @@ pub struct CommentThread<'a> {
     reactions: Option<CommentReactions<'a>>,
     mention_card: Option<ThreadMentionCard<'a>>,
     composer: Option<ThreadComposer<'a>>,
+    math: bool,
+    #[cfg(feature = "math")]
+    math_renderer: Option<crate::MathRenderer<'a>>,
 }
 
 impl<'a> CommentThread<'a> {
@@ -407,6 +410,9 @@ impl<'a> CommentThread<'a> {
             reactions: None,
             mention_card: None,
             composer: None,
+            math: true,
+            #[cfg(feature = "math")]
+            math_renderer: None,
         }
     }
 
@@ -568,6 +574,20 @@ impl<'a> CommentThread<'a> {
     /// Lets `@` mention people in the reply box and the comment editors (RC-COMMENT-THREAD-3.1).
     pub fn mentions(mut self, search: MentionSource<'a>) -> Self {
         self.mentions = Some(search);
+        self
+    }
+
+    /// Whether Markdown comments typeset `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.6): on
+    /// by default.
+    pub fn math(mut self, math: bool) -> Self {
+        self.math = math;
+        self
+    }
+
+    /// Typesets comment math with `renderer` instead of [`crate::render_latex_math`].
+    #[cfg(feature = "math")]
+    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
+        self.math_renderer = Some(renderer);
         self
     }
 
@@ -1273,7 +1293,12 @@ impl<'a> CommentThread<'a> {
                         if !drawn {
                             let mut text = CommentText::new(&comment.text)
                                 .format(comment.format)
+                                .math(self.math)
                                 .id_salt(comment_id.with("text"));
+                            #[cfg(feature = "math")]
+                            if let Some(renderer) = self.math_renderer {
+                                text = text.math_renderer(renderer);
+                            }
                             if let Some(card) = self.mention_card.as_mut() {
                                 text = text.mention_card(&mut **card);
                             }

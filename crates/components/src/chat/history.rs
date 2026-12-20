@@ -132,7 +132,7 @@ impl Menu {
         }
         let now = chat.now.unwrap_or_else(|| {
             ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs(60));
+                .request_repaint_after(std::time::Duration::from_mins(1));
             jiff::Timestamp::now().as_second() as f64
         });
         let row_id = |row: &ChatConversation| field.id.with(&row.id);
