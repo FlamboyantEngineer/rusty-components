@@ -276,6 +276,7 @@ impl LineChart {
         let legend = self.options.legend(
             &theme,
             self.series.len() > 1 || !memory.hidden.is_empty(),
+            true,
             &mut self
                 .series
                 .iter()
@@ -382,7 +383,7 @@ impl LineChart {
         let (domain_low, domain_high) = values.extent();
         let baseline = values.map(0.0f64.clamp(domain_low, domain_high));
         let mut marks = Vec::new();
-        let mut drawn: Vec<(Color32, bool, Vec<Vec<Pos2>>)> = Vec::new();
+        let mut drawn: Vec<(&str, Color32, bool, Vec<Vec<Pos2>>)> = Vec::new();
         for (row, series) in read.iter().enumerate() {
             let color = series_color(&theme, series.slot, series.series.tone);
             let place =
@@ -407,7 +408,12 @@ impl LineChart {
                     });
                 }
             }
-            drawn.push((color, series.series.tone == Some(Tone::Neutral), lines));
+            drawn.push((
+                series.series.id.as_str(),
+                color,
+                series.series.tone == Some(Tone::Neutral),
+                lines,
+            ));
         }
         let describe = |at: usize| {
             let mark: &Mark = &marks[at];
@@ -433,13 +439,18 @@ impl LineChart {
         );
         let painter = ui.painter_at(rect);
         if self.variant == LineVariant::Area {
-            for (color, _, lines) in &drawn {
+            for (_, color, _, lines) in &drawn {
                 for line in lines {
                     painter.add(area(line, baseline, color.gamma_multiply(0.15)));
                 }
             }
         }
-        for (color, dashed, lines) in &drawn {
+        // The highlighted series draws over the others, keeping its color and its place in the
+        // keyboard's order (RC-CHART-2.4).
+        let highlight = memory.highlight.as_deref();
+        let last = |id: &str| Some(id) == highlight;
+        drawn.sort_by_key(|(id, ..)| last(id));
+        for (_, color, dashed, lines) in &drawn {
             let stroke = Stroke::new(2.0, *color);
             for line in lines.iter().filter(|line| line.len() > 1) {
                 if *dashed {
@@ -449,7 +460,10 @@ impl LineChart {
                 }
             }
         }
-        for (index, mark) in marks.iter().enumerate() {
+        let mut order: Vec<usize> = (0..marks.len()).collect();
+        order.sort_by_key(|index| last(&marks[*index].key.0));
+        for index in order {
+            let mark = &marks[index];
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;
             };
@@ -463,7 +477,8 @@ impl LineChart {
             } else {
                 Stroke::new(2.0, mark.color)
             };
-            painter.circle(centre, radius, fill, stroke);
+            // An SVG stroke straddles the circle's edge; egui's lies outside it.
+            painter.circle(centre, radius - stroke.width / 2.0, fill, stroke);
         }
         marks::active_ref(&marks, state)
     }

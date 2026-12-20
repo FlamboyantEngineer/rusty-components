@@ -5,11 +5,13 @@
 - **1.1** `ProseTable` is a `Table` of `Row`s: one row of `ColumnHeader` headings, then a row of
   `Cell`s per body row, each named by its text. The table takes no focus or keys.
 - **1.2** A row with fewer cells than headings is padded with empty cells.
-- **1.3** The table is named by its caption only.
+- **1.3** The table is named by its caption, or else by `name`, which draws nothing (as
+  `aria-label` does).
 - **1.4** Columns share the width as an automatic table layout does: each gets its unwrapped
   width and the rest of the width in proportion; when the width is short, cells wrap down to
-  their longest word. Cells are padded 4 by 8 px under 1 px borders shared between neighbours;
-  headings take the surface fill and the strong weight.
+  their longest word. Cells are padded 4 by 8 px under 1 px borders shared between neighbours,
+  their text on `line-height: 1.5` lines (RC-THEME-3.2); headings take the surface fill and the
+  strong weight.
 - **1.5** The outer borders lie inside the table's width and height, so a frame that clips at
   the table's edge (a Markdown table's scroll area) shows all four.
 

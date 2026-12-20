@@ -85,6 +85,8 @@ pub struct ProseTable {
     rows: Vec<ProseRow>,
     footer: Vec<ProseRow>,
     caption: Option<String>,
+    name: Option<String>,
+    text_size: Option<f32>,
     sticky_header: bool,
 }
 
@@ -96,6 +98,8 @@ impl ProseTable {
             rows: Vec::new(),
             footer: Vec::new(),
             caption: None,
+            name: None,
+            text_size: None,
             sticky_header: false,
         }
     }
@@ -121,6 +125,20 @@ impl ProseTable {
     /// A caption over the table, which names it (RC-PROSE-TABLE-2.1).
     pub fn caption(mut self, caption: impl Into<String>) -> Self {
         self.caption = Some(caption.into()).filter(|caption| !caption.is_empty());
+        self
+    }
+
+    /// Names the table for assistive technology without a visible caption, as `aria-label` or
+    /// `aria-labelledby` do; a caption names it instead (RC-PROSE-TABLE-2.1).
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into()).filter(|name| !name.is_empty());
+        self
+    }
+
+    /// Sets the table's text in `size` instead of the medium text size, as a table inherits the
+    /// font of what holds it (a chart's table view is in body text).
+    pub(crate) fn text_size(mut self, size: f32) -> Self {
+        self.text_size = Some(size);
         self
     }
 
@@ -192,8 +210,11 @@ impl egui::Widget for ProseTable {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
-        let regular = theme.font(tokens.font_size_md, Weight::Regular);
-        let strong = theme.font(tokens.font_size_md, Weight::Strong);
+        let size = self.text_size.unwrap_or(tokens.font_size_md);
+        let regular = theme.font(size, Weight::Regular);
+        let strong = theme.font(size, Weight::Strong);
+        // Cells inherit the document's `line-height: 1.5` (RC-THEME-3.2).
+        let line_height = theme.line_height(size);
         let count = self.columns.len().max(1);
         let cell_text = |row: &ProseRow, column: usize| -> String {
             row.cells.get(column).cloned().unwrap_or_default()
@@ -235,6 +256,9 @@ impl egui::Widget for ProseTable {
         let table_width: f32 = widths.iter().sum();
         let layout = |text: &str, font: egui::FontId, wrap: f32| -> Arc<Galley> {
             let mut job = LayoutJob::simple(text.to_owned(), font, theme.text(), wrap);
+            for section in &mut job.sections {
+                section.format.line_height = Some(line_height);
+            }
             job.wrap.max_width = wrap;
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
@@ -284,8 +308,8 @@ impl egui::Widget for ProseTable {
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         });
         let mut builder = UiBuilder::new().accessibility_role(Role::Table);
-        if let Some(caption) = &self.caption {
-            builder = builder.accessibility_label(caption.clone());
+        if let Some(name) = self.caption.as_ref().or(self.name.as_ref()) {
+            builder = builder.accessibility_label(name.clone());
         }
         let columns = &self.columns;
         let sticky = self.sticky_header;

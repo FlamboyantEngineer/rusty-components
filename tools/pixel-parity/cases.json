@@ -28,5 +28,14 @@
   { "id": "breadcrumb", "width": 400, "height": 60 },
   { "id": "pagination", "width": 500, "height": 70 },
   { "id": "link", "width": 500, "height": 60 },
-  { "id": "form-stack", "width": 340, "height": 230 }
+  { "id": "form-stack", "width": 340, "height": 230 },
+  { "id": "chart-bar", "width": 520, "height": 380 },
+  { "id": "chart-bar-stacked", "width": 520, "height": 340 },
+  { "id": "chart-line", "width": 520, "height": 380 },
+  { "id": "chart-line-area", "width": 520, "height": 300 },
+  { "id": "chart-donut", "width": 520, "height": 300 },
+  { "id": "chart-scatter", "width": 520, "height": 380 },
+  { "id": "chart-heatmap", "width": 520, "height": 260 },
+  { "id": "chart-sparkline", "width": 520, "height": 80 },
+  { "id": "chart-table", "width": 520, "height": 260 }
 ]

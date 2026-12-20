@@ -186,6 +186,7 @@ impl BarChart {
         let legend = self.options.legend(
             &theme,
             self.series.len() > 1 || !memory.hidden.is_empty(),
+            false,
             &mut self
                 .series
                 .iter()

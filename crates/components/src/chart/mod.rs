@@ -255,10 +255,14 @@ struct Options {
 impl Options {
     /// The legend's items, one per `(id, label, tone)` series in slot order, when the legend
     /// shows: as set, else `by_default` (RC-CHART-2.1).
+    ///
+    /// `lines` draws each swatch as a line, dashed for a neutral series, as a line chart draws
+    /// them (RC-CHART-2.4); otherwise each is a square.
     fn legend(
         &self,
         theme: &Theme,
         by_default: bool,
+        lines: bool,
         series: &mut dyn Iterator<Item = (&str, &str, Option<Tone>)>,
     ) -> Option<Vec<frame::LegendItem>> {
         self.show_legend.unwrap_or(by_default).then(|| {
@@ -268,6 +272,11 @@ impl Options {
                     id: id.to_owned(),
                     label: label.to_owned(),
                     color: series_color(theme, slot, tone),
+                    swatch: match (lines, tone) {
+                        (false, _) => frame::Swatch::Square,
+                        (true, Some(Tone::Neutral)) => frame::Swatch::Dashed,
+                        (true, _) => frame::Swatch::Line,
+                    },
                 })
                 .collect()
         })
