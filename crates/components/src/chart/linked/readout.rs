@@ -36,10 +36,7 @@ fn rows(
             .map(|channel| {
                 channel.sample_at(x, scale).map_or_else(
                     || "No data".to_owned(),
-                    |reading| {
-                        let approx = if reading.interpolated { "≈" } else { "" };
-                        format!("{approx}{}", channel.write(reading.y))
-                    },
+                    |reading| channel.text(reading, linked.radix(channel)),
                 )
             })
             .collect()
@@ -103,6 +100,8 @@ fn rows(
                         channel.sample_at(a.value, scale),
                         channel.sample_at(b.value, scale),
                     ) {
+                        // A difference of named states has no number (RC-CHART-17.4).
+                        _ if channel.states.is_some() => String::new(),
                         (Some(ra), Some(rb)) => channel.write(rb.y - ra.y),
                         _ => "No data".to_owned(),
                     }
@@ -116,11 +115,16 @@ fn rows(
         name: "Peak-to-peak".to_owned(),
         note: None,
         cells: std::iter::once("Visible range".to_owned())
-            .chain(chart.channels.iter().map(|channel| {
-                channel
-                    .peak_to_peak(visible)
-                    .map_or_else(|| "No data".to_owned(), |value| channel.write(value))
-            }))
+            .chain(
+                chart
+                    .channels
+                    .iter()
+                    .map(|channel| match channel.peak_to_peak(visible) {
+                        _ if channel.states.is_some() => String::new(),
+                        Some(value) => channel.write(value),
+                        None => "No data".to_owned(),
+                    }),
+            )
             .collect(),
         line: None,
     });

@@ -240,6 +240,65 @@ view, the keyboard's value) and returns a `ChartResponse`.
   moves it; a linear axis's zero snaps within 8 px to the plot's middle or another axis's zero,
   with a dashed guide (Alt drags freely). The strip's menu centres zero, aligns it with another
   axis and resets the axis; the plot's menu resets every axis. `y_ranges` lets the host hold them.
+- **15.7** The host decides whether the readings table shows: `show_readings(false)` leaves it
+  out, cursors and the hover readout still read every channel. The reader has no toggle for it.
+- **15.8** Chart memory that follows a channel (its y range, its y drag, the overlay channel
+  drawn in front, a bus's radix, a fitted row range) is keyed by channel id, so channels added
+  or removed between frames leave every other channel's state where it was.
+- **15.9** Every amplitude y axis's menu, in every layout, has Set range…: a small dialog with
+  Minimum and Maximum side by side, prefilled with the visible range to four significant digits,
+  focus on Minimum with its text selected. Enter commits a field and keeps the dialog;
+  Control+Enter (Command+Enter) commits the field and applies, as Apply does. Apply is disabled,
+  with the reason, while a bound is missing, the minimum is not below the maximum or a
+  logarithmic minimum is not above zero. The range is kept as the axis's y range (15.6).
+
+## RC-CHART-17 State channels and rows
+
+- **17.1** `LinkedChannel::states` takes a list of named states (`ChannelState`: a label, an
+  optional tone, `floating` for high impedance) and `(x, state)` samples, each state held until
+  the next sample; an index past the list is a gap. Any list works: 0/1, 0/1/Hi-Z, OFF/ON, a
+  mode's names.
+- **17.2** `StateStyle::Steps` (the default) draws a level per solid state, bottom to top in list
+  order, floating states dashed halfway up, edges within one pixel column merged. As its own plot
+  the axis ticks name the levels. `StateStyle::Segments` draws one band of bus-style segments,
+  pointed at each change, floating runs as a dashed middle line. Each state draws in its tone's
+  color, else the channel's.
+- **17.3** State names are written in their runs where they fit (steps above the level,
+  segments centred in the visible part, shortened to the first letter where the whole name does
+  not fit); `state_names(false)` leaves them to the readings, where a trace's levels say enough.
+  Readings, cursor values and the hover readout write the state's name; B − A and
+  peak-to-peak are empty for state channels.
+- **17.4** A state channel's last state holds to the newest sample of all channels.
+- **17.5** `LinkedLayout::Rows` draws every channel as a compact row (`row_height`, 32 by
+  default, 16 at least) of one plot: names in a left column that only grows, a separator
+  between rows, one x axis below and the cursor names once above the first row. Rows take
+  amplitude and state channels alike; the host adds and removes them between frames.
+- **17.6** An amplitude row fits its visible samples, a tenth padded, and draws a small y axis
+  with its first and last nice tick; with `allows_y_zoom` and `allows_y_pan` that axis zooms and
+  moves as 15.6 describes.
+- **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one
+  of the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments
+  written in hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by
+  four), masked to the width; `radix` sets the host's choice and the row's axis menu lets the
+  reader change it.
+- **17.8** `sampled_on(clock, edge, delay)` marks where a channel is read: a point at each rising,
+  falling or both edges of the channel keyed `clock` (where it crosses the middle of its fitted
+  range, at the sample for a state channel, interpolated for an amplitude), `delay` later on the
+  x axis. The chart knows no protocol: a bus mode is an edge and a delay, chosen per channel.
+  Points draw on the level the channel holds, none on a floating state or a gap, none while
+  they would be closer than 4 px. `sample_mark` sets their shape (`SampleShape`: circle by
+  default, square, diamond, triangle, cross, tick) and color (a tone or a host color; by default
+  the sampled state's color).
+
+## RC-CHART-18 Live streams
+
+- **18.1** `ChannelStream` holds a channel that grows: `push`, `push_state` and `extend` append
+  from any thread, `keep_last` and `keep_span` drop the oldest samples, `repaint_on_push`
+  wakes the chart, `channel()` hands a snapshot to the chart. Each channel streams at its own
+  rate.
+- **18.2** With `live(span)`, the view follows the newest sample of all channels with the last
+  `span` and a pressed Live toggle. Panning or zooming away pauses following; moving the view
+  back to the newest sample or pressing Live follows again, at the zoom the reader chose.
 
 ## RC-CHART-16 Event chart
 
