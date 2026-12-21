@@ -158,7 +158,12 @@ fn record(host: &mut Host, out: &ChatResponse) {
 }
 
 fn harness(host: Host) -> Harness<'static, Host> {
+    harness_at(host, 1.0)
+}
+
+fn harness_at(host: Host, pixels_per_point: f32) -> Harness<'static, Host> {
     Harness::builder()
+        .with_pixels_per_point(pixels_per_point)
         .with_size(egui::vec2(720.0, 640.0))
         .build_ui_state(
             |ui, host: &mut Host| {
@@ -1465,4 +1470,30 @@ fn rc_chat_1_3_a_steer_does_not_glide() {
     send_after(&mut turn, ChatStatus::Complete, "Change of plan");
     let glided = turn.get_by_label_contains("Change of plan").rect().min.y;
     assert!(steered > glided + 150.0, "{steered} {glided}");
+}
+
+// RC-CHAT-5.5, RC-OVERLAY-1.1: placed from its last drawn size at a fractional scale, the panel
+// moved by a pixel on every pass, so each caret blink shifted the rows and their truncation.
+#[test]
+fn rc_chat_5_5_history_stays_put_at_a_fractional_scale() {
+    const TITLE: &str = "Compare the train and ferry schedules for our return journey on Sunday";
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.recent = Some(vec![
+        ChatConversation::new("train", TITLE).time("2026-03-01T12:05:00Z"),
+        ChatConversation::new("boat", "Ferry tickets").time("2026-02-26T10:05:00Z"),
+    ]);
+    let mut h = harness_at(host, 1.25);
+    h.run_steps(4);
+    open_history(&mut h);
+    let place = |h: &Harness<'_, Host>| {
+        (
+            h.get_by_role_and_label(Role::ListBoxOption, TITLE).rect(),
+            h.get_by_role(Role::SearchInput).rect(),
+        )
+    };
+    let first = place(&h);
+    for _ in 0..6 {
+        h.step();
+        assert_eq!(place(&h), first);
+    }
 }

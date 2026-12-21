@@ -30,6 +30,9 @@ pub(crate) struct Token {
     pub shown: Vec<Range<usize>>,
     /// What the pill says, read aloud when the token is removed.
     pub label: String,
+    /// The address of a picture the pill shows before its text, at the text's height (an
+    /// image's thumbnail, RC-COMMENT-COMPOSER-3.4).
+    pub picture: Option<String>,
 }
 
 /// The face hidden characters are set in: too small to see or to take room.
@@ -37,6 +40,14 @@ const HIDDEN_SIZE: f32 = 0.01;
 
 /// `.ui-message-composer__pill { padding: 0 4px }`.
 const PILL_PAD: f32 = 4.0;
+
+/// The gap between a pill's picture and its text.
+const PICTURE_GAP: f32 = 4.0;
+
+/// The side of the square a pill's picture fits in, for text of `size`.
+fn picture_side(size: f32) -> f32 {
+    (size * 1.15).round()
+}
 
 /// How a text box draws its tokens.
 pub(crate) struct TokenLook {
@@ -91,18 +102,33 @@ pub(crate) fn token_job(
         for (index, run) in token.shown.iter().enumerate() {
             let before = &text[inner..run.start];
             if index == 0 {
-                pad_run(&mut job, before, look, measure, &hidden);
+                let lead = token
+                    .picture
+                    .as_ref()
+                    .map_or(0.0, |_| picture_side(look.font.size) + PICTURE_GAP);
+                pad_run(&mut job, before, look, measure, &hidden, lead);
             } else {
                 job.append(before, 0.0, hidden.clone());
             }
             job.append(&text[run.clone()], 0.0, shown.clone());
             inner = run.end;
         }
+        if token.shown.is_empty() {
+            // A pill with nothing to show: its picture alone.
+            let lead = token
+                .picture
+                .as_ref()
+                .map_or(0.0, |_| picture_side(look.font.size));
+            let last = text[..token.range.end].chars().next_back();
+            let end = token.range.end - last.map_or(0, char::len_utf8);
+            pad_run(&mut job, &text[inner..end], look, measure, &hidden, lead);
+            inner = end;
+        }
         let rest = &text[inner..token.range.end];
         // The last character pads the pill's end; the rest before it is hidden.
         if let Some((last, c)) = rest.char_indices().last() {
             job.append(&rest[..last], 0.0, hidden.clone());
-            job.append(&rest[last..], 0.0, spacer(look, measure, c));
+            job.append(&rest[last..], 0.0, spacer(look, measure, c, PILL_PAD));
         }
         at = token.range.end;
     }
@@ -117,19 +143,45 @@ fn pad_run(
     look: &TokenLook,
     measure: &dyn Fn(&FontId, char) -> f32,
     hidden: &TextFormat,
+    lead: f32,
 ) {
-    let Some(first) = run.chars().next() else {
+    let mut chars = run.char_indices();
+    let Some((_, first)) = chars.next() else {
         return;
     };
+    if lead > 0.0
+        && let Some((at, second)) = chars.next()
+    {
+        // The first character is the start padding. A picture's room rides on the second, in
+        // the box's face so the row keeps its height: egui adds a section's letter spacing
+        // before each of its characters, so the room lands between the two, inside the pill.
+        let split = at + second.len_utf8();
+        job.append(&run[..at], 0.0, spacer(look, measure, first, PILL_PAD));
+        let mut format = TextFormat::simple(look.font.clone(), Color32::TRANSPARENT);
+        format.extra_letter_spacing = (lead - measure(&look.font, second)).max(0.0);
+        job.append(&run[at..split], 0.0, format);
+        job.append(&run[split..], 0.0, hidden.clone());
+        return;
+    }
     let split = first.len_utf8();
-    job.append(&run[..split], 0.0, spacer(look, measure, first));
+    job.append(
+        &run[..split],
+        0.0,
+        spacer(look, measure, first, PILL_PAD + lead),
+    );
     job.append(&run[split..], 0.0, hidden.clone());
 }
 
-/// A transparent character sized so its advance is the pill's padding.
-fn spacer(look: &TokenLook, measure: &dyn Fn(&FontId, char) -> f32, c: char) -> TextFormat {
+/// A transparent character sized so its advance is `advance`: the pill's padding, and its
+/// picture's room.
+fn spacer(
+    look: &TokenLook,
+    measure: &dyn Fn(&FontId, char) -> f32,
+    c: char,
+    advance: f32,
+) -> TextFormat {
     let width = measure(&look.font, c).max(0.1);
-    let size = (look.font.size * PILL_PAD / width).max(HIDDEN_SIZE);
+    let size = (look.font.size * advance / width).max(HIDDEN_SIZE);
     TextFormat::simple(
         FontId::new(size, look.font.family.clone()),
         Color32::TRANSPARENT,
@@ -168,6 +220,49 @@ pub(crate) fn pill_shapes(
         }
     }
     shapes
+}
+
+/// Where the pictures of a galley's pills go, with their addresses: a square at the text's
+/// height after each such pill's start padding.
+pub(crate) fn picture_rects<'t>(
+    galley: &Galley,
+    origin: Pos2,
+    text: &str,
+    tokens: &'t [Token],
+    look: &TokenLook,
+) -> Vec<(Rect, &'t str)> {
+    let side = picture_side(look.font.size);
+    let mut out = Vec::new();
+    for token in tokens {
+        let Some(picture) = token.picture.as_deref() else {
+            continue;
+        };
+        if token.range.end > text.len() {
+            continue;
+        }
+        let first = char_index(text, token.range.start);
+        if let Some(rect) = crate::inline_links::link_rects(galley, &(first..first + 2)).first() {
+            let min = egui::pos2(rect.left() + PILL_PAD, rect.center().y - side / 2.0);
+            out.push((
+                Rect::from_min_size(min, egui::vec2(side, side)).translate(origin.to_vec2()),
+                picture,
+            ));
+        }
+    }
+    out
+}
+
+/// Paints a pill's picture fitted into `rect`, at the pill's radius.
+pub(crate) fn paint_picture(ui: &egui::Ui, rect: Rect, uri: &str, look: &TokenLook) {
+    let poll = egui::Image::new(uri.to_owned()).load_for_size(ui.ctx(), rect.size());
+    if let Ok(egui::load::TexturePoll::Ready { texture }) = poll {
+        let natural = texture.size;
+        let scale = (rect.width() / natural.x.max(1.0)).min(rect.height() / natural.y.max(1.0));
+        let fitted = Rect::from_center_size(rect.center(), natural * scale);
+        egui::Image::from_texture(texture)
+            .corner_radius(look.corner)
+            .paint_at(ui, fitted);
+    }
 }
 
 /// The character index of byte `at`.
@@ -266,6 +361,7 @@ mod tests {
             range: start..start + raw.len(),
             shown: std::iter::once(start + 2..start + raw.find(']').unwrap()).collect(),
             label: raw[2..raw.find(']').unwrap()].to_owned(),
+            picture: None,
         }
     }
 
@@ -300,6 +396,24 @@ mod tests {
         });
         output.textures_delta.clear();
         out.unwrap()
+    }
+
+    // RC-COMMENT-COMPOSER-3.4: a picture pill starts where the text before it ends, with its
+    // picture inside it.
+    #[test]
+    fn a_picture_pill_takes_no_room_before_it() {
+        let text = "The badge ![Badge|small](badge:1) sits";
+        let mut badge = token(text, "![Badge|small](badge:1)");
+        badge.shown = std::iter::once(badge.range.start + 2..badge.range.start + 7).collect();
+        badge.picture = Some("badge:1".to_owned());
+        let (galley, pills) = pills_at(text, std::slice::from_ref(&badge), 2000.0);
+        let space = &galley.rows[0].glyphs[9];
+        let gap = pills[0].left() - (space.pos.x + space.advance_width);
+        assert!(gap.abs() < 0.5, "gap before the pill: {gap}");
+        let label = &galley.rows[0].glyphs[12];
+        let room = label.pos.x - pills[0].left();
+        let want = PILL_PAD + picture_side(14.0) + PICTURE_GAP;
+        assert!((room - want).abs() < 0.5, "room before the label: {room}");
     }
 
     #[test]

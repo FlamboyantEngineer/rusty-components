@@ -8,7 +8,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **1.1** A floating panel sits on its preferred side of its anchor, aligned to its centre, start
   or end, `offset` px away. When it does not fit there and flipping is on, it takes the opposite
   side; it is then shifted to stay 12 px inside the screen. Its size comes from the previous pass,
-  and it is invisible on the first pass that does not know it yet.
+  and it is invisible on the first pass that does not know it yet. Its corner falls on a whole
+  pixel, so at a fractional scale it keeps its place and size from one pass to the next.
 - **1.2** An arrow is a 45° square of the panel's fill and border on the edge facing the anchor,
   pointing at the anchor's centre and kept clear of the panel's rounded corners.
 - **1.3** An opening overlay (a floating panel from its first visible pass, a dialog and its

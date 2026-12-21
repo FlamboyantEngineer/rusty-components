@@ -2449,3 +2449,58 @@ pub fn no_settings_match(query: &str) -> String {
 
 /// `settingsPathSeparator`: what joins the section labels of a search result's heading.
 pub const SETTINGS_PATH_SEPARATOR: &str = "›";
+
+/// `addImage`: names a comment composer's add-image button.
+pub const ADD_IMAGE: &str = "Add image";
+
+/// `imageOptions`: names the menu of an image in a comment draft.
+pub const IMAGE_OPTIONS: &str = "Image options";
+
+/// `imageSizeTitle`: the title of an image menu's sizes.
+pub const IMAGE_SIZE_TITLE: &str = "Size";
+
+/// `imageSize`: the label of an image size.
+#[cfg(feature = "conversation")]
+pub fn image_size(size: crate::CommentImageSize) -> &'static str {
+    match size {
+        crate::CommentImageSize::Small => "Small",
+        crate::CommentImageSize::Medium => "Medium",
+        crate::CommentImageSize::Full => "Full width",
+    }
+}
+
+/// `editImageDescription`: the image menu's item that edits the alt text.
+pub const EDIT_IMAGE_DESCRIPTION: &str = "Edit description";
+
+/// `imageDescription`: the title and label of the image description editor.
+pub const IMAGE_DESCRIPTION: &str = "Image description";
+
+/// `removeImage`: the image menu's item that takes the image out of the draft.
+pub const REMOVE_IMAGE: &str = "Remove image";
+
+/// `imageUploading`: names an image upload's progress.
+pub const IMAGE_UPLOADING: &str = "Uploading image";
+
+/// `imageUploadFailed`: an image upload that failed.
+pub const IMAGE_UPLOAD_FAILED: &str = "The image could not be uploaded.";
+
+/// `imageMissing`: an image whose source the host keeps nothing for, without alt text.
+pub const IMAGE_MISSING: &str = "Image unavailable";
+
+/// `imagesRefused`: files dropped on a comment composer that are not images it takes.
+pub fn images_refused(count: usize) -> String {
+    if count == 1 {
+        "1 file is not an image this comment can take.".to_owned()
+    } else {
+        format!("{count} files are not images this comment can take.")
+    }
+}
+
+/// `viewImage`: names the button that opens a comment's image in the viewer.
+pub fn view_image(description: &str) -> String {
+    if description.is_empty() {
+        "View image".to_owned()
+    } else {
+        format!("View image: {description}")
+    }
+}

@@ -10,7 +10,12 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Announcer, Button, CommentTextSegment, InlineError, MentionCandidate, Variant,
+    Announcer, Button, CommentImageData, CommentTextSegment, Glyph, ImageResolver, InlineError,
+    MentionCandidate, Variant,
+    comment_composer_images::{
+        CommentComposerImagesResponse, DroppedImage, ImageUpload, Pictures, image_list,
+        image_tokens, insert_image_line, pending_ids, rewrite_image, takes_file,
+    },
     completion::set_caret,
     field::{FrameState, ValidationStatus},
     picker::{PickerAvatar, PickerOption},
@@ -82,6 +87,10 @@ struct Memory {
     actions_width: Option<f32>,
     /// Typing that came after a choice from the list, for the next pass.
     deferred: Vec<Event>,
+    /// Where the composer stood last frame, for files dropped on it.
+    rect: Option<Rect>,
+    /// Upload ids handed out for dropped files.
+    uploads_started: u64,
 }
 
 /// A plain-text comment box: a multi-line text box with submit and cancel buttons, as
@@ -120,6 +129,9 @@ pub struct CommentComposer<'a> {
     actions_on_focus: bool,
     mentions: Option<MentionSource<'a>>,
     width: Option<f32>,
+    images: Option<ImageResolver<'a>>,
+    uploads: &'a [ImageUpload],
+    insert: Vec<CommentImageData>,
 }
 
 /// What [`CommentComposer::show`] reports.
@@ -134,6 +146,8 @@ pub struct CommentComposerResponse {
     pub changed: bool,
     /// The draft after this frame.
     pub draft: String,
+    /// What the reader did with images (RC-COMMENT-COMPOSER-3).
+    pub images: CommentComposerImagesResponse,
 }
 
 impl std::fmt::Debug for CommentComposerResponse {
@@ -143,6 +157,7 @@ impl std::fmt::Debug for CommentComposerResponse {
             .field("cancelled", &self.cancelled)
             .field("changed", &self.changed)
             .field("draft", &self.draft)
+            .field("images", &self.images)
             .finish_non_exhaustive()
     }
 }
@@ -167,6 +182,9 @@ impl<'a> CommentComposer<'a> {
             actions_on_focus: false,
             mentions: None,
             width: None,
+            images: None,
+            uploads: &[],
+            insert: Vec::new(),
         }
     }
 
@@ -259,6 +277,31 @@ impl<'a> CommentComposer<'a> {
         self
     }
 
+    /// Lets the reader add images (RC-COMMENT-COMPOSER-3.2): an add-image button, image files
+    /// dropped on the composer, and each image of the draft shown and edited in a list below the
+    /// text box. `resolve` gives the address a stored image's source loads from (`resolve`,
+    /// RC-COMMENT-COMPOSER-3.5); the host stores files and reports their uploads with
+    /// [`CommentComposer::uploads`].
+    pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
+        self.images = Some(resolve);
+        self
+    }
+
+    /// Where the uploads of the draft's pending images stand, by the ids their sources name
+    /// (RC-COMMENT-COMPOSER-3.3). A stored upload's source replaces its pending one in the draft.
+    pub fn uploads(mut self, uploads: &'a [ImageUpload]) -> Self {
+        self.uploads = uploads;
+        self
+    }
+
+    /// Puts `images` into the draft this frame, on a line of their own at the caret: the files
+    /// the host's chooser answered [`CommentComposerImagesResponse::add_image`] with, each under
+    /// a [`crate::pending_image_source`] until stored, or images the host already keeps.
+    pub fn insert_images(mut self, images: Vec<CommentImageData>) -> Self {
+        self.insert = images;
+        self
+    }
+
     /// The width; the space available by default.
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
@@ -286,6 +329,11 @@ impl<'a> CommentComposer<'a> {
                 load_draft(ui, id, self.persist).unwrap_or_else(|| self.default_value.clone())
             }),
         };
+        let draft_loaded = draft.clone();
+        let mut image_events = CommentComposerImagesResponse::default();
+        if self.images.is_some() {
+            self.take_images(ui, id, enabled, &mut memory, &mut draft, &mut image_events);
+        }
         let draft_before = draft.clone();
         let mut submitted = None;
         let mut cancelled = false;
@@ -419,11 +467,15 @@ impl<'a> CommentComposer<'a> {
             .clone()
             .unwrap_or_else(|| strings::COMMENT.to_owned());
         let mentions_on = self.mentions.is_some();
-        let tokens = if mentions_on {
-            mention_tokens(&draft)
-        } else {
-            Vec::new()
+        let resolve_none = |_: &str| None;
+        let pictures = Pictures {
+            resolve: self.images.unwrap_or(&resolve_none),
+            uploads: self.uploads,
         };
+        let images_on = self.images.is_some();
+        let pictures = images_on.then_some(&pictures);
+        let tokens = draft_tokens(&draft, mentions_on, pictures);
+        let tokens_on = mentions_on || images_on;
         let announcer = Announcer::new(id.with("status"));
 
         let outer = ui.scope_builder(
@@ -449,7 +501,7 @@ impl<'a> CommentComposer<'a> {
                         ring_on_focus: true,
                         highlight: None,
                         mono: false,
-                        tokens: mentions_on.then_some(TokenBox {
+                        tokens: tokens_on.then_some(TokenBox {
                             tokens: &tokens,
                             look: &look,
                         }),
@@ -471,7 +523,7 @@ impl<'a> CommentComposer<'a> {
                 let mut caret_to = None;
                 if draft != draft_before {
                     memory.failed = false;
-                    if mentions_on
+                    if tokens_on
                         && let Some((text, caret, removed)) =
                             repair_edit(&draft_before, &draft, &tokens)
                     {
@@ -486,11 +538,7 @@ impl<'a> CommentComposer<'a> {
                         }
                     }
                 }
-                let tokens = if mentions_on {
-                    mention_tokens(&draft)
-                } else {
-                    Vec::new()
-                };
+                let tokens = draft_tokens(&draft, mentions_on, pictures);
                 let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
                 if let Some(at) = caret_to {
                     state
@@ -614,7 +662,30 @@ impl<'a> CommentComposer<'a> {
                     enabled,
                 );
 
-                // The buttons (RC-COMMENT-COMPOSER-1.1, RC-COMMENT-COMPOSER-1.4).
+                // The draft's images, with their uploads and menus (RC-COMMENT-COMPOSER-3.4).
+                if let Some(pictures) = pictures {
+                    let list = ui
+                        .allocate_ui(vec2(width, 0.0), |ui| {
+                            ui.set_max_width(width);
+                            image_list(ui, id.with("images"), &draft, pictures, can_act)
+                        })
+                        .inner;
+                    if let Some((range, image)) = list.rewrite {
+                        draft = rewrite_image(&draft, &range, image.as_ref());
+                        if image.is_none() {
+                            announcer.announce(
+                                ui.ctx(),
+                                strings::removed_from_message(strings::REMOVE_IMAGE),
+                                crate::Politeness::Polite,
+                            );
+                        }
+                    }
+                    image_events.retried = list.retried;
+                }
+
+                // The buttons (RC-COMMENT-COMPOSER-1.1, RC-COMMENT-COMPOSER-1.4); an image still
+                // uploading or failed holds the submit back (RC-COMMENT-COMPOSER-3.3).
+                let blocked = images_on && crate::holds_pending_image(&draft);
                 let has_text = !draft.trim().is_empty();
                 let can_cancel = can_act
                     && (has_text
@@ -633,6 +704,27 @@ impl<'a> CommentComposer<'a> {
                     let row_width = memory.actions_width.unwrap_or(0.0);
                     let (row, _) =
                         ui.allocate_exact_size(vec2(width, row_height), egui::Sense::hover());
+                    if images_on {
+                        // `.ui-comment-composer__add-image`: the row's start.
+                        let mut start_ui = ui.new_child(
+                            UiBuilder::new()
+                                .max_rect(row)
+                                .layout(Layout::left_to_right(egui::Align::Center)),
+                        );
+                        let add = start_ui
+                            .push_id(id.with("add-image"), |ui| {
+                                ui.add(
+                                    Button::icon(Glyph::Photo, strings::ADD_IMAGE)
+                                        .variant(Variant::Ghost)
+                                        .size(Size::Sm)
+                                        .enabled(can_act)
+                                        .tooltip(strings::ADD_IMAGE),
+                                )
+                            })
+                            .inner;
+                        image_events.add_image = add.clicked();
+                        button_ids.push(add.id);
+                    }
                     let start = (row.right() - row_width).max(row.left());
                     let mut child = ui.new_child(
                         UiBuilder::new()
@@ -661,13 +753,14 @@ impl<'a> CommentComposer<'a> {
                                     .variant(Variant::Primary)
                                     .size(Size::Sm)
                                     .pending(pending)
-                                    .enabled(enabled && (has_text || pending))
+                                    .enabled(enabled && ((has_text && !blocked) || pending))
                                     .tooltip("Ctrl+Enter"),
                             )
                         })
                         .inner;
                     button_ids.push(submit.id);
-                    submit_pressed = submit.clicked() && can_submit_now(enabled, pending, has_text);
+                    submit_pressed =
+                        submit.clicked() && can_submit_now(enabled, pending, has_text && !blocked);
                     ui.ctx().accesskit_node_builder(submit.id, |node| {
                         node.set_keyboard_shortcut("Ctrl+Enter");
                     });
@@ -680,7 +773,11 @@ impl<'a> CommentComposer<'a> {
                 announcer.show(ui);
 
                 let submit_now = (chord
-                    && can_submit_now(enabled, pending, !draft.trim().is_empty()))
+                    && can_submit_now(
+                        enabled,
+                        pending,
+                        !draft.trim().is_empty() && !crate::holds_pending_image(&draft),
+                    ))
                     || submit_pressed;
                 if submit_now {
                     submitted = Some(draft.clone());
@@ -714,7 +811,15 @@ impl<'a> CommentComposer<'a> {
             },
         );
 
-        let changed = draft != draft_before;
+        let changed = draft != draft_loaded;
+        if images_on {
+            let left = pending_ids(&draft);
+            image_events.dropped_uploads = pending_ids(&draft_loaded)
+                .into_iter()
+                .filter(|id| !left.contains(id))
+                .collect();
+            memory.rect = Some(outer.response.rect);
+        }
         if let Some(value) = self.value {
             value.clone_from(&draft);
         } else {
@@ -733,8 +838,92 @@ impl<'a> CommentComposer<'a> {
             cancelled,
             changed,
             draft,
+            images: image_events,
         }
     }
+
+    /// Writes this frame's stored uploads, inserted images and dropped files into the draft.
+    fn take_images(
+        &mut self,
+        ui: &Ui,
+        id: Id,
+        enabled: bool,
+        memory: &mut Memory,
+        draft: &mut String,
+        events: &mut CommentComposerImagesResponse,
+    ) {
+        let uploads = self.uploads;
+        *draft = crate::settle_pending_images(draft, |upload| {
+            uploads
+                .iter()
+                .find(|u| u.id == upload)
+                .and_then(|u| match &u.status {
+                    crate::ImageUploadStatus::Stored { source, alt } => Some(
+                        CommentImageData::new(source.clone(), alt.clone().unwrap_or_default()),
+                    ),
+                    _ => None,
+                })
+        });
+        let mut adding = std::mem::take(&mut self.insert);
+        let files = ui.input(|i| {
+            let over = i
+                .pointer
+                .latest_pos()
+                .zip(memory.rect)
+                .is_some_and(|(pos, rect)| rect.contains(pos));
+            if over && enabled {
+                i.raw.dropped_files.clone()
+            } else {
+                Vec::new()
+            }
+        });
+        for file in files {
+            if !takes_file(&file) {
+                events.refused += 1;
+                continue;
+            }
+            memory.uploads_started += 1;
+            let upload = format!("{:x}-{}", id.value(), memory.uploads_started);
+            adding.push(CommentImageData::new(
+                crate::pending_image_source(&upload),
+                "",
+            ));
+            events.dropped.push(DroppedImage { id: upload, file });
+        }
+        if events.refused > 0 {
+            Announcer::new(id.with("status")).announce(
+                ui.ctx(),
+                strings::images_refused(events.refused),
+                crate::Politeness::Polite,
+            );
+        }
+        if adding.is_empty() {
+            return;
+        }
+        let state = TextEditState::load(ui.ctx(), id.with("text")).unwrap_or_default();
+        let caret = state.cursor.char_range().map_or(draft.len(), |range| {
+            byte_index(draft, range.primary.index.0)
+        });
+        let (text, after) = insert_image_line(draft, caret, &adding);
+        *draft = text;
+        set_caret(ui, id.with("text"), draft, after);
+        memory.selection = None;
+    }
+}
+
+/// The draft's pills: its images, when the composer takes them, and its mentions outside them.
+fn draft_tokens(text: &str, mentions: bool, pictures: Option<&Pictures<'_>>) -> Vec<Token> {
+    let mut tokens = pictures.map_or_else(Vec::new, |pictures| image_tokens(text, pictures));
+    if mentions {
+        let images = tokens.clone();
+        tokens.extend(mention_tokens(text).into_iter().filter(|mention| {
+            !images.iter().any(|image| {
+                image.range.start < mention.range.end && mention.range.start < image.range.end
+            })
+        }));
+        tokens.sort_by_key(|token| token.range.start);
+    }
+    tokens
 }
 
 /// Whether a submit may go now.
@@ -799,6 +988,7 @@ fn mention_tokens(text: &str) -> Vec<Token> {
                 range: start..start + raw.len(),
                 shown,
                 label: name.clone(),
+                picture: None,
             });
         }
         at += raw.len();

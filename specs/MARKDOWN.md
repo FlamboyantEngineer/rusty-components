@@ -68,11 +68,12 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   presentation (RC-MESSAGE-REFERENCE), in the flow of the text: a chip's icon links work there,
   and `clicked_link` reports the destination of one followed. Inside a Markdown link a chip
   keeps no link of its own.
-- **2.16** Inside the crate, tokens may stand for math (comment math, RC-COMMENT-THREAD-3.7):
-  inline math is typeset in the flow of its line at 1.1 em, on the text's baseline, its row made
-  tall enough for it with the text centered; display math sits on a line of its own, centered,
-  with 4 px above and below, through MathPreview. Each is a math node named by its source. Math
-  that does not typeset, or while its renderer works, shows its source as written.
+- **2.16** Inside the crate, tokens may stand for math (comment and chat math,
+  RC-COMMENT-THREAD-3.7, RC-CHAT-PARTS-2.5): inline math is typeset in the flow of its line at 1.1
+  em, on the text's baseline, its row made tall enough for it with the text centered; display math
+  sits on a line of its own, centered, with 4 px above and below, through MathPreview. Each is a
+  math node named by its source. Math that does not typeset, or while its renderer works, shows its
+  source as written.
 
 ## RC-MARKDOWN-3 Accessibility
 

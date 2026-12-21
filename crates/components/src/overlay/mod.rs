@@ -17,8 +17,8 @@ pub(crate) mod unsaved;
 use crate::common::access::{info_labeled, widget_info};
 use egui::{
     Align2, Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
-    Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-    vec2,
+    Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
+    emath::GuiRounding as _, pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -588,7 +588,7 @@ impl Float {
         let screen = ctx.content_rect();
         let known = remembered_size(ctx, id);
         let extent = known.unwrap_or(vec2(self.max_width, 120.0));
-        match self.anchor {
+        let (rect, side) = match self.anchor {
             Some(anchor) => {
                 let (rect, side) = place(
                     anchor,
@@ -600,14 +600,14 @@ impl Float {
                     12.0,
                     self.flip,
                 );
-                (rect, Some(side), known.is_some())
+                (rect, Some(side))
             }
-            None => (
-                Rect::from_center_size(screen.center(), extent),
-                None,
-                known.is_some(),
-            ),
-        }
+            None => (Rect::from_center_size(screen.center(), extent), None),
+        };
+        // On whole pixels: from a fractional corner the drawn panel rounds to another size, which
+        // moved an end-aligned or centred panel on every pass (RC-OVERLAY-1.1).
+        let min = rect.min.round_to_pixels(ctx.pixels_per_point());
+        (rect.translate(min - rect.min), side, known.is_some())
     }
 
     /// Draws the panel at `rect` inside `ui` (a layer of its own or a blocking layer), invisible

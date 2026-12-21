@@ -1,17 +1,30 @@
 //! Comment text: a comment's stored text with its mentions drawn as chips
 //! (`specs/COMMENT-THREAD.md`, RC-COMMENT-THREAD-3.2, after ui-components' `CommentText`).
 
+use std::ops::Range;
+
 use egui::{
-    Response, Sense, Ui, Widget,
+    Id, Rect, Response, Sense, Ui, Vec2, Widget,
     accesskit::Role,
+    pos2,
     text::{LayoutJob, TextFormat},
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::{
-    CommentTextSegment, HoverCard, Markdown, MessageToken, TokenKind,
-    chat_text_tokens::token_format, parse_mentions,
+    CommentImageData, CommentImageSegment, CommentTextSegment, HoverCard, Markdown, MessageToken,
+    TokenKind,
+    chat_text_tokens::token_format,
+    comment_text_images::{
+        Gallery, ImageBlock, ImageResolver, gallery_images, image_blocks, image_row, inline_size,
+        missing_text, paint_inline, paint_missing_frame, picture_button,
+    },
+    parse_comment_images, parse_mentions, strings,
 };
+
+/// `.ui-comment-text__image[data-missing] { padding: 0 6px }`.
+const MISSING_PAD: f32 = 6.0;
 
 /// What a mention chip names, for its card (`renderCard`'s argument).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +59,7 @@ pub struct CommentText<'a> {
     format: CommentFormat,
     id_salt: Option<egui::IdSalt>,
     card: Option<MentionCard<'a>>,
+    images: Option<ImageResolver<'a>>,
     math: bool,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
@@ -59,10 +73,21 @@ impl<'a> CommentText<'a> {
             format: CommentFormat::Plain,
             id_salt: None,
             card: None,
+            images: None,
             math: true,
             #[cfg(feature = "math")]
             math_renderer: None,
         }
+    }
+
+    /// Shows the images the text names (`![alt|size](source)`, RC-COMMENT-THREAD-3.6): each
+    /// loads from the address `resolve` gives its source, alone or in a row on a line of images
+    /// only, at the text's height inside a sentence, and opens the media viewer on a press. A
+    /// source `resolve` answers nothing for shows its alt text. Without it, image tokens read as
+    /// written.
+    pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
+        self.images = Some(resolve);
+        self
     }
 
     /// Whether Markdown text typesets `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on by
@@ -102,19 +127,43 @@ impl<'a> CommentText<'a> {
 }
 
 /// The source with each mention written as its name, and a chip token over each name, for the
-/// Markdown reader, which draws a token as a pill and never reads it as Markdown. With `math`,
-/// each math span of the text between mentions is a token too, which Markdown typesets.
-fn markdown_source(text: &str, math: bool) -> MarkdownSource {
+/// Markdown reader, which draws a token as a pill and never reads it as Markdown. With `images`,
+/// an image inside the text is a chip naming it too; with `math`, each math span of the text
+/// between mentions is a token, which Markdown typesets.
+fn markdown_source(text: &str, images: bool, math: bool) -> MarkdownSource {
     let mut out = MarkdownSource::default();
-    for segment in parse_mentions(text) {
-        match segment {
-            CommentTextSegment::Text(run) => out.push_text(&run, math),
-            CommentTextSegment::Mention { id, name, .. } => {
+    let runs = if images {
+        parse_comment_images(text)
+    } else {
+        vec![CommentImageSegment::Text(text.to_owned())]
+    };
+    for run in runs {
+        let run = match run {
+            CommentImageSegment::Text(run) => run,
+            CommentImageSegment::Image { image, .. } => {
                 let start = out.text.len();
-                out.text.push_str(&name);
-                let mut token = MessageToken::new(TokenKind::Reference, id, name);
+                let label = if image.alt.is_empty() {
+                    strings::view_image("")
+                } else {
+                    image.alt.clone()
+                };
+                out.text.push_str(&label);
+                let mut token = MessageToken::new(TokenKind::Reference, image.source, label);
                 token.range = start..out.text.len();
                 out.push_token(token, None);
+                continue;
+            }
+        };
+        for segment in parse_mentions(&run) {
+            match segment {
+                CommentTextSegment::Text(run) => out.push_text(&run, math),
+                CommentTextSegment::Mention { id, name, .. } => {
+                    let start = out.text.len();
+                    out.text.push_str(&name);
+                    let mut token = MessageToken::new(TokenKind::Reference, id, name);
+                    token.range = start..out.text.len();
+                    out.push_token(token, None);
+                }
             }
         }
     }
@@ -180,117 +229,317 @@ impl MarkdownSource {
     }
 }
 
-/// The text with its mentions as chips: `.ui-comment-text__mention { padding: 0 4px;
-/// border-radius: sm; background: accent at --ref-tint; font-weight: medium }`, the same chip
-/// as a chat part's mention.
-fn mention_job(theme: &Theme, segments: &[CommentTextSegment], color: egui::Color32) -> LayoutJob {
-    let plain = TextFormat::simple(
-        theme.font(theme.tokens.font_size_md, Weight::Regular),
-        color,
-    );
-    let chip = token_format(theme, TokenKind::Mention, plain.clone());
-    let mut job = LayoutJob::default();
-    for segment in segments {
-        match segment {
-            CommentTextSegment::Text(run) => job.append(run, 0.0, plain.clone()),
-            CommentTextSegment::Mention { name, .. } => job.append(name, 0.0, chip.clone()),
+/// A run of a laid-out comment text that does more than show: a mention chip, an inline picture
+/// or a missing image's frame, by its character range.
+enum Piece {
+    Mention(Range<usize>, CommentMention),
+    Picture {
+        chars: Range<usize>,
+        image: CommentImageData,
+        index: usize,
+        size: Vec2,
+        texture: Option<egui::load::SizedTexture>,
+    },
+    Missing(Range<usize>),
+}
+
+/// Lays a comment's text out: plain runs, mentions as chips (`.ui-comment-text__mention {
+/// padding: 0 4px; border-radius: sm; background: accent at --ref-tint; font-weight: medium }`,
+/// the same chip as a chat part's mention) and, with a gallery, its images inside the text at the
+/// text's height. `index` counts the text's images before this run.
+struct TextJob<'g, 'r> {
+    job: LayoutJob,
+    pieces: Vec<Piece>,
+    chars: usize,
+    gallery: Option<&'g Gallery<'r>>,
+}
+
+impl TextJob<'_, '_> {
+    fn push(&mut self, text: &str, format: TextFormat) -> Range<usize> {
+        let start = self.chars;
+        self.chars += text.chars().count();
+        self.job.append(text, 0.0, format);
+        start..self.chars
+    }
+
+    /// Two transparent no-break spaces `width` wide together, in the run's face, as tall as
+    /// `height`. egui adds a section's letter spacing before each of its characters but the
+    /// first of a paragraph, so the room rides on the second space alone, which keeps it between
+    /// the two and none before the first.
+    fn spacer(&mut self, ui: &Ui, plain: &TextFormat, width: f32, height: f32) -> Range<usize> {
+        // The pair as egui lays it out, which a glyph's own width can differ from.
+        let pair = ui.fonts_mut(|f| {
+            f.layout_no_wrap(
+                "\u{a0}\u{a0}".to_owned(),
+                plain.font_id.clone(),
+                egui::Color32::TRANSPARENT,
+            )
+            .size()
+            .x
+        });
+        let mut format = plain.clone();
+        format.color = egui::Color32::TRANSPARENT;
+        if height > 0.0 {
+            format.line_height = Some(height.max(plain.font_id.size));
+        }
+        let first = self.push("\u{a0}", format.clone());
+        format.extra_letter_spacing = width - pair;
+        let second = self.push("\u{a0}", format);
+        first.start..second.end
+    }
+
+    fn mentions(&mut self, run: &str, plain: &TextFormat, chip: &TextFormat) {
+        for segment in parse_mentions(run) {
+            match segment {
+                CommentTextSegment::Text(run) => {
+                    self.push(&run, plain.clone());
+                }
+                CommentTextSegment::Mention { id, name, kind, .. } => {
+                    let chars = self.push(&name, chip.clone());
+                    self.pieces
+                        .push(Piece::Mention(chars, CommentMention { id, name, kind }));
+                }
+            }
         }
     }
-    job
+
+    fn image(&mut self, ui: &Ui, image: CommentImageData, index: &mut usize, plain: &TextFormat) {
+        let theme = Theme::of(ui);
+        let at = *index;
+        *index += 1;
+        let loaded = self
+            .gallery
+            .and_then(|g| g.resolve(&image.source))
+            .and_then(|uri| inline_size(ui, &uri, plain.font_id.size));
+        if let Some((size, texture)) = loaded {
+            let chars = self.spacer(ui, plain, size.x, size.y);
+            self.pieces.push(Piece::Picture {
+                chars,
+                image,
+                index: at,
+                size,
+                texture,
+            });
+            return;
+        }
+        let mut muted = plain.clone();
+        muted.color = theme.muted();
+        let start = self.spacer(ui, plain, MISSING_PAD, 0.0).start;
+        self.push(missing_text(&image), muted);
+        let end = self.spacer(ui, plain, MISSING_PAD, 0.0).end;
+        self.pieces.push(Piece::Missing(start..end));
+    }
+}
+
+fn text_job(
+    ui: &Ui,
+    text: &str,
+    gallery: Option<&Gallery<'_>>,
+    index: &mut usize,
+) -> (LayoutJob, Vec<Piece>) {
+    let theme = Theme::of(ui);
+    let plain = TextFormat::simple(
+        theme.font(theme.tokens.font_size_md, Weight::Regular),
+        theme.text(),
+    );
+    let chip = token_format(&theme, TokenKind::Mention, plain.clone());
+    let mut out = TextJob {
+        job: LayoutJob::default(),
+        pieces: Vec::new(),
+        chars: 0,
+        gallery,
+    };
+    if gallery.is_none() {
+        out.mentions(text, &plain, &chip);
+    } else {
+        for segment in parse_comment_images(text) {
+            match segment {
+                CommentImageSegment::Text(run) => out.mentions(&run, &plain, &chip),
+                CommentImageSegment::Image { image, .. } => out.image(ui, image, index, &plain),
+            }
+        }
+    }
+    (out.job, out.pieces)
+}
+
+impl CommentText<'_> {
+    /// Draws `text` as Markdown, with its mentions, its inline images (with `images`) and its
+    /// math as tokens.
+    fn markdown(&self, ui: &mut Ui, salt: egui::IdSalt, text: &str, images: bool) -> Response {
+        let source = markdown_source(text, images, self.math);
+        let markdown = Markdown::new(salt, source.text.as_str()).tokens(&source.tokens);
+        #[cfg(feature = "math")]
+        let markdown = markdown.math(crate::markdown::MarkdownMath {
+            tokens: &source.math,
+            renderer: self.math_renderer,
+        });
+        markdown.show(ui).response
+    }
 }
 
 impl Widget for CommentText<'_> {
     fn ui(mut self, ui: &mut Ui) -> Response {
         crate::install_color_emoji(ui.ctx());
-        let theme = Theme::of(ui);
-        match self.format {
-            CommentFormat::Plain => {
-                // The mentions are read once for the chips and their cards.
-                let segments = parse_mentions(self.text);
-                let mut job = mention_job(&theme, &segments, theme.text());
-                job.wrap.max_width = ui.available_width();
-                let Some(card) = self.card.take() else {
-                    return ui.add(egui::Label::new(job).wrap());
-                };
-                let response = ui.add(egui::Label::new(job.clone()).wrap());
-                mention_cards(ui, segments, job, &response, card);
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| egui::IdSalt::new(ui.next_auto_id()));
+        let Some(resolve) = self.images else {
+            return match self.format {
+                CommentFormat::Plain => {
+                    let mut card = self.card.take();
+                    text_block(
+                        ui,
+                        self.text,
+                        None,
+                        &mut 0,
+                        card.as_mut(),
+                        ui.make_persistent_id(salt),
+                    )
+                }
+                CommentFormat::Markdown => self.markdown(ui, salt, self.text, false),
+            };
+        };
+        // RC-COMMENT-THREAD-3.6: lines of images only are rows between the runs of text.
+        let id = ui.make_persistent_id(salt);
+        let blocks = image_blocks(self.text);
+        let mut gallery = Gallery::new(id, resolve, gallery_images(&blocks));
+        let mut card = self.card.take();
+        let format = self.format;
+        let shown = ui.scope_builder(
+            egui::UiBuilder::new().layout(egui::Layout::top_down(egui::Align::Min)),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut index = 0;
+                let mut response: Option<Response> = None;
+                for (at, block) in blocks.iter().enumerate() {
+                    let drawn = match block {
+                        ImageBlock::Row(images) => {
+                            let drawn = image_row(ui, images, index, &mut gallery);
+                            index += images.len();
+                            drawn
+                        }
+                        ImageBlock::Text(text) if format == CommentFormat::Markdown => {
+                            index += parse_comment_images(text)
+                                .iter()
+                                .filter(|run| matches!(run, CommentImageSegment::Image { .. }))
+                                .count();
+                            self.markdown(ui, egui::IdSalt::new((salt, at)), text, true)
+                        }
+                        ImageBlock::Text(text) => text_block(
+                            ui,
+                            text,
+                            Some(&mut gallery),
+                            &mut index,
+                            card.as_mut(),
+                            id.with(at),
+                        ),
+                    };
+                    response = Some(match response {
+                        Some(before) => before | drawn,
+                        None => drawn,
+                    });
+                }
                 response
-            }
-            CommentFormat::Markdown => {
-                let salt = self
-                    .id_salt
-                    .unwrap_or_else(|| egui::IdSalt::new(ui.next_auto_id()));
-                let source = markdown_source(self.text, self.math);
-                let markdown = Markdown::new(salt, source.text.as_str()).tokens(&source.tokens);
-                #[cfg(feature = "math")]
-                let markdown = markdown.math(crate::markdown::MarkdownMath {
-                    tokens: &source.math,
-                    renderer: self.math_renderer,
-                });
-                markdown.show(ui).response
-            }
-        }
+            },
+        );
+        gallery.show(ui);
+        shown.inner.unwrap_or(shown.response)
     }
 }
 
-/// Makes each mention chip with a card a button that opens it as a hover card (`PreviewTrigger`).
-fn mention_cards(
+/// Draws a run of text with its mentions and inline images, and makes its mention chips and
+/// pictures buttons.
+fn text_block(
     ui: &mut Ui,
-    segments: Vec<CommentTextSegment>,
-    job: LayoutJob,
-    label: &Response,
-    card: MentionCard<'_>,
-) {
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let origin = label.rect.min;
-    let mut at = 0;
-    for (index, segment) in segments.into_iter().enumerate() {
-        let CommentTextSegment::Mention { id, name, kind, .. } = segment else {
-            if let CommentTextSegment::Text(run) = segment {
-                at += run.chars().count();
+    text: &str,
+    mut gallery: Option<&mut Gallery<'_>>,
+    index: &mut usize,
+    card: Option<&mut MentionCard<'_>>,
+    id: Id,
+) -> Response {
+    let (mut job, pieces) = text_job(ui, text, gallery.as_deref(), index);
+    job.wrap.max_width = ui.available_width();
+    if pieces.is_empty() || (card.is_none() && gallery.is_none()) {
+        return ui.add(egui::Label::new(job).wrap());
+    }
+    let label = ui.add(egui::Label::new(job.clone()).wrap());
+    let laid_out = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let origin = label.rect.min.to_vec2();
+    let theme = Theme::of(ui);
+    let mut card = card;
+    let mut response = label.clone();
+    for (at, piece) in pieces.into_iter().enumerate() {
+        let first = |chars: &Range<usize>| {
+            crate::inline_links::link_rects(&laid_out, chars)
+                .into_iter()
+                .next()
+                .map(|rect| rect.translate(origin))
+        };
+        match piece {
+            Piece::Mention(chars, mention) => {
+                if let (Some(card), Some(rect)) = (card.as_deref_mut(), first(&chars)) {
+                    mention_card(ui, rect, label.id.with(("mention", at)), &mention, card);
+                }
             }
-            continue;
-        };
-        let start = at;
-        at += name.chars().count();
-        let mention = CommentMention { id, name, kind };
-        if !card(None, &mention) {
-            continue;
+            Piece::Picture {
+                chars,
+                image,
+                index,
+                size,
+                texture,
+            } => {
+                let (Some(rect), Some(gallery)) = (first(&chars), gallery.as_deref_mut()) else {
+                    continue;
+                };
+                let rect = Rect::from_min_size(pos2(rect.left(), rect.bottom() - size.y), size);
+                paint_inline(ui, rect, texture);
+                response |=
+                    picture_button(ui, rect, id.with(("image", at)), &image, index, gallery);
+            }
+            Piece::Missing(chars) => {
+                for rect in crate::inline_links::link_rects(&laid_out, &chars) {
+                    paint_missing_frame(ui, rect.translate(origin).shrink2(vec2(0.0, 1.0)), &theme);
+                }
+            }
         }
-        // A chip that wraps opens from its first row's part.
-        let Some(first) = crate::inline_links::link_rects(&galley, &(start..at))
-            .into_iter()
-            .next()
-        else {
-            continue;
-        };
-        let rect = first
-            .expand2(egui::vec2(4.0, 0.0))
-            .translate(origin.to_vec2());
-        let chip_id = label.id.with(("mention", index));
-        let chip = ui.interact(rect, chip_id, Sense::click());
-        let name = mention.name.clone();
-        crate::common::access::info_labeled(&chip, Role::Button, true, &name);
-        let held_id = chip_id.with("held");
-        let mut held = ui
-            .data(|data| data.get_temp::<bool>(held_id))
-            .unwrap_or(false);
-        if chip.clicked() {
-            held = !held;
-        }
-        let shown = HoverCard::new("mention-card")
-            .held(held)
-            .label(mention.name.clone())
-            .show(&chip, |ui| {
-                card(Some(ui), &mention);
-            });
-        if !shown.open {
-            held = false;
-        }
-        ui.data_mut(|data| data.insert_temp(held_id, held));
-        if chip.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
+    }
+    response
+}
+
+/// Makes a mention chip with a card a button that opens it as a hover card (`PreviewTrigger`); a
+/// chip that wraps opens from its first row's part.
+fn mention_card(
+    ui: &mut Ui,
+    rect: Rect,
+    chip_id: Id,
+    mention: &CommentMention,
+    card: &mut MentionCard<'_>,
+) {
+    if !card(None, mention) {
+        return;
+    }
+    let rect = rect.expand2(vec2(4.0, 0.0));
+    let chip = ui.interact(rect, chip_id, Sense::click());
+    crate::common::access::info_labeled(&chip, Role::Button, true, &mention.name);
+    let held_id = chip_id.with("held");
+    let mut held = ui
+        .data(|data| data.get_temp::<bool>(held_id))
+        .unwrap_or(false);
+    if chip.clicked() {
+        held = !held;
+    }
+    let shown = HoverCard::new("mention-card")
+        .held(held)
+        .label(mention.name.clone())
+        .show(&chip, |ui| {
+            card(Some(ui), mention);
+        });
+    if !shown.open {
+        held = false;
+    }
+    ui.data_mut(|data| data.insert_temp(held_id, held));
+    if chip.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
 }
 
@@ -301,11 +550,43 @@ mod tests {
     // RC-COMMENT-THREAD-3.3: a mention reaches Markdown as its name under a chip token.
     #[test]
     fn markdown_reads_mentions_as_chips() {
-        let MarkdownSource { text, tokens, .. } = markdown_source("Ask @[Ana *L*](1) now", true);
+        let MarkdownSource { text, tokens, .. } =
+            markdown_source("Ask @[Ana *L*](1) now", false, true);
         assert_eq!(text, "Ask Ana *L* now");
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].range, 4..11);
         assert_eq!(tokens[0].id, "1");
         assert_eq!(tokens[0].label, "Ana *L*");
+    }
+
+    // RC-COMMENT-THREAD-3.6: an inline image's room is exactly its width.
+    #[test]
+    fn spacers_take_their_width() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let plain = TextFormat::simple(egui::FontId::proportional(14.0), egui::Color32::BLACK);
+            let mut out = TextJob {
+                job: LayoutJob::default(),
+                pieces: Vec::new(),
+                chars: 0,
+                gallery: None,
+            };
+            out.push("ab ", plain.clone());
+            let room = out.spacer(ui, &plain, 30.0, 18.0);
+            out.push(" c", plain);
+            let galley = ui.fonts_mut(|f| f.layout_job(out.job));
+            let rects = crate::inline_links::link_rects(&galley, &room);
+            assert_eq!(rects.len(), 1);
+            assert!(
+                (rects[0].width() - 30.0).abs() < 0.5,
+                "{}",
+                rects[0].width()
+            );
+            // No room hides before the picture: it starts where the space before it ends.
+            let space = &galley.rows[0].glyphs[2];
+            let gap = rects[0].left() - (space.pos.x + space.advance_width);
+            assert!(gap.abs() < 0.5, "gap before the room: {gap}");
+        });
+        output.textures_delta.clear();
     }
 }

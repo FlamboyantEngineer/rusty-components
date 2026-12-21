@@ -20,7 +20,7 @@ use rusty_theme::{Theme, Weight};
 
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
-pub(crate) use math::{MarkdownMath, TokenMath};
+pub(crate) use math::{MarkdownMath, TokenMath, math_tokens};
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,
     MarkdownTable, parse_markdown,
@@ -764,8 +764,12 @@ fn draw_inlines(
             }
             #[cfg(feature = "math")]
             Piece::Math(token, id) => {
+                // The block keeps a response of its own, so naming it leaves the math's name be.
+                let own = response
+                    .take()
+                    .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
                 let shown = math::draw_display(ui, id, &token, context.math.renderer);
-                response = Some(response.map_or(shown.clone(), |all: Response| all.union(shown)));
+                response = Some(own.union(shown));
             }
         }
     }

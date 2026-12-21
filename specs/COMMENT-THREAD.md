@@ -100,6 +100,22 @@ caller attributes.
   card; a mention without one stays a plain chip. Plain text only: Markdown chips open no card.
 - **3.5** Emoji in comments, in the reply box and in reactions draw in color
   (RC-EMOJI-PICKER-5.5).
+- **3.6** Images: with `images(resolve)`, `CommentText` shows each image token of the text
+  (RC-COMMENT-COMPOSER-3.1) in both formats, outside code spans and escapes. The images of a line
+  holding only images and spaces gather in one row that replaces the line and the line breaks
+  around it (`gap: 6px`, `margin: 4px 0`): `small` is at most 96 px wide, `medium` half the width
+  less 3 px, `full` the whole width, and the unsized ones share what is left evenly (48 px at
+  least), wrapping when they do not fit; each picture keeps its aspect up to 320 px high and is
+  fitted on the canvas inside a 1 px border at the small radius. An image inside a sentence sits
+  in it at 1.25 times the text's size, its bottom on the line's. Each picture that loads is a
+  button named "View image: <alt>" ("View image" without alt text) that opens the media viewer on
+  it, paging through the comment's other pictures. A source `resolve` answers nothing for, or an
+  address that fails to load, shows its alt text, else "Image unavailable", muted in a dashed
+  border with 6 px padding, and is no button. In Markdown, an image inside a sentence is a chip
+  naming it. Without `images`, tokens read as written. `CommentThread::images` gives the same
+  resolver to each comment's text, the reply box and the comment editors, with `uploads` and
+  `insert_images(ThreadComposerKey, images)`; the response's `add_image` names the composer whose
+  button was pressed and `images` gathers the composers' drops, retries and dropped uploads.
 - **3.7** With the `math` feature, `CommentFormat::Markdown` reads `$…$` as inline math and
   `$$…$$` as display math before Markdown, as ui-components does (UIC-COMMENT-THREAD-3.7): an
   inline span opens on a `$` followed by a non-space and closes on a `$` after a non-space that no

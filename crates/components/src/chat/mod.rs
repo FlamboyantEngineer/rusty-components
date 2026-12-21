@@ -325,6 +325,9 @@ pub struct Chat<'a> {
     feedback_reasons: Vec<String>,
     apply_code: Option<String>,
     text_format: ChatTextFormat,
+    math: bool,
+    #[cfg(feature = "math")]
+    math_renderer: Option<crate::MathRenderer<'a>>,
     expands_activity: Option<bool>,
     animated_tool_glyphs: bool,
     tool_group_labels: Option<crate::ToolGroupLabelsFn<'a>>,
@@ -426,6 +429,9 @@ impl<'a> Chat<'a> {
             feedback_reasons: Vec::new(),
             apply_code: None,
             text_format: ChatTextFormat::default(),
+            math: true,
+            #[cfg(feature = "math")]
+            math_renderer: None,
             expands_activity: None,
             animated_tool_glyphs: true,
             tool_group_labels: None,
@@ -832,6 +838,20 @@ impl<'a> Chat<'a> {
     /// How text parts read (`textFormat`).
     pub fn text_format(mut self, format: ChatTextFormat) -> Self {
         self.text_format = format;
+        self
+    }
+
+    /// Whether Markdown messages typeset `$…$` and `$$…$$` as math (RC-CHAT-PARTS-2.5): on by
+    /// default. The composer never reads math.
+    pub fn math(mut self, math: bool) -> Self {
+        self.math = math;
+        self
+    }
+
+    /// Typesets message math with `renderer` instead of [`crate::render_latex_math`].
+    #[cfg(feature = "math")]
+    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
+        self.math_renderer = Some(renderer);
         self
     }
 

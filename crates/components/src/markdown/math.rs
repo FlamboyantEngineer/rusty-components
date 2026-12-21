@@ -14,7 +14,9 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::{
-    MathDisplay, MathElement, MathPreview, MathRenderer, MathTypeset,
+    MathDisplay, MathElement, MathPreview, MathRenderer, MathTypeset, MessageToken, TokenKind,
+    chat_text_tokens::{TokenPiece, list_text_tokens, split_text_tokens},
+    comment_math::{CommentMathPart, split_comment_math},
     math_preview::{KeptLayout, MathBox, MathColors},
     render_latex_math, sanitize_math_markup,
 };
@@ -38,6 +40,58 @@ impl MarkdownMath<'_> {
     pub(super) fn of(&self, index: usize) -> Option<&TokenMath> {
         self.tokens.get(index).and_then(Option::as_ref)
     }
+}
+
+/// A text's tokens with its math as tokens too, and the math each stands for, by the tokens'
+/// order: math is read only between the host's tokens, which keep their own text.
+pub(crate) struct MathTokens {
+    pub(crate) tokens: Vec<MessageToken>,
+    pub(crate) math: Vec<Option<TokenMath>>,
+}
+
+/// Finds the math in `text` between its `tokens` (RC-CHAT-PARTS-2.5), with the comments' rules
+/// (RC-COMMENT-THREAD-3.7).
+pub(crate) fn math_tokens(text: &str, tokens: &[MessageToken]) -> MathTokens {
+    let listed = list_text_tokens(text, tokens);
+    let mut out = MathTokens {
+        tokens: Vec::with_capacity(listed.len()),
+        math: Vec::with_capacity(listed.len()),
+    };
+    let mut at = 0;
+    for piece in split_text_tokens(text, &listed) {
+        match piece {
+            TokenPiece::Token(index) => {
+                let token = listed[index];
+                at = token.range.end;
+                out.tokens.push(token.clone());
+                out.math.push(None);
+            }
+            TokenPiece::Text(run) => {
+                let mut from = at;
+                for part in split_comment_math(run) {
+                    match part {
+                        CommentMathPart::Text(text) => from += text.len(),
+                        CommentMathPart::Math {
+                            source,
+                            display,
+                            raw,
+                        } => {
+                            let mut token = MessageToken::new(TokenKind::Reference, "math", raw);
+                            token.range = from..from + raw.len();
+                            from += raw.len();
+                            out.tokens.push(token);
+                            out.math.push(Some(TokenMath {
+                                source: source.to_owned(),
+                                display,
+                            }));
+                        }
+                    }
+                }
+                at = from;
+            }
+        }
+    }
+    out
 }
 
 /// Inline math laid out in a text: the hidden character after its room, and its box.

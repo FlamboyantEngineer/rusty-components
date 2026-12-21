@@ -132,6 +132,10 @@ name = "chat_parts"
 required-features = ["conversation"]
 
 [[test]]
+name = "chat_math"
+required-features = ["conversation", "math"]
+
+[[test]]
 name = "message_reference"
 required-features = ["conversation"]
 
@@ -157,6 +161,10 @@ required-features = ["conversation"]
 
 [[test]]
 name = "comment_composer"
+required-features = ["conversation"]
+
+[[test]]
+name = "comment_images"
 required-features = ["conversation"]
 
 [[test]]
