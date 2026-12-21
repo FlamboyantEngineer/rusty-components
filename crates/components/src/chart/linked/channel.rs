@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use super::state::{Bus, BusValue, ChannelState, ClockEdge, Radix, Sampling, StateStyle, States};
+use super::state::{
+    Bus, BusValue, ChannelState, ClockEdge, Radix, SampleMark, Sampling, StateStyle, States,
+};
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
 
@@ -239,11 +241,26 @@ impl LinkedChannel {
     /// `delay` later on the x axis (RC-CHART-17.8). Two data lines can follow one clock with
     /// different edges and delays.
     pub fn sampled_on(mut self, clock: impl Into<String>, edge: ClockEdge, delay: f64) -> Self {
+        let mark = self
+            .sampling
+            .as_ref()
+            .map(|sampling| sampling.mark)
+            .unwrap_or_default();
         self.sampling = Some(Sampling {
             clock: clock.into(),
             edge,
             delay,
+            mark,
         });
+        self
+    }
+
+    /// The shape and color of the sampling points [`LinkedChannel::sampled_on`] places
+    /// (RC-CHART-17.8).
+    pub fn sample_mark(mut self, mark: SampleMark) -> Self {
+        if let Some(sampling) = &mut self.sampling {
+            sampling.mark = mark;
+        }
         self
     }
 

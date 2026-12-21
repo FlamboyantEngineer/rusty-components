@@ -296,13 +296,14 @@ fn gutters(
                 && let Some(pos) = response.interact_pointer_pos()
             {
                 linked.y_drag = Some(YDrag {
-                    channel: index,
+                    channel: channel.id.clone(),
                     start: current,
                     from: pos.y,
                 });
             }
-            if let (Some(drag), Some(pos)) = (linked.y_drag, response.interact_pointer_pos())
-                && drag.channel == index
+            if let (Some(drag), Some(pos)) =
+                (linked.y_drag.clone(), response.interact_pointer_pos())
+                && drag.channel == channel.id
                 && response.dragged()
             {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -774,7 +775,7 @@ fn overlay_legend(
                 theme,
             );
             if response.hovered() || response.has_focus() {
-                front = Some(index);
+                front = Some(channel.id.clone());
             }
             y += size.y + 2.0;
         }
@@ -848,8 +849,10 @@ pub(super) fn paint_lane(
         },
     );
     let mut order = lane.channels.clone();
-    if let Some(front) = linked.front
-        && let Some(place) = order.iter().position(|index| *index == front)
+    if let Some(front) = &linked.front
+        && let Some(place) = order
+            .iter()
+            .position(|&index| chart.channels[index].id == *front)
     {
         let index = order.remove(place);
         order.push(index);

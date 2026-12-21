@@ -1,10 +1,10 @@
 //! Painting a state channel's runs as steps or labelled segments (RC-CHART-17).
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
 use super::super::channel::{LinkedChannel, Sample};
-use super::super::state::{Radix, StateStyle, States};
+use super::super::state::{Radix, SampleShape, StateStyle, States};
 use crate::chart::series_color;
 use crate::chart::viewport::Axis;
 use crate::common::galley;
@@ -269,12 +269,70 @@ pub(in super::super) fn sampling(
         };
         let tint = match (reading.state, &channel.states) {
             (Some(state), Some(states)) if states.list[state].floating => continue,
+            _ if sampling.mark.color.is_some() || sampling.mark.tone.is_some() => sampling
+                .mark
+                .color
+                .unwrap_or_else(|| series_color(&theme, 0, sampling.mark.tone)),
             (Some(state), Some(states)) => color_of(states, state, &theme, color),
             _ => color,
         };
         if let (Some(px), Some(py)) = (x.map(at), y.map(reading.y)) {
-            painter.circle_filled(pos2(px, py), 3.0, tint);
-            painter.circle_stroke(pos2(px, py), 3.0, Stroke::new(1.0, theme.surface()));
+            paint_mark(
+                painter,
+                pos2(px, py),
+                sampling.mark.shape,
+                tint,
+                theme.surface(),
+            );
+        }
+    }
+}
+
+/// One sampling point, about 6 px across, ringed in the surface so it reads over its trace.
+fn paint_mark(painter: &Painter, at: Pos2, shape: SampleShape, fill: Color32, ring: Color32) {
+    const R: f32 = 3.0;
+    let ring_stroke = Stroke::new(1.0, ring);
+    let polygon = |points: Vec<Pos2>| {
+        painter.add(Shape::convex_polygon(points, fill, ring_stroke));
+    };
+    match shape {
+        SampleShape::Circle => {
+            painter.circle_filled(at, R, fill);
+            painter.circle_stroke(at, R, ring_stroke);
+        }
+        SampleShape::Square => polygon(vec![
+            at + vec2(-R, -R),
+            at + vec2(R, -R),
+            at + vec2(R, R),
+            at + vec2(-R, R),
+        ]),
+        SampleShape::Diamond => {
+            let d = R * 1.35;
+            polygon(vec![
+                at + vec2(0.0, -d),
+                at + vec2(d, 0.0),
+                at + vec2(0.0, d),
+                at + vec2(-d, 0.0),
+            ]);
+        }
+        SampleShape::Triangle => {
+            let d = R * 1.3;
+            polygon(vec![
+                at + vec2(0.0, -d),
+                at + vec2(d, d * 0.8),
+                at + vec2(-d, d * 0.8),
+            ]);
+        }
+        SampleShape::Cross => {
+            for (a, b) in [(vec2(-R, -R), vec2(R, R)), (vec2(-R, R), vec2(R, -R))] {
+                painter.line_segment([at + a, at + b], Stroke::new(1.5, fill));
+            }
+        }
+        SampleShape::Tick => {
+            painter.line_segment(
+                [at + vec2(0.0, -R * 1.7), at + vec2(0.0, R * 1.7)],
+                Stroke::new(1.5, fill),
+            );
         }
     }
 }

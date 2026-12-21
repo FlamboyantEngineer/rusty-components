@@ -15,7 +15,7 @@ use egui::Ui;
 
 pub use channel::LinkedChannel;
 use channel::next_id;
-pub use state::{BusValue, ChannelState, ClockEdge, Radix, StateStyle};
+pub use state::{BusValue, ChannelState, ClockEdge, Radix, SampleMark, SampleShape, StateStyle};
 pub use stream::ChannelStream;
 
 use super::frame::{self, Parts, Table};
@@ -119,9 +119,10 @@ pub struct LinkedResponse {
 }
 
 /// A drag that moves a y axis.
-#[derive(Clone, Copy, Debug)]
+/// Keyed by channel id, so rows added or removed mid-drag leave it on its channel.
+#[derive(Clone, Debug)]
 pub(crate) struct YDrag {
-    pub channel: usize,
+    pub channel: String,
     /// The axis's visible range, in its displayed scale, when the drag started.
     pub start: (f64, f64),
     pub from: f32,
@@ -138,15 +139,16 @@ pub(crate) struct LinkedMemory {
     /// The mark being dragged, as `cursor:<id>` or `marker:<id>`.
     pub dragging: Option<String>,
     pub y_drag: Option<YDrag>,
-    /// The overlay channel drawn above the others while its legend item is hovered or focused.
-    pub front: Option<usize>,
+    /// The overlay channel drawn above the others while its legend item is hovered or focused,
+    /// by id.
+    pub front: Option<String>,
     /// The reader paused following a live stream by moving or zooming the view (RC-CHART-18.2).
     pub paused: bool,
     /// The visible range the chart set while following, to tell the reader's moves from its own.
     pub followed: Option<(f64, f64)>,
     /// The radix the reader chose for each bus channel, by id (RC-CHART-17.7).
     pub radixes: Vec<(String, state::Radix)>,
-    /// The axis whose Set range dialog is open (RC-CHART-15.10).
+    /// The axis whose Set range dialog is open (RC-CHART-15.9).
     pub range_dialog: Option<range::RangeDraft>,
     /// The span the live view follows with: the reader's zoom, else the chart's `live` span.
     pub live_span: Option<f64>,

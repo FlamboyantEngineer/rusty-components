@@ -6,7 +6,8 @@ use std::sync::Arc;
 use egui::Ui;
 use rusty_components::{
     BusValue, Button, ChannelState, ChannelStream, ChartCursor, ClockEdge, LinkedChannel,
-    LinkedLayout, LinkedLineChart, Radix, SegmentedChoice, StateStyle, Switch, Tone,
+    LinkedLayout, LinkedLineChart, Radix, SampleMark, SampleShape, SegmentedChoice, StateStyle,
+    Switch, Tone,
 };
 
 use crate::section::{row, section};
@@ -19,6 +20,8 @@ pub struct SignalState {
     rows: usize,
     live_layout: usize,
     radix: usize,
+    mark_shape: usize,
+    mark_color: usize,
     capture: Option<Signals>,
     live: Option<Live>,
 }
@@ -225,7 +228,7 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
     section(
         ui,
         "SPI bus",
-        "Two SPI transfers in rows: the clock, chip select (active low), each data line's bits and the bytes decoded from them. Decoded rows mark the start and stop of each transfer and name the acknowledgement byte. Points mark where each data line is read: MOSI on the clock's rising edge, MISO 0.15 µs after it. Choose how values are written, or right-click a decoded row's name.",
+        "Two SPI transfers in rows: the clock, chip select (active low), each data line's bits and the bytes decoded from them. Decoded rows mark the start and stop of each transfer and name the acknowledgement byte. Points mark where each data line is read: MOSI on the clock's rising edge, MISO 0.15 µs after it; choose the points' shape and color. Choose how values are written, or right-click a decoded row's name.",
         |ui| {
             row(ui, |ui| {
                 ui.add(SegmentedChoice::new(
@@ -233,8 +236,27 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
                     [(0, "Hex"), (1, "Dec"), (2, "Bin")],
                 ));
             });
+            row(ui, |ui| {
+                ui.add(SegmentedChoice::new(
+                    &mut state.mark_shape,
+                    SampleShape::ALL
+                        .iter()
+                        .enumerate()
+                        .map(|(index, shape)| (index, shape.label())),
+                ));
+                ui.add(SegmentedChoice::new(
+                    &mut state.mark_color,
+                    [(0, "State color"), (1, "Warning"), (2, "Info")],
+                ));
+            });
             ui.add_space(8.0);
             let radix = [Radix::Hex, Radix::Dec, Radix::Bin][state.radix.min(2)];
+            let mut mark = SampleMark::new(SampleShape::ALL[state.mark_shape.min(5)]);
+            match state.mark_color {
+                1 => mark = mark.tone(Tone::Warning),
+                2 => mark = mark.tone(Tone::Info),
+                _ => {}
+            }
             let mut chart = LinkedLineChart::new("signals-spi", "SPI transfers")
                 .layout(LinkedLayout::Rows)
                 .default_cursors(vec![
@@ -244,7 +266,7 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
                 .show_readings(state.readings)
                 .format_x(|value| format!("{value:.1} µs"))
                 .x_label("Time");
-            for channel in spi(radix) {
+            for channel in spi(radix, mark) {
                 chart = chart.channel(channel);
             }
             chart.show(ui);
@@ -319,7 +341,7 @@ struct Transfer {
 const ACK: u64 = 0x06;
 
 /// Two SPI transfers (mode 0, MSB first, one bit a microsecond) as the rows of a capture.
-fn spi(radix: Radix) -> Vec<LinkedChannel> {
+fn spi(radix: Radix, mark: SampleMark) -> Vec<LinkedChannel> {
     let transfers = [
         Transfer {
             at: 1.0,
@@ -402,7 +424,8 @@ fn spi(radix: Radix) -> Vec<LinkedChannel> {
         // device answers after a delay.
         LinkedChannel::states("mosi", "MOSI", bit_states(), mosi)
             .state_names(false)
-            .sampled_on("clk", ClockEdge::Rising, 0.0),
+            .sampled_on("clk", ClockEdge::Rising, 0.0)
+            .sample_mark(mark),
         LinkedChannel::bus("mosi-bytes", "MOSI data", 8, marks(), mosi_bus).radix(radix),
         LinkedChannel::states(
             "miso",
@@ -415,7 +438,8 @@ fn spi(radix: Radix) -> Vec<LinkedChannel> {
             miso,
         )
         .state_names(false)
-        .sampled_on("clk", ClockEdge::Rising, 0.15),
+        .sampled_on("clk", ClockEdge::Rising, 0.15)
+        .sample_mark(mark),
         LinkedChannel::bus("miso-bytes", "MISO data", 8, marks(), miso_bus).radix(radix),
     ]
 }

@@ -64,6 +64,82 @@ pub(crate) struct Sampling {
     pub clock: String,
     pub edge: ClockEdge,
     pub delay: f64,
+    pub mark: SampleMark,
+}
+
+/// The shape of a sampling point (RC-CHART-17.8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SampleShape {
+    /// A dot. The default.
+    #[default]
+    Circle,
+    /// A square.
+    Square,
+    /// A square on its corner.
+    Diamond,
+    /// A triangle pointing up.
+    Triangle,
+    /// An ×.
+    Cross,
+    /// A short vertical line across the level.
+    Tick,
+}
+
+impl SampleShape {
+    /// Every shape.
+    pub const ALL: [Self; 6] = [
+        Self::Circle,
+        Self::Square,
+        Self::Diamond,
+        Self::Triangle,
+        Self::Cross,
+        Self::Tick,
+    ];
+
+    /// The shape's name.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Circle => "Circle",
+            Self::Square => "Square",
+            Self::Diamond => "Diamond",
+            Self::Triangle => "Triangle",
+            Self::Cross => "Cross",
+            Self::Tick => "Tick",
+        }
+    }
+}
+
+/// How a channel's sampling points draw: a shape and a color, by default a dot in the color of
+/// the state sampled (its tone's, else the channel's).
+#[must_use]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SampleMark {
+    pub(crate) shape: SampleShape,
+    pub(crate) tone: Option<crate::Tone>,
+    pub(crate) color: Option<egui::Color32>,
+}
+
+impl SampleMark {
+    /// A mark of `shape`, in the sampled state's color.
+    pub fn new(shape: SampleShape) -> Self {
+        Self {
+            shape,
+            ..Self::default()
+        }
+    }
+
+    /// Draws every point in a tone's color.
+    pub fn tone(mut self, tone: crate::Tone) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// Draws every point in a color the host chose, such as one of its own series colors; wins
+    /// over a tone.
+    pub fn color(mut self, color: egui::Color32) -> Self {
+        self.color = Some(color);
+        self
+    }
 }
 
 /// How a bus writes its values.

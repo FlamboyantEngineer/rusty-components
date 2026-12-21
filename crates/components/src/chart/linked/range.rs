@@ -1,4 +1,4 @@
-//! The Set range dialog of a y axis (RC-CHART-15.10).
+//! The Set range dialog of a y axis (RC-CHART-15.9).
 
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;

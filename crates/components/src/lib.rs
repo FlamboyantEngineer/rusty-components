@@ -280,9 +280,9 @@ pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap,
     ChannelState, ChannelStream, ChartCursor, ChartEvent, ChartResponse, ClockEdge, Date,
     DonutChart, DonutSegment, EventChart, LineChart, LineSeries, LineVariant, LinkedChannel,
-    LinkedLayout, LinkedLineChart, LinkedResponse, Radix, Reference, ScatterChart, ScatterPoint,
-    ScatterSeries, Sparkline, SparklineMarker, SparklineVariant, StateStyle, ValueRef,
-    ViewResponse, XValue, series_color,
+    LinkedLayout, LinkedLineChart, LinkedResponse, Radix, Reference, SampleMark, SampleShape,
+    ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
+    StateStyle, ValueRef, ViewResponse, XValue, series_color,
 };
 #[cfg(feature = "conversation")]
 pub use chat::{

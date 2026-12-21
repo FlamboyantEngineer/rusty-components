@@ -35,7 +35,7 @@ pub use heatmap::CalendarHeatmap;
 pub use line::{LineChart, LineSeries, LineVariant};
 pub use linked::{
     BusValue, ChannelState, ChannelStream, ChartCursor, ClockEdge, LinkedChannel, LinkedLayout,
-    LinkedLineChart, LinkedResponse, Radix, StateStyle,
+    LinkedLineChart, LinkedResponse, Radix, SampleMark, SampleShape, StateStyle,
 };
 pub use scatter::{ScatterChart, ScatterPoint, ScatterSeries};
 pub use sparkline::{Sparkline, SparklineMarker, SparklineVariant};
