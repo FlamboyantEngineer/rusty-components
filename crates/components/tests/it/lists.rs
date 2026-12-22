@@ -370,3 +370,37 @@ fn empty_lists_show_their_empty_state() {
     });
     assert!(harness.query_by_label("Nothing here").is_some());
 }
+
+// RC-LIST-ROW-3.5: rows selected apart from each other land together beside one of them.
+#[test]
+fn rows_selected_apart_drop_together_beside_one_of_them() {
+    let mut harness = Harness::new_ui_state(
+        |ui, view: &mut View| {
+            let entries: Vec<ListViewEntry> = ["a", "b", "c", "d"]
+                .map(|key| ListViewItem::new(key, format!("Row {key}")).into())
+                .into();
+            let response = ListView::new("apart")
+                .selection_mode(SelectionMode::Multiple)
+                .reorder(Some(DragTrigger::Handle))
+                .show(ui, &entries, &mut view.selection, |_, _| ());
+            view.moves.extend(response.moved);
+        },
+        View::default(),
+    );
+    harness.state_mut().selection = ["a", "c"].map(str::to_owned).into();
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Row a").focus();
+    for key in [Key::ArrowRight, Key::Enter, Key::ArrowDown, Key::Enter] {
+        harness.run();
+        harness.key_press(key);
+    }
+    harness.run();
+    assert_eq!(
+        harness.state().moves,
+        vec![ListMove {
+            keys: vec!["a".to_owned(), "c".to_owned()],
+            target: "b".to_owned(),
+            position: DropPosition::After,
+        }]
+    );
+}

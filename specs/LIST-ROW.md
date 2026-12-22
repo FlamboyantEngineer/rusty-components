@@ -83,7 +83,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   where it would land. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
   handle starts a keyboard drag at the first spot that moves the rows, the arrow keys move the
   spot, Enter drops and Escape cancels. A drop reports one `ListMove` (keys, target, before or
-  after); spots on or beside a dragged row are refused, and rows disabled by the drop are left
+  after a row that stays); spots that would leave the order unchanged are refused, and rows disabled by the drop are left
   out. The list never reorders itself.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
   default; a height not above 0 means 48), headers included; unset, the list virtualizes itself

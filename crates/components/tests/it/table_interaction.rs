@@ -666,3 +666,43 @@ fn typed_letters_find_a_row() {
     assert!(focused_row(&harness, "Blackberry"));
     assert_eq!(selected(&harness), ["Apple"], "a search selects nothing");
 }
+
+#[test]
+fn rows_selected_apart_drop_together_beside_one_of_them() {
+    // RC-TABLE-5.1
+    // a and c go to every gap; only a move that changes nothing is refused.
+    for (gap, order) in [
+        (("b", -8.0), ["a", "c", "b", "d", "e"]),
+        (("b", 8.0), ["b", "a", "c", "d", "e"]),
+        (("c", 8.0), ["b", "a", "c", "d", "e"]),
+        (("e", 8.0), ["b", "d", "e", "a", "c"]),
+    ] {
+        let mut harness = show(sheet(colors(), |table| {
+            replaces(table).reorder(Some(DragTrigger::Row))
+        }));
+        press_row(&mut harness, "a", Modifiers::NONE);
+        press_row(&mut harness, "c", Modifiers::COMMAND);
+        let at = |row: &str| {
+            let node = harness.get_by_role_and_label(Role::RowHeader, row);
+            node.rect().center()
+        };
+        let (from, to) = (at("a"), at(gap.0) + vec2(0.0, gap.1));
+        mouse_drag(&mut harness, from, to);
+        let moved = moves(&harness);
+        assert_eq!(moved.len(), 1, "{gap:?}");
+        assert_eq!(moved_order(&harness, &moved[0]), order, "{gap:?}");
+    }
+    // Neighbours stay where they are.
+    let mut harness = show(sheet(colors(), |table| {
+        replaces(table).reorder(Some(DragTrigger::Row))
+    }));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "b", Modifiers::COMMAND);
+    let from = harness
+        .get_by_role_and_label(Role::RowHeader, "a")
+        .rect()
+        .center();
+    let to = pos2(from.x, row_y(&harness, "b") + 8.0);
+    mouse_drag(&mut harness, from, to);
+    assert_eq!(moves(&harness), []);
+}

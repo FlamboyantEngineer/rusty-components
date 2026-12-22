@@ -32,7 +32,7 @@ use crate::{
     InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
     SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, paint_focus_inset, touch},
+    common::{drop_spot, focus_visible, paint_focus_inset, touch},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
     strings,
 };
@@ -1855,7 +1855,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .iter()
                     .position(|known| *known == key)
                     .unwrap_or(0);
-                let spot = reorder::next_spot(&self.order, &keys, from, true);
+                let spot = drop_spot::next_spot(&self.order, &keys, from, true);
                 self.memory.key_drag = Some(KeyDrag {
                     handle: key,
                     keys,
@@ -1879,7 +1879,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if let Some(drag) = self.memory.key_drag.as_mut()
             && (up || down)
         {
-            drag.spot = reorder::next_spot(&self.order, &drag.keys, drag.spot, down);
+            drag.spot = drop_spot::next_spot(&self.order, &drag.keys, drag.spot, down);
         }
     }
 
@@ -1906,7 +1906,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .position(|(top, bottom)| pointer.y < f32::midpoint(*top, *bottom))
                     .unwrap_or(tops.len());
                 self.memory.row_drop =
-                    reorder::spot_allowed(&self.order, &keys, spot).then_some(spot);
+                    drop_spot::spot_allowed(&self.order, &keys, spot).then_some(spot);
             }
             if !ui.input(|input| input.pointer.any_down()) {
                 if let Some(spot) = self.memory.row_drop.take() {

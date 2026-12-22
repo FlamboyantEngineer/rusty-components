@@ -144,7 +144,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   a swipe scrolls; from its handle only with `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
   to drop, Escape to cancel) reports one `row_move` (`TableMove { keys, target, position }`)
   while a 2 point accent line marks where the rows would land and the dragged rows fade. Drops
-  that would leave the order unchanged are refused. Dragging a selected row moves the selected
+  that would leave the order unchanged are refused: rows selected apart from each other gather at
+  any spot, also beside one of them. The target is a row that stays. Dragging a selected row moves the selected
   movable rows. The table never reorders its rows itself. A sort the table owns suspends
   reordering: no handles, no drags, and Alt with the arrows is left alone. Nested and detail
   rows never move and nothing lands among them.
