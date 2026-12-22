@@ -184,6 +184,7 @@ impl<'a> InlineTextField<'a> {
             edit(&mut edit_text)
         };
 
+        crate::common::leave_on_press(&response, response.rect);
         let mut committed = None;
         let mut cancelled = false;
         if edit_text != before {
@@ -204,20 +205,17 @@ impl<'a> InlineTextField<'a> {
             // egui drops focus on Escape; the field keeps it, as an input does.
             ui.memory_mut(|memory| memory.request_focus(id));
         }
-        // Leaving commits a changed draft that no key has settled, a press elsewhere already as
-        // it goes down.
+        // Leaving commits a changed draft that no key has settled. A text assistive technology
+        // sets has no focus to leave later: it commits at once.
         let focused = response.has_focus() || enter || escape;
-        let pressed_away = crate::common::left_by_press(ui, id, response.rect);
-        // A text assistive technology sets has no focus to leave later: it commits at once.
         let set = draft.text != before && !focused && !draft.focused;
-        if (draft.focused && !focused || pressed_away || set) && !self.read_only {
+        if (draft.focused && !focused || set) && !self.read_only {
             let settled = match &draft.settled {
                 Settled::Discarded => true,
                 Settled::Committed(text) => *text == draft.text,
                 Settled::Open => false,
             };
             if !settled && draft.text != self.value {
-                draft.settled = Settled::Committed(draft.text.clone());
                 draft.committed = Some(draft.text.clone());
                 committed = Some(draft.text.clone());
             }

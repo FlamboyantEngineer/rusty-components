@@ -35,10 +35,10 @@ use text::Format;
 struct Draft {
     text: String,
     edited: bool,
+    /// The input had focus as the last frame ended.
+    focused: bool,
     /// The value and text the draft last showed; another value replaces the draft.
     shown: Option<(Option<Decimal>, String)>,
-    /// A press elsewhere read the draft, so focus leaving with nothing typed since reads no more.
-    read_at_press: bool,
     /// The committed value while the caller passes none (RC-NUMBER-FIELD-4.3).
     own_committed: Committed,
 }
@@ -512,12 +512,12 @@ impl<'a> NumberField<'a> {
         };
         if draft.text != before {
             draft.edited = true;
-            draft.read_at_press = false;
         }
         let typed_text = draft.text.clone();
         if press_on_stepper && focused_before {
             ui.memory_mut(|memory| memory.request_focus(control_id));
         }
+        crate::common::leave_on_press(&response, group);
 
         let mut out_committed = false;
         let mut changed = false;
@@ -536,14 +536,11 @@ impl<'a> NumberField<'a> {
             draft.edited = false;
         }
 
-        // Reads the draft: Enter commits, a press elsewhere and focus leaving commit
-        // (RC-NUMBER-FIELD-2.1).
-        let pressed_away = crate::common::left_by_press(ui, control_id, group);
-        // A text assistive technology sets has no focus to leave later: it is read at once.
+        // Reads the draft: Enter commits, focus leaving commits (RC-NUMBER-FIELD-2.1).
+        // egui reports a lost focus for two frames; the second may show another value. A text
+        // assistive technology sets has no focus to leave later: it is read at once.
         let set = draft.text != before && !response.has_focus();
-        let left =
-            editable && (pressed_away || set || response.lost_focus() && !draft.read_at_press);
-        draft.read_at_press = pressed_away || draft.read_at_press && !response.gained_focus();
+        let left = (set || draft.focused && response.lost_focus()) && editable;
         if (enter || submit || left)
             && let Ok(typed) = parsed
         {
@@ -626,6 +623,7 @@ impl<'a> NumberField<'a> {
         );
         ui.painter().set(frame_slot, egui::Shape::Vec(frame));
         draft.shown = Some((*self.value, self.write(*self.value)));
+        draft.focused = focused;
         ui.data_mut(|data| data.insert_temp(draft_id, draft));
         if changed {
             response.mark_changed();
