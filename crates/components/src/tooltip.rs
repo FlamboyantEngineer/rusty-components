@@ -1,6 +1,8 @@
 //! Tooltip (`specs/TOOLTIP.md`).
 
-use egui::{Frame, Key, Margin, Response, WidgetText, containers::Tooltip as EguiTooltip};
+use egui::{
+    Context, Frame, Id, Key, Margin, Response, WidgetText, containers::Tooltip as EguiTooltip,
+};
 use rusty_theme::{Theme, Weight};
 
 /// How a tooltip draws (`data-variant` in ui-components).
@@ -54,6 +56,7 @@ pub fn tooltip_with(
     if !keyboard_focus && !EguiTooltip::should_show_tooltip(&response, false) {
         return response;
     }
+    only_open(&response.ctx, hidden_id);
     let theme = Theme::of_ctx(&response.ctx);
     let tokens = theme.tokens;
     let (fill, color, stroke, weight) = match variant {
@@ -94,6 +97,22 @@ pub fn tooltip_with(
             );
         });
     response
+}
+
+/// Hides the tooltip that showed before the one hidden under `hidden_id`, as a press would: one
+/// shows at a time (RC-TOOLTIP-1.4).
+fn only_open(ctx: &Context, hidden_id: Id) {
+    let open_id = Id::unique("rusty-components/tooltip-open");
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| {
+        if let Some((other, seen)) = data.get_temp::<(Id, u64)>(open_id)
+            && other != hidden_id
+            && seen + 1 >= pass
+        {
+            data.insert_temp(other, true);
+        }
+        data.insert_temp(open_id, (hidden_id, pass));
+    });
 }
 
 /// A fluent way to add a themed tooltip: `ui.add(button).tooltip("Save")`.

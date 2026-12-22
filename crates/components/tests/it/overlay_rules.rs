@@ -12,7 +12,8 @@ use rusty_components::{
     Disclosure, Drawer, DropdownMenu, Input, LeaveDecision, LoadingCard, LoadingRegion,
     NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
     RelativeDateField, Select, SelectField, TimeZoneField, ToastContent, ToastOptions, ToastQueue,
-    ToastRegion, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor, context_menu,
+    ToastRegion, TooltipExt as _, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -1052,4 +1053,21 @@ fn a_popover_does_not_come_back_with_its_page() {
     *harness.state_mut() = true;
     harness.run_steps(PASSES);
     assert!(shown(&harness, "Pick") && !shown(&harness, "Inside"));
+}
+
+// --- Tooltip -------------------------------------------------------------------------------------
+
+// RC-TOOLTIP-1.4: one tooltip shows at a time: the one that opened last.
+#[test]
+fn one_tooltip_shows_at_a_time() {
+    let mut harness = harness((), |ui, ()| {
+        let _ = ui.add(Button::new("One")).tooltip("First hint");
+        let _ = ui.add(Button::new("Two")).tooltip("Second hint");
+    });
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "First hint"));
+    harness.get_by_label("Two").hover();
+    harness.run_steps(80);
+    assert!(shown(&harness, "Second hint"));
+    assert!(!shown(&harness, "First hint"));
 }
