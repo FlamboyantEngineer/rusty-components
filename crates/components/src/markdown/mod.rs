@@ -24,6 +24,7 @@ use headings::prefix_heading_ids;
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
 pub(crate) use math::{MarkdownMath, TokenMath, append_math, math_tokens};
+use parse::parse_markdown_with;
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,
     MarkdownTable, parse_markdown,
@@ -355,7 +356,15 @@ impl<'a> Markdown<'a> {
                     prefixed(if listed.is_empty() {
                         parse_markdown(text)
                     } else {
-                        parse_markdown(&write_token_source(text, listed))
+                        // An address, a title and an image's text hold no pills: there a token
+                        // is as the source writes it.
+                        let written: Vec<String> = listed
+                            .iter()
+                            .map(|token| text[token.range.clone()].to_owned())
+                            .collect();
+                        parse_markdown_with(&write_token_source(text, listed), &|literal| {
+                            restore_token_labels(literal, &written)
+                        })
                     })
                 })
             }

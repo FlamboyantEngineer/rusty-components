@@ -311,6 +311,8 @@ struct TableState {
 /// Reads the events into the tree.
 struct Builder<'s> {
     source: &'s str,
+    /// Reads an address, a title or an image's text.
+    literal: &'s dyn Fn(&str) -> String,
     /// How many more empty cells the parse may pad short table rows with.
     padding: usize,
     stack: Vec<Open>,
@@ -335,9 +337,10 @@ enum Leaf {
 }
 
 impl<'s> Builder<'s> {
-    fn new(source: &'s str) -> Self {
+    fn new(source: &'s str, literal: &'s dyn Fn(&str) -> String) -> Self {
         Self {
             source,
+            literal,
             padding: source.len().max(MIN_PADDED_CELLS),
             stack: vec![Open::Document(Vec::new())],
             skipped: Vec::new(),
@@ -521,18 +524,19 @@ impl<'s> Builder<'s> {
                 } else {
                     dest_url.to_string()
                 };
+                let href = (self.literal)(&href);
                 let href = is_safe_url(&href, &DEFAULT_URL_SCHEMES).then_some(href);
                 self.inline_frame(InlineFrame::Link {
                     href,
-                    title: (!title.is_empty()).then(|| title.to_string()),
+                    title: (!title.is_empty()).then(|| (self.literal)(&title)),
                     children: Vec::new(),
                 });
             }
             Tag::Image {
                 dest_url, title, ..
             } => self.inline_frame(InlineFrame::Image {
-                src: dest_url.to_string(),
-                title: (!title.is_empty()).then(|| title.to_string()),
+                src: (self.literal)(&dest_url),
+                title: (!title.is_empty()).then(|| (self.literal)(&title)),
                 alt: String::new(),
             }),
             _ => {}
@@ -636,7 +640,11 @@ impl<'s> Builder<'s> {
                 if let Some((_, code)) = &mut self.code {
                     code.push_str(&text);
                 } else if self.ensure_leaf() {
-                    self.inlines.push_text(&text);
+                    if self.inlines.in_image().is_some() {
+                        self.inlines.push_text(&(self.literal)(&text));
+                    } else {
+                        self.inlines.push_text(&text);
+                    }
                 }
             }
             Event::Code(code) => self.inline_node(MarkdownInline::InlineCode(code.to_string())),
@@ -706,9 +714,17 @@ fn to_align(align: Alignment) -> Option<MarkdownAlign> {
 /// destination is not relative or `http`, `https`, `mailto` or `tel` are replaced by their
 /// content, and images whose source is not relative or `http` or `https` by their alt text.
 pub fn parse_markdown(source: &str) -> MarkdownDocument {
+    parse_markdown_with(source, &str::to_owned)
+}
+
+/// [`parse_markdown`], reading each address, title and image text through `literal` first.
+pub(super) fn parse_markdown_with(
+    source: &str,
+    literal: &dyn Fn(&str) -> String,
+) -> MarkdownDocument {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
-    let mut builder = Builder::new(source);
+    let mut builder = Builder::new(source, literal);
     for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
         builder.event(event, range);
     }

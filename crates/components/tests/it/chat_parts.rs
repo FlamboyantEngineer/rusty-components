@@ -492,3 +492,37 @@ fn inline_math_stays_inside_its_message() {
     let (_, clip) = drawn("FAKE").expect("the math is drawn");
     assert!(clip.left() >= start - 3.0, "{clip:?} from {start}");
 }
+
+// RC-MARKDOWN-2.16, RC-CHAT-PARTS-2.3: math and mentions in an address or an image's text stay as
+// written there.
+#[test]
+fn addresses_keep_what_reads_as_math_or_a_mention() {
+    let query = "https://example.com/odata?$top=5&$skip=10";
+    let text = format!(
+        "[data]({query}) [ana](https://example.com/@ana) ![by @ana](https://example.com/$1$.png)"
+    );
+    let start = text.rfind("@ana](").expect("the image's mention");
+    let first = text.find("@ana)").expect("the address's mention");
+    let token = |start: usize| MessageToken {
+        range: start..start + 4,
+        id: "ana".to_owned(),
+        label: "ana".to_owned(),
+        kind: TokenKind::Mention,
+        bare: false,
+        trigger: None,
+    };
+    let part = ChatPart::Text(ChatTextPart {
+        tokens: vec![token(first), token(start)],
+        text,
+        ..ChatTextPart::default()
+    });
+    let mut harness = harness(host(vec![part]));
+    harness.run_steps(3);
+    let url = |name: &str| {
+        let link = harness.get_by_role_and_label(Role::Link, name);
+        link.accesskit_node().data().url().map(str::to_owned)
+    };
+    assert_eq!(url("data").as_deref(), Some(query));
+    assert_eq!(url("ana").as_deref(), Some("https://example.com/@ana"));
+    harness.get_by_label("by @ana");
+}
