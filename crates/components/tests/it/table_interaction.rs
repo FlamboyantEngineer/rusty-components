@@ -395,3 +395,59 @@ fn select_all_reaches_the_rows_under_closed_rows() {
     select_all(&mut harness);
     assert_eq!(selected(&harness), Vec::<&str>::new());
 }
+
+#[test]
+fn a_notice_takes_focus_and_the_rows_take_it_back() {
+    // RC-TABLE-3.4, RC-TABLE-6.1
+    let mut harness = show(sheet(colors(), |table| table));
+    press_row(&mut harness, "c", Modifiers::NONE);
+    assert!(focused_row(&harness, "c"));
+    let rows = std::mem::take(&mut harness.state_mut().rows);
+    harness.state_mut().loading = true;
+    harness.run();
+    assert!(focused_row(&harness, "Loading"), "the notice holds focus");
+    harness.state_mut().rows = rows;
+    harness.state_mut().loading = false;
+    harness.run();
+    assert!(focused_row(&harness, "c"), "the row takes it back");
+    // A notice the reader moves to takes focus too.
+    harness.state_mut().loading = true;
+    harness.run();
+    key(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    assert!(!focused_row(&harness, "Loading"));
+    key(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    assert!(focused_row(&harness, "Loading"));
+    key(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    harness.get_by_role_and_label(Role::Row, "Loading").click();
+    harness.run();
+    assert!(focused_row(&harness, "Loading"));
+    harness.state_mut().loading = false;
+    harness.run();
+    assert!(focused_row(&harness, "a"), "the first row");
+}
+
+#[test]
+fn a_table_that_loads_after_its_first_frame_starts_on_its_first_row() {
+    // RC-TABLE-3.4
+    let mut harness = show(Sheet {
+        loading: true,
+        ..sheet(Vec::new(), |table| table)
+    });
+    harness.state_mut().loading = false;
+    harness.run();
+    harness.state_mut().rows = colors();
+    harness.run();
+    key(&mut harness, Modifiers::NONE, Key::Tab);
+    assert!(focused_row(&harness, "a"));
+}
+
+#[test]
+fn a_refresh_leaves_focus_outside_the_table_alone() {
+    // RC-TABLE-6.1
+    let mut harness = show(sheet(colors(), |table| table));
+    harness.state_mut().loading = true;
+    harness.run();
+    harness.state_mut().loading = false;
+    harness.run();
+    assert!(!focused_row(&harness, "a"));
+}

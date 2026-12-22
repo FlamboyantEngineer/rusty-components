@@ -102,7 +102,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **3.3** `row_controls(width)` adds a trailing actions cell to each row, `width` points wide (44
   by default), drawn with `TableSlot::Actions`; its controls act without selecting or activating
   the row.
-- **3.4** The grid has one tab stop, on a row at first (the first row). Up and Down move between
+- **3.4** The grid has one tab stop, on a row at first (the first row, also when the rows load later). Up and Down move between
   rows, Page Up and Page Down by a view of rows, Home and End to the first and last row; Right
   moves into the row's cells and Left back out to the row. In cells, Left and Right move between
   cells, Home and End to the row's first and last cell, and Ctrl+Home and Ctrl+End to the first
@@ -153,7 +153,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **6.1** While failed, loading or empty, one full-width row replaces the rows (an error wins over
   loading, loading over empty) while the headers stay. It is read by its message and takes focus,
-  and is never selected or activated.
+  from the row that held it too, which has it back once the rows show, and is never selected or
+  activated.
 - **6.2** `loading` shows a small loading empty state reading `loading_message` (`Loading` by
   default) and marks the grid busy.
 - **6.3** No rows to show (none given, or none matching the search) shows a small empty state

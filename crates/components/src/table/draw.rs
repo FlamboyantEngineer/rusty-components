@@ -1108,15 +1108,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             RowRef::Notice => rows.min(1),
             RowRef::Body(key) => {
                 if self.notice.is_some() {
+                    // The notice takes the focus of the row it covers (RC-TABLE-6.1).
+                    self.memory.refocus |= self.row_had_focus(ui, key);
                     1
                 } else if let Some(at) = self.page.iter().position(|node| &node.key == key) {
                     at + 1
                 } else {
                     // The row went: the row now at its place takes focus.
-                    let old = self.row_id(key);
-                    if ui.memory(|memory| memory.has_focus(old)) || self.cell_had_focus(ui, key) {
-                        self.memory.refocus = true;
-                    }
+                    self.memory.refocus |= self.row_had_focus(ui, key);
                     remembered.at.clamp(rows.min(1), rows)
                 }
             }
@@ -1147,14 +1146,29 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             _ => Part::Cell,
         };
         self.current = Some(Spot { row, lane, part });
+        let notice = self.notice_id();
+        if self.notice.is_none() && ui.memory(|memory| memory.has_focus(notice)) {
+            // The rows are back, or came in: the notice hands them its focus.
+            self.memory.refocus = true;
+        }
         self.refocus = std::mem::take(&mut self.memory.refocus);
     }
 
-    fn cell_had_focus(&self, ui: &Ui, key: &str) -> bool {
-        self.lanes.iter().any(|lane| {
-            let id = self.cell_id(key, *lane);
-            ui.memory(|memory| memory.has_focus(id))
-        })
+    /// Whether focus is on the row `key`, one of its cells or its handle, drawn now or not.
+    fn row_had_focus(&self, ui: &Ui, key: &str) -> bool {
+        let Some(focused) = ui.memory(egui::Memory::focused) else {
+            return false;
+        };
+        focused == self.row_id(key)
+            || focused == self.handle_id(key)
+            || self
+                .lanes
+                .iter()
+                .any(|lane| focused == self.cell_id(key, *lane))
+    }
+
+    fn handle_id(&self, key: &str) -> Id {
+        self.row_id(key).with("handle")
     }
 
     /// Body rows, or 1 for the notice row.
@@ -1172,6 +1186,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn filterable(&self, lane: usize) -> bool {
         matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.columns()[*at].filter.is_some())
+    }
+
+    fn notice_id(&self) -> Id {
+        self.id.with("notice")
     }
 
     fn row_id(&self, key: &str) -> Id {
@@ -1270,12 +1288,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         if self.next.is_some() {
             self.memory.refocus = true;
+        } else if self.notice.is_some() || self.memory.current.is_none() && self.page.is_empty() {
+            // A notice stands in for the rows: the tab stop is back on its row, or starts on the
+            // first one, once they show (RC-TABLE-3.4).
+            return;
         }
         let row = match spot.row {
             0 => RowRef::Header,
             at if at > rows && self.has_footer() => RowRef::Footer,
-            _ if self.page.is_empty() => RowRef::Header,
             _ if self.notice.is_some() => RowRef::Notice,
+            _ if self.page.is_empty() => RowRef::Header,
             at => RowRef::Body(self.page[(at - 1).min(rows.saturating_sub(1))].key.clone()),
         };
         self.memory.current = Some(Current {
@@ -1744,7 +1766,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if enabled {
             sense |= Sense::DRAG;
         }
-        let id = self.row_id(&key).with("handle");
+        let id = self.handle_id(&key);
         let response = ui.interact(rect, id, sense);
         let label = format!("Drag {name}");
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
@@ -1917,7 +1939,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn notice_row(&mut self, ui: &mut Ui, notice: &Notice, rect: Rect) {
-        let id = self.id.with("notice");
+        let id = self.notice_id();
         let is_current = self.current.is_some_and(|spot| spot.row == 1);
         let sense = if is_current {
             Sense::click()
@@ -1938,6 +1960,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if response.has_focus() {
                 self.keys(ui, Spot::default().with_row(1));
             }
+        } else if response.clicked() {
+            self.next = Some(Spot::default().with_row(1));
         }
         // `.ui-table__state-cell { padding: 4px 8px }`.
         let inner = rect.shrink2(vec2(PADDING, 4.0));
