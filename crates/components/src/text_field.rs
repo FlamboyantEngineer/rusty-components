@@ -1123,30 +1123,118 @@ pub(crate) fn is_email(text: &str) -> bool {
     };
     local_ok && domain.split('.').all(label_ok)
 }
-
-/// An absolute URL as the URL standard reads one: a scheme, a colon and the rest; the special
-/// schemes (`http`, `https`, `ws`, `wss`, `ftp`, `file`) need `//` and, but for `file`, a host.
-/// Relative and protocol-relative addresses fail.
+/// Whether `text` is an absolute URL as the URL standard reads it: a scheme, and for the special
+/// schemes a host it can be. Spaces after the host are taken, since the standard encodes them.
 pub(crate) fn is_absolute_url(text: &str) -> bool {
+    // The standard drops the controls and spaces around a URL, and tabs and line breaks in it.
+    let text: String = text
+        .trim_matches(|c: char| c <= ' ')
+        .replace(['\t', '\n', '\r'], "");
     let Some((scheme, rest)) = text.split_once(':') else {
         return false;
     };
     let mut chars = scheme.chars();
-    let scheme_ok = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
-    if !scheme_ok || text.chars().any(char::is_whitespace) {
+    if !chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        || !chars.all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+    {
         return false;
     }
     match scheme.to_ascii_lowercase().as_str() {
-        "file" => rest.starts_with("//") || rest.starts_with('/'),
         "http" | "https" | "ws" | "wss" | "ftp" => {
-            let host = rest.trim_start_matches(['/', '\\']);
-            let host = host.split(['/', '?', '#', '\\']).next().unwrap_or_default();
-            let host = host.rsplit('@').next().unwrap_or_default();
-            !host.is_empty() && !host.starts_with(':')
+            let rest = rest.trim_start_matches(['/', '\\']);
+            let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+            is_authority(authority)
         }
         _ => true,
     }
+}
+
+/// Whether the text between a special scheme and the path holds a host and, after a `:`, a port.
+fn is_authority(authority: &str) -> bool {
+    let host_and_port = authority.rsplit('@').next().unwrap_or_default();
+    let (host, port) = match host_and_port.strip_prefix('[') {
+        Some(rest) => {
+            let Some((address, port)) = rest.split_once(']') else {
+                return false;
+            };
+            if address.parse::<std::net::Ipv6Addr>().is_err() {
+                return false;
+            }
+            (None, port)
+        }
+        None => match host_and_port.find(':') {
+            Some(at) => (Some(&host_and_port[..at]), &host_and_port[at..]),
+            None => (Some(host_and_port), ""),
+        },
+    };
+    let port_fits = port.is_empty()
+        || port.strip_prefix(':').is_some_and(|digits| {
+            let significant = digits.trim_start_matches('0');
+            digits.bytes().all(|byte| byte.is_ascii_digit())
+                && (significant.is_empty() || significant.parse::<u16>().is_ok())
+        });
+    port_fits && host.is_none_or(is_host)
+}
+
+/// Whether a name can be a host: no character the standard forbids once its `%` escapes are
+/// read, and an address when its last label is a number.
+fn is_host(host: &str) -> bool {
+    let bytes = host.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let escaped = (byte == b'%')
+            .then(|| host.get(at + 1..at + 3))
+            .flatten()
+            .filter(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit()))
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        decoded.push(escaped.unwrap_or(byte));
+        at += if escaped.is_some() { 3 } else { 1 };
+    }
+    let host = String::from_utf8_lossy(&decoded);
+    let forbidden = |c: char| c.is_control() || c.is_whitespace() || "#/:<>?@[\\]^|%".contains(c);
+    if host.is_empty() || host.contains(forbidden) {
+        return false;
+    }
+    let labels: Vec<&str> = host.strip_suffix('.').unwrap_or(&host).split('.').collect();
+    let last = labels.last().copied().unwrap_or_default();
+    let numeric = !last.is_empty() && last.bytes().all(|byte| byte.is_ascii_digit())
+        || address_part(last).is_some();
+    !numeric || is_address(&labels)
+}
+
+/// Whether the labels of an all-number host make an IPv4 address: at most four, each a byte, the
+/// last filling the bytes left.
+fn is_address(labels: &[&str]) -> bool {
+    let Some((last, first)) = labels.split_last() else {
+        return false;
+    };
+    let Some(left) = 4usize.checked_sub(first.len()).filter(|left| *left > 0) else {
+        return false;
+    };
+    let below = |label: &&str, limit: u64| address_part(label).is_some_and(|part| part < limit);
+    first.iter().all(|label| below(label, 256)) && below(last, 1 << (8 * left))
+}
+
+/// A number of an IPv4 address: decimal, octal after `0`, or hexadecimal after `0x`.
+fn address_part(label: &str) -> Option<u64> {
+    let (digits, radix) = if let Some(hex) = label
+        .strip_prefix("0x")
+        .or_else(|| label.strip_prefix("0X"))
+    {
+        (hex, 16)
+    } else if label.len() > 1 && label.starts_with('0') {
+        (&label[1..], 8)
+    } else {
+        (label, 10)
+    };
+    if radix != 10 && digits.is_empty() {
+        return Some(0);
+    }
+    if !digits.chars().all(|digit| digit.is_digit(radix)) {
+        return None;
+    }
+    u64::from_str_radix(digits, radix).ok()
 }
 
 /// What [`TextField::show`] reports.

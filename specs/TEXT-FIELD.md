@@ -50,7 +50,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
   non-empty text shorter than the minimum is `tooShort`, a longer one than the maximum `tooLong`.
   Longer text can be typed or pasted; the field reports it rather than cutting it. Then an email
   field checks that its trimmed text is one email address (the HTML standard's), a URL field that
-  it is absolute (a scheme, and a host for the special schemes), as `typeMismatch`; empty text is
+  it is absolute as the URL standard reads one (a scheme, and for the special schemes a possible
+  host and port; a space is fine after the host), as `typeMismatch`; empty text is
   not checked. Then the caller's `validate` issues, or the `error` shorthand, follow.
 - **2.4** A field is dirty while its value differs from its committed value: its border takes
   the dirty color. With `show_restore_button`, a dirty field shows a restore button (`Restore
