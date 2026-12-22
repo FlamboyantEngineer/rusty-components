@@ -4,21 +4,21 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Ui, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Ui, Vec2, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
     ActivityKind, ApprovalDecision, BooleanField, Button, Carousel, ChatToolCall, Choice,
-    ChoiceGroup, Columns, CommentAuthor, CommentThread, Disclosure, DockPane, DockPanel,
-    DockPosition, DockState, DropPosition, EditorStep, FileField, FileFieldItem, FileUpload,
-    FileUploadItem, FileUploadMove, Grid, ListView, ListViewEntry, ListViewItem, LoadMore,
-    NavigationRail, Orientation, Pane, PropertyRow, RailItem, RatingField, Ratio, ReplyOptions,
-    ResizeHandle, ScrollRegion, ScrollbarMode, SignaturePad, SignatureValue, SplitState, SplitTabs,
-    SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs,
-    ThreadActivity, ThreadComment, ToolApproval, ToolCallData, ToolCallStatus, ZoomControl,
-    fixed_split,
+    ChoiceGroup, CodeBlock, CodeEditor, CodeWrap, Columns, CommentAuthor, CommentThread,
+    Disclosure, DockPane, DockPanel, DockPosition, DockState, DropPosition, EditorStep, FileField,
+    FileFieldItem, FileUpload, FileUploadItem, FileUploadMove, Grid, ImageHotspots, LinkedChannel,
+    LinkedLineChart, ListView, ListViewEntry, ListViewItem, LoadMore, NavigationRail, Orientation,
+    Pane, PropertyRow, RailItem, RatingField, Ratio, ReplyOptions, ResizeHandle, ScrollRegion,
+    ScrollbarMode, SignaturePad, SignatureValue, SplitState, SplitTabs, SplitTabsNode, SplitView,
+    Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, ThreadActivity, ThreadComment,
+    ToolApproval, ToolCallData, ToolCallStatus, ZoomControl, fixed_split,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -1168,5 +1168,136 @@ fn an_approval_keeps_its_buttons_focus() {
         });
         let after = focus_after_enter(&mut harness, name);
         assert_eq!(after.as_deref(), Some(name));
+    }
+}
+
+/// How far a page scrolls, and by how much a wide thing in it, when a finger goes from the middle
+/// of `draw`'s content by `by`.
+fn page_after_swipe(by: Vec2, mut draw: impl FnMut(&mut Ui) + 'static) -> f32 {
+    let mut harness = app(500.0, 400.0, (Rect::NOTHING, 0.0), move |ui, seen| {
+        let page = egui::ScrollArea::vertical().show(ui, |ui| {
+            let before = ui.cursor().min;
+            draw(ui);
+            seen.0 = Rect::from_min_max(before, pos2(ui.max_rect().max.x, ui.cursor().min.y));
+            for line in 0..60 {
+                ui.label(format!("line {line}"));
+            }
+        });
+        seen.1 = page.state.clamped_offset().y;
+    });
+    let area = harness.state().0;
+    let start = pos2(200.0, area.min.y + (area.height() / 2.0).min(150.0));
+    let touch = |phase, pos| Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase,
+        pos,
+        force: None,
+    };
+    let mut send = |events: Vec<Event>| {
+        harness.input_mut().events.extend(events);
+        harness.run_steps(1);
+    };
+    // An earlier touch tells egui that the screen is one.
+    let away = pos2(490.0, 390.0);
+    send(vec![touch(egui::TouchPhase::Start, away)]);
+    send(vec![touch(egui::TouchPhase::End, away)]);
+    send(vec![
+        touch(egui::TouchPhase::Start, start),
+        Event::PointerMoved(start),
+        button(start, true),
+    ]);
+    for step in 1..=20 {
+        let at = start + by * (step as f32 / 20.0);
+        send(vec![
+            touch(egui::TouchPhase::Move, at),
+            Event::PointerMoved(at),
+        ]);
+    }
+    harness.run_steps(2);
+    harness.state().1
+}
+
+fn wide_code() -> String {
+    "let total = first + second + third + fourth + fifth + sixth + seventh + eighth + ninth;\n"
+        .repeat(8)
+}
+
+// RC-SCROLL-REGION-5.1: a finger that goes up from content which pans only sideways, or has
+// nothing to pan, scrolls the page.
+#[test]
+fn a_finger_scrolls_the_page_from_content_that_pans() {
+    let up = vec2(0.0, -100.0);
+    let code = page_after_swipe(up, |ui| {
+        CodeBlock::new(&wide_code()).show(ui);
+    });
+    let chart = page_after_swipe(up, |ui| {
+        let samples: Vec<(f64, f64)> = (0..10).map(|i| (f64::from(i), f64::from(i % 3))).collect();
+        LinkedLineChart::new("capture", "Capture")
+            .channel(LinkedChannel::new("v", "Voltage", samples))
+            .show(ui);
+    });
+    let image = page_after_swipe(up, |ui| {
+        ImageHotspots::new("test://none", "A card", vec2(400.0, 200.0), &[]).show(ui);
+    });
+    let mut text = wide_code().lines().take(2).collect::<Vec<_>>().join("\n");
+    let editor = page_after_swipe(up, move |ui| {
+        CodeEditor::new(&mut text)
+            .label("Source")
+            .wrap(CodeWrap::Off)
+            .show(ui);
+    });
+    let carousel = page_after_swipe(up, |ui| {
+        Carousel::new("slides", "Slides", 3)
+            .swiping(true)
+            .show(ui, |ui, slide| {
+                ui.label(format!("slide {slide}\nsecond line\nthird line"));
+            });
+    });
+    for (name, moved) in [
+        ("code block", code),
+        ("chart", chart),
+        ("image", image),
+        ("code editor", editor),
+        ("carousel", carousel),
+    ] {
+        assert!((moved - 100.0).abs() <= 1.0, "{name} scrolled {moved}");
+    }
+    let across = page_after_swipe(vec2(-100.0, -20.0), |ui| {
+        CodeBlock::new(&wide_code()).show(ui);
+    });
+    assert_eq!(across, 0.0, "a swipe across scrolls the code");
+}
+
+// RC-CAROUSEL-2.3: a drag mostly down the slides, or from a control in one, turns no page.
+#[test]
+fn only_a_drag_across_the_slides_swipes() {
+    let slides = || {
+        app(500.0, 400.0, 2_usize, |ui, index| {
+            Carousel::new("slides", "Slides", 5)
+                .index(index)
+                .swiping(true)
+                .show(ui, |ui, slide| {
+                    ui.set_min_height(300.0);
+                    ui.add(Button::new(format!("Open {slide}")));
+                });
+        })
+    };
+    let middle = pos2(200.0, 250.0);
+    for (from_button, by, expected) in [
+        (false, vec2(-55.0, -200.0), 2),
+        (false, vec2(-70.0, 10.0), 3),
+        (true, vec2(-70.0, 0.0), 2),
+    ] {
+        let mut harness = slides();
+        let start = if from_button {
+            harness.get_by_label("Open 2").rect().center()
+        } else {
+            middle
+        };
+        hold_along(&mut harness, &[start, start + by]);
+        harness.event(button(start + by, false));
+        harness.run_steps(3);
+        assert_eq!(*harness.state(), expected, "{from_button} {by:?}");
     }
 }

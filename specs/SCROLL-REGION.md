@@ -58,6 +58,13 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
 - **4.6** `edge_fades` fades the edges the content reaches past, up to 8 px deep, in a tint of the
   text color over the surface.
 
+## RC-SCROLL-REGION-5 Fingers
+
+- **5.1** A finger's drag that starts on content which pans itself (overflowing code, a zoomed
+  chart or image, a code editor, a swiping carousel) scrolls the page around it when it goes
+  mostly along an axis the content does not move along, as `touch-action: pan-y` leaves it to the
+  page in ui-components. A mouse drag stays with the content.
+
 ## Not ported
 
 Columns, the header inset, the standalone Scroll Overview, the content lift and scroll

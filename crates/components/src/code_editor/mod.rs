@@ -957,6 +957,20 @@ impl<'a> CodeEditor<'a> {
             }
             output
         });
+        // A finger scrolls the page once the text shows whole, or to its end, the way it goes.
+        if let Some(area) = ui.ctx().read_response(shown.id.with("area")) {
+            let most = shown.content_size - shown.inner_rect.size();
+            let at = shown.state.clamped_offset();
+            let drag = area.drag_delta();
+            let room = [0, 1].map(|axis| {
+                if drag[axis] > 0.0 {
+                    at[axis] > 0.5
+                } else {
+                    at[axis] < most[axis] - 0.5
+                }
+            });
+            crate::finger::drag(ui, &area, room);
+        }
         (shown.inner, shown.inner_rect)
     }
 }

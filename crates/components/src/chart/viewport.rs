@@ -389,6 +389,10 @@ pub(crate) fn viewport(
             None
         };
     }
+    // A finger down the plot, or along one with nothing to pan, scrolls the page (`pan-y`).
+    if crate::finger::drag(ui, &response, [state.drag.is_some(), false]).is_none() {
+        state.drag = None;
+    }
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
     let mut selection = None;
     match (state.drag, pointer) {

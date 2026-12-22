@@ -132,7 +132,11 @@ impl ZoomView<'_> {
         }
         let mut requested = None;
         // Panning: drag, the wheel (unless it zooms) and the arrow keys.
-        view.offset -= response.drag_delta();
+        // A finger along an axis the canvas fits scrolls the page.
+        let larger = [size.x > stage.width() + 0.5, size.y > stage.height() + 0.5];
+        if let Some(drag) = crate::finger::drag(ui, &response, larger) {
+            view.offset -= drag;
+        }
         if self.steps_on_wheel {
             if let Some(level) = wheel_step(ui, self.id, &response, self.levels, self.zoom, true) {
                 if let Some(pointer) = response.hover_pos() {

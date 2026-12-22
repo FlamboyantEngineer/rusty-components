@@ -28,7 +28,9 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
 - **2.2** When the shown slide changes while focus is inside the slides, focus moves to the newly
   shown slide's group.
 - **2.3** `swiping` turns a drag across the viewport into a move once it travels 48 px or a fifth
-  of the viewport (at least 10 px): leftward shows the next page.
+  of the viewport (at least 10 px): leftward shows the next page. A drag that has gone mostly down
+  or up after 10 px, or that starts on a control inside a slide, moves no slide; a finger's then
+  scrolls the page.
 
 ## RC-CAROUSEL-3 Rotation
 

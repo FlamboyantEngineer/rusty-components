@@ -87,6 +87,16 @@ struct CarouselState {
     visited: Vec<bool>,
     focus_slide: Option<usize>,
     swipe: Option<f32>,
+    swiping: Swiping,
+}
+
+/// Whether the drag under way swipes the slides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Swiping {
+    #[default]
+    Undecided,
+    Yes,
+    No,
 }
 
 /// The thumbnail painter of [`Carousel::thumbnails`].
@@ -223,6 +233,7 @@ impl<'a> Carousel<'a> {
             visited: Vec::new(),
             focus_slide: None,
             swipe: None,
+            swiping: Swiping::Undecided,
         });
         let count = self.count;
         let per_page = self.per_page.min(count.max(1));
@@ -377,9 +388,25 @@ impl<'a> Carousel<'a> {
                         },
                     );
                     if self.swiping && several {
-                        if swipe_response.dragged() {
-                            let travel = state.swipe.unwrap_or(0.0) + swipe_response.drag_delta().x;
-                            state.swipe = Some(travel);
+                        if swipe_response.drag_started() {
+                            state.swiping = Swiping::Undecided;
+                        }
+                        let drag = crate::finger::drag(ui, &swipe_response, [true, false]);
+                        let travel = crate::finger::travel(ui);
+                        // A drag is a swipe once it went 10 px, mostly across the slides, unless
+                        // it started on a control of a slide.
+                        if swipe_response.dragged()
+                            && state.swiping == Swiping::Undecided
+                            && travel.length() >= 10.0
+                        {
+                            let own = swipe_response.id;
+                            let across = crate::finger::main_axis(travel) == 0
+                                && drag.is_some()
+                                && !crate::finger::pressed_a_control(ui, viewport, own);
+                            state.swiping = if across { Swiping::Yes } else { Swiping::No };
+                        }
+                        if swipe_response.dragged() && state.swiping == Swiping::Yes {
+                            state.swipe = Some(travel.x);
                         }
                         if swipe_response.drag_stopped() {
                             let travel = state.swipe.take().unwrap_or(0.0);
