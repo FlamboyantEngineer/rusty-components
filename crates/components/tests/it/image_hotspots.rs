@@ -295,7 +295,7 @@ fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
                         .show(ui);
                     ui.allocate_space(vec2(1200.0, 2000.0));
                 });
-                *scrolled = page.state.offset();
+                *scrolled = page.state.clamped_offset();
             },
             egui::Vec2::ZERO,
         );

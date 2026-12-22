@@ -185,7 +185,7 @@ fn a_sideways_wheel_moves_the_code_before_the_page() {
                         });
                         ui.allocate_space(egui::vec2(1200.0, 900.0));
                     });
-                    *scrolled = page.state.offset();
+                    *scrolled = page.state.clamped_offset();
                 },
                 egui::Vec2::ZERO,
             );
