@@ -39,6 +39,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **3.1** Pressing the trigger, or ArrowDown or ArrowUp on it, opens the list under the trigger,
   at least as wide as it, highlighting the chosen option or else the first. Arrow keys move the
   highlight past disabled and blocked options; Enter (and Space without a search box) picks it.
+  While the list is open the trigger, or its search box, names the highlighted option as its
+  active descendant.
   Pressing the trigger focuses it, and while it has focus the arrow keys, sideways too, never move
   focus to a neighbour.
 - **3.2** Options show their icon, label and description; disabled options are muted and cannot

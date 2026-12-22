@@ -1054,6 +1054,17 @@ impl SelectField<'_> {
         ui.ctx().accesskit_node_builder(trigger_id, |node| {
             node.set_expanded(expanded);
         });
+        // Focus stays on the trigger or the search box, which names the highlighted option
+        // (RC-SELECT-FIELD-3.1).
+        if memory.open
+            && let Some(active) =
+                list::active_row(id.with("list"), &rows, memory.highlight.as_ref())
+        {
+            let input = if filterable { search_id } else { trigger_id };
+            ui.ctx().accesskit_node_builder(input, |node| {
+                node.set_active_descendant(active.accesskit_id());
+            });
+        }
         let open = memory.open;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (

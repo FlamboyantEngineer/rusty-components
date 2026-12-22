@@ -52,6 +52,15 @@ pub(crate) fn row_id(list: Id, key: &RowKey) -> Id {
     }
 }
 
+/// The row the focused input names as its active descendant: the highlighted one, while the list
+/// draws it.
+pub(crate) fn active_row(list: Id, rows: &[Row<'_>], highlight: Option<&RowKey>) -> Option<Id> {
+    let key = highlight?;
+    rows.iter()
+        .any(|row| row.key().as_ref() == Some(key))
+        .then(|| row_id(list, key))
+}
+
 impl List<'_, '_> {
     pub(crate) fn show(self, ctx: &Context, highlight: &mut Option<RowKey>, scroll: bool) -> Shown {
         let theme = Theme::of_ctx(ctx);

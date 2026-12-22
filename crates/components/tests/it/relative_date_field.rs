@@ -377,3 +377,21 @@ fn any_count_has_words() {
     harness.get_by_label("Last 9223372036854775808 days");
     harness.get_by_label("Next 9223372036854775807 weeks");
 }
+
+// RC-RELATIVE-DATE-FIELD-1.3: the trigger names the highlighted preset as its active option.
+#[test]
+fn the_highlighted_preset_is_the_active_one() {
+    let mut harness = date(None, |field| field);
+    open(&mut harness);
+    harness.get_by_role_and_label(Role::ComboBox, "Due").focus();
+    harness.run();
+    let active = |harness: &Harness<'_, State>, name: &str| {
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, name)
+            .is_focused()
+    };
+    assert!(active(&harness, "Today"));
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(active(&harness, "Tomorrow"));
+}

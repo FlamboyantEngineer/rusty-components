@@ -864,8 +864,13 @@ impl<'a> RelativeDateField<'a> {
         }
         ui.allocate_rect(used, Sense::hover());
         let expanded = memory.open;
+        let active = list::active_row(id.with("list"), &rows, memory.highlight.as_ref())
+            .filter(|_| expanded);
         ui.ctx().accesskit_node_builder(trigger_id, |node| {
             node.set_expanded(expanded);
+            if let Some(active) = active {
+                node.set_active_descendant(active.accesskit_id());
+            }
         });
         let open = memory.open;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));

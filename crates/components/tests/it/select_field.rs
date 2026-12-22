@@ -160,10 +160,19 @@ fn between_buttons(read_only: bool) -> Harness<'static, Picks> {
     )
 }
 
+/// Whether the trigger has the keyboard, also while it names an option as the active one.
 fn trigger_focused(harness: &Harness<'_, Picks>) -> bool {
     harness
         .get_by_role_and_label(Role::ComboBox, "Fruit")
-        .is_focused()
+        .accesskit_node()
+        .is_focused_in_tree()
+}
+
+fn filter_focused(harness: &Harness<'_, Picks>) -> bool {
+    harness
+        .get_by_label("Filter Fruit")
+        .accesskit_node()
+        .is_focused_in_tree()
 }
 
 // RC-SELECT-FIELD-3.1: the arrow keys open the list and move its highlight while the trigger
@@ -248,7 +257,7 @@ fn opening_a_searched_list_does_not_leave_the_field() {
             .validation_mode(ValidationMode::Blur)
     });
     open(&mut harness);
-    assert!(harness.get_by_label("Filter Fruit").is_focused());
+    assert!(filter_focused(&harness));
     assert_eq!(harness.state().status, ValidationStatus::Valid);
     harness.key_press(Key::Escape);
     harness.run();
@@ -291,7 +300,7 @@ fn the_chosen_option_is_selected_in_the_list() {
 fn the_search_box_filters_the_options() {
     let mut harness = single(|select| select.filterable(true));
     open(&mut harness);
-    assert!(harness.get_by_label("Filter Fruit").is_focused());
+    assert!(filter_focused(&harness));
     harness.event(egui::Event::Text("ap".into()));
     harness.run();
     assert_eq!(options(&harness), ["Apple", "Apricot"]);
@@ -310,7 +319,7 @@ fn typing_on_the_trigger_continues_in_the_filter() {
     harness.run();
     harness.event(egui::Event::Text("a".into()));
     harness.run();
-    assert!(harness.get_by_label("Filter Fruit").is_focused());
+    assert!(filter_focused(&harness));
     assert_eq!(
         harness.get_by_label("Filter Fruit").value().as_deref(),
         Some("a")
@@ -785,4 +794,31 @@ fn a_repeated_id_is_switched_off_at_once() {
         .click();
     harness.run();
     assert_eq!(harness.state().values, ["pear"]);
+}
+
+/// The option assistive technology reads as focused.
+fn active_option(harness: &Harness<'_, Picks>) -> Option<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .find(|node| node.is_focused())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-SELECT-FIELD-3.1: whichever has the keyboard, the trigger or the search box, names the
+// highlighted option as its active one.
+#[test]
+fn the_highlighted_option_is_the_active_one() {
+    for filterable in [false, true] {
+        let mut harness = single(move |select| select.filterable(filterable));
+        open(&mut harness);
+        assert_eq!(active_option(&harness).as_deref(), Some("Apple"));
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        assert_eq!(active_option(&harness).as_deref(), Some("Apricot"));
+        assert_eq!(filterable, !trigger_focused(&harness));
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert_eq!(active_option(&harness), None);
+        assert!(trigger_focused(&harness));
+    }
 }
