@@ -258,28 +258,45 @@ struct Outcome {
     open: bool,
 }
 
-/// The moment the clock reads, at the field's granularity.
 /// The day of a wall clock reading in seconds since 1970.
 fn clock_date(now: f64) -> Date {
     Date::from_days((now.floor() as i64).div_euclid(86_400))
 }
 
+/// The moment the clock reads, at the field's granularity.
 fn clock(now: f64, granularity: Granularity) -> Moment {
     let seconds = now.floor() as i64;
     let date = Date::from_days(seconds.div_euclid(86_400));
     let of_day = seconds.rem_euclid(86_400) as u32;
-    Moment {
-        date: Some(date),
-        time: Some(Time {
-            hour: of_day / 3600,
-            minute: of_day / 60 % 60,
-            second: if granularity == Granularity::Second {
-                of_day % 60
-            } else {
-                0
-            },
-        }),
-    }
+    cut(
+        Moment {
+            date: Some(date),
+            time: Some(Time {
+                hour: of_day / 3600,
+                minute: of_day / 60 % 60,
+                second: of_day % 60,
+            }),
+        },
+        granularity,
+    )
+}
+
+/// `moment` without the parts finer than `granularity`, as the field writes it.
+fn cut(moment: Moment, granularity: Granularity) -> Moment {
+    let time = moment.time.map(|time| Time {
+        hour: time.hour,
+        minute: if granularity == Granularity::Hour {
+            0
+        } else {
+            time.minute
+        },
+        second: if granularity == Granularity::Second {
+            time.second
+        } else {
+            0
+        },
+    });
+    Moment { time, ..moment }
 }
 
 impl DateTimeField<'_> {
@@ -1057,14 +1074,12 @@ impl DateTimeField<'_> {
 
     /// The moments a preset sets, written as a pick would be.
     fn preset_moments(&self, preset: &DatePreset) -> Option<Vec<Moment>> {
+        let read = |text: &str| Some(cut(parse(text, self.mode)?, self.granularity));
         match (&preset.value, &self.value) {
-            (PresetValue::Single(text), Value::Single(_)) => {
-                parse(text, self.mode).map(|moment| vec![moment])
+            (PresetValue::Single(text), Value::Single(_)) => Some(vec![read(text)?]),
+            (PresetValue::Range(range), Value::Range(_)) => {
+                Some(vec![read(&range.start)?, read(&range.end)?])
             }
-            (PresetValue::Range(range), Value::Range(_)) => Some(vec![
-                parse(&range.start, self.mode)?,
-                parse(&range.end, self.mode)?,
-            ]),
             _ => None,
         }
     }

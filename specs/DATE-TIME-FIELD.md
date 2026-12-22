@@ -47,7 +47,8 @@ month and year selects, the previous value line, restore and undo, `getDateState
   focus, so the keys walk past it, and refuses the pick. Picking a day closes it; in the date and
   time mode the day keeps the time typed, else midnight.
 - **2.2** The popover ends with quick actions: Today for a date and Now for a date and time (both
-  only with `now`, the clock, and disabled while the field would refuse their value), and Clear
+  only with `now`, the clock, and disabled while the field would refuse the value they would
+  write, cut to the granularity), and Clear
   unless the field is required (disabled without a value). Each sets its value, commits and
   closes.
 
@@ -56,7 +57,7 @@ month and year selects, the previous value line, restore and undo, `getDateState
 - **3.1** `unavailable(date)` refuses dates: the calendar does not pick them and a value on one is
   invalid ("Choose an available date."); a range is refused when any day it spans is.
 - **3.2** `presets` are offered before the calendar as ghost buttons; one sets its value, commits
-  and closes. A preset the field would refuse is disabled.
+  and closes. A preset whose value, cut to the granularity, the field would refuse is disabled.
 
 ## RC-DATE-TIME-FIELD-4 Time and ranges
 

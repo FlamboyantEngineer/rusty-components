@@ -611,3 +611,36 @@ fn the_calendar_stops_at_the_years_a_value_can_hold() {
         assert!(!harness.state().open);
     }
 }
+
+// RC-DATE-TIME-FIELD-2.2, RC-DATE-TIME-FIELD-3.2: Now and the presets are judged by the value they
+// would write, cut to the granularity.
+#[test]
+fn quick_actions_are_judged_at_the_granularity() {
+    // The clock reads 9:30.
+    let mut harness = single(date_time, |field| {
+        field
+            .granularity(Granularity::Hour)
+            .min_value("2026-03-05T09:15")
+            .presets([DatePreset::new("Half past", "2026-03-05T09:30")])
+    });
+    open_calendar(&mut harness);
+    for name in ["Now", "Half past"] {
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Button, name)
+                .accesskit_node()
+                .is_disabled(),
+            "{name}"
+        );
+    }
+    let mut harness = single(date_time, |field| {
+        field
+            .granularity(Granularity::Hour)
+            .max_value("2026-03-05T09:15")
+    });
+    open_calendar(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "Now").click();
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("2026-03-05T09:00"));
+    assert_eq!(harness.state().commits, 1);
+}
