@@ -90,6 +90,14 @@ pub fn focus_visible(response: &Response) -> bool {
         .is_some_and(|direction| direction != FocusDirection::None)
 }
 
+/// Whether focus that was on the widget `lost`, no longer drawn, may be placed anew: the window has
+/// the keyboard and nothing else took focus.
+#[cfg(feature = "data-views")]
+pub(crate) fn focus_is_free(ui: &Ui, lost: egui::Id) -> bool {
+    ui.input(|input| input.focused)
+        && ui.memory(|memory| memory.focused().is_none_or(|focused| focused == lost))
+}
+
 /// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap (RC-FOCUS-1.2).
 pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, theme: &Theme) {
     let grow = |amount: f32| {

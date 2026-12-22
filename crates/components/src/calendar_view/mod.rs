@@ -7,6 +7,8 @@ mod event;
 mod grid;
 mod layout;
 
+use std::collections::HashMap;
+
 use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, accesskit::Live, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
@@ -14,6 +16,7 @@ use crate::{
     Button, Date, Glyph, MenuEntry, SegmentedChoice, Tone, common::live_region,
     date_time_field::day_name, strings,
 };
+use event::{Drawn, EventShape};
 use layout::{Part, Placed};
 
 /// The first day the calendar plans for (`UIC-CALENDAR-VIEW-1.6`).
@@ -415,6 +418,32 @@ impl<'a> CalendarView<'a> {
         } else {
             self.views[0]
         };
+        // A key step the owner applied: the day it reached is the focused day, and focus stays on
+        // what it moved. One it did not apply leaves both (RC-CALENDAR-VIEW-6.3).
+        let mut date_changed = false;
+        let refocus = memory.step.take().and_then(|step| {
+            let index = self
+                .events
+                .iter()
+                .position(|event| event.id == step.event)?;
+            let event = &self.events[index];
+            if event.when == step.source {
+                return None;
+            }
+            let placed = layout::place(index, event);
+            let reached = if step.part == Part::End {
+                placed.end_day
+            } else {
+                placed.start_day
+            }
+            .clamp(earliest(), latest());
+            if reached != self.state.date {
+                self.state.date = reached;
+                date_changed = true;
+            }
+            Some((step.event, step.part))
+        });
+        let focus_cell = memory.focus_cell.take();
         let focus = self.state.date.clamp(earliest(), latest());
         let placed = layout::place_all_near(self.events, focus, self.first_day_of_week);
         // A drag belongs to the event as it was when it began (RC-CALENDAR-VIEW-6.2).
@@ -455,7 +484,13 @@ impl<'a> CalendarView<'a> {
             memory,
             cells: Vec::new(),
             out: Out::default(),
+            focus_cell,
+            refocus,
             refocused: false,
+            drawings: HashMap::new(),
+            holding: None,
+            places: Vec::new(),
+            listed: Vec::new(),
         };
         // `.ui-calendar-view { gap: 8px }`.
         let previous_spacing = ui.spacing().item_spacing;
@@ -475,6 +510,7 @@ impl<'a> CalendarView<'a> {
                 self.agenda_empty_days,
             ),
         }
+        run.settle_focus(ui);
         let rect = Rect::from_min_max(start, ui.min_rect().max);
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
@@ -483,17 +519,12 @@ impl<'a> CalendarView<'a> {
             mut memory,
             cells,
             out,
-            refocused,
             ..
         } = run;
         memory.cells = cells;
-        if refocused {
-            memory.refocus = None;
-        }
         if !ui.input(|input| input.pointer.any_down()) {
             memory.abandoned = false;
         }
-        let mut date_changed = false;
         if let Some(next) = out.moved_to {
             let next = next.clamp(earliest(), latest());
             if next != self.state.date {
@@ -622,10 +653,45 @@ struct Memory {
     abandoned: bool,
     /// Focus moves to this day's cell once it is the focused day.
     focus_cell: Option<Date>,
-    /// Focus returns to this event's part, wherever it is drawn again.
-    refocus: Option<(String, Part)>,
+    /// A key step reported last pass, which the owner may apply.
+    step: Option<KeyStep>,
+    /// The focused event.
+    held: Option<Held>,
     /// Where each day was drawn last pass, for finding the day under the pointer.
     cells: Vec<(Rect, Date)>,
+}
+
+/// A key step on an event's body or one of its edges (RC-CALENDAR-VIEW-6.3).
+#[derive(Clone, Debug)]
+struct KeyStep {
+    event: String,
+    part: Part,
+    /// When the event happened before the step.
+    source: CalendarWhen,
+}
+
+/// The event that had focus at the end of a pass.
+#[derive(Clone, Debug)]
+struct Held {
+    event: String,
+    part: Part,
+    id: Id,
+    when: CalendarWhen,
+    /// The focused day then.
+    focus: Date,
+    /// Its place among the agenda's events.
+    rank: usize,
+}
+
+/// Where an event is drawn, for placing focus.
+#[derive(Clone, Copy, Debug)]
+struct FocusPlace {
+    id: Id,
+    part: Part,
+    day: Date,
+    tab_stop: bool,
+    /// On a grid, not in the agenda.
+    grid: bool,
 }
 
 /// A drag of an event's body or one of its edges (RC-CALENDAR-VIEW-6.2).
@@ -676,7 +742,19 @@ struct Run<'a> {
     memory: Memory,
     cells: Vec<(Rect, Date)>,
     out: Out,
+    /// The day whose cell takes focus this pass.
+    focus_cell: Option<Date>,
+    /// The event part a key step moved, which takes focus where it is drawn now.
+    refocus: Option<(String, Part)>,
     refocused: bool,
+    /// How often each event was drawn so far, by kind of drawing.
+    drawings: HashMap<(usize, &'static str), usize>,
+    /// The focused event as drawn this pass.
+    holding: Option<(Held, FocusPlace)>,
+    /// Where the event focused last pass is drawn now.
+    places: Vec<FocusPlace>,
+    /// Where the agenda's events are drawn, in order.
+    listed: Vec<FocusPlace>,
 }
 
 impl Run<'_> {
@@ -773,15 +851,104 @@ impl Run<'_> {
         self.memory.focus_cell = Some(next);
     }
 
-    /// Focus landed on an event of a grid: its day becomes the focused day, unless it covers it
-    /// already or belongs to a neighbouring month (RC-CALENDAR-VIEW-4.2).
-    fn land(&mut self, drawn: &event::Drawn) {
-        if drawn.tab_stop || !drawn.shape.changes() {
+    /// The id of an event's button: the event's own, with its place among the event's drawings, so
+    /// an event that changes keeps its button and focus (RC-CALENDAR-VIEW-2.2).
+    fn event_id(&mut self, drawn: &Drawn) -> Id {
+        let kind = match drawn.shape {
+            EventShape::Bar { .. } | EventShape::Block { .. } => "grid",
+            EventShape::List => "list",
+            EventShape::Agenda { .. } => "agenda",
+        };
+        let nth = self
+            .drawings
+            .entry((drawn.placed.index, kind))
+            .and_modify(|count| *count += 1)
+            .or_insert(0);
+        let event = &self.events[drawn.placed.index].id;
+        self.id.with(("event", event, kind, *nth))
+    }
+
+    /// Keeps track of the focused event, and of where the one focused last pass is drawn now.
+    fn note_focus(&mut self, drawn: &Drawn, part: Part, response: &Response) {
+        // A crowded day's list keeps its own focus.
+        if drawn.shape == EventShape::List {
             return;
         }
-        let day = drawn.day();
-        if self.view != CalendarViewKind::Month || day.month_start(0) == self.focus.month_start(0) {
-            self.out.moved_to = Some(day);
+        let event = &self.events[drawn.placed.index];
+        let place = FocusPlace {
+            id: response.id,
+            part,
+            day: drawn.day(),
+            tab_stop: drawn.tab_stop,
+            grid: drawn.shape.changes(),
+        };
+        if response.has_focus() {
+            self.holding = Some((
+                Held {
+                    event: event.id.clone(),
+                    part,
+                    id: response.id,
+                    when: event.when,
+                    focus: self.focus,
+                    rank: self.listed.len(),
+                },
+                place,
+            ));
+        }
+        if let Some(held) = &self.memory.held
+            && held.event == event.id
+        {
+            self.places.push(place);
+        }
+        if !place.grid && part == Part::Body {
+            self.listed.push(place);
+        }
+    }
+
+    /// Settles focus once everything is drawn: focus that landed on an event makes its day the
+    /// focused day, and focus whose button went away moves to the event's nearest drawing, else to
+    /// the focused day, or in the agenda to the nearest event (RC-CALENDAR-VIEW-2.2, 4.2).
+    fn settle_focus(&mut self, ui: &Ui) {
+        let held = self.memory.held.take();
+        if let Some((now, place)) = self.holding.take() {
+            let moved = held.is_none_or(|held| {
+                held.id != now.id || (held.when != now.when && held.focus == self.focus)
+            });
+            if moved {
+                self.land(place);
+            }
+            self.memory.held = Some(now);
+            return;
+        }
+        let Some(held) = held else { return };
+        if self.places.iter().any(|place| place.id == held.id)
+            || !crate::common::focus_is_free(ui, held.id)
+        {
+            return;
+        }
+        let nearest = self
+            .places
+            .iter()
+            .max_by_key(|place| (place.part == held.part, place.tab_stop))
+            .or_else(|| self.listed.get(held.rank))
+            .or_else(|| self.listed.last())
+            .copied();
+        if let Some(place) = nearest {
+            ui.memory_mut(|memory| memory.request_focus(place.id));
+            self.land(place);
+        } else {
+            self.memory.focus_cell = Some(self.focus);
+        }
+        ui.ctx().request_repaint();
+    }
+
+    /// Focus landed on an event of a grid: its day becomes the focused day, unless the event
+    /// covers it already or belongs to a neighbouring month (RC-CALENDAR-VIEW-4.2).
+    fn land(&mut self, place: FocusPlace) {
+        let shown = self.view != CalendarViewKind::Month
+            || place.day.month_start(0) == self.focus.month_start(0);
+        if place.grid && !place.tab_stop && shown {
+            self.out.moved_to.get_or_insert(place.day);
         }
     }
 

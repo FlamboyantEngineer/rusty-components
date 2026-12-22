@@ -80,4 +80,5 @@ chords, and right-to-left mirroring.
   last focused there (its first card at first): Up and Down move between its cards, Home and End to
   its first and last; a card pressed, or focused by assistive
   technology, takes focus and becomes the tab stop, and a card dropped by pointer takes focus where
-  it lands.
+  it lands. When the focused card leaves the board, the card that took its place in the cell takes
+  focus, else the cell's last.

@@ -269,6 +269,8 @@ struct Memory {
     current: HashMap<(usize, usize), String>,
     /// A card to focus this pass.
     focus: Option<String>,
+    /// The focused card, with its lane, column and place in the cell.
+    held: Option<(String, usize, usize, usize)>,
     /// A column handle to focus this pass.
     focus_column: Option<String>,
     /// Where cells, cards and headers were drawn last pass.
@@ -309,6 +311,7 @@ impl<T> Board<'_, T> {
             memory.collapsed_columns = self.collapsed_columns.iter().cloned().collect();
             memory.collapsed_lanes = self.collapsed_lanes.iter().cloned().collect();
         }
+        let held = memory.held.take();
         let theme = Theme::of(ui);
         let keys: Vec<String> = self.items.iter().map(|item| (self.key)(item)).collect();
         let named: Vec<String>;
@@ -632,6 +635,18 @@ impl<T> Board<'_, T> {
             }
         }
         let _ = dragged_now;
+        // The focused card went away: its nearest neighbour in the cell takes focus (RC-BOARD-4.1).
+        if memory.held.is_none()
+            && let Some((key, lane, column, position)) = held
+            && !next_cards.iter().any(|(_, drawn, _, _)| *drawn == key)
+            && crate::common::focus_is_free(ui, id.with(("card", key.as_str())))
+            && let Some(cell) = cells.get(lane).and_then(|lane| lane.get(column))
+            && let Some(next) = cell.get(position).or(cell.last())
+        {
+            memory.current.insert((lane, column), keys[*next].clone());
+            memory.focus = Some(keys[*next].clone());
+            ui.ctx().request_repaint();
+        }
         memory.cells = next_cells;
         memory.cards = next_cards;
         memory.headers = next_headers;
@@ -965,6 +980,9 @@ impl<T> Board<'_, T> {
         if memory.focus.as_deref() == Some(key) {
             response.request_focus();
             memory.focus = None;
+        }
+        if response.has_focus() {
+            memory.held = Some((key.to_owned(), place.lane, place.column, place.position));
         }
         if response.has_focus() || response.clicked() {
             memory
