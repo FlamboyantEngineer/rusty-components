@@ -523,10 +523,13 @@ def web(args, proof=False):
 def batch(name):
     wasm = ["--target", "wasm32-unknown-unknown"]
     deny = ["--", "-D", "warnings"]
+    # The defaults are the text fonts only: the tests need every widget family.
+    full = ["--features", "rusty-components/full"]
     if name == "lint":
         components = ["clippy", "--locked", "-p", "rusty-components"]
-        return [["clippy", "--locked", "--workspace", "--all-targets", *deny],
-                [*components, "--lib", "--features", "persistence", *deny],
+        return [["clippy", "--locked", "--workspace", "--all-targets", *full, *deny],
+                [*components, "--lib", "--features", "full,persistence", *deny],
+                [*components, "--lib", *deny],
                 [*components, "--no-default-features", "--all-targets", *deny],
                 *[[*components, "--lib", "--no-default-features", "--features", f, *deny]
                   for f in FEATURES],
@@ -534,7 +537,7 @@ def batch(name):
                 [*components, "-p", "rusty-labs", "--lib", *wasm, *deny],
                 [*components, "--lib", "--no-default-features", *wasm, *deny]]
     if name == "verify":
-        return [["test", "--locked", "--workspace"],
+        return [["test", "--locked", "--workspace", *full],
                 ["build", "--locked", "-p", "rusty-labs", "--bin", "rusty-labs"],
                 ["build", "--locked", "-p", "rusty-labs", "--lib", *wasm],
                 ["test", "--locked", "-p", "rusty-components", "-p", "rusty-theme",

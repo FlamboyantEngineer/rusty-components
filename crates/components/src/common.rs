@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Rect, Response,
-    Stroke, StrokeKind, Ui, WidgetText,
+    RichText, Stroke, StrokeKind, Ui, WidgetText,
 };
 use rusty_theme::Theme;
 
@@ -155,6 +155,26 @@ pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin)
         .corner_radius(corner)
         .shadow(rusty_theme::shadow(theme))
         .inner_margin(padding)
+}
+
+/// The height of a line in an egui text edit: the font's row and the style's extra line spacing
+/// (`Theme::leading`). A box that centres its text edit measures with it, or the text sits low.
+pub(crate) fn edit_line(ui: &Ui, font: &FontId) -> f32 {
+    ui.fonts_mut(|fonts| fonts.row_height(font)) + ui.spacing().extra_text_line_spacing
+}
+
+/// The placeholder of a text edit in `font`, on the line its typed text will take: egui gives the
+/// style's extra line spacing to typed text only (RC-TEXT-FIELD-1.5).
+pub(crate) fn placeholder(
+    ui: &Ui,
+    text: impl Into<String>,
+    font: &FontId,
+    color: Color32,
+) -> RichText {
+    RichText::new(text)
+        .font(font.clone())
+        .line_height(Some(edit_line(ui, font)))
+        .color(color)
 }
 
 /// Whether the focused widget lies inside `rect` (as drawn last pass).

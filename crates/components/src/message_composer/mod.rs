@@ -942,6 +942,8 @@ impl<'a> MessageComposer<'a> {
                                     ui.fonts_mut(|fonts| fonts.layout_job(job))
                                 };
                             let behind = ui.painter().add(Shape::Noop);
+                            let hint =
+                                crate::common::placeholder(ui, &placeholder, &font, theme.muted());
                             let mut edit = TextEdit::multiline(&mut text)
                                 .id(control_id)
                                 .frame(egui::Frame::NONE)
@@ -950,11 +952,7 @@ impl<'a> MessageComposer<'a> {
                                 .text_color(color)
                                 .desired_rows(min_rows)
                                 .desired_width(f32::INFINITY)
-                                .hint_text(
-                                    egui::RichText::new(&placeholder)
-                                        .font(font.clone())
-                                        .color(theme.muted()),
-                                );
+                                .hint_text(hint);
                             if !pills.is_empty() {
                                 edit = edit.layouter(&mut layouter);
                             }

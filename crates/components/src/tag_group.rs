@@ -688,7 +688,7 @@ impl TagsLayout<'_, '_> {
             state.store(ui.ctx(), editor_id);
         }
         let inner = frame.shrink2(vec2(5.0, 1.0));
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&self.look.font));
+        let line = crate::common::edit_line(ui, &self.look.font);
         let text_rect = Rect::from_center_size(inner.center(), vec2(inner.width(), line));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
         let response = TextEdit::singleline(edit.draft)

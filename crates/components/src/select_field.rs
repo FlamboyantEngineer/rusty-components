@@ -1076,21 +1076,18 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
             .max_rect(rect.shrink2(vec2(8.0, 0.0)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
+    let hint = crate::common::placeholder(&child, strings::SEARCH, &font, theme.muted());
     let response = child.add(
         TextEdit::singleline(text)
             .id(id)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
-            .font(font.clone())
+            .font(font)
             .desired_width(width - 16.0)
             .min_size(vec2(width - 16.0, height))
             .align(egui::Align2::LEFT_CENTER)
             .return_key(None)
-            .hint_text(
-                egui::RichText::new(strings::SEARCH)
-                    .font(font)
-                    .color(theme.muted()),
-            ),
+            .hint_text(hint),
     );
     let label = label.to_owned();
     ui.ctx().accesskit_node_builder(id, |node| {

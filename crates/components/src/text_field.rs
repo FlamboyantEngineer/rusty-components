@@ -197,7 +197,7 @@ pub(crate) fn text_box(
     let text_width = (row.max.x - pad_end - end_width - text_left).max(0.0);
     // `.ui-text-field[data-multiline] .ui-text-field__input { min-height: 64px; padding: 6px 8px }`.
     let vertical_pad = if options.multiline { 6.0 } else { 0.0 };
-    let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let line = crate::common::edit_line(ui, &font);
     // A single line sits centred on the control's height, as the browser centres an input's
     // line box.
     let text_rect = if options.multiline {
@@ -217,13 +217,12 @@ pub(crate) fn text_box(
             .layout(Layout::top_down(Align::Min)),
     );
     let placeholder = options.placeholder.map(|text| {
-        RichText::new(text)
-            .font(font.clone())
-            .color(if options.frame.disabled {
-                theme.disabled(theme.muted())
-            } else {
-                theme.muted()
-            })
+        let color = if options.frame.disabled {
+            theme.disabled(theme.muted())
+        } else {
+            theme.muted()
+        };
+        crate::common::placeholder(ui, text, &font, color)
     });
     let look = (&font, text_color, (text_width, height), placeholder);
     let mut highlighter = options.highlight.map(|highlight| {
@@ -251,7 +250,7 @@ pub(crate) fn text_box(
     };
     let pills = options.tokens;
     let response = if options.multiline {
-        let line = child.fonts_mut(|fonts| fonts.row_height(&font));
+        let line = crate::common::edit_line(&child, &font);
         let mut scroll = egui::ScrollArea::vertical()
             .id_salt(options.control_id.with("scroll"))
             .auto_shrink([false, true]);

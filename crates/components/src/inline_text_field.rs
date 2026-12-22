@@ -5,8 +5,8 @@ use std::fmt;
 
 use crate::common::keys::{CommitKeys, CommitRule, commit_keys};
 use egui::{
-    Frame, IdSalt, Key, Margin, Modifiers, Response, RichText, Sense, Stroke, StrokeKind, TextEdit,
-    Ui, Widget as _, vec2,
+    Frame, IdSalt, Key, Margin, Modifiers, Response, Sense, Stroke, StrokeKind, TextEdit, Ui,
+    Widget as _, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -155,13 +155,13 @@ impl<'a> InlineTextField<'a> {
         // `.ui-inline-text-field { padding: 2px 4px; border: 1px solid transparent }`.
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         let width = self.width.unwrap_or_else(|| ui.available_width());
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let line = crate::common::edit_line(ui, &font);
         let before = draft.text.clone();
         let mut edit_text = draft.text.clone();
         let hint = self
             .placeholder
             .as_ref()
-            .map(|text| RichText::new(text).font(font.clone()).color(theme.muted()));
+            .map(|text| crate::common::placeholder(ui, text, &font, theme.muted()));
         let background = ui.painter().add(egui::Shape::Noop);
         let mut edit = |text: &mut dyn egui::TextBuffer| {
             let mut edit = TextEdit::singleline(text)

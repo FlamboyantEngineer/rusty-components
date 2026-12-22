@@ -9,7 +9,7 @@ shortcodes, the skin tone, and which categories and emoji to offer.
 egui draws text with monochrome fonts only, so the picker draws emoji as images: by default from
 the system's color emoji font, as ui-components does in the browser (the `system-emoji`
 feature), falling back to the bundled color Twemoji images (the `color-emoji` feature), or with
-`art(EmojiArt::Font)` in the font's glyphs (5.1). Both features are on by default.
+`art(EmojiArt::Font)` in the font's glyphs (5.1). The `full` feature turns both on.
 
 Not ported: asynchronous loading and its messages (the data is bundled; a host passes another set
 through `emoji`), the bundled translations, caller-composed parts and `renderEmoji`.

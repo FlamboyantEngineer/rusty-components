@@ -28,6 +28,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
   disabled one takes no focus or text. Neither commits, reverts or shows dirty state.
 - **1.4** Each field keeps its own state (committed value, focus, reveal) under its label, or
   `id_salt`, so fields with different labels or ids never share a draft.
+- **1.5** Typed text sits on the baseline of the placeholder it replaces, on one line and on several.
+  A maximum of rows shows that many whole rows.
 
 ## RC-TEXT-FIELD-2 Editing
 

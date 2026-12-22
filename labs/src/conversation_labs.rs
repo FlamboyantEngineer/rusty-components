@@ -61,7 +61,8 @@ struct ThreadSamples {
     reactions: Vec<Vec<Reaction>>,
     resolved: bool,
     long: Vec<ThreadComment>,
-    highlight: usize,
+    /// None at first: a highlighted comment scrolls into view, away from the page's top.
+    highlight: Option<usize>,
     activity: Vec<ThreadActivity>,
     expanded: bool,
     closed: bool,
@@ -166,7 +167,7 @@ impl ThreadSamples {
             reactions,
             resolved: false,
             long,
-            highlight: 0,
+            highlight: None,
             activity,
             expanded: true,
             closed: false,
@@ -654,13 +655,17 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Long thread",
-        "Only the opener and the last two replies show until Show more; replies are indented and one is highlighted.",
+        "Only the opener and the last two replies show until Show more; replies are indented, and the button highlights one after another.",
         |ui| {
             if ui.button("Highlight the next reply").clicked() {
-                samples.highlight = (samples.highlight + 1) % samples.long.len();
+                let next = samples.highlight.map_or(1, |index| index + 1);
+                samples.highlight = Some(next % samples.long.len());
             }
             ui.add_space(8.0);
-            let highlighted = samples.long.get(samples.highlight).map(|c| c.id.as_str());
+            let highlighted = samples
+                .highlight
+                .and_then(|index| samples.long.get(index))
+                .map(|c| c.id.as_str());
             let _ = CommentThread::new("lab-long", &samples.long)
                 .label("Proofing notes")
                 .visible_replies(2)

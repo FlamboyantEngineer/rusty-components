@@ -9,8 +9,8 @@ Run from the repository root. From a member, adjust the path to the script as ne
 | Inspect without changes | `py -3 tools/clean-build.py --preview` | `python3 tools/clean-build.py --preview` |
 | Check | `py -3 tools/clean-build.py check --workspace` | `python3 tools/clean-build.py check --workspace` |
 | Release | `py -3 tools/clean-build.py build --release --workspace` | `python3 tools/clean-build.py build --release --workspace` |
-| Test | `py -3 tools/clean-build.py test --workspace` | `python3 tools/clean-build.py test --workspace` |
-| One test module | `py -3 tools/clean-build.py test -p rusty-components --test it table::` | `python3 tools/clean-build.py test -p rusty-components --test it table::` |
+| Test | `py -3 tools/clean-build.py test --workspace --features rusty-components/full` | `python3 tools/clean-build.py test --workspace --features rusty-components/full` |
+| One test module | `py -3 tools/clean-build.py test -p rusty-components --features full --test it table::` | `python3 tools/clean-build.py test -p rusty-components --features full --test it table::` |
 | No default features | `py -3 tools/clean-build.py test -p rusty-components --no-default-features` | `python3 tools/clean-build.py test -p rusty-components --no-default-features` |
 | Benchmarks | `py -3 tools/clean-build.py bench --workspace` | `python3 tools/clean-build.py bench --workspace` |
 | Native labs | `py -3 tools/clean-build.py run -p rusty-labs -- select --theme dark` | `python3 tools/clean-build.py run -p rusty-labs -- select --theme dark` |

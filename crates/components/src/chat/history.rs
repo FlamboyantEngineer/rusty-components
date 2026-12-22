@@ -188,6 +188,7 @@ fn search_field(ui: &mut Ui, theme: &Theme, text: &mut String) -> Response {
     );
     input.min.x += side + 8.0;
     let font = theme.font(tokens.font_size_sm, Weight::Regular);
+    let hint = crate::common::placeholder(ui, strings::CHAT_HISTORY_SEARCH, &font, theme.muted());
     let field = ui.place(
         input,
         TextEdit::singleline(text)
@@ -197,11 +198,7 @@ fn search_field(ui: &mut Ui, theme: &Theme, text: &mut String) -> Response {
             .min_size(input.size())
             .align(egui::Align2::LEFT_CENTER)
             .return_key(None)
-            .hint_text(
-                egui::RichText::new(strings::CHAT_HISTORY_SEARCH)
-                    .font(font.clone())
-                    .color(theme.muted()),
-            )
+            .hint_text(hint)
             .font(font),
     );
     crate::fit::hold_arrows(ui, &field);

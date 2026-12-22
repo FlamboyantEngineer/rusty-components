@@ -50,8 +50,8 @@
 //! | Conversation (`conversation`) | [`Chat`], [`ChatController`], [`Markdown`], [`CommentThread`], [`MessageComposer`] |
 //! | Codes (`codes`) | [`QrCode`], [`Barcode`] |
 //!
-//! The families with a name in parentheses are behind that Cargo feature. All are on by default; an
-//! application that turns the defaults off names the ones it shows (`specs/FEATURES.md`).
+//! The families with a name in parentheses are behind that Cargo feature. The defaults are the
+//! text fonts only: name the families you show, or `full` for all of them (`specs/FEATURES.md`).
 //!
 //! Each widget's behaviour is specified in
 //! [`specs/`](https://github.com/FlamboyantEngineer/rusty-components/tree/dev/specs), whose `RC-` ids

@@ -614,7 +614,7 @@ impl<'a> ColorField<'a> {
             .as_ref()
             .map_or_else(|| shown.clone(), |(typed, _)| typed.clone());
         let before = text.clone();
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let line = crate::common::edit_line(ui, &font);
         let text_rect = Rect::from_min_max(
             pos2(button_rect.right() + 2.0, rect.center().y - line / 2.0),
             pos2(rect.right() - 9.0, rect.center().y + line / 2.0),
@@ -628,6 +628,7 @@ impl<'a> ColorField<'a> {
                 .max_rect(text_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
+        let hint = crate::common::placeholder(&child, placeholder, &font, theme.muted());
         let edit = TextEdit::singleline(&mut text)
             .id(control_id)
             .frame(egui::Frame::NONE)
@@ -638,7 +639,7 @@ impl<'a> ColorField<'a> {
             } else {
                 theme.text()
             })
-            .hint_text(egui::RichText::new(placeholder).color(theme.muted()))
+            .hint_text(hint)
             .desired_width(text_rect.width())
             .return_key(None)
             .interactive(editable)

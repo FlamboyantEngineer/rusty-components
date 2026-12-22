@@ -646,11 +646,12 @@ impl Combobox<'_> {
             .return_key(None)
             .interactive(editable);
         if let Some(placeholder) = &self.placeholder {
-            edit = edit.hint_text(
-                egui::RichText::new(placeholder.as_str())
-                    .font(font.clone())
-                    .color(theme.muted()),
-            );
+            edit = edit.hint_text(crate::common::placeholder(
+                &entry,
+                placeholder.as_str(),
+                &font,
+                theme.muted(),
+            ));
         }
         let output = edit.show(&mut entry);
         let response = output.response.response.clone();

@@ -66,7 +66,12 @@ web-sys = { version = "0.3", features = ["ContextAttributes2d", "OffscreenCanvas
 wasm-bindgen = { version = "0.2", optional = true }
 
 [features]
-default = [
+# The text fonts only: features add up across a build, so one crate that forgets
+# `default-features = false` must not bring every family in.
+default = ["geist", "fallback-fonts"]
+# Every widget family, with its emoji, fonts and time zones: all but `persistence` and
+# `system-time-zones`, which are the application's choice.
+full = [
   "charts", "data-views", "canvas", "compare", "codes", "rich-text", "math", "code",
   "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "color-emoji", "system-emoji", "pdf",
 ]

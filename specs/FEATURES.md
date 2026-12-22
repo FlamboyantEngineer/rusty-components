@@ -42,20 +42,23 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **2.1** `geist` and `fallback-fonts` choose the text fonts (RC-THEME-3.1, RC-THEME-3.3).
 - **2.2** `monochrome-emoji` turns on egui's emoji fonts, which draw `EmojiArt::Font`.
 - **2.3** `system-emoji` and `color-emoji` choose what draws emoji in color (RC-EMOJI-PICKER-5.1).
-  With neither, emoji draw in the font's glyphs.
+  With neither, emoji draw in the font's glyphs, which are boxes unless `monochrome-emoji` or the
+  application supplies an emoji font.
 - **2.4** `time-zones` bundles the IANA time zone database for `data-views` and `conversation`, and
   does nothing without one of them. `system-time-zones` reads the system's database on Unix
   instead, for use with `time-zones` off. With neither on, Unix knows only UTC; Windows and the web
   bundle the database in any case.
-- **2.5** `persistence`, off by default, keeps kept widget state (split view and dock panel sizes,
+- **2.5** `persistence` keeps kept widget state (split view and dock panel sizes,
   drafts, finished tours) in egui's persisted memory, which eframe saves between runs.
 
 ## RC-FEATURES-3 Defaults
 
-- **3.1** Every feature is on by default but `persistence` and `system-time-zones`.
-- **3.2** `rusty-theme` has `geist` and `fallback-fonts`, both on by default.
-- **3.3** `rusty-labs` has `a11y`, off by default (RC-LABS-1.8).
+- **3.1** `geist` and `fallback-fonts` are on by default, and nothing else: features add up across a
+  build, so a dependency that keeps the defaults brings no widget family with it.
+- **3.2** `full` turns on every feature but `persistence` and `system-time-zones`.
+- **3.3** `rusty-theme` has `geist` and `fallback-fonts`, both on by default.
+- **3.4** `rusty-labs` has `a11y`, off by default (RC-LABS-1.8).
 
-The lint gate compiles the crate without defaults and with each feature alone; the test gate runs
-the tests with every default feature and with none (`crates/components/tests/it/main.rs` names the
+The lint gate compiles the crate with `full`, with the defaults, without them and with each feature
+alone; the test gate runs the tests with `full` and with no feature (`crates/components/tests/it/main.rs` names the
 feature of each test module).

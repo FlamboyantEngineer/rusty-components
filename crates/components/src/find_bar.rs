@@ -742,7 +742,7 @@ impl<'a> FindBar<'a> {
                 });
             let frame = ui.painter().add(Shape::Noop);
             // `.ui-find-bar__replacement { padding: 0 8px }`.
-            let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+            let line = crate::common::edit_line(ui, &font);
             let text_rect = Rect::from_min_max(
                 pos2(box_rect.min.x + 8.0, box_rect.center().y - line / 2.0),
                 pos2(box_rect.max.x - 8.0, box_rect.center().y + line / 2.0),

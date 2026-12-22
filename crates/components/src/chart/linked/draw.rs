@@ -34,6 +34,8 @@ const SNAP: f32 = 8.0;
 pub(super) struct Lane {
     pub plot: Rect,
     pub channels: Vec<usize>,
+    /// Where the plot's point labels were painted, for the cursors' names to keep clear of.
+    pub point_labels: Vec<Rect>,
 }
 
 /// A channel's y axis this frame.
@@ -156,6 +158,7 @@ pub(super) fn draw(
         let lane = Lane {
             plot,
             channels: (0..chart.channels.len()).collect(),
+            point_labels: Vec::new(),
         };
         let legend = Rect::from_min_max(pos2(plot_right + RIGHT + 12.0, rect.min.y), rect.max);
         overlay_legend(chart, ui, id, legend, linked, &theme);
@@ -179,6 +182,7 @@ pub(super) fn draw(
             let lane = Lane {
                 plot,
                 channels: vec![index],
+                point_labels: Vec::new(),
             };
             let axis = lane_view(chart, ui, id, index, &lane, &widths, extent, view, linked);
             x_axis.get_or_insert(axis);
@@ -194,7 +198,7 @@ pub(super) fn draw(
         domain: view.visible(chart.view.scale, extent),
         ..axis
     };
-    for lane in &lanes {
+    for lane in &mut lanes {
         paint_lane(chart, ui, id, lane, &widths, &axis, linked, &theme);
     }
     lines(chart, ui, id, &lanes, &axis, extent, linked, &theme);
@@ -790,7 +794,7 @@ pub(super) fn paint_lane(
     chart: &LinkedLineChart,
     ui: &mut Ui,
     id: Id,
-    lane: &Lane,
+    lane: &mut Lane,
     widths: &[f32],
     axis: &Axis,
     linked: &mut LinkedMemory,
@@ -930,7 +934,8 @@ pub(super) fn paint_lane(
         if linked.shows(&channel.id, Layer::Trace) {
             states::sampling(ui, &painter, &chart.channels, channel, axis, &y, color);
         }
-        points(chart, ui, id, index, axis, &y, plot, linked, theme);
+        lane.point_labels
+            .extend(points(chart, ui, id, index, axis, &y, plot, linked, theme));
     }
     // Peak-to-peak rings each channel's lowest and highest sample in view.
     if linked.selected.as_deref() == Some("peak") {
@@ -1073,7 +1078,8 @@ fn inside_dashes(mut line: Vec<Pos2>, plot: Rect) -> Vec<Pos2> {
     line
 }
 
-/// A channel's fixed points: labelled circles that select their readout row.
+/// A channel's fixed points: labelled circles that select their readout row. Returns where their
+/// labels are.
 #[allow(clippy::too_many_arguments)]
 fn points(
     chart: &LinkedLineChart,
@@ -1085,7 +1091,8 @@ fn points(
     plot: Rect,
     linked: &mut LinkedMemory,
     theme: &Theme,
-) {
+) -> Vec<Rect> {
+    let mut labels = Vec::new();
     let channel = &chart.channels[index];
     let color = channel_color(chart, theme, index);
     for point in &channel.points {
@@ -1138,7 +1145,9 @@ fn points(
             ring,
         );
         painter.galley(label.min, text, theme.text());
+        labels.push(label);
     }
+    labels
 }
 
 /// The value nearest `raw` among the samples of `channels` within 8 px, else `raw`.
@@ -1328,6 +1337,11 @@ pub(super) fn lines(
                 } else {
                     Align2::LEFT_TOP.anchor_size(pos2(px + 4.0, top), text.size())
                 };
+                let at = if rows {
+                    at
+                } else {
+                    below_labels(at, &lane.point_labels, plot)
+                };
                 ui.painter().galley(at.min, text, color);
             }
             for &index in &lane.channels {
@@ -1345,6 +1359,17 @@ pub(super) fn lines(
             }
         }
     }
+}
+
+/// A cursor's name moved down its line until it covers no point's label, or left where it was
+/// when the plot has no room (RC-CHART-15.2).
+fn below_labels(name: Rect, labels: &[Rect], plot: Rect) -> Rect {
+    let mut at = name;
+    while let Some(label) = labels.iter().find(|label| label.intersects(at)) {
+        // A point of space: rects that touch intersect, so this always moves on.
+        at = at.translate(vec2(0.0, label.max.y + 1.0 - at.min.y));
+    }
+    if at.max.y <= plot.max.y { at } else { name }
 }
 
 /// What a cursor's slider reads: `x 1.25, Voltage ≈3.2 V, Current 0.4 A`.

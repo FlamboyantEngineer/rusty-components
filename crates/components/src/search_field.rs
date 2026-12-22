@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Rect, Response, RichText, Sense, Shape, TextEdit,
-    Ui, UiBuilder, Widget as _, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Key, Layout, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui,
+    UiBuilder, Widget as _, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -317,7 +317,7 @@ impl<'a> SearchField<'a> {
         let text_left = glyph_rect.max.x + gap;
         let text_right = rect.max.x - 4.0 - end_width;
         let font = theme.control_font(self.size, Weight::Regular);
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let line = crate::common::edit_line(ui, &font);
         let text_rect = Rect::from_min_size(
             pos2(text_left, rect.center().y - line / 2.0),
             vec2((text_right - text_left).max(0.0), line),
@@ -329,11 +329,12 @@ impl<'a> SearchField<'a> {
         );
         let color = if enabled { theme.text() } else { theme.muted() };
         let placeholder = self.placeholder.as_ref().map(|text| {
-            RichText::new(text).font(font.clone()).color(if enabled {
+            let color = if enabled {
                 theme.muted()
             } else {
                 theme.disabled(theme.muted())
-            })
+            };
+            crate::common::placeholder(ui, text, &font, color)
         });
         let look = BareText {
             id: control_id,
