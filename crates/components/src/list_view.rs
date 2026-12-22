@@ -464,6 +464,9 @@ impl ListView {
             })
             .collect();
         let mut memory: ViewMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        if memory.focused.is_some() {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+        }
         if memory.stop.is_none() {
             memory.stop = items
                 .iter()

@@ -428,3 +428,50 @@ fn shift_and_control_arrows_extend_and_keep_the_selection() {
     assert_eq!(focused_label(&harness).as_deref(), Some("A"));
     assert_eq!(selected(&harness), "bc");
 }
+
+/// Types `text` into what has focus as a keyboard does: a space is a key press and a text.
+fn type_keys(harness: &mut Harness<'_, impl Sized>, text: &str) {
+    for c in text.chars() {
+        if c == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(egui::Event::Text(c.to_string()));
+        if c == ' ' {
+            harness.key_up(Key::Space);
+        }
+        harness.run_steps(2);
+    }
+}
+
+// RC-LIST-ROW-3.2: a space inside a search belongs to it and selects nothing; a letter that
+// matches nothing ends the search; accents do not matter.
+#[test]
+fn typeahead_takes_spaces_restarts_after_a_miss_and_ignores_accents() {
+    let mut harness = Harness::new_ui_state(
+        |ui, view: &mut View| {
+            let entries: Vec<ListViewEntry> = ["Apples", "Éclairs", "New Jersey", "New York"]
+                .into_iter()
+                .map(|title| ListViewItem::new(title, title).into())
+                .collect();
+            ListView::new("places")
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &entries, &mut view.selection, |_, _| ());
+        },
+        View::default(),
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Apples").focus();
+    harness.run();
+    type_keys(&mut harness, "new y");
+    assert_eq!(focused_label(&harness).as_deref(), Some("New York"));
+    assert!(harness.state().selection.is_empty());
+    harness.run_steps(8);
+    type_keys(&mut harness, "xa");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Apples"));
+    harness.run_steps(8);
+    type_keys(&mut harness, "e");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Éclairs"));
+    harness.run_steps(8);
+    type_keys(&mut harness, " ");
+    assert_eq!(harness.state().selection.len(), 1, "no search is running");
+}

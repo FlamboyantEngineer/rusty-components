@@ -236,3 +236,24 @@ fn loads_children() {
     harness.get_by_role_and_label(Role::ListBox, "Islands");
     harness.get_by_role_and_label(Role::ListBoxOption, "Outer isles");
 }
+
+// RC-CASCADER-FIELD-2.1: a space typed inside a search is part of it.
+#[test]
+fn a_space_in_a_search_is_part_of_it() {
+    let mut harness = field(None, |field| field);
+    harness.state_mut().options = vec![
+        CascaderOption::new("apples", "Apples"),
+        CascaderOption::new("nj", "New Jersey"),
+        CascaderOption::new("ny", "New York"),
+    ];
+    open(&mut harness);
+    for c in "new y".chars() {
+        if c == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(egui::Event::Text(c.to_string()));
+        harness.run_steps(2);
+    }
+    assert_eq!(path(&harness), None);
+    assert!(focused(&harness, "New York"));
+}

@@ -64,8 +64,9 @@ acts on, reorders, searches by typing or scrolls through at length.
   A row's key and text may be borrowed (`Cow`), so an owner can build its entries each frame
   without copying their text.
 - **3.2** Typing printable characters moves focus to the next row whose text value (its title
-  unless `text_value` is set) starts with the typed text; characters within a second of each
-  other join one search.
+  unless `text_value` is set) starts with the typed text, case and accents ignored; characters
+  within a second of each other join one search. A space typed while a search runs belongs to it
+  and presses nothing; a character that matches no row ends the search.
 - **3.3** `selection_mode` `Single` or `Multiple` selects rows into the caller's set, reporting
   `selection_changed`; selected rows fill with the selected color and report themselves
   selected. With `Toggle` (the default) each row draws a checkbox named `Select <title>` before

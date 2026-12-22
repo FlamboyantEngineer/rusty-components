@@ -57,6 +57,8 @@ pub struct CardGridResponse {
 struct GridMemory {
     stop: Option<String>,
     pending_focus: Option<String>,
+    /// A card had focus last frame.
+    focused: bool,
     typeahead: Typeahead,
 }
 
@@ -166,6 +168,9 @@ impl CardGrid {
                 .iter()
                 .find(|item| usable(&item.key))
                 .map(|item| item.key.clone());
+        }
+        if memory.focused {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
         }
         let width = ui.available_width();
         let columns = self.columns(width);
@@ -299,6 +304,7 @@ impl CardGrid {
         }
         let used = Rect::from_min_max(top, pos2(top.x + width, (y - self.gap).max(top.y)));
         let response = ui.allocate_rect(used, Sense::hover());
+        memory.focused = focused.is_some();
         // Arrow keys in two dimensions, Home and End, typeahead (RC-CARD-5.1).
         if let Some(from) = focused {
             let count = items.len();

@@ -10,6 +10,7 @@ use egui::{
 };
 
 use crate::overflow_list::CollapseFrom;
+use crate::text_match::{MatchOptions, normalize_match_text};
 
 /// A width is the same as another within this much, as ui-components' half-pixel tolerance.
 pub(crate) const TOLERANCE: f32 = 0.5;
@@ -268,14 +269,59 @@ pub(crate) struct Typeahead {
 /// How typed text and labels are compared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TypeaheadFold {
-    /// Lowercase only.
+    /// Case and accents ignored, as React Aria's collator compares.
     #[default]
     Lowercase,
     /// The crate's filter folding (case, accents, separators), as text matches fold.
     MatchText,
 }
 
+impl TypeaheadFold {
+    fn fold(self, text: &str) -> String {
+        if self == Self::MatchText {
+            return normalize_match_text(text, MatchOptions::default());
+        }
+        if text.is_ascii() {
+            return text.to_ascii_lowercase();
+        }
+        // The filter folding without its separators: `/`, `_` and `-` stay themselves.
+        let options = MatchOptions {
+            ignore_accents: true,
+            ..MatchOptions::default()
+        };
+        let mut folded = String::with_capacity(text.len());
+        for part in text.split_inclusive(['/', '_', '-']) {
+            let word = part.trim_end_matches(['/', '_', '-']);
+            folded.push_str(&normalize_match_text(word, options));
+            folded.push_str(&part[word.len()..]);
+        }
+        folded
+    }
+}
+
 impl Typeahead {
+    /// Takes the Space key away from the collection's items while a search runs: it is a letter
+    /// of the search then, and [`Typeahead::step`] reads its text. Call it before the items read
+    /// their keys, on a pass where one of them has focus.
+    pub(crate) fn hold_space(&self, ui: &Ui, pause: f64) {
+        ui.input_mut(|input| {
+            let mut running = !self.typed.is_empty() && input.time - self.typed_at <= pause;
+            input.events.retain(|event| match event {
+                egui::Event::Text(text) => {
+                    running |= !text.trim().is_empty();
+                    true
+                }
+                egui::Event::Key {
+                    key: Key::Space,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => !running || modifiers.command || modifiers.alt,
+                _ => true,
+            });
+        });
+    }
+
     /// Reads this pass's typed text (none while Command or Alt is held) and returns the item to
     /// focus, if one matches: searching from the item after `from` for a new single letter, from
     /// `from` itself while the search grows, wrapping round the `count` items. `label` gives an
@@ -318,30 +364,35 @@ impl Typeahead {
         count: usize,
         label: &dyn Fn(usize) -> Option<&'a str>,
     ) -> Option<usize> {
-        if typed.trim().is_empty() || count == 0 {
+        if typed.is_empty() || count == 0 {
             return None;
         }
         if now - self.typed_at > pause {
             self.typed.clear();
         }
-        self.typed.push_str(typed);
         self.typed_at = now;
-        let folded = |text: &str| match fold {
-            TypeaheadFold::Lowercase => text.to_lowercase(),
-            TypeaheadFold::MatchText => crate::text_match::normalize_match_text(
-                text,
-                crate::text_match::MatchOptions::default(),
-            ),
-        };
-        let needle = folded(&self.typed);
-        let start = if self.typed.chars().count() > 1 {
-            from
-        } else {
-            from + 1
-        };
-        (0..count)
-            .map(|offset| (start + offset) % count)
-            .find(|&index| label(index).is_some_and(|label| folded(label).starts_with(&needle)))
+        let mut found = None;
+        for letter in typed.chars() {
+            // A space starts no search: it is the item's own key then.
+            if self.typed.is_empty() && letter.is_whitespace() {
+                continue;
+            }
+            self.typed.push(letter);
+            let needle = fold.fold(&self.typed);
+            let from = found.unwrap_or(from);
+            let start = from + usize::from(self.typed.chars().count() == 1);
+            let next = (0..count)
+                .map(|offset| (start + offset) % count)
+                .find(|&index| {
+                    label(index).is_some_and(|label| fold.fold(label).starts_with(&needle))
+                });
+            // A miss ends the search, so the next letter starts a new one.
+            if next.is_none() {
+                self.typed.clear();
+            }
+            found = next.or(found);
+        }
+        found
     }
 }
 
@@ -443,10 +494,12 @@ mod tests {
             typeahead.search("User n", 0.0, 0.5, TypeaheadFold::MatchText, 0, 2, &label),
             Some(1)
         );
+        // Without that folding the space matches no underscore, and the miss ends the search.
         let mut lower = Typeahead::default();
         assert_eq!(
-            lower.search("User n", 0.0, 0.5, TypeaheadFold::Lowercase, 0, 2, &label),
-            None
+            lower.search("User ", 0.0, 0.5, TypeaheadFold::Lowercase, 0, 2, &label),
+            Some(1)
         );
+        assert_eq!(lower.typed, "");
     }
 }

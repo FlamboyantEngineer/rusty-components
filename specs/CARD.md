@@ -48,7 +48,7 @@ cards as a navigable, selectable collection.
   Arrow Left and Right move to the previous and next card, Up and Down by a row of columns (staying
   where no card is above or below),
   Home and End to the first and last, skipping disabled cards; typing moves to the next card
-  whose text value starts with the typed text.
+  whose text value starts with the typed text (RC-LIST-ROW-3.2).
 - **5.3** With `selection_mode`, items report their selection; the grid hands each item a
   checkbox named `Select <title>` that its card draws first in the header row
   (`Card::grid_selection`); the checkbox and Space toggle the item.

@@ -611,6 +611,11 @@ impl<'a> Tree<'a> {
                 .iter()
                 .position(|line| matches!(line, Line::Row { visit, .. } if &visits[*visit].node.id == pending))
         });
+        if let Some(stop) = &memory.stop
+            && ui.memory(|m| m.has_focus(id.with(("row", stop))))
+        {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+        }
         let theme = Theme::of(ui);
         let mut focused_row: Option<usize> = None;
         let mut pass = Pass {

@@ -33,7 +33,7 @@ loads, right-to-left mirroring and locales other than English.
   18 rem, a border between panels), each a listbox named by the label (top level) or by the
   option that opened it. Opening starts the active path at the chosen value and focuses its leaf,
   else the first enabled top-level option. Up and Down, Home and End move within a level;
-  typing moves to the next option whose label starts with the typed text; Right opens the
+  typing moves to the next option whose label starts with the typed text (RC-LIST-ROW-3.2); Right opens the
   focused branch and moves into its level, on its first enabled option; Left returns to the
   option that opened the level. Escape or a press outside closes and Escape returns focus to the
   trigger. Locking the field closes the popover.

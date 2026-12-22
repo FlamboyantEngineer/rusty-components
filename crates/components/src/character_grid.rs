@@ -551,6 +551,7 @@ impl<'a> CharacterGrid<'a> {
         let mut chosen = None;
         let mut move_to = None;
         if let Some(at) = focused {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
             move_to = Self::key_target(ui, memory, &places, sections, at);
             if ui.input(|i| i.key_pressed(Key::Enter)) {
                 let place = places[at];

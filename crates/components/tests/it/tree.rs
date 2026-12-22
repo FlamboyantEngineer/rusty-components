@@ -558,3 +558,28 @@ fn menus_skip_empty_disabled_and_nested_controls() {
         );
     }
 }
+
+// RC-TREE-3.1: a space inside a typeahead search belongs to the search and selects nothing.
+#[test]
+fn a_space_in_a_search_does_not_select() {
+    let mut harness = harness(|tree| tree.selection_mode(SelectionMode::Multiple));
+    harness.state_mut().state.expanded.insert("roots".into());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Fruit")
+        .focus();
+    harness.run();
+    for c in "cafe r".chars() {
+        if c == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(egui::Event::Text(c.to_string()));
+        harness.run_steps(2);
+    }
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Café root")
+            .is_focused()
+    );
+    assert!(harness.state().state.selected.is_empty());
+}
