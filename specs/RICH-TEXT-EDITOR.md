@@ -82,8 +82,8 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   double press selects a word and a triple press its block. Typed text, an input method's
   composition (shown at the caret, which the editor reports as the input method's place), an
   input method's deletion around the caret or composition (Backspace and corrections on an Android
-  keyboard), copy, cut and paste act at the selection. egui's clipboard carries text: a paste of the text this
-  editor last copied keeps its blocks and marks; other text pastes one paragraph per line,
+  keyboard), copy, cut and paste act at the selection. egui's clipboard carries text: a paste of the
+  text this editor last copied keeps its blocks and marks; other text pastes one paragraph per line,
   verbatim inside code.
 - **3.6** A composition ends with the text it shows, as a browser commits it, when focus leaves the
   document, when the editor turns read-only or disabled, and when a press moves the caret, which

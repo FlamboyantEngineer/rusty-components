@@ -49,10 +49,10 @@ hook classes.
 - **1.5** No source ends the application. `render_latex_math` answers `Invalid` with a reason,
   before parsing, for commands that stand more than 32 deep as each other's arguments without
   braces (`\sqrt\sqrt…`), or that macros could stack that way; for more than 512
-  commands in a row that draw nothing (`\relax` and definitions, counted as macros repeat them); for a character outside ASCII where
-  the parser reads a number (`\char`, `alignat`'s pairs) or a hexadecimal color; and, where the
-  platform can unwind, for any source the parser fails on. White space outside ASCII reads as a
-  plain space.
+  commands in a row that draw nothing (`\relax` and definitions, counted as macros repeat them); for
+  a character outside ASCII where the parser reads a number (`\char`, `alignat`'s pairs) or a
+  hexadecimal color; and, where the platform can unwind, for any source the parser fails on. White
+  space outside ASCII reads as a plain space.
 
 - **1.6** A length the source sets draws at most 50 em across and 10 em up or down, a fraction
   rule at most 2 em thick, and `mathsize` at 0.1 to 5 times the size around the math. A negative

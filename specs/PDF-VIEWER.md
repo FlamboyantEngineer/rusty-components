@@ -51,10 +51,11 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   where 100% shows it at its printed size (96 points an inch), in a column padded 12 px with
   12 px between pages and centred in the view. Its bitmap is drawn at the screen's pixels per
   point, capped at 2²⁵ pixels a page and at the longest side the graphics card takes. A page whose
-  box is no size (not a number, or over 1,000,000 points a side) shows as A4. Only pages within one view height above or below the view
-  draw; a page further away gives back its bitmap and its drawing in flight. A page draws again
-  when the zoom or the pixels per point change, keeping its previous bitmap, stretched, until the
-  new one arrives. `drawing` reports pages near the view still being drawn.
+  box is no size (not a number, or over 1,000,000 points a side) shows as A4. Only pages within one
+  view height above or below the view draw; a page further away gives back its bitmap and its
+  drawing in flight. A page draws again when the zoom or the pixels per point change, keeping its
+  previous bitmap, stretched, until the new one arrives. `drawing` reports pages near the view still
+  being drawn.
 - **2.3** The pages scroll in a focusable document named by `.label(…)` ("Document" by default).
   A new document starts at its first page unless it opens elsewhere (RC-PDF-VIEWER-4.4).
 - **2.2** Each page's text is read once from its glyphs, in the order the page draws them, on
@@ -72,12 +73,12 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   Hover and keyboard focus show a web address in a tooltip as RC-MARKDOWN-2.18 says.
   `link_followed` reports the target, once. Up to 1,000 links a page and 20,000 a document are
   read, cut to their page; links out of view are left out of the frame but for the ones next to
-  those in view and next to the focused one, so Tab still goes through all of them. Destinations, link actions and outline entries are
-  read when the document opens: explicit destinations (`XYZ`, `Fit`, `FitH`, `FitV`, `FitR` and
-  their bounding-box forms), names from the catalog's `/Dests` and the `/Names` tree, and `GoTo`,
-  `URI` and `Named` actions, with at most 200,000 nodes and names of the tree and destination
-  dictionaries at most 4 deep, so a tree or a dictionary that holds itself ends; text strings are read as UTF-16 with a byte order mark, UTF-8 with
-  one, or PDFDocEncoding.
+  those in view and next to the focused one, so Tab still goes through all of them. Destinations,
+  link actions and outline entries are read when the document opens: explicit destinations (`XYZ`,
+  `Fit`, `FitH`, `FitV`, `FitR` and their bounding-box forms), names from the catalog's `/Dests` and
+  the `/Names` tree, and `GoTo`, `URI` and `Named` actions, with at most 200,000 nodes and names of
+  the tree and destination dictionaries at most 4 deep, so a tree or a dictionary that holds itself
+  ends; text strings are read as UTF-16 with a byte order mark, UTF-8 with one, or PDFDocEncoding.
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.

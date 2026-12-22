@@ -245,16 +245,16 @@ field menu.
   item), `minimum`, `maximum`, `minLength`, `maxLength` (in characters), `pattern` (matched
   anywhere in the string with Rust's regex syntax; a pattern that does not compile is ignored),
   `minItems` and `maxItems`. The text is checked again only when it or the schema changes, and the
-  first 1,000 problems are reported. Both `enum` and `const` apply when both are given. Numbers compare by
-  their decimal digits and exponent, never rounded to a float nor expanded by the exponent; a
-  schema's number compares by its decimal spelling. Structured values compare by value: array
-  order matters, object key order does not, a repeated key takes its last value. A value of the
-  wrong type or outside its `enum` or `const` is not checked further. Parsing, checking and
+  first 1,000 problems are reported. Both `enum` and `const` apply when both are given. Numbers
+  compare by their decimal digits and exponent, never rounded to a float nor expanded by the
+  exponent; a schema's number compares by its decimal spelling. Structured values compare by value:
+  array order matters, object key order does not, a repeated key takes its last value. A value of
+  the wrong type or outside its `enum` or `const` is not checked further. Parsing, checking and
   comparing use explicit stacks. Each problem is an error diagnostic marking the value (a missing
   property marks the object's `{`, a key `additionalProperties(false)` refuses marks the key),
   reading "Expected …", "Missing property …", "Property … is not allowed", "Use at least N items",
-  "Use N items or fewer" or the field limits' messages. The field reports the first one as "Line
-  L, column C: message", before the caller's `validate`.
+  "Use N items or fewer" or the field limits' messages. The field reports the first one as "Line L,
+  column C: message", before the caller's `validate`.
 - **13.2** At a key of an object the schema describes (through `properties`,
   `additionalProperties` and `items`, in text that may not parse yet), the field completes with
   the properties the object lacks: the quoted name, its types as description and its

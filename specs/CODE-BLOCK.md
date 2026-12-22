@@ -20,16 +20,16 @@ Markdown override (with Markdown), caller attributes and hook classes.
   or with Shift), a drag, or, once focused, the arrow keys, Home and End; only while it overflows
   it joins the tab order and shows the focus ring inset.
 - **1.4** `tokens` (the caller's, covering the code in order; text they leave out shows plain and
-  a character they cut goes with the later token, so tokens of a moment ago are safe) or else the preset of `language`
-  colours the code: keywords in the accent ink, strings and keys in the success tone, numbers and
-  literals in the warning tone, comments (italic) and punctuation muted. `tokenize_code(language,
-  code)` reads the presets of ui-components' code editor, by name or short name ignoring case:
-  `json`, `javascript` (`js`…), `typescript` (`ts`…), `html`, `css`, `sql`, `python`, `java`,
-  `markdown`, `c`, `cpp`, `yaml`, `xml` and `shell` (`sh`, `bash`…); any other name leaves the
-  code plain. `CodeSyntax::new([(type, pattern)])` makes custom ordered rules. Lines over 5,000
-  bytes stay plain, and a custom rule's match is at most 10,000 bytes long. Highlighting takes time
-  in proportion to the code's length, and code that grows at its end is read again from the line
-  above its end only (from 10,000 bytes before it for `html` and custom rules).
+  a character they cut goes with the later token, so tokens of a moment ago are safe) or else the
+  preset of `language` colours the code: keywords in the accent ink, strings and keys in the success
+  tone, numbers and literals in the warning tone, comments (italic) and punctuation muted.
+  `tokenize_code(language, code)` reads the presets of ui-components' code editor, by name or short
+  name ignoring case: `json`, `javascript` (`js`…), `typescript` (`ts`…), `html`, `css`, `sql`,
+  `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml` and `shell` (`sh`, `bash`…); any other
+  name leaves the code plain. `CodeSyntax::new([(type, pattern)])` makes custom ordered rules. Lines
+  over 5,000 bytes stay plain, and a custom rule's match is at most 10,000 bytes long. Highlighting
+  takes time in proportion to the code's length, and code that grows at its end is read again from
+  the line above its end only (from 10,000 bytes before it for `html` and custom rules).
 - **1.5** `line_numbers(true)` numbers the lines, from `first_line_number` (1), in a muted gutter
   `digits * 1ch + 20px` wide that stays put while the code scrolls sideways; the empty line after
   a final line break gets no number, and the numbers never join the copied text.
