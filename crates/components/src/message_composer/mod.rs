@@ -1649,26 +1649,56 @@ fn wrap_selection(ui: &Ui, control_id: Id, message: &mut ComposerMessage, marker
     );
 }
 
-/// The stored draft under `key`.
+/// The stored draft under `key`: in egui's persisted memory only when the host named one
+/// (RC-MESSAGE-COMPOSER-3.6).
 fn load_draft(ui: &Ui, id: Id, key: Option<&str>) -> Option<ComposerMessage> {
+    let persists = key.is_some();
     let key = id.with(("draft", key));
     #[cfg(feature = "persistence")]
-    return ui.data_mut(|d| d.get_persisted::<ComposerMessage>(key));
+    if persists {
+        return ui.data_mut(|d| d.get_persisted::<ComposerMessage>(key));
+    }
     #[cfg(not(feature = "persistence"))]
+    let _ = persists;
     ui.data(|d| d.get_temp::<ComposerMessage>(key))
 }
 
 /// Stores the draft under `key`; an empty draft removes it.
 fn store_draft(ui: &Ui, id: Id, key: Option<&str>, draft: &ComposerMessage) {
+    let persists = key.is_some();
     let key = id.with(("draft", key));
     ui.data_mut(|d| {
         if draft.is_empty() {
             d.remove::<ComposerMessage>(key);
-        } else {
-            #[cfg(feature = "persistence")]
-            d.insert_persisted(key, draft.clone());
-            #[cfg(not(feature = "persistence"))]
-            d.insert_temp(key, draft.clone());
+            return;
         }
+        #[cfg(feature = "persistence")]
+        if persists {
+            d.insert_persisted(key, draft.clone());
+            return;
+        }
+        #[cfg(not(feature = "persistence"))]
+        let _ = persists;
+        d.insert_temp(key, draft.clone());
     });
+}
+
+#[cfg(all(test, feature = "persistence"))]
+mod tests {
+    use super::*;
+
+    // RC-MESSAGE-COMPOSER-3.6: only a draft the host named a key for reaches egui's saved memory.
+    #[test]
+    fn only_keyed_drafts_are_saved() {
+        let draft = ComposerMessage::from("private words");
+        for (key, saved) in [(None, false), (Some("trip"), true)] {
+            egui::__run_test_ui(|ui| {
+                let id = Id::unique("composer");
+                store_draft(ui, id, key, &draft);
+                assert_eq!(load_draft(ui, id, key).as_ref(), Some(&draft));
+                let file = ui.data(|d| serde_json::to_string(d)).expect("the saved memory");
+                assert_eq!(file.contains("private words"), saved, "{key:?}");
+            });
+        }
+    }
 }
