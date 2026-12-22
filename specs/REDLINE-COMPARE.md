@@ -55,7 +55,8 @@ are bytes, not UTF-16 units, and similarity counts bytes.
 - **2.3** Marks draw over kept, added and removed words alike: bold strong, italic, underline,
   strike, code monospace, and links in the accent ink (the text color on a changed word),
   underlined. One mark of each kind covers any stretch, the one that starts later winning, then
-  the one that ends sooner, then the one listed last. A link whose destination is safe
+  the one that ends sooner, then the one listed last. A mark that reaches past the end of the text
+  marks it to its end. A link whose destination is safe
   (`is_safe_url` with `DEFAULT_URL_SCHEMES`: relative, http, https, mailto, tel) is a link node
   that opens it when clicked.
 - **2.4** Each row starts with its change's glyph (pencil, plus, minus or arrows) and is named
