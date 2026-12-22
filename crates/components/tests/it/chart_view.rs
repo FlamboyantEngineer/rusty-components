@@ -548,3 +548,44 @@ fn cursors_placed_from_the_menu_snap_to_a_sample() {
         assert_eq!(harness.state().cursors, [50.0]);
     }
 }
+
+// RC-CHART-14.2, RC-CHART-15.6: a pan, an interval and a moved y axis start where the button went
+// down, however far the pointer had moved when the drag was noticed.
+#[test]
+fn drags_start_where_the_button_went_down() {
+    let mut harness = linked(Host::new(wave(100)), |channel, _| bare(channel));
+    let rect = plot(&harness);
+    let at = |t: f32| pos2(rect.min.x + rect.width() * t, rect.center().y);
+    drag(&mut harness, &[at(0.2), at(0.4), at(0.8)], Modifiers::SHIFT);
+    let visible = harness.state().visible;
+    assert!(close(visible, (20.0, 80.0), 0.5), "{visible:?}");
+    // A quarter of the plot to the left moves the view by a quarter of its span.
+    drag(&mut harness, &[at(0.5), at(0.4), at(0.25)], Modifiers::NONE);
+    let visible = harness.state().visible;
+    assert!(close(visible, (35.0, 95.0), 0.5), "{visible:?}");
+}
+
+#[test]
+fn a_y_axis_moves_from_where_the_button_went_down() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui_state(
+            |ui, range: &mut Option<(f64, f64)>| {
+                let response = bare(LinkedChannel::new("a", "Alpha", [(0.0, 10.0), (1.0, 20.0)]))
+                    .allows_y_pan(true)
+                    .show(ui);
+                *range = response.y_ranges.first().map(|(_, range)| *range);
+            },
+            None,
+        );
+    harness.run_steps(3);
+    let rect = plot(&harness);
+    let at = |t: f32| pos2(rect.min.x - 10.0, rect.min.y + rect.height() * t);
+    drag(
+        &mut harness,
+        &[at(0.2), at(0.5), at(0.7)],
+        Modifiers::COMMAND,
+    );
+    let range = harness.state().expect("the axis moved");
+    assert!(close(range, (15.0, 25.0), 0.2), "{range:?}");
+}

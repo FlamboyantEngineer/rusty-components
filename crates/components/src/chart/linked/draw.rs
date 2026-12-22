@@ -301,10 +301,12 @@ fn gutters(
                 && command
                 && let Some(pos) = response.interact_pointer_pos()
             {
+                // Where the button went down, not where the drag was noticed.
+                let pressed = ui.input(|input| input.pointer.press_origin());
                 linked.y_drag = Some(YDrag {
                     channel: channel.id.clone(),
                     start: current,
-                    from: pos.y,
+                    from: pressed.unwrap_or(pos).y,
                 });
             }
             if let (Some(drag), Some(pos)) =

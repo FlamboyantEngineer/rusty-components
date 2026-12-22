@@ -360,6 +360,11 @@ impl ViewState {
         self.range = None;
     }
 
+    /// Whether the reader holds the view: a drag moving it is under way.
+    pub fn is_held(&self, ui: &Ui) -> bool {
+        matches!(self.drag, Some(Drag::Pan { .. })) && ui.input(|input| input.pointer.any_down())
+    }
+
     /// Whether part of the extent is out of view.
     pub fn is_zoomed(&self, scale: AxisScale, extent: (f64, f64)) -> bool {
         let visible = self.visible(scale, extent);
@@ -417,6 +422,10 @@ pub(crate) fn viewport(
         && let Some(pos) = response.interact_pointer_pos()
     {
         let shift = ui.input(|input| input.modifiers.shift);
+        // The drag is noticed only once the pointer moved: it started where the button went down.
+        let pos = ui
+            .input(|input| input.pointer.press_origin())
+            .unwrap_or(pos);
         state.drag = if shift {
             Some(Drag::Select { from: pos.x })
         } else if state.is_zoomed(scale, extent) {

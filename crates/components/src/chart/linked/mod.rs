@@ -548,7 +548,10 @@ impl LinkedLineChart {
         let paused_before = linked.paused;
         let newest = self.newest();
         if let (Some(span), Some(newest), Some(extent)) = (self.live, newest, extent) {
-            if !linked.paused {
+            if view.is_held(ui) {
+                // Following would move the view from under the pointer.
+                view.slide_inside(self.view.scale, extent);
+            } else if !linked.paused {
                 let span = linked.live_span.unwrap_or(span);
                 // A stream younger than its window fills it from the left.
                 let start = (newest - span).max(extent.0);
