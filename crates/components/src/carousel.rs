@@ -352,10 +352,7 @@ impl<'a> Carousel<'a> {
                                 carousel_step(index, true, per_move, count, per_page, false)
                             };
                         } else {
-                            ui.ctx()
-                                .request_repaint_after(std::time::Duration::from_secs_f64(
-                                    due - now,
-                                ));
+                            crate::common::repaint_after_seconds(ui.ctx(), due - now);
                         }
                     } else if rotating {
                         // Paused: every slide gets a whole interval once rotation resumes.

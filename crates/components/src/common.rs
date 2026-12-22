@@ -15,6 +15,14 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+/// Draws the next frame after `seconds`, or lets it be when that is longer than a `Duration` holds
+/// (a delay of "never").
+pub(crate) fn repaint_after_seconds(ctx: &egui::Context, seconds: f64) {
+    if let Ok(wait) = std::time::Duration::try_from_secs_f64(seconds.max(0.0)) {
+        ctx.request_repaint_after(wait);
+    }
+}
+
 /// The tone of a badge or menu item (`data-tone` in ui-components).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
