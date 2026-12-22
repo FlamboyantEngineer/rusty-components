@@ -75,8 +75,8 @@ egui's loaders read).
   the previous one's, else the command.
 - **3.5** A file with a `preview` shows it as a 24 px thumbnail; one that cannot load shows the
   type glyph. **3.6** `file_preview` may draw the caller's own preview instead.
-- **3.7** Otherwise the file shows the glyph of its MIME type: the image, video or audio badge,
-  else the file badge.
+- **3.7** Otherwise the file shows the glyph of its MIME type: the image badge, the film or
+  the speaker, else the document.
 - **3.8** `file_actions` draws the caller's actions after the size, before the remove button.
 - **3.9** A file marked `added` has a success border and tint.
 - **3.10** With `reorderable`, each row starts with a drag handle `Move <name>`. Dragging a row by

@@ -87,11 +87,12 @@ fn full_color(ui: &mut Ui) {
     section(
         ui,
         "File glyphs, full color",
-        "The circuit board and the schematic keep their own colors in every theme; the other file badges take the text color. Shown at 24, 32 and 48 px.",
+        "The circuit board, the schematic and the symbol and footprint libraries keep their own colors in every theme; the other file glyphs take the text color. Shown at 24, 32 and 48 px.",
         |ui| {
             let color = Theme::of(ui).text();
             let files = Glyph::NAMED.into_iter().filter(|(name, _)| {
-                name.starts_with("file") || *name == "image" || *name == "audio"
+                name.starts_with("file")
+                    || ["document", "archive-box", "film", "image", "audio"].contains(name)
             });
             for size in [24.0, 32.0, 48.0] {
                 ui.horizontal_wrapped(|ui| {
@@ -105,10 +106,18 @@ fn full_color(ui: &mut Ui) {
                 });
                 ui.add_space(8.0);
             }
-            caption(ui, "file-circuit-board and file-schematic, large:");
+            caption(
+                ui,
+                "file-circuit-board, file-schematic, file-symbol-library and file-footprint-library, large:",
+            );
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = vec2(24.0, 8.0);
-                for glyph in [Glyph::CircuitBoard, Glyph::Schematic] {
+                for glyph in [
+                    Glyph::CircuitBoard,
+                    Glyph::Schematic,
+                    Glyph::SymbolLibrary,
+                    Glyph::FootprintLibrary,
+                ] {
                     let (rect, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
                     glyph.paint(ui.painter(), rect, color);
                 }
@@ -275,7 +284,7 @@ fn drawn(ui: &mut Ui) {
     section(
         ui,
         "Every drawn glyph",
-        "All 185 glyphs by their source name in ui-components (Heroicons outline, the library's own, the text and table glyphs, the file badges and the glyphs drawn from several strokes). Some stand for several provider names.",
+        "Every glyph by its source name in ui-components (Heroicons outline, the library's own, the text and table glyphs, the file glyphs and the glyphs drawn from several strokes). Some stand for several provider names.",
         |ui| {
             let color = Theme::of(ui).text();
             cells(ui, "drawn", Glyph::ALL, |ui, glyph| {

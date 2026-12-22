@@ -51,7 +51,7 @@ impl AnimatedGlyph {
     pub fn name(self) -> &'static str {
         match self {
             Self::Book => "book-open",
-            Self::FileText => "file-text",
+            Self::FileText => "file-document",
             Self::Terminal => "terminal",
             Self::Search => "search",
             Self::Globe => "globe",
@@ -63,7 +63,7 @@ impl AnimatedGlyph {
     pub fn still(self) -> Glyph {
         match self {
             Self::Book => Glyph::BookOpen,
-            Self::FileText => Glyph::FileBadgeText,
+            Self::FileText => Glyph::DocumentText,
             Self::Terminal => Glyph::CommandLine,
             Self::Search => Glyph::MagnifyingGlass,
             Self::Globe => Glyph::GlobeAlt,

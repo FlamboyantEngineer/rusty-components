@@ -165,8 +165,8 @@ fn is_safe_url(url: &str, extra: &[String]) -> bool {
 fn kind_glyph(kind: AttachmentKind, media_type: &str) -> Glyph {
     match kind {
         AttachmentKind::Pdf => Glyph::DocumentPdf,
-        AttachmentKind::Archive => Glyph::FileBadgeArchive,
-        AttachmentKind::Text => Glyph::FileBadgeText,
+        AttachmentKind::Archive => Glyph::ArchiveBox,
+        AttachmentKind::Text => Glyph::DocumentText,
         AttachmentKind::Image | AttachmentKind::File => file_glyph(media_type),
     }
 }
