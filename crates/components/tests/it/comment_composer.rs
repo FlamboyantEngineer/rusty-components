@@ -405,3 +405,38 @@ fn auto_focus_works_each_time_it_shows() {
         harness.run();
     }
 }
+
+// RC-COMMENT-COMPOSER-1.2: the button names the keys of the platform, and Control+Enter and
+// Command+Enter both send on a Mac.
+#[test]
+fn the_submit_keys_follow_the_platform() {
+    for (os, sends) in [
+        (
+            egui::os::OperatingSystem::Mac,
+            vec![Modifiers::CTRL, Modifiers::MAC_CMD | Modifiers::COMMAND],
+        ),
+        (
+            egui::os::OperatingSystem::Windows,
+            vec![Modifiers::CTRL | Modifiers::COMMAND],
+        ),
+    ] {
+        for modifiers in sends {
+            let mut harness = harness(Host::default());
+            harness.ctx.set_os(os);
+            type_reply(&mut harness, "hello");
+            let shown = harness
+                .get_by_role_and_label(Role::Button, "Comment")
+                .accesskit_node()
+                .data()
+                .keyboard_shortcut()
+                .map(str::to_owned);
+            let submit = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
+            let keys = harness.ctx.format_shortcut(&submit);
+            assert_eq!(keys.contains("Ctrl"), !os.is_mac());
+            assert_eq!(shown, Some(keys));
+            harness.key_press_modifiers(modifiers, Key::Enter);
+            harness.run();
+            assert_eq!(harness.state().submitted, ["hello"], "{os:?} {modifiers:?}");
+        }
+    }
+}

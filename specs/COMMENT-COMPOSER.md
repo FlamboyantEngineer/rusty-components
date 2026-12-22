@@ -21,7 +21,8 @@ classes and caller attributes.
   buttons at the end edge (`gap: 6px`): a ghost Cancel when it applies (1.4) and a primary submit
   button reading `submit_label` ("Comment" by default), which publishes the `Ctrl+Enter` shortcut
   and is disabled while the draft is blank. The parts stand 6 px apart.
-- **1.2** Submitting: the button, or Ctrl+Enter or Command+Enter in the text box, reports the
+- **1.2** Submitting: the button, or Ctrl+Enter or Command+Enter in the text box on every
+  platform (the button names the platform's own), reports the
   whole draft once in `submitted`, whitespace included. Enter alone breaks the line; a blank
   draft submits nothing; a key that belongs to an input method composition neither submits nor
   cancels, and a composition ends when focus leaves the text box. A submit from the button moves focus to the text box.

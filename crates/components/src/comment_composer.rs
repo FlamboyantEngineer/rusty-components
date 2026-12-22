@@ -400,7 +400,7 @@ impl<'a> CommentComposer<'a> {
                             modifiers,
                             ..
                         } if !memory.composing => match key {
-                            Key::Enter if modifiers.command => chord = true,
+                            Key::Enter if modifiers.command || modifiers.ctrl => chord = true,
                             Key::Escape => escape = true,
                             Key::Enter | Key::Tab if modifiers.is_none() && list_open => {
                                 list_keys.choose = true;
@@ -426,7 +426,7 @@ impl<'a> CommentComposer<'a> {
             }
             ui.input_mut(|input| {
                 if chord {
-                    input.consume_key(Modifiers::COMMAND, Key::Enter);
+                    crate::common::keys::consume_submit(input);
                 }
                 if list_keys.choose {
                     input.consume_key(Modifiers::NONE, Key::Enter);
@@ -755,6 +755,7 @@ impl<'a> CommentComposer<'a> {
                         cancel_pressed = cancel.clicked();
                         button_ids.push(cancel.id);
                     }
+                    let submit_keys = crate::common::keys::submit_label(ui.ctx());
                     let submit = child
                         .push_id(submit_id, |ui| {
                             ui.add(
@@ -763,7 +764,7 @@ impl<'a> CommentComposer<'a> {
                                     .size(Size::Sm)
                                     .pending(pending)
                                     .enabled(enabled && ((has_text && !blocked) || pending))
-                                    .tooltip("Ctrl+Enter"),
+                                    .tooltip(submit_keys.clone()),
                             )
                         })
                         .inner;
@@ -771,7 +772,7 @@ impl<'a> CommentComposer<'a> {
                     submit_pressed =
                         submit.clicked() && can_submit_now(enabled, pending, has_text && !blocked);
                     ui.ctx().accesskit_node_builder(submit.id, |node| {
-                        node.set_keyboard_shortcut("Ctrl+Enter");
+                        node.set_keyboard_shortcut(submit_keys.clone());
                     });
                     memory.actions_width = Some(child.min_rect().width());
                 }

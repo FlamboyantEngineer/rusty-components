@@ -3,6 +3,22 @@
 
 use egui::{Event, ImeEvent, Key, Ui};
 
+/// Takes Control+Enter or Command+Enter from the input.
+#[cfg(feature = "conversation")]
+pub(crate) fn consume_submit(input: &mut egui::InputState) -> bool {
+    input.consume_key(egui::Modifiers::COMMAND, Key::Enter)
+        || input.consume_key(egui::Modifiers::CTRL, Key::Enter)
+}
+
+/// The keys that submit, as the platform writes them: `Ctrl+Enter`, with `⌘` on a Mac.
+#[cfg(feature = "conversation")]
+pub(crate) fn submit_label(ctx: &egui::Context) -> String {
+    ctx.format_shortcut(&egui::KeyboardShortcut::new(
+        egui::Modifiers::COMMAND,
+        Key::Enter,
+    ))
+}
+
 /// Which presses of Enter and Escape a field takes. Fields differ, so each says its own rule.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CommitRule {
