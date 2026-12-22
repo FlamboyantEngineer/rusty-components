@@ -510,3 +510,66 @@ fn the_caret_follows_rewritten_text() {
     type_on(&mut harness, ".1");
     assert_eq!(shown(&harness, "Level"), "1,234,567.1");
 }
+
+// RC-NUMBER-FIELD-3.2, 3.3: a read value settles on the nearest value that keeps the bounds, the
+// step and the scale together, which the field then accepts.
+#[test]
+fn settles_only_on_values_that_fit_the_scale() {
+    type Build = fn(&mut Option<Decimal>) -> NumberField<'_>;
+    let cases: [(Build, &str, &str); 4] = [
+        (
+            |v| NumberField::new("Level", v).step(d("0.25")).scale(1),
+            "0.3",
+            "0.5",
+        ),
+        (
+            |v| NumberField::new("Level", v).min(d("0.5")).scale(0),
+            "0",
+            "1",
+        ),
+        (
+            |v| NumberField::new("Level", v).max(d("9.75")).scale(1),
+            "20",
+            "9.7",
+        ),
+        (
+            |v| {
+                NumberField::new("Level", v)
+                    .min(d("0.1"))
+                    .step(d("0.3"))
+                    .scale(0)
+            },
+            "2",
+            "1",
+        ),
+    ];
+    for (build, text, want) in cases {
+        let mut harness = harness(None, build);
+        typed(&mut harness, "Level", text);
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().value, Some(d(want)), "typed {text}");
+        assert_eq!(harness.state().message, None, "typed {text}");
+    }
+}
+
+// RC-NUMBER-FIELD-3.5: the arrows and an empty field's first step land on such values too.
+#[test]
+fn steps_only_onto_values_that_fit_the_scale() {
+    let mut harness = harness(None, |value| {
+        NumberField::new("Level", value)
+            .min(d("0.25"))
+            .step(d("0.25"))
+            .scale(1)
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .focus();
+    harness.run();
+    for want in ["0.5", "1", "1.5"] {
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        assert_eq!(harness.state().value, Some(d(want)));
+        assert_eq!(harness.state().message, None);
+    }
+}

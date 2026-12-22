@@ -62,7 +62,9 @@ serves every use.
   grid counted from `min`, or 0; without it there is no grid and the arrows add or subtract 1.
 - **3.2** `CommitBehavior::Snap` (the default) clamps a read value into the range and, with a
   step, moves it to the nearest grid value (half a step away from the origin); a range end off
-  the grid stops at the last grid value inside it.
+  the grid stops at the last grid value inside it. With a `scale` it settles only on values that
+  fit it: grid values with more fraction digits are passed over (`0`, `0.5`, `1` for a step of
+  0.25 at scale 1), and without a step the bounds move inside the range onto the scale.
 - **3.3** `scale` is the fraction digits the value keeps at most; a typed or stepped value with
   more is rounded by `Rounding`: `HalfExpand` (default), `HalfEven` or `Trunc`.
   `CommitBehavior::Validate` keeps a read value as typed, rounded to the scale, and reports it.
@@ -70,7 +72,7 @@ serves every use.
   `rangeOverflow`, off the grid or with more fraction digits than the scale `stepMismatch` with
   the step (or `0.01` for scale 2), the bound written as the value is. These come after the
   draft's issue and before the caller's.
-- **3.5** Steps are exact. A value off the grid steps to the next grid value that way; one at
+- **3.5** Steps are exact and land on the values 3.2 settles on. A value off the grid steps to the next grid value that way; one at
   the last grid value inside an end stays; an empty field starts at `min`, or 0 within the
   bounds.
 

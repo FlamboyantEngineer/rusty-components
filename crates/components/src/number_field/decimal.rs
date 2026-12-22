@@ -127,6 +127,16 @@ impl Decimal {
         self.checked_add(-other)
     }
 
+    /// The smallest decimal with at most `scale` fraction digits that is not below `self`.
+    pub(crate) fn round_up(self, scale: u32) -> Self {
+        let cut = self.round(scale, Rounding::Trunc);
+        if cut < self {
+            Self::from_scaled(cut.at_scale(scale).unwrap_or(cut.units) + 1, scale)
+        } else {
+            cut
+        }
+    }
+
     fn fits(self) -> bool {
         digit_count(self.units) <= MAX_DIGITS
     }
@@ -141,6 +151,49 @@ impl Decimal {
         let divisor = pow10(self.scale - scale).unwrap_or(i128::MAX);
         Self::from_scaled(divide_rounded(self.units, divisor, mode), scale)
     }
+}
+
+/// The first of the values `origin + n × step` with at most `digits` fraction digits, and the
+/// distance between such values; `None` when there is none. The step is above zero. Past the
+/// digits a decimal holds both come back as given.
+pub(crate) fn first_multiple(
+    origin: Decimal,
+    step: Decimal,
+    digits: u32,
+) -> Option<(Decimal, Decimal)> {
+    let given = Some((origin, step));
+    let Some((origin_units, step_units, scale)) = origin.align(step) else {
+        return given;
+    };
+    if scale <= digits {
+        return given;
+    }
+    // In integer units, `origin + n × step` is to be divisible by `unit`. Solved directly, since
+    // counting up from the origin may take arbitrarily many steps on a fine grid.
+    let Some(unit) = pow10(scale - digits) else {
+        return given;
+    };
+    // The coefficient of `step` in `gcd = step × coefficient + unit × k`, by extended Euclid.
+    let (mut gcd, mut rest) = (step_units, unit);
+    let (mut coefficient, mut next) = (1i128, 0i128);
+    while rest != 0 {
+        let quotient = gcd / rest;
+        (gcd, rest) = (rest, gcd % rest);
+        (coefficient, next) = (next, coefficient - quotient * next);
+    }
+    if origin_units % gcd != 0 {
+        return None;
+    }
+    let period = unit / gcd;
+    let solve = || {
+        let offset = (origin_units.checked_neg()? / gcd).rem_euclid(period);
+        let count = offset.checked_mul(coefficient.rem_euclid(period))? % period;
+        let first = origin_units.checked_add(count.checked_mul(step_units)?)?;
+        let first = Decimal::from_scaled(first, scale);
+        let step = Decimal::from_scaled(period.checked_mul(step_units)?, scale);
+        (first.fits() && step.fits()).then_some((first, step))
+    };
+    solve().or(given)
 }
 
 /// How many decimal digits an integer has.
