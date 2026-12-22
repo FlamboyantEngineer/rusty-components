@@ -450,3 +450,27 @@ fn keeps_the_defaults_of_a_mixed_group() {
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::Button, "Ran a search, edited a file");
 }
+
+// RC-CHAT-PARTS-2.3: no text can spell a token, written as characters or as character codes.
+#[test]
+fn text_cannot_spell_a_token() {
+    for spelled in [
+        "&#xFFF9;&#xFFFA;0&#xFFFB; and @ana",
+        "&#65529;&#65530;0&#65531; and @ana",
+        "&#x0FfF9;&#X00FFFA;0&#0065531; and @ana",
+    ] {
+        let at = spelled.len() - 4;
+        let mut harness = harness(host(vec![ChatPart::Text(ChatTextPart {
+            text: spelled.to_owned(),
+            tokens: vec![mention(at..at + 4, "Ana Ruiz")],
+            ..ChatTextPart::default()
+        })]));
+        harness.run_steps(3);
+        let text = harness
+            .get_by_role(Role::Paragraph)
+            .accesskit_node()
+            .label()
+            .unwrap_or_default();
+        assert_eq!(text.matches("@Ana Ruiz").count(), 1, "{spelled}: {text}");
+    }
+}

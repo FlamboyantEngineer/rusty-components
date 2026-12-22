@@ -70,17 +70,40 @@ pub(crate) fn split_text_tokens<'t>(
     pieces
 }
 
+/// `run` without the marker characters, written as themselves or as character codes, which
+/// Markdown would decode into them (RC-CHAT-PARTS-2.3).
+fn without_markers(run: &str) -> String {
+    let marker = |c: char| matches!(c, ANCHOR | SEPARATOR | END);
+    let mut kept = String::with_capacity(run.len());
+    for c in run.chars().filter(|c| !marker(*c)) {
+        kept.push(c);
+        // Checked as each code closes, so what is left around one spells no other.
+        if c == ';'
+            && let Some(at) = kept.rfind("&#")
+            && character_code(&kept[at..]).is_some_and(marker)
+        {
+            kept.truncate(at);
+        }
+    }
+    kept
+}
+
+/// The character `&#65529;` or `&#xFFF9;` stands for.
+fn character_code(code: &str) -> Option<char> {
+    let digits = code.strip_prefix("&#")?.strip_suffix(';')?;
+    let value = match digits.strip_prefix(['x', 'X']) {
+        Some(hex) => u32::from_str_radix(hex, 16),
+        None => digits.parse(),
+    };
+    value.ok().and_then(char::from_u32)
+}
+
 /// The Markdown source with each listed token replaced by its marker.
 pub(crate) fn write_token_source(text: &str, listed: &[&MessageToken]) -> String {
     let mut source = String::with_capacity(text.len() + listed.len() * 8);
     for piece in split_text_tokens(text, listed) {
         match piece {
-            TokenPiece::Text(run) => {
-                source.extend(
-                    run.chars()
-                        .filter(|c| !matches!(*c, ANCHOR | SEPARATOR | END)),
-                );
-            }
+            TokenPiece::Text(run) => source.push_str(&without_markers(run)),
             TokenPiece::Token(index) => {
                 source.push(ANCHOR);
                 source.push(SEPARATOR);
