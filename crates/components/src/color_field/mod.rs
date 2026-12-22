@@ -20,7 +20,7 @@ use crate::{
     },
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::Float,
+    overlay::{Float, abandoned},
     picker::popup_frame,
     strings,
 };
@@ -481,6 +481,14 @@ impl<'a> ColorField<'a> {
             } else if pressed_outside && outcome.open_changed.is_none() {
                 memory.open = false;
                 outcome.open_changed = Some(false);
+            } else if outcome.open_changed.is_none()
+                && let Some(refocus) =
+                    abandoned(&opener, &[id.with("popover")], &[opener.id, control_id])
+            {
+                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.5).
+                memory.open = false;
+                outcome.open_changed = Some(false);
+                focus_trigger = refocus;
             }
         }
         if outcome.open_changed == Some(false) {

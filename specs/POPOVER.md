@@ -23,7 +23,7 @@
 - **2.2** A modal popover (the default) traps focus and blocks presses beneath it; the press that
   closes it outside goes no further.
 - **2.3** A non-modal popover leaves the page usable: no trap, presses outside go through, and it
-  closes when focus leaves both it and its trigger.
+  closes when focus leaves both it and its trigger, or the trigger scrolls out of sight.
 - **2.4** Opening moves focus to the panel itself, or with `initial_focus(InitialFocus::First)` to
   its first focusable element, such as a picker's search field.
 

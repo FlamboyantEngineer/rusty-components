@@ -346,7 +346,9 @@ impl Popover {
             reason = Some(CloseReason::Escape);
         } else if outside {
             reason = Some(CloseReason::Outside);
-        } else if self.non_modal && focus_left(ctx, layer, trigger) {
+        } else if self.non_modal
+            && (focus_left(ctx, layer, trigger) || trigger.is_some_and(super::out_of_sight))
+        {
             reason = Some(CloseReason::Trigger);
         }
         if let Some(reason) = reason {

@@ -14,6 +14,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
+    overlay::abandoned,
     picker::{
         Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
         tree::{TreeIndex, ValueDisplay},
@@ -495,6 +496,27 @@ impl SelectField<'_> {
                 }
                 memory.scroll = true;
             }
+            // Home, End, Page Up and Page Down are the list's, with the search box focused too.
+            if memory.open && ui.input(|input| input.modifiers.is_none()) {
+                let height = self.options.size.control_height(tokens) + 1.0;
+                let page = (list::MAX_HEIGHT / height).floor().max(1.0) as isize;
+                let from = memory.highlight.clone();
+                let target = ui.input_mut(|input| {
+                    [
+                        (Key::Home, None, 1),
+                        (Key::End, None, -1),
+                        (Key::PageDown, from.as_ref(), page),
+                        (Key::PageUp, from.as_ref(), -page),
+                    ]
+                    .into_iter()
+                    .find(|(key, ..)| input.consume_key(Modifiers::NONE, *key))
+                    .and_then(|(_, from, step)| step_key(&navigable, from, step))
+                });
+                if target.is_some() {
+                    memory.highlight = target;
+                    memory.scroll = true;
+                }
+            }
             if enter || space {
                 activate.clone_from(&memory.highlight);
             }
@@ -896,6 +918,15 @@ impl SelectField<'_> {
         });
         if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
             set_open(&mut memory, false, &mut open_changed);
+        }
+        // So do the keyboard moving on and the trigger scrolling away (RC-OVERLAY-1.5).
+        if memory.open
+            && open_changed.is_none()
+            && let Some(refocus) =
+                abandoned(&trigger, &[id.with("list").with("popup")], &[trigger_id])
+        {
+            set_open(&mut memory, false, &mut open_changed);
+            focus_trigger |= refocus;
         }
         if focus_trigger {
             ui.memory_mut(|m| m.request_focus(trigger_id));

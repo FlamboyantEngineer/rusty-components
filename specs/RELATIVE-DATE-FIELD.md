@@ -25,7 +25,7 @@ than English.
   while it starts after). Without a value, or with one the mode cannot read, the trigger shows
   the placeholder ("Select an option") and no date follows it. Without `now` the trigger shows the
   absolute date and every preset is disabled.
-- **1.3** Pressing the trigger, or Arrow Down, Arrow Up, Enter or Space on it, opens the presets
+- **1.3** Pressing the trigger, which focuses it, or Arrow Down, Arrow Up, Enter or Space on it, opens the presets
   as a list box; Arrow Down and Arrow Up move through the enabled presets, the highlighted one
   being the trigger's active descendant, Enter or Space picks,
   Escape and a press outside close. The default presets are today, tomorrow, yesterday, next week

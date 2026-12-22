@@ -11,6 +11,9 @@ use super::{
 };
 use crate::{Placement, PlacementAlign, TextMatchQuery, overlay::Float, strings};
 
+/// `.ui-combobox__listbox { max-height: 20rem }`: how tall the rows get before they scroll.
+pub(crate) const MAX_HEIGHT: f32 = 320.0;
+
 /// Content drawn above the list, such as filters or a search box.
 pub(crate) type Header<'h> = Box<dyn FnOnce(&mut egui::Ui) + 'h>;
 
@@ -113,10 +116,10 @@ impl List<'_, '_> {
                 ui.painter()
                     .hline(line, y, egui::Stroke::new(1.0, theme.border()));
             }
-            // `.ui-combobox__listbox { max-height: 20rem; padding: 4px; gap: 1px }`.
+            // `.ui-combobox__listbox { padding: 4px; gap: 1px }`.
             let list = egui::ScrollArea::vertical()
                 .id_salt(id.with("scroll"))
-                .max_height(320.0)
+                .max_height(MAX_HEIGHT)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     egui::Frame::new()

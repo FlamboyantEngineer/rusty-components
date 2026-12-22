@@ -4,7 +4,7 @@ use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use egui::{
     Align2, Color32, Id, InnerResponse, Key, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
     Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
-    containers::menu::{MenuConfig, SubMenu},
+    containers::menu::{MenuConfig, MenuState, SubMenu},
     pos2,
     text::LayoutJob,
     vec2,
@@ -14,6 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, Glyph, Tone, Variant,
     common::{focus_visible, galley, overlay_frame, paint_focus_inset},
+    overlay::{focus_moved_out, out_of_sight},
 };
 
 /// The width of the leading check or glyph column, with its gap.
@@ -602,6 +603,7 @@ fn show_menu_placed_dyn(
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
     let theme = Theme::of(ui);
+    close_when_left(&popup);
     menu_popup(
         popup,
         overlay_frame(&theme).multiply_with_opacity(opacity),
@@ -732,6 +734,35 @@ fn menu_popup(popup: Popup<'_>, frame: egui::Frame, theme: Theme) -> Popup<'_> {
         ))
 }
 
+/// Closes the menu once Tab took the keyboard out of it and its submenus to another widget
+/// (RC-MENU-3.2). Tab still walks its rows.
+fn close_when_left(popup: &Popup<'_>) {
+    if !popup.is_open() {
+        return;
+    }
+    let ctx = popup.ctx();
+    let mut layers = vec![popup.get_id()];
+    while let Some(open) = layers
+        .last()
+        .and_then(|menu| MenuState::from_id(ctx, *menu, |state| state.open_item))
+    {
+        layers.push(open);
+    }
+    if focus_moved_out(ctx, &layers, &[], true) {
+        Popup::close_id(ctx, popup.get_id());
+        ctx.request_repaint();
+    }
+}
+
+/// Closes the menu of a trigger that has scrolled out of sight (RC-OVERLAY-1.5).
+fn close_out_of_sight(trigger: &Response) {
+    let popup_id = Popup::default_response_id(trigger);
+    if Popup::is_id_open(&trigger.ctx, popup_id) && out_of_sight(trigger) {
+        Popup::close_id(&trigger.ctx, popup_id);
+        trigger.ctx.request_repaint();
+    }
+}
+
 /// A context menu popup (by pointer or keys), at least 180 px wide, compiled once.
 fn show_context_dyn(
     popup: Popup<'_>,
@@ -739,6 +770,7 @@ fn show_context_dyn(
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
     let theme = Theme::of_ctx(ctx);
+    close_when_left(&popup);
     menu_popup(popup, overlay_frame(&theme), theme)
         .show(|ui| {
             ui.set_min_width(180.0);
@@ -807,6 +839,7 @@ impl DropdownMenu {
             trigger = trigger.end_glyph(Glyph::ChevronDown).turned(open);
         }
         let response = ui.add(trigger);
+        close_out_of_sight(&response);
         let close = if self.close_on_select {
             PopupCloseBehavior::CloseOnClick
         } else {
@@ -1083,6 +1116,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
                 crate::common::paint_focus_halo(painter, rect, corner, &theme);
             }
         }
+        close_out_of_sight(&response);
         let size = self.size;
         let picked = show_menu(ui, Popup::menu(&response), size, rect.width(), |menu| {
             let mut picked = None;

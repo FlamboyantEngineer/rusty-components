@@ -17,6 +17,12 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   `ref-fade-in`, [MOTION](MOTION.md)).
 - **1.4** A floating panel's layer covers the panel, so the pointer finds it above the page: the
   mouse wheel over a list inside it scrolls that list, not the page beneath.
+- **1.5** The list, calendar or picker a field opens and a dropdown menu's or select's menu close
+  once the keyboard moves to a widget that is neither the trigger nor in them, as Tab past their
+  last stop does; that widget keeps the focus. A menu closes this way only for Tab. They, a
+  combobox's list and a non-modal popover also close once their trigger has scrolled wholly out of
+  sight; a field whose popup held the keyboard then takes it back on its trigger. Focus that was
+  elsewhere when the popup opened, as after a press on the trigger, does not close it.
 
 ## RC-OVERLAY-2 Escape
 

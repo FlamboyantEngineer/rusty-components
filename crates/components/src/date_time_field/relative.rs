@@ -21,6 +21,7 @@ use crate::{
     describe_relative_time,
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
+    overlay::abandoned,
     picker::{Row, RowKey, list, step_key},
     strings,
 };
@@ -646,6 +647,8 @@ impl<'a> RelativeDateField<'a> {
         if trigger.clicked() && editable {
             let open = !memory.open;
             set_open(&mut memory, open, &mut open_changed);
+            // A press focuses the trigger, so the keys work in the list it opens.
+            focus_trigger = true;
         }
         if memory.open && open_changed == Some(true) {
             memory.highlight = step_key(&navigable, None, 1);
@@ -764,6 +767,21 @@ impl<'a> RelativeDateField<'a> {
         });
         if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
             set_open(&mut memory, false, &mut open_changed);
+        }
+        // So do the keyboard moving on and the trigger scrolling away (RC-OVERLAY-1.5).
+        if memory.open
+            && open_changed.is_none()
+            && let Some(refocus) = abandoned(
+                &trigger,
+                &[
+                    id.with("list").with("popup"),
+                    id.with("calendar").with("popover"),
+                ],
+                &[trigger_id],
+            )
+        {
+            set_open(&mut memory, false, &mut open_changed);
+            focus_trigger |= refocus;
         }
 
         // A pick resolves its preset now and commits it unless the bounds refuse it.

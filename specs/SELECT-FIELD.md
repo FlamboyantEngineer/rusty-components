@@ -39,6 +39,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **3.1** Pressing the trigger, or ArrowDown or ArrowUp on it, opens the list under the trigger,
   at least as wide as it, highlighting the chosen option or else the first. Arrow keys move the
   highlight past disabled and blocked options; Enter (and Space without a search box) picks it.
+  Home and End go to the first and last option, Page Up and Page Down move by a list's height,
+  with the search box focused too.
   While the list is open the trigger, or its search box, names the highlighted option as its
   active descendant.
   Pressing the trigger focuses it, and while it has focus the arrow keys, sideways too, never move
@@ -53,8 +55,9 @@ presentation, the composed parts, form values and popup attributes; in the tree,
   label, ignoring case and accents. It is on by default past ten options and takes focus each
   time the list opens. A key that opened the list appears only once. With no match the list
   says "No results".
-- **3.6** Escape, or a press outside the trigger and the list, closes the list without changing
-  the value; Escape returns focus to the trigger. A printable key on the closed trigger opens the
+- **3.6** Escape, a press outside the trigger and the list, the keyboard moving on or the trigger
+  scrolling out of sight (RC-OVERLAY-1.5) closes the list without changing the value; Escape
+  returns focus to the trigger. A printable key on the closed trigger opens the
   filterable list with that text, or picks the next option starting with it.
 
 ## RC-SELECT-FIELD-4 Chips

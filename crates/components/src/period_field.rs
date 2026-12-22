@@ -13,7 +13,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::Float,
+    overlay::{Float, abandoned},
     picker::popup_frame,
     strings,
 };
@@ -634,6 +634,13 @@ impl<'a> PeriodField<'a> {
             } else if pressed_outside && open_changed.is_none() {
                 memory.open = false;
                 open_changed = Some(false);
+            } else if open_changed.is_none()
+                && let Some(refocus) = abandoned(&trigger, &[id.with("popover")], &[trigger_id])
+            {
+                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.5).
+                memory.open = false;
+                open_changed = Some(false);
+                focus_trigger = refocus;
             }
         }
         if focus_trigger {

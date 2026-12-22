@@ -322,7 +322,7 @@ fn typing_a_color() {
     assert_eq!(harness.state().message, None);
 }
 
-/// RC-COLOR-FIELD-4.1: Escape puts back the color typing started from without a commit, and the
+/// RC-COLOR-FIELD-4.2: Escape puts back the color typing started from without a commit, and the
 /// input keeps focus; an Escape with nothing to put back is not the field's.
 #[test]
 fn escape_puts_back_the_typed_color() {

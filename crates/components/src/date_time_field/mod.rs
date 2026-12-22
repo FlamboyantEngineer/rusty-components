@@ -29,6 +29,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
+    overlay::abandoned,
     strings,
 };
 
@@ -709,7 +710,7 @@ impl DateTimeField<'_> {
         // The step buttons of a time, or the calendar button of a date.
         x += 4.0;
         let mut toggle_open = false;
-        let mut button_rect = None;
+        let mut button = None;
         if self.mode == DateTimeMode::Time {
             // `.ui-date-time-field__steps { margin-inline-start: 4px; padding-block: 1px }`,
             // 16 px wide steps, out of the tab order.
@@ -804,7 +805,7 @@ impl DateTimeField<'_> {
                     &theme,
                 );
             }
-            button_rect = Some(rect);
+            button = Some(response);
             x = rect.right() + 4.0;
         }
         let frame_rect = Rect::from_min_max(top_left, pos2(x, top_left.y + height));
@@ -868,9 +869,9 @@ impl DateTimeField<'_> {
             ui.memory_mut(|m| m.request_focus(id.with("calendar-button")));
         }
         if memory.open
-            && let Some(anchor_rect) = button_rect
+            && let Some(button) = &button
         {
-            let group = frame_rect.union(anchor_rect);
+            let group = frame_rect.union(button.rect);
             let today = now.and_then(|now| now.date);
             let selected = match (&self.value, &complete) {
                 (Value::Single(_), Some(moments)) => moments[0].date.map(|date| (date, date)),
@@ -1007,6 +1008,19 @@ impl DateTimeField<'_> {
         });
         if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
             set_open(&mut memory, false, &mut open_changed);
+        }
+
+        // The keyboard moving on and the button scrolling away close it too (RC-OVERLAY-1.5).
+        let own = ui.memory(|m| m.focused().filter(|_| field_focus));
+        if memory.open
+            && open_changed.is_none()
+            && let Some(button) = &button
+            && let Some(refocus) = abandoned(button, &[id.with("popover")], own.as_slice())
+        {
+            set_open(&mut memory, false, &mut open_changed);
+            if refocus {
+                button.request_focus();
+            }
         }
 
         // Issues and commit: Enter, focus leaving the field, or a pick (RC-DATE-TIME-FIELD-1.3).

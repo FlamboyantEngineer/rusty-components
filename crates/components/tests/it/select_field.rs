@@ -822,3 +822,31 @@ fn the_highlighted_option_is_the_active_one() {
         assert!(trigger_focused(&harness));
     }
 }
+
+// RC-SELECT-FIELD-3.1: Home and End go to the first and last option, Page Up and Page Down a
+// list's height, with the search box focused too.
+#[test]
+fn home_end_and_page_keys_move_the_highlight() {
+    let options: Vec<PickerEntry> = (1..=60)
+        .map(|at| PickerOption::new(format!("o{at}"), format!("Option {at}")).into())
+        .collect();
+    for filterable in [false, true] {
+        let options = options.clone();
+        let mut harness =
+            single(move |select| select.filterable(filterable).options(options.clone()));
+        open(&mut harness);
+        let mut press = |key: Key| {
+            harness.key_press(key);
+            harness.run();
+            active_option(&harness)
+                .and_then(|label| label.strip_prefix("Option ")?.parse::<usize>().ok())
+                .unwrap_or_default()
+        };
+        assert_eq!(press(Key::End), 60);
+        assert_eq!(press(Key::PageDown), 60);
+        let page = 60 - press(Key::PageUp);
+        assert!((5..=15).contains(&page), "a page of {page}");
+        assert_eq!(press(Key::Home), 1);
+        assert_eq!(press(Key::PageDown), 1 + page);
+    }
+}

@@ -17,6 +17,7 @@ use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::focus_visible,
     field::{FrameState, ValidationStatus, control_frame_shapes},
+    overlay::out_of_sight,
     picker::{
         Row, RowKey, chips, entry_rows, filtered_entries, fold_case, list, picker_options,
         small_corner, toggle_id,
@@ -883,6 +884,11 @@ impl Combobox<'_> {
         let focused_now = ui.memory(|m| m.has_focus(input_id))
             || keep_focus
             || (pointer_inside && focused_before);
+
+        // The list closes once its input has scrolled away (RC-OVERLAY-1.5).
+        if memory.open && out_of_sight(&frame_hit) {
+            events.open(&mut memory, false, ComboboxOpenChangeReason::Dismiss);
+        }
 
         // Leaving or Escape: close and put back the chosen label, or keep custom text.
         let left = focused_before && !focused_now;
