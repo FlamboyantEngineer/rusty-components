@@ -561,3 +561,15 @@ fn rating_field_keeps_a_stored_average_until_a_pick() {
     harness.run();
     assert_eq!(*harness.state(), (Some(4.3), Some(12.0), 2));
 }
+
+// RC-RATING-FIELD-4.1: a blank value label leaves the score as the name.
+#[test]
+fn a_blank_value_label_keeps_the_score() {
+    for label in ["", "  "] {
+        assert_eq!(
+            Rating::new(Some(4.0)).value_label(label).name(),
+            "4 out of 5"
+        );
+        assert_eq!(Rating::new(None).value_label(label).name(), "No rating");
+    }
+}

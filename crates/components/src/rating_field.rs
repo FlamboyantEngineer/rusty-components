@@ -451,7 +451,12 @@ impl Rating {
             .value
             .filter(|value| value.is_finite())
             .map(|value| value.clamp(0.0, f64::from(self.max)));
-        match (&self.value_label, value) {
+        // A blank label names nothing (RC-RATING-FIELD-4.1).
+        let label = self
+            .value_label
+            .as_ref()
+            .filter(|label| !label.trim().is_empty());
+        match (label, value) {
             (Some(label), _) => label.clone(),
             (None, Some(value)) => strings::rating_value(value, self.max),
             (None, None) => strings::RATING_NONE.to_owned(),
