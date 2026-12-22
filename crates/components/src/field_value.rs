@@ -331,7 +331,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                             (control, restore)
                         })
                         .inner;
-                    crate::focus::recover(ui, context.id, ui.min_rect(), None);
+                    crate::focus::recover(ui, context.id, ui.min_rect(), control.stop);
                     let mut changed = false;
                     let mut picked = None;
                     let mut restored = false;
