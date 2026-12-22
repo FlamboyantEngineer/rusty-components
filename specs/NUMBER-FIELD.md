@@ -39,7 +39,8 @@ serves every use.
   change.
 - **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off)
   and every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for
-  display. Reading skips spaces and `,` grouping by threes, reads `−` as a minus, and refuses
+  display. Reading skips spaces, direction marks and `,` grouping by threes, reads `−` and the
+  dashes written for it (`‒`, `–`, `﹣`, `－`) as a minus, and refuses
   digits grouped as no one writes them (`1,5`, `12,50`, a `,` after the point). Text that spells
   no decimal, partial text such as `-` included, stays in the input and reports
   `decimalUnreadable` (validity `BadInput`); Enter and leaving leave the value as it was. Empty
