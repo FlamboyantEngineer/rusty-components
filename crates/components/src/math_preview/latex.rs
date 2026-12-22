@@ -54,17 +54,27 @@ fn with_alignment(mathml: &str) -> String {
     const CLASS: &str = " class=\"";
     let mut out = String::with_capacity(mathml.len());
     let mut rest = mathml;
-    while let Some(at) = rest.find(CLASS) {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + CLASS.len()..];
-        let end = after.find('"').unwrap_or(after.len());
-        let classes: Vec<&str> = after[..end].split_whitespace().collect();
-        if classes.contains(&"menv-alignlike") {
+    // Text escapes its `<`, so one always opens a tag; only a tag's own attributes are read.
+    while let Some(open) = rest.find('<') {
+        let end = rest[open..].find('>').map_or(rest.len(), |at| open + at);
+        let tag = &rest[open..end];
+        out.push_str(&rest[..open]);
+        rest = &rest[end..];
+        let class = tag.split_once(CLASS).and_then(|(before, after)| {
+            let (classes, after) = after.split_once('"')?;
+            Some((before, classes, after))
+        });
+        let Some((before, classes, after)) = class else {
+            out.push_str(tag);
+            continue;
+        };
+        out.push_str(before);
+        if classes.split_whitespace().any(|c| c == "menv-alignlike") {
             out.push_str(ALIGNED);
-        } else if classes.contains(&"menv-cells-left") {
+        } else if classes.split_whitespace().any(|c| c == "menv-cells-left") {
             out.push_str(" columnalign=\"left\"");
         }
-        rest = after.get(end + 1..).unwrap_or("");
+        out.push_str(after);
     }
     out.push_str(rest);
     out
@@ -93,5 +103,24 @@ mod tests {
             render_latex_math("\\href{x}{y}", MathDisplay::Inline),
             MathTypeset::Invalid(_)
         ));
+    }
+    // RC-MATH-PREVIEW-1.4: environments say how they align, and text that reads like a class
+    // stays text.
+    #[test]
+    fn classes_become_alignment_only_inside_tags() {
+        let ready = |source: &str| match render_latex_math(source, MathDisplay::Display) {
+            MathTypeset::Ready(mathml) => mathml,
+            other => panic!("{source}: {other:?}"),
+        };
+        let text = ready("\\text{set class=\"big\" here}");
+        assert!(text.contains(">set class=\"big\" here</mtext>"), "{text}");
+        let text = ready("\\text{a class=\"menv-alignlike\" b}");
+        assert!(!text.contains("columnalign"), "{text}");
+        let aligned = ready("\\begin{aligned}a &= b\\end{aligned}");
+        assert!(
+            aligned.contains("<mtable columnalign=\"right left\""),
+            "{aligned}"
+        );
+        assert!(!aligned.contains("class="), "{aligned}");
     }
 }
