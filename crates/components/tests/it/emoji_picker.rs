@@ -695,3 +695,23 @@ fn typed_letters_move_the_active_emoji() {
     harness.run();
     assert_eq!(active(&harness), "grinning face with smiling eyes");
 }
+
+// RC-EMOJI-PICKER-1.3: a picker in a side panel dragged closed draws at every width down to none.
+#[test]
+fn draws_at_any_width() {
+    let mut harness = Harness::new_ui_state(
+        |ui, width: &mut u8| {
+            let size = egui::vec2(f32::from(*width), 300.0);
+            let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                let _ = EmojiPicker::new("narrow").show(ui);
+            });
+        },
+        60_u8,
+    );
+    for width in (0..60).rev() {
+        *harness.state_mut() = width;
+        harness.run_steps(2);
+    }
+    assert!(!tabs(&harness).is_empty());
+}

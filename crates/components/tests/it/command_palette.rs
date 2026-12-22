@@ -233,3 +233,19 @@ fn a_press_outside_closes() {
     assert_eq!(harness.state().closed, [CloseReason::Outside]);
     assert!(harness.get_by_label("Notes").accesskit_node().is_focused());
 }
+
+// RC-COMMAND-PALETTE-1.1: the palette draws in a window of any size.
+#[test]
+fn draws_in_a_window_of_any_width() {
+    let mut harness = harness();
+    open_from_notes(&mut harness);
+    for width in [40.0, 33.0, 30.0, 20.0, 10.0, 1.0] {
+        harness.set_size(egui::vec2(width, 300.0));
+        harness.run_steps(2);
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Dialog, "Command palette")
+                .is_some()
+        );
+    }
+}

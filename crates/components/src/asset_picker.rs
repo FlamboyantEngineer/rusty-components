@@ -413,9 +413,9 @@ impl<'a> AssetPicker<'a> {
                         let width = ui.available_width();
                         // `.ui-asset-picker__item { padding: 4px; gap: 4px }`.
                         let frame = egui::Frame::new().inner_margin(4.0).show(ui, |ui| {
-                            ui.set_width(width - 8.0);
+                            let inner = (width - 8.0).max(0.0);
+                            ui.set_width(inner);
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            let inner = width - 8.0;
                             // `.ui-asset-picker__thumbnail { aspect-ratio: 4 / 3 }`.
                             let _ = Image::new(
                                 id.with(("thumbnail", &asset.id)),

@@ -903,7 +903,9 @@ impl<'a> EmojiPicker<'a> {
             Rect::from_min_max(pos2(inner.min.x, inner.min.y + label_height), inner.max);
         let cell = ((grid_rect.width() - CELL_GAP * (COLUMNS as f32 - 1.0)) / COLUMNS as f32)
             .min(MAX_CELL)
-            .floor();
+            .floor()
+            // A panel dragged closed still needs rows of some height.
+            .max(1.0);
         let row_height = cell + CELL_GAP;
         let rows = entries.len().div_ceil(COLUMNS);
 
