@@ -47,7 +47,8 @@ of view are not painted), caller attributes and hook classes.
   keyword. Text that matches no command as one phrase is split at spaces: a command matching every
   word, in any order, also matches, after every phrase match, by its best word. Ties keep their
   order; commands sort only among the commands beside them, sections keep their order and drop
-  out without a match, and separators drop out. Disabled commands match like the others.
+  out without a match, and separators drop out. A `-`, `_` or `/` typed alone is looked for as it
+  is, though elsewhere they match like spaces. Disabled commands match like the others.
 - **2.8** A command with a `page` opens it instead of running: no `action`, the field empties and
   keeps focus, and above it Back (a ghost icon button) and the page title (the command's label)
   show. Back, or Escape or Backspace on the empty field of an inner page, returns to the page
