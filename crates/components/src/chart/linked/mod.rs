@@ -538,6 +538,9 @@ impl LinkedLineChart {
                 // A stream younger than its window fills it from the left.
                 let start = (newest - span).max(extent.0);
                 view.range = Some((start, start + span));
+            } else {
+                // The stream drops samples under a paused view: it slides, never narrows.
+                view.slide_inside(self.view.scale, extent);
             }
             linked.followed = view.range;
         }

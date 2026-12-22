@@ -318,7 +318,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   rate.
 - **18.2** With `live(span)`, the view follows the newest sample of all channels with the last
   `span` and a pressed Live toggle. A stream younger than `span` fills the window from the left
-  before the window scrolls. Panning or zooming away pauses following; moving the view
+  before the window scrolls. Panning or zooming away pauses following: the view stays, and slides
+  with the oldest sample kept once the stream drops those under it; moving the view
   back to the newest sample or pressing Live follows again, at the zoom the reader chose.
 
 ## RC-CHART-16 Event chart

@@ -333,6 +333,17 @@ impl ViewState {
         }
     }
 
+    /// Moves a view that starts before the extent to its start, keeping its width.
+    pub fn slide_inside(&mut self, scale: AxisScale, extent: (f64, f64)) {
+        if let Some((low, high)) = self.range
+            && low < extent.0
+            && let (Some(a), Some(b)) = (scale.forward(low), scale.forward(high))
+            && b > a
+        {
+            self.range = Some(clamp_shown(scale, extent, (a, b)));
+        }
+    }
+
     /// Shows the whole extent again.
     pub fn reset(&mut self) {
         self.range = None;

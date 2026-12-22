@@ -1,7 +1,7 @@
 //! The view, cursors and rows of the linked line chart and the event chart, driven by pointer and
 //! keys as a user would.
 
-use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{AxisScale, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart};
 
@@ -203,5 +203,30 @@ fn close_y_ticks_read_apart() {
                 assert!(!labels[..place].contains(label), "{layout:?} {labels:?}");
             }
         }
+    }
+}
+
+// RC-CHART-18.2: a paused view keeps its width when the stream drops the samples under it: it
+// slides to the oldest sample kept.
+#[test]
+fn a_paused_view_slides_with_the_oldest_sample_kept() {
+    let kept = |newest: i32| (newest - 40..=newest).map(|i| (f64::from(i), f64::from(i % 5)));
+    let mut harness = linked(Host::new(kept(100)), |channel, _| bare(channel).live(10.0));
+    harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(2);
+    assert!(close(harness.state().visible, (88.0, 98.0), 1e-6));
+    for newest in 101..=145 {
+        harness.state_mut().samples = kept(newest).collect();
+        harness.run_steps(2);
+        let start = f64::from(newest - 40).max(88.0);
+        let visible = harness.state().visible;
+        assert!(
+            close(visible, (start, start + 10.0), 1e-6),
+            "{newest}: {visible:?}"
+        );
     }
 }
