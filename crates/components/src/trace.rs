@@ -43,6 +43,8 @@ pub enum TraceIcon {
 #[must_use = "add it with `trace.line(line)`"]
 pub struct TraceLine {
     title: String,
+    /// Names a collapsible step for the state the trace keeps.
+    key: Option<egui::Id>,
     description: Option<String>,
     icon: Option<TraceIcon>,
     status: TraceStatus,
@@ -59,6 +61,7 @@ impl TraceLine {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            key: None,
             description: None,
             icon: None,
             status: TraceStatus::Done,
@@ -86,6 +89,13 @@ impl TraceLine {
     /// Draws the line at `size` rather than the trace's own text size.
     pub(crate) fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
+        self
+    }
+
+    /// Names a collapsible step, so the trace keeps whether it is open when steps come or go
+    /// before it (RC-TRACE-2.2).
+    pub fn key(mut self, key: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        self.key = Some(egui::Id::new(key));
         self
     }
 
@@ -283,7 +293,10 @@ impl Trace {
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
             // .ui-trace { gap: 6px }
             ui.spacing_mut().item_spacing.y = 6.0;
-            content(&mut TraceUi { ui })
+            content(&mut TraceUi {
+                ui,
+                collapsibles: 0,
+            })
         })
         .inner
     }
@@ -292,6 +305,8 @@ impl Trace {
 /// Adds the steps of a [`Trace`].
 pub struct TraceUi<'u> {
     ui: &'u mut Ui,
+    /// The collapsible steps added so far.
+    collapsibles: usize,
 }
 
 /// What a collapsible step did this frame.
@@ -325,15 +340,21 @@ impl TraceUi<'_> {
     }
 
     /// Adds a step whose details `content` draws while expanded, collapsed at first; the trace
-    /// keeps whether it is open (RC-TRACE-2.1).
+    /// keeps whether it is open (RC-TRACE-2.1), by the step's place among the collapsible steps or
+    /// by its [`TraceLine::key`] (RC-TRACE-2.2).
     pub fn collapsible<R>(
         &mut self,
         line: TraceLine,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> TraceCollapsibleResponse<R> {
-        let id = self
-            .ui
-            .make_persistent_id(("trace-collapsible", &line.title));
+        // Titles repeat and change as a step ends, so they say nothing about which step it is.
+        let id = match line.key {
+            Some(key) => self.ui.make_persistent_id(("trace-collapsible", key)),
+            None => self
+                .ui
+                .make_persistent_id(("trace-collapsible", self.collapsibles)),
+        };
+        self.collapsibles += 1;
         let mut expanded = self.ui.data(|data| data.get_temp(id)).unwrap_or(false);
         let response = self.collapsible_with(line, &mut expanded, content);
         self.ui.data_mut(|data| data.insert_temp(id, expanded));
