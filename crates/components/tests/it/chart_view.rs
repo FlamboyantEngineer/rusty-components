@@ -4,8 +4,8 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    AxisScale, BusValue, ChannelState, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart,
-    Radix,
+    AxisScale, BusValue, ChannelState, ChartCursor, ChartEvent, EventChart, LinkedChannel,
+    LinkedLayout, LinkedLineChart, Radix,
 };
 
 /// What a host gives the chart and reads back.
@@ -400,4 +400,65 @@ fn a_fixed_y_range_holds_in_a_row() {
         !labels.iter().any(|label| label.contains("2.4")),
         "{labels:?}"
     );
+}
+
+// RC-CHART-14.2: Ctrl+wheel zooms wherever the pointer is on the plot, over a cursor, a point's
+// label or an event as well.
+#[test]
+fn zooming_works_over_the_marks_of_a_plot() {
+    let mut harness = linked(Host::new(wave(100)), |channel, _| {
+        bare(channel.point("p", "Peak", 20.0, 2.0))
+            .default_cursors(vec![ChartCursor::new("A", 50.0)])
+    });
+    let cursor = harness
+        .get_by_role_and_label(Role::Slider, "Cursor A")
+        .rect()
+        .center();
+    let point = harness
+        .get_by(|node| {
+            node.role() == Role::Button && node.label().is_some_and(|name| name.contains("Peak,"))
+        })
+        .rect()
+        .center();
+    let mut span = 100.0;
+    for at in [cursor, point] {
+        point_at(&mut harness, at);
+        harness.event(Event::Zoom(1.25));
+        harness.run_steps(2);
+        let visible = harness.state().visible;
+        assert!(visible.1 - visible.0 < span * 0.9, "{visible:?}");
+        span = visible.1 - visible.0;
+        harness.event(Event::Zoom(0.1));
+        harness.run_steps(2);
+        span = span.max(100.0);
+    }
+}
+
+#[test]
+fn zooming_works_over_an_event() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 260.0))
+        .build_ui_state(
+            |ui, visible: &mut (f64, f64)| {
+                *visible = EventChart::new("events", "Test run")
+                    .events([
+                        ChartEvent::point("start", "Start", 0.0),
+                        ChartEvent::interval("run", "Run", 4.0, 6.0),
+                        ChartEvent::point("stop", "Stop", 10.0),
+                    ])
+                    .show(ui)
+                    .visible_range;
+            },
+            (0.0, 0.0),
+        );
+    harness.run_steps(2);
+    let at = harness
+        .get_by_role_and_label(Role::Image, "Run, 4 – 6")
+        .rect()
+        .center();
+    point_at(&mut harness, at);
+    harness.event(Event::Zoom(2.0));
+    harness.run_steps(2);
+    let (low, high) = *harness.state();
+    assert!((high - low - 5.0).abs() < 1e-6, "{low} to {high}");
 }

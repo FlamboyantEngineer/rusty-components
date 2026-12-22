@@ -460,11 +460,11 @@ pub(crate) fn viewport(
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
     }
-    // Ctrl+wheel and pinches arrive as zoom.
-    if response.hovered() {
+    // Ctrl+wheel and pinches arrive as zoom, over the cursors, points and events on the plot too.
+    if ui.rect_contains_pointer(rect) {
         let zoom = ui.input(egui::InputState::zoom_delta);
         if (zoom - 1.0).abs() > f32::EPSILON
-            && let Some(pos) = response.hover_pos()
+            && let Some(pos) = ui.ctx().pointer_hover_pos()
         {
             let anchor = shown_at(state, pos.x);
             state.zoom(scale, extent, 1.0 / f64::from(zoom), anchor);
