@@ -20,6 +20,7 @@ impl ChatController {
     ) -> Chat<'a> {
         Chat::new(id_salt, &self.messages, participants, &self.current_user)
             .session(&self.conversation)
+            .now(self.now().as_millisecond() as f64 / 1000.0)
             .composer(true)
             .pending(self.pending)
             .queue(&self.queue)

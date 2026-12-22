@@ -647,7 +647,9 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// Now, in seconds since 1970 (UTC), for the times and days (`getNow`).
+    /// Now, in seconds since 1970 (UTC), for the times and days (`getNow`). Give it on every
+    /// frame: without it no time reads as relative and no day as Today or Yesterday, as the chat
+    /// has no clock of its own. [`crate::ChatController::chat`] gives the controller's clock.
     pub fn now(mut self, now: f64) -> Self {
         self.now = Some(now);
         self

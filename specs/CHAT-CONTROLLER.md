@@ -127,7 +127,7 @@ and the stream adapter examples of UIC-CHAT-15.2.
   record and the tools always allowed. `session_key` changes on every reset, even when every
   id repeats.
 - **3.4** Chat (UIC-CHAT-15.1): `chat(id_salt, participants)` returns a `Chat` set up with the
-  messages, the session key, the composer with the pending reply, queue changes, Steer, Send
+  messages, the session key, the controller's clock as `now`, the composer with the pending reply, queue changes, Steer, Send
   now, `history` and the files (accepted only with `upload`), Retry on the failed reply only,
   approvals with Always allow, and question cards. `apply(response)` applies sends, Send now,
   Stop, Retry, Steer, queue changes and queued edits, decisions, answers, and files dropped,

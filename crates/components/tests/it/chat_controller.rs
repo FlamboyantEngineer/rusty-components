@@ -924,3 +924,19 @@ fn rc_chat_1_2_a_draft_ends_with_its_session() {
         assert_eq!(value(&harness), if named { "Words for A" } else { "" });
     }
 }
+
+// RC-CHAT-CONTROLLER-3.4, RC-CHAT-1.4: the chat the controller sets up reads times and days
+// against the controller's clock.
+#[test]
+fn rc_chat_controller_3_4_the_chat_takes_the_clock() {
+    let mut f = Fixture::new();
+    f.send("Plan a walk");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui(|ui| {
+            let people = [ChatParticipant::new("me", "Sam Rivera")];
+            let _ = f.controller.chat("chat", &people).show(ui);
+        });
+    harness.run_steps(3);
+    harness.get_by_label("Today");
+}
