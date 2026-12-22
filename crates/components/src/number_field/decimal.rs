@@ -68,7 +68,8 @@ impl Decimal {
     /// Zero.
     pub const ZERO: Self = Self { units: 0, scale: 0 };
 
-    /// The decimal `units / 10^scale`: `from_scaled(1250, 3)` is `1.25`.
+    /// The decimal `units / 10^scale`: `from_scaled(1250, 3)` is `1.25`. Units past 36 digits, or
+    /// a scale past 36, still compare exactly, but arithmetic past those digits gives `None`.
     pub fn from_scaled(units: i128, scale: u32) -> Self {
         Self { units, scale }.normalized()
     }
@@ -124,7 +125,9 @@ impl Decimal {
 
     /// `self - other`, exactly.
     pub fn checked_sub(self, other: Self) -> Option<Self> {
-        self.checked_add(-other)
+        let (a, b, scale) = self.align(other)?;
+        let difference = Self::from_scaled(a.checked_sub(b)?, scale);
+        difference.fits().then_some(difference)
     }
 
     /// The smallest decimal with at most `scale` fraction digits that is not below `self`.
@@ -268,7 +271,8 @@ impl std::ops::Neg for Decimal {
 
     fn neg(self) -> Self {
         Self {
-            units: -self.units,
+            // The lowest `i128` has no opposite; the highest is as near as units come.
+            units: self.units.checked_neg().unwrap_or(i128::MAX),
             scale: self.scale,
         }
     }
@@ -293,12 +297,21 @@ impl Ord for Decimal {
         let (a, b) = (self.normalized(), other.normalized());
         match a.align(b) {
             Some((x, y, _)) => x.cmp(&y),
-            // Aligning overflows only when the scales differ by more than the digits allow, so
-            // the signs, then the whole parts, decide.
-            None => (a.units.signum(), a.units / pow10(a.scale).unwrap_or(1))
-                .cmp(&(b.units.signum(), b.units / pow10(b.scale).unwrap_or(1))),
+            None => compare_unaligned(a, b),
         }
     }
+}
+
+/// Compares two normalized decimals whose units overflow at one scale. The units of the one with
+/// the smaller scale do, so of two with one sign it lies further from zero.
+fn compare_unaligned(a: Decimal, b: Decimal) -> Ordering {
+    let further = b.scale.cmp(&a.scale);
+    let size = if a.units < 0 {
+        further.reverse()
+    } else {
+        further
+    };
+    a.units.signum().cmp(&b.units.signum()).then(size)
 }
 
 impl std::hash::Hash for Decimal {
@@ -425,6 +438,25 @@ mod tests {
         assert_eq!(d("1.25").to_scaled(3), Some(1250));
         assert_eq!(d("1.2345").to_scaled(3), None);
         assert_eq!(Decimal::from_scaled(-125, 2).to_string(), "-1.25");
+    }
+
+    // RC-NUMBER-FIELD-1.1: units and scales past the digits a decimal reads still compare, and
+    // never overflow.
+    #[test]
+    fn extreme_units_and_scales_compare() {
+        let tiny = Decimal::from_scaled(1, 50);
+        assert_ne!(tiny, d("1"));
+        assert!(tiny > Decimal::ZERO && tiny < d("1"));
+        assert!(-tiny < Decimal::ZERO && -tiny > d("-1"));
+        assert!(Decimal::from_scaled(1, 90) < tiny);
+        assert!(Decimal::from_scaled(-1, 90) > -tiny);
+        let huge = "9".repeat(36);
+        assert!(Decimal::from_scaled(5, 36) < d(&huge));
+        let lowest = Decimal::from_scaled(i128::MIN, 0);
+        assert!(-lowest > lowest);
+        assert_eq!(d("1").checked_sub(lowest), None);
+        assert_eq!(tiny.checked_add(d("1")), None);
+        assert!(lowest < tiny);
     }
 
     // RC-NUMBER-FIELD-3.3: rounding modes.
