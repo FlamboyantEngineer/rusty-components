@@ -233,7 +233,11 @@ impl ZoomView<'_> {
                     },
                 )
             });
-            view.offset += pan;
+            if pan != Vec2::ZERO {
+                view.offset += pan;
+                // egui read the arrows before this pass and would move the focus with them too.
+                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            }
             if let Some(up) = step
                 && let Some(level) = find_next_zoom_level(self.levels, self.zoom, up)
             {

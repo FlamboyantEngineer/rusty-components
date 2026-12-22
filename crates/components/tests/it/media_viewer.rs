@@ -222,3 +222,93 @@ fn downloads_and_closes() {
     harness.run();
     assert!(!harness.state().open);
 }
+
+// RC-MEDIA-VIEWER-1.4, 4.1: the keys that move through the set leave focus where it is: on the
+// stage, whatever it shows, or on the control that holds it.
+#[test]
+fn moving_by_key_keeps_the_focus() {
+    let mut harness = harness(items());
+    for (key, item) in [
+        (Key::ArrowRight, "tall"),
+        (Key::ArrowLeft, "wide"),
+        (Key::ArrowLeft, "wide"),
+        (Key::PageDown, "tall"),
+        (Key::PageDown, "gone"),
+        (Key::ArrowRight, "notes"),
+        (Key::ArrowRight, "notes"),
+        (Key::PageUp, "gone"),
+        (Key::ArrowLeft, "tall"),
+    ] {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(harness.state().selected, item, "{key:?}");
+        let name = &harness
+            .state()
+            .items
+            .iter()
+            .find(|shown| shown.id == item)
+            .expect("a listed item")
+            .name;
+        assert_eq!(
+            focused(&harness),
+            Some(format!("{name}, viewer")),
+            "{key:?}"
+        );
+    }
+    for control in ["Next", "Close", "tall.png"] {
+        harness.state_mut().selected = "wide".to_owned();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, control).focus();
+        harness.run();
+        for (key, item) in [
+            (Key::ArrowRight, "tall"),
+            (Key::ArrowRight, "gone"),
+            (Key::ArrowRight, "notes"),
+            (Key::ArrowLeft, "gone"),
+            (Key::ArrowLeft, "tall"),
+        ] {
+            harness.key_press(key);
+            harness.run();
+            assert_eq!(harness.state().selected, item, "{control}, {key:?}");
+            assert_eq!(focused(&harness).as_deref(), Some(control), "{key:?}");
+        }
+    }
+}
+
+// RC-MEDIA-VIEWER-1.4, 2.1: the arrows that pan a zoomed image keep the stage focused.
+#[test]
+fn panning_by_key_keeps_the_stage_focused() {
+    let mut harness = harness(items());
+    for _ in 0..6 {
+        harness.key_press(Key::Equals);
+        harness.run();
+    }
+    let image = |harness: &Harness<'_, Host>| {
+        harness
+            .get_by_role_and_label(Role::Image, "wide.png")
+            .rect()
+            .min
+    };
+    let before = image(&harness);
+    for key in [Key::ArrowRight, Key::ArrowDown] {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(focused(&harness).as_deref(), Some("wide.png, viewer"));
+    }
+    let moved = image(&harness) - before;
+    assert!((moved - vec2(-40.0, -40.0)).length() < 0.5, "{moved}");
+}
+
+// RC-MEDIA-VIEWER-1.4, 3.1: focus on what the stage showed moves to the stage when it is replaced.
+#[test]
+fn moving_away_from_a_failure_moves_focus_from_retry_to_the_stage() {
+    let mut harness = harness(items());
+    harness.state_mut().selected = "gone".to_owned();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Retry").focus();
+    harness.run();
+    harness.key_press(Key::PageDown);
+    harness.run();
+    assert_eq!(harness.state().selected, "notes");
+    assert_eq!(focused(&harness).as_deref(), Some("notes.pdf, viewer"));
+}
