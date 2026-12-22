@@ -585,13 +585,12 @@ impl<'a> NumberField<'a> {
         }
         if self.show_stepper {
             for (rect, up) in [(decrement_rect, false), (increment_rect, true)] {
-                let at_end = self.rules.at_end(shown, up);
                 let name = if up {
                     strings::number_increase(&self.label)
                 } else {
                     strings::number_decrease(&self.label)
                 };
-                let active = editable && !at_end;
+                let active = editable && rules.step_from(shown, up).is_some();
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = if active { Sense::CLICK } else { Sense::hover() };
                 let button = ui.interact(rect, id.with(("step", up)), sense);

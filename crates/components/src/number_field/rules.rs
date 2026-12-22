@@ -159,20 +159,6 @@ impl Rules {
         (if up { next > value } else { next < value }).then_some(next)
     }
 
-    /// Whether `value` sits at the end `up` points to, so a step that way cannot move.
-    pub fn at_end(&self, value: Option<Decimal>, up: bool) -> bool {
-        match (value, if up { self.max } else { self.min }) {
-            (Some(value), Some(bound)) => {
-                if up {
-                    value >= bound
-                } else {
-                    value <= bound
-                }
-            }
-            _ => false,
-        }
-    }
-
     /// What `value` breaks: below or above the range, off the grid, or with more fraction digits
     /// than the scale (RC-NUMBER-FIELD-3.4).
     pub fn check(&self, value: Decimal) -> Option<Breach> {

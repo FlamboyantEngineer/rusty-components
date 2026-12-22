@@ -604,3 +604,25 @@ fn a_step_that_cannot_move_changes_nothing() {
         Some("Enter a decimal number.")
     );
 }
+
+// RC-NUMBER-FIELD-2.5: a step button is disabled when no step that way is left, the bound lying
+// off the grid included.
+#[test]
+fn a_step_button_is_disabled_at_the_last_step() {
+    let mut harness = harness(Some(d("20")), |value| {
+        NumberField::new("Level", value)
+            .min(0)
+            .max(25)
+            .step(10)
+            .show_stepper(true)
+    });
+    harness.run();
+    let disabled = |name: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, name)
+            .accesskit_node()
+            .is_disabled()
+    };
+    assert!(disabled("Increase Level"));
+    assert!(!disabled("Decrease Level"));
+}

@@ -52,7 +52,7 @@ serves every use.
 - **2.5** Arrow Up and Arrow Down, and the step buttons, step the decimal the input shows (the
   draft's, or the value while the draft spells none), write it and commit. The buttons are named
   `Increase <label>` and `Decrease <label>`, stay out of the tab order, keep focus in the input
-  when pressed, and are disabled at the end they point to.
+  when pressed, and are disabled when no step is left their way.
 - **2.6** Text the field writes itself while it has focus (a read draft, a step, Escape, a value
   from outside) leaves the caret at its end, so typing goes on after the last digit.
 
