@@ -50,7 +50,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **2.1** Each page is white paper with a 1 px border, sized to the page at the applied zoom,
   where 100% shows it at its printed size (96 points an inch), in a column padded 12 px with
   12 px between pages and centred in the view. Its bitmap is drawn at the screen's pixels per
-  point, capped at 2²⁵ pixels a page. Only pages within one view height above or below the view
+  point, capped at 2²⁵ pixels a page and at the longest side the graphics card takes. A page whose
+  box is no size (not a number, or over 1,000,000 points a side) shows as A4. Only pages within one view height above or below the view
   draw; a page further away gives back its bitmap and its drawing in flight. A page draws again
   when the zoom or the pixels per point change, keeping its previous bitmap, stretched, until the
   new one arrives. `drawing` reports pages near the view still being drawn.
@@ -100,6 +101,7 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   interface zoom does not see these keys.
 - **3.7** `.zoom_levels(…)` takes at least two finite, positive, strictly increasing
   percentages, else the default ladder; every way of zooming uses its ends and steps.
+  `resolve_zoom_percent` takes levels in any order, and a zoom that is not a number applies 100%.
 
 ## RC-PDF-VIEWER-4 Page navigation
 

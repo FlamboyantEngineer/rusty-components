@@ -1213,6 +1213,47 @@ fn rc_pdf_viewer_1_9_refuses_images_of_impossible_size() {
     }
 }
 
+// RC-PDF-VIEWER-2.1: a page longer than the graphics card's largest texture draws at fewer
+// pixels.
+#[test]
+fn rc_pdf_viewer_2_1_a_long_page_fits_the_largest_texture() {
+    let mut host = Host::new(Some(page_pdf(
+        "/MediaBox [0 0 200 14400]",
+        "0 0 9 9 re f",
+        [],
+    )));
+    host.zoom = PdfZoom::Percent(100.0);
+    let mut harness = open(host);
+    harness.set_pixels_per_point(2.0);
+    harness.step();
+    wait(&mut harness, |host| !host.drawing);
+    let most = harness.ctx.input(|input| input.max_texture_side);
+    let manager = harness.ctx.tex_manager();
+    let manager = manager.read();
+    let page = (manager.allocated())
+        .find(|(_, meta)| meta.name.ends_with("-page-0"))
+        .map(|(_, meta)| meta.resolution);
+    assert_eq!(page.map(|size| size[1]), Some(most));
+}
+
+// RC-PDF-VIEWER-2.1, 3.7: a page box or a zoom that is no number never ends the application.
+#[test]
+fn rc_pdf_viewer_2_1_3_7_sizes_that_are_no_numbers() {
+    let far = "9".repeat(39);
+    let file = page_pdf(&format!("/MediaBox [-{far} -{far} {far} {far}]"), "", []);
+    let harness = open(Host::new(Some(file)));
+    assert_eq!(harness.state().status, PdfStatus::Open);
+    let mut host = Host::new(Some(report()));
+    host.zoom = PdfZoom::Percent(f64::NAN);
+    let harness = open(host);
+    assert!((harness.state().percent - 100.0).abs() < f64::EPSILON);
+    let percent =
+        |zoom, levels: &[f64]| resolve_zoom_percent(PdfZoom::Percent(zoom), levels, None, None);
+    assert!((percent(75.0, &[200.0, 50.0]) - 75.0).abs() < f64::EPSILON);
+    assert!((percent(300.0, &[f64::NAN, 200.0, 50.0]) - 200.0).abs() < f64::EPSILON);
+    assert!((percent(f64::NAN, &[50.0, 200.0]) - 100.0).abs() < f64::EPSILON);
+}
+
 // RC-PDF-VIEWER-1.9: a file without its pages, such as one cut short, fails to open.
 #[test]
 fn rc_pdf_viewer_1_9_a_file_without_pages_fails() {
