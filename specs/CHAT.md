@@ -76,6 +76,7 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   (`Embedded`, the default) or frames it on its own canvas (`Framed`, RC-CHAT-TRANSCRIPT); the reader's
   sending messages show their delivery as a label, or faded with the words only in the message's
   name (`delivery_presentation`, `Fade`).
+- **1.12** The chat draws at any width, down to none, as in a panel dragged or animated closed.
 
 ## RC-CHAT-2 Message commands
 

@@ -386,3 +386,17 @@ fn a_space_in_a_typed_title_chooses_nothing() {
     assert_eq!(harness.state().log, Vec::<String>::new());
     assert!(focused_row(&harness).is_some_and(|label| label.contains("New York trip")));
 }
+
+// RC-CHAT-LIST-1.6: a list in a panel dragged closed draws at every narrow width.
+#[test]
+fn narrow_widths_draw() {
+    for width in [0.0, 1.0, 4.0, 10.0, 16.0, 24.0, 32.0, 40.0] {
+        let mut harness = harness(Host {
+            search: true,
+            load_more: true,
+            ..host()
+        });
+        harness.set_size(egui::vec2(width + 16.0, 400.0));
+        harness.run_steps(3);
+    }
+}

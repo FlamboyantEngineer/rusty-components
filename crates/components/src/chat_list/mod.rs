@@ -317,7 +317,8 @@ impl ChatList<'_> {
         let height = self.height.unwrap_or_else(|| ui.available_height());
         let (outer, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         out.response = response;
-        let rect = outer.shrink(PADDING);
+        // Narrower than its padding, a panel dragged closed leaves no room, not a negative one.
+        let rect = outer.shrink(PADDING.min(outer.size().min_elem() / 2.0));
         let mut list = ui.new_child(
             UiBuilder::new()
                 .id_salt(id.with("list"))

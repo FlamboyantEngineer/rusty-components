@@ -921,7 +921,7 @@ impl<'a> MessageComposer<'a> {
         let frame_slot = ui.painter().add(Shape::Noop);
         let inner_rect = Rect::from_min_size(
             top_left + vec2(padding + 1.0, padding + 1.0),
-            vec2(width - 2.0 * (padding + 1.0), f32::INFINITY),
+            vec2((width - 2.0 * (padding + 1.0)).max(0.0), f32::INFINITY),
         );
         let mut inner = ui.new_child(
             UiBuilder::new()

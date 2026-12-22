@@ -216,7 +216,7 @@ impl<'a> ChatQuestion<'a> {
         let shown = ui
             .allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
                 frame.show(ui, |ui| {
-                    ui.set_width(width - 36.0);
+                    ui.set_width((width - 36.0).max(0.0));
                     ui.spacing_mut().item_spacing.y = 12.0;
                     match self.data.status {
                         ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),

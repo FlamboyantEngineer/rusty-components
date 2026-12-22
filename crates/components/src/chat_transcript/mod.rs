@@ -611,7 +611,7 @@ impl<'a> ChatTranscript<'a> {
         let scroll_id = self.id.with("log");
         let mut empty = self.empty.take();
         let shown_frame = frame.show(ui, |ui| {
-            ui.set_width(width - 2.0);
+            ui.set_width((width - 2.0).max(0.0));
             ui.set_height(viewport);
             // The transcript places itself: no spring back from an offset past last frame's end.
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
@@ -626,7 +626,10 @@ impl<'a> ChatTranscript<'a> {
             scroll.show_viewport(ui, |ui, _view| {
                 let origin = ui.max_rect().min.y;
                 let mut builder = UiBuilder::new()
-                    .max_rect(ui.max_rect().shrink2(vec2(PADDING, 0.0)))
+                    .max_rect(
+                        ui.max_rect()
+                            .shrink2(vec2(PADDING.min(ui.max_rect().width() / 2.0), 0.0)),
+                    )
                     .layout(Layout::top_down(Align::Min))
                     .accessibility_role(Role::Feed)
                     .accessibility_label(label.clone());

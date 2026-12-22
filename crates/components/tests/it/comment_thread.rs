@@ -453,6 +453,22 @@ fn edit_by_pointer_focuses_the_editor() {
     }
 }
 
+// RC-COMMENT-THREAD-1.23: a thread in a panel dragged closed draws at every narrow width.
+#[test]
+fn narrow_widths_draw() {
+    for width in [0.0, 1.0, 4.0, 10.0, 16.0, 22.0, 24.0, 32.0, 40.0] {
+        let mut harness = Harness::new_ui(|ui| {
+            let comments = [comment("1", "Ben Okafor", "Move the bake time?").editable(true, true)];
+            let _ = CommentThread::new("thread", &comments)
+                .label("Bake time")
+                .quote("Bake at six")
+                .width(width)
+                .show(ui);
+        });
+        harness.run_steps(3);
+    }
+}
+
 // RC-COMMENT-THREAD-1.22: an old comment's day and time read on the reader's clock.
 #[test]
 fn times_read_on_the_readers_clock() {

@@ -42,6 +42,7 @@ and caller attributes.
   chosen option with one, its Markdown shows in a bordered box on the canvas (padding 8px 10px,
   at most 240 px tall, scrolling), named "Preview of <label>", beside the options when the card is
   wide enough (220 + 240 + 16 px) and under them otherwise.
+- **1.7** The card draws at any width, down to none.
 
 ## RC-CHAT-QUESTION-2 Answering
 

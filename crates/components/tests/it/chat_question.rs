@@ -280,3 +280,22 @@ fn enter_goes_on_from_an_answer_field() {
     assert_eq!(answers[0].other_text.as_deref(), Some("Friday"));
     assert_eq!(answers[1].other_text.as_deref(), Some("Oat"));
 }
+
+// RC-CHAT-QUESTION-1.7: a card in a panel dragged closed draws at every narrow width.
+#[test]
+fn narrow_widths_draw() {
+    for width in [0.0, 1.0, 4.0, 10.0, 16.0, 24.0, 32.0, 40.0, 45.0] {
+        for status in [ChatQuestionStatus::Pending, ChatQuestionStatus::Answered] {
+            let mut data = loaves();
+            data.status = status;
+            data.answers = vec![ChatQuestionAnswer {
+                question_id: "bread".to_owned(),
+                option_ids: vec!["rye".to_owned()],
+                ..ChatQuestionAnswer::default()
+            }];
+            let mut harness = harness(data, true);
+            harness.set_size(egui::vec2(width + 16.0, 800.0));
+            harness.run_steps(3);
+        }
+    }
+}

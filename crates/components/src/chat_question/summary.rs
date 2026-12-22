@@ -57,7 +57,7 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
                             bottom: 10,
                         })
                         .show(ui, |ui| {
-                            ui.set_width(full - 30.0);
+                            ui.set_width((full - 30.0).max(0.0));
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(
                                 egui::RichText::new(&choice.label)

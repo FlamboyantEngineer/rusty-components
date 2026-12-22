@@ -22,7 +22,8 @@ and reduced motion for the activity dots.
   chat, then the search field, 8 px apart, 12 px below); then the body, which scrolls: the
   heading, the rows (a `Grid` named by `label`, else the heading, else "Conversations") and the
   Load more row.
-- **1.6** The list fills the width and the height it is given (`height`, else the space left).
+- **1.6** The list fills the width and the height it is given (`height`, else the space left),
+  down to none.
 
 ## RC-CHAT-LIST-2 Rows
 

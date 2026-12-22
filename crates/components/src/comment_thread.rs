@@ -773,7 +773,7 @@ impl<'a> CommentThread<'a> {
             .scope_builder(builder, |ui| {
                 ui.set_max_width(width);
                 let shown = frame.show(ui, |ui| {
-                    ui.set_width(width - 22.0);
+                    ui.set_width((width - 22.0).max(0.0));
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                     self.header(ui, id, &mut memory, &mut expanded, &mut out);
                     if expanded {

@@ -186,7 +186,11 @@ fn choices(
     // .ui-chat-question__options { flex: 1 1 220px } beside .ui-chat-question__preview
     // { flex: 1 1 240px }, 16px apart, wrapping below on a narrow card.
     let side = has_preview && width >= 220.0 + 240.0 + 16.0;
-    let options_width = if side { (width - 16.0) / 2.0 } else { width };
+    let options_width = if side {
+        ((width - 16.0) / 2.0).max(0.0)
+    } else {
+        width
+    };
     let mut enter = false;
     let mut focused_option = None;
     let preview = |ui: &mut Ui, kept: &Kept, draft: &QuestionDraft| {
@@ -310,7 +314,7 @@ fn rows(
                     bottom: 10,
                 })
                 .show(ui, |ui| {
-                    ui.set_width(row_width - (MARK - INSET));
+                    ui.set_width((row_width - (MARK - INSET)).max(0.0));
                     ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(

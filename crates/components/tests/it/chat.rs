@@ -1623,3 +1623,17 @@ fn rc_chat_transcript_3_8_a_tap_shows_the_actions() {
     harness.get_by_role_and_label(Role::Button, "Copy").click();
     harness.run_steps(3);
 }
+
+// RC-CHAT-1.12: a side panel dragged or animated closed passes through every narrow width.
+#[test]
+fn rc_chat_1_12_narrow_widths_draw() {
+    for width in [0.0, 1.0, 4.0, 10.0, 16.0, 24.0, 32.0, 40.0] {
+        let mut host = host(conversation(), ChatPreset::Assistant);
+        host.queue = queued();
+        host.title = Some("Trip");
+        let mut harness = harness(host);
+        harness.set_size(egui::vec2(width + 16.0, 500.0));
+        harness.run_steps(3);
+        harness.get_by_role_and_label(Role::MultilineTextInput, INPUT);
+    }
+}
