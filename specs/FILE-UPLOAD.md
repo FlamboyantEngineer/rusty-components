@@ -11,8 +11,8 @@ MIME type, thumbnail, progress, error) to list them.
 egui has no system file chooser: the command reports `browse_requested`, and the owner opens one
 (with `rfd`, say) and passes the files it returns to `FileUpload::offer` on a later frame. Files
 dropped on the window over the drop zone arrive by themselves (`OfferedFile::from_dropped`; their
-MIME type comes from the extension, and on the web their size stays 0 until the owner reads
-them).
+MIME type comes from the extension, their size from the system or the browser), each with egui's
+handle of it (`OfferedFile::handle`), which reads its contents also on the web.
 
 Not ported: paste, answers the owner's check gives later (it answers at once), form submission
 and the required refusal of a native form, the drop zone's own keyboard drop target, keyboard
@@ -32,7 +32,8 @@ egui's loaders read).
 - **1.4** A disabled upload disables its buttons and the drop zone, which takes no drops.
 - **1.5** With `accept_directory`, a dropped folder is read through its subfolders, in name order,
   for its files; without it a dropped folder is ignored. A folder that cannot be read abandons the
-  drop and shows its failure, reported as `read_failure`.
+  drop and shows its failure, reported as `read_failure`. Links to folders are not followed, and
+  a link or file inside that cannot be read is passed over.
 - **1.6** A read-only upload lists its files without the command, the refusals or the remove
   buttons.
 - **1.7** An owner names the command by its own label followed by the command's text (a file
@@ -41,11 +42,16 @@ egui's loaders read).
 ## RC-FILE-UPLOAD-2 Checking files
 
 - **2.1** A file passes when it matches one of the accepted types by extension, exact MIME type or
-  MIME family, ignoring case, or always without types. A single-file upload considers only the
+  MIME family, ignoring case, or always without types. A dropped file has the type of its
+  extension: every type the description names by a short name comes from its extension, as do the
+  common image, audio, video, text, office and archive types; for another extension the type the
+  drag told counts. Two names of one type match (`application/x-zip-compressed` and
+  `application/zip`). A single-file upload considers only the
   first offered file (`MultipleFileBehavior::First`) or refuses a multi-file offer whole
   (`Reject`).
 - **2.2** A file larger than `max_size` is refused (`Size`); **2.5** one smaller than `min_size`
-  too (`MinSize`).
+  too (`MinSize`). **2.10** A file whose size nothing tells (`size_unknown`) passes both: its
+  owner checks it once read.
 - **2.3** Refusals are reported as `rejected` and named in an alert below the command: by name
   for three refusals or fewer (`notes.txt is not an accepted type.`), else counted by reason;
   files over the limit are always counted, and each file the owner's check refused reads
@@ -62,6 +68,14 @@ egui's loaders read).
 - **2.8** A drag over the zone shows whether its files would pass what a drag tells (their count
   and the MIME rules): a success border and tint, else a danger border, tint and the no-drop
   cursor.
+- **2.9** Of the widgets on a page that take files (drop zones, a message composer, a comment
+  composer), at most one takes a drag or a drop: the innermost in sight under the pointer, on the
+  layer on top there, so a file dropped on a dialog never reaches the page behind it and a zone
+  scrolled out of sight takes nothing. egui's backends report no pointer position during a system
+  drag. Without one, the only such widget in sight takes the drop, else the one holding focus,
+  else the one the pointer was last over, else none; one behind an open modal never does. An
+  application that knows the position (its own `dragover` handler, the system's cursor) sends it
+  as `Event::PointerMoved` before the drop.
 
 ## RC-FILE-UPLOAD-3 Listed files
 

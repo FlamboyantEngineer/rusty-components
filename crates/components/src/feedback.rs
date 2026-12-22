@@ -607,7 +607,12 @@ impl SaveStatus {
         let opacity = match (self.phase, self.hide_saved_after) {
             (SavePhase::Saved, Some(after)) => {
                 let elapsed = (now - memory.since) as f32;
-                let fade = tokens.duration_slow.max(0.01);
+                // Reduced motion: the label leaves at once (RC-MOTION-1.3).
+                let fade = if crate::motion::reduced(ui.ctx()) {
+                    0.0
+                } else {
+                    tokens.duration_slow
+                };
                 if elapsed < after {
                     ui.ctx().request_repaint_after_secs(after - elapsed);
                     1.0

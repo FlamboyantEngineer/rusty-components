@@ -95,7 +95,7 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **2.12** `reactions` draw at the end under the content; `readers` last, at the end of a sent
   message.
 - **2.13** `show_avatar`, `show_author_name`, `time_placement` (header, footer shown on hover and
-  focus, tooltip, none), `collapse_footer_time`, `streaming_caret` (a muted `▍` after a streaming
+  focus, tooltip, none), `collapse_footer_time`, `streaming_caret` (a muted `▍`, painted without a font, after a streaming
   received message's text), `variant` (`Plain`: no bubble; a plain received message takes the
   whole width) and `width`.
 - **2.14** The actions bar fades in over `--ref-duration-fast` and a footer time over

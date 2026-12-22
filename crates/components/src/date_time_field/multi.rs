@@ -200,7 +200,7 @@ impl<'a> MultiDateField<'a> {
     fn control(self, ui: &mut Ui, id: Id) -> ((Response, bool), Validation, Option<Validation>) {
         let theme = Theme::of(ui);
         let memory_id = id.with("multi-date");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
 

@@ -7,7 +7,11 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 
-use rusty_components::{Button, Form, Problem, ProblemList, Severity, TextField, ValidationMode};
+use rusty_components::{
+    Accordion, BooleanField, BooleanVariant, Button, Checkbox, Decimal, Disclosure, Form,
+    LabelLayout, NumberField, Problem, ProblemList, PropertySection, Section, Severity, Switch,
+    TextField, ValidationMode,
+};
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
 /// account that is invalid but never blocks.
@@ -301,4 +305,513 @@ fn the_summary_counts_and_actions_report() {
         .click();
     harness.run();
     assert_eq!(harness.state().chosen, ["a"]);
+}
+
+/// Twenty fields in a form 300 points high, scrolled to its end: the first is required and empty.
+fn long_form(list: bool) -> Harness<'static, (String, Option<f32>)> {
+    Harness::builder()
+        .with_size(egui::vec2(400.0, 400.0))
+        .build_ui_state(
+            move |ui, (first, offset): &mut (String, Option<f32>)| {
+                Form::new("long").show(ui, |ui, form| {
+                    if list {
+                        let _ = ProblemList::new().show(ui);
+                    }
+                    if ui.add(Button::new("Save")).clicked() {
+                        form.submit();
+                    }
+                    let mut area = egui::ScrollArea::vertical().max_height(300.0);
+                    if let Some(offset) = offset.take() {
+                        area = area.vertical_scroll_offset(offset);
+                    }
+                    area.show(ui, |ui| {
+                        let _ = TextField::new("First", first).required(true).show(ui);
+                        for index in 0..20 {
+                            let _ = TextField::new(format!("Field {index}"), &mut String::new())
+                                .show(ui);
+                        }
+                    });
+                });
+            },
+            (String::new(), Some(5000.0)),
+        )
+}
+
+fn first_in_view(harness: &Harness<'_, (String, Option<f32>)>) -> bool {
+    let first = harness.get_by_role_and_label(Role::TextInput, "First");
+    first.is_focused() && first.rect().min.y > 0.0 && first.rect().max.y < 400.0
+}
+
+// RC-FORM-1.2: the field a blocked submit focuses scrolls into view.
+#[test]
+fn a_blocked_submit_scrolls_to_the_field_it_focuses() {
+    let mut harness = long_form(false);
+    harness.run_steps(5);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "First")
+            .rect()
+            .max
+            .y
+            < 0.0
+    );
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run_steps(60);
+    assert!(first_in_view(&harness));
+}
+
+// RC-PROBLEM-LIST-1.2: a problem list outside the scrolling part brings the field into view.
+#[test]
+fn a_chosen_problem_scrolls_to_its_field() {
+    let mut harness = long_form(true);
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run_steps(60);
+    harness.state_mut().1 = Some(5000.0);
+    harness.run_steps(5);
+    assert!(!first_in_view(&harness));
+    harness
+        .get_all_by_role(Role::Button)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.contains("First"))
+        })
+        .expect("the problem's button")
+        .click();
+    harness.run_steps(60);
+    assert!(first_in_view(&harness));
+}
+
+// RC-FORM-1.10: while a save runs, Enter and the submit button do nothing.
+#[test]
+fn a_pending_form_submits_once() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (name, saving, submitted): &mut (String, bool, u32)| {
+            let form = Form::new("order").pending(*saving).show(ui, |ui, form| {
+                let _ = TextField::new("Name", name).show(ui);
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            if form.submitted {
+                *submitted += 1;
+                *saving = true;
+            }
+        },
+        (String::new(), false, 0),
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .focus();
+    harness.run();
+    for _ in 0..3 {
+        harness.key_press(Key::Enter);
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::TextInput, "Name")
+            .focus();
+        harness.run();
+    }
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().2, 1);
+    harness.state_mut().1 = false;
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().2, 2);
+}
+
+/// How the section around the form's required field is drawn.
+#[derive(Clone, Copy, Debug)]
+enum Folded {
+    Disclosure,
+    Nested,
+    Accordion,
+    Section,
+    PropertySection,
+}
+
+#[derive(Default)]
+struct FoldedHost {
+    first: String,
+    needed: String,
+    submitted: u32,
+    blocked: u32,
+}
+
+fn folded_form(kind: Folded) -> Harness<'static, FoldedHost> {
+    Harness::builder()
+        .with_size(egui::vec2(500.0, 600.0))
+        .build_ui_state(
+            move |ui, host: &mut FoldedHost| {
+                let needed = &mut host.needed;
+                let first = &mut host.first;
+                let form = Form::new("folded").show(ui, |ui, form| {
+                    let _ = TextField::new("First", first).min_length(3).show(ui);
+                    let field = |ui: &mut egui::Ui| {
+                        let _ = TextField::new("Needed", needed).required(true).show(ui);
+                    };
+                    match kind {
+                        Folded::Disclosure => {
+                            Disclosure::new("more", "More").show(ui, field);
+                        }
+                        Folded::Nested => {
+                            Disclosure::new("more", "More").show(ui, |ui| {
+                                Disclosure::new("inner", "Inner").show(ui, field);
+                            });
+                        }
+                        Folded::Accordion => Accordion::new("parts").show(ui, |parts| {
+                            parts.item("a", "More", field);
+                            parts.item("b", "Other", |ui| ui.label("Nothing to fill in"));
+                        }),
+                        Folded::Section => {
+                            Section::new("More")
+                                .collapsible(true)
+                                .default_expanded(false)
+                                .show(ui, |_| {}, field);
+                        }
+                        Folded::PropertySection => {
+                            PropertySection::new("More")
+                                .default_expanded(false)
+                                .show(ui, field);
+                        }
+                    }
+                    if ui.add(Button::new("Save")).clicked() {
+                        form.submit();
+                    }
+                });
+                host.submitted += u32::from(form.submitted);
+                host.blocked += u32::from(form.blocked);
+            },
+            FoldedHost::default(),
+        )
+}
+
+const FOLDED: [Folded; 5] = [
+    Folded::Disclosure,
+    Folded::Nested,
+    Folded::Accordion,
+    Folded::Section,
+    Folded::PropertySection,
+];
+
+// RC-FORM-1.12, RC-DISCLOSURE-1.7, RC-SECTION-HEADER-2.9: a field in a collapsed section blocks a submit, and its
+// section opens for it.
+#[test]
+fn a_field_in_a_collapsed_section_blocks_and_shows() {
+    for kind in FOLDED {
+        let mut harness = folded_form(kind);
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, "Save").click();
+        harness.run_steps(60);
+        assert_eq!(
+            (harness.state().submitted, harness.state().blocked),
+            (0, 1),
+            "{kind:?}"
+        );
+        let needed = harness.get_by_role_and_label(Role::TextInput, "Needed");
+        assert!(needed.is_focused(), "{kind:?}");
+        needed.type_text("Yes");
+        harness.run_steps(5);
+        harness.get_by_role_and_label(Role::Button, "Save").click();
+        harness.run_steps(60);
+        assert_eq!(
+            (harness.state().submitted, harness.state().blocked),
+            (1, 1),
+            "{kind:?}"
+        );
+    }
+}
+
+// RC-FORM-1.12: a collapsed section whose fields pass stays collapsed, and one after the first
+// blocking field does too.
+#[test]
+fn a_collapsed_section_opens_only_for_the_first_blocker() {
+    for kind in FOLDED {
+        let mut harness = folded_form(kind);
+        harness.state_mut().needed = "Yes".to_owned();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, "Save").click();
+        harness.run_steps(60);
+        assert_eq!(harness.state().submitted, 1, "{kind:?}");
+        let more = harness.get_by_role_and_label(Role::Button, "More");
+        assert_eq!(
+            more.accesskit_node().data().is_expanded(),
+            Some(false),
+            "{kind:?}"
+        );
+
+        let mut harness = folded_form(kind);
+        harness.state_mut().first = "ab".to_owned();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, "Save").click();
+        harness.run_steps(60);
+        assert_eq!(harness.state().blocked, 1, "{kind:?}");
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TextInput, "First")
+                .is_focused(),
+            "{kind:?}"
+        );
+        let more = harness.get_by_role_and_label(Role::Button, "More");
+        assert_eq!(
+            more.accesskit_node().data().is_expanded(),
+            Some(false),
+            "{kind:?}"
+        );
+    }
+}
+
+#[derive(Default)]
+struct Contact {
+    name: String,
+    choice: Option<bool>,
+    level: Option<Decimal>,
+    saved: u32,
+}
+
+fn contact_form() -> Harness<'static, Contact> {
+    Harness::new_ui_state(
+        |ui, contact: &mut Contact| {
+            let form = Form::new("contact").show(ui, |ui, form| {
+                let _ = TextField::new("Name", &mut contact.name)
+                    .required(true)
+                    .show(ui);
+                let _ = BooleanField::new("Agree", &mut contact.choice)
+                    .required(true)
+                    .show(ui);
+                let _ = NumberField::new("Level", &mut contact.level).show(ui);
+                if ui.add(Button::new("Add")).clicked() {
+                    form.submit();
+                }
+                if ui.add(Button::new("Reset")).clicked() {
+                    contact.level = Some(Decimal::from(1));
+                    form.reset();
+                }
+            });
+            if form.submitted {
+                contact.saved += 1;
+                contact.name.clear();
+                contact.choice = None;
+                Form::reset(ui.ctx(), form.id);
+            }
+        },
+        Contact::default(),
+    )
+}
+
+fn invalid(harness: &Harness<'_, Contact>, role: Role, label: &str) -> bool {
+    harness
+        .get_by_role_and_label(role, label)
+        .accesskit_node()
+        .data()
+        .invalid()
+        .is_some()
+}
+
+// RC-FORM-1.11: a form started over after a save shows no validation until the next submit.
+#[test]
+fn a_form_started_over_shows_no_errors() {
+    let mut harness = contact_form();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Add").click();
+    harness.run();
+    assert!(invalid(&harness, Role::TextInput, "Name"));
+    harness.state_mut().name = "Ann".to_owned();
+    harness.state_mut().choice = Some(true);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Add").click();
+    harness.run();
+    assert_eq!(harness.state().saved, 1);
+    assert!(!invalid(&harness, Role::TextInput, "Name"));
+    assert!(!invalid(&harness, Role::CheckBox, "Agree"));
+    harness.get_by_role_and_label(Role::Button, "Add").click();
+    harness.run();
+    assert_eq!(harness.state().saved, 1);
+    assert!(invalid(&harness, Role::TextInput, "Name"));
+}
+
+// RC-FORM-1.11: text a field could not read goes with the reset.
+#[test]
+fn a_reset_drops_text_a_field_could_not_read() {
+    let mut harness = contact_form();
+    harness.state_mut().level = Some(Decimal::from(1));
+    harness.run();
+    let level = |harness: &Harness<'_, Contact>| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Level")
+            .value()
+    };
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .type_text("abc");
+    harness.run();
+    assert_eq!(level(&harness).as_deref(), Some("abc"));
+    harness.get_by_role_and_label(Role::Button, "Reset").click();
+    harness.run();
+    assert_eq!(level(&harness).as_deref(), Some("1"));
+}
+
+// RC-FIELD-1.9: fields side by side start at the top of their row.
+#[test]
+fn fields_in_a_row_stay_level() {
+    for wrapped in [false, true] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 300.0))
+            .build_ui(move |ui| {
+                let fields = |ui: &mut egui::Ui| {
+                    for index in 0..3 {
+                        let _ = TextField::new(format!("Field {index}"), &mut String::new())
+                            .width(150.0)
+                            .show(ui);
+                    }
+                    let _ = NumberField::new("Field 3", &mut None).width(150.0).show(ui);
+                };
+                if wrapped {
+                    ui.horizontal_wrapped(fields);
+                } else {
+                    ui.horizontal(fields);
+                }
+            });
+        harness.run();
+        let tops: Vec<f32> = (0..4)
+            .map(|index| {
+                harness
+                    .get_by_role_and_label(Role::TextInput, &format!("Field {index}"))
+                    .rect()
+                    .min
+                    .y
+            })
+            .collect();
+        assert!(
+            tops.iter().all(|top| (top - tops[0]).abs() < 0.6),
+            "wrapped {wrapped}: {tops:?}"
+        );
+    }
+}
+
+// RC-FORM-1.9, RC-CHECKBOX-1.1, RC-SWITCH-1.1, RC-BOOLEAN-FIELD-2.1: Enter on a checkbox or a
+// switch submits the form and leaves the value; Space flips it.
+#[test]
+fn enter_on_a_checkbox_submits_the_form() {
+    type State = ([bool; 2], [Option<bool>; 2], u32);
+    let mut harness = Harness::new_ui_state(
+        |ui, (plain, fields, submitted): &mut State| {
+            let form = Form::new("consent").show(ui, |ui, _| {
+                let [one, two] = plain;
+                ui.add(Checkbox::new(one, "One"));
+                ui.add(Switch::new(two, "Two"));
+                let [three, four] = fields;
+                let _ = BooleanField::new("Three", three).show(ui);
+                let _ = BooleanField::new("Four", four)
+                    .variant(BooleanVariant::Switch)
+                    .show(ui);
+            });
+            *submitted += u32::from(form.submitted);
+        },
+        ([false; 2], [Some(false); 2], 0),
+    );
+    for (index, (role, label)) in [
+        (Role::CheckBox, "One"),
+        (Role::Switch, "Two"),
+        (Role::CheckBox, "Three"),
+        (Role::Switch, "Four"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        harness.get_by_role_and_label(role, label).focus();
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        let state = harness.state();
+        assert_eq!(state.2, index as u32 + 1, "{label} submits");
+        let on = [
+            state.0[0],
+            state.0[1],
+            state.1[0] == Some(true),
+            state.1[1] == Some(true),
+        ];
+        assert!(!on[index], "{label} keeps its value");
+        harness.key_press(Key::Space);
+        harness.run();
+        let state = harness.state();
+        let on = [
+            state.0[0],
+            state.0[1],
+            state.1[0] == Some(true),
+            state.1[1] == Some(true),
+        ];
+        assert!(on[index], "Space flips {label}");
+        assert_eq!(state.2, index as u32 + 1);
+    }
+}
+
+fn press_label(harness: &mut Harness<'_, impl Sized>, label: &str) {
+    harness.get_by_role_and_label(Role::Label, label).click();
+    harness.run();
+}
+
+// RC-FIELD-1.10: pressing a field's label focuses its control.
+#[test]
+fn pressing_a_label_focuses_the_control() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = TextField::new("Name", &mut String::new()).show(ui);
+        let _ = NumberField::new("Level", &mut None).show(ui);
+        let _ = TextField::new("Locked", &mut String::new())
+            .enabled(false)
+            .show(ui);
+    });
+    for label in ["Name", "Level"] {
+        press_label(&mut harness, label);
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TextInput, label)
+                .is_focused(),
+            "{label}"
+        );
+    }
+    press_label(&mut harness, "Locked");
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::TextInput, "Locked")
+            .is_focused()
+    );
+}
+
+// RC-BOOLEAN-FIELD-1.4: pressing the label works the checkbox or switch, unless it is locked.
+#[test]
+fn pressing_a_label_flips_a_checkbox_or_switch() {
+    let mut harness = Harness::new_ui_state(
+        |ui, values: &mut [Option<bool>; 4]| {
+            let [one, two, three, four] = values;
+            let _ = BooleanField::new("One", one)
+                .label_layout(LabelLayout::ControlLabel)
+                .show(ui);
+            let _ = BooleanField::new("Two", two)
+                .variant(BooleanVariant::Switch)
+                .show(ui);
+            let _ = BooleanField::new("Three", three).read_only(true).show(ui);
+            let _ = BooleanField::new("Four", four).enabled(false).show(ui);
+        },
+        [Some(false); 4],
+    );
+    for label in ["One", "Two", "Three", "Four"] {
+        press_label(&mut harness, label);
+    }
+    assert_eq!(
+        *harness.state(),
+        [Some(true), Some(true), Some(false), Some(false)]
+    );
+    press_label(&mut harness, "One");
+    assert_eq!(harness.state()[0], Some(false));
 }

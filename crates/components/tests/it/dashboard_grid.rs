@@ -422,3 +422,37 @@ fn only_the_primary_button_moves_a_tile() {
         |harness| format!("{:?}", places(harness)),
     );
 }
+
+// RC-DASHBOARD-GRID-2.7: a tile removed while it is dragged ends the drag, so the arrow keys still
+// move the other tiles.
+#[test]
+fn keys_work_after_a_tile_went_during_its_drag() {
+    let mut harness = grid(desk());
+    harness.run();
+    let at = harness
+        .get_by_role_and_label(Role::Button, "Move Tile A")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(at));
+    press(&mut harness, at, PointerButton::Primary, true);
+    harness.run();
+    harness.event(Event::PointerMoved(at + egui::vec2(30.0, 0.0)));
+    harness.run();
+    harness.state_mut().layout.remove(0);
+    harness.run();
+    press(
+        &mut harness,
+        at + egui::vec2(30.0, 0.0),
+        PointerButton::Primary,
+        false,
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Move Tile B")
+        .focus();
+    harness.run();
+    let before = places(&harness);
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    assert_ne!(places(&harness), before);
+}

@@ -6,21 +6,27 @@ use egui::{
     UiBuilder, Vec2, Widget, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::{
     Glyph,
     common::{galley, row_scope},
 };
 
-/// The initials an avatar shows for `name`: the first character of the first and last words of
+/// The initials an avatar shows for `name`: the first character (as a reader sees one, so a flag
+/// or a letter with its accent stays whole) of the first and last words of
 /// a name of two or more words, else its first two characters, upper-cased; `?` for a blank name
 /// (RC-AVATAR-1.2).
 pub fn initials(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
     let taken: String = match words.as_slice() {
         [] => return "?".to_owned(),
-        [word] => word.chars().take(2).collect(),
-        [first, .., last] => first.chars().take(1).chain(last.chars().take(1)).collect(),
+        [word] => word.graphemes(true).take(2).collect(),
+        [first, .., last] => first
+            .graphemes(true)
+            .take(1)
+            .chain(last.graphemes(true).take(1))
+            .collect(),
     };
     taken.to_uppercase()
 }

@@ -461,3 +461,24 @@ fn empty_state_title_takes_a_css_line() {
         .rect();
     assert!((title.height() - line).abs() < 0.01, "{title:?} vs {line}");
 }
+
+// RC-SAVE-STATUS-1.4, RC-MOTION-1.3: with reduced motion the saved label leaves at once.
+#[test]
+fn saved_label_leaves_at_once_with_reduced_motion() {
+    let mut harness = Harness::builder().with_step_dt(0.1).build_ui(|ui| {
+        let _ = SaveStatus::new("status", SavePhase::Saved)
+            .hide_saved_after(1.0)
+            .show(ui);
+    });
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.0);
+    harness.run_steps(4);
+    harness.get_by_label("Saved");
+    for _ in 0..10 {
+        harness.step();
+        let delay = harness.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert!(delay > std::time::Duration::ZERO, "it fades");
+    }
+    assert!(harness.query_by_label("Saved").is_none(), "the label left");
+}

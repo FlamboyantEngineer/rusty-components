@@ -144,7 +144,7 @@ impl<'a> ComboboxField<'a> {
         }
         let salt = self.combobox.id_salt;
         let memory_id = ui.make_persistent_id(salt).with("field");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let ids = self.combobox.value.ids();
         let committed = self
             .committed

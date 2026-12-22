@@ -36,3 +36,5 @@
 
 - **1.1** A one-pixel border-colored rule across the width (or the row's height), with an
   optional muted label centered in a horizontal rule.
+- **1.2** A rule is decoration, with no node of its own for assistive technology, whose only
+  separator is the movable bar between panes; its label is text.

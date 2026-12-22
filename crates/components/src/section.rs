@@ -381,11 +381,23 @@ impl Section {
                         expanded: &mut expanded,
                     });
                     header(ui, id.with("header"), &self.parts, level, trigger, actions);
-                    expanded.then(|| {
+                    let mut content = Some(content);
+                    let mut inner = None;
+                    let mut draw = |ui: &mut Ui| {
                         heading::with_section_level(ui, level, |ui| {
-                            Stack::new().space(self.space).show(ui, content).inner
-                        })
-                    })
+                            inner = content.take().map(|content| {
+                                Stack::new().space(self.space).show(ui, content).inner
+                            });
+                        });
+                    };
+                    let body = UiBuilder::new().id_salt("content");
+                    if expanded {
+                        ui.scope_builder(body, draw);
+                    } else if crate::form::collapsed(ui) {
+                        // A submit looks into the section (RC-SECTION-HEADER-1.4).
+                        expanded = crate::form::unseen(ui, body, &mut draw);
+                    }
+                    inner
                 })
                 .inner
         });

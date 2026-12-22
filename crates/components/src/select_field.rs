@@ -301,7 +301,7 @@ impl SelectField<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("select");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let editable = self.options.enabled && !self.options.read_only && ui.is_enabled();
         let multiple = matches!(self.value, SelectValue::Multiple(_));
         let options = std::mem::take(&mut self.entries);

@@ -1,11 +1,12 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
 //! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
-//! memory and a keyed memo ([`memory`]), a field's Enter and Escape ([`keys`]), its keys and
-//! caret around egui's text edit ([`typing`]), presses ([`press`]) and
-//! drags ([`drag`]).
+//! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
+//! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
+//! ([`press`]) and drags ([`drag`]).
 
 pub(crate) mod access;
 pub(crate) mod drag;
+pub(crate) mod file_drop;
 pub(crate) mod keys;
 pub(crate) mod memory;
 pub(crate) mod press;
@@ -548,6 +549,55 @@ pub(crate) fn row_scope<R>(
             content,
         )
     })
+}
+
+/// Draws `content` top down in a block at most `width` wide. In a row or a grid cell the block
+/// starts at the top of the row, where egui would start it at the row's middle and let it grow
+/// down from there, and in a wrapping row it goes to the next line when this one has no room.
+pub(crate) fn column<R>(
+    ui: &mut Ui,
+    width: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let layout = *ui.layout();
+    let down = egui::Layout::top_down(egui::Align::Min);
+    if layout.main_dir() != egui::Direction::LeftToRight
+        || layout.vertical_align() == egui::Align::Max
+    {
+        return ui.allocate_ui_with_layout(egui::vec2(width, 0.0), down, content);
+    }
+    if layout.main_wrap()
+        && ui.available_size_before_wrap().x < width
+        && ui.cursor().min.x > ui.max_rect().min.x + 0.5
+    {
+        ui.end_row();
+    }
+    let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(width, 0.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(down));
+    let inner = content(&mut child);
+    let used = child.min_rect();
+    ui.advance_cursor_after_rect(used);
+    let response = ui.interact(used, child.unique_id(), egui::Sense::hover());
+    egui::InnerResponse { inner, response }
+}
+
+/// [`galley`], wrapped to `room` where the layout of `ui` wraps text (a column or a wrapping
+/// row); one line in a plain row.
+pub(crate) fn wrapping_galley(
+    ui: &Ui,
+    text: impl Into<WidgetText>,
+    font: FontId,
+    room: f32,
+) -> Arc<Galley> {
+    if ui.wrap_mode() == egui::TextWrapMode::Extend {
+        return galley(ui, text, font);
+    }
+    text.into().into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        room.max(1.0),
+        egui::FontSelection::FontId(font),
+    )
 }
 
 #[cfg(feature = "conversation")]

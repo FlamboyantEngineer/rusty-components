@@ -451,7 +451,7 @@ impl<'a> PropertySection<'a> {
             );
             changed = response.clicked() && self.enabled && !filtering;
             trigger = Some(response);
-            level.draw(ui, id.with("content"), shown, &mut |ui| {
+            let mut draw = |ui: &mut Ui, framed: bool| {
                 let mut body = |ui: &mut Ui| {
                     if let Some(description) = &description {
                         // `.ui-property-section__description { margin-bottom: 8px }`.
@@ -464,7 +464,7 @@ impl<'a> PropertySection<'a> {
                     }
                     heading::with_section_level(ui, heading_level, |ui| content(ui));
                 };
-                if shown {
+                if framed {
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
                             left: 10,
@@ -479,7 +479,12 @@ impl<'a> PropertySection<'a> {
                 } else {
                     body(ui);
                 }
-            });
+            };
+            if shown {
+                level.draw(ui, id.with("content"), true, &mut |ui| draw(ui, true));
+            } else {
+                changed |= level.draw_collapsed(ui, id.with("content"), &mut draw);
+            }
         }
         let now_open = open != changed;
         if changed {
@@ -656,8 +661,8 @@ impl<'a> PropertyCard<'a> {
             let header_bottom = response.rect.max.y;
             trigger = Some(response);
             let width = ui.available_width();
-            level.draw(ui, id.with("body"), shown, &mut |ui| {
-                if shown {
+            let mut draw = |ui: &mut Ui, framed: bool| {
+                if framed {
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
                             left: 8,
@@ -672,7 +677,12 @@ impl<'a> PropertyCard<'a> {
                 } else {
                     content(ui);
                 }
-            });
+            };
+            if shown {
+                level.draw(ui, id.with("body"), true, &mut |ui| draw(ui, true));
+            } else {
+                changed |= level.draw_collapsed(ui, id.with("body"), &mut draw);
+            }
             let rect = Rect::from_min_max(top, pos2(top.x + width, ui.cursor().min.y));
             let stroke = Stroke::new(1.0, theme.border());
             let mut shapes = vec![Shape::rect_stroke(

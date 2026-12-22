@@ -94,9 +94,9 @@ impl<'a> Pagination<'a> {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Navigation)
             .accessibility_label(self.label.clone());
-        let mut response = row_scope(ui, builder, egui::Align::Center, |ui| {
+        let mut draw = |ui: &mut Ui| {
             // .ui-pagination__list { gap: 2px }
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
             let previous = ui.add(
                 Button::icon(Glyph::ChevronLeft, "Previous page")
                     .size(Size::Sm)
@@ -164,8 +164,14 @@ impl<'a> Pagination<'a> {
             if next.clicked() {
                 target = Some(current + 1);
             }
-        })
-        .response;
+        };
+        let mut response = if ui.layout().is_vertical() {
+            // .ui-pagination__list { flex-wrap: wrap } (RC-PAGINATION-1.6)
+            ui.scope_builder(builder, |ui| ui.horizontal_wrapped(draw))
+                .response
+        } else {
+            row_scope(ui, builder, egui::Align::Center, |ui| draw(ui)).response
+        };
         if let Some(page) = target {
             *self.page = page;
             response.mark_changed();

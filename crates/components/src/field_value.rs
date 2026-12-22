@@ -16,9 +16,8 @@ pub(crate) fn validation_shown(
     focus_within: bool,
 ) -> bool {
     let mode = crate::form::field_mode(ui, own);
-    let (mut shown, was_within): (bool, bool) = ui
-        .data(|data| data.get_temp(id.with("shown")))
-        .unwrap_or((false, false));
+    let (mut shown, was_within): (bool, bool) =
+        crate::form::kept(ui, id.with("shown")).unwrap_or((false, false));
     shown |= crate::form::starts_showing(mode, changed, was_within && !focus_within);
     ui.data_mut(|data| data.insert_temp(id.with("shown"), (shown, focus_within)));
     crate::form::shows(ui, mode, shown)
@@ -27,9 +26,8 @@ pub(crate) fn validation_shown(
 /// Whether a field's validation showed last frame, before this frame's edits.
 pub(crate) fn validation_was_shown(ui: &Ui, id: Id, own: Option<ValidationMode>) -> bool {
     let mode = crate::form::field_mode(ui, own);
-    let own_shown = ui
-        .data(|data| data.get_temp::<(bool, bool)>(id.with("shown")))
-        .is_some_and(|(shown, _)| shown);
+    let own_shown =
+        crate::form::kept::<(bool, bool)>(ui, id.with("shown")).is_some_and(|(shown, _)| shown);
     crate::form::shows(ui, mode, own_shown)
 }
 
@@ -271,6 +269,8 @@ pub(crate) struct PickRules<'r, T> {
     pub empty: &'r dyn Fn(&T) -> bool,
     /// The caller's and the control's own issues.
     pub issues: &'r dyn Fn(&T) -> Vec<crate::Issue>,
+    /// Work on the value still runs, such as an upload: the field is pending (`isPending`).
+    pub pending: bool,
 }
 
 /// Draws a field around a control that commits every pick, with the restore button after the
@@ -297,7 +297,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                                 options.required,
                                 (rules.empty)(value),
                                 (rules.issues)(value),
-                                false,
+                                rules.pending,
                             )
                         } else {
                             crate::Validation::hidden()

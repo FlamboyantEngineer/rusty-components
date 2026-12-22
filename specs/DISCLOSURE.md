@@ -15,6 +15,9 @@
 - **1.5** The trigger names a heading level, 3 by default.
 - **1.6** A disabled disclosure's trigger neither toggles nor takes focus; the panel keeps its
   state.
+- **1.7** A submit of the form around a collapsed disclosure checks the fields in its panel too:
+  the panel draws once out of sight, and the disclosure opens when the first field that blocks
+  is in it (RC-FORM-1.12). In an accordion that item then opens as if pressed.
 
 ## RC-DISCLOSURE-2 Header actions
 

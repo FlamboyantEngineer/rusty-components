@@ -28,8 +28,8 @@
 
 - **1.1** A `List` named by `name` of `ListItem`s, each named by its label, value and secondary
   line; an empty value keeps its row.
-- **1.2** Side by side (the default) labels share a max-content track beside the values; `stacked`
-  puts values under labels.
+- **1.2** Side by side (the default) labels share a max-content track beside the values, at most
+  half the column, in which a longer label wraps; `stacked` puts values under labels.
 - **1.3** `columns` 1 to 4 split the rows; below 704 px one column. `RowSpan` lets a row take
   several columns or the full width.
 

@@ -63,8 +63,12 @@ impl Spinner {
         self
     }
 
-    /// Paints the spinner into `rect` and asks for the next frame while it turns.
+    /// Paints the spinner into `rect` and asks for the next frame while it turns; out of view it
+    /// does neither (RC-MOTION-1.2).
     pub fn paint(self, ui: &Ui, rect: Rect) {
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
         let theme = Theme::of(ui);
         let color = self.color.unwrap_or_else(|| theme.text());
         let side = rect.width().min(rect.height());
@@ -114,9 +118,7 @@ impl Widget for Spinner {
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::ProgressIndicator, true, "Loading")
         });
-        if ui.is_rect_visible(rect) {
-            self.paint(ui, rect);
-        }
+        self.paint(ui, rect);
         response
     }
 }
@@ -134,8 +136,10 @@ pub struct ProgressBar {
 }
 
 impl ProgressBar {
-    /// A bar filled to `value`, from 0 to 1.
+    /// A bar filled to `value`, from 0 to 1; one that is no finite number, such as 0/0 with
+    /// nothing to do, is 0.
     pub fn new(value: f32) -> Self {
+        let value = if value.is_finite() { value } else { 0.0 };
         Self {
             value: Some(value.clamp(0.0, 1.0)),
             label: None,
@@ -196,18 +200,26 @@ impl Widget for ProgressBar {
             Size::Md => 6.0,
             Size::Lg => 8.0,
         };
-        let label = self.label.as_ref().map(|text| {
-            crate::common::galley(
-                ui,
-                text.as_str(),
-                theme.font(tokens.font_size_md, rusty_theme::Weight::Regular),
-            )
-        });
         let value_text = self.value.filter(|_| self.show_value).map(|value| {
             crate::common::galley(
                 ui,
-                format!("{:.0}%", value * 100.0),
+                // By the digits of the caller's number, not of its nearest f64.
+                crate::format::percent_with(value.to_string().parse().unwrap_or(0.0), 0),
                 theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+        });
+        // `grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px`: the label wraps in what
+        // the percentage leaves.
+        let label_width = value_text
+            .as_ref()
+            .map_or(width, |value| (width - value.size().x - 8.0).max(0.0));
+        let label = self.label.as_ref().map(|text| {
+            let font = theme.font(tokens.font_size_md, rusty_theme::Weight::Regular);
+            egui::WidgetText::from(text.as_str()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                label_width,
+                font,
             )
         });
         let head = label

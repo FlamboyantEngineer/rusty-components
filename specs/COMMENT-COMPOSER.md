@@ -105,7 +105,8 @@ each upload's state, as it reports submits.
   `insert_images`, on a line of their own at the caret. Image files dropped on the composer (by
   extension: png, jpg, jpeg, gif, webp, bmp, svg, avif) go in the same way under pending sources
   the composer names and reports in `images.dropped`; other files are counted in
-  `images.refused` and announced ("1 file is not an image this comment can take."). egui hands
+  `images.refused` and announced ("1 file is not an image this comment can take.").
+  RC-FILE-UPLOAD-2.9 says which widget of a page a drop goes to. egui hands
   over no pasted images, so paste is not ported.
 - **3.3** Uploads: until stored, an image's source is `pending_image_source(id)` and `uploads`
   reports it as an `ImageUpload` of that id: `Uploading(share)` shows a small progress bar named

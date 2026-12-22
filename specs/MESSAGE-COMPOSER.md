@@ -58,7 +58,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **3.2** Attaching files: with `accepts_files`, `ComposerControls::attach` draws the attach
   button (paper clip, "Attach files") that reports `attach` for the host's file chooser, and files
   dropped on the composer are reported in `dropped`; while files are dragged over it the frame is
-  dashed in the focus color over a tint.
+  dashed in the focus color over a tint. RC-FILE-UPLOAD-2.9 says which widget of a page a drop
+  goes to.
 - **3.3** Edit mode: `edit(key, text)` shows `text` in place of the draft (a new `key` starts
   again from its text), the frame is accented, the button is Save (a check) with the same chord,
   and Cancel before it and Escape report `cancelled`. Saving reports `saved` and leaves the draft

@@ -20,6 +20,7 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
 - **1.5** `slides_per_page` shows that many slides side by side with a hairline between them;
   `slides_per_move` (per page by default) sets a move; the last page starts at count − per page.
 - **1.6** `mount_slides(Visited)` renders a slide's content only once it has been shown.
+- **1.7** The parts stack in a row and in a grid cell too, no wider than the room there.
 
 ## RC-CAROUSEL-2 Keys and swiping
 

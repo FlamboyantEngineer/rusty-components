@@ -4,12 +4,12 @@
 use std::hash::Hash;
 
 use egui::{
-    Align, Color32, CornerRadius, Id, Layout, Painter, Rect, RichText, Shape, Stroke, StrokeKind,
-    Ui, accesskit, pos2, vec2,
+    Align, Color32, CornerRadius, Id, Layout, Painter, Rect, RichText, Sense, Shape, Stroke,
+    StrokeKind, Ui, accesskit, pos2, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
-use crate::strings;
+use crate::{common::column, strings};
 
 /// How serious an issue is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -224,6 +224,9 @@ pub struct FieldContext {
     pub size: Size,
     /// Whether the field is required.
     pub required: bool,
+    /// The reader pressed the field's label, which works the control as pressing it would
+    /// (RC-FIELD-1.10): a control that flips on a press flips. The field moves focus itself.
+    pub label_pressed: bool,
 }
 
 /// The help a field control keeps for its [`Field`]: the text and whether a help button shows
@@ -398,36 +401,50 @@ impl Field {
             label: self.label.clone(),
             size: self.size,
             required: self.required,
+            label_pressed: ui
+                .data_mut(|data| data.remove_temp::<bool>(id.with("label-pressed")))
+                .unwrap_or(false),
         };
         // `.ui-field { width: 280px; max-width: 100% }`.
         let width = self.width.unwrap_or(280.0).min(ui.available_width());
-        let inner =
-            ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                match self.layout {
-                    LabelLayout::LabelControl => {
-                        self.paint_label(ui, &theme);
-                        // `.ui-field__label { margin-bottom: 4px }`; shadcn's 8.
-                        ui.add_space(match theme.flavor {
-                            Flavor::Reference => 4.0,
-                            Flavor::Shadcn => 8.0,
-                        });
-                        self.control_column(ui, &theme, &context, control)
-                    }
-                    LabelLayout::ControlOnly => self.control_column(ui, &theme, &context, control),
-                    LabelLayout::LabelColonControl | LabelLayout::ControlLabel => {
-                        self.row(ui, &theme, &context, control)
-                    }
+        let inner = column(ui, width, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            match self.layout {
+                LabelLayout::LabelControl => {
+                    self.paint_label(ui, &theme, id);
+                    // `.ui-field__label { margin-bottom: 4px }`; shadcn's 8.
+                    ui.add_space(match theme.flavor {
+                        Flavor::Reference => 4.0,
+                        Flavor::Shadcn => 8.0,
+                    });
+                    self.control_column(ui, &theme, &context, control)
                 }
-            });
+                LabelLayout::ControlOnly => self.control_column(ui, &theme, &context, control),
+                LabelLayout::LabelColonControl | LabelLayout::ControlLabel => {
+                    self.row(ui, &theme, &context, control)
+                }
+            }
+        });
         let rect = inner.response.rect;
         let report = inner.inner;
+        let target = report.focus_id.or(report.control_id);
+        if let Some(target) = target {
+            let focusable = |target| {
+                ui.ctx()
+                    .read_response(target)
+                    .is_some_and(|control| control.sense.is_focusable())
+            };
+            if context.label_pressed && ui.is_enabled() && focusable(target) {
+                ui.memory_mut(|memory| memory.request_focus(target));
+            }
+            crate::form::reveal_field(ui, target, rect);
+        }
         crate::form::register(
             ui,
             crate::form::FormEntry {
                 label: self.label.clone(),
-                control_id: report.focus_id.or(report.control_id),
+                control_id: target,
                 shown: report.validation.clone(),
                 actual: report
                     .actual
@@ -459,7 +476,7 @@ impl Field {
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         ui.set_min_size(vec2(label_width, height));
-                        self.paint_label(ui, theme);
+                        self.paint_label(ui, theme, context.id);
                     },
                 );
             };
@@ -508,7 +525,7 @@ impl Field {
     }
 
     /// The label, with the required asterisk in the danger color (`margin-inline-start: 2px`).
-    fn paint_label(&self, ui: &mut Ui, theme: &Theme) {
+    fn paint_label(&self, ui: &mut Ui, theme: &Theme, id: Id) {
         // The label's line is as tall as its text: egui's interact height (a control's) would
         // push it down and away from the control (`.ui-field__label` has no min-height).
         let interact = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 0.0);
@@ -520,16 +537,25 @@ impl Field {
             } else {
                 self.label_text(theme).color(theme.disabled(theme.text()))
             };
-            ui.add(egui::Label::new(text).selectable(false));
+            // Pressable, but no Tab stop (RC-FIELD-1.10).
+            let label = egui::Label::new(text).selectable(false).sense(Sense::CLICK);
+            let mut pressed = ui.add(label).clicked();
             if self.required {
-                ui.add(
+                let star = ui.add(
                     egui::Label::new(
                         RichText::new("*")
                             .font(theme.control_font(self.size, Weight::Regular))
                             .color(theme.tokens.danger.color()),
                     )
-                    .selectable(false),
+                    .selectable(false)
+                    .sense(Sense::CLICK),
                 );
+                pressed |= star.clicked();
+            }
+            if pressed {
+                // The control may be drawn already: it hears of the press at the next pass.
+                ui.data_mut(|data| data.insert_temp(id.with("label-pressed"), true));
+                ui.ctx().request_repaint();
             }
         });
         ui.spacing_mut().interact_size.y = interact;

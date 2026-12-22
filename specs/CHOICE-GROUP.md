@@ -18,6 +18,7 @@ in place of a choice's root).
   `size` sizes the rings, the rows and the type.
 - **1.5** A ring thickens from 1 px to 30% of its size as its choice is picked and thins back as
   it is unpicked, over `--ref-duration-fast` (`transition: border-width`, [MOTION](MOTION.md)).
+- **1.6** A choice's label wraps within the group, making its row taller.
 
 ## RC-CHOICE-GROUP-2 Accessibility and keyboard
 

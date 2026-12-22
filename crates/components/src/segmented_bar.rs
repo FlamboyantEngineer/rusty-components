@@ -2,7 +2,6 @@
 //! every segment's label, count and share (RC-SEGMENTED-BAR-1 to RC-SEGMENTED-BAR-4).
 
 use std::f32::consts::TAU;
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use egui::{
@@ -160,36 +159,12 @@ pub fn format_count(value: f64) -> String {
     if !value.is_finite() {
         return "∞".to_owned();
     }
-    let rounded = (value * 1000.0).round() / 1000.0;
-    let whole = rounded.trunc();
-    let digits = format!("{whole:.0}");
-    let mut grouped = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 && digit != '-' {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    let fraction = (rounded - whole).abs();
-    if fraction > 0.0 {
-        let text = format!("{fraction:.3}");
-        let _ = write!(
-            grouped,
-            "{}",
-            text.trim_start_matches('0').trim_end_matches('0')
-        );
-    }
-    grouped
+    crate::format::fixed(value, 3, true)
 }
 
 /// A share as a percentage with at most one decimal (RC-SEGMENTED-BAR-1.4).
 pub fn format_share(share: f64) -> String {
-    let tenths = (share * 1000.0).round() / 10.0;
-    if tenths.fract() == 0.0 {
-        format!("{tenths:.0}%")
-    } else {
-        format!("{tenths:.1}%")
-    }
+    crate::format::percent_with(share, 1)
 }
 
 type Format = Box<dyn Fn(f64) -> String>;

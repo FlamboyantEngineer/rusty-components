@@ -377,17 +377,15 @@ impl<'a> Outline<'a> {
         };
         let theme = Theme::of(ui);
         let outer = ui.available_rect_before_wrap();
-        let result = ui
-            .scope(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
-                if headings.is_empty() {
-                    self.show_empty(ui);
-                    return (None, None);
-                }
-                self.show_entries(ui, id, &mut state, current.as_deref(), &theme)
-            })
-            .inner;
-        let (followed, expanded_change) = result;
+        let drawn = crate::common::column(ui, outer.width(), |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0; // .ui-outline__list gap
+            if headings.is_empty() {
+                self.show_empty(ui);
+                return (None, None);
+            }
+            self.show_entries(ui, id, &mut state, current.as_deref(), &theme)
+        });
+        let (followed, expanded_change) = drawn.inner;
         if let Some(followed) = &followed {
             state.current = Some(followed.clone());
             state.hold_tracking = true;
@@ -396,7 +394,8 @@ impl<'a> Outline<'a> {
         if let (Some(target), Some((key, _))) = (self.current.as_deref_mut(), &current_change) {
             *target = Some(key.clone());
         }
-        let rect = outer.with_max_y(ui.min_rect().max.y.max(outer.min.y));
+        let used = drawn.response.rect;
+        let rect = outer.with_min_y(used.min.y).with_max_y(used.max.y);
         let response = ui.interact(rect, id, Sense::hover());
         let busy = self.loading;
         let label = self.label.clone();

@@ -3,11 +3,13 @@
 ## RC-CHECKBOX-1 Checkbox
 
 - **1.1** A box before its label flips its bound value on click and on Space once focused; role
-  checkbox.
+  checkbox. Enter leaves it, and submits the form around it (RC-FORM-1.9).
 - **1.2** Checked and mixed fill the box with the accent and draw a check or a dash; invalid
-  borders it in danger; hover borders it in accent ink. Box sizes follow `--ref-mark-size-*`.
+  borders it in danger, and assistive technology reads both states; hover borders it in accent ink. Box sizes follow `--ref-mark-size-*`.
 - **1.3** In a row, a checkbox placed right after another checkbox starts 16 px after it
   (`.ui-checkbox + .ui-checkbox`); switches do the same after a switch.
+- **1.4** The label of a checkbox, a radio or a switch wraps in a column and in a wrapping row,
+  making the row taller with the mark at its middle; in a plain row it stays on one line.
 
 ## RC-CHOICE-1 Radio
 
@@ -15,7 +17,8 @@
 
 ## RC-SWITCH-1 Switch
 
-- **1.1** A track with a sliding thumb flips its bound value on click; role switch. Tracks are
+- **1.1** A track with a sliding thumb flips its bound value on click and on Space; role switch. Enter
+  submits the form around it, as on a checkbox. Tracks are
   22×12, 26×14, 30×18 and 34×20 px with 6, 8, 10 and 12 px thumbs; the thumb slides over
   `--ref-duration-fast`.
 
@@ -26,7 +29,9 @@
   and Up back, wrapping, and focus follows the choice.
 - **1.3** Segments are equal by default (`sizing="equal"`): in a column the group takes the whole
   width and shares it evenly, in a row every segment takes the widest label's width.
-  `equal(false)` sizes each segment to its label.
+  `equal(false)` sizes each segment to its label, in a narrower column in proportion. A label
+  longer than its share ends in an ellipsis; the segment is still named by all of it.
+- **1.7** The group is one Tab stop: the focused segment, else the selected one, else the first.
 - **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
   label, which shows in a tooltip on hover and keyboard focus.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over

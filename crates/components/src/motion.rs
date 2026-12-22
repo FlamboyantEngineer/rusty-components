@@ -73,11 +73,21 @@ pub(crate) fn phase(ctx: &Context, period: f32) -> f32 {
 pub(crate) trait Tweenable: Copy + PartialEq + Send + Sync + 'static {
     /// The value `t` of the way from `self` to `to`.
     fn lerp(self, to: Self, t: f32) -> Self;
+
+    /// Whether the two are one target. Two NaN are, unlike by `==`: a target that never equals
+    /// itself would start a new transition every frame.
+    fn is_same(self, other: Self) -> bool {
+        self == other
+    }
 }
 
 impl Tweenable for f32 {
     fn lerp(self, to: Self, t: f32) -> Self {
         self + (to - self) * t
+    }
+
+    fn is_same(self, other: Self) -> bool {
+        self.to_bits() == other.to_bits() || (self.is_nan() && other.is_nan())
     }
 }
 
@@ -87,6 +97,13 @@ impl Tweenable for Rect {
             pos2(self.min.x.lerp(to.min.x, t), self.min.y.lerp(to.min.y, t)),
             pos2(self.max.x.lerp(to.max.x, t), self.max.y.lerp(to.max.y, t)),
         )
+    }
+
+    fn is_same(self, other: Self) -> bool {
+        self.min.x.is_same(other.min.x)
+            && self.min.y.is_same(other.min.y)
+            && self.max.x.is_same(other.max.x)
+            && self.max.y.is_same(other.max.y)
     }
 }
 
@@ -137,7 +154,7 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
         }
     };
     let tween = match stored {
-        Some(tween) if tween.to == target => tween,
+        Some(tween) if tween.to.is_same(target) => tween,
         Some(tween) => Tween {
             from: at(&tween),
             to: target,
@@ -149,11 +166,11 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
             start: now,
         },
     };
-    if stored.is_none_or(|stored| stored.to != target) {
+    if stored.is_none_or(|stored| !stored.to.is_same(target)) {
         keep_drawn(ctx, id, tween);
     }
     let value = at(&tween);
-    if value != target {
+    if !value.is_same(target) {
         ctx.request_repaint();
     }
     value
@@ -304,6 +321,27 @@ mod tests {
         // CSS `ease` is ahead of linear in the middle; `ease-out` more so early on.
         assert!(Ease::Smooth.at(0.5) > 0.75);
         assert!(Ease::Out.at(0.25) > 0.35);
+    }
+
+    // RC-MOTION-1.1: a target that is no number comes to rest instead of starting anew each frame.
+    #[test]
+    fn a_nan_target_comes_to_rest() {
+        let ctx = Context::default();
+        for time in [0.0, 1.0, 2.0, 3.0] {
+            let input = egui::RawInput {
+                time: Some(time),
+                ..egui::RawInput::default()
+            };
+            let mut stored = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                let id = Id::unique("nan");
+                let _ = tween(ui.ctx(), id, f32::NAN, 0.1, Ease::Smooth);
+                stored =
+                    ui.data(|data| data.get_temp::<Tween<f32>>(id.with("rusty-components/tween")));
+            });
+            output.textures_delta.clear();
+            assert_eq!(stored.map(|tween| tween.start), Some(0.0));
+        }
     }
 
     #[test]

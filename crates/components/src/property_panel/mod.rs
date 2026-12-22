@@ -362,6 +362,26 @@ impl Level {
         }
     }
 
+    /// Draws the content of a collapsed part, `body` being what it draws while open. Usually
+    /// `content` alone reports, invisibly; while a form checks its fields, `body` draws unseen
+    /// and the part opens when this returns true (RC-FORM-1.12).
+    pub fn draw_collapsed(
+        &self,
+        ui: &mut Ui,
+        salt: Id,
+        body: &mut dyn FnMut(&mut Ui, bool),
+    ) -> bool {
+        if !crate::form::collapsed(ui) {
+            self.draw(ui, salt, false, &mut |ui| body(ui, false));
+            return false;
+        }
+        let builder = UiBuilder::new()
+            .id_salt(salt)
+            .layout(Layout::top_down(Align::Min))
+            .ui_stack_info(UiStackInfo::default().with_tag_value(SCOPE_TAG, self.inner.clone()));
+        crate::form::unseen(ui, builder, &mut |ui| body(ui, true))
+    }
+
     /// Ends the level: keeps what its parts reported for the next frame, asking for another pass
     /// when it changed, and returns it.
     pub fn finish(self, ui: &Ui) -> Tally {

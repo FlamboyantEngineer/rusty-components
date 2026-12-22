@@ -647,7 +647,13 @@ impl Widget for Separator {
         let height = label.as_ref().map_or(1.0, |galley| galley.size().y) + self.spacing * 2.0;
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        crate::common::access::widget_info(&response, &|| WidgetInfo::new(Role::Splitter));
+        // Decoration: AccessKit has no static separator, only the movable bar between panes
+        // (RC-SEPARATOR-1.2). A label is text.
+        if let Some(text) = &self.label {
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::labeled(Role::Label, true, text)
+            });
+        }
         let y = rect.center().y;
         match label {
             None => {

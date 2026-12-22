@@ -388,12 +388,10 @@ impl<'a> TagsInput<'a> {
         let memory_id = context.id.with("tags");
         let input_id = context.control_id;
         let tags_id = context.id.with("tag-list");
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    committed: Some(self.value.clone()),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
+            committed: Some(self.value.clone()),
+            ..Memory::default()
+        });
         let committed = self.committed.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             <[String]>::to_vec,

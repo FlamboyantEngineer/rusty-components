@@ -416,7 +416,7 @@ impl DateTimeField<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("date-time");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let editable = self.options.enabled && !self.options.read_only && ui.is_enabled();
         let disabled = !self.options.enabled || !ui.is_enabled();
         let cycle = self.hour_cycle;
