@@ -1659,6 +1659,46 @@ fn rc_chat_2_4_edit_and_reply_focus_the_composer() {
     }
 }
 
+// RC-CHAT-2.1, RC-CHAT-2.4: Edit needs written text, and ends when the message has none left.
+#[test]
+fn rc_chat_2_4_edit_needs_written_text() {
+    let mut messages = conversation();
+    messages.push(ChatMessageData::new(
+        "m3",
+        Some("me"),
+        "2026-03-02T09:55:00Z",
+        vec![ChatPart::Code(rusty_components::ChatCodePart {
+            id: Some("code".to_owned()),
+            code: "echo ready".to_owned(),
+            ..rusty_components::ChatCodePart::default()
+        })],
+    ));
+    let code = messages[2].parts.clone();
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(4);
+    harness
+        .query_all_by(|node| {
+            let shows = |text: Option<String>| text.is_some_and(|t| t.contains("echo ready"));
+            shows(node.label()) || shows(node.value())
+        })
+        .last()
+        .expect("the code")
+        .hover();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Delete");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Edit")
+            .is_none()
+    );
+
+    act_on(&mut harness, "I will bring it.", "Edit");
+    harness.get_by_label("Editing your message");
+    harness.state_mut().messages[1].parts = code;
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Editing your message").is_none());
+}
+
 /// A chat of `messages` in New York's time, without a composer.
 fn zoned(messages: Vec<ChatMessageData>) -> Harness<'static, Vec<ChatMessageData>> {
     Harness::builder()

@@ -393,7 +393,7 @@ fn actions_of<'m>(
     if !assistant && offered {
         actions = actions
             .react(commands.react)
-            .edit(commands.edit && composer && sent && has_text)
+            .edit(commands.edit && composer && sent && has_written_text(message))
             .delete(commands.delete && sent);
     }
     actions

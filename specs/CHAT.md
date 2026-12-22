@@ -83,7 +83,7 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **2.1** Offered, never on a deleted message or a notice: Copy (`copies`, on by default) and
   the ratings (`feedback(reasons)`, an assistant's messages) once complete; Reply (`replies`,
   with a composer: every message between people, complete messages with text in an assistant
-  chat); between people, React (`reacts`), Edit (`edits`, the reader's messages with text) and
+  chat); between people, React (`reacts`), Edit (`edits`, the reader's messages with written text) and
   Delete (`deletes`, the reader's messages). Each comes as the bar and the context menu.
 - **2.2** Copy reports `copied`; a rating reports `feedback`; reactions show whoever reacted,
   named by participants, and between people with `reacts` a chip toggle or React reports
@@ -98,7 +98,7 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **2.4** Edit, or Up in the empty composer between people (the reader's last message with
   text), puts the composer in edit mode with the message's first text part under "Editing your
   message"; Save reports `edited` and the edit ends once accepted; Cancel or Escape leaves it,
-  and so does the message leaving or being deleted. Edit moves focus to
+  and so does the message leaving, being deleted or keeping no written text. Edit moves focus to
   the composer as Reply does. A reply, an edit and a queued edit take each other's place.
 - **2.5** Delete reports `deleted` once the reader confirms.
 - **2.6** `message_menu_icons` sets the context menu's icons by command (Copy, Good response,

@@ -1427,7 +1427,12 @@ impl<'a> Chat<'a> {
         if state.reply_to.as_ref().is_some_and(|id| !present(id)) {
             state.reply_to = None;
         }
-        if state.editing.as_ref().is_some_and(|id| !present(id)) {
+        let editable = |id: &String| {
+            self.messages
+                .iter()
+                .any(|m| &m.id == id && !m.deleted && editable_text(m).is_some())
+        };
+        if state.editing.as_ref().is_some_and(|id| !editable(id)) {
             state.editing = None;
         }
         if !self.composer {
