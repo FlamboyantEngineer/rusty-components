@@ -12,7 +12,7 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
-use crate::layout::{finite_area, length_or};
+use crate::layout::{bound, finite_area, length_or};
 use crate::overlay::Edge;
 use crate::split::{KeyStep, drag_travel, paint_handle};
 use crate::tabs::Tabs;
@@ -254,14 +254,14 @@ impl<'a> DockPanel<'a> {
 
     /// The size at first (320 by default).
     pub fn default_size(mut self, size: f32) -> Self {
-        self.default_size = size;
+        self.default_size = length_or(size, self.default_size);
         self
     }
 
     /// The smallest and largest size (200 and 640 by default).
     pub fn size_range(mut self, range: std::ops::RangeInclusive<f32>) -> Self {
-        self.min_size = *range.start();
-        self.max_size = *range.end();
+        self.min_size = length_or(*range.start(), self.min_size);
+        self.max_size = bound(*range.end()).unwrap_or(self.max_size);
         self
     }
 

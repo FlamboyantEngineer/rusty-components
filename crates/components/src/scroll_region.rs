@@ -228,13 +228,13 @@ impl ScrollRegion {
 
     /// The tallest the viewport gets.
     pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = Some(height);
+        self.max_height = crate::layout::bound(height);
         self
     }
 
     /// The widest the viewport gets.
     pub fn max_width(mut self, width: f32) -> Self {
-        self.max_width = Some(width);
+        self.max_width = crate::layout::bound(width);
         self
     }
 
@@ -690,6 +690,9 @@ fn fade(painter: &egui::Painter, rect: Rect, side: Side, depth: f32, shade: Colo
     painter.add(mesh);
 }
 
+/// The tallest overview drawn, in pixels, which the spans take memory for.
+const MAX_OVERVIEW: f32 = 16_384.0;
+
 /// The overview's painted spans over `height` pixels for content `content_height` tall: each
 /// layer's lowest-priority marker per pixel, layers mixed equally in name order, adjacent pixels
 /// of one color joined (RC-SCROLL-REGION-3.2, RC-SCROLL-REGION-3.3).
@@ -698,6 +701,10 @@ pub fn overview_segments(
     content_height: f32,
     height: f32,
 ) -> Vec<((f32, f32), Color32)> {
+    // A bar no screen shows, or of a height still unknown (infinite in a grid cell), has no marks.
+    if !(height <= MAX_OVERVIEW && content_height.is_finite()) {
+        return Vec::new();
+    }
     let pixels = height.max(0.0).floor() as usize;
     if pixels == 0 || content_height <= 0.0 {
         return Vec::new();

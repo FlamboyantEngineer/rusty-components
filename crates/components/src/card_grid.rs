@@ -108,7 +108,7 @@ impl CardGrid {
 
     /// The gap between cards.
     pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap;
+        self.gap = crate::layout::length_or(gap, self.gap);
         self
     }
 

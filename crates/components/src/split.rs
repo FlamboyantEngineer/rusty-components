@@ -9,7 +9,7 @@ use egui::{
 use rusty_theme::{Size, Theme, radius};
 
 use crate::common::{focus_visible, memory, paint_focus_inset};
-use crate::layout::finite_area;
+use crate::layout::{finite_area, length_or};
 
 /// Which way panes are laid out: side by side or stacked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -208,8 +208,9 @@ impl<'a> ResizeHandle<'a> {
 
     /// The bounds of the value.
     pub fn range(mut self, range: std::ops::RangeInclusive<f32>) -> Self {
-        self.min = *range.start();
-        self.max = *range.end();
+        let known = |end: f32, fallback: f32| if end.is_nan() { fallback } else { end };
+        self.min = known(*range.start(), self.min);
+        self.max = known(*range.end(), self.max);
         self
     }
 
@@ -269,21 +270,25 @@ impl egui::Widget for ResizeHandle<'_> {
         let (rect, mut response) = ui.allocate_exact_size(desired, Sense::click_and_drag());
         let sign = if self.reversed { -1.0 } else { 1.0 };
         let (min, max) = (self.min, self.max.max(self.min));
+        // A value that is no number is resized from the least size.
+        let now = if self.value.is_finite() {
+            *self.value
+        } else {
+            min
+        };
         let start_id = response.id.with("start");
         if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(start_id, *self.value));
+            ui.data_mut(|data| data.insert_temp(start_id, now));
         }
         let mut next = None;
         if response.dragged() {
-            let start: f32 = ui
-                .data(|data| data.get_temp(start_id))
-                .unwrap_or(*self.value);
+            let start: f32 = ui.data(|data| data.get_temp(start_id)).unwrap_or(now);
             next = drag_travel(ui, axis).map(|travel| start + sign * travel * self.units_per_pixel);
         }
         if response.has_focus() {
             let step = key_step(ui, response.id, axis, self.extent, 0.05, 0.01);
             match step {
-                Some(KeyStep::By(step)) => next = Some(*self.value + sign * step),
+                Some(KeyStep::By(step)) => next = Some(now + sign * step),
                 Some(KeyStep::ToMin) => next = Some(min),
                 Some(KeyStep::ToMax) => next = Some(max),
                 Some(KeyStep::Toggle) | None => {}
@@ -295,7 +300,7 @@ impl egui::Widget for ResizeHandle<'_> {
         }
         if let Some(next) = next {
             let next = next.clamp(min, max);
-            if (next - *self.value).abs() > f32::EPSILON {
+            if (next - now).abs() > f32::EPSILON || !self.value.is_finite() {
                 *self.value = next;
                 response.mark_changed();
             }
@@ -370,19 +375,19 @@ impl Pane {
 
     /// The pane's size at first, in its unit.
     pub fn default_size(mut self, size: f32) -> Self {
-        self.default_size = Some(size);
+        self.default_size = Some(size).filter(|size| is_size(size));
         self
     }
 
     /// The smallest size, in the pane's unit.
     pub fn min(mut self, min: f32) -> Self {
-        self.min = Some(min);
+        self.min = Some(min).filter(|min| is_size(min));
         self
     }
 
     /// The largest size, in the pane's unit.
     pub fn max(mut self, max: f32) -> Self {
-        self.max = Some(max);
+        self.max = Some(max).filter(|max| is_size(max));
         self
     }
 
@@ -395,7 +400,7 @@ impl Pane {
 
     /// The size a collapsed pane keeps, in its unit (0 by default; a rail keeps some).
     pub fn collapsed_size(mut self, size: f32) -> Self {
-        self.collapsed_size = size;
+        self.collapsed_size = length_or(size, 0.0);
         self
     }
 
@@ -1073,6 +1078,7 @@ pub fn fixed_split(
 ) {
     let theme = Theme::of(ui);
     let axis = orientation.axis();
+    let gap = length_or(gap, 0.0);
     let outer = finite_area(ui);
     let length = outer.size()[axis] - gap;
     let second = ratio.second(length, axis).min(length);

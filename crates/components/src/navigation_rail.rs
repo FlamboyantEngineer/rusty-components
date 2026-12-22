@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::layout::{bound, finite_area, length_or};
 use crate::{
     Badge, Button, Glyph, Orientation, ResizeHandle, Variant,
     common::{focus_visible, galley, paint_focus_inset},
@@ -379,8 +380,8 @@ impl<'a> NavigationRail<'a> {
 
     /// The bounds of a resizable rail's width.
     pub fn width_range(mut self, range: std::ops::RangeInclusive<f32>) -> Self {
-        self.min_width = *range.start();
-        self.max_width = *range.end();
+        self.min_width = length_or(*range.start(), self.min_width);
+        self.max_width = bound(*range.end()).unwrap_or(self.max_width);
         self
     }
 
@@ -402,13 +403,14 @@ impl<'a> NavigationRail<'a> {
         let theme = Theme::of(ui);
         let collapsed = *self.collapsed;
         let mut width = self.width.as_deref().copied().unwrap_or(RAIL_WIDTH);
+        width = length_or(width, RAIL_WIDTH);
         width = width.clamp(self.min_width, self.max_width.max(self.min_width));
         let shown_width = if collapsed {
             RAIL_COLLAPSED_WIDTH
         } else {
             width
         };
-        let available = crate::layout::finite_area(ui);
+        let available = finite_area(ui);
         let rect = Rect::from_min_size(available.min, vec2(shown_width, available.height()));
         ui.painter().rect_filled(rect, 0.0, theme.surface());
         let memory: RailMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();

@@ -2,7 +2,7 @@
 //! splits, docks, scroll regions, carousels and rails (`specs/CHOICE.md`, `specs/SPLIT.md`,
 //! `specs/SPLIT-TABS.md`, `specs/DOCK-PANEL.md`, `specs/SCROLL-REGION.md`, `specs/CAROUSEL.md`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Ui, Vec2, pos2, vec2};
 use egui_kittest::{
@@ -13,13 +13,15 @@ use rusty_components::{
     ActivityKind, ApprovalDecision, BooleanField, Button, Carousel, ChatToolCall, Choice,
     ChoiceGroup, CodeBlock, CodeEditor, CodeWrap, Columns, CommentAuthor, CommentThread,
     Disclosure, DockPane, DockPanel, DockPosition, DockState, DropPosition, EditorStep, FileField,
-    FileFieldItem, FileUpload, FileUploadItem, FileUploadMove, Grid, ImageHotspots, LinkedChannel,
-    LinkedLineChart, ListView, ListViewEntry, ListViewItem, LoadMore, NavigationRail, Orientation,
-    Pane, PropertyRow, RailItem, RatingField, Ratio, ReplyOptions, ResizeHandle, ScrollRegion,
-    ScrollbarMode, SignaturePad, SignatureValue, SplitState, SplitTabs, SplitTabsNode, SplitView,
-    Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, ThreadActivity, ThreadComment,
-    ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, ToolApproval, ToolCallData,
-    ToolCallStatus, ZoomControl, fixed_split,
+    FileFieldItem, FileUpload, FileUploadItem, FileUploadMove, Grid, GridSize, ImageHotspots,
+    LinkedChannel, LinkedLineChart, ListView, ListViewEntry, ListViewItem, LoadMore,
+    NavigationRail, Orientation, PageItem, Pane, PropertyRow, RailItem, RatingField, Ratio,
+    RelativeTime, ReplyOptions, ResizeHandle, ScrollRegion, ScrollbarMode, SignaturePad,
+    SignatureValue, Skeleton, SnippetContext, Spinner, SplitState, SplitTabs, SplitTabsNode,
+    SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, Textarea, ThreadActivity,
+    ThreadComment, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, ToolApproval,
+    ToolCallData, ToolCallStatus, ZoomControl, build_search_snippet, describe_relative_time,
+    fixed_split, move_grid_size, overview_segments, pagination_items,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -1445,4 +1447,113 @@ fn rotation_turns_pages_when_they_are_due() {
     assert_eq!(*harness.state(), 1, "a whole interval after the pause");
     harness.run_steps(30);
     assert_eq!(*harness.state(), 2);
+}
+
+// RC-LAYOUT-1.6: sizes that are no numbers, or negative, fall back to a widget's defaults.
+#[test]
+fn sizes_that_are_no_numbers_fall_back() {
+    for bad in [f32::NAN, -5.0, f32::NEG_INFINITY] {
+        let mut harness = app(800.0, 600.0, (7.0, bad), move |ui, (value, width)| {
+            ui.add(
+                ResizeHandle::new(value, Orientation::Horizontal)
+                    .range(f32::NAN..=f32::NAN)
+                    .label("Handle"),
+            );
+            ui.add(Spinner::new().size(bad));
+            ui.add(Skeleton::new().size(Vec2::splat(bad)));
+            ui.add(RelativeTime::new("2026-12-14", 1_765_800_000.0).font_size(bad));
+            ui.add(
+                Textarea::new(&mut "text".to_owned())
+                    .label("Notes")
+                    .width(bad),
+            );
+            ScrollRegion::new("log")
+                .max_height(bad)
+                .show(ui, |ui| ui.label("line"));
+            fixed_split(ui, Orientation::Horizontal, Ratio::Equal, bad, |ui, _| {
+                ui.allocate_space(vec2(5.0, 5.0));
+            });
+            NavigationRail::new("rail", "Places", &mut false)
+                .resizable(width)
+                .width_range(bad..=bad)
+                .show(ui, |_| ());
+        });
+        harness.get_by_label("Handle").focus();
+        harness.run_steps(2);
+        harness.key_press(Key::ArrowRight);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().0,
+            12.0,
+            "{bad}: the range of a handle by default"
+        );
+
+        let mut harness = app(800.0, 600.0, Rect::NOTHING, move |ui, rect| {
+            *rect = DockPanel::new("dock", "Files")
+                .size_range(bad..=bad)
+                .default_size(bad)
+                .pane(DockPane::new("a", "Alpha"))
+                .show(ui, |_| ())
+                .rect;
+        });
+        assert_eq!(harness.state().width(), 320.0, "{bad}: dock");
+        harness.run_steps(1);
+
+        let _ = app(800.0, 600.0, (), move |ui, ()| {
+            let pane = |id: &str| {
+                Pane::percent(id)
+                    .default_size(bad)
+                    .min(bad)
+                    .max(bad)
+                    .collapsed_size(bad)
+            };
+            SplitView::new("s")
+                .pane(pane("a"))
+                .pane(pane("b"))
+                .show(ui, |ui, id| {
+                    ui.label(id);
+                });
+        });
+    }
+}
+
+// RC-SPLIT-TABS-1.1, RC-SCROLL-REGION-3.2, RC-LAYOUT-1.4: the functions a host calls itself take
+// any argument.
+#[test]
+fn helpers_take_edge_arguments() {
+    let mut empty = SplitTabsNode::<i32>::split("s", Orientation::Horizontal, Vec::new());
+    assert!(!empty.remove_tabs(&[1]));
+
+    let none = GridSize::new(0, 0);
+    let huge = GridSize::new(usize::MAX, usize::MAX);
+    let one = Some(GridSize::new(1, 1));
+    assert_eq!(move_grid_size(none, Key::ArrowDown, false, none), one);
+    assert_eq!(
+        move_grid_size(huge, Key::ArrowDown, false, huge),
+        Some(huge)
+    );
+
+    let layers = BTreeMap::from([("a".to_owned(), vec![])]);
+    for (content, height) in [(10.0, f32::INFINITY), (10.0, 1e12), (f32::NAN, 10.0)] {
+        assert_eq!(overview_segments(&layers, content, height), []);
+    }
+
+    let all = SnippetContext {
+        before: usize::MAX,
+        after: usize::MAX,
+    };
+    let snippet = build_search_snippet("hello world", 6..11, all);
+    assert!(!snippet.start_omitted && !snippet.end_omitted);
+
+    let pages = pagination_items(usize::MAX, usize::MAX);
+    assert_eq!(pages.last(), Some(&PageItem::Page(usize::MAX)));
+    let _ = describe_relative_time("2026-12-14T10:00:00Z", 1e300, i64::MAX, 7);
+
+    let harness = app(300.0, 200.0, (), |ui, ()| {
+        Grid::new(Columns::Count(usize::MAX)).show(ui, |grid| {
+            grid.cell(|ui| ui.label("one"));
+            grid.cell_span(usize::MAX, |ui| ui.label("two"));
+        });
+    });
+    harness.get_by_label("two");
 }

@@ -117,19 +117,19 @@ pub fn describe_relative_time(
     fallback_after_days: i64,
 ) -> Option<RelativeDescription> {
     let value = parse(value)?;
-    let now_local = now.floor() as i64 + utc_offset;
+    let now_local = (now.floor() as i64).saturating_add(utc_offset);
     let today = now_local.div_euclid(86_400);
     let (day, absolute, instant) = match value {
         Value::Date(date) => (date.days(), date.medium(), None),
         Value::DateTime { seconds, offset } => {
             // A value with an offset reads on the local day of its instant.
             let local = if offset.is_some() {
-                seconds + utc_offset
+                seconds.saturating_add(utc_offset)
             } else {
                 seconds
             };
             let date = Date::from_days(local.div_euclid(86_400));
-            let utc = local - utc_offset;
+            let utc = local.saturating_sub(utc_offset);
             (
                 date.days(),
                 format!("{}, {}", date.medium(), clock(local)),
@@ -293,7 +293,7 @@ impl RelativeTime {
 
     /// The type size; the body size by default.
     pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size);
+        self.font_size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
         self
     }
 }

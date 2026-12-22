@@ -24,6 +24,8 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   A widget that fills its space (a split, a resize handle, split tabs, a dock panel, a navigation
   rail) takes the window's height there, so what follows it stays on the page; give it a height of
   its own (`ui.allocate_ui`) for another.
+- **1.6** A size, gap, bound or offset that is no number, or a negative length, counts as not
+  given: the widget keeps its default, since hosts work sizes out and read saved ones back.
 
 ## RC-LAYOUT-2 Rows of controls
 

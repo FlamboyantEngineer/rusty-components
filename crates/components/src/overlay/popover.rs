@@ -96,13 +96,13 @@ impl Popover {
 
     /// The distance from the trigger.
     pub fn offset(mut self, offset: f32) -> Self {
-        self.offset = Some(offset);
+        self.offset = Some(offset).filter(|offset| offset.is_finite());
         self
     }
 
     /// The shift along the side.
     pub fn cross_offset(mut self, offset: f32) -> Self {
-        self.cross_offset = offset;
+        self.cross_offset = if offset.is_finite() { offset } else { 0.0 };
         self
     }
 

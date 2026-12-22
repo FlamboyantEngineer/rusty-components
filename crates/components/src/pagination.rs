@@ -34,7 +34,7 @@ pub fn pagination_items(page: usize, page_count: usize) -> Vec<PageItem> {
     // page shows that page instead.
     let last_middle = count - 2;
     let start = current.saturating_sub(1).clamp(3, last_middle - 2);
-    let end = (current + 1).clamp(5, last_middle);
+    let end = current.saturating_add(1).clamp(5, last_middle);
     let mut items = vec![PageItem::Page(1)];
     items.push(if start > 3 {
         PageItem::Gap

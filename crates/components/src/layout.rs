@@ -31,6 +31,11 @@ pub(crate) fn length_or(value: f32, fallback: f32) -> f32 {
     }
 }
 
+/// `value` when it can bound a length (0 to infinity), else `None`.
+pub(crate) fn bound(value: f32) -> Option<f32> {
+    (value >= 0.0).then_some(value)
+}
+
 /// One step of the layout spacing scale, used for gaps and gutters (RC-LAYOUT-1.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Space {
@@ -335,7 +340,7 @@ impl GridUi<'_> {
     /// Adds a cell `span` columns wide; a span past the row's end starts a new row.
     pub fn cell_span<R>(&mut self, span: usize, content: impl FnOnce(&mut Ui) -> R) -> R {
         let span = span.clamp(1, self.count);
-        if self.next + span > self.count {
+        if span > self.count.saturating_sub(self.next) {
             self.next = 0;
             self.row_top = self.row_bottom + self.gap;
         }

@@ -54,7 +54,7 @@ impl Skeleton {
 
     /// Its size, in place of the shape's own.
     pub fn size(mut self, size: Vec2) -> Self {
-        self.size = Some(size);
+        self.size = Some(size).filter(|size| size.is_finite() && size.min_elem() >= 0.0);
         self
     }
 

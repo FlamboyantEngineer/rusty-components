@@ -206,8 +206,9 @@ pub fn build_search_snippet(
     let mut snippet_end = end;
     let mut near_start = start;
     if context.before > 0 || context.after > 0 {
-        let from = back_chars(source, start, context.before * 2).unwrap_or(0);
-        let to = forward_chars(source, end, context.after * 2).unwrap_or(source.len());
+        let from = back_chars(source, start, context.before.saturating_mul(2)).unwrap_or(0);
+        let to =
+            forward_chars(source, end, context.after.saturating_mul(2)).unwrap_or(source.len());
         let window = widen_window(source, from, to);
         let segments = segment_words(source, &window);
         snippet_start = if context.before == 0 {
