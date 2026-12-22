@@ -83,7 +83,8 @@ pub enum PivotSortTarget {
     Rows,
     /// A value's aggregates.
     Value {
-        /// The value's `id`, or its field when it has none.
+        /// The value's `id`, or its field when it has none; further values of the same name add
+        /// their place among them (`boxes`, then `boxes#2`).
         value: String,
         /// The column key path whose aggregates sort, outermost field first. Without column
         /// fields the one value column sorts; with them, `None` sorts by the value's row total.
