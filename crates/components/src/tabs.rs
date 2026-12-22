@@ -10,7 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     DropPosition, Glyph,
-    common::{focus_visible, galley, paint_focus_inset},
+    common::{drag_dropped, focus_visible, galley, paint_focus_inset},
     menu::{Menu, MenuItem, keyed_context_menu},
     strings,
     text::Badge,
@@ -673,8 +673,9 @@ impl Strip<'_> {
                             None => {}
                         }
                     }
-                    if reorder && (response.dragged() || response.drag_stopped()) {
-                        drag = Some((index, response.drag_stopped()));
+                    let dropped = drag_dropped(&response);
+                    if reorder && (response.dragged() || dropped) {
+                        drag = Some((index, dropped));
                     }
                     let dragging = reorder && response.dragged();
                     let hovered = enabled

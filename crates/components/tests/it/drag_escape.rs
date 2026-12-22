@@ -1,0 +1,249 @@
+//! Escape abandons a pointer drag in every widget that reorders or moves things by pointer: the
+//! same drag, let go, moves the item, so each test proves both.
+
+use std::collections::BTreeSet;
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    DragTrigger, EditorStep, FileUpload, FileUploadItem, ListView, ListViewEntry, ListViewItem,
+    Orientation, SplitTabs, SplitTabsNode, StepColumn, StepListEditor, Table, TableColumn,
+    TableState, Tabs,
+};
+
+fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// How often `show` reports a move (it returns whether it did) when what `ends` finds first is
+/// dragged onto what it finds second, pressing Escape before letting go when `escape` is set.
+fn moves(
+    escape: bool,
+    mut show: impl FnMut(&mut Ui) -> bool,
+    ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
+) -> usize {
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 500.0))
+        .build_ui_state(
+            move |ui, count: &mut usize| *count += usize::from(show(ui)),
+            0,
+        );
+    harness.run_steps(2);
+    let (from, to) = ends(&harness);
+    harness.event(Event::PointerMoved(from));
+    harness.run_steps(2);
+    harness.event(button(from, true));
+    harness.run_steps(2);
+    for step in 1..=5_u8 {
+        harness.event(Event::PointerMoved(from.lerp(to, f32::from(step) / 5.0)));
+        harness.run_steps(2);
+    }
+    if escape {
+        harness.key_press(Key::Escape);
+        harness.run_steps(2);
+        // The button is still down: the drag does not come back.
+        harness.event(Event::PointerMoved(to + vec2(1.0, 1.0)));
+        harness.run_steps(2);
+    }
+    harness.event(button(to, false));
+    harness.run_steps(2);
+    harness.run_steps(2);
+    *harness.state()
+}
+
+/// Asserts that the drag moves something once, and nothing when Escape ends it.
+fn assert_escape_abandons(
+    show: impl FnMut(&mut Ui) -> bool + Clone,
+    ends: impl Fn(&Harness<'_, usize>) -> (Pos2, Pos2),
+) {
+    assert_eq!(moves(false, show.clone(), &ends), 1, "the drag moves");
+    assert_eq!(moves(true, show, &ends), 0, "Escape abandons it");
+}
+
+fn labelled(harness: &Harness<'_, usize>, label: &str) -> Rect {
+    harness.get_by_label(label).rect()
+}
+
+/// The far corner of `rect`, inside it.
+fn far(rect: Rect) -> Pos2 {
+    rect.max - vec2(4.0, 4.0)
+}
+
+// RC-LIST-ROW-3.5
+#[test]
+fn escape_abandons_a_list_row_drag() {
+    for trigger in [DragTrigger::Row, DragTrigger::Handle] {
+        assert_escape_abandons(
+            move |ui| {
+                let rows: Vec<ListViewEntry> = ["Apples", "Pears", "Plums"]
+                    .iter()
+                    .map(|name| ListViewItem::new(*name, *name).into())
+                    .collect();
+                ListView::new("list")
+                    .reorder(Some(trigger))
+                    .show(ui, &rows, &mut BTreeSet::new(), |_, _| ())
+                    .moved
+                    .is_some()
+            },
+            |harness| {
+                (
+                    labelled(harness, "Drag Apples").center(),
+                    far(labelled(harness, "Plums")),
+                )
+            },
+        );
+    }
+}
+
+// RC-TABS-2.1
+#[test]
+fn escape_abandons_a_tab_drag() {
+    assert_escape_abandons(
+        |ui| {
+            let mut current = "Notes";
+            let tabs = ["Notes", "Drafts", "Ideas"].map(|name| (name, name));
+            Tabs::new(&mut current, tabs)
+                .reorder(true)
+                .show(ui)
+                .moved
+                .is_some()
+        },
+        |harness| {
+            (
+                labelled(harness, "Notes").center(),
+                far(labelled(harness, "Ideas")),
+            )
+        },
+    );
+}
+
+// RC-SPLIT-TABS-2.1
+#[test]
+fn escape_abandons_a_split_tab_drag() {
+    let layout = SplitTabsNode::split(
+        "root",
+        Orientation::Horizontal,
+        vec![
+            SplitTabsNode::group("left", vec!["Notes", "Drafts"]),
+            SplitTabsNode::group("right", vec!["Later"]),
+        ],
+    );
+    assert_escape_abandons(
+        move |ui| {
+            let mut layout = layout.clone();
+            SplitTabs::new("split", &mut layout)
+                .label("Views")
+                .show(ui, |tab| (*tab).into(), |_, _| ())
+                .moved
+                .is_some()
+        },
+        |harness| {
+            (
+                labelled(harness, "Drafts").center(),
+                far(labelled(harness, "Later")),
+            )
+        },
+    );
+}
+
+// RC-STEP-LIST-EDITOR-2.4
+#[test]
+fn escape_abandons_a_step_drag() {
+    let mut steps: Vec<EditorStep> = ["a", "b", "c"].into_iter().map(EditorStep::new).collect();
+    assert_escape_abandons(
+        move |ui| {
+            let before = steps.clone();
+            let columns = [StepColumn::new("action", "Action")];
+            StepListEditor::new("steps", &columns).show(ui, &mut steps);
+            steps != before
+        },
+        |harness| {
+            (
+                labelled(harness, "Move step 1").center(),
+                labelled(harness, "Move step 3").center(),
+            )
+        },
+    );
+}
+
+// RC-FILE-UPLOAD-3.10
+#[test]
+fn escape_abandons_a_file_drag() {
+    let files: Vec<FileUploadItem> = ["one.pdf", "two.pdf", "three.pdf"]
+        .iter()
+        .map(|name| FileUploadItem::new(*name, *name).size(10))
+        .collect();
+    assert_escape_abandons(
+        move |ui| {
+            FileUpload::new("Upload files")
+                .files(&files)
+                .reorderable(true)
+                .show(ui)
+                .moved
+                .is_some()
+        },
+        |harness| {
+            (
+                labelled(harness, "Move one.pdf").center(),
+                labelled(harness, "Move three.pdf").center(),
+            )
+        },
+    );
+}
+
+fn columns<'a>() -> Vec<TableColumn<'a, String>> {
+    ["Name", "Code", "Note"]
+        .map(|header| {
+            TableColumn::new(header, header, move |row: &String| {
+                format!("{row} {header}").into()
+            })
+            .reorderable(true)
+        })
+        .into()
+}
+
+// RC-TABLE-5.1
+#[test]
+fn escape_abandons_a_table_row_drag() {
+    assert_escape_abandons(
+        |ui| {
+            let rows = ["a", "b", "c"].map(str::to_owned);
+            Table::new("table", &rows, &columns(), |row| row.clone())
+                .reorder(Some(DragTrigger::Row))
+                .show(ui, &mut TableState::default())
+                .row_move
+                .is_some()
+        },
+        |harness| {
+            (
+                labelled(harness, "a Code").center(),
+                far(labelled(harness, "c Code")),
+            )
+        },
+    );
+}
+
+// RC-TABLE-8.4
+#[test]
+fn escape_abandons_a_table_column_drag() {
+    let mut state = TableState::default();
+    assert_escape_abandons(
+        move |ui| {
+            let rows = ["a", "b"].map(str::to_owned);
+            let before = state.layout.order.clone();
+            Table::new("table", &rows, &columns(), |row| row.clone()).show(ui, &mut state);
+            state.layout.order != before
+        },
+        |harness| {
+            (
+                labelled(harness, "Name").center(),
+                far(labelled(harness, "Note")),
+            )
+        },
+    );
+}

@@ -15,7 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, paint_focus_inset},
+    common::{drag_abandoned, focus_visible, paint_focus_inset},
     fit::{Step, hold_arrows, one_line, step_pressed},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
@@ -945,7 +945,7 @@ impl ListView {
         }
         if let Some(handle) = &handle_response {
             self.handle_keys(ui, pass, handle, item, row_id);
-            if self.reorder == Some(DragTrigger::Handle) && handle.drag_started() {
+            if handle.drag_started() {
                 pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
             }
         }
@@ -1048,7 +1048,7 @@ impl ListView {
             .unwrap_or(from)
     }
 
-    /// Ends a pointer drag once no button is down, over the spot under the pointer when the
+    /// Ends a pointer drag on Escape, dropping nothing, or once no button is down, over the spot under the pointer when the
     /// button was let go in this pass. It reads the pointer, not the dragged row, which may have
     /// scrolled out of view or left the list, and runs once every row has its place.
     fn settle_pointer_drag(&self, ui: &Ui, pass: &mut Pass<'_>) {
@@ -1063,12 +1063,14 @@ impl ListView {
                 input.pointer.interact_pos(),
             )
         });
-        if down && !keys.is_empty() && self.reorder.is_some() {
+        let abandoned = drag_abandoned(ui.ctx());
+        if down && !abandoned && !keys.is_empty() && self.reorder.is_some() {
             return;
         }
         let keys = std::mem::take(keys);
         pass.memory.pointer_drag = None;
         if !down
+            && !abandoned
             && released
             && self.reorder.is_some()
             && let Some(spot) = pointer.and_then(|pointer| pointer_spot(pass, pointer.y))

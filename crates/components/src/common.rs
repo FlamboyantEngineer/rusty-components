@@ -187,6 +187,17 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
+/// Whether the drag on `response` ended this pass by letting go. egui also ends a drag on Escape
+/// and reports it as a stop; that one is abandoned, so whatever commits on a stop asks this.
+pub(crate) fn drag_dropped(response: &Response) -> bool {
+    response.drag_stopped() && !drag_abandoned(&response.ctx)
+}
+
+/// Whether Escape was pressed this pass, which abandons a drag that runs.
+pub(crate) fn drag_abandoned(ctx: &egui::Context) -> bool {
+    ctx.input(|input| input.key_pressed(egui::Key::Escape))
+}
+
 /// Trailing controls laid out by the width they took last frame, so the content before them can
 /// be sized first and the reading and tab order stay start to end. The width lives under the
 /// row's key; a change of more than half a pixel is stored and asks for one more frame.

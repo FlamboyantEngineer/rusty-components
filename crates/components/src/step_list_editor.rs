@@ -11,7 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
 use crate::common::access::widget_info;
-use crate::common::{Tone, galley};
+use crate::common::{Tone, drag_dropped, galley};
 use crate::drag_handle::DragHandle;
 use crate::feedback::EmptyState;
 use crate::field::{Density, LabelLayout};
@@ -455,7 +455,8 @@ impl<'a> StepListEditor<'a> {
                                 memory.drag = Some(step_id.clone());
                             }
                             if handle.drag_stopped() {
-                                memory.dropped = memory.drag.take();
+                                let drag = memory.drag.take();
+                                memory.dropped = drag.filter(|_| drag_dropped(&handle));
                             }
                             keyed.push(handle);
                         }

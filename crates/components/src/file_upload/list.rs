@@ -13,6 +13,7 @@ use rusty_theme::{Size, Theme};
 use super::{FileStatus, FileUploadItem, FileUploadMove, Memory, file_glyph, tinted};
 use crate::{
     Button, DragHandle, DropPosition, InlineError, ProgressBar,
+    common::drag_dropped,
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
@@ -210,7 +211,8 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
                     memory.drag = Some(file.id.clone());
                 }
                 if handle.drag_stopped() {
-                    memory.dropped = memory.drag.take();
+                    let drag = memory.drag.take();
+                    memory.dropped = drag.filter(|_| drag_dropped(&handle));
                 }
                 keyed_widgets.push(handle);
             }
