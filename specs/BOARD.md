@@ -78,4 +78,7 @@ chords, and right-to-left mirroring.
 - **4.1** The board is a group, each lane a group named by its title, and each cell a grid named by
   its column's title (and its lane's). Counts are read as text. Each cell is one tab stop, the card
   last focused there (its first card at first): Up and Down move between its cards, Home and End to
-  its first and last; a card focused by assistive technology becomes the tab stop.
+  its first and last; a card pressed, or focused by assistive
+  technology, takes focus and becomes the tab stop, and a card dropped by pointer takes focus where
+  it lands. When the focused card leaves the board, the card that took its place in the cell takes
+  focus, else the cell's last.

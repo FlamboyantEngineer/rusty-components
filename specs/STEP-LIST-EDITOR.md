@@ -44,7 +44,7 @@ saved. The owner keeps the steps as plain data (`Vec<EditorStep>`).
   drag starts only from the handle; while it drags, the dragged step draws at the dragging opacity
   and the step under the pointer shows an accent rule on the side the dragged step would land.
   Released over another step it takes that step's place: after it when dragged down, before it
-  when dragged up.
+  when dragged up. Escape abandons the drag.
 
 ## RC-STEP-LIST-EDITOR-3 Dirty marks and read-only
 

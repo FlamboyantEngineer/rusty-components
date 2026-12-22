@@ -14,8 +14,7 @@ keeps the view and the focused day in a `CalendarViewState` the calendar updates
 Times are wall-clock times in the owner's zone: egui has no clock that knows the reader's zone, so
 the owner passes `today` and gives events in its own zone. Not ported: time zones and clock
 changes (repeated and skipped hours, offsets in times), locales other than English and their
-calendars, right-to-left mirroring, long touch, the `+n more` list's drags, and handing focus to a
-day when a focused event leaves the view.
+calendars, right-to-left mirroring, long touch, and the `+n more` list's drags.
 
 ## RC-CALENDAR-VIEW-1 Views and navigation
 
@@ -60,7 +59,10 @@ day when a focused event leaves the view.
   4`, `March 30 – April 2`), or its times (`9:00 – 10:30 AM`, `11:00 AM – 1:00 PM`, `Mar 2, 9:00 AM –
   Mar 3, 10:00 AM`). It shows its title after its start time in the month view, its time range on
   the time grid, and no time on a week's bars or for all-day events. A press, Enter or Space reports
-  its `id` (`action`). Events are tinted with their tone (neutral: the strong border) with a 3 px
+  its `id` (`action`), and a press gives the event focus. An
+  event that changes keeps its button and focus; a focused event that leaves the view (removed, or
+  hidden behind a crowded day's button) hands focus to the focused day's cell, and in the agenda to
+  the event nearest after it, else the last. Events are tinted with their tone (neutral: the strong border) with a 3 px
   stripe of it at the start; a bar that continues from an earlier week has no stripe and square
   start corners, one that continues after square end corners.
 - **2.3** All-day events and timed events lasting at least a day are bars across the days they
@@ -89,7 +91,9 @@ day when a focused event leaves the view.
 - **4.2** The grid is one tab stop, the focused day's cell. Arrow Left and Right move a day, Up and
   Down a week, Home and End to the week's first and last day, and Page Up and Page Down a month,
   a week or a day as the view's period; moving to another period shows it, and focus follows to the
-  new day's cell. A click on a day makes it the focused day. Only the focused day's events, edges
+  new day's cell. A click on a day makes it the focused day and
+  gives its cell focus. A press on an event outside it makes the event's day there (its first in the
+  week) the focused day, unless that is a day of a neighbouring month. Only the focused day's events, edges
   and `+n more` button are in the Tab sequence; the day keys also move from a focused event that
   does not step (RC-CALENDAR-VIEW-6.3).
 
@@ -118,9 +122,10 @@ day when a focused event leaves the view.
   the other (an all-day event keeps a day, a timed one 15 minutes). The event is drawn faded while
   dragged, and a preview with a dashed accent outline shows where it would land, over the first
   lane or over its day's whole width, so no event moves while the pointer is held. Releasing
-  reports one change when the event changed, and makes its new first day the focused day; the
-  release is not a press. Escape, or the event changing under the drag, abandons it.
+  reports one change when the event changed (dragged back to where it began, an event of any length
+  is unchanged); the focused day stays, and the release is not a press. Escape, or the event changing under the drag, abandons it.
 - **6.3** On a focused movable event or a focused edge, plain Arrow Left and Right shift the event
   or that end a day, and Up and Down 15 minutes on the time grid or a week on a bar, reporting a
-  change each. The focused day becomes the event's new start day (its last day for an end step),
-  and focus stays on the same event or edge wherever it is drawn again.
+  change each. Once the owner applies it, the focused day becomes the event's new start day (its last
+  day for an end step); a step it does not apply leaves the focused day and focus.
+  Focus stays on the same event or edge wherever it is drawn again.

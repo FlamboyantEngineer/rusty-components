@@ -74,7 +74,7 @@
 - **2.1** With `.reorder(true)` a tab drags: the dragged tab fades to the dragging opacity and the
   tab under the pointer shows a 2 px accent edge on the half it would land beside. Dropping
   reports `TabsResponse::moved` as `{ key, target, position }`; a drop that leaves the tab where
-  it is, or lands outside the strip, reports nothing. The tabs never reorder themselves: the owner
+  it is, or lands outside the strip, reports nothing, and Escape abandons the drag. The tabs never reorder themselves: the owner
   applies the move.
   While a tab drags, `TabsResponse::dragging` reports its key and, on the frame the pointer lets
   go, `released`, so a surface holding several strips can take the drop elsewhere

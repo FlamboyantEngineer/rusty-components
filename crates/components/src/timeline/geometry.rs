@@ -93,7 +93,20 @@ pub(crate) fn step(date: Date, scale: TimelineScale, count: i64) -> Date {
     }
 }
 
-/// The days the chart shows, both included: `explicit` when it is readable, else the items'
+/// The first and last day the chart supports (`planningDateRange`): a year inside each end of the
+/// four-digit years, so every unit around a supported day is a real date (RC-TIMELINE-1.2).
+pub(crate) fn supported_days() -> (Date, Date) {
+    let day = |year, month, day| Date::new(year, month, day).expect("a real day");
+    (day(2, 1, 1), day(9998, 12, 31))
+}
+
+/// Whether both days lie in the supported range.
+pub(crate) fn supports((start, end): (Date, Date)) -> bool {
+    let (first, last) = supported_days();
+    first <= start && start <= last && first <= end && end <= last
+}
+
+/// The days the chart shows, both included: `explicit` (readable, as the caller checked), else the items'
 /// first to last day (`fallback` without items) widened to whole units and one more unit on each
 /// side (RC-TIMELINE-1.2).
 pub(crate) fn chart_range(
@@ -103,10 +116,8 @@ pub(crate) fn chart_range(
     scale: TimelineScale,
     first_day: u32,
 ) -> (Date, Date) {
-    if let Some((first, last)) = explicit
-        && last >= first
-    {
-        return (first, last);
+    if let Some(range) = explicit {
+        return range;
     }
     // One pass, without sorting.
     let (low, high) = days
@@ -161,10 +172,27 @@ pub(crate) fn scale_label(start: Date, scale: TimelineScale, tier: Tier) -> Stri
     }
 }
 
-/// The units of `tier` over the days `first` to `last` (RC-TIMELINE-1.3).
+/// The days of the axis from `first` to `last` that `width` pixels show from `offset` pixels on,
+/// both included.
+pub(crate) fn days_in_view(
+    (first, last): (Date, Date),
+    scale: TimelineScale,
+    offset: f32,
+    width: f32,
+) -> (Date, Date) {
+    let day_at = |x: f32| {
+        #[allow(clippy::cast_possible_truncation)] // Days of the axis.
+        let days = (x / scale.pixels_per_day()).floor() as i64;
+        first.add_days(days).clamp(first, last)
+    };
+    (day_at(offset), day_at(offset + width))
+}
+
+/// The units of `tier` over the days `first` to `last` that hold a day of `view`, so the work
+/// follows what shows and not the axis (RC-TIMELINE-1.3).
 pub(crate) fn scale_cells(
-    first: Date,
-    last: Date,
+    (first, last): (Date, Date),
+    view: (Date, Date),
     scale: TimelineScale,
     first_day: u32,
     tier: Tier,
@@ -187,8 +215,8 @@ pub(crate) fn scale_cells(
         }
     };
     let mut cells = Vec::new();
-    let mut at = first;
-    while at <= last {
+    let mut at = unit_of(view.0.max(first)).0.max(first);
+    while at <= last.min(view.1) {
         let (start, next) = unit_of(at);
         let end = next.min(last.add_days(1));
         #[allow(clippy::cast_precision_loss)] // Day counts far below 2^24.
@@ -197,6 +225,9 @@ pub(crate) fn scale_cells(
             (end.days() - at.days()) as f32 * pixels,
         );
         cells.push(ScaleCell { start, x, width });
+        if next <= at {
+            break;
+        }
         at = next;
     }
     cells
@@ -309,8 +340,8 @@ mod tests {
     fn header_cells_cover_the_range_with_cut_ends() {
         // RC-TIMELINE-1.3
         let cells = scale_cells(
-            day("2026-03-30"),
-            day("2026-04-12"),
+            (day("2026-03-30"), day("2026-04-12")),
+            (day("2026-03-30"), day("2026-04-12")),
             TimelineScale::Week,
             1,
             Tier::Minor,
@@ -322,8 +353,8 @@ mod tests {
         assert_eq!(labels, vec!["Mar 30", "Apr 6"]);
         assert!((cells[1].x - 7.0 * 16.0).abs() < 1e-3);
         let months = scale_cells(
-            day("2026-03-30"),
-            day("2026-04-12"),
+            (day("2026-03-30"), day("2026-04-12")),
+            (day("2026-03-30"), day("2026-04-12")),
             TimelineScale::Week,
             1,
             Tier::Major,
@@ -334,8 +365,8 @@ mod tests {
         );
         assert!((months[0].width - 2.0 * 16.0).abs() < 1e-3);
         let quarters = scale_cells(
-            day("2026-01-01"),
-            day("2026-06-30"),
+            (day("2026-01-01"), day("2026-06-30")),
+            (day("2026-01-01"), day("2026-06-30")),
             TimelineScale::Quarter,
             0,
             Tier::Minor,
@@ -343,6 +374,32 @@ mod tests {
         assert_eq!(
             scale_label(quarters[1].start, TimelineScale::Quarter, Tier::Minor),
             "Q2"
+        );
+    }
+
+    #[test]
+    fn header_cells_cover_only_the_days_in_view() {
+        // RC-TIMELINE-1.3
+        let axis = supported_days();
+        let view = days_in_view(axis, TimelineScale::Day, 40.0 * 32.0, 95.0);
+        assert_eq!(view, (day("0002-02-10"), day("0002-02-12")));
+        let cells = |tier| scale_cells(axis, view, TimelineScale::Day, 0, tier);
+        assert_eq!(cells(Tier::Minor).len(), 3);
+        assert!((cells(Tier::Minor)[0].x - 40.0 * 32.0).abs() < 1e-3);
+        let months = cells(Tier::Major);
+        assert_eq!(months.len(), 1);
+        assert_eq!(months[0].start, day("0002-02-01"));
+        // The end of the axis is whole and the largest dates end the walk.
+        let end = (axis.1, axis.1);
+        assert_eq!(
+            scale_cells(axis, end, TimelineScale::Quarter, 0, Tier::Major).len(),
+            1
+        );
+        let largest = Date::from_days(i64::MAX);
+        let past = (largest, largest);
+        assert_eq!(
+            scale_cells(past, past, TimelineScale::Day, 0, Tier::Minor).len(),
+            1
         );
     }
 

@@ -1,6 +1,6 @@
 //! Behaviour of the tree, driven through its accessibility tree.
 
-use egui::{Key, Role};
+use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -261,7 +261,7 @@ fn branches_load_children() {
     );
 }
 
-// RC-TREE-7.1: F2 opens a rename field; Enter reports the trimmed new name.
+// RC-TREE-7.1: F2 opens a rename field with the name selected; Enter reports the trimmed new name.
 #[test]
 fn rows_rename_in_place() {
     let mut harness = harness(|tree| tree.renamable(true));
@@ -279,7 +279,7 @@ fn rows_rename_in_place() {
     harness.run();
     assert_eq!(
         harness.state().renamed,
-        [("roots".to_owned(), "Roots cellar".to_owned())]
+        [("roots".to_owned(), "cellar".to_owned())]
     );
 }
 
@@ -582,4 +582,336 @@ fn a_space_in_a_search_does_not_select() {
             .is_focused()
     );
     assert!(harness.state().state.selected.is_empty());
+}
+
+/// A tree whose nodes and settings the test changes while it shows.
+#[derive(Default)]
+struct Grove {
+    nodes: Vec<TreeNode>,
+    state: TreeState,
+    filter: String,
+    pending: Vec<String>,
+    loads: Vec<(String, LoadReason)>,
+    renamed: Vec<(String, String)>,
+    actions: Vec<String>,
+    changes: usize,
+}
+
+fn leaf(id: &str) -> TreeNode {
+    TreeNode::new(id, format!("Node {id}"))
+}
+
+fn grove(nodes: Vec<TreeNode>, configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Grove> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, grove: &mut Grove| {
+            let response = configure(Tree::new("grove", "Grove"))
+                .filter(&grove.filter)
+                .pending(grove.pending.clone())
+                .show(ui, &grove.nodes, &mut grove.state, |_, _| {});
+            grove.loads.extend(response.load);
+            grove.renamed.extend(response.renamed);
+            grove.actions.extend(response.action);
+            grove.changes += usize::from(response.selection_changed);
+        },
+        Grove {
+            nodes,
+            ..Grove::default()
+        },
+    );
+    harness.run();
+    harness
+}
+
+/// The shown rows, top to bottom.
+fn shown(harness: &Harness<'_, Grove>) -> Vec<String> {
+    let mut rows: Vec<(f32, String)> = harness
+        .get_all_by_role(Role::TreeItem)
+        .map(|row| {
+            (
+                row.rect().min.y,
+                row.accesskit_node().label().unwrap_or_default(),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter()
+        .map(|(_, label)| label.trim_start_matches("Node ").to_owned())
+        .collect()
+}
+
+fn selected<'h>(harness: &'h Harness<'_, Grove>) -> Vec<&'h str> {
+    let state = &harness.state().state;
+    state.selected.iter().map(String::as_str).collect()
+}
+
+fn focused(harness: &Harness<'_, Grove>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+fn focus(harness: &mut Harness<'_, Grove>, id: &str) {
+    harness
+        .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
+        .focus();
+    harness.run();
+}
+
+fn tick(harness: &mut Harness<'_, Grove>, id: &str) {
+    harness
+        .get_by_role_and_label(Role::CheckBox, &format!("Select Node {id}"))
+        .click();
+    harness.run();
+}
+
+fn checks(tree: Tree<'_>) -> Tree<'_> {
+    tree.selection_mode(SelectionMode::Multiple)
+        .checkbox_selection(true)
+        .selection_propagation(true)
+}
+
+fn replacing(tree: Tree<'_>) -> Tree<'_> {
+    tree.selection_mode(SelectionMode::Multiple)
+        .selection_behavior(SelectionBehavior::Replace)
+}
+
+// RC-TREE-6.1: a filter also opens the way to matches that arrive later, and a branch the reader
+// closed under the filter stays closed.
+#[test]
+fn a_filter_opens_the_way_to_later_matches() {
+    let mut harness = grove(
+        vec![
+            leaf("a").children(vec![leaf("zed-1")]),
+            leaf("c").children(vec![leaf("d")]),
+        ],
+        |tree| tree,
+    );
+    harness.state_mut().filter = "zed".to_owned();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed-1"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Node a")
+        .click();
+    harness.run();
+    assert_eq!(shown(&harness), ["a"]);
+    harness.state_mut().nodes[0].children.push(leaf("zed-2"));
+    harness.state_mut().nodes[1].children.push(leaf("zed-3"));
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "c", "zed-3"]);
+}
+
+// RC-TREE-3.2, RC-TREE-6.1: the reader cannot open a disabled branch, but the owner and the
+// filter can.
+#[test]
+fn a_disabled_branch_shows_the_children_it_is_opened_for() {
+    let nodes = || {
+        vec![
+            leaf("a")
+                .disabled(true)
+                .children(vec![leaf("zed"), leaf("e")]),
+            leaf("b"),
+        ]
+    };
+    let mut harness = grove(nodes(), |tree| tree);
+    harness.state_mut().filter = "zed".to_owned();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed"]);
+    harness.state_mut().filter.clear();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "b"]);
+    harness.state_mut().state.expanded.insert("a".to_owned());
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed", "e", "b"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Node a")
+        .click();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed", "e", "b"]);
+}
+
+// RC-TREE-5.2: children that load under a selected branch arrive selected.
+#[test]
+fn children_that_load_under_a_selected_branch_arrive_selected() {
+    let mut harness = grove(vec![leaf("a").has_children(true), leaf("b")], checks);
+    tick(&mut harness, "a");
+    assert_eq!(selected(&harness), ["a"]);
+    let changes = harness.state().changes;
+    harness.state_mut().nodes[0].children = vec![leaf("a1"), leaf("a2"), leaf("a3").disabled(true)];
+    harness.state_mut().state.expanded.insert("a".to_owned());
+    harness.run();
+    assert_eq!(selected(&harness), ["a", "a1", "a2"]);
+    assert_eq!(harness.state().changes, changes + 1, "reported once");
+    tick(&mut harness, "a1");
+    assert_eq!(selected(&harness), ["a2"], "a1 is left out, a2 stays");
+}
+
+// RC-TREE-6.2, RC-TREE-5.2: selecting all under a filter selects what it shows, and a branch with
+// hidden children that stay unselected shows mixed; without a filter it reaches closed branches.
+#[test]
+fn selecting_all_never_claims_hidden_rows() {
+    let nodes = || {
+        vec![
+            leaf("a").children(vec![leaf("a1"), leaf("a2"), leaf("a3")]),
+            leaf("b"),
+        ]
+    };
+    let mut harness = grove(nodes(), checks);
+    harness.state_mut().filter = "a1".to_owned();
+    harness.run();
+    focus(&mut harness, "a1");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    assert_eq!(selected(&harness), ["a1"]);
+
+    let mut harness = grove(nodes(), checks);
+    focus(&mut harness, "a");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    assert_eq!(selected(&harness), ["a", "a1", "a2", "a3", "b"]);
+}
+
+// RC-TREE-2.2, RC-TREE-2.4: the loading row shows while the branch loads; a branch that loaded
+// nothing shows none and is not asked for again.
+#[test]
+fn an_empty_branch_stops_loading() {
+    let mut harness = grove(vec![leaf("a").has_children(true), leaf("b")], |tree| tree);
+    harness.state_mut().state.expanded.insert("a".to_owned());
+    harness.step();
+    harness.state_mut().pending = vec!["a".to_owned()];
+    harness.run_steps(3);
+    assert!(harness.query_all_by_label("Loading").count() > 0);
+    harness.state_mut().pending.clear();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Loading").count(), 0);
+    assert_eq!(
+        harness.state().loads,
+        [("a".to_owned(), LoadReason::Initial)]
+    );
+}
+
+// RC-TREE-3.1: when the focused row goes, focus moves to the nearest row left, or to the closest
+// shown ancestor when its branch closed; without focus only the tab stop moves.
+#[test]
+fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
+    let mut harness = grove(
+        vec![
+            leaf("a"),
+            leaf("b"),
+            leaf("c").children(vec![leaf("c1"), leaf("c2")]),
+            leaf("d"),
+        ],
+        |tree| tree,
+    );
+    harness.state_mut().state.expanded.insert("c".to_owned());
+    harness.run();
+    focus(&mut harness, "c2");
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Node c")
+        .click();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node c"));
+    harness.state_mut().nodes.remove(2);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node d"));
+    harness.state_mut().nodes.pop();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node a"));
+    harness.ctx.memory_mut(|memory| {
+        memory.surrender_focus(memory.focused().expect("the row has focus"));
+    });
+    harness.run();
+    harness.state_mut().nodes = vec![leaf("x"), leaf("b")];
+    harness.run();
+    assert_eq!(focused(&harness), None);
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+}
+
+// RC-TREE-3.1, RC-TREE-3.2: in a replacing tree the arrows select the row they reach and Shift
+// extends the selection from its anchor, by key or press; disabled rows are passed over.
+#[test]
+fn a_replacing_tree_selects_ranges() {
+    let rows = || {
+        vec![
+            leaf("a"),
+            leaf("b"),
+            leaf("c").disabled(true),
+            leaf("d"),
+            leaf("e"),
+        ]
+    };
+    let mut harness = grove(rows(), replacing);
+    let press = |harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers| {
+        harness
+            .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
+            .click_modifiers(modifiers);
+        harness.run();
+    };
+    press(&mut harness, "a", Modifiers::NONE);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(selected(&harness), ["b"]);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    harness.run();
+    assert_eq!(selected(&harness), ["b", "d"], "past the disabled row");
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+    harness.run();
+    assert_eq!(selected(&harness), ["b"]);
+    press(&mut harness, "e", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["b", "d", "e"]);
+    press(&mut harness, "a", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["a", "b"], "from the same anchor");
+}
+
+// RC-TREE-3.3: with actions and toggled selection a press acts, and Space or the checkbox selects.
+#[test]
+fn a_press_acts_without_selecting() {
+    let mut harness = grove(vec![leaf("a"), leaf("b")], |tree| {
+        tree.selection_mode(SelectionMode::Multiple)
+            .checkbox_selection(true)
+            .actions(true)
+    });
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Node b")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, ["b"]);
+    assert_eq!(selected(&harness), Vec::<&str>::new());
+    harness.key_press(Key::Space);
+    harness.run();
+    assert_eq!(selected(&harness), ["b"]);
+    tick(&mut harness, "a");
+    assert_eq!(selected(&harness), ["a", "b"]);
+    assert_eq!(harness.state().actions, ["b"]);
+}
+
+// RC-TREE-7.1: a rename ends with its row: a row that comes back shows its name, and typing finds
+// rows meanwhile.
+#[test]
+fn a_rename_ends_when_its_row_goes() {
+    let mut harness = grove(vec![leaf("a"), leaf("b"), leaf("c")], |tree| {
+        tree.renamable(true)
+    });
+    focus(&mut harness, "b");
+    harness.key_press(Key::F2);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Rename")
+        .type_text("zz");
+    harness.run();
+    let gone = harness.state_mut().nodes.remove(1);
+    harness.run_steps(3);
+    assert_eq!(focused(&harness).as_deref(), Some("Node c"));
+    harness.state_mut().nodes.insert(1, gone);
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Rename")
+            .is_none()
+    );
+    assert_eq!(harness.state().renamed, []);
 }

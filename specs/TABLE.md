@@ -143,9 +143,11 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   a row by pointer (from anywhere on it with `DragTrigger::Row`, by finger after a long press so
   a swipe scrolls; from its handle only with `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
   to drop, Escape to cancel) reports one `row_move` (`TableMove { keys, target, position }`)
-  while a 2 point accent line marks where the rows would land and the dragged rows fade. Drops
+  while a 2 point accent line marks where the rows would land and the dragged rows fade. Escape
+  abandons a pointer drag. Drops
   that would leave the order unchanged are refused: rows selected apart from each other gather at
-  any spot, also beside one of them. The target is a row that stays. Dragging a selected row moves the selected
+  any spot, also beside one of them. The target is a row that stays. Dragging a selected row moves
+  the selected
   movable rows. The table never reorders its rows itself. A sort the table owns suspends
   reordering: no handles, no drags, and Alt with the arrows is left alone. Nested and detail
   rows never move and nothing lands among them.
@@ -201,7 +203,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **8.4** A `reorderable` column's header drags: while dragging, an accent line marks where it
   would land and the header follows the pointer; dropping it before or after another column of
   the same pinned group moves it there. A drop outside its group or where it already is changes
-  nothing.
+  nothing, and Escape abandons the drag.
 - **8.5** Alt+Left and Alt+Right on a focused reorderable header move its column one drawn column
   along within its pinned group, and focus stays on the moved header.
 - **8.6** `pin(ColumnPin::Start)` columns are drawn first and `ColumnPin::End` columns last; while

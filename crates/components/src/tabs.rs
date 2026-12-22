@@ -13,7 +13,7 @@ use rusty_theme::{Size, Theme, Weight};
 use self::salts::Salt;
 use crate::{
     DropPosition, Glyph,
-    common::{focus_visible, galley, paint_focus_inset, touch},
+    common::{drag_dropped, focus_visible, galley, paint_focus_inset, touch},
     menu::{Menu, MenuItem, keyed_context_menu},
     strings,
     text::Badge,
@@ -729,8 +729,9 @@ impl Strip<'_> {
                     if reorder && !has_menu {
                         let _ = touch::drag_started(ui, &response);
                     }
-                    if reorder && (response.dragged() || response.drag_stopped()) {
-                        drag = Some((index, response.drag_stopped()));
+                    let dropped = drag_dropped(&response);
+                    if reorder && (response.dragged() || dropped) {
+                        drag = Some((index, dropped));
                     }
                     let dragging = reorder && response.dragged();
                     let hovered = enabled

@@ -62,6 +62,8 @@ acts on, reorders, searches by typing or scrolls through at length.
   Enter or a press acts: it follows the row's `url` (in a new tab with Ctrl or Cmd, where that does not
   select) or, with `actions(true)`, reports `action`.
   `focused` reports the row holding focus; `focus_row` moves focus to a row when the list draws.
+  When the tab stop's row leaves the list, the nearest row left (after it first, then before) takes
+  its place, and focus when the row had it.
   A row's key and text may be borrowed (`Cow`), so an owner can build its entries each frame
   without copying their text.
 - **3.2** Typing printable characters moves focus to the next row whose text value (its title
@@ -83,16 +85,21 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **3.5** With `reorder`, each row draws a `DragHandle` first. A pointer drag from the row
   (`DragTrigger::Row`) or only its handle (`DragTrigger::Handle`) moves the row, or the selection
   when the row is selected, drawn at the dragging opacity, and a 2 px accent line inset 8 px marks
-  where it would land. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
+  where it would land. The drag lasts while the button is down, whether or not the row is still
+  drawn, and drops at the spot under the pointer; rows that leave the list leave the drag; Escape abandons it. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
   handle starts a keyboard drag at the first spot that moves the rows, the arrow keys move the
-  spot, Enter drops and Escape cancels. A drop reports one `ListMove` (keys, target, before or
-  after a row that stays); spots that would leave the order unchanged are refused, and rows disabled by the drop are left
+  spot, Enter drops, and Escape or the handle losing focus cancels. A drop reports one `ListMove`
+  (keys, target, before or after a row that stays); spots that would leave the order unchanged are
+  refused, and rows disabled by the drop are left
   out. The list never reorders itself.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
-  default; a height not above 0 means 48), headers included; unset, the list virtualizes itself
+  default; a height not above 0 means 48, one below 4 means 4), headers included. Where its
+  container offers no bounded height and `max_height` is unset, such a list takes at most the
+  visible height and scrolls inside; unset, the list virtualizes itself
   past 100 rows unless headers stick, and `Some(false)` draws every row. A focus move to a row
-  out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows
-  comes into view while nothing loads; `loading` draws a small loading empty state after the rows,
+  out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows,
+  or an empty list, is in view while nothing loads: once for each number of rows, and again after
+  the end left the view; `loading` draws a small loading empty state after the rows,
   alone while there are none. `empty_state` is drawn, muted and italic, for an empty list.
 
 ## RC-LIST-ROW-4 Row controls

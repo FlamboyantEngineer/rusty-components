@@ -9,8 +9,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    DragTrigger, DropPosition, List, ListMove, ListRow, ListView, ListViewEntry, ListViewItem,
-    ListViewSection, SelectionBehavior, SelectionMode,
+    Columns, DragTrigger, DropPosition, Grid, List, ListLoading, ListMove, ListRow, ListView,
+    ListViewEntry, ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
 };
 
 fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
@@ -548,4 +548,378 @@ fn a_row_held_at_the_edge_scrolls_the_list() {
     }
     let last = harness.get_by_role_and_label(Role::Row, "Row 40").rect();
     assert!(last.top() < 200.0, "the last row came into view: {last:?}");
+}
+
+fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Presses at `from` and moves to `to` in steps, leaving the button down.
+fn drag_to(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(from));
+    harness.run();
+    harness.event(button(from, true));
+    harness.run();
+    for step in 1..=4_u8 {
+        harness.event(egui::Event::PointerMoved(
+            from.lerp(to, f32::from(step) / 4.0),
+        ));
+        harness.run();
+    }
+}
+
+fn drag_and_drop(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
+    drag_to(harness, from, to);
+    harness.event(button(to, false));
+    harness.run();
+    harness.run();
+}
+
+/// A list view of the rows `rows`, named "Row <n>", in two sections when `split` is set.
+struct Movable {
+    rows: Vec<usize>,
+    trigger: DragTrigger,
+    split: Option<usize>,
+    moves: Vec<ListMove>,
+}
+
+impl Movable {
+    fn new(count: usize, trigger: DragTrigger) -> Self {
+        Self {
+            rows: (0..count).collect(),
+            trigger,
+            split: None,
+            moves: Vec::new(),
+        }
+    }
+}
+
+fn movable_list(state: Movable) -> Harness<'static, Movable> {
+    Harness::builder()
+        .with_size(egui::vec2(400.0, 420.0))
+        .build_ui_state(
+            |ui, state: &mut Movable| {
+                let items = |rows: &[usize]| -> Vec<ListViewItem<'static>> {
+                    rows.iter()
+                        .map(|row| ListViewItem::new(format!("k{row}"), format!("Row {row}")))
+                        .collect()
+                };
+                let entries: Vec<ListViewEntry> = match state.split {
+                    Some(at) => vec![
+                        ListViewSection::new("a", "Early", items(&state.rows[..at])).into(),
+                        ListViewSection::new("b", "Late", items(&state.rows[at..])).into(),
+                    ],
+                    None => items(&state.rows).into_iter().map(Into::into).collect(),
+                };
+                let response = ListView::new("movable")
+                    .reorder(Some(state.trigger))
+                    .max_height(400.0)
+                    .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+                state.moves.extend(response.moved);
+            },
+            state,
+        )
+}
+
+fn row_rect(harness: &Harness<'_, Movable>, row: usize) -> egui::Rect {
+    harness
+        .get_by_role_and_label(Role::Row, &format!("Row {row}"))
+        .rect()
+}
+
+fn list_move(key: usize, target: usize, position: DropPosition) -> ListMove {
+    ListMove {
+        keys: vec![format!("k{key}")],
+        target: format!("k{target}"),
+        position,
+    }
+}
+
+// RC-LIST-ROW-3.5: a pointer drag moves a row down as well as up, to the end and across a
+// section, from the row or its handle, in a short list and a virtualized one.
+#[test]
+fn pointer_drags_move_rows_both_ways() {
+    for (count, trigger) in [
+        (6, DragTrigger::Row),
+        (6, DragTrigger::Handle),
+        (150, DragTrigger::Row),
+    ] {
+        let mut harness = movable_list(Movable::new(count, trigger));
+        harness.run();
+        let grab = |harness: &Harness<'_, Movable>, row: usize| match trigger {
+            DragTrigger::Row => row_rect(harness, row).center(),
+            DragTrigger::Handle => harness
+                .get_by_label(&format!("Drag Row {row}"))
+                .rect()
+                .center(),
+        };
+        let below = |rect: egui::Rect| egui::pos2(rect.center().x, rect.bottom() - 4.0);
+        let above = |rect: egui::Rect| egui::pos2(rect.center().x, rect.top() + 4.0);
+        let (from, to) = (grab(&harness, 1), below(row_rect(&harness, 3)));
+        drag_and_drop(&mut harness, from, to);
+        let (from, to) = (grab(&harness, 4), above(row_rect(&harness, 2)));
+        drag_and_drop(&mut harness, from, to);
+        assert_eq!(
+            harness.state().moves,
+            [
+                list_move(1, 4, DropPosition::Before),
+                list_move(4, 2, DropPosition::Before)
+            ],
+            "{count} rows, {trigger:?}"
+        );
+    }
+    let mut harness = movable_list(Movable::new(4, DragTrigger::Row));
+    harness.run();
+    let (from, to) = (
+        row_rect(&harness, 0).center(),
+        row_rect(&harness, 3).center_bottom() - egui::vec2(0.0, 2.0),
+    );
+    drag_and_drop(&mut harness, from, to);
+    assert_eq!(
+        harness.state().moves,
+        [list_move(0, 3, DropPosition::After)]
+    );
+
+    let mut harness = movable_list(Movable {
+        split: Some(2),
+        ..Movable::new(4, DragTrigger::Row)
+    });
+    harness.run();
+    let (from, to) = (
+        row_rect(&harness, 0).center(),
+        row_rect(&harness, 2).center_bottom() - egui::vec2(0.0, 2.0),
+    );
+    drag_and_drop(&mut harness, from, to);
+    assert_eq!(
+        harness.state().moves,
+        [list_move(0, 3, DropPosition::Before)]
+    );
+}
+
+/// The accent-filled 2-point lines painted this frame.
+fn accent_lines(harness: &Harness<'_, impl Sized>) -> usize {
+    let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => rect.fill == accent && rect.rect.height() <= 2.5,
+            _ => false,
+        })
+        .count()
+}
+
+// RC-LIST-ROW-3.5: a drag whose row leaves the view drops where the pointer is, and one whose
+// row leaves the list ends with the button, leaving no line behind.
+#[test]
+fn a_drag_ends_without_its_row() {
+    let mut harness = movable_list(Movable::new(200, DragTrigger::Row));
+    harness.run();
+    let from = row_rect(&harness, 3).center();
+    let to = from + egui::vec2(0.0, 30.0);
+    drag_to(&mut harness, from, to);
+    for _ in 0..12 {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Row 3")
+            .is_none()
+    );
+    harness.event(button(to, false));
+    harness.run();
+    let moves = &harness.state().moves;
+    assert_eq!(moves.len(), 1);
+    assert_eq!(moves[0].keys, ["k3"]);
+    assert!(!["k3", "k4"].contains(&moves[0].target.as_str()));
+    harness.event(egui::Event::PointerMoved(to + egui::vec2(0.0, 60.0)));
+    harness.run();
+    assert_eq!(accent_lines(&harness), 0);
+
+    let mut harness = movable_list(Movable::new(8, DragTrigger::Row));
+    harness.run();
+    let from = row_rect(&harness, 1).center();
+    let to = from + egui::vec2(0.0, 100.0);
+    drag_to(&mut harness, from, to);
+    assert_eq!(accent_lines(&harness), 1);
+    harness.state_mut().rows.remove(1);
+    harness.run();
+    harness.event(button(to, false));
+    harness.run();
+    harness.event(egui::Event::PointerMoved(to + egui::vec2(0.0, 60.0)));
+    harness.run();
+    assert_eq!(harness.state().moves, []);
+    assert_eq!(accent_lines(&harness), 0);
+}
+
+// RC-LIST-ROW-3.6: a list long enough to virtualize draws its rows where its container offers
+// no bounded height, and with a row height too small to draw.
+#[test]
+fn long_lists_draw_in_unbounded_containers() {
+    let rows: Vec<ListViewEntry> = (0..150)
+        .map(|n| ListViewItem::new(n.to_string(), format!("Packet {n}")).into())
+        .collect();
+    for (row_height, max_height) in [(48.0, None), (1e-20, None), (48.0, Some(f32::INFINITY))] {
+        let mut harness = Harness::new_ui(|ui| {
+            Grid::new(Columns::Count(2)).show(ui, |grid| {
+                grid.cell(|ui| {
+                    let mut list = ListView::new("packets").row_height(row_height);
+                    if let Some(height) = max_height {
+                        list = list.max_height(height);
+                    }
+                    list.show(ui, &rows, &mut BTreeSet::new(), |_, _| ());
+                });
+            });
+        });
+        harness.run();
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Row, "Packet 0")
+                .is_some()
+        );
+        if row_height > 1.0 {
+            assert!(
+                harness
+                    .query_by_role_and_label(Role::Row, "Packet 149")
+                    .is_none()
+            );
+        }
+    }
+}
+
+struct Pages {
+    rows: usize,
+    loading: bool,
+    asks: usize,
+}
+
+fn paged_list(rows: usize) -> Harness<'static, Pages> {
+    Harness::new_ui_state(
+        |ui, pages: &mut Pages| {
+            let entries: Vec<ListViewEntry> = (1..=pages.rows)
+                .map(|n| ListViewItem::new(n.to_string(), format!("Packet {n}")).into())
+                .collect();
+            let response = ListView::new("pages")
+                .max_height(400.0)
+                .loads_more(true)
+                .loading(pages.loading.then_some(ListLoading::LoadingMore))
+                .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+            pages.asks += usize::from(response.load_more);
+        },
+        Pages {
+            rows,
+            loading: false,
+            asks: 0,
+        },
+    )
+}
+
+// RC-LIST-ROW-3.6: a list whose end shows asks for more rows once per number of rows, also when
+// it has none yet, and a page that brought nothing is not asked for again.
+#[test]
+fn a_list_asks_for_more_rows_once() {
+    for rows in [0, 3] {
+        let mut harness = paged_list(rows);
+        harness.run_steps(10);
+        assert_eq!(harness.state().asks, 1, "{rows} rows");
+        harness.state_mut().loading = true;
+        harness.run_steps(3);
+        harness.state_mut().loading = false;
+        harness.run_steps(3);
+        assert_eq!(harness.state().asks, 1, "{rows} rows: nothing new came");
+        harness.state_mut().rows += 2;
+        harness.run_steps(3);
+        assert_eq!(harness.state().asks, 2, "{rows} rows and two more");
+    }
+}
+
+// RC-LIST-ROW-3.5: a keyboard drag ends when its handle loses focus, and Escape gives the handle
+// focus back.
+#[test]
+fn a_keyboard_drag_ends_with_its_handles_focus() {
+    let mut harness = movable_list(Movable::new(5, DragTrigger::Handle));
+    harness.run();
+    let to_handle = |harness: &mut Harness<'_, Movable>, row: usize| {
+        harness
+            .get_by_role_and_label(Role::Row, &format!("Row {row}"))
+            .focus();
+        harness.run();
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+        assert_eq!(
+            focused_label(harness),
+            Some(format!("Drag Row {row}")),
+            "the handle has focus"
+        );
+    };
+    to_handle(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(accent_lines(&harness), 1, "a drag is under way");
+    harness.get_by_role_and_label(Role::Row, "Row 3").click();
+    harness.run();
+    assert_eq!(accent_lines(&harness), 0);
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().moves, Vec::new(), "Enter starts a new drag");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(accent_lines(&harness), 0);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Drag Row 3"));
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().moves,
+        vec![list_move(3, 4, DropPosition::After)]
+    );
+}
+
+// RC-LIST-ROW-3.1: when the focused row leaves the list, focus moves to the nearest row left; a
+// row that leaves without focus only hands on the tab stop.
+#[test]
+fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
+    for count in [6, 150] {
+        let mut harness = movable_list(Movable::new(count, DragTrigger::Handle));
+        harness.run();
+        harness.get_by_role_and_label(Role::Row, "Row 2").focus();
+        harness.run();
+        harness.state_mut().rows.retain(|row| *row != 2);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 3"), "{count}");
+        // The nearest left when several go at once, looking after the row first.
+        harness.state_mut().rows.retain(|row| *row < 2);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 1"));
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 0"));
+        // Focus elsewhere stays there, and Tab comes back to the row's neighbour.
+        harness.ctx.memory_mut(|memory| {
+            memory.surrender_focus(memory.focused().expect("the row has focus"));
+        });
+        harness.run();
+        harness.state_mut().rows = vec![5, 1];
+        harness.run();
+        assert_eq!(focused_label(&harness), None);
+        harness.key_press(Key::Tab);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 1"));
+    }
 }

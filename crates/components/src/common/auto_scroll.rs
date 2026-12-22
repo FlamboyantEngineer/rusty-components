@@ -14,7 +14,7 @@ pub(crate) fn auto_scroll(ui: &Ui, view: Rect, content: Rect, axes: Vec2b) {
     let Some(pointer) = ui.ctx().pointer_latest_pos() else {
         return;
     };
-    if !ui.input(|input| input.pointer.any_down()) {
+    if !ui.input(|input| input.pointer.primary_down()) {
         return;
     }
     let near = view.expand(EDGE);

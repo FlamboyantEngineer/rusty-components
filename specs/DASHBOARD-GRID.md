@@ -20,15 +20,19 @@ tile menu's Remove is always offered while editable).
 ## RC-DASHBOARD-GRID-1 Grid
 
 - **1.1** The grid is a group named by its label, `columns` equal columns (12 by default) 12 px
-  apart and as many rows of `row_height` points (80 by default, also for a height that is not finite and above 0), 12 px apart, as the lowest tile
-  reaches. Each tile is a group named by its `DashboardTile` label (its id by default), placed on
+  apart and as many rows of `row_height` points (80 by default, also for a height that is not
+  finite and above 0), 12 px apart, as the lowest tile
+  reaches; without tiles it takes no height, or two rows while it is edited with a `space_menu`, so
+  the menu can open. Each tile is a group named by its `DashboardTile` label (its id by default),
+  placed on
   the columns and rows of its item, drawn as a surface with the token radius, its content drawn by
   the content closure inside a child UI clipped to the tile. Tiles come in reading order (by row,
   then column).
 - **1.2** With `items`, the layout only places the tiles `items` names: a placed tile it does not
   name is left out, and a named tile without a place takes its `fallback` place (else the whole
   width, two rows high) below the last row of the settled placed tiles. The grid shows the layout
-  normalised: each tile at least one cell and kept inside the columns, the first of repeated ids
+  normalised: each tile at least one cell and kept inside the columns, starting no lower than row
+  10,000 and spanning at most 10,000 rows, the first of repeated ids
   kept, and overlapping tiles settled in reading order, each moving down just below a tile settled
   before it.
 
@@ -43,12 +47,14 @@ tile menu's Remove is always offered while editable).
 - **2.2** Dragging the move handle moves its tile by whole cells, to the cell nearest the pointer's
   travel (a column step being the grid's width plus a gap divided by the columns, a row step the
   row height plus a gap), previewing where every tile would go while the drag lasts (the tile
-  raised with a shadow at 0.92 opacity) and committing on release. Each plain arrow key on a
+  raised with a shadow at 0.92 opacity) and committing on release; Escape abandons it, as it does
+  a resize. Each plain arrow key on a
   focused move handle moves the tile one cell. Arrows with any modifier change nothing; a move that
   leaves every tile where it was reports no change and announces nothing.
 - **2.3** The resize handle changes its tile's span from its bottom end corner in the same way
   (Right and Down grow it, Left and Up shrink it), never below the tile's `min_columns` and
-  `min_rows` (1 by default) nor past the last column.
+  `min_rows` (1 by default) nor past the last column. A tile stored smaller than that keeps its
+  span until it is grown.
 - **2.4** A tile moved or resized stays where it is put, kept inside the columns, and every tile it
   then overlaps moves down just below it, pushing the tiles below in turn.
 - **2.5** After a change, the grid's announcer reads `Visitors moved to column 2, row 1` or

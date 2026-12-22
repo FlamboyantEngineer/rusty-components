@@ -32,7 +32,10 @@ use crate::{
     InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
     SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{auto_scroll::auto_scroll, drop_spot, focus_visible, paint_focus_inset, touch},
+    common::{
+        auto_scroll::auto_scroll, drag_abandoned, drag_dropped, drop_spot, focus_visible,
+        paint_focus_inset, touch,
+    },
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
     strings,
 };
@@ -1912,6 +1915,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// While rows drag: the spot under the pointer, the drop when the pointer lets go, and the
     /// accent line where they would land (RC-TABLE-5.1).
     fn drag_feedback(&mut self, ui: &Ui, body_end: f32) {
+        if self.memory.row_drag.is_some() && drag_abandoned(ui.ctx()) {
+            self.memory.row_drag = None;
+            self.memory.row_drop = None;
+        }
         if self.memory.row_drag.is_none() && self.memory.key_drag.is_none() {
             return;
         }
@@ -2837,7 +2844,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             });
         }
         if dragging && response.drag_stopped() {
-            if let Some((target, position)) = self.memory.column_drop.take() {
+            if let Some((target, position)) = self.memory.column_drop.take()
+                && drag_dropped(response)
+            {
                 self.move_to(&column, &target, position);
             }
             self.memory.column_drag = None;
