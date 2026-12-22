@@ -563,7 +563,8 @@ impl Strip<'_> {
                             ),
                             Vec2::splat(mark_side),
                         );
-                        ui.interact(mark_rect, id.with("close"), Sense::click())
+                        // `Sense::click()` would also make it a Tab stop.
+                        ui.interact(mark_rect, id.with("close"), Sense::CLICK)
                     });
                     if let Some(mark) = &mark
                         && mark.clicked()

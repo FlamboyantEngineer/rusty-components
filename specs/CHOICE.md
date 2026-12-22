@@ -77,7 +77,8 @@
 
 - **3.1** With `.closable(true)` each tab draws a 16 px close mark (the `x-mark` glyph, muted,
   on the pressed fill when hovered) after its label. Pressing it asks to close that tab without
-  selecting it; the mark is hidden from assistive technology. Closing is off by default.
+  selecting it; the mark is no Tab stop and is hidden from assistive technology, as Delete does
+  the same. Closing is off by default.
 - **3.2** Delete or Backspace (no modifiers) on the focused tab asks to close it. Tabs announce
   the keys they take: `Delete`, `Alt+ArrowLeft Alt+ArrowRight`, `Shift+F10`.
 - **3.3** A secondary click, Shift+F10 or the Menu key opens the tab's menu: Close (with the
