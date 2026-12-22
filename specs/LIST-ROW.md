@@ -85,7 +85,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   where it would land. The drag lasts while the button is down, whether or not the row is still
   drawn, and drops at the spot under the pointer; rows that leave the list leave the drag; Escape abandons it. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
   handle starts a keyboard drag at the first spot that moves the rows, the arrow keys move the
-  spot, Enter drops and Escape cancels. A drop reports one `ListMove` (keys, target, before or
+  spot, Enter drops, and Escape or the handle losing focus cancels. A drop reports one `ListMove` (keys, target, before or
   after); spots on or beside a dragged row are refused, and rows disabled by the drop are left
   out. The list never reorders itself.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by

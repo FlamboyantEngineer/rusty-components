@@ -621,6 +621,51 @@ fn long_lists_draw_in_unbounded_containers() {
     }
 }
 
+// RC-LIST-ROW-3.5: a keyboard drag ends when its handle loses focus, and Escape gives the handle
+// focus back.
+#[test]
+fn a_keyboard_drag_ends_with_its_handles_focus() {
+    let mut harness = movable_list(Movable::new(5, DragTrigger::Handle));
+    harness.run();
+    let to_handle = |harness: &mut Harness<'_, Movable>, row: usize| {
+        harness
+            .get_by_role_and_label(Role::Row, &format!("Row {row}"))
+            .focus();
+        harness.run();
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+        assert_eq!(
+            focused_label(harness),
+            Some(format!("Drag Row {row}")),
+            "the handle has focus"
+        );
+    };
+    to_handle(&mut harness, 1);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(accent_lines(&harness), 1, "a drag is under way");
+    harness.get_by_role_and_label(Role::Row, "Row 3").click();
+    harness.run();
+    assert_eq!(accent_lines(&harness), 0);
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().moves, Vec::new(), "Enter starts a new drag");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(accent_lines(&harness), 0);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Drag Row 3"));
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().moves,
+        vec![list_move(3, 4, DropPosition::After)]
+    );
+}
+
 // RC-LIST-ROW-3.1: when the focused row leaves the list, focus moves to the nearest row left; a
 // row that leaves without focus only hands on the tab stop.
 #[test]

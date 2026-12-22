@@ -237,8 +237,10 @@ pub struct ListViewResponse {
 
 /// A keyboard drag in progress: the rows moved and the drop spot, `0..=rows` (before row `n`,
 /// or after the last row).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 struct KeyDrag {
+    /// The handle that started it, which ends it by losing focus.
+    handle: Id,
     keys: Vec<String>,
     spot: usize,
 }
@@ -1002,19 +1004,15 @@ impl ListView {
         pass.focused = Some(item.key.to_string());
         pass.focused_id = Some(handle.id);
         hold_arrows(ui, handle);
-        let (left, escape, up, down) = ui.input(|input| {
+        let (left, up, down) = ui.input(|input| {
             (
                 input.key_pressed(Key::ArrowLeft),
-                input.key_pressed(Key::Escape),
                 input.key_pressed(Key::ArrowUp),
                 input.key_pressed(Key::ArrowDown),
             )
         });
         if pass.memory.key_drag.is_some() {
-            if escape {
-                pass.memory.key_drag = None;
-                ui.memory_mut(|memory| memory.request_focus(handle.id));
-            } else if DragHandle::keyboard_drag_requested(handle) {
+            if DragHandle::keyboard_drag_requested(handle) {
                 if let Some(drag) = pass.memory.key_drag.take() {
                     pass.moved = self.finish_drop(pass, &drag.keys, drag.spot);
                 }
@@ -1041,7 +1039,11 @@ impl ListView {
             let order = pass.memory_items();
             let start = order.iter().position(|key| key == &item.key).unwrap_or(0);
             let spot = Self::next_spot(order, &keys, start, true);
-            pass.memory.key_drag = Some(KeyDrag { keys, spot });
+            pass.memory.key_drag = Some(KeyDrag {
+                handle: handle.id,
+                keys,
+                spot,
+            });
         }
     }
 
@@ -1070,6 +1072,21 @@ impl ListView {
             .into_iter()
             .find(|&spot| allowed(spot))
             .unwrap_or(from)
+    }
+
+    /// Ends a keyboard drag, dropping nothing, once its handle lost focus or the list no longer
+    /// reorders. On Escape egui has taken the focus already: the handle takes it back.
+    fn settle_key_drag(&self, ui: &Ui, pass: &mut Pass<'_>) {
+        let Some(handle) = pass.memory.key_drag.as_ref().map(|drag| drag.handle) else {
+            return;
+        };
+        if pass.focused_id == Some(handle) && self.reorder.is_some() {
+            return;
+        }
+        pass.memory.key_drag = None;
+        if ui.input(|input| input.key_pressed(Key::Escape)) && focus_is_free(ui, handle) {
+            ui.memory_mut(|memory| memory.request_focus(handle));
+        }
     }
 
     /// Ends a pointer drag on Escape, dropping nothing, or once no button is down, over the spot under the pointer when the
@@ -1314,6 +1331,7 @@ impl ListView {
         if !pass.memory.order.iter().eq(keys.iter()) {
             pass.memory.order = Arc::new(keys.iter().map(|key| (*key).to_owned()).collect());
         }
+        self.settle_key_drag(ui, pass);
         self.settle_pointer_drag(ui, pass);
         // Where a pointer drag would land, or the keyboard drag's spot.
         let spot = if pass.memory.pointer_drag.is_some() {
