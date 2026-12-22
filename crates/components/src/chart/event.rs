@@ -238,6 +238,7 @@ impl EventChart {
         let line = Rect::from_x_y_ranges(x_range.0..=x_range.1, rect.min.y..=rect.min.y + AXIS_Y);
         frame::paint_axis(ui, line, Side::Bottom, &ticks, false);
         let centre = rect.min.y + CENTRE_Y;
+        let mut seen = marks::Places::default();
         let marks: Vec<Mark> = events
             .iter()
             .enumerate()
@@ -261,7 +262,8 @@ impl EventChart {
                     ))
                 };
                 Some(Mark {
-                    key: (event.id.clone(), index),
+                    key: (event.id.clone(), seen.next(&event.id)),
+                    index,
                     row: 0,
                     along: event.start,
                     hit,
@@ -270,7 +272,7 @@ impl EventChart {
             })
             .collect();
         let describe = |at: usize| {
-            let event = &events[marks[at].key.1];
+            let event = &events[marks[at].index];
             let detail = self.detail(event);
             let name = format!("{}, {detail}", event.label);
             let tip = Tip {

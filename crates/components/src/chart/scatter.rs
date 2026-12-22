@@ -292,10 +292,17 @@ impl ScatterChart {
                 let (a, b) = (&series.points[*a], &series.points[*b]);
                 a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
             });
+            let mut seen = marks::Places::default();
             for index in order {
                 let point = &series.points[index];
+                // A labelled observation is itself wherever it moves, another is its coordinates.
+                let place = match &point.label {
+                    Some(label) => seen.next(label),
+                    None => seen.next((point.x.to_bits(), point.y.to_bits())),
+                };
                 marks.push(Mark {
-                    key: (series.id.clone(), index),
+                    key: (series.id.clone(), place),
+                    index,
                     row,
                     along: point.x,
                     hit: Hit::Circle(pos2(xs.map_clamped(point.x), ys.map_clamped(point.y)), 4.0),
@@ -306,7 +313,7 @@ impl ScatterChart {
         let describe = |at: usize| {
             let mark: &Mark = &marks[at];
             let series = shown[mark.row].1;
-            let point = &series.points[mark.key.1];
+            let point = &series.points[mark.index];
             let coordinates = self.coordinates(point);
             let name = match &point.label {
                 Some(label) => format!("{}, {label}: {coordinates}", series.label),

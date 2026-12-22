@@ -1,6 +1,9 @@
 //! Drawn values (RC-CHART-4): named images behind one tab stop, moved between by the arrow
 //! keys, each opening a tooltip while hovered or focused.
 
+use std::collections::HashMap;
+use std::hash::Hash;
+
 use crate::common::access;
 use egui::{
     Color32, EventFilter, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Role, Sense, Ui, Vec2,
@@ -8,7 +11,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use super::frame::{Key2, Memory, ValueRef};
+use super::frame::{Key2, Memory, Place, ValueRef};
 use crate::common::focus_visible;
 
 /// Where a drawn value takes the pointer.
@@ -88,11 +91,27 @@ pub(crate) struct Tip {
     pub value: String,
 }
 
-/// A drawn value: its identity, its series row for the keyboard, where it sits along the shared
-/// axis, its shape and its color. Its name and tooltip text come from the chart's `describe`,
-/// asked only for a screen reader and for the one active value (UIC-CHART-1.5).
+/// Tells the values at one place apart: the first keeps the place's identity, the next count on.
+#[derive(Default)]
+pub(crate) struct Places(HashMap<u64, usize>);
+
+impl Places {
+    /// The identity of the next value at `place`.
+    pub fn next(&mut self, place: impl Hash + std::fmt::Debug) -> Place {
+        let place = egui::IdSalt::new(place).value();
+        let seen = self.0.entry(place).or_default();
+        *seen += 1;
+        (place, *seen - 1)
+    }
+}
+
+/// A drawn value: its identity, its index in its series as the host gave it, its series row for the
+/// keyboard, where it sits along the shared axis, its shape and its color. Its name and tooltip text
+/// come from the chart's `describe`, asked only for a screen reader and for the one active value
+/// (UIC-CHART-1.5).
 pub(crate) struct Mark {
     pub key: Key2,
+    pub index: usize,
     pub row: usize,
     pub along: f64,
     pub hit: Hit,
@@ -328,7 +347,7 @@ pub(crate) fn interact(
 pub(crate) fn active_ref(marks: &[Mark], state: State) -> Option<ValueRef> {
     state.active.map(|index| ValueRef {
         series: marks[index].key.0.clone(),
-        index: marks[index].key.1,
+        index: marks[index].index,
     })
 }
 
@@ -470,7 +489,8 @@ mod tests {
         let calls = Cell::new(0);
         let marks: Vec<Mark> = (0..count)
             .map(|index| Mark {
-                key: ("s".to_owned(), index),
+                key: ("s".to_owned(), (index as u64, 0)),
+                index,
                 row: 0,
                 along: index as f64,
                 hit: Hit::Circle(Pos2::new(10.0 + index as f32, 10.0), 3.0),

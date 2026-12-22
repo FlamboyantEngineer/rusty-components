@@ -66,8 +66,10 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **4.3** The values are one tab stop, on the first value or the last one focused. Left and right
   move along a series (up and down for horizontal bars), up and down move to the previous and next
   shown series' value nearest along the shared axis (the first of equals), Home and End to the
-  series' ends. A value that takes focus scrolls into view. Keys with modifiers do nothing. Clicking
-  a value focuses it without a ring; keyboard focus draws a 3 px `--ref-focus` stroke.
+  series' ends. A value that takes focus scrolls into view. Focus stays with a value while it is
+  drawn, whatever comes or goes before it: a line's by its x, a bar's by its category, an
+  observation's by its label or coordinates, an event's by its id. Keys with modifiers do nothing.
+  Clicking a value focuses it without a ring; keyboard focus draws a 3 px `--ref-focus` stroke.
 - **4.4** Hovering or focusing a value makes it active (`ChartResponse::active`) and opens a
   tooltip 8 px above it (below without room), drawn as the label tooltip (RC-TOOLTIP) with an
   8×4 px arrow from its edge pointing at the value's centre: its place

@@ -332,7 +332,9 @@ impl BarChart {
             value.read(false).map(|value| values.map(value))
         });
         let mut marks = Vec::new();
-        for index in 0..self.categories.len() {
+        let mut seen = marks::Places::default();
+        let places: Vec<_> = self.categories.iter().map(|name| seen.next(name)).collect();
+        for (index, place) in places.into_iter().enumerate() {
             let (mut above, mut below) = (0.0, 0.0);
             for (row, (slot, series)) in shown.iter().enumerate() {
                 let Some(value) = series.values.get(index).copied().filter(|v| v.is_finite())
@@ -361,7 +363,8 @@ impl BarChart {
                     Rect::from_x_y_ranges(a.min(b)..=a.max(b), start..=start + breadth)
                 };
                 marks.push(Mark {
-                    key: (series.id.clone(), index),
+                    key: (series.id.clone(), place),
+                    index,
                     row,
                     along: index as f64,
                     hit: Hit::Rect(bar),
@@ -371,7 +374,7 @@ impl BarChart {
         }
         let describe = |at: usize| {
             let mark: &Mark = &marks[at];
-            let (series, index) = (shown[mark.row].1, mark.key.1);
+            let (series, index) = (shown[mark.row].1, mark.index);
             let category = &self.categories[index];
             let text = series
                 .values

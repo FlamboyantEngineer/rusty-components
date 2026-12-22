@@ -406,7 +406,8 @@ impl CalendarHeatmap {
                 _ => theme.canvas(),
             };
             marks.push(Mark {
-                key: (String::new(), offset as usize),
+                key: (String::new(), (date.days().cast_unsigned(), 0)),
+                index: offset as usize,
                 row: 0,
                 along: offset as f64,
                 hit: Hit::Rect(Rect::from_min_size(at, Vec2::splat(cell))),
@@ -426,7 +427,7 @@ impl CalendarHeatmap {
             }
         }
         let describe = |at: usize| {
-            let date = first.add_days(i64::try_from(marks[at].key.1).unwrap_or_default());
+            let date = first.add_days(i64::try_from(marks[at].index).unwrap_or_default());
             let text = Self::day_text(states[at]);
             let name = format!("{}: {text}", date.medium());
             let tip = Tip {

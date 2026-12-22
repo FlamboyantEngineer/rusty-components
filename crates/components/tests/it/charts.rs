@@ -7,8 +7,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BarChart, BarOrientation, BarSeries, CalendarHeatmap, Date, Dialog, DonutChart, DonutSegment,
-    LineChart, LineSeries, Reference, ScatterChart, ScatterPoint, ScatterSeries, Sparkline,
+    BarChart, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, Date, Dialog, DonutChart,
+    DonutSegment, EventChart, LineChart, LineSeries, Reference, ScatterChart, ScatterPoint,
+    ScatterSeries, Sparkline,
 };
 
 /// What a test keeps of the chart's last response.
@@ -664,4 +665,92 @@ fn escape_closes_the_tooltip_before_the_dialog() {
     harness.key_press(Key::Escape);
     harness.run();
     assert!(!*harness.state(), "the next Escape closes the dialog");
+}
+
+/// Draws six values from `from` on with `chart`, focuses the third, moves on by one and answers
+/// the value with focus before and after.
+fn focus_while_moving_on(chart: fn(&mut egui::Ui, i32)) -> [Option<String>; 2] {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui_state(move |ui, from: &mut i32| chart(ui, *from), 0);
+    harness.run();
+    harness
+        .query_all_by_role(Role::Image)
+        .next()
+        .expect("the first value")
+        .focus();
+    harness.run();
+    for _ in 0..2 {
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+    }
+    let before = focused(&harness);
+    *harness.state_mut() = 1;
+    harness.run();
+    [before, focused(&harness)]
+}
+
+// RC-CHART-4.3: focus stays with a value while it is drawn, whatever goes before it.
+#[test]
+fn focus_stays_with_its_value_when_the_first_one_goes() {
+    let line = focus_while_moving_on(|ui, from| {
+        let points = (from..from + 6).map(|i| (f64::from(i), f64::from(i * 10)));
+        let _ = LineChart::new("line", "Lines")
+            .series(LineSeries::new("a", "Alpha", points))
+            .show(ui);
+    });
+    let bar = focus_while_moving_on(|ui, from| {
+        let _ = BarChart::new("bar", "Bars")
+            .categories((from..from + 6).map(|i| format!("W{i}")))
+            .series(BarSeries::new(
+                "a",
+                "Alpha",
+                (from..from + 6).map(|i| f64::from(i * 10)),
+            ))
+            .show(ui);
+    });
+    let scatter = focus_while_moving_on(|ui, from| {
+        let points = (from..from + 6).map(|i| (f64::from(i), f64::from(i * 10)));
+        let _ = ScatterChart::new("scatter", "Points")
+            .series(ScatterSeries::new("a", "Alpha", points))
+            .show(ui);
+    });
+    let event = focus_while_moving_on(|ui, from| {
+        let _ = EventChart::new("events", "Events")
+            .events(
+                (from..from + 6)
+                    .map(|i| ChartEvent::point(i.to_string(), "Event", f64::from(i * 10))),
+            )
+            .show(ui);
+    });
+    for [before, after] in [line, bar, scatter, event] {
+        assert!(before.is_some());
+        assert_eq!(before, after);
+    }
+}
+
+// RC-CHART-4.3: values at one place are told apart, so each can take focus.
+#[test]
+fn values_at_one_place_each_take_focus() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("line", "Lines")
+                .series(LineSeries::new(
+                    "a",
+                    "Alpha",
+                    [(1.0, 10.0), (1.0, 20.0), (1.0, 30.0), (2.0, 40.0)],
+                ))
+                .show(ui);
+        });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Image, "Alpha, 1: 10")
+        .focus();
+    harness.run();
+    for name in ["Alpha, 1: 20", "Alpha, 1: 30", "Alpha, 2: 40"] {
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+        assert_eq!(focused(&harness).as_deref(), Some(name));
+    }
 }

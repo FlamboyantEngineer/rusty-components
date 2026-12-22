@@ -14,8 +14,13 @@ use super::{Options, Reference, XValue};
 use crate::common::{focus_visible, galley, paint_focus_halo};
 use crate::{Glyph, ProseColumn, ProseRow, ProseTable};
 
-/// A drawn value, by its series' id and its place along the series.
-pub(crate) type Key2 = (String, usize);
+/// Where a drawn value sits along its series (an x, a category, a day), and how many values before
+/// it sit there too.
+pub(crate) type Place = (u64, usize);
+
+/// A drawn value's identity: its series' id and its place, so it stays the same value when others
+/// come or go before it.
+pub(crate) type Key2 = (String, Place);
 
 /// What a chart keeps between frames: hidden series, the view, the keyboard's value.
 #[derive(Clone, Debug, Default)]
