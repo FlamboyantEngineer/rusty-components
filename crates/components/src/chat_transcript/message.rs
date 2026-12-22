@@ -309,6 +309,8 @@ struct Memory {
     actions_width: f32,
     readers_width: f32,
     reactions_width: f32,
+    /// The reader clicked it: it takes focus.
+    takes_focus: bool,
 }
 
 impl<'a> ChatMessage<'a> {
@@ -604,6 +606,9 @@ impl<'a> ChatMessage<'a> {
         let id = Self::focus_id(self.row, &self.id, ui);
         let memory_id = id.with("memory");
         let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        if std::mem::take(&mut memory.takes_focus) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
         let focused = ui.ctx().memory(egui::Memory::focused);
         let hovered = [memory.rect, memory.actions]
             .into_iter()
@@ -927,6 +932,13 @@ impl<'a> ChatMessage<'a> {
         });
         let (rect, inner) = scope.inner;
         let response = scope.response;
+        // A click or tap on it focuses it, as a control inside it would take focus itself: on a
+        // touch screen its actions show so (RC-CHAT-TRANSCRIPT-3.8). From the next frame on, as
+        // egui takes focus from what a click did not press while that click lasts.
+        memory.takes_focus = pressed_beside_controls(ui, rect);
+        if memory.takes_focus {
+            ui.ctx().request_repaint();
+        }
         if self.time_placement == TimePlacement::Tooltip
             && let Some(description) = &described
         {
@@ -1248,4 +1260,16 @@ impl<'a> ChatMessage<'a> {
         }
         bar
     }
+}
+
+/// Whether the reader clicked or tapped inside `rect` without dragging, and no control there
+/// took the click: selectable text takes a pointer, not focus.
+fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
+    if !ui.input(|input| input.pointer.primary_clicked()) || !ui.rect_contains_pointer(rect) {
+        return false;
+    }
+    let ctx = ui.ctx();
+    ctx.interaction_snapshot(|snapshot| snapshot.clicked)
+        .and_then(|clicked| ctx.read_response(clicked))
+        .is_none_or(|clicked| !clicked.sense.is_focusable())
 }

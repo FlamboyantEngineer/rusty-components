@@ -125,6 +125,9 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **3.7** Rows are known by their keys. When no message of last frame remains, or
   `conversation` changes, the transcript starts over: place, focus, measurements, paging, read
   state and announcements.
+- **3.8** A click or tap inside a message that no control there takes focuses the message, so its
+  actions show on a touch screen and the arrow keys go on from it. A drag, such as one that
+  selects text, does not.
 
 ## RC-CHAT-TRANSCRIPT-4 History and unread
 

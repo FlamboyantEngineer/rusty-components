@@ -1497,3 +1497,35 @@ fn rc_chat_5_5_history_stays_put_at_a_fractional_scale() {
         assert_eq!(place(&h), first);
     }
 }
+
+// RC-CHAT-TRANSCRIPT-2.7, RC-CHAT-TRANSCRIPT-3.8: a tap on a message's text leaves its actions
+// showing, though no pointer stays.
+#[test]
+fn rc_chat_transcript_3_8_a_tap_shows_the_actions() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run_steps(4);
+    let pos = harness.get_by_label("Who brings the map?").rect().center();
+    let touch = |phase| egui::Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(1),
+        phase,
+        pos,
+        force: None,
+    };
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.event(touch(egui::TouchPhase::Start));
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.event(button(true));
+    harness.step();
+    harness.event(touch(egui::TouchPhase::End));
+    harness.event(button(false));
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(10);
+    harness.get_by_role_and_label(Role::Button, "Copy").click();
+    harness.run_steps(3);
+}

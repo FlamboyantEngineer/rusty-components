@@ -700,6 +700,31 @@ fn reactions_and_readers_appear_in_their_place() {
         assert!((first - settled).abs() < 1.0, "{first} then {settled}");
     }
 }
+
+// RC-CHAT-TRANSCRIPT-3.8: a click on a message focuses it, so the arrows go on from it; a drag
+// that selects its text does not.
+#[test]
+fn a_click_focuses_the_message() {
+    let mut harness = harness(host(6));
+    harness.run_steps(6);
+    let text = harness.get_by_label("Note 3").rect();
+    harness.drag_at(text.left_center());
+    harness.step();
+    harness.hover_at(text.right_center());
+    harness.step();
+    harness.drop_at(text.right_center());
+    harness.run_steps(3);
+    assert!(focused_label(&harness).is_none());
+    for _ in 0..2 {
+        harness.get_by_label("Note 3").click();
+        harness.run_steps(6);
+        assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+    }
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(3);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
+}
+
 // RC-CHAT-TRANSCRIPT-5.2: Today and Yesterday ask for a frame at the next midnight.
 #[test]
 fn a_day_separator_moves_on_at_midnight() {
