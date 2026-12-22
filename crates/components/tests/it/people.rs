@@ -287,3 +287,17 @@ fn a_long_description_label_wraps_beside_its_value() {
         );
     }
 }
+
+// RC-AVATAR-1.2: a character is what a reader sees as one: a flag, a family, a letter with its
+// accent or vowel sign.
+#[test]
+fn initials_keep_characters_whole() {
+    assert_eq!(initials("\u{1f1f5}\u{1f1f9} Team"), "\u{1f1f5}\u{1f1f9}T");
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    assert_eq!(initials(&format!("{family} Costa")), format!("{family}C"));
+    assert_eq!(initials("e\u{301}va"), "E\u{301}V");
+    assert_eq!(
+        initials("\u{915}\u{93f}\u{930}\u{923}"),
+        "\u{915}\u{93f}\u{930}"
+    );
+}
