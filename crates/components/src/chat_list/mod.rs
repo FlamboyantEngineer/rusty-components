@@ -425,10 +425,10 @@ impl ChatList<'_> {
             });
             let now = list.input(|input| input.time);
             let mut found = None;
+            if now - state.typed_at > TYPEAHEAD_PAUSE {
+                state.typed.clear();
+            }
             for text in typed {
-                if now - state.typed_at > TYPEAHEAD_PAUSE {
-                    state.typed.clear();
-                }
                 // A space starts no search: it selects.
                 if state.typed.is_empty() && text.trim().is_empty() {
                     continue;
@@ -451,6 +451,10 @@ impl ChatList<'_> {
                     input.consume_key(Modifiers::NONE, Key::Enter)
                         || input.consume_key(Modifiers::NONE, Key::Space)
                 });
+            if !state.typed.is_empty() {
+                // The space belongs to the title being typed: the focused row takes no press.
+                list.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space));
+            }
             if choose {
                 out.selected = Some(keys[index].to_owned());
             }

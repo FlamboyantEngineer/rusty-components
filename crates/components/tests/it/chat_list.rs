@@ -352,3 +352,37 @@ fn rc_chat_list_load_more_hands_focus_back() {
     harness.run_steps(3);
     assert_eq!(focused_row(&harness).as_deref(), Some("Sam Rivera"));
 }
+
+// RC-CHAT-LIST-5.2: a space typed within a title goes on with the search; it chooses nothing.
+#[test]
+fn a_space_in_a_typed_title_chooses_nothing() {
+    let mut harness = harness(Host {
+        conversations: vec![
+            ChatConversation::new("a", "Budget"),
+            ChatConversation::new("b", "New Year"),
+            ChatConversation::new("c", "New York trip"),
+        ],
+        ..Host::default()
+    });
+    harness.run_steps(2);
+    harness
+        .query_all_by_role(Role::Row)
+        .next()
+        .expect("a row")
+        .focus();
+    harness.run_steps(2);
+    let letter = |harness: &mut Harness<'_, Host>, text: &str| {
+        harness.event(egui::Event::Text(text.to_owned()));
+        harness.step();
+    };
+    for text in ["n", "e", "w"] {
+        letter(&mut harness, text);
+    }
+    harness.key_press(Key::Space);
+    letter(&mut harness, " ");
+    for text in ["y", "o"] {
+        letter(&mut harness, text);
+    }
+    assert_eq!(harness.state().log, Vec::<String>::new());
+    assert!(focused_row(&harness).is_some_and(|label| label.contains("New York trip")));
+}

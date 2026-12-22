@@ -60,6 +60,8 @@ and reduced motion for the activity dots.
   else the first.
 - **5.2** Up and Down move focus between rows without selecting, Home and End to the first and
   last, Page Up and Page Down by the rows that fit the view; the focused row scrolls into view.
+  Letters jump to the row whose title starts with them; a space among them goes on with the
+  search, and only a space typed first chooses the focused row.
 
 ## RC-CHAT-LIST-6 Search
 
