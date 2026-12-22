@@ -14,11 +14,13 @@ pub fn number(value: f64) -> String {
 }
 
 /// Writes `value` with `decimals` decimals, all kept: an axis label for a step with that many.
+#[cfg(feature = "charts")]
 pub fn number_with(value: f64, decimals: usize) -> String {
     fixed(value, decimals, false)
 }
 
 /// The decimals a tick step needs: 0 for 5, 1 for 0.5, 2 for 0.05.
+#[cfg(feature = "charts")]
 pub fn step_decimals(step: f64) -> usize {
     if step.is_nan() || step <= 0.0 || !step.is_finite() {
         return 0;
@@ -33,6 +35,7 @@ pub fn step_decimals(step: f64) -> usize {
 }
 
 /// A share of a whole as a whole percentage (`50%`).
+#[cfg(feature = "charts")]
 pub fn percent(share: f64) -> String {
     format!("{}%", fixed(share * 100.0, 0, true))
 }
@@ -93,6 +96,11 @@ mod tests {
         assert_eq!(number(-0.0004), "-0.0004");
         assert_eq!(number(0.000_012_54), "0.0000125");
         assert_eq!(number(-1_000_000.125), "-1,000,000.125");
+    }
+
+    #[cfg(feature = "charts")]
+    #[test]
+    fn axis_labels_and_shares() {
         assert_eq!(number_with(2.5, 2), "2.50");
         assert_eq!(step_decimals(0.25), 1);
         assert_eq!(step_decimals(0.2), 1);

@@ -98,6 +98,7 @@ impl<'a> SelectField<'a> {
     field_option_setters!(no_restore);
 
     /// Takes a wrapping field's props whole.
+    #[cfg(feature = "data-views")]
     pub(crate) fn with_options(mut self, options: FieldOptions) -> Self {
         self.options = options;
         self

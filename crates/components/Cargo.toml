@@ -17,8 +17,9 @@ unicode-general-category = "1"
 # A search pane cuts its snippets at word and grapheme boundaries.
 unicode-segmentation = "1"
 # A time zone field lists the IANA zones and their offsets; chat and filters read dates in a
-# zone. The database is bundled (`time-zones`) or read from the system (`system-time-zones`).
-jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform", "tz-system", "js"] }
+# zone, the system's by default (`tz-system`, on the web `js`). The database is bundled
+# (`time-zones`) or read from the system (`system-time-zones`).
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform", "tz-system", "js"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 # The emoji picker draws the color Twemoji images (graphics CC-BY 4.0, Twitter and contributors),
 # decoded from PNG.
@@ -62,9 +63,20 @@ wasm-bindgen = { version = "0.2", optional = true }
 
 [features]
 default = [
-  "rich-text", "math", "code", "conversation", "time-zones", "geist", "fallback-fonts",
-  "monochrome-emoji", "color-emoji", "system-emoji", "pdf",
+  "charts", "data-views", "canvas", "compare", "codes", "rich-text", "math", "code",
+  "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "color-emoji", "system-emoji", "pdf",
 ]
+# Bar, line, scatter, donut and event charts, sparklines, the heatmap and linked line charts.
+charts = []
+# Table, pivot table, timeline, calendar, board, dashboard grid, filter bar and condition builder,
+# facet and transfer lists, relation matrix and columns, and the time zone field.
+data-views = ["dep:jiff"]
+# Diagram canvas, state machine views, annotation layer, image hotspots and signature pad.
+canvas = []
+# Text, tree, block and redline comparison, the merge view, and the diffs behind them.
+compare = []
+# QR codes and barcodes.
+codes = []
 # The rich text editor, on the canvist engine.
 rich-text = ["dep:canvist", "dep:serde_json"]
 # The math preview, typesetting LaTeX.
@@ -72,15 +84,17 @@ math = ["dep:pulldown-latex"]
 # Code blocks, the code editor and its JSON editing, and the expression field.
 code = ["dep:regex-automata", "dep:alumina-code", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message
-# scrollers. Chat draws fenced code and tool calls with the code widgets.
-conversation = ["code", "dep:pulldown-cmark"]
-# Bundles the IANA time zone database (about 0.2 MB) on every platform, so zone names resolve the
-# same on every desktop and on the web. The web and Windows bundle it in any case.
-time-zones = ["jiff/tzdb-bundle-always"]
+# scrollers. Chat draws fenced code and tool calls with the code widgets, and a change to a file
+# with the text diff.
+conversation = ["code", "compare", "dep:pulldown-cmark", "dep:jiff"]
+# Bundles the IANA time zone database (about 0.2 MB) on every platform for the widgets that read
+# zones (`data-views`, `conversation`), so zone names resolve the same on every desktop and on the
+# web. The web and Windows bundle it in any case.
+time-zones = ["jiff?/tzdb-bundle-always"]
 # Reads the system's time zone database on Unix (/usr/share/zoneinfo) instead: turn `time-zones`
 # off with it, since the system's database wins where it exists. With neither on, a Unix desktop
 # knows only UTC.
-system-time-zones = ["jiff/tzdb-zoneinfo"]
+system-time-zones = ["jiff?/tzdb-zoneinfo"]
 # Embeds and installs Geist and Geist Mono (about 0.5 MB).
 geist = ["rusty-theme/geist"]
 # egui's fallback text fonts, Hack and Ubuntu Light (about 0.7 MB), for code points the theme's

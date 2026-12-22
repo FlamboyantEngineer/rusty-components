@@ -5,8 +5,8 @@
 //! the pointer instead. The reader pans by dragging, the wheel and the arrow keys.
 
 use egui::{
-    CornerRadius, Id, Key, Modifiers, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    CornerRadius, Id, Key, Modifiers, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -75,7 +75,8 @@ pub(crate) struct ZoomView<'a> {
 /// What [`ZoomView::show`] reports.
 pub(crate) struct ZoomViewOutput {
     /// The viewport.
-    pub response: Response,
+    #[cfg(feature = "canvas")]
+    pub response: egui::Response,
     /// A zoom the reader asked for from the keys or the wheel.
     pub requested: Option<f64>,
 }
@@ -230,6 +231,7 @@ impl ZoomView<'_> {
             paint_focus_halo(painter, rect, corner, &theme);
         }
         ZoomViewOutput {
+            #[cfg(feature = "canvas")]
             response,
             requested,
         }

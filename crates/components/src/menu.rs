@@ -869,6 +869,7 @@ pub(crate) fn keyed_context_menu<R>(
 /// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once, so `content`
 /// (and the entries it builds) runs only while a menu is shown. Returns what `content` returned
 /// while a menu is open.
+#[cfg(feature = "data-views")]
 pub(crate) fn context_menu_keyed<R>(
     response: &Response,
     focused: bool,
@@ -1104,7 +1105,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "data-views"))]
 mod tests {
     use std::cell::Cell;
 

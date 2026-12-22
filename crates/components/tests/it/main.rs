@@ -2,15 +2,19 @@
 //! under `tests/` would be one more executable to link. `cargo test --test it table::` runs one
 //! module. A module of widgets behind a feature carries that feature's `cfg`.
 
+#[cfg(feature = "canvas")]
 mod annotation_layer;
 mod asset_picker;
 mod attachment;
 mod attribution;
+#[cfg(feature = "data-views")]
 mod board;
+#[cfg(feature = "data-views")]
 mod calendar_view;
 mod cards;
 mod cascader_field;
 mod character_grid;
+#[cfg(feature = "charts")]
 mod charts;
 #[cfg(feature = "conversation")]
 mod chat;
@@ -43,6 +47,7 @@ mod code_editor;
 #[cfg(feature = "code")]
 mod code_field;
 mod code_fields;
+#[cfg(feature = "codes")]
 mod codes;
 mod collections;
 mod color_field;
@@ -56,15 +61,19 @@ mod comment_images;
 mod comment_math;
 #[cfg(feature = "conversation")]
 mod comment_thread;
+#[cfg(feature = "compare")]
 mod compare_blocks;
 mod completion_list;
 #[cfg(feature = "conversation")]
 mod composer_hooks;
 #[cfg(feature = "conversation")]
 mod composer_insertions;
+#[cfg(feature = "data-views")]
 mod condition_builder;
+#[cfg(feature = "data-views")]
 mod dashboard_grid;
 mod date_time_field;
+#[cfg(feature = "canvas")]
 mod diagram_canvas;
 mod display;
 mod dock_user_menu;
@@ -72,14 +81,17 @@ mod editing;
 mod emoji_picker;
 #[cfg(feature = "code")]
 mod expression_field;
+#[cfg(feature = "data-views")]
 mod facet_list;
 mod file_upload;
+#[cfg(feature = "data-views")]
 mod filter_bar;
 mod floating_toolbar;
 mod form;
 mod form_layout;
 mod forms;
 mod glyphs;
+#[cfg(feature = "canvas")]
 mod image_hotspots;
 mod layouts;
 mod lists;
@@ -87,8 +99,10 @@ mod lists;
 mod markdown;
 #[cfg(feature = "math")]
 mod math_preview;
+#[cfg(feature = "charts")]
 mod measurement_charts;
 mod media_viewer;
+#[cfg(feature = "compare")]
 mod merge_view;
 #[cfg(feature = "conversation")]
 mod message_composer;
@@ -108,10 +122,14 @@ mod pdf_viewer;
 mod people;
 mod people_picker;
 mod period_field;
+#[cfg(feature = "data-views")]
 mod pivot_table;
 mod property_panel;
+#[cfg(feature = "compare")]
 mod redline_compare;
+#[cfg(feature = "data-views")]
 mod relation_columns;
+#[cfg(feature = "data-views")]
 mod relation_matrix;
 mod relative_date_field;
 #[cfg(feature = "rich-text")]
@@ -123,21 +141,31 @@ mod rich_text_export;
 mod scroll_collections;
 mod select_field;
 mod settings_dialog;
+#[cfg(feature = "charts")]
 mod signal_charts;
+#[cfg(feature = "canvas")]
 mod signature_pad;
 mod simple_fields;
 mod split_tabs;
+#[cfg(feature = "canvas")]
 mod state_machine_sequence;
+#[cfg(feature = "canvas")]
 mod state_machine_view;
 mod step_list_editor;
+#[cfg(feature = "data-views")]
 mod table;
 mod tabs;
+#[cfg(feature = "compare")]
 mod text_diff;
 mod text_fields;
+#[cfg(feature = "data-views")]
 mod time_zone_field;
+#[cfg(feature = "data-views")]
 mod timeline;
+#[cfg(feature = "data-views")]
 mod transfer_list;
 mod tree;
+#[cfg(feature = "compare")]
 mod tree_compare;
 mod widgets;
 mod wizard;

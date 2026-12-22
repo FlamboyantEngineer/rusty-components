@@ -456,7 +456,7 @@ fn text_block(
     let mut response = label.clone();
     for (at, piece) in pieces.into_iter().enumerate() {
         let first = |chars: &Range<usize>| {
-            crate::inline_links::link_rects(&laid_out, chars)
+            crate::token_text::text_rects(&laid_out, chars)
                 .into_iter()
                 .next()
                 .map(|rect| rect.translate(origin))
@@ -483,7 +483,7 @@ fn text_block(
                     picture_button(ui, rect, id.with(("image", at)), &image, index, gallery);
             }
             Piece::Missing(chars) => {
-                for rect in crate::inline_links::link_rects(&laid_out, &chars) {
+                for rect in crate::token_text::text_rects(&laid_out, &chars) {
                     paint_missing_frame(ui, rect.translate(origin).shrink2(vec2(0.0, 1.0)), &theme);
                 }
             }
@@ -561,7 +561,7 @@ mod tests {
             let room = out.spacer(ui, &plain, 30.0, 18.0);
             out.push(" c", plain);
             let galley = ui.fonts_mut(|f| f.layout_job(out.job));
-            let rects = crate::inline_links::link_rects(&galley, &room);
+            let rects = crate::token_text::text_rects(&galley, &room);
             assert_eq!(rects.len(), 1);
             assert!(
                 (rects[0].width() - 30.0).abs() < 0.5,

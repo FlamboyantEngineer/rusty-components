@@ -22,22 +22,27 @@
 //! shown in its lab (`python3 tools/clean-build.py run -p rusty-labs -- <widget>`).
 
 mod action_row;
+#[cfg(feature = "canvas")]
 mod annotation_layer;
 mod ascii_digits;
 mod asset_picker;
 mod attachment;
 mod attribution;
+#[cfg(feature = "codes")]
 mod barcode;
+#[cfg(feature = "data-views")]
 mod board;
 mod boolean_field;
 mod breadcrumb;
 mod button;
+#[cfg(feature = "data-views")]
 mod calendar_view;
 mod card;
 mod card_grid;
 mod carousel;
 mod cascader_field;
 mod character_grid;
+#[cfg(feature = "charts")]
 mod chart;
 #[cfg(feature = "conversation")]
 mod chat;
@@ -100,19 +105,25 @@ mod comment_text_images;
 #[cfg(feature = "conversation")]
 mod comment_thread;
 mod common;
+#[cfg(feature = "compare")]
 mod compare_blocks;
+#[cfg(feature = "compare")]
 mod compare_trees;
 #[cfg(feature = "conversation")]
 mod completion;
 mod completion_list;
+#[cfg(feature = "data-views")]
 mod condition_builder;
 mod content;
 mod conversation;
+#[cfg(feature = "data-views")]
 mod dashboard_grid;
 mod date;
 mod date_time_field;
 mod description_list;
+#[cfg(feature = "canvas")]
 mod diagram_canvas;
+#[cfg(feature = "compare")]
 mod diff;
 mod dock;
 mod dock_user_menu;
@@ -120,27 +131,33 @@ mod drag_handle;
 mod emoji_picker;
 #[cfg(feature = "code")]
 mod expression_field;
+#[cfg(feature = "data-views")]
 mod facet_list;
 mod feedback;
 mod field;
 mod field_value;
 mod file_field;
 mod file_upload;
+#[cfg(feature = "data-views")]
 mod filter;
+#[cfg(feature = "data-views")]
 mod filter_bar;
 mod find_bar;
 mod fit;
 mod floating_toolbar;
 mod form;
 mod form_layout;
+#[cfg(any(feature = "charts", feature = "data-views"))]
 mod format;
 mod four_side_property_strip;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
 mod image;
+#[cfg(feature = "canvas")]
 mod image_hotspots;
 mod inline_edit;
+#[cfg(feature = "compare")]
 mod inline_links;
 mod inline_text_field;
 mod input_group;
@@ -159,6 +176,7 @@ mod math_preview;
 mod media_viewer;
 mod menu;
 mod menu_entries;
+#[cfg(feature = "compare")]
 mod merge_view;
 #[cfg(feature = "conversation")]
 mod message_composer;
@@ -181,17 +199,22 @@ mod people_picker;
 mod period_field;
 mod picker;
 mod pin_input;
+#[cfg(feature = "data-views")]
 mod pivot_table;
 mod problem_list;
 mod progress;
 mod property_panel;
 mod prose_table;
+#[cfg(feature = "codes")]
 mod qr_code;
 mod questionnaire;
 mod rating_field;
 mod reaction_bar;
+#[cfg(feature = "compare")]
 mod redline_compare;
+#[cfg(feature = "data-views")]
 mod relation_columns;
+#[cfg(feature = "data-views")]
 mod relation_matrix;
 mod relative_time;
 #[cfg(feature = "rich-text")]
@@ -205,41 +228,53 @@ mod section;
 mod segmented_bar;
 mod select_field;
 mod settings_dialog;
+#[cfg(any(feature = "code", feature = "compare", feature = "math"))]
 mod sideways_scroll;
+#[cfg(feature = "canvas")]
 mod signature_pad;
 mod skeleton;
 mod split;
 mod split_tabs;
+#[cfg(feature = "canvas")]
 mod state_machine_view;
 mod step_list_editor;
 mod steps;
 pub mod strings;
 mod swatch_color;
+#[cfg(feature = "codes")]
 mod symbol;
+#[cfg(feature = "data-views")]
 mod table;
 mod tabs;
 mod tag_group;
 mod tags_input;
 mod text;
+#[cfg(feature = "compare")]
 mod text_diff;
 mod text_field;
 mod text_mask;
 mod text_match;
 mod textarea;
+#[cfg(feature = "compare")]
 mod three_way_merge;
+#[cfg(feature = "data-views")]
 mod time_zone_field;
+#[cfg(feature = "data-views")]
 mod timeline;
 mod token_text;
 mod tooltip;
 mod trace;
+#[cfg(feature = "data-views")]
 mod transfer_list;
 mod tree;
+#[cfg(feature = "compare")]
 mod tree_compare;
 mod wizard;
 mod zoom_control;
 mod zoom_view;
 
 pub use action_row::{ActionOverflow, ActionRow, ActionRowResponse, RowAction};
+#[cfg(feature = "canvas")]
 pub use annotation_layer::{
     AnchoredAnnotation, Annotation, AnnotationCardState, AnnotationLayer, AnnotationLayerResponse,
     AnnotationMargin, AnnotationMarkerState, AnnotationPresentation, AnnotationTargets,
@@ -254,10 +289,12 @@ pub use attachment::{
 pub use attribution::{
     Attribution, AttributionResponse, AttributionSegment, CardTrigger, parse_attribution_template,
 };
+#[cfg(feature = "codes")]
 pub use barcode::{
     Barcode, BarcodeFormat, BarcodeInvalid, BarcodeSymbol, code128_values, ean_check_digit,
     encode_barcode,
 };
+#[cfg(feature = "data-views")]
 pub use board::{
     Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
     BoardResponse, apply_board_move, apply_column_move,
@@ -265,6 +302,7 @@ pub use board::{
 pub use boolean_field::{BooleanField, BooleanVariant};
 pub use breadcrumb::{Breadcrumb, BreadcrumbOverflow, BreadcrumbResponse, Crumb};
 pub use button::{Button, ButtonGroup, ToggleButton, Variant};
+#[cfg(feature = "data-views")]
 pub use calendar_view::{
     AgendaRange, CalendarChangeKind, CalendarDay, CalendarDragMode, CalendarEvent,
     CalendarEventChange, CalendarMenuAction, CalendarMenuEntry, CalendarTime, CalendarView,
@@ -282,13 +320,14 @@ pub use character_grid::{
     filter_character_categories, format_character_code, format_code_points,
     record_recent_character,
 };
+#[cfg(feature = "charts")]
 pub use chart::{
     AxisScale, BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap,
-    ChannelState, ChannelStream, ChartCursor, ChartEvent, ChartResponse, ClockEdge, Date,
-    DonutChart, DonutSegment, EventChart, LineChart, LineSeries, LineVariant, LinkedChannel,
-    LinkedLayout, LinkedLineChart, LinkedResponse, Radix, Reference, SampleMark, SampleShape,
-    ScatterChart, ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant,
-    StateStyle, ValueRef, ViewResponse, XValue, series_color,
+    ChannelState, ChannelStream, ChartCursor, ChartEvent, ChartResponse, ClockEdge, DonutChart,
+    DonutSegment, EventChart, LineChart, LineSeries, LineVariant, LinkedChannel, LinkedLayout,
+    LinkedLineChart, LinkedResponse, Radix, Reference, SampleMark, SampleShape, ScatterChart,
+    ScatterPoint, ScatterSeries, Sparkline, SparklineMarker, SparklineVariant, StateStyle,
+    ValueRef, ViewResponse, XValue, series_color,
 };
 #[cfg(feature = "conversation")]
 pub use chat::{
@@ -424,10 +463,12 @@ pub use common::{
     access::{accesskit_node, info_labeled, info_selected, widget_info},
     focus_visible,
 };
+#[cfg(feature = "compare")]
 pub use compare_blocks::{
     BlockChange, BlockChangeCounts, BlockComparison, BlockId, BlockMove, ComparedBlockRow,
     DocumentBlock, DocumentBlockType, DocumentMark, DocumentMarkType, compare_blocks,
 };
+#[cfg(feature = "compare")]
 pub use compare_trees::{
     CompareTreeNode, ComparedTreeRow, TreeChange, TreeChangeCounts, TreeComparison, compare_trees,
     compare_trees_with,
@@ -436,6 +477,7 @@ pub use completion_list::{
     Completion, CompletionList, CompletionListResponse, completion_option_id, match_completions,
     score_completion,
 };
+#[cfg(feature = "data-views")]
 pub use condition_builder::{
     ConditionBuilder, ConditionBuilderResponse, ConditionCombinator, ConditionGroup,
     ConditionMatcher, ConditionNode, ConditionRule,
@@ -444,18 +486,21 @@ pub use content::{Label, Marker, MarkerVariant, MetaItem, MetaLine, format_meta_
 pub use conversation::{
     Bubble, BubbleVariant, Message, MessageAlign, ReactionSide, bubble_group, message_group,
 };
+#[cfg(feature = "data-views")]
 pub use dashboard_grid::{
     DashboardGrid, DashboardGridResponse, DashboardItem, DashboardSpaceAction, DashboardTile,
     DashboardTileAction, DashboardTileMenuAction, DashboardTileMenuEntry, fit_columns,
     normalize_dashboard_layout, place_dashboard_item, place_dashboard_tiles,
     reflow_dashboard_layout,
 };
+pub use date::Date;
 pub use date_time_field::{
     DatePreset, DateRange, DateTimeField, DateTimeFieldResponse, DateTimeMode, DateUnit,
     Granularity, HourCycle, MultiDateField, MultiDateFieldResponse, PresetValue, RelativeDateField,
     RelativeDateFieldResponse, RelativePreset,
 };
 pub use description_list::{DescriptionList, DescriptionRow, RowSpan};
+#[cfg(feature = "canvas")]
 pub use diagram_canvas::{
     DiagramCanvas, DiagramCanvasResponse, DiagramConnection, DiagramDirection, DiagramEdge,
     DiagramEdgeEnd, DiagramEdgeRouting, DiagramLink, DiagramNode, DiagramNodeAddRequest,
@@ -463,6 +508,7 @@ pub use diagram_canvas::{
     DiagramViewport, PortPlace, RouteSegment, find_connected_node, node_links, port_point,
     route_diagram_edge, snap_to_grid, spread_parallel_edges,
 };
+#[cfg(feature = "compare")]
 pub use diff::{
     DiffKind, DiffWork, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences,
     diff_words, diff_words_with, split_lines, split_words,
@@ -484,6 +530,7 @@ pub use emoji_picker::{
 };
 #[cfg(feature = "code")]
 pub use expression_field::{ExpressionField, ExpressionFieldResponse, ExpressionResult};
+#[cfg(feature = "data-views")]
 pub use facet_list::{
     FacetList, FacetListResponse, FacetOption, FacetPage, list_facet_options, order_ticked,
 };
@@ -503,11 +550,13 @@ pub use file_upload::{
     FileUploadResponse, FileUploadVariant, FileValidator, FileVerdict, MultipleFileBehavior,
     OfferedFile, RejectionReason, file_glyph, format_bytes, is_file_type_accepted,
 };
+#[cfg(feature = "data-views")]
 pub use filter::{
     FilterCondition, FilterConditionText, FilterField, FilterFieldType, FilterMatcher,
     FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds,
     filter_condition_text, matches_filter_condition,
 };
+#[cfg(feature = "data-views")]
 pub use filter_bar::{FilterBar, FilterBarResponse};
 pub use find_bar::{EmptyNavigation, FindBar, FindBarResponse, FindOption};
 pub use fit::resolve_overflow_count;
@@ -528,6 +577,7 @@ pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{GridSize, GridSizePicker, GridSizeResponse, move_grid_size};
 pub use heading::Heading;
 pub use image::{Image, ImageResponse, ImageStatus};
+#[cfg(feature = "canvas")]
 pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsResponse};
 pub use inline_edit::{InlineEdit, InlineEditResponse};
 pub use inline_text_field::{InlineTextField, InlineTextFieldResponse};
@@ -567,6 +617,7 @@ pub use math_preview::{
 pub use media_viewer::{MediaItem, MediaRenderer, MediaStatus, MediaViewer, MediaViewerResponse};
 pub use menu::{DropdownMenu, Menu, MenuItem, Menubar, MenubarUi, Select, context_menu};
 pub use menu_entries::{MenuEntry, MenuEntryItem};
+#[cfg(feature = "compare")]
 pub use merge_view::{
     ConflictMarkers, MergeConflictResolution, MergeView, MergeViewResponse, MergeViewResult,
     merge_view_result,
@@ -641,6 +692,7 @@ pub use picker::{
     PickValue, PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options,
 };
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
+#[cfg(feature = "data-views")]
 pub use pivot_table::{
     PivotAggregate, PivotAggregateFn, PivotAggregates, PivotColumn, PivotField, PivotKey,
     PivotLayout, PivotResult, PivotRow, PivotSort, PivotSortTarget, PivotTable, PivotTableResponse,
@@ -655,6 +707,7 @@ pub use property_panel::{
     PropertySection, PropertyStrip, PropertyStripCell,
 };
 pub use prose_table::{ColumnAlign, ProseColumn, ProseRow, ProseTable};
+#[cfg(feature = "codes")]
 pub use qr_code::{QrCode, QrErrorCorrection, QrSymbol, encode_qr};
 pub use questionnaire::{
     Answers, Question, QuestionAnswer, QuestionChoice, QuestionStatus, Questionnaire,
@@ -665,14 +718,17 @@ pub use reaction_bar::{
     QUICK_EMOJI, Reaction, ReactionBar, ReactionPresentation, ReactionResponse, reaction_label,
     reaction_summary,
 };
+#[cfg(feature = "compare")]
 pub use redline_compare::{
     RedlineCompare, RedlineCompareLayout, RedlineCompareResponse, RedlineDecision,
     RedlineDecisions, RedlineResolution,
 };
+#[cfg(feature = "data-views")]
 pub use relation_columns::{
     RelationColumn, RelationColumns, RelationColumnsResponse, RelationDirection, RelationItem,
     RelationPath, choose_relation, resolve_relation_columns,
 };
+#[cfg(feature = "data-views")]
 pub use relation_matrix::{
     ColumnLabels, MatrixItem, MatrixRelation, RelationAxis, RelationAxisAction, RelationAxisGroup,
     RelationAxisOperation, RelationCell, RelationKind, RelationMatrix, RelationMatrixResponse,
@@ -708,6 +764,7 @@ pub use settings_dialog::{
     SettingsItem, SettingsPage, SettingsPane, SettingsResultGroup, SettingsSearch, SettingsSection,
     SettingsView, SettingsViewResponse, SettingsViewState, search_settings,
 };
+#[cfg(feature = "canvas")]
 pub use signature_pad::{
     DrawnSignature, ImageSignature, SIGNATURE_SPACE, SignatureMode, SignaturePad,
     SignaturePadResponse, SignatureStroke, SignatureValue, format_signature_data_url,
@@ -721,6 +778,7 @@ pub use split_tabs::{
     SplitTabs, SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsResponse,
     SplitTabsSplit,
 };
+#[cfg(feature = "canvas")]
 pub use state_machine_view::{
     SequenceContextMenu, SequenceDensity, SequenceGeometry, SequenceMenuTarget, SequenceSize,
     StateMachineGraph, StateMachineGraphResponse, StateMachineSequence,
@@ -732,6 +790,7 @@ pub use step_list_editor::{
     is_step_list_dirty, move_step, resolve_step_drop, resolve_step_move,
 };
 pub use steps::{Step, StepStatus, Steps, StepsResponse};
+#[cfg(feature = "data-views")]
 pub use table::{
     Aggregate, AggregateOf, CSV_BYTE_ORDER_MARK, CellChange, CellEditor, CellValue, CellWrap,
     ColumnFilter, ColumnFilterValue, ColumnGroup, ColumnLayout, ColumnPin, ColumnPosition,
@@ -745,6 +804,7 @@ pub use tabs::{TabDrag, TabMove, TabRemoval, TabRemovalKind, Tabs, TabsResponse}
 pub use tag_group::{Tag, TagGroup, TagGroupResponse, TagGroupSize};
 pub use tags_input::{DuplicateMatch, TagsInput, TagsInputResponse};
 pub use text::{Badge, BadgeVariant, Link, Separator, Shortcut, Underline};
+#[cfg(feature = "compare")]
 pub use text_diff::{
     InlineSegmentKind, InlineTextDiff, InlineTextDiffSegment, InlineTextDiffView, LineWidget,
     TextDiff, TextDiffChange, TextDiffCounts, TextDiffLayout, TextDiffLine, TextDiffParts,
@@ -757,14 +817,18 @@ pub use text_match::{
     is_word_match_at, normalize_match_text, split_match_terms, text_matches_terms, with_text_match,
 };
 pub use textarea::Textarea;
+#[cfg(feature = "compare")]
 pub use three_way_merge::{MergeChunk, MergeChunkKind, merge_three_way};
+#[cfg(feature = "data-views")]
 pub use time_zone_field::{TimeZoneField, time_zone_names};
+#[cfg(feature = "data-views")]
 pub use timeline::{
     Timeline, TimelineChange, TimelineChangeKind, TimelineDependency, TimelineItem,
     TimelineItemKind, TimelineResponse, TimelineRow, TimelineScale, TimelineView,
 };
 pub use tooltip::{TooltipExt, TooltipVariant, tooltip, tooltip_with};
 pub use trace::{Trace, TraceCollapsibleResponse, TraceIcon, TraceLine, TraceStatus, TraceUi};
+#[cfg(feature = "data-views")]
 pub use transfer_list::{
     TransferItem, TransferList, TransferListResponse, TransferSide, add_chosen_keys,
     can_step_chosen_keys, drop_chosen_keys, step_chosen_keys, step_shown_keys, transfer_count_text,
@@ -773,6 +837,7 @@ pub use tree::{
     CurrentMark, ExpandGlyph, LoadReason, RevealMiss, SelectedMark, Tree, TreeLabelPainter,
     TreeNode, TreeResponse, TreeRowLabel, TreeState,
 };
+#[cfg(feature = "compare")]
 pub use tree_compare::{
     TreeCompare, TreeCompareEqual, TreeCompareLabel, TreeCompareResponse, TreeCompareSide,
 };

@@ -10,6 +10,8 @@ use std::ops::Range;
 
 use egui::{
     Color32, CornerRadius, FontId, Galley, Pos2, Rect, Shape,
+    epaint::text::CharIndex,
+    pos2,
     text::{LayoutJob, TextFormat},
 };
 
@@ -207,7 +209,7 @@ pub(crate) fn pill_shapes(
         }
         let first = char_index(text, token.range.start);
         let last = char_index(text, token.range.end);
-        for rect in crate::inline_links::link_rects(galley, &(first..last)) {
+        for rect in text_rects(galley, &(first..last)) {
             let rect = Rect::from_center_size(
                 rect.center(),
                 egui::vec2(rect.width(), rect.height().min(row_height)),
@@ -220,6 +222,31 @@ pub(crate) fn pill_shapes(
         }
     }
     shapes
+}
+
+/// The rectangles a range of characters covers in a galley, one per row it takes width on.
+/// Reading the rows rather than cursor positions keeps a range that wraps whole to the next row
+/// off the end of the row before (a cursor at a wrap belongs to the earlier row).
+pub(crate) fn text_rects(galley: &Galley, chars: &Range<usize>) -> Vec<Rect> {
+    let mut rects = Vec::new();
+    let mut row_start = 0;
+    for row in &galley.rows {
+        let count = row.char_count_excluding_newline().0;
+        let from = chars.start.max(row_start);
+        let to = chars.end.min(row_start + count);
+        if from < to {
+            let left = row.pos.x + row.x_offset(CharIndex(from - row_start));
+            let right = row.pos.x + row.x_offset(CharIndex(to - row_start));
+            if right - left >= 0.5 {
+                rects.push(Rect::from_min_max(
+                    pos2(left, row.min_y()),
+                    pos2(right, row.max_y()),
+                ));
+            }
+        }
+        row_start += row.char_count_including_newline().0;
+    }
+    rects
 }
 
 /// Where the pictures of a galley's pills go, with their addresses: a square at the text's
@@ -241,7 +268,7 @@ pub(crate) fn picture_rects<'t>(
             continue;
         }
         let first = char_index(text, token.range.start);
-        if let Some(rect) = crate::inline_links::link_rects(galley, &(first..first + 2)).first() {
+        if let Some(rect) = text_rects(galley, &(first..first + 2)).first() {
             let min = egui::pos2(rect.left() + PILL_PAD, rect.center().y - side / 2.0);
             out.push((
                 Rect::from_min_size(min, egui::vec2(side, side)).translate(origin.to_vec2()),
