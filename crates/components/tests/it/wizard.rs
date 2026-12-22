@@ -562,3 +562,36 @@ fn a_step_that_comes_back_does_not_take_over() {
     harness.run();
     harness.get_by_role_and_label(Role::Heading, "Contact");
 }
+
+// RC-QUESTIONNAIRE-1.3: the Enter that accepts a composed word is the input method's.
+#[test]
+fn enter_in_a_composition_stays_in_the_answer() {
+    let mut harness = survey(SurveyHost {
+        questions: vec![
+            Question::input("goal", "Goal"),
+            Question::input("why", "Why"),
+        ],
+        ..SurveyHost::default()
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Goal")
+        .focus();
+    harness.run();
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: "ka".to_owned(),
+        active_range_chars: None,
+    }));
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().current, "");
+    harness.event(egui::Event::Ime(egui::ImeEvent::Commit("ka".to_owned())));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Goal")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().current, "why");
+}

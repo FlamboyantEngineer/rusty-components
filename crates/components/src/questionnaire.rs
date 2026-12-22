@@ -4,11 +4,12 @@
 use std::{collections::BTreeMap, fmt};
 
 use egui::{
-    Align, Frame, Id, IdSalt, Key, Margin, Response, RichText, Stroke, Ui, UiBuilder, WidgetInfo,
+    Align, Frame, Id, IdSalt, Margin, Response, RichText, Stroke, Ui, UiBuilder, WidgetInfo,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::keys::{CommitRule, commit_keys};
 use crate::{Button, Checkbox, Input, Radio, Variant, common::row_with_trail, strings};
 
 /// One option of a [`QuestionAnswer::Choices`] question.
@@ -177,6 +178,8 @@ struct QuestionnaireMemory {
     focus: Option<String>,
     /// The input that had focus last frame, for Enter.
     input_focus: Option<String>,
+    /// An input method composes in the input.
+    composing: bool,
 }
 
 /// What [`Questionnaire::show`] reports.
@@ -317,7 +320,6 @@ impl<'a> Questionnaire<'a> {
         let read_only = self.read_only;
         let mut changed = false;
         let mut pressed = Pressed::default();
-        let mut enter = false;
         let mut input_focus = None;
         let label = self.label.clone();
         let answers = &mut *self.answers;
@@ -349,9 +351,6 @@ impl<'a> Questionnaire<'a> {
                         Look { invalid, read_only },
                     );
                     changed |= drawn.changed;
-                    if drawn.enter {
-                        enter = true;
-                    }
                     if drawn.input_focused {
                         input_focus = Some(question.name.clone());
                     }
@@ -384,11 +383,16 @@ impl<'a> Questionnaire<'a> {
                 );
             })
             .response;
-        // Enter in an input acts as Next, or submits from the last question (RC-QUESTIONNAIRE-1.3).
-        let enter = enter
-            || (memory.input_focus.is_some()
-                && input_focus.is_none()
-                && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none()));
+        // Enter in an input acts as Next, or submits from the last question (RC-QUESTIONNAIRE-1.3);
+        // the one that accepts a composed word is the input method's.
+        let rule = CommitRule {
+            plain_enter: true,
+            ..CommitRule::default()
+        };
+        let pressed_enter = commit_keys(ui, &mut memory.composing, rule).enter;
+        // The input lets go of the focus as it takes Enter.
+        let enter = pressed_enter && (input_focus.is_some() || memory.input_focus.is_some());
+        memory.composing &= input_focus.is_some();
         memory.input_focus = input_focus;
         if enter {
             if stepping && !last {
@@ -535,8 +539,6 @@ struct Drawn {
     /// Focus is in one of its controls.
     focus_within: bool,
     input_focused: bool,
-    /// Enter was pressed in its input.
-    enter: bool,
 }
 
 /// `.ui-questionnaire__item`: the title, the description, the answer and the error, 8 apart.
@@ -613,10 +615,6 @@ fn item(
                     drawn.first = Some(response.id);
                     drawn.focus_within |= response.has_focus();
                     drawn.input_focused = response.has_focus();
-                    drawn.enter = response.has_focus()
-                        && ui.input(|input| {
-                            input.key_pressed(Key::Enter) && input.modifiers.is_none()
-                        });
                 }
             }
         });
