@@ -450,3 +450,24 @@ fn keeps_the_defaults_of_a_mixed_group() {
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::Button, "Ran a search, edited a file");
 }
+
+// RC-MATH-PREVIEW-1.4, RC-CHAT-PARTS-2.5: math that grows by its macros is typeset over several
+// passes, its source showing until its turn.
+#[test]
+fn a_message_of_heavy_math_typesets_over_passes() {
+    let formula = format!(
+        "$\\def\\a#1{{{{#1#1}}}}{}x{}$ ",
+        "\\a{".repeat(8),
+        "}".repeat(8)
+    );
+    let mut harness = harness(host(Vec::new()));
+    harness.state_mut().parts = vec![ChatPart::text(formula.repeat(40))];
+    harness.step();
+    let typeset = |harness: &Harness<'_, Host>| harness.query_all_by_role(Role::Math).count();
+    let first = typeset(&harness);
+    assert!((1..40).contains(&first), "{first} at once");
+    for _ in 0..40 {
+        harness.step();
+    }
+    assert_eq!(typeset(&harness), 40);
+}

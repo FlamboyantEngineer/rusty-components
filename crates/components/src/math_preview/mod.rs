@@ -22,7 +22,7 @@ pub use markup::{MathElement, MathNode, math_markup, sanitize_math_markup};
 use crate::{
     common::{
         focus_visible,
-        memory::{memo, recall, remember},
+        memory::{load, memo, recall, remember, store},
         paint_focus_inset,
     },
     sideways_scroll::scroll_sideways,
@@ -143,6 +143,36 @@ pub(crate) fn lay_out(
     .laid
 }
 
+/// The most MathML typeset in one pass, in bytes: some hundred usual formulas.
+const PASS_BUDGET: usize = 100_000;
+/// What a source that does not typeset counts for.
+const INVALID_COST: usize = 10_000;
+
+/// [`render_latex_math`] with a budget all the math of a pass shares: once it is spent the rest
+/// waits, pending, for the next pass (RC-MATH-PREVIEW-1.4).
+pub(crate) fn typeset_latex(
+    ctx: &egui::Context,
+    source: &str,
+    display: MathDisplay,
+) -> MathTypeset {
+    let id = Id::unique("rusty-math-budget");
+    let pass = ctx.cumulative_pass_nr();
+    let spent = load::<(u64, usize)>(ctx, id)
+        .filter(|(at, _)| *at == pass)
+        .map_or(0, |(_, spent)| spent);
+    if spent >= PASS_BUDGET {
+        ctx.request_repaint();
+        return MathTypeset::Pending;
+    }
+    let answer = render_latex_math(source, display);
+    let cost = match &answer {
+        MathTypeset::Ready(mathml) => mathml.len(),
+        MathTypeset::Invalid(_) | MathTypeset::Pending => INVALID_COST,
+    };
+    store(ctx, id, (pass, spent + cost));
+    answer
+}
+
 /// Whether `source` is longer than `max_length` characters, so it is not typeset
 /// (RC-MATH-PREVIEW-1.2).
 pub(crate) fn is_math_too_long(source: &str, max_length: usize) -> bool {
@@ -253,7 +283,7 @@ impl<'a> MathPreview<'a> {
             } else {
                 let answer = match self.renderer {
                     Some(renderer) => renderer(self.source, self.display),
-                    None => render_latex_math(self.source, self.display),
+                    None => typeset_latex(ui.ctx(), self.source, self.display),
                 };
                 match answer {
                     MathTypeset::Ready(markup) => match sanitize_math_markup(&markup) {

@@ -21,9 +21,18 @@ pub fn render_latex_math(source: &str, display: MathDisplay) -> MathTypeset {
         .unwrap_or_else(|_| MathTypeset::Invalid(sentence("the source could not be read")))
 }
 
+/// The most parts (letters, commands, the ends of groups) typeset: more than 10,000 characters
+/// write without macros. The parser expands macros as it goes, so stopping bounds them too.
+const MAX_EVENTS: usize = 12_000;
+
 fn parse(source: &str, display: MathDisplay) -> MathTypeset {
     let storage = Storage::new();
-    let events: Vec<_> = Parser::new(source, &storage).collect();
+    let events: Vec<_> = Parser::new(source, &storage).take(MAX_EVENTS + 1).collect();
+    if events.len() > MAX_EVENTS {
+        return MathTypeset::Invalid(sentence(
+            "the math is too long once its macros are expanded",
+        ));
+    }
     if let Some(error) = events.iter().find_map(|event| event.as_ref().err()) {
         let reason = error
             .source()
@@ -113,6 +122,31 @@ mod tests {
         assert!(matches!(
             render_latex_math("\\href{x}{y}", MathDisplay::Inline),
             MathTypeset::Invalid(_)
+        ));
+    }
+
+    // RC-MATH-PREVIEW-1.4: a macro that doubles its argument again and again is stopped.
+    #[test]
+    fn macros_that_grow_are_stopped() {
+        let doubled = |calls: usize| {
+            format!(
+                "\\def\\a#1{{{{#1#1}}}}{}x{}",
+                "\\a{".repeat(calls),
+                "}".repeat(calls)
+            )
+        };
+        assert_eq!(
+            render_latex_math(&doubled(16), MathDisplay::Inline),
+            MathTypeset::Invalid("The math is too long once its macros are expanded.".to_owned())
+        );
+        assert!(matches!(
+            render_latex_math(&doubled(8), MathDisplay::Inline),
+            MathTypeset::Ready(_)
+        ));
+        // As long a source as a preview typesets still does.
+        assert!(matches!(
+            render_latex_math(&"x".repeat(10_000), MathDisplay::Inline),
+            MathTypeset::Ready(_)
         ));
     }
 

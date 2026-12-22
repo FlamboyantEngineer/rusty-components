@@ -43,7 +43,9 @@ hook classes.
   `href`, `style`, `class` and event handlers included; `mathcolor` and `mathbackground` take a
   color word or hex value only. Only the markup's first `<math>` element is drawn.
   `render_latex_math` answers the parser's first error, as a sentence, for invalid source, and
-  bounds macro expansion.
+  bounds macro expansion: math of more than 12,000 parts once its macros are expanded is
+  `Invalid`, saying so. All the math a pass typesets with it shares a budget (100,000 bytes of
+  MathML); math past it is pending, and typesets in the passes that follow.
 - **1.5** No source ends the application. `render_latex_math` answers `Invalid` with a reason,
   before parsing, for commands that stand more than 32 deep as each other's arguments without
   braces (`\sqrt\sqrt…`), or that macros could stack that way; for more than 512

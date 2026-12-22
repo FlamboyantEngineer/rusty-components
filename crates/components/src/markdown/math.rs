@@ -19,8 +19,8 @@ use crate::{
     chat_text_tokens::{TokenPiece, list_text_tokens, split_text_tokens},
     comment_math::{CommentMathPart, split_comment_math},
     common::memory::{recall, remember},
-    math_preview::{MathBox, MathColors, is_math_too_long, lay_out},
-    render_latex_math, sanitize_math_markup,
+    math_preview::{MathBox, MathColors, is_math_too_long, lay_out, typeset_latex},
+    sanitize_math_markup,
 };
 
 /// Math a token stands for: its LaTeX source and whether it is display math.
@@ -138,7 +138,7 @@ pub(super) fn typeset(
         MathTypeset::Invalid(String::new())
     } else {
         renderer.map_or_else(
-            || render_latex_math(&math.source, display),
+            || typeset_latex(ui.ctx(), &math.source, display),
             |renderer| renderer(&math.source, display),
         )
     };

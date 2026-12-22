@@ -124,4 +124,5 @@ caller attributes.
   `math(false)` (on `CommentText` and the thread) keeps the dollars as text, and plain text never
   reads math. `math_renderer` typesets with the host's renderer instead of `render_latex_math`.
   The text is walked once however many `$` it holds, and again only when it changes. Math is drawn
-  as RC-MARKDOWN-2.16 says; math that does not typeset shows its source as written.
+  as RC-MARKDOWN-2.16 says; math that does not typeset, or waits for its turn
+  (RC-MATH-PREVIEW-1.4), shows its source as written.
