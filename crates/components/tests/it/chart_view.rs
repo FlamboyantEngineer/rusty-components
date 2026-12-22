@@ -1,0 +1,161 @@
+//! The view, cursors and rows of the linked line chart and the event chart, driven by pointer and
+//! keys as a user would.
+
+use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart};
+
+/// What a host gives the chart and reads back.
+struct Host {
+    samples: Vec<(f64, f64)>,
+    layout: LinkedLayout,
+    visible: (f64, f64),
+    /// How many frames reported that the reader changed the range.
+    changes: usize,
+    cursors: Vec<f64>,
+}
+
+impl Host {
+    fn new(samples: impl IntoIterator<Item = (f64, f64)>) -> Self {
+        Self {
+            samples: samples.into_iter().collect(),
+            layout: LinkedLayout::Stacked,
+            visible: (0.0, 0.0),
+            changes: 0,
+            cursors: Vec::new(),
+        }
+    }
+}
+
+/// 0 to `end` in whole steps of x.
+fn wave(end: i32) -> impl Iterator<Item = (f64, f64)> {
+    (0..=end).map(|i| (f64::from(i), f64::from(i % 5)))
+}
+
+/// A chart of one channel, `Alpha`, that `options` completes.
+fn linked(
+    host: Host,
+    options: impl Fn(LinkedChannel, &Host) -> LinkedLineChart + 'static,
+) -> Harness<'static, Host> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui_state(
+            move |ui, host: &mut Host| {
+                ui.set_max_width(500.0);
+                let channel = LinkedChannel::new("a", "Alpha", host.samples.clone());
+                let response = options(channel, host).layout(host.layout).show(ui);
+                host.visible = response.view.visible_range;
+                host.changes += usize::from(response.view.range_changed);
+                host.cursors = response.cursors.iter().map(ChartCursor::value).collect();
+            },
+            host,
+        );
+    harness.run_steps(3);
+    harness
+}
+
+/// The chart without readings or cursors.
+fn bare(channel: LinkedChannel) -> LinkedLineChart {
+    LinkedLineChart::new("l", "Capture")
+        .default_cursors(Vec::new())
+        .show_readings(false)
+        .channel(channel)
+}
+
+fn plot(harness: &Harness<'_, impl Sized>) -> Rect {
+    harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .rect()
+}
+
+fn point_at(harness: &mut Harness<'_, impl Sized>, at: Pos2) {
+    harness.event(Event::PointerMoved(at));
+    harness.run_steps(2);
+}
+
+fn button(
+    harness: &mut Harness<'_, impl Sized>,
+    pos: Pos2,
+    (button, pressed): (PointerButton, bool),
+    modifiers: Modifiers,
+) {
+    harness.event(Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers,
+    });
+    harness.run_steps(2);
+}
+
+/// Drags through `path` with `modifiers` held.
+fn drag(harness: &mut Harness<'_, impl Sized>, path: &[Pos2], modifiers: Modifiers) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    let (first, last) = (path[0], path[path.len() - 1]);
+    point_at(harness, first);
+    button(harness, first, (PointerButton::Primary, true), modifiers);
+    for at in &path[1..] {
+        point_at(harness, *at);
+    }
+    button(harness, last, (PointerButton::Primary, false), modifiers);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run_steps(2);
+}
+
+fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
+    match shape {
+        egui::Shape::Text(text) => {
+            texts.push((text.galley.text().to_owned(), text.visual_bounding_rect()));
+        }
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts)),
+        _ => {}
+    }
+}
+
+/// Every text painted in the last frame, with its place.
+fn painted(harness: &Harness<'_, impl Sized>) -> Vec<(String, Rect)> {
+    let mut texts = Vec::new();
+    for clipped in &harness.output().shapes {
+        collect(&clipped.shape, &mut texts);
+    }
+    texts
+}
+
+/// The labels painted left of the plot.
+fn y_labels(harness: &Harness<'_, impl Sized>) -> Vec<String> {
+    let plot = plot(harness);
+    painted(harness)
+        .into_iter()
+        .filter(|(text, at)| {
+            at.max.x < plot.min.x
+                && plot.expand(12.0).y_range().contains(at.center().y)
+                && !text.contains("Alpha")
+        })
+        .map(|(text, _)| text)
+        .collect()
+}
+
+fn close(a: (f64, f64), b: (f64, f64), by: f64) -> bool {
+    (a.0 - b.0).abs() < by && (a.1 - b.1).abs() < by
+}
+
+// RC-CHART-18.2: a new stream fills its window from the left, then the window scrolls.
+#[test]
+fn a_new_stream_fills_its_window_from_the_left() {
+    let mut harness = linked(Host::new([(0.0, 1.0)]), |channel, _| {
+        bare(channel).live(10.0)
+    });
+    for tenths in [0, 1, 10, 50, 99, 100, 120] {
+        let newest = f64::from(tenths) / 10.0;
+        if tenths > 0 {
+            harness.state_mut().samples.push((newest, 2.0));
+            harness.run_steps(2);
+        }
+        let start = (newest - 10.0).max(0.0);
+        let visible = harness.state().visible;
+        assert!(
+            close(visible, (start, start + 10.0), 1e-6),
+            "{newest}: {visible:?}"
+        );
+    }
+}

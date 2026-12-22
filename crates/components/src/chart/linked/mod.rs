@@ -532,10 +532,12 @@ impl LinkedLineChart {
         );
         let paused_before = linked.paused;
         let newest = self.newest();
-        if let (Some(span), Some(newest)) = (self.live, newest) {
+        if let (Some(span), Some(newest), Some(extent)) = (self.live, newest, extent) {
             if !linked.paused {
                 let span = linked.live_span.unwrap_or(span);
-                view.range = Some((newest - span, newest));
+                // A stream younger than its window fills it from the left.
+                let start = (newest - span).max(extent.0);
+                view.range = Some((start, start + span));
             }
             linked.followed = view.range;
         }
