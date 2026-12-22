@@ -245,3 +245,45 @@ fn relative_time_mid_sentence_form() {
     harness.get_by_role_and_label(Role::Label, "Oct 2, 2026");
     harness.get_by_role_and_label(Role::Label, "Not set");
 }
+
+/// Where `text` is painted.
+fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} is not painted"))
+}
+
+// RC-DESCRIPTION-LIST-1.2: a label too long for its column wraps in it and never reaches its
+// value.
+#[test]
+fn a_long_description_label_wraps_beside_its_value() {
+    let label = "Approved by the finance department on";
+    for (width, columns) in [(240.0, 1), (320.0, 1), (720.0, 4), (1000.0, 4)] {
+        let harness = Harness::builder()
+            .with_size(egui::vec2(width, 300.0))
+            .build_ui(|ui| {
+                ui.add(
+                    DescriptionList::new([
+                        DescriptionRow::new(label, "4 May"),
+                        DescriptionRow::new("Owner", "Ana Lima"),
+                    ])
+                    .columns(columns),
+                );
+            });
+        let (label, value) = (painted(&harness, label), painted(&harness, "4 May"));
+        assert!(
+            label.max.x <= value.min.x,
+            "at {width}: the label ends at {} and the value starts at {}",
+            label.max.x,
+            value.min.x
+        );
+    }
+}
