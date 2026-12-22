@@ -15,7 +15,7 @@ pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, app
 
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
-    common::{galley, paint_focus_inset},
+    common::{galley, paint_focus_inset, touch},
     focus_visible, strings,
 };
 
@@ -942,7 +942,7 @@ impl<T> Board<'_, T> {
             Sense::CLICK
         };
         if self.reorder && !self.handle_drag {
-            sense |= Sense::DRAG;
+            sense |= touch::drag_sense(ui);
         }
         let response = ui.interact(rect, card_id, sense);
         // A card that is not its cell's tab stop still takes focus asked for by assistive
@@ -1050,7 +1050,12 @@ impl<T> Board<'_, T> {
         let sources = [Some(&response), handle_response.as_ref()];
         for source in sources.into_iter().flatten() {
             let from_card = source.id == response.id;
-            if self.reorder && (!from_card || !self.handle_drag) && source.drag_started() {
+            let started = if from_card {
+                !self.handle_drag && touch::drag_started(ui, source)
+            } else {
+                source.drag_started()
+            };
+            if self.reorder && started {
                 let origin = ui
                     .input(|input| input.pointer.press_origin())
                     .unwrap_or(rect.center());

@@ -10,7 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     DropPosition, Glyph,
-    common::{focus_visible, galley, paint_focus_inset},
+    common::{focus_visible, galley, paint_focus_inset, touch},
     menu::{Menu, MenuItem, keyed_context_menu},
     strings,
     text::Badge,
@@ -522,7 +522,7 @@ impl Strip<'_> {
                     let sense = match (enabled, reorder) {
                         (false, _) => Sense::hover(),
                         (true, false) => Sense::click(),
-                        (true, true) => Sense::click_and_drag(),
+                        (true, true) => Sense::click() | touch::drag_sense(ui),
                     };
                     let response = ui.interact(rect, id, sense);
                     let selected = selected_index == Some(index);
@@ -672,6 +672,10 @@ impl Strip<'_> {
                             }
                             None => {}
                         }
+                    }
+                    // A long press opens the tab's menu where it has one, which moves it too.
+                    if reorder && !has_menu {
+                        let _ = touch::drag_started(ui, &response);
                     }
                     if reorder && (response.dragged() || response.drag_stopped()) {
                         drag = Some((index, response.drag_stopped()));

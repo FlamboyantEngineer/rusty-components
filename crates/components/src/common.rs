@@ -5,6 +5,7 @@
 pub(crate) mod access;
 pub(crate) mod keys;
 pub(crate) mod memory;
+pub(crate) mod touch;
 
 use self::access::accesskit_node;
 use std::sync::Arc;

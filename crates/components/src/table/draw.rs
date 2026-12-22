@@ -32,7 +32,7 @@ use crate::{
     InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
     SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, paint_focus_inset, touch},
     fit::{hold_arrows, one_line},
     strings,
 };
@@ -2116,10 +2116,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 Sense::CLICK
             };
             if drags_by_row {
-                sense |= Sense::DRAG;
+                sense |= touch::drag_sense(ui);
             }
             let response = ui.interact(cell_rect, id, sense);
-            if drags_by_row && response.drag_started() {
+            if drags_by_row && touch::drag_started(ui, &response) {
                 self.start_drag(&key);
             }
             self.cell_node(ui, &response, kind, row, spot_row, lane, selected, disabled);
@@ -2530,7 +2530,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Sense::CLICK
         };
         if reorderable {
-            sense |= Sense::DRAG;
+            sense |= touch::drag_sense(ui);
         }
         let response = ui.interact(rect, id, sense);
         let (label, sort) = match kind {
@@ -2648,7 +2648,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn column_drag(&mut self, ui: &Ui, response: &Response, at: usize, rect: Rect) {
         let theme = self.theme;
         let column = self.columns()[at].id.clone();
-        if response.drag_started() {
+        if touch::drag_started(ui, response) {
             self.memory.column_drag = Some(column.clone());
             self.memory.column_drop = None;
         }

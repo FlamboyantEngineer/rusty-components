@@ -1,14 +1,17 @@
 //! How a reader selects, drags, resizes and pages the table by pointer, finger and keyboard. The
 //! harness state owns the rows and the table's state; each test configures the table it shows.
 
-use egui::{Key, Modifiers, Role};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    GroupBy, SelectionBehavior, SelectionMode, Table, TableColumn, TableResponse, TableState,
+    DragTrigger, GroupBy, SelectionBehavior, SelectionMode, Table, TableColumn, TableMove,
+    TableResponse, TableState, apply_table_move,
 };
+
+use super::fingers::{swipe, tap};
 
 #[derive(Clone)]
 struct Item {
@@ -130,4 +133,121 @@ fn a_range_in_a_grouped_table_follows_the_drawn_rows() {
     harness.run();
     press_row(&mut harness, "a", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["a", "d"], "across a collapsed group");
+}
+
+fn many() -> Vec<Item> {
+    const IDS: [&str; 26] = [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
+        "s", "t", "u", "v", "w", "x", "y", "z",
+    ];
+    IDS.iter().map(|id| item(id, "Red")).collect()
+}
+
+fn row_y(harness: &Harness<'_, Sheet>, row: &str) -> f32 {
+    let node = harness.get_by_role_and_label(Role::RowHeader, row);
+    node.rect().center().y
+}
+
+/// The rows' ids once the owner applied `moved`.
+fn moved_order(harness: &Harness<'_, Sheet>, moved: &TableMove) -> Vec<&'static str> {
+    let rows = &harness.state().rows;
+    apply_table_move(rows, |row| row.id.to_owned(), moved)
+        .iter()
+        .map(|row| row.id)
+        .collect()
+}
+
+fn moves(harness: &Harness<'_, Sheet>) -> Vec<TableMove> {
+    let seen = &harness.state().seen;
+    seen.iter()
+        .filter_map(|response| response.row_move.clone())
+        .collect()
+}
+
+#[test]
+fn a_finger_scrolls_rows_that_drag_and_a_long_press_moves_them() {
+    // RC-TABLE-5.1
+    let mut harness = show(sheet(many(), |table| {
+        table.max_height(300.0).reorder(Some(DragTrigger::Row))
+    }));
+    tap(&mut harness, pos2(590.0, 690.0));
+    let from = harness
+        .get_by_role_and_label(Role::RowHeader, "f")
+        .rect()
+        .center();
+    let before = row_y(&harness, "e");
+    swipe(&mut harness, from, vec2(0.0, -90.0), 0);
+    assert_eq!(moves(&harness), [], "a swipe moves no row");
+    assert!(
+        before - row_y(&harness, "e") > 60.0,
+        "the rows follow the finger"
+    );
+    harness.run();
+    // Held for a moment, the finger picks the row up instead.
+    let from = harness
+        .get_by_role_and_label(Role::RowHeader, "f")
+        .rect()
+        .center();
+    let before = row_y(&harness, "f");
+    swipe(&mut harness, from, vec2(0.0, 90.0), 60);
+    let moved = moves(&harness);
+    assert_eq!(moved.len(), 1, "one move");
+    assert_eq!(
+        moved_order(&harness, &moved[0])[4..9],
+        ["e", "g", "h", "f", "i"]
+    );
+    assert!(
+        (before - row_y(&harness, "f")).abs() < 1.0,
+        "the rows stay under a dragged row"
+    );
+}
+
+#[test]
+fn a_mouse_still_drags_a_row_after_a_finger_scrolled() {
+    // RC-TABLE-5.1
+    let mut harness = show(sheet(many(), |table| {
+        table.max_height(300.0).reorder(Some(DragTrigger::Row))
+    }));
+    let at = harness
+        .get_by_role_and_label(Role::RowHeader, "b")
+        .rect()
+        .center();
+    swipe(&mut harness, at, vec2(0.0, 0.0), 0);
+    mouse_drag(&mut harness, at, at + vec2(0.0, 80.0));
+    assert_eq!(moves(&harness).len(), 1);
+}
+
+/// Moves the mouse to `from`, presses, moves to `to` in steps and lets go.
+fn mouse_drag(harness: &mut Harness<'_, Sheet>, from: Pos2, to: Pos2) {
+    mouse_carry(harness, from, to);
+    release(harness, to);
+}
+
+/// [`mouse_drag`] with the button still down.
+fn mouse_carry(harness: &mut Harness<'_, Sheet>, from: Pos2, to: Pos2) {
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    for step in 1..=8_u8 {
+        let at = from + (to - from) * (f32::from(step) / 8.0);
+        harness.event(Event::PointerMoved(at));
+        harness.step();
+    }
+}
+
+fn release(harness: &mut Harness<'_, Sheet>, at: Pos2) {
+    harness.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    for _ in 0..4 {
+        harness.step();
+    }
 }

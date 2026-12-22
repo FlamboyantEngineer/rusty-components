@@ -131,8 +131,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **5.1** With `reorder(Some(trigger))`, the first data cell of each top-level row of the page
   starts with a drag handle named `Drag <row>` (20 points, 6 before the cell's content). Dragging
-  a row by pointer (from anywhere on it with `DragTrigger::Row`, from its handle only with
-  `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
+  a row by pointer (from anywhere on it with `DragTrigger::Row`, by finger after a long press so
+  a swipe scrolls; from its handle only with `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
   to drop, Escape to cancel) reports one `row_move` (`TableMove { keys, target, position }`)
   while a 2 point accent line marks where the rows would land and the dragged rows fade. Drops
   that would leave the order unchanged are refused. Dragging a selected row moves the selected

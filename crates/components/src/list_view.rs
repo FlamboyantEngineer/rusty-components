@@ -15,7 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, paint_focus_inset, touch},
     fit::{Step, hold_arrows, one_line, step_pressed},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
@@ -761,9 +761,9 @@ impl ListView {
         let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
         let sense = match (disabled, is_stop, drag_by_row) {
             (true, _, _) => Sense::hover(),
-            (false, true, true) => Sense::click_and_drag(),
+            (false, true, true) => Sense::click() | touch::drag_sense(ui),
             (false, true, false) => Sense::click(),
-            (false, false, true) => Sense::CLICK | Sense::DRAG,
+            (false, false, true) => Sense::CLICK | touch::drag_sense(ui),
             (false, false, false) => Sense::CLICK,
         };
         let response = ui.interact(rect, row_id, sense);
@@ -952,7 +952,7 @@ impl ListView {
                 self.drop_pointer(ui, pass);
             }
         }
-        if drag_by_row && response.drag_started() {
+        if drag_by_row && touch::drag_started(ui, &response) {
             pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
         }
         if drag_by_row && response.drag_stopped() {

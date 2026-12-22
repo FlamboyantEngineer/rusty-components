@@ -86,6 +86,7 @@ mod facet_list;
 mod file_upload;
 #[cfg(feature = "data-views")]
 mod filter_bar;
+mod fingers;
 mod floating_toolbar;
 mod form;
 mod form_layout;
