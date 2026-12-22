@@ -78,6 +78,8 @@ struct Memory {
     /// The selection last frame, to snap the caret past tokens in the direction it moved.
     selection: Option<CCursorRange>,
     completion: Completion,
+    /// The list showed last frame, with options or only a message (loading, failed, no results).
+    list_shown: bool,
     /// Escape closed the list at this text and caret, until the next edit or caret move.
     dismissed: Option<(String, usize)>,
     /// A query with a space that found nobody, by the byte offset of its `@`: typing on there
@@ -433,7 +435,8 @@ impl<'a> CommentComposer<'a> {
         }
         let mut dismiss_list = false;
         if escape {
-            if list_open {
+            // The list's Escape comes first, whatever it shows (RC-COMMENT-COMPOSER-2.2).
+            if memory.list_shown {
                 dismiss_list = true;
             } else if can_cancel {
                 ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
@@ -627,6 +630,7 @@ impl<'a> CommentComposer<'a> {
                         active_row = shown.active_row;
                     }
                 }
+                memory.list_shown = list_shown;
                 if !list_shown {
                     memory.completion.active = None;
                 }

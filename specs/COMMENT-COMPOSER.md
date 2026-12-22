@@ -61,7 +61,8 @@ classes and caller attributes.
   inserts the active option as a pill followed by a space, reusing a space already there, and
   places the caret after it; without a visible option Enter breaks the line. A press on an
   option inserts it the same way. Ctrl+Enter submits even while the list shows. Escape closes
-  the list until the next edit or caret move; a second Escape cancels. Backspace or Delete next
+  the list, also one that shows only "Loading", a failure or "No results", until the next edit or
+  caret move; a second Escape cancels. Backspace or Delete next
   to a pill, or any deletion that takes part of one, removes it whole and announces "<name>
   removed" in a status region. The caret steps over a pill whole. Typing that arrives in the same
   frame after the choosing key lands after the pill, the next frame, as a browser keeps keys in

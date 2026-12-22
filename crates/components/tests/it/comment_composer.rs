@@ -295,3 +295,57 @@ fn arrows_wrap_and_escape_closes_the_list() {
         "the first Escape only closes the list"
     );
 }
+
+/// A composer whose mention search always gives `answer`.
+fn answering(answer: MentionSearch) -> Harness<'static, (String, u32)> {
+    Harness::new_ui_state(
+        move |ui, state: &mut (String, u32)| {
+            let mut search = |_: &str| answer.clone();
+            let shown = CommentComposer::new("reply")
+                .label("Reply")
+                .width(360.0)
+                .mentions(&mut search)
+                .show(ui);
+            state.0 = shown.draft;
+            state.1 += u32::from(shown.cancelled);
+        },
+        (String::new(), 0),
+    )
+}
+
+// RC-COMMENT-COMPOSER-2.2: Escape closes a list that shows only a message (loading, failed, no
+// results) and keeps the draft; a second Escape cancels.
+#[test]
+fn escape_closes_a_list_without_options() {
+    for (answer, message) in [
+        (MentionSearch::Loading, "Loading"),
+        (MentionSearch::Failed, "The action could not be completed."),
+        (MentionSearch::Ready(Vec::new()), "No results"),
+    ] {
+        let mut harness = answering(answer);
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .focus();
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .type_text("Long careful answer @an");
+        harness.run_steps(4);
+        assert!(
+            harness.query_by_label_contains(message).is_some(),
+            "{message}"
+        );
+        harness.key_press(Key::Escape);
+        harness.run_steps(4);
+        assert_eq!(harness.state().0, "Long careful answer @an", "{message}");
+        assert_eq!(harness.state().1, 0);
+        assert!(
+            harness.query_by_label_contains(message).is_none(),
+            "{message}"
+        );
+        harness.key_press(Key::Escape);
+        harness.run_steps(4);
+        assert_eq!(harness.state(), &(String::new(), 1), "{message}");
+    }
+}
