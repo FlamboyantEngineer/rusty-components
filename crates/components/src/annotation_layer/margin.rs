@@ -406,16 +406,18 @@ impl<'a> AnnotationMargin<'a> {
                         .flatten(),
                 )
             });
+            // Only the part of an entry a scroll area around the layer leaves in view is pressed.
+            let visible = rect.intersect(ui.clip_rect());
             let on_top = |at: Pos2| ctx.layer_id_at(at) == Some(ui.layer_id());
             if pressed_now
                 && let Some(at) = ui.input(|input| input.pointer.interact_pos())
-                && rect.contains(at)
+                && visible.contains(at)
                 && on_top(at)
             {
                 memory.pressed_entry = Some(placement.id.clone());
             }
             if let Some(at) = released_at
-                && rect.contains(at)
+                && visible.contains(at)
                 && memory.pressed_entry.as_deref() == Some(key)
                 && !egui::Popup::is_any_open(&ctx)
             {

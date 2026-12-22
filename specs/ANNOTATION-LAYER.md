@@ -39,7 +39,9 @@ margins, the card slide transition.
 - **1.5** A reported box is cut to the clip rectangle of the `Ui` that reports it (a scroll area
   or any clipping container), and a box none of which shows is left out of the marks and the hit
   testing. A target clipped wholly out of view draws no mark and cannot be pressed but keeps its
-  annotation: its card is not orphaned and stays level with the top of its boxes.
+  annotation: its card is not orphaned and stays level with the top of its boxes. A press outside
+  the clip rectangle of the layer itself (below the scroll area it is in) reaches none of its
+  marks, owner `rects` included, and none of its cards.
 
 ## RC-ANNOTATION-LAYER-2 Margin
 
