@@ -136,7 +136,6 @@ impl EventChart {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let mut view = ViewState::load(ui, id, &self.view);
-        let before = view.range;
         let scale = self.view.scale;
         let ordered = self.ordered();
         let drawable: Vec<&ChartEvent> = ordered
@@ -150,6 +149,8 @@ impl EventChart {
                 .flat_map(|event| [event.start, event.end.unwrap_or(event.start)]),
             scale,
         );
+        let visible = |view: &ViewState| extent.map(|extent| view.visible(scale, extent));
+        let before = visible(&view);
         let count = ordered.len();
         let table = |_: &frame::Memory| Table {
             columns: vec!["Point".to_owned(), "Start".to_owned(), "End".to_owned()],
@@ -185,7 +186,7 @@ impl EventChart {
                 active
             },
         );
-        let range_changed = view.range != before;
+        let range_changed = viewport::moved(before, visible(&view));
         view.store(ui, id);
         ViewResponse {
             chart,

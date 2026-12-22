@@ -499,3 +499,22 @@ fn a_zoomed_state_axis_names_only_levels_in_its_plot() {
     }
     assert!((1..4).contains(&inside), "{inside} names");
 }
+
+// RC-CHART-14.1: only the reader's moves count as changes of the range, not a live view that
+// follows its stream.
+#[test]
+fn following_a_stream_is_not_the_readers_change() {
+    let mut harness = linked(Host::new(wave(20)), |channel, _| bare(channel).live(10.0));
+    for newest in 21..30 {
+        harness.state_mut().samples.push((f64::from(newest), 1.0));
+        harness.run_steps(2);
+    }
+    assert_eq!(harness.state().changes, 0);
+    harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(3);
+    assert_eq!(harness.state().changes, 1);
+}

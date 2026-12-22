@@ -205,7 +205,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **14.1** `EventChart` and `LinkedLineChart` show a visible x range over the data's extent,
   spaced linearly or, with `x_scale(AxisScale::Log)`, logarithmically (only positive values
   draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
-  `ViewResponse` reports the range and whether the reader changed it. `format_x` writes ticks,
+  `ViewResponse` reports the range and whether the reader changed it (a live view that follows its
+  stream, 18.2, does not count). `format_x` writes ticks,
   names and tables; `x_label` names the axis under the plot.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
   Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the

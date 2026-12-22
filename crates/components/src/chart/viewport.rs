@@ -268,6 +268,17 @@ pub struct ViewResponse {
     pub range_changed: bool,
 }
 
+/// Whether the visible range moved by more than rounding.
+pub(crate) fn moved(before: Option<(f64, f64)>, after: Option<(f64, f64)>) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => {
+            let hair = (after.1 - after.0).abs() * 1e-9;
+            (after.0 - before.0).abs() > hair || (after.1 - before.1).abs() > hair
+        }
+        _ => before != after,
+    }
+}
+
 impl ViewState {
     /// The state kept for chart `id`, following the host's range when it holds one.
     pub fn load(ui: &Ui, id: Id, options: &ViewOptions) -> Self {

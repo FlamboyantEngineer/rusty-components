@@ -513,7 +513,6 @@ impl LinkedLineChart {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let mut view = ViewState::load(ui, id, &self.view);
-        let view_before = view.range;
         let extent = self.extent();
         let mut linked: LinkedMemory = ui
             .data(|data| data.get_temp(id.with("linked")))
@@ -560,6 +559,9 @@ impl LinkedLineChart {
             }
             linked.followed = view.range;
         }
+        // Following the stream is the chart's move, not the reader's.
+        let visible = |view: &ViewState| extent.map(|e| view.visible(self.view.scale, e));
+        let visible_before = visible(&view);
         let table = |_: &frame::Memory| self.table();
         let parts = Parts {
             summary: self.describe(),
@@ -592,7 +594,7 @@ impl LinkedLineChart {
                 linked.markers.clone(),
                 linked.y_ranges.clone(),
             );
-        let range_changed = view.range != view_before;
+        let range_changed = viewport::moved(visible_before, visible(&view));
         // The reader moved or zoomed the view: it follows the stream again when it reaches the
         // newest sample, at the reader's zoom, and stays where it is otherwise (RC-CHART-18.2).
         if let (Some(_), Some(newest), Some(extent)) = (self.live, newest, extent)
