@@ -82,6 +82,23 @@ fn catalog_pdf(entries: &str, extra: impl IntoIterator<Item = String>) -> Arc<[u
     write_pdf(&objects)
 }
 
+/// A one-page PDF whose page holds `entries` (its box, resources and annotations) and draws
+/// `content`, with `extra` objects from number 5.
+fn page_pdf(entries: &str, content: &str, extra: impl IntoIterator<Item = String>) -> Arc<[u8]> {
+    let mut objects = vec![
+        String::new(),
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {entries} >>"),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+    ];
+    objects.extend(extra);
+    write_pdf(&objects)
+}
+
 /// The host: the bytes, the caller's zoom and page, and what the viewer reported.
 struct Host {
     source: Option<Arc<[u8]>>,
@@ -1134,4 +1151,77 @@ fn rc_pdf_viewer_1_8_returns_where_the_reader_left() {
         matches!(document.page_text(0), PdfPageTextRead::Ready(_))
     });
     assert_eq!(harness.state().errors, Vec::<String>::new());
+}
+
+// RC-PDF-VIEWER-1.9: an image that says it is far larger than its data fails its page, named in
+// the resources, within a form or written in the content.
+#[test]
+fn rc_pdf_viewer_1_9_refuses_images_of_impossible_size() {
+    const HUGE: &str = "/Width 2147483647 /Height 2147483647 /BitsPerComponent 8";
+    let image = |entries: &str| {
+        format!("<< /Type /XObject /Subtype /Image {entries} /Length 3 >>\nstream\nabc\nendstream")
+    };
+    let with = |object: &str| {
+        format!("/MediaBox [0 0 300 400] /Resources << /XObject << /I {object} >> >>")
+    };
+    let form = "<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 5 \
+                /Resources << /XObject << /I 6 0 R >> >> >>\nstream\n/I Do\nendstream";
+    let inks = "/A ".repeat(32);
+    let draw = "300 0 0 400 0 0 cm /I Do";
+    let files = [
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [image(&format!("{HUGE} /ColorSpace /DeviceRGB"))],
+        ),
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [image(&format!("{HUGE} /ImageMask true"))],
+        ),
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [image(&format!(
+                "/Width 16000 /Height 16000 /BitsPerComponent 8 \
+                 /ColorSpace [/DeviceN [{inks}] /DeviceCMYK 7 0 R]"
+            ))],
+        ),
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [
+                form.to_owned(),
+                image(&format!("{HUGE} /ColorSpace /DeviceGray")),
+            ],
+        ),
+        page_pdf(
+            "/MediaBox [0 0 300 400]",
+            "300 0 0 400 0 0 cm BI /W 2147483647 /H 2147483647 /BPC 8 /CS /G ID abc EI",
+            [],
+        ),
+    ];
+    for (index, file) in files.into_iter().enumerate() {
+        let mut harness = open(Host::new(Some(file)));
+        wait(&mut harness, |host| !host.drawing);
+        assert!(
+            harness
+                .query_by_label_contains("Page 1 could not be drawn.")
+                .is_some(),
+            "file {index}"
+        );
+    }
+}
+
+// RC-PDF-VIEWER-1.9: a file without its pages, such as one cut short, fails to open.
+#[test]
+fn rc_pdf_viewer_1_9_a_file_without_pages_fails() {
+    let file = write_pdf(&[
+        String::new(),
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [] /Count 0 >>".to_owned(),
+    ]);
+    let mut harness = harness(Host::new(Some(file)), vec2(640.0, 480.0));
+    wait(&mut harness, |host| host.status != PdfStatus::Loading);
+    assert!(matches!(harness.state().status, PdfStatus::Failed(_)));
 }

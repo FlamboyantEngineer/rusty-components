@@ -3,19 +3,29 @@
 //! (RC-PDF-VIEWER-1.1, 2.1).
 
 use std::collections::HashSet;
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::mpsc::{Receiver, SendError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc::{Receiver, Sender, channel},
+};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Duration, Instant};
 
 use egui::{ColorImage, Context, Vec2, vec2};
 use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_syntax::page::A4;
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
 use super::geometry::Turns;
+use super::limits::asks_too_much;
 use super::navigation::{Navigation, read_navigation};
 use super::text::{PageText, read_page_text};
+
+/// The longest side a page may have, in points: far over the 14,400 of the format's own limit.
+const MAX_PAGE_SIDE: f32 = 1_000_000.0;
 
 /// Why a document did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +63,72 @@ enum Job {
         lifetime: u64,
         page: usize,
     },
+}
+
+/// Which work a job is.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Work {
+    Open,
+    Render(RenderKey),
+    Text(usize),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Work {
+    fn of(job: &Job) -> Self {
+        match job {
+            Job::Open { .. } => Self::Open,
+            Job::Render { key, .. } => Self::Render(*key),
+            Job::Text { page, .. } => Self::Text(*page),
+        }
+    }
+
+    fn done(done: &Done) -> Self {
+        match done {
+            Done::Opened { .. } => Self::Open,
+            Done::Rendered { key, .. } => Self::Render(*key),
+            Done::Text { page, .. } => Self::Text(*page),
+        }
+    }
+
+    fn job(self, open: &Open) -> Job {
+        let lifetime = open.lifetime;
+        match self {
+            Self::Open => Job::Open {
+                lifetime,
+                bytes: Arc::clone(&open.bytes),
+                password: open.password.clone(),
+            },
+            Self::Render(key) => Job::Render { lifetime, key },
+            Self::Text(page) => Job::Text { lifetime, page },
+        }
+    }
+
+    /// What the work ends as when the engine gives up on it.
+    fn failed(self, lifetime: u64) -> Done {
+        match self {
+            Self::Open => Done::Opened {
+                lifetime,
+                result: Err(OpenError::Invalid(
+                    "the document takes too long to read".to_owned(),
+                )),
+            },
+            Self::Render(key) => Done::Rendered {
+                lifetime,
+                key,
+                result: Err(format!("page {} takes too long to draw", key.page + 1)),
+            },
+            Self::Text(page) => Done::Text {
+                lifetime,
+                page,
+                result: Err(format!(
+                    "the text of page {} takes too long to read",
+                    page + 1
+                )),
+            },
+        }
+    }
 }
 
 /// What the engine finished.
@@ -168,16 +244,31 @@ fn read_document(
     password: Option<&str>,
 ) -> Result<(Pdf, Vec<Vec2>, Navigation), OpenError> {
     let pdf = open(bytes, password)?;
+    if pdf.pages().is_empty() {
+        // A file cut short may still open, without its pages.
+        return Err(OpenError::Invalid("the document has no pages".to_owned()));
+    }
     let sizes = pdf
         .pages()
         .iter()
         .map(|page| {
             let (width, height) = page.render_dimensions();
-            vec2(width, height)
+            page_size(vec2(width, height))
         })
         .collect();
     let navigation = read_navigation(&pdf);
     Ok((pdf, sizes, navigation))
+}
+
+/// A page's size in points; a page whose box is no size a page can have shows as A4 (its numbers
+/// would overflow where the pages are laid out).
+fn page_size(size: Vec2) -> Vec2 {
+    let sound = |side: f32| side > 0.0 && side <= MAX_PAGE_SIDE;
+    if sound(size.x) && sound(size.y) {
+        size
+    } else {
+        vec2(A4.x1 as f32, A4.y1 as f32)
+    }
 }
 
 fn open(bytes: Arc<[u8]>, password: Option<&str>) -> Result<Pdf, OpenError> {
@@ -206,8 +297,11 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
         (key.width, key.height)
     };
     let draw = || {
+        if asks_too_much(page) {
+            return None;
+        }
         let cache = RenderCache::new();
-        hayro::render(
+        Some(hayro::render(
             page,
             &cache,
             &InterpreterSettings::default(),
@@ -217,9 +311,11 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
                 y_scale: target_height as f32 / height,
                 bg_color: WHITE,
             },
-        )
+        ))
     };
-    let pixmap = guard(draw).ok_or_else(|| format!("page {} could not be drawn", key.page + 1))?;
+    let pixmap = guard(draw)
+        .flatten()
+        .ok_or_else(|| format!("page {} could not be drawn", key.page + 1))?;
     let size = [usize::from(pixmap.width()), usize::from(pixmap.height())];
     let image = ColorImage::from_rgba_premultiplied(size, pixmap.data_as_u8_slice());
     Ok(turn_image(&image, key.turns))
@@ -262,28 +358,67 @@ fn read_text(pdf: &Pdf, index: usize) -> Result<PageText, String> {
         .ok_or_else(|| format!("the text of page {} could not be read", index + 1))
 }
 
+/// How long the engine may take over a page before the viewer gives up on it.
+#[cfg(not(target_arch = "wasm32"))]
+const PAGE_LIMIT: Duration = Duration::from_secs(20);
+/// How long it may take to open a document.
+#[cfg(not(target_arch = "wasm32"))]
+const OPEN_LIMIT: Duration = Duration::from_secs(60);
+/// The most threads left behind, still busy with work nobody waits for: no more documents open
+/// until one of them is through.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_LEFT_BEHIND: usize = 8;
+/// The threads left behind now, in the whole process: a thread cannot be stopped from outside.
+#[cfg(not(target_arch = "wasm32"))]
+static LEFT_BEHIND: AtomicUsize = AtomicUsize::new(0);
+
+/// What a worker is on, and whether its engine left it.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct Status {
+    current: Option<(Instant, Work)>,
+    left: bool,
+}
+
 /// The worker thread: where its jobs go in and its results come out. Dropping it ends the thread
-/// and frees the document.
+/// and frees the document, at once or when the thread is through with what it is on.
 #[cfg(not(target_arch = "wasm32"))]
 struct Thread {
     jobs: Sender<Job>,
     done: Receiver<Done>,
+    status: Arc<Mutex<Status>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Thread {
     /// Starts a worker that wakes `ctx` whenever it finishes a job.
     fn spawn(ctx: &Context, wanted: &Arc<Mutex<Wanted>>) -> std::io::Result<Self> {
+        if LEFT_BEHIND.load(Ordering::Relaxed) >= MAX_LEFT_BEHIND {
+            return Err(std::io::Error::other(
+                "too many documents before it are still being read",
+            ));
+        }
         let (finished, done) = channel();
         let (jobs, incoming) = channel::<Job>();
+        let status = Arc::new(Mutex::new(Status::default()));
         let ctx = ctx.clone();
         let wanted = Arc::clone(wanted);
+        let own = Arc::clone(&status);
         std::thread::Builder::new()
             .name("pdf-viewer".into())
             .spawn(move || {
                 let mut worker = Worker::default();
                 while let Ok(job) = incoming.recv() {
-                    if let Some(result) = worker.run(job, &wanted) {
+                    lock(&own).current = Some((Instant::now(), Work::of(&job)));
+                    let result = worker.run(job, &wanted);
+                    let mut status = lock(&own);
+                    status.current = None;
+                    if status.left {
+                        LEFT_BEHIND.fetch_sub(1, Ordering::Relaxed);
+                        break;
+                    }
+                    drop(status);
+                    if let Some(result) = result {
                         if finished.send(result).is_err() {
                             break;
                         }
@@ -291,20 +426,52 @@ impl Thread {
                     }
                 }
             })?;
-        Ok(Self { jobs, done })
+        Ok(Self { jobs, done, status })
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Thread {
+    fn drop(&mut self) {
+        let mut status = lock(&self.status);
+        if status.current.is_some() {
+            status.left = true;
+            LEFT_BEHIND.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The document an engine works on, to open it again on another worker.
+#[cfg(not(target_arch = "wasm32"))]
+struct Open {
+    lifetime: u64,
+    bytes: Arc<[u8]>,
+    password: Option<String>,
+}
+
 /// Opens documents and draws pages away from the frame that asked, and hands the results back. It
-/// holds a worker only from the first document it opens until it is released.
+/// holds a worker only from the first document it opens until it is released, and leaves one that
+/// is busy with work nobody waits for or that takes too long (RC-PDF-VIEWER-1.9).
 #[derive(Default)]
 pub(crate) struct Engine {
     wanted: Arc<Mutex<Wanted>>,
     #[cfg(not(target_arch = "wasm32"))]
     thread: Option<Thread>,
-    /// Why a document could not be handed to a worker, for the next poll.
     #[cfg(not(target_arch = "wasm32"))]
-    unopened: Option<Done>,
+    open: Option<Open>,
+    /// The work asked for and not answered.
+    #[cfg(not(target_arch = "wasm32"))]
+    waiting: Vec<Work>,
+    /// Answers the engine gives itself, for the next poll.
+    #[cfg(not(target_arch = "wasm32"))]
+    given_up: Vec<Done>,
+    /// The time limits, when they are not the usual ones.
+    #[cfg(test)]
+    limit: Option<Duration>,
     #[cfg(target_arch = "wasm32")]
     queue: std::collections::VecDeque<Job>,
     #[cfg(target_arch = "wasm32")]
@@ -313,13 +480,19 @@ pub(crate) struct Engine {
 
 impl Engine {
     /// Asks for work on the open document; without one there is nothing to do.
-    fn submit(&mut self, job: Job) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(thread) = &self.thread {
-            let _ = thread.jobs.send(job);
+    #[cfg(not(target_arch = "wasm32"))]
+    fn submit(&mut self, work: Work) {
+        let Some(open) = &self.open else {
+            return;
+        };
+        match &self.thread {
+            Some(thread) => {
+                let _ = thread.jobs.send(work.job(open));
+                self.waiting.push(work);
+            }
+            // No worker could take over from the last one.
+            None => self.given_up.push(work.failed(open.lifetime)),
         }
-        #[cfg(target_arch = "wasm32")]
-        self.queue.push_back(job);
     }
 
     /// Starts a new document lifetime and opens `bytes` in it, on a worker that wakes `ctx`:
@@ -332,48 +505,92 @@ impl Engine {
         password: Option<String>,
     ) {
         self.start(lifetime);
-        let job = Job::Open {
-            lifetime,
-            bytes,
-            password,
-        };
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let job = match &self.thread {
-                Some(thread) => match thread.jobs.send(job) {
-                    Ok(()) => return,
-                    // The worker died: another takes over.
-                    Err(SendError(job)) => job,
-                },
-                None => job,
-            };
-            let spawned = Thread::spawn(ctx, &self.wanted).and_then(|thread| {
-                thread.jobs.send(job).map_err(std::io::Error::other)?;
-                Ok(thread)
+            self.waiting.clear();
+            self.given_up.clear();
+            self.open = Some(Open {
+                lifetime,
+                bytes,
+                password,
             });
-            match spawned {
-                Ok(thread) => self.thread = Some(thread),
-                Err(error) => {
-                    self.thread = None;
-                    self.unopened = Some(Done::Opened {
-                        lifetime,
-                        result: Err(OpenError::Invalid(error.to_string())),
-                    });
-                    ctx.request_repaint();
-                }
+            // A worker still on an earlier document would keep this one waiting: another takes it.
+            let busy = |thread: &Thread| lock(&thread.status).current.is_some();
+            self.thread.take_if(|thread| busy(thread));
+            if let Err(error) = self.begin(ctx) {
+                self.given_up.push(Done::Opened {
+                    lifetime,
+                    result: Err(OpenError::Invalid(error.to_string())),
+                });
+                ctx.request_repaint();
             }
         }
         #[cfg(target_arch = "wasm32")]
         {
             let _ = ctx;
             self.queue.clear();
-            self.queue.push_back(job);
+            self.queue.push_back(Job::Open {
+                lifetime,
+                bytes,
+                password,
+            });
         }
+    }
+
+    /// Opens the document on the worker, or on a new one when it has none or it died.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn begin(&mut self, ctx: &Context) -> std::io::Result<()> {
+        let Some(open) = &self.open else {
+            return Ok(());
+        };
+        let sent = |thread: &Thread| thread.jobs.send(Work::Open.job(open)).is_ok();
+        if self.thread.as_ref().is_some_and(sent) {
+            return Ok(());
+        }
+        self.thread = None;
+        let thread = Thread::spawn(ctx, &self.wanted)?;
+        sent(&thread);
+        self.thread = Some(thread);
+        Ok(())
+    }
+
+    /// Gives up on work that takes too long: it fails, and the document opens again on another
+    /// worker for the rest.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn give_up_late_work(&mut self, ctx: &Context) {
+        let Some((started, work)) =
+            (self.thread.as_ref()).and_then(|thread| lock(&thread.status).current)
+        else {
+            return;
+        };
+        let limit = match work {
+            Work::Open => OPEN_LIMIT,
+            Work::Render(_) | Work::Text(_) => PAGE_LIMIT,
+        };
+        #[cfg(test)]
+        let limit = self.limit.unwrap_or(limit);
+        let left = limit.saturating_sub(started.elapsed());
+        if !left.is_zero() {
+            ctx.request_repaint_after(left);
+            return;
+        }
+        self.thread = None;
+        let lifetime = self.open.as_ref().map_or(0, |open| open.lifetime);
+        self.given_up.push(work.failed(lifetime));
+        let waiting = std::mem::take(&mut self.waiting);
+        if work != Work::Open {
+            // Without another worker the rest fails as it is asked for.
+            let _ = self.begin(ctx);
+            for other in waiting.into_iter().filter(|other| *other != work) {
+                self.submit(other);
+            }
+        }
+        ctx.request_repaint();
     }
 
     /// Makes `lifetime` the one whose jobs run.
     fn start(&self, lifetime: u64) {
-        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut wanted = lock(&self.wanted);
         wanted.lifetime = lifetime;
         wanted.keys.clear();
     }
@@ -392,26 +609,33 @@ impl Engine {
 
     /// Asks for a drawing of a page.
     pub(crate) fn render(&mut self, lifetime: u64, key: RenderKey) {
-        self.wanted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keys
-            .insert(key);
-        self.submit(Job::Render { lifetime, key });
+        lock(&self.wanted).keys.insert(key);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = lifetime;
+            self.submit(Work::Render(key));
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.queue.push_back(Job::Render { lifetime, key });
     }
 
     /// Asks for a page's text.
     pub(crate) fn read_text(&mut self, lifetime: u64, page: usize) {
-        self.submit(Job::Text { lifetime, page });
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = lifetime;
+            self.submit(Work::Text(page));
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.queue.push_back(Job::Text { lifetime, page });
     }
 
     /// Keeps only these drawings wanted: the others are skipped if not yet started.
     pub(crate) fn retain(&mut self, keep: impl Fn(&RenderKey) -> bool) {
-        self.wanted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keys
-            .retain(keep);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.waiting
+            .retain(|work| !matches!(work, Work::Render(key) if !keep(key)));
+        lock(&self.wanted).keys.retain(keep);
     }
 
     /// What finished, running queued work where there is no worker thread (the web: one job a
@@ -432,9 +656,17 @@ impl Engine {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = ctx;
-            let finished = self.thread.iter().flat_map(|thread| thread.done.try_iter());
-            self.unopened.take().into_iter().chain(finished).collect()
+            let finished: Vec<Done> = (self.thread.iter())
+                .flat_map(|thread| thread.done.try_iter())
+                .collect();
+            for done in &finished {
+                let work = Work::done(done);
+                self.waiting.retain(|waiting| *waiting != work);
+            }
+            self.give_up_late_work(ctx);
+            let mut all = std::mem::take(&mut self.given_up);
+            all.extend(finished);
+            all
         }
     }
 }
@@ -445,12 +677,18 @@ mod tests {
 
     /// Polls until the engine answers an open.
     fn opened(engine: &mut Engine, ctx: &Context) -> Result<usize, OpenError> {
-        let start = std::time::Instant::now();
+        answered(engine, ctx, |done| match done {
+            Done::Opened { result, .. } => Some(result.map(|(sizes, _)| sizes.len())),
+            _ => None,
+        })
+    }
+
+    /// Polls until the engine gives the answer `wanted` takes.
+    fn answered<T>(engine: &mut Engine, ctx: &Context, wanted: impl Fn(Done) -> Option<T>) -> T {
+        let start = Instant::now();
         loop {
-            for done in engine.poll(ctx) {
-                if let Done::Opened { result, .. } = done {
-                    return result.map(|(sizes, _)| sizes.len());
-                }
+            if let Some(answer) = engine.poll(ctx).into_iter().find_map(&wanted) {
+                return answer;
             }
             assert!(start.elapsed().as_secs() < 30, "the engine did not answer");
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -472,6 +710,7 @@ mod tests {
         engine.thread = Some(Thread {
             jobs: channel().0,
             done: channel().1,
+            status: Arc::default(),
         });
         engine.open(&ctx, 1, Arc::clone(&report), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(3));
@@ -483,5 +722,87 @@ mod tests {
         engine.release();
         assert!(!engine.is_running());
         assert_eq!(engine.poll(&ctx).len(), 0);
+    }
+
+    /// A two-page document: the first page's forms draw each other ten times over, `levels`
+    /// deep, the second is empty.
+    fn form_bomb(levels: usize) -> Arc<[u8]> {
+        let page =
+            |more: &str| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] {more} >>");
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+            page("/Resources << /XObject << /F 6 0 R >> >> /Contents 5 0 R"),
+            page(""),
+            "<< /Length 5 >>\nstream\n/F Do\nendstream".to_owned(),
+        ];
+        for level in 0..levels {
+            let (inside, content) = if level + 1 == levels {
+                (String::new(), "0 0 50 50 re f".to_owned())
+            } else {
+                (
+                    format!("/Resources << /XObject << /F {} 0 R >> >>", level + 7),
+                    "/F Do ".repeat(10),
+                )
+            };
+            objects.push(format!(
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] {inside} /Length {} >>\n\
+                 stream\n{content}\nendstream",
+                content.len()
+            ));
+        }
+        let mut file = "%PDF-1.4\n".to_owned();
+        for (index, object) in objects.iter().enumerate() {
+            file += &format!("{} 0 obj\n{object}\nendobj\n", index + 1);
+        }
+        file += "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        Arc::from(file.into_bytes())
+    }
+
+    fn key(page: usize) -> RenderKey {
+        RenderKey {
+            page,
+            width: 100,
+            height: 100,
+            thumbnail: false,
+            turns: Turns::default(),
+        }
+    }
+
+    // RC-PDF-VIEWER-1.9: a page that takes too long fails alone: the other pages draw on another
+    // worker.
+    #[test]
+    fn rc_pdf_viewer_1_9_gives_up_on_a_page_that_takes_too_long() {
+        let ctx = Context::default();
+        let mut engine = Engine {
+            limit: Some(Duration::from_secs(1)),
+            ..Engine::default()
+        };
+        engine.open(&ctx, 1, form_bomb(8), None);
+        assert_eq!(opened(&mut engine, &ctx), Ok(2));
+        engine.render(1, key(0));
+        engine.render(1, key(1));
+        let drawn = |engine: &mut Engine| {
+            answered(engine, &ctx, |done| match done {
+                Done::Rendered { key, result, .. } => Some((key.page, result.is_ok())),
+                _ => None,
+            })
+        };
+        assert_eq!(drawn(&mut engine), (0, false));
+        assert_eq!(drawn(&mut engine), (1, true));
+    }
+
+    // RC-PDF-VIEWER-1.9: a new document opens at once while the worker is still on a page of the
+    // one before.
+    #[test]
+    fn rc_pdf_viewer_1_9_opens_the_next_document_while_a_page_draws() {
+        let ctx = Context::default();
+        let mut engine = Engine::default();
+        engine.open(&ctx, 1, form_bomb(8), None);
+        assert_eq!(opened(&mut engine, &ctx), Ok(2));
+        engine.render(1, key(0));
+        std::thread::sleep(Duration::from_millis(100));
+        engine.open(&ctx, 2, form_bomb(1), None);
+        assert_eq!(opened(&mut engine, &ctx), Ok(2));
     }
 }

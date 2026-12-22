@@ -5,6 +5,7 @@
 mod engine;
 mod find;
 mod geometry;
+mod limits;
 mod links;
 mod navigation;
 mod reading;

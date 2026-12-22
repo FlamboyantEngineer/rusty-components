@@ -36,6 +36,14 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   document's bytes and the reader's place, zoom, rotation, sidebar and find. Shown again, it opens
   the same document again (a protected one with the password that opened it) and its pages draw
   again where the reader left them, without a loading state.
+- **1.9** No document ends the application or keeps the viewer. A page that reaches an image which
+  says it has more than 2²⁸ pixels or 2³⁰ colour values is not drawn (RC-PDF-VIEWER-2.6). Natively,
+  a document opened, or a viewer given back, while the worker is still on a page leaves that worker
+  behind and takes another, so the new document opens at once; a page or a page's text that takes
+  over 20 s, or a document that takes over 60 s to open, fails, and the rest goes on with another
+  worker. While 8 workers left behind are still busy no other starts: the document fails to open,
+  with that reason. A file without pages, such as one cut short, fails to open. On the web, where
+  the engine runs in the frame, there is no time limit.
 
 ## RC-PDF-VIEWER-2 Pages
 
