@@ -16,7 +16,7 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **1.3** An opening overlay (a floating panel from its first visible pass, a dialog and its
   scrim, the command palette) fades in over `--ref-duration-fast`, easing out (`ref-fade`,
   `ref-fade-in`, [MOTION](MOTION.md)).
-- **1.4** A floating panel's layer covers the panel, so the pointer finds it above the page: the
+- **1.4** The layer of a floating panel, or of a non-modal dialog, covers the panel, so the pointer finds it above the page: the
   mouse wheel over a list inside it scrolls that list, not the page beneath.
 - **1.5** A floating panel is no taller than the room on the side it takes (React Aria's
   `maxHeight`): a list inside it shortens and scrolls, other content scrolls as a whole and follows

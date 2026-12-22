@@ -479,7 +479,9 @@ impl<'a> Dialog<'a> {
                 parts,
                 content,
             );
-            remember_height(ui.ctx(), id, child.min_rect().height());
+            let height = child.min_rect().height();
+            remember_height(ui.ctx(), id, height);
+            Rect::from_min_size(panel.min, vec2(panel.width(), height.min(panel.height())))
         };
         let (layer, outside) = if block {
             let (response, outside) =
@@ -494,7 +496,12 @@ impl<'a> Dialog<'a> {
                 .pivot(Align2::LEFT_TOP)
                 .constrain(false)
                 .interactable(true);
-            let response = area.show(ctx, |ui| draw(ui, &mut control, &mut parts));
+            let response = area.show(ctx, |ui| {
+                // The panel draws in a child that takes no room, so the area learns its size here
+                // and the pointer finds its layer (RC-OVERLAY-1.4).
+                let drawn = draw(ui, &mut control, &mut parts);
+                ui.expand_to_include_rect(drawn);
+            });
             (response.response.layer_id, false)
         };
         let top = super::stack_touch(ctx, id);

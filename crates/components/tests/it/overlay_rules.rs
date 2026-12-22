@@ -552,3 +552,38 @@ fn a_loading_card_fits_an_empty_region() {
         assert!(narrow.query_by_role(Role::Status).is_some());
     }
 }
+
+// --- Dialog --------------------------------------------------------------------------------------
+
+// RC-DIALOG-8.1, RC-OVERLAY-1.4: the wheel over a floating dialog scrolls it, not the page.
+#[test]
+fn the_wheel_over_a_non_modal_dialog_scrolls_it() {
+    let mut harness = harness((), |ui, ()| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label("Page top");
+            ui.allocate_space(vec2(100.0, 3000.0));
+        });
+        Dialog::new("d")
+            .title("Float")
+            .non_modal(true)
+            .show(ui.ctx(), &mut true, |ui, _| {
+                for line in 0..80 {
+                    ui.label(format!("Line {line}"));
+                }
+            });
+    });
+    let page = harness.get_by_label("Page top").rect().top();
+    let line = harness.get_by_label("Line 0").rect();
+    harness.hover_at(line.center());
+    harness.run_steps(2);
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        source: egui::MouseWheelSource::Wheel,
+        delta: vec2(0.0, -100.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(PASSES);
+    assert_eq!(harness.get_by_label("Page top").rect().top(), page);
+    assert!(harness.get_by_label("Line 0").rect().top() < line.top() - 50.0);
+}
