@@ -176,8 +176,8 @@ impl Clock {
     pub(crate) fn instant_of(&self, local: i64) -> i64 {
         // The offset at the reading taken as UTC is right but near a change, which the second
         // look settles.
-        let near = local - self.offset_at(local);
-        local - self.offset_at(near)
+        let near = local.saturating_sub(self.offset_at(local));
+        local.saturating_sub(self.offset_at(near))
     }
 }
 
@@ -302,7 +302,8 @@ pub(crate) fn describe_on(
         }
     }
     let days = day - today;
-    let until_midnight = (reader.instant_of((today + 1) * 86_400) - now_second) as f64;
+    let midnight = reader.instant_of((today + 1).saturating_mul(86_400));
+    let until_midnight = midnight.saturating_sub(now_second) as f64;
     // A coming instant read in days, or as its date, reads in hours once it is near enough.
     let until_hours = instant
         .map(|instant| instant as f64 - now)

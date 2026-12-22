@@ -1376,6 +1376,10 @@ fn resting_widgets_ask_for_no_frames() {
             });
     };
     let mut harness = app(400.0, 300.0, 0, slides);
+    // The harness asks for reduced motion, with which rotation starts stopped.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
     let next = next_frame(&mut harness);
     assert!((55.0..60.0).contains(&next), "carousel {next}");
     let start = harness.get_by_label("Next slide").rect().center();
@@ -1432,6 +1436,10 @@ fn rotation_turns_pages_when_they_are_due() {
                 ui.label(format!("slide {slide}"));
             });
     });
+    // The harness asks for reduced motion, with which rotation starts stopped.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
     harness.run_steps(70);
     assert_eq!(*harness.state(), 1);
     let delay = harness.output().viewport_output[&egui::ViewportId::ROOT]
