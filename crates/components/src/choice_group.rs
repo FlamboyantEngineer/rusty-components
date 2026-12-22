@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     choice::{CheckMark, paint_checkbox_mark, paint_focus_outline},
-    common::{focus_visible, galley},
+    common::{focus_visible, wrapping_galley},
     field::Issue,
     field_value::{
         Control, ControlState, FieldOptions, PickResponse, PickRules, Saved, field_option_setters,
@@ -397,7 +397,12 @@ fn choice_row<K>(
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
     let font = theme.control_font(size, Weight::Regular);
-    let label = galley(ui, choice.label.clone(), font);
+    let label = wrapping_galley(
+        ui,
+        choice.label.clone(),
+        font,
+        ui.available_width() - mark_side - 6.0,
+    );
     let has_label = !choice.label.is_empty();
     let width = mark_side + if has_label { 6.0 + label.size().x } else { 0.0 };
     let height = size.control_height(tokens).max(label.size().y);

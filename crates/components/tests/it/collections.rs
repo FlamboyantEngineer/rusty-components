@@ -411,3 +411,24 @@ fn image_loads_from_a_texture() {
     harness.get_by_role_and_label(Role::Image, "A gray square");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 1);
 }
+
+// RC-PAGINATION-1.6: in a column narrower than its buttons, the pagination wraps.
+#[test]
+fn pagination_wraps_in_a_narrow_column() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(240.0, 200.0))
+        .build_ui_state(
+            |ui, (page, room): &mut (usize, f32)| {
+                Pagination::new(page, 20).show(ui);
+                *room = ui.available_width();
+            },
+            (10, 0.0),
+        );
+    harness.run();
+    assert!(harness.state().1 < 240.0, "{}", harness.state().1);
+    let next = harness.get_by_role_and_label(Role::Button, "Next page");
+    let previous = harness.get_by_role_and_label(Role::Button, "Previous page");
+    assert!(next.rect().max.x <= 240.0, "{:?}", next.rect());
+    let gap = next.rect().min.y - previous.rect().max.y;
+    assert!((gap - 2.0).abs() < 0.6, "the lines are 2 apart: {gap}");
+}

@@ -8,7 +8,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{access::accesskit_node, focus_visible, galley, paint_focus_inset},
+    common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
 };
 
 /// The outline ui-components draws 2 pixels off a focused mark (`outline-offset: 2px`).
@@ -53,7 +53,13 @@ fn mark_row(
     theme: &Theme,
 ) -> (Rect, Rect, Response) {
     let tokens = theme.tokens;
-    let text = galley(ui, label.clone(), theme.control_font(size, Weight::Regular));
+    // `.ui-checkbox`: a label that wraps makes the row taller (RC-CHECKBOX-1.4).
+    let text = wrapping_galley(
+        ui,
+        label.clone(),
+        theme.control_font(size, Weight::Regular),
+        ui.available_width() - mark.x - gap,
+    );
     let has_label = !label.is_empty();
     let width = mark.x + if has_label { gap + text.size().x } else { 0.0 };
     let height = size.control_height(tokens).max(text.size().y);
@@ -540,7 +546,7 @@ fn segmented_core(
         Size::Lg => 12.0,
     };
     let font = theme.control_font(size, Weight::Regular);
-    let galleys: Vec<_> = labels
+    let mut galleys: Vec<_> = labels
         .iter()
         .map(|label| galley(ui, (*label).clone(), font.clone()))
         .collect();
@@ -548,21 +554,42 @@ fn segmented_core(
         .iter()
         .map(|label| label.size().x)
         .fold(0.0, f32::max);
-    // `.ui-segmented-choice[data-sizing='equal'] { display: grid }` takes its block's whole
-    // width in a column; in a row it sizes to its content.
-    let fill_share = (equal && icons.is_none() && !galleys.is_empty() && ui.layout().is_vertical())
-        .then(|| (ui.available_width() - 2.0) / galleys.len() as f32);
-    let widths: Vec<f32> = galleys
+    let own = |label: f32| label + padding * 2.0;
+    let mut widths: Vec<f32> = galleys
         .iter()
         .map(|label| {
             if icons.is_some() {
                 height - 2.0
             } else {
-                let own = (if equal { widest } else { label.size().x }) + padding * 2.0;
-                fill_share.map_or(own, |share| share.max(own))
+                own(if equal { widest } else { label.size().x })
             }
         })
         .collect();
+    // `.ui-segmented-choice[data-sizing='equal'] { display: grid }` takes its block's whole
+    // width in a column, in shares of `minmax(0, 1fr)`; in a row it sizes to its content.
+    if icons.is_none() && !widths.is_empty() && ui.layout().is_vertical() && !ui.is_sizing_pass() {
+        let room = (ui.available_width() - 2.0).max(0.0);
+        let sum: f32 = widths.iter().sum();
+        if equal {
+            let share = room / widths.len() as f32;
+            widths.fill(share);
+        } else if sum > room {
+            for width in &mut widths {
+                *width *= room / sum;
+            }
+        }
+        // A label longer than its share ends in an ellipsis; its name stays whole.
+        for ((galley, label), width) in galleys.iter_mut().zip(labels).zip(&widths) {
+            if own(galley.size().x) > width + 0.5 {
+                *galley = (*label).clone().into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    (width - padding * 2.0).max(0.0),
+                    egui::FontSelection::FontId(font.clone()),
+                );
+            }
+        }
+    }
     let total: f32 = widths.iter().sum::<f32>() + 2.0;
     let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
     crate::common::access::widget_info(&group, &|| WidgetInfo::new(Role::RadioGroup));

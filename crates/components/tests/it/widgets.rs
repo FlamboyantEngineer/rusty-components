@@ -634,7 +634,91 @@ fn a_half_percent_rounds_up() {
     painted(&harness, "3%");
 }
 
+const CONSENT: &str = "I agree that the notes of this meeting may be shared with every member of \
+                       the team";
 
+// RC-CHECKBOX-1.4, RC-CHOICE-GROUP-1.6: a long label wraps within a column, and what follows
+// keeps the column's width; in a row it stays on one line.
+#[test]
+fn long_choice_labels_wrap_in_a_column() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(220.0, 900.0))
+        .build_ui_state(
+            |ui, (after, row): &mut (f32, f32)| {
+                let start = ui.available_width();
+                ui.add(Checkbox::new(&mut false, CONSENT));
+                ui.add(Switch::new(&mut false, CONSENT));
+                ui.add(Radio::new(&mut 0, 1, CONSENT));
+                let _ = ChoiceGroup::new("Pick", &mut None)
+                    .width(150.0)
+                    .choice(Choice::new(1, CONSENT))
+                    .show(ui);
+                let _ = MultiChoiceGroup::new("Mark", &mut Vec::new())
+                    .width(150.0)
+                    .choice(Choice::new(1, CONSENT))
+                    .show(ui);
+                *after = ui.available_width() - start;
+                egui::ScrollArea::horizontal().show(ui, |ui| {
+                    *row = ui
+                        .horizontal(|ui| {
+                            ui.add(Checkbox::new(&mut false, "A longer label in a row"))
+                        })
+                        .inner
+                        .rect
+                        .height();
+                });
+            },
+            (0.0, 0.0),
+        );
+    harness.run();
+    for role in [Role::CheckBox, Role::Switch, Role::RadioButton] {
+        for node in harness.get_all_by_role_and_label(role, CONSENT) {
+            assert!(node.rect().max.x <= 220.0, "{role:?} {:?}", node.rect());
+            assert!(node.rect().height() > 40.0, "{role:?} {:?}", node.rect());
+        }
+    }
+    assert!(harness.state().0.abs() < 0.5, "the column keeps its width");
+    assert!(harness.state().1 < 40.0, "a row keeps one line");
+}
+
+
+// RC-SEGMENTED-1.3: a column narrower than its labels shares its width; the names stay whole.
+#[test]
+fn a_segmented_choice_fits_a_narrow_column() {
+    for equal in [true, false] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(300.0, 200.0))
+            .build_ui_state(
+                move |ui, (value, room): &mut (u8, f32)| {
+                    ui.add(
+                        SegmentedChoice::new(
+                            value,
+                            [(1, "Quarterly overview"), (2, "Activity"), (3, "Settings")],
+                        )
+                        .equal(equal),
+                    );
+                    *room = ui.available_width();
+                },
+                (1, 0.0),
+            );
+        harness.run();
+        assert!(
+            harness.state().1 < 300.0,
+            "equal {equal}: {}",
+            harness.state().1
+        );
+        harness.get_by_role_and_label(Role::RadioButton, "Quarterly overview");
+        let last = harness.get_by_role_and_label(Role::RadioButton, "Settings");
+        assert!(
+            last.rect().max.x <= 292.5,
+            "equal {equal}: {:?}",
+            last.rect()
+        );
+        last.click();
+        harness.run();
+        assert_eq!(harness.state().0, 3, "equal {equal}");
+    }
+}
 
 // RC-SKELETON-3.2, RC-OUTLINE-1.5, RC-WIZARD-1.5, RC-CAROUSEL-1.7: in a grid cell the parts
 // stand below each other and the cell keeps its width.

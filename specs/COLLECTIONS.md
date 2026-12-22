@@ -77,6 +77,8 @@
   with one on each side, and a muted gap (no node) where pages are skipped; a gap that would
   stand for one page shows it instead, so seven entries show.
 - **1.5** `enabled(false)` disables every button.
+- **1.6** In a column narrower than its buttons the pagination wraps, its lines 2 px apart
+  (`.ui-pagination__list { flex-wrap: wrap }`).
 
 ## RC-LOAD-MORE-1 Load more
 
