@@ -321,3 +321,60 @@ fn charts_shorter_than_their_margins_draw() {
         let _ = harness.get_by_role_and_label(Role::Figure, "Linked");
     }
 }
+
+// RC-CHART-11.1: days further apart than ten years draw the ten years that hold the most of
+// them; the table still lists every one.
+#[test]
+fn a_far_off_day_leaves_the_others_drawn() {
+    let near = |day: i64| Date::from_days(20_000 + day);
+    for far in [
+        Date::new(1, 1, 1).expect("a date"),
+        Date::new(9999, 12, 31).expect("a date"),
+        Date::from_days(i64::MIN),
+        Date::from_days(i64::MAX),
+    ] {
+        for table in [false, true] {
+            let harness = drawn(vec2(900.0, 400.0), move |ui| {
+                let _ = CalendarHeatmap::new("days", "Daily readings")
+                    .days((0..5).map(|day| (near(day), 3.0)).chain([(far, 7.0)]))
+                    .default_table_view(table)
+                    .show(ui);
+            });
+            if table {
+                assert!(harness.query_by_label_contains(&far.medium()).is_some());
+                continue;
+            }
+            let days = harness.query_all_by_role(Role::Image).count();
+            assert!(days <= 3660, "{far}: {days} days");
+            let name = format!("{}: 3", near(4).medium());
+            let _ = harness.get_by_role_and_label(Role::Image, &name);
+        }
+    }
+}
+
+// RC-CHART-11.1: a start or an end the host fixes stays; the other end gives way.
+#[test]
+fn a_fixed_end_keeps_its_ten_years() {
+    let end = Date::new(2025, 6, 30).expect("a date");
+    let harness = drawn(vec2(900.0, 400.0), move |ui| {
+        let _ = CalendarHeatmap::new("days", "Daily readings")
+            .days([(end, 3.0)])
+            .start(Date::new(1, 1, 1).expect("a date"))
+            .end(end)
+            .show(ui);
+    });
+    let _ = harness.get_by_role_and_label(Role::Image, "Jun 30, 2025: 3");
+    assert!(harness.query_all_by_role(Role::Image).count() <= 3660);
+}
+
+// RC-CHART-11.2: a heatmap shades at most a hundred levels.
+#[test]
+fn levels_stop_at_a_hundred() {
+    let harness = drawn(vec2(900.0, 900.0), |ui| {
+        let _ = CalendarHeatmap::new("days", "Daily readings")
+            .days([(Date::from_days(20_000), 1000.0)])
+            .levels(1_000_000)
+            .show(ui);
+    });
+    assert_eq!(harness.query_all_by_role(Role::ListItem).count(), 101);
+}

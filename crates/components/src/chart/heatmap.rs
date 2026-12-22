@@ -45,6 +45,12 @@ pub struct CalendarHeatmap {
     options: Options,
 }
 
+/// The most levels a heatmap shades: more read as one gradient, and the scale names each.
+const MOST_LEVELS: u32 = 100;
+
+/// The most days a heatmap draws, ten years: a stray far-off day must not draw thousands of years.
+const MOST_DAYS: i64 = 3660;
+
 /// A value's level from 0 to `levels`, and the scale's ends.
 #[derive(Clone, Copy)]
 struct Levels {
@@ -127,9 +133,9 @@ impl CalendarHeatmap {
         self
     }
 
-    /// How many levels above the lowest, 4 by default.
+    /// How many levels above the lowest, 4 by default, from 1 to 100.
     pub fn levels(mut self, levels: u32) -> Self {
-        self.levels = levels.max(1);
+        self.levels = levels.clamp(1, MOST_LEVELS);
         self
     }
 
@@ -159,10 +165,46 @@ impl CalendarHeatmap {
 
     frame_options!();
 
-    fn range(&self) -> Option<(Date, Date)> {
+    /// The first and last day asked for: the host's, else the first and last given.
+    fn asked(&self) -> Option<(Date, Date)> {
         let first = self.start.or_else(|| self.days.keys().next().copied())?;
         let last = self.end.or_else(|| self.days.keys().next_back().copied())?;
         (first <= last).then_some((first, last))
+    }
+
+    /// The first and last day drawn: those asked for, or where they lie more than ten years apart
+    /// the ten years at the end the host fixed, else those holding the most given days, the latest
+    /// of equals (RC-CHART-11.1).
+    fn range(&self) -> Option<(Date, Date)> {
+        let (first, last) = self.asked()?;
+        if last.days() - first.days() < MOST_DAYS {
+            return Some((first, last));
+        }
+        let from = |last: Date| last.add_days(1 - MOST_DAYS);
+        if self.end.is_some() {
+            return Some((from(last), last));
+        }
+        if let Some(start) = self.start {
+            return Some((start, start.add_days(MOST_DAYS - 1)));
+        }
+        let days: Vec<Date> = self.days.keys().copied().collect();
+        let mut oldest = 0;
+        let (mut most, mut best) = (0, last);
+        for (place, day) in days.iter().enumerate() {
+            while days[oldest] < from(*day) {
+                oldest += 1;
+            }
+            if place + 1 - oldest >= most {
+                (most, best) = (place + 1 - oldest, *day);
+            }
+        }
+        // The first given day of those ten years starts them.
+        let first = self
+            .days
+            .range(from(best)..)
+            .next()
+            .map_or(best, |day| *day.0);
+        Some((first, best))
     }
 
     fn state(&self, date: Date) -> DayState {
@@ -213,7 +255,8 @@ impl CalendarHeatmap {
         };
         let table = |_: &frame::Memory| Table {
             columns: vec!["Date".to_owned(), "Value".to_owned()],
-            rows: range
+            rows: self
+                .asked()
                 .map(|(first, last)| {
                     self.days
                         .range(first..=last)
@@ -267,10 +310,11 @@ impl CalendarHeatmap {
         };
         // The scale of levels shows above the days, as a chart's legend does (RC-CHART-11.2).
         if self.show_scale {
-            let states: Vec<DayState> = (0..=(last.days() - first.days()))
-                .map(|offset| self.state(first.add_days(offset)))
-                .collect();
-            Self::scale(ui, &levels, &states, &theme);
+            let given = self.days.range(first..=last);
+            let days = last.days() - first.days() + 1;
+            let missing = given.clone().any(|(_, value)| !value.is_finite());
+            let absent = i64::try_from(given.count()).is_ok_and(|given| given < days);
+            Self::scale(ui, &levels, (missing, absent), &theme);
         }
         let first_week = first.add_days(-i64::from(
             (first.weekday() + 7 - self.first_day_of_week) % 7,
@@ -356,6 +400,9 @@ impl CalendarHeatmap {
             let Hit::Rect(square) = mark.hit else {
                 continue;
             };
+            if !ui.is_rect_visible(square) {
+                continue;
+            }
             let border = if state.has_ring(index) {
                 Stroke::new(2.0, theme.focus())
             } else if state.is_active(index) {
@@ -369,7 +416,7 @@ impl CalendarHeatmap {
     }
 
     /// The scale naming each level, then missing and absent days when any draw (RC-CHART-11.2).
-    fn scale(ui: &mut Ui, levels: &Levels, states: &[DayState], theme: &Theme) {
+    fn scale(ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
         let heat = theme.tokens.category_0.color();
         let mut items: Vec<(Color32, DayState, String)> = vec![(
             theme.canvas(),
@@ -391,10 +438,10 @@ impl CalendarHeatmap {
             };
             items.push((fill, DayState::Value(0.0), label));
         }
-        if states.contains(&DayState::Missing) {
+        if missing {
             items.push((theme.canvas(), DayState::Missing, "Not recorded".to_owned()));
         }
-        if states.contains(&DayState::Absent) {
+        if absent {
             items.push((theme.canvas(), DayState::Absent, "No data".to_owned()));
         }
         // .ui-calendar-heatmap__legend: wrapping items of small text, gap 4px 12px; each a 14px

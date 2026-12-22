@@ -163,21 +163,22 @@ view, the keyboard's value) and returns a `ChartResponse`.
   to 8. Month names label each month's first column (when the next is at least 3 columns away)
   and weekday names every other row, 4 px from the edge, in muted `--ref-font-size-sm`; the
   days start after the widest weekday name (measured as the axes measure, RC-CHART-4.6) plus
-  12 px and 18 px below the top.
+  12 px and 18 px below the top. At most ten years (3,660 days) draw: where the days lie further
+  apart, the ten years at the `end` or the `start` the host fixed, else the ten years that hold the
+  most given days, so a stray placeholder day does not push the others out.
 - **11.2** A value's level runs from 0 (at or below `min_value`, zero or the lowest value) to
-  `levels` (4) (at or above `max_value`, the highest value), each level an equal step; its square
-  is `--ref-category-0` mixed into the canvas at level / levels. A day given without a finite
-  value is missing (dashed 2 2); a day not given is absent (faded to the disabled opacity).
-  Squares have square corners and a 1 px `--ref-border` stroke on their edge, the text color
-  while active and a 2 px focus stroke. A list named `Scale`, above the days as a legend, names
-  each level (`0 or less`, `0 to 5`, `15 or more`), then `Not recorded` and `No data` when such
-  days draw, each item a 14 px swatch (a 1 px border inside, `--ref-radius-xs`) and its label in
-  `--ref-font-size-sm`, on lines 18 px tall, 4×12 apart and wrapping; `show_scale(false)` hides
-  it.
+  `levels` (4, at most 100) (at or above `max_value`, the highest value), each level an equal step;
+  its square is `--ref-category-0` mixed into the canvas at level / levels. A day given without a
+  finite value is missing (dashed 2 2); a day not given is absent (faded to the disabled opacity).
+  Squares have square corners and a 1 px `--ref-border` stroke on their edge, the text color while
+  active and a 2 px focus stroke. A list named `Scale`, above the days as a legend, names each level
+  (`0 or less`, `0 to 5`, `15 or more`), then `Not recorded` and `No data` when such days draw, each
+  item a 14 px swatch (a 1 px border inside, `--ref-radius-xs`) and its label in
+  `--ref-font-size-sm`, on lines 18 px tall, 4×12 apart and wrapping; `show_scale(false)` hides it.
 - **11.3** Days are named `<date>: <value>` (`Not recorded`, `No data`). One tab stop; up and down
   move a day, left and right a week, Home and End to the first and last of that weekday. The
   summary reads `<n> days, <m> values, from <low> to <high>`; the table lists every given day
-  under `Date` and `Value`.
+  from `start` to `end`, drawn or not, under `Date` and `Value`.
 
 ## RC-CHART-12 Sparkline
 
