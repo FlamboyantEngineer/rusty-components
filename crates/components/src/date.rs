@@ -41,6 +41,11 @@ pub struct Date {
 }
 
 impl Date {
+    /// The first and last day an `i32` year names: every date lies between them, so its year fits
+    /// and arithmetic on its days cannot overflow.
+    const MIN_DAYS: i64 = days_from_civil(i32::MIN as i64, 1, 1);
+    const MAX_DAYS: i64 = days_from_civil(i32::MAX as i64, 12, 31);
+
     /// The day `year`-`month`-`day`, or `None` when there is no such day.
     pub fn new(year: i32, month: u32, day: u32) -> Option<Self> {
         if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year, month) {
@@ -57,15 +62,21 @@ impl Date {
         let year = parts.next()?;
         let month = parts.next()?;
         let day = parts.next()?;
-        if year.len() != 4 || month.len() != 2 || day.len() != 2 {
+        // Digits only: `str::parse` would take a sign as well.
+        let digits = |part: &str, count: usize| {
+            part.len() == count && part.bytes().all(|byte| byte.is_ascii_digit())
+        };
+        if !digits(year, 4) || !digits(month, 2) || !digits(day, 2) {
             return None;
         }
         Self::new(year.parse().ok()?, month.parse().ok()?, day.parse().ok()?)
     }
 
-    /// The day `days` days after 1970-01-01.
+    /// The day `days` days after 1970-01-01, held to the days of the years an `i32` counts.
     pub fn from_days(days: i64) -> Self {
-        Self { days }
+        Self {
+            days: days.clamp(Self::MIN_DAYS, Self::MAX_DAYS),
+        }
     }
 
     /// Days since 1970-01-01, negative before it.
@@ -84,22 +95,23 @@ impl Date {
         (self.days + 4).rem_euclid(7) as u32
     }
 
-    /// `self` moved by `count` days.
+    /// `self` moved by `count` days, stopping where [`Date::from_days`] does.
     #[must_use]
     pub fn add_days(self, count: i64) -> Self {
-        Self {
-            days: self.days + count,
-        }
+        Self::from_days(self.days.saturating_add(count))
     }
 
-    /// The first day of the month holding `self`, moved by `months` months.
+    /// The first day of the month holding `self`, moved by `months` months, stopping at the first
+    /// and last year an `i32` counts.
     #[must_use]
     pub fn month_start(self, months: i64) -> Self {
         let (year, month, _) = self.ymd();
-        let index = i64::from(year) * 12 + i64::from(month) - 1 + months;
-        let (year, month) = (index.div_euclid(12), index.rem_euclid(12) + 1);
+        let index = (i64::from(year) * 12 + i64::from(month) - 1).saturating_add(months);
+        let year = index
+            .div_euclid(12)
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX));
         Self {
-            days: days_from_civil(year, month, 1),
+            days: days_from_civil(year, index.rem_euclid(12) + 1, 1),
         }
     }
 
@@ -153,7 +165,7 @@ fn days_in_month(year: i32, month: u32) -> u32 {
 }
 
 // Howard Hinnant's civil calendar algorithms, valid for every year.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;
@@ -199,5 +211,30 @@ mod tests {
             Date::parse("0099-12-31").map(|d| d.add_days(1).to_string()),
             Some("0100-01-01".to_owned())
         );
+    }
+
+    #[test]
+    fn only_digits_are_a_date() {
+        for text in [
+            "2026-+3-+5",
+            "+026-01-01",
+            "-026-01-01",
+            "2026-3-05",
+            "2026-03",
+        ] {
+            assert_eq!(Date::parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn extreme_days_stop_at_the_last_year() {
+        let last = Date::from_days(i64::MAX);
+        assert_eq!(last.ymd(), (i32::MAX, 12, 31));
+        assert_eq!(Date::new(i32::MAX, 12, 31), Some(last));
+        assert_eq!(Date::from_days(i64::MIN).ymd(), (i32::MIN, 1, 1));
+        assert_eq!(Date::from_days(0).add_days(i64::MAX), last);
+        assert_eq!(last.add_days(1), last);
+        assert_eq!(last.month_start(i64::MAX).ymd().0, i32::MAX);
+        assert_eq!(Date::from_days(0).month_start(i64::MIN).ymd().0, i32::MIN);
     }
 }
