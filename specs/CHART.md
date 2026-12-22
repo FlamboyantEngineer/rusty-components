@@ -229,7 +229,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **15.2** Cursors (`ChartCursor`) are sliders named `Cursor <name>` whose value reads the
   coordinate and every channel's reading, `≈` marking one interpolated along the plotted
   segment; a reading across a gap or outside the samples is `No data`. Without cursors the chart
-  starts with A and B at the ends of the capture. Drag a cursor, or focus it and press the
+  has A and B at the ends of the capture, which they follow as it grows until the reader moves, adds
+  or deletes one. Drag a cursor, or focus it and press the
   arrows (a hundredth of the view, Shift a tenth) or Home and End (the view's edges); it snaps
   to a sample in view within 8 px. Dragged past the plot's edge, it waits at the edge and follows
   the pointer back. A cursor's name stands at the top of its line, lower where a point's label is

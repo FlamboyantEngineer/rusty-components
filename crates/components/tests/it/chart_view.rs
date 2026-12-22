@@ -335,3 +335,39 @@ fn a_cursor_dragged_past_the_edge_waits_there() {
     }
     button(&mut harness, at(0.25), primary(false), Modifiers::NONE);
 }
+
+// RC-CHART-15.2: until the reader moves one, cursors A and B stand at the ends of the capture as
+// it is now.
+#[test]
+fn default_cursors_follow_the_capture_until_moved() {
+    let mut harness = linked(Host::new([]), |channel, _| {
+        LinkedLineChart::new("l", "Capture").channel(channel)
+    });
+    harness.state_mut().samples = vec![(1000.0, 1.0), (2000.0, 2.0)];
+    harness.run_steps(3);
+    assert_eq!(harness.state().cursors, [1000.0, 2000.0]);
+    let _ = harness.get_by_role_and_label(Role::Slider, "Cursor B");
+    harness
+        .get_by_role_and_label(Role::Slider, "Cursor A")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    let moved = harness.state().cursors.clone();
+    assert!(moved[0] > 1000.0);
+    harness.state_mut().samples.push((3000.0, 1.0));
+    harness.run_steps(3);
+    assert_eq!(harness.state().cursors, moved, "a moved pair stays");
+}
+
+#[test]
+fn default_cursors_of_a_stream_stand_on_its_samples() {
+    let mut harness = linked(Host::new([(0.0, 1.0)]), |channel, _| {
+        LinkedLineChart::new("l", "Capture")
+            .channel(channel)
+            .live(10.0)
+    });
+    harness.state_mut().samples.push((4.0, 2.0));
+    harness.run_steps(3);
+    assert_eq!(harness.state().cursors, [0.0, 4.0]);
+}

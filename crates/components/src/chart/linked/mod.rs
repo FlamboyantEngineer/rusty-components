@@ -132,6 +132,8 @@ pub(crate) struct YDrag {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LinkedMemory {
     pub cursors: Option<Vec<ChartCursor>>,
+    /// The cursors are the chart's own A and B, which no one has moved yet.
+    pub automatic_cursors: bool,
     pub markers: Option<Vec<ChartCursor>>,
     pub y_ranges: Vec<(String, (f64, f64))>,
     pub hidden_layers: Vec<(String, Layer)>,
@@ -426,14 +428,21 @@ impl LinkedLineChart {
     }
 
     /// The x extent of every channel's samples, reference and band.
-    fn extent(&self) -> Option<(f64, f64)> {
+    fn captured(&self) -> Option<(f64, f64)> {
         let scale = self.view.scale;
         let ends = self
             .channels
             .iter()
             .filter_map(|channel| channel.x_extent(scale))
             .flat_map(|(low, high)| [low, high]);
-        let (low, high) = viewport::extent(ends, scale)?;
+        viewport::extent(ends, scale)
+    }
+
+    /// The x range the view moves in: what was captured, or a live chart's window when that is
+    /// wider.
+    fn extent(&self) -> Option<(f64, f64)> {
+        let scale = self.view.scale;
+        let (low, high) = self.captured()?;
         // A live chart always spans at least its window: a new stream fills it from the left,
         // then scrolls, and the view never collapses to one sample (RC-CHART-18.2).
         match self.live {
@@ -509,13 +518,20 @@ impl LinkedLineChart {
         let mut linked: LinkedMemory = ui
             .data(|data| data.get_temp(id.with("linked")))
             .unwrap_or_default();
+        // Until the reader moves, adds or deletes one, A and B follow the capture's ends.
+        let automatic = self.cursors.is_none()
+            && self.default_cursors.is_none()
+            && (linked.cursors.is_none() || linked.automatic_cursors);
         if let Some(cursors) = &self.cursors {
             linked.cursors = Some(cursors.clone());
+        } else if automatic {
+            let (low, high) = self.captured().unwrap_or((0.0, 1.0));
+            linked.cursors = Some(vec![
+                ChartCursor::new("A", low),
+                ChartCursor::new("B", high),
+            ]);
         } else if linked.cursors.is_none() {
-            linked.cursors = Some(self.default_cursors.clone().unwrap_or_else(|| {
-                let (low, high) = extent.unwrap_or((0.0, 1.0));
-                vec![ChartCursor::new("A", low), ChartCursor::new("B", high)]
-            }));
+            linked.cursors.clone_from(&self.default_cursors);
         }
         if let Some(markers) = &self.markers {
             linked.markers = Some(markers.clone());
@@ -569,6 +585,7 @@ impl LinkedLineChart {
                 None
             },
         );
+        linked.automatic_cursors = automatic && linked.cursors == before.0;
         let changed = before
             != (
                 linked.cursors.clone(),
