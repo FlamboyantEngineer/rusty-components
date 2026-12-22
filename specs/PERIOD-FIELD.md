@@ -30,7 +30,8 @@ open state, changing the granularity while open and locales other than English.
   holds reports no change. Escape or a press outside closes without a change. A read-only field
   opens the grid but picks nothing; a disabled field never opens.
 - **1.3** `min_value` and `max_value` bound the periods, each in the value's form or as a longer
-  date (`2026-06-30`, or a date and time) naming its month or year. Periods beyond them are
+  date (`2026-06-30`, or a date and time) naming its month or year; a year field reads a month
+  (`2026-06`) the same way. Periods beyond them are
   disabled, and Previous or Next is disabled (still focusable) on the first or last page within
   them. A value beyond them is invalid ("Choose a value on or after April 2026.", range underflow,
   or "… on or before …", range overflow). Without a value the grid opens on the current period

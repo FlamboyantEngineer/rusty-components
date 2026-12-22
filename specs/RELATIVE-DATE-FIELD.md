@@ -30,7 +30,7 @@ than English.
   Escape and a press outside close. The default presets are today, tomorrow, yesterday, next week
   and last week. A preset `RelativePreset::new(amount, unit)` counts days, weeks, months or years
   from now (negative for the past) and is labelled in English relative words (`Next week`,
-  `In 3 days`, `2 months ago`). Picking commits the date it stands for, a `YYYY-MM-DD` date or,
+  `In 3 days`, `2 months ago`); one whose day lies outside the years 1 to 9999 is disabled. Picking commits the date it stands for, a `YYYY-MM-DD` date or,
   for a date and time, that day at the clock's time to the minute (`YYYY-MM-DDTHH:mm`), and
   closes the list; picking the value the field holds reports no change. A value the mode cannot
   read is invalid ("Enter a valid date.", bad input).

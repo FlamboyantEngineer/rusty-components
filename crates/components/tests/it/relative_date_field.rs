@@ -329,3 +329,51 @@ fn locked_fields_stay_closed() {
             .is_disabled()
     );
 }
+
+// RC-RELATIVE-DATE-FIELD-1.3: a preset whose day no value can hold is disabled, whatever its count.
+#[test]
+fn presets_past_the_calendar_are_disabled() {
+    let counts = [
+        (i64::MAX, DateUnit::Day),
+        (i64::MAX, DateUnit::Week),
+        (i64::MIN, DateUnit::Month),
+        (i64::MAX, DateUnit::Year),
+        (-2_026, DateUnit::Year),
+        (8_000, DateUnit::Year),
+        (7_973, DateUnit::Year),
+    ];
+    let mut harness = date(None, move |field| {
+        field.presets(counts.map(|(amount, unit)| {
+            RelativePreset::new(amount, unit).label(format!("{amount} {unit:?}"))
+        }))
+    });
+    harness.run();
+    open(&mut harness);
+    let disabled: Vec<bool> = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .map(|node| node.accesskit_node().is_disabled())
+        .collect();
+    assert_eq!(disabled, [true, true, true, true, true, true, false]);
+}
+
+// RC-RELATIVE-DATE-FIELD-1.3: the words of a preset hold any count.
+#[test]
+fn any_count_has_words() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let presets = [
+                RelativePreset::new(i64::MIN, DateUnit::Day),
+                RelativePreset::new(i64::MAX, DateUnit::Week),
+            ];
+            let field = RelativeDateField::date_range("Due", &mut state.range)
+                .now(now())
+                .presets(presets);
+            let response = field.show(ui);
+            record(state, &response);
+        },
+        State::default(),
+    );
+    open(&mut harness);
+    harness.get_by_label("Last 9223372036854775808 days");
+    harness.get_by_label("Next 9223372036854775807 weeks");
+}

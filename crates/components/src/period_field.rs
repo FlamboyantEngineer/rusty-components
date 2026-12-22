@@ -83,11 +83,19 @@ impl PeriodGranularity {
     /// the month or year it falls in.
     fn parse_bound(self, text: &str) -> Option<i64> {
         let text = text.trim();
-        self.parse(text).or_else(|| {
-            let day = text.get(..10).and_then(Date::parse)?;
-            let (year, month, _) = day.ymd();
-            Some(self.index(i64::from(year), i64::from(month)))
-        })
+        self.parse(text)
+            .or_else(|| {
+                let day = text.get(..10).and_then(Date::parse)?;
+                let (year, month, _) = day.ymd();
+                Some(self.index(i64::from(year), i64::from(month)))
+            })
+            .or_else(|| match self {
+                // A year field reads a month's year.
+                Self::Year => Self::Month
+                    .parse(text)
+                    .map(|month| Self::Month.year_of(month)),
+                Self::Month => None,
+            })
     }
 
     fn write(self, index: i64) -> String {

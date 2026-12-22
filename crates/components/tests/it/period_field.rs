@@ -273,3 +273,17 @@ fn keys_stay_within_the_bounds() {
     harness.run();
     assert_eq!(focused(&harness).as_deref(), Some("November 2026"));
 }
+
+// RC-PERIOD-FIELD-1.3: a year field reads the year of a bound given as a month.
+#[test]
+fn a_year_is_bounded_by_a_month() {
+    let mut harness = field(Some("2020"), year, |field| {
+        field.min_value("2026-03").max_value("2027-01")
+    });
+    harness.run();
+    assert_eq!(harness.state().validity, [Validity::RangeUnderflow]);
+    open(&mut harness);
+    harness.state_mut().value = Some("2028".to_owned());
+    harness.run();
+    assert_eq!(harness.state().validity, [Validity::RangeOverflow]);
+}
