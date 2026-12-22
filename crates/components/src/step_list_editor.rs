@@ -1,7 +1,7 @@
 //! Step list editor: an ordered list of steps, each a numbered row of text fields, as
 //! ui-components' `StepListEditor` (RC-STEP-LIST-EDITOR).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{
     Align, Align2, FocusDirection, Key, Layout, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder,
@@ -197,6 +197,8 @@ enum FocusTarget {
 #[derive(Clone, Debug, Default)]
 struct EditorMemory {
     next_id: u64,
+    /// The numbers of every `step-N` id the editor has shown: a new step takes none of them.
+    seen: BTreeSet<u64>,
     focus: Option<FocusTarget>,
     /// The step being dragged by its handle.
     drag: Option<String>,
@@ -287,6 +289,8 @@ impl<'a> StepListEditor<'a> {
         let announcer = self
             .announcer
             .unwrap_or_else(|| Announcer::new(id.with("moves")));
+        note_ids(steps, &mut memory);
+        note_ids(self.committed.unwrap_or_default(), &mut memory);
         let mut changed = false;
         let mut action: Option<(String, StepAction)> = None;
         let mut alt_moved = false;
@@ -358,6 +362,10 @@ impl<'a> StepListEditor<'a> {
         let dirty = self
             .committed
             .is_some_and(|committed| is_step_list_dirty(steps, committed, self.columns));
+        // A step removed under its drag never reports that the drag stopped.
+        if !ui.input(|input| input.pointer.any_down()) {
+            memory.drag = None;
+        }
         if memory.focus.is_some() {
             ui.ctx().request_repaint();
         }
@@ -699,13 +707,24 @@ fn cell<R>(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-/// A step id unique in the list and in this editor's past: `step-N`.
+/// Notes the ids of `steps`, so no later step takes the id of one that went
+/// (RC-STEP-LIST-EDITOR-1.3).
+fn note_ids(steps: &[EditorStep], memory: &mut EditorMemory) {
+    let numbers = steps
+        .iter()
+        .filter_map(|step| step.id.strip_prefix("step-")?.parse::<u64>().ok());
+    for number in numbers {
+        memory.seen.insert(number);
+    }
+}
+
+/// A step id unique in the list, in the committed steps and in this editor's past: `step-N`.
 fn new_step_id(steps: &[EditorStep], memory: &mut EditorMemory) -> String {
+    note_ids(steps, memory);
     loop {
         memory.next_id += 1;
-        let candidate = format!("step-{}", memory.next_id);
-        if !steps.iter().any(|step| step.id == candidate) {
-            return candidate;
+        if memory.seen.insert(memory.next_id) {
+            return format!("step-{}", memory.next_id);
         }
     }
 }

@@ -295,6 +295,12 @@ impl<'a> DashboardGrid<'a> {
         if !editable {
             memory.gesture = None;
         }
+        // A tile removed under its drag never reports that the drag stopped.
+        if memory.gesture.is_some()
+            && !ui.input(|input| input.pointer.any_down() || input.pointer.any_released())
+        {
+            memory.gesture = None;
+        }
         if let Some(gesture) = memory.gesture.as_mut() {
             let current = base.iter().find(|item| item.id == gesture.id);
             if current.is_none_or(|item| !item.same_cells(&gesture.origin)) {

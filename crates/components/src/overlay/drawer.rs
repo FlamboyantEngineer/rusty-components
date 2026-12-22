@@ -181,9 +181,16 @@ impl<'a> Drawer<'a> {
         let side = self.side.physical();
         let rest = rest_rect(screen, side, self.size);
         let drag_id = id.with("drag");
-        let drag = ctx
+        let mut drag = ctx
             .data(|data| data.get_temp::<f32>(drag_id))
             .unwrap_or(0.0);
+        // A swipe the host closed the drawer under never reports that it stopped.
+        if drag > 0.0
+            && !ctx.input(|input| input.pointer.any_down() || input.pointer.any_released())
+        {
+            drag = 0.0;
+            ctx.data_mut(|data| data.insert_temp(drag_id, drag));
+        }
         let travel = if side.is_horizontal() {
             rest.width()
         } else {
