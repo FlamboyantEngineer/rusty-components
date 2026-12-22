@@ -1,7 +1,7 @@
 //! Behaviour of the date time field, driven through its accessibility tree by role and label,
 //! with keys and clicks as a user would.
 
-use egui::{Key, Role};
+use egui::{Event, Key, Role};
 use egui_kittest::{
     Harness,
     kittest::{By, NodeT as _, Queryable as _},
@@ -456,4 +456,41 @@ fn calendar_keys_stay_within_the_bounds() {
     );
     press(&mut harness, Key::Enter);
     assert_eq!(harness.state().value.as_deref(), Some("2026-01-10"));
+}
+
+/// Focuses `segment` and sends `text`, `keys` characters a frame.
+fn type_fast(harness: &mut Harness<'_, State>, segment: &str, text: &str, keys: usize) {
+    harness
+        .get_by_role_and_label(Role::SpinButton, segment)
+        .focus();
+    harness.run();
+    let characters: Vec<char> = text.chars().collect();
+    for chunk in characters.chunks(keys) {
+        for character in chunk {
+            harness.event(Event::Text(character.to_string()));
+        }
+        harness.step();
+    }
+    leave(harness);
+}
+
+// RC-DATE-TIME-FIELD-5.1: typing moves through the segments however many keys one frame brings.
+#[test]
+fn fast_typing_reaches_every_segment() {
+    for keys in [1, 2, 3, 8] {
+        let mut harness = single(date, |field| field);
+        type_fast(&mut harness, "Month, Due", "12252026", keys);
+        assert_eq!(
+            harness.state().value.as_deref(),
+            Some("2026-12-25"),
+            "{keys} keys a frame"
+        );
+        let mut harness = single(time, |field| field);
+        type_fast(&mut harness, "Hour, Due", "1030p", keys);
+        assert_eq!(
+            harness.state().value.as_deref(),
+            Some("22:30"),
+            "{keys} keys a frame"
+        );
+    }
 }

@@ -10,7 +10,7 @@ mod segments;
 mod value;
 
 use egui::{
-    Event, FocusDirection, Id, Key, Modifiers, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
+    Event, FocusDirection, Id, Key, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -122,8 +122,6 @@ struct Memory {
     had_focus: bool,
     /// The time segment focused last, which the step buttons step.
     last_time: Option<(usize, Kind)>,
-    /// A segment to focus next pass.
-    focus_segment: Option<(usize, Kind)>,
     open: bool,
     view: Option<Date>,
     focus_day: Option<Date>,
@@ -461,7 +459,30 @@ impl DateTimeField<'_> {
         let order: Vec<(usize, Kind)> = (0..part_count)
             .flat_map(|part| kinds.iter().map(move |kind| (part, *kind)))
             .collect();
-        let mut move_to: Option<(usize, Kind)> = None;
+        let segment_id = |at: (usize, Kind)| {
+            if order.first() == Some(&at) {
+                first_id
+            } else {
+                id.with(("segment", at.0, at.1.name()))
+            }
+        };
+        let focused_segment = |ui: &Ui| {
+            let focused = ui.memory(egui::Memory::focused)?;
+            order.iter().copied().find(|at| segment_id(*at) == focused)
+        };
+        if editable && let Some(at) = focused_segment(ui) {
+            let typing = Typing {
+                order: &order,
+                cycle,
+                now,
+            };
+            let typed = typing.read(ui, at, &mut memory);
+            edited |= typed.edited;
+            enter |= typed.enter;
+            if typed.at != at {
+                ui.memory_mut(|m| m.request_focus(segment_id(typed.at)));
+            }
+        }
         let mut segment_ids: Vec<Id> = Vec::new();
         for part in 0..part_count {
             if part == 1 {
@@ -494,11 +515,7 @@ impl DateTimeField<'_> {
                     }
                     Piece::Segment(kind) => *kind,
                 };
-                let segment_id = if part == 0 && Some(kind) == kinds.first().copied() {
-                    first_id
-                } else {
-                    id.with(("segment", part, kind.name()))
-                };
+                let segment_id = segment_id((part, kind));
                 segment_ids.push(segment_id);
                 let typed = memory
                     .typed
@@ -539,9 +556,6 @@ impl DateTimeField<'_> {
                     info.current_text_value = Some(value_text.clone());
                     info
                 });
-                if memory.focus_segment == Some((part, kind)) {
-                    response.request_focus();
-                }
                 if response.clicked() {
                     response.request_focus();
                 }
@@ -549,80 +563,6 @@ impl DateTimeField<'_> {
                 field_focus |= focused;
                 if focused && kind.is_time() {
                     memory.last_time = Some((part, kind));
-                }
-                if focused && editable {
-                    let mut digits = memory
-                        .typed
-                        .take()
-                        .filter(|(at, typed_kind, _)| *at == part && *typed_kind == kind)
-                        .map(|(_, _, digits)| digits)
-                        .unwrap_or_default();
-                    let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                    let events = ui.input(|input| input.events.clone());
-                    for event in events {
-                        match event {
-                            Event::Text(text) => {
-                                for character in text.chars() {
-                                    if character.is_ascii_digit() && kind != Kind::Period {
-                                        let done = memory.parts[part].type_digit(
-                                            kind,
-                                            &mut digits,
-                                            character,
-                                            cycle,
-                                        );
-                                        edited = true;
-                                        if done {
-                                            move_to = next_of(&order, (part, kind), 1);
-                                        }
-                                    } else if kind == Kind::Period
-                                        && memory.parts[part].type_period(character)
-                                    {
-                                        edited = true;
-                                        move_to = next_of(&order, (part, kind), 1);
-                                    }
-                                }
-                            }
-                            Event::Key {
-                                key,
-                                pressed: true,
-                                modifiers,
-                                ..
-                            } if modifiers.is_none() => match key {
-                                Key::ArrowUp | Key::ArrowDown => {
-                                    let delta = if key == Key::ArrowUp { 1 } else { -1 };
-                                    memory.parts[part].step(kind, delta, cycle, fallback);
-                                    digits.clear();
-                                    edited = true;
-                                }
-                                Key::Backspace | Key::Delete => {
-                                    memory.parts[part].backspace(kind, &mut digits, cycle);
-                                    edited = true;
-                                }
-                                Key::ArrowLeft => move_to = next_of(&order, (part, kind), -1),
-                                Key::ArrowRight => move_to = next_of(&order, (part, kind), 1),
-                                Key::Enter => enter = true,
-                                _ => {}
-                            },
-                            _ => {}
-                        }
-                    }
-                    ui.input_mut(|input| {
-                        for key in [
-                            Key::ArrowUp,
-                            Key::ArrowDown,
-                            Key::ArrowLeft,
-                            Key::ArrowRight,
-                            Key::Backspace,
-                            Key::Delete,
-                            Key::Enter,
-                        ] {
-                            input.consume_key(Modifiers::NONE, key);
-                        }
-                    });
-                    ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
-                    if !digits.is_empty() && move_to.is_none() {
-                        memory.typed = Some((part, kind, digits));
-                    }
                 }
                 // The wheel over a time segment steps it, one step a notch
                 // (RC-DATE-TIME-FIELD-4.6).
@@ -676,10 +616,6 @@ impl DateTimeField<'_> {
                 }
             }
         }
-        memory.focus_segment = move_to;
-        if move_to.is_some() {
-            ui.ctx().request_repaint();
-        }
 
         // The step buttons of a time, or the calendar button of a date.
         x += 4.0;
@@ -713,7 +649,9 @@ impl DateTimeField<'_> {
                     let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
                     memory.parts[part].step(kind, if later { 1 } else { -1 }, cycle, fallback);
                     edited = true;
-                    memory.focus_segment = memory.last_time;
+                    if let Some(at) = memory.last_time {
+                        ui.memory_mut(|m| m.request_focus(segment_id(at)));
+                    }
                 }
                 if response.hovered() && editable {
                     ui.painter().rect_filled(
@@ -1098,6 +1036,142 @@ impl DateTimeField<'_> {
                 parse(&range.end, self.mode)?,
             ]),
             _ => None,
+        }
+    }
+}
+
+/// What typing into the segments goes by.
+struct Typing<'a> {
+    order: &'a [(usize, Kind)],
+    cycle: HourCycle,
+    now: Option<Moment>,
+}
+
+/// What a pass's keys did.
+struct Typed {
+    /// The segment they ended in.
+    at: (usize, Kind),
+    edited: bool,
+    enter: bool,
+}
+
+impl Typing<'_> {
+    /// Applies the pass's text and keys to the segments, starting in the focused segment `at` and
+    /// moving on as segments fill, and takes them from the input (RC-DATE-TIME-FIELD-5.1,
+    /// RC-DATE-TIME-FIELD-5.2).
+    fn read(&self, ui: &Ui, at: (usize, Kind), memory: &mut Memory) -> Typed {
+        let mut events = Vec::new();
+        ui.input_mut(|input| {
+            input.events.retain(|event| {
+                let ours = match event {
+                    Event::Text(_) => true,
+                    Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => {
+                        modifiers.is_none()
+                            && matches!(
+                                key,
+                                Key::ArrowUp
+                                    | Key::ArrowDown
+                                    | Key::ArrowLeft
+                                    | Key::ArrowRight
+                                    | Key::Backspace
+                                    | Key::Delete
+                                    | Key::Enter
+                            )
+                    }
+                    _ => false,
+                };
+                if ours {
+                    events.push(event.clone());
+                }
+                !ours
+            });
+        });
+        ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+        let mut digits = memory
+            .typed
+            .take()
+            .filter(|(part, kind, _)| (*part, *kind) == at)
+            .map(|(_, _, digits)| digits)
+            .unwrap_or_default();
+        let mut out = Typed {
+            at,
+            edited: false,
+            enter: false,
+        };
+        for event in events {
+            match event {
+                Event::Text(text) => {
+                    for character in text.chars() {
+                        self.character(character, memory, &mut digits, &mut out);
+                    }
+                }
+                Event::Key { key, .. } => self.key(key, memory, &mut digits, &mut out),
+                _ => {}
+            }
+        }
+        if !digits.is_empty() {
+            memory.typed = Some((out.at.0, out.at.1, digits));
+        }
+        out
+    }
+
+    fn character(
+        &self,
+        character: char,
+        memory: &mut Memory,
+        digits: &mut String,
+        out: &mut Typed,
+    ) {
+        let (part, kind) = out.at;
+        let part = &mut memory.parts[part];
+        let done = if kind == Kind::Period {
+            if !part.type_period(character) {
+                return;
+            }
+            true
+        } else if character.is_ascii_digit() {
+            part.type_digit(kind, digits, character, self.cycle)
+        } else {
+            return;
+        };
+        out.edited = true;
+        if done {
+            self.go(1, digits, out);
+        }
+    }
+
+    fn key(&self, key: Key, memory: &mut Memory, digits: &mut String, out: &mut Typed) {
+        let (part, kind) = out.at;
+        let part = &mut memory.parts[part];
+        match key {
+            Key::ArrowUp | Key::ArrowDown => {
+                let delta = if key == Key::ArrowUp { 1 } else { -1 };
+                let start = self.now.map_or(0, |now| start_of(kind, now, self.cycle));
+                part.step(kind, delta, self.cycle, start);
+                digits.clear();
+                out.edited = true;
+            }
+            Key::Backspace | Key::Delete => {
+                part.backspace(kind, digits, self.cycle);
+                out.edited = true;
+            }
+            Key::ArrowLeft => self.go(-1, digits, out),
+            Key::ArrowRight => self.go(1, digits, out),
+            Key::Enter => out.enter = true,
+            _ => {}
+        }
+    }
+
+    /// Moves to the segment `step` places on, if there is one.
+    fn go(&self, step: isize, digits: &mut String, out: &mut Typed) {
+        if let Some(next) = next_of(self.order, out.at, step) {
+            out.at = next;
+            digits.clear();
         }
     }
 }
