@@ -43,7 +43,8 @@ padding. Thumbnails scroll with the wheel as egui's horizontal scroll areas do.
   `Failed` (`Loaded` for a file that is not an image).
 - **2.5** With `.zooms_on_wheel(true)`, the wheel over a loaded image steps its zoom one level a
   notch, keeping the point under the pointer in place, and does not scroll.
-- **2.6** `.zoom(&mut f64)` holds the zoom; every request shows in `zoom_requested`, and moving to
+- **2.6** `.zoom(&mut f64)` holds the zoom; a zoom that is not finite and above 0 shows as
+  100%; every request shows in `zoom_requested`, and moving to
   another item asks for the default zoom.
 - **2.7** A new `src` for the same `id` keeps the zoom, the turn and the last decoded size while it
   loads, and keeps the viewport's centre once it has.

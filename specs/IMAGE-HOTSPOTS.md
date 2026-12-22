@@ -10,12 +10,13 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
 
 - **1.1** `ImageHotspots::new(source, alt, natural, &hotspots).show(ui)` draws, top to bottom and
   8 px apart, a `ZoomControl` and the viewport: a focusable group named by `.label(…)`, 320 px tall
-  (`.height(…)`), filled with the canvas color inside a 1 px border, with the focus halo while the
+  (`.height(…)`, unless it is not finite and above 0), filled with the canvas color inside a 1 px border, with the focus halo while the
   keyboard focused it. The canvas holds the image (an image node named by `alt`; an empty `alt`
   marks it decorative) and then the hotspots.
 - **1.2** At 100% the canvas fits the viewport inside its border and is never larger than the
   natural size (`natural`, in pixels); the zoom scales that fit. The zoom is the caller's
-  (`.zoom(&mut f64)`) or the widget's own from 100%, and every request shows in `zoom_requested`.
+  (`.zoom(&mut f64)`) or the widget's own from 100%, which also shows for a zoom
+  that is not finite and above 0, and every request shows in `zoom_requested`.
   The zoom control steps through `DEFAULT_ZOOM_LEVELS`; inside the focused viewport `+` or `=`
   asks for the next level up and `-` the next level down. `.show_zoom_reset(true)` adds the reset
   button (100%). A canvas narrower or shorter than the viewport is centred on that axis; a larger

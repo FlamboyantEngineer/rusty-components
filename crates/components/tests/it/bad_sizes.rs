@@ -1,0 +1,291 @@
+//! Sizes, zooms and positions no widget can draw (not a number, infinite, zero or negative) leave
+//! the default in place: the widget draws what it draws without them.
+
+use egui::Ui;
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{Tree, TreeNode, TreeState};
+
+const BAD: [f32; 4] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -20.0];
+
+/// Every named node `show` draws, and where.
+fn drawn(show: impl FnMut(&mut Ui)) -> Vec<(String, String)> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui(show);
+    for _ in 0..4 {
+        harness.step();
+    }
+    harness
+        .query_all_by(|_| true)
+        .filter_map(|node| {
+            let node = node.accesskit_node();
+            let name = node.label().or_else(|| node.value())?;
+            let place = node.bounding_box()?;
+            Some((name, format!("{place:?}")))
+        })
+        .collect()
+}
+
+/// Asserts that every bad value draws the same as `None`, the default.
+fn assert_default(name: &str, bad: &[f32], mut show: impl FnMut(&mut Ui, Option<f32>)) {
+    let expected = drawn(|ui| show(ui, None));
+    assert!(!expected.is_empty(), "{name} draws something");
+    for value in bad {
+        assert_eq!(
+            drawn(|ui| show(ui, Some(*value))),
+            expected,
+            "{name} at {value}"
+        );
+    }
+}
+
+#[test]
+fn a_tree_indents_by_a_length() {
+    // RC-TREE-1.1
+    let nodes = [TreeNode::new("fruit", "Fruit").children(vec![TreeNode::new("apple", "Apple")])];
+    assert_default("indent", &BAD, |ui, value| {
+        let mut state = TreeState::default();
+        state.expanded.insert("fruit".to_owned());
+        let mut tree = Tree::new("tree", "Produce");
+        if let Some(value) = value {
+            tree = tree.indent(value);
+        }
+        tree.show(ui, &nodes, &mut state, |_, _| {});
+    });
+}
+
+#[cfg(feature = "data-views")]
+mod data_views {
+    use super::{BAD, assert_default};
+    use rusty_components::{
+        Board, BoardColumn, DashboardGrid, DashboardItem, DashboardTile, MatrixItem, RelationMatrix,
+    };
+
+    #[test]
+    fn a_boards_columns_have_a_width() {
+        // RC-BOARD-1.1
+        let columns = [
+            BoardColumn::new("todo", "To do"),
+            BoardColumn::new("done", "Done"),
+        ];
+        let cards = ["apples", "pears"];
+        assert_default(
+            "column_width",
+            &[BAD.as_slice(), &[0.0]].concat(),
+            |ui, value| {
+                let mut board = Board::new(
+                    "Chores",
+                    &columns,
+                    &cards,
+                    |card| (*card).to_owned(),
+                    |_| "done".to_owned(),
+                );
+                if let Some(value) = value {
+                    board = board.column_width(value);
+                }
+                board.show(ui, |ui, card, _| {
+                    ui.label(*card);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_matrix_cell_has_a_size() {
+        // RC-RELATION-MATRIX-1.4
+        let items: Vec<MatrixItem> = (1..=3)
+            .map(|n| MatrixItem::new(format!("{n}"), format!("Item {n}")))
+            .collect();
+        assert_default("column_width", &BAD, |ui, value| {
+            let mut matrix = RelationMatrix::new("Coverage", &items, &items, &[]);
+            if let Some(value) = value {
+                matrix = matrix.column_width(value);
+            }
+            matrix.show(ui);
+        });
+        assert_default("row_height", &BAD, |ui, value| {
+            let mut matrix = RelationMatrix::new("Coverage", &items, &items, &[]);
+            if let Some(value) = value {
+                matrix = matrix.row_height(value);
+            }
+            matrix.show(ui);
+        });
+        // The thinnest cell still draws.
+        let thin = super::drawn(|ui| {
+            RelationMatrix::new("Coverage", &items, &items, &[])
+                .column_width(1e-30)
+                .row_height(1e-30)
+                .show(ui);
+        });
+        assert!(!thin.is_empty());
+    }
+
+    #[test]
+    fn a_dashboard_row_has_a_height() {
+        // RC-DASHBOARD-GRID-1.1
+        assert_default("row_height", &[f32::NAN, f32::INFINITY], |ui, value| {
+            let mut layout = vec![DashboardItem::new("a", 0, 0, 2, 1)];
+            let mut grid = DashboardGrid::new("Overview", &mut layout)
+                .tile(|item| DashboardTile::new(item.id.clone()));
+            if let Some(value) = value {
+                grid = grid.row_height(value);
+            }
+            grid.show(ui, |ui, _| {
+                ui.label("tile");
+            });
+        });
+    }
+}
+
+/// A picture of 400 by 200 points at every `test://` address.
+struct Picture;
+
+impl egui::load::ImageLoader for Picture {
+    fn id(&self) -> &'static str {
+        "bad-size-pictures"
+    }
+
+    fn load(
+        &self,
+        _: &egui::Context,
+        uri: &str,
+        _: egui::load::SizeHint,
+    ) -> egui::load::ImageLoadResult {
+        if !uri.starts_with("test://") {
+            return Err(egui::load::LoadError::NotSupported);
+        }
+        let image = egui::ColorImage::filled([400, 200], egui::Color32::BLUE);
+        Ok(egui::load::ImagePoll::Ready {
+            image: std::sync::Arc::new(image),
+        })
+    }
+
+    fn forget(&self, _: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+#[test]
+fn a_media_viewer_zooms_by_a_percentage() {
+    // RC-MEDIA-VIEWER-2.1
+    use rusty_components::{MediaItem, MediaViewer};
+    let items = [MediaItem::new("wide", "wide.png", "test://wide")];
+    for own in [true, false] {
+        assert_default("zoom", &BAD, |ui, value| {
+            ui.ctx().add_image_loader(std::sync::Arc::new(Picture));
+            let mut zoom = f64::from(value.unwrap_or(100.0));
+            let viewer = MediaViewer::new("viewer", &items);
+            let viewer = if own {
+                viewer.default_zoom(zoom)
+            } else {
+                viewer.zoom(&mut zoom)
+            };
+            viewer.show(ui.ctx(), &mut true);
+        });
+    }
+}
+
+#[cfg(feature = "canvas")]
+mod canvas {
+    use super::{BAD, Picture, assert_default};
+    use egui::{Rect, pos2, vec2};
+    use rusty_components::{
+        Annotation, AnnotationLayer, DiagramCanvas, DiagramEdge, DiagramEdgeEnd,
+        DiagramEdgeRouting, DiagramNode, DiagramPort, DiagramPortSide, Hotspot, ImageHotspots,
+        route_diagram_edge,
+    };
+
+    #[test]
+    fn hotspots_have_a_height_and_a_zoom() {
+        // RC-IMAGE-HOTSPOTS-1.1
+        let hotspots = [Hotspot::new("a", "Corner", [10.0, 10.0, 20.0, 20.0])];
+        let show = |ui: &mut egui::Ui, height: Option<f32>, zoom: Option<f32>| {
+            ui.ctx().add_image_loader(std::sync::Arc::new(Picture));
+            let mut zoom = f64::from(zoom.unwrap_or(100.0));
+            let mut image =
+                ImageHotspots::new("test://ok", "A card", vec2(400.0, 200.0), &hotspots)
+                    .zoom(&mut zoom);
+            if let Some(height) = height {
+                image = image.height(height);
+            }
+            image.show(ui);
+        };
+        assert_default("height", &BAD, |ui, value| show(ui, value, None));
+        assert_default("zoom", &BAD, |ui, value| show(ui, None, value));
+    }
+
+    #[test]
+    fn an_annotation_without_a_place_draws_no_mark() {
+        // RC-ANNOTATION-LAYER-1.1
+        assert_default("rects", &BAD[..3], |ui, value| {
+            let rects: Vec<Rect> = value
+                .map(|x| Rect::from_min_size(pos2(x, 10.0), vec2(30.0, 14.0)))
+                .into_iter()
+                .collect();
+            let annotations = [Annotation::rects("a", rects)];
+            AnnotationLayer::new("review", &annotations).show(ui, |ui, _| {
+                ui.label("Text");
+            });
+        });
+    }
+
+    fn nodes(position: Option<f32>) -> Vec<DiagramNode> {
+        let mut port = DiagramPort::new("out", DiagramPortSide::Right, "out");
+        if let Some(position) = position {
+            port.position = position;
+        }
+        vec![
+            DiagramNode::new("a", "Inlet", 0.0, 0.0)
+                .size(120.0, 40.0)
+                .ports(vec![port]),
+            DiagramNode::new("b", "Outlet", 200.0, 0.0).size(120.0, 40.0),
+        ]
+    }
+
+    #[test]
+    fn a_diagram_has_a_grid_and_places_its_ports() {
+        // RC-DIAGRAM-CANVAS-1.1
+        let show = |ui: &mut egui::Ui, grid: Option<f32>, position: Option<f32>| {
+            let mut nodes = nodes(position);
+            let mut edges = vec![DiagramEdge::new("ab", "a", "b").ports(Some("out"), None)];
+            let mut selection = std::iter::once("a".to_owned()).collect();
+            let mut canvas = DiagramCanvas::new("Flow", &mut nodes, &mut edges)
+                .editing(true)
+                .selection(&mut selection);
+            if let Some(grid) = grid {
+                canvas = canvas.grid_size(grid);
+            }
+            canvas.show(ui);
+        };
+        assert_default("grid_size", &BAD, |ui, value| show(ui, value, None));
+        assert_default("position", &BAD[..3], |ui, value| show(ui, None, value));
+    }
+
+    #[test]
+    fn an_edge_between_boxes_without_a_place_still_routes() {
+        // RC-DIAGRAM-CANVAS-2.1
+        let good = DiagramEdgeEnd::of(Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 40.0)));
+        for bad in &BAD[..3] {
+            let bad = DiagramEdgeEnd::of(Rect::from_min_size(pos2(*bad, *bad), vec2(10.0, 10.0)));
+            for routing in [
+                DiagramEdgeRouting::Straight,
+                DiagramEdgeRouting::Bezier,
+                DiagramEdgeRouting::Orthogonal,
+            ] {
+                for (source, target) in [(good, bad), (bad, good), (bad, bad)] {
+                    let route = route_diagram_edge(&source, &target, routing, 0.0);
+                    assert!(route.start.is_finite(), "{routing:?}");
+                    assert!(route.label.is_finite(), "{routing:?}");
+                    assert!(route.arrow.iter().all(|at| at.is_finite()), "{routing:?}");
+                }
+            }
+        }
+    }
+}

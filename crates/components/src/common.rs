@@ -18,6 +18,25 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+/// `size` where a widget can draw it, finite and above 0, else `default`.
+#[cfg(any(feature = "data-views", feature = "canvas"))]
+pub(crate) fn size_or(size: f32, default: f32) -> f32 {
+    if size.is_finite() && size > 0.0 {
+        size
+    } else {
+        default
+    }
+}
+
+/// [`size_or`] for a zoom in percent, 100 by default.
+pub(crate) fn zoom_or_fit(zoom: f64) -> f64 {
+    if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        100.0
+    }
+}
+
 /// The tone of a badge or menu item (`data-tone` in ui-components).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]

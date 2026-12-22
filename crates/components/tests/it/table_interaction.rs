@@ -709,6 +709,35 @@ fn rows_selected_apart_drop_together_beside_one_of_them() {
     assert_eq!(moves(&harness), []);
 }
 
+#[test]
+fn a_row_held_at_the_edge_scrolls_the_table() {
+    // RC-TABLE-5.1, RC-DRAG-HANDLE-1.5
+    let mut harness = show(sheet(many(), |table| {
+        table.max_height(300.0).reorder(Some(DragTrigger::Row))
+    }));
+    let from = harness
+        .get_by_role_and_label(Role::RowHeader, "b")
+        .rect()
+        .center();
+    let edge = pos2(from.x, 295.0);
+    mouse_carry(&mut harness, from, edge);
+    for _ in 0..120 {
+        harness.step();
+    }
+    assert!(
+        harness
+            .query_by_role_and_label(Role::RowHeader, "z")
+            .is_some(),
+        "the last row came into view"
+    );
+    release(&mut harness, edge);
+    let moved = moves(&harness);
+    assert_eq!(moved.len(), 1);
+    let order = moved_order(&harness, &moved[0]);
+    let place = order.iter().position(|row| *row == "b");
+    assert!(place > Some(20), "dropped far down: {place:?}");
+}
+
 fn editable_columns() -> Vec<TableColumn<'static, Item>> {
     vec![
         TableColumn::new("name", "Name", |row: &Item| row.id.into()),
@@ -809,33 +838,4 @@ fn a_table_with_every_column_hidden_draws_no_rows() {
     hide(&mut harness, &["name", "color"]);
     assert_eq!(harness.query_all_by_role(Role::CheckBox).count(), 0);
     assert_eq!(harness.query_all_by_role(Role::Row).count(), 0);
-}
-
-#[test]
-fn a_row_held_at_the_edge_scrolls_the_table() {
-    // RC-TABLE-5.1, RC-DRAG-HANDLE-1.5
-    let mut harness = show(sheet(many(), |table| {
-        table.max_height(300.0).reorder(Some(DragTrigger::Row))
-    }));
-    let from = harness
-        .get_by_role_and_label(Role::RowHeader, "b")
-        .rect()
-        .center();
-    let edge = pos2(from.x, 295.0);
-    mouse_carry(&mut harness, from, edge);
-    for _ in 0..120 {
-        harness.step();
-    }
-    assert!(
-        harness
-            .query_by_role_and_label(Role::RowHeader, "z")
-            .is_some(),
-        "the last row came into view"
-    );
-    release(&mut harness, edge);
-    let moved = moves(&harness);
-    assert_eq!(moved.len(), 1);
-    let order = moved_order(&harness, &moved[0]);
-    let place = order.iter().position(|row| *row == "b");
-    assert!(place > Some(20), "dropped far down: {place:?}");
 }

@@ -15,7 +15,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::Button;
-use crate::common::{focus_visible, live_region, paint_focus_halo};
+use crate::common::{focus_visible, live_region, paint_focus_halo, zoom_or_fit};
 use crate::file_upload::file_glyph;
 use crate::glyph::Glyph;
 use crate::strings;
@@ -193,7 +193,7 @@ impl<'a> MediaViewer<'a> {
 
     /// The zoom each image starts at (100 by default).
     pub fn default_zoom(mut self, zoom: f64) -> Self {
-        self.default_zoom = zoom;
+        self.default_zoom = zoom_or_fit(zoom);
         self
     }
 
@@ -269,7 +269,7 @@ impl<'a> MediaViewer<'a> {
             memory.reported = None;
         }
         memory.open_passes += 1;
-        let controlled_zoom = self.zoom.as_deref().copied();
+        let controlled_zoom = self.zoom.as_deref().copied().map(zoom_or_fit);
         let zoom = Cell::new(controlled_zoom.unwrap_or(memory.zoom));
         let asked = Cell::new(None::<f64>);
         let ask = |level: f64| {

@@ -15,7 +15,7 @@ pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, app
 
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
-    common::{auto_scroll::auto_scroll, galley, paint_focus_inset, touch},
+    common::{auto_scroll::auto_scroll, galley, paint_focus_inset, size_or, touch},
     focus_visible, strings,
 };
 
@@ -244,7 +244,7 @@ impl<'a, T> Board<'a, T> {
     /// The width of each open column and its cells, 264 points by default (a host stylesheet's
     /// `.ui-board__column` width).
     pub fn column_width(mut self, width: f32) -> Self {
-        self.column_width = width;
+        self.column_width = size_or(width, COLUMN_WIDTH);
         self
     }
 

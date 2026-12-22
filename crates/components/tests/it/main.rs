@@ -7,6 +7,7 @@ mod annotation_layer;
 mod asset_picker;
 mod attachment;
 mod attribution;
+mod bad_sizes;
 #[cfg(feature = "data-views")]
 mod board;
 #[cfg(feature = "data-views")]

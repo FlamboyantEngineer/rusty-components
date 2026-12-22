@@ -379,10 +379,12 @@ fn anchor(annotations: &[Annotation], targets: &AnnotationTargets) -> Vec<Anchor
         .iter()
         .map(|annotation| {
             if let Some(rects) = &annotation.rects {
+                // A rectangle without a place anchors nothing.
+                let rects: Vec<Rect> = rects.iter().copied().filter(Rect::is_finite).collect();
                 let top = rects.iter().map(Rect::top).reduce(f32::min);
                 return AnchoredAnnotation {
                     annotation: annotation.clone(),
-                    rects: rects.clone(),
+                    rects,
                     top,
                 };
             }

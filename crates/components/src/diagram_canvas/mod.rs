@@ -260,7 +260,9 @@ impl<'a> DiagramCanvas<'a> {
 
     /// Moved nodes snap to multiples of it; 0 turns snapping off (`gridSize`, 10 by default).
     pub fn grid_size(mut self, grid: f32) -> Self {
-        self.grid = grid.max(0.0);
+        if grid.is_finite() {
+            self.grid = grid.max(0.0);
+        }
         self
     }
 

@@ -19,7 +19,8 @@ row height (rows are `row_height` tall).
   tall that scrolls both ways. A header row (144 points tall, or 52 with truncated labels) starts
   with a 256 point corner header reading `rows_label` (`Items` by default) and holds a column
   header per column; each body row starts with a 256 point row header, then a cell per column
-  (`column_width`, 32 by default, by `row_height`, 32 by default). The header row stays pinned to
+  (`column_width`, 32 by default, by `row_height`, 32 by default; a size that is not finite and above 0
+  changes neither). The header row stays pinned to
   the top and the corner and row headers to the start while the body scrolls under them; headers
   are surfaces with 1 px borders.
 - **1.2** Each header shows its relation count as digits (extra-small, muted) and is read with the

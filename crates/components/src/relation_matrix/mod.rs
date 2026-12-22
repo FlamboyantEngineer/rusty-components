@@ -332,17 +332,13 @@ impl<'a> RelationMatrix<'a> {
 
     /// The width of a column, 32 points by default.
     pub fn column_width(mut self, width: f32) -> Self {
-        if width > 0.0 {
-            self.column_width = width;
-        }
+        self.column_width = crate::common::size_or(width, self.column_width);
         self
     }
 
     /// The height of a row, 32 points by default.
     pub fn row_height(mut self, height: f32) -> Self {
-        if height > 0.0 {
-            self.row_height = height;
-        }
+        self.row_height = crate::common::size_or(height, self.row_height);
         self
     }
 
@@ -559,7 +555,7 @@ impl Run<'_, '_> {
         let first = (start / size).floor().max(0.0) as usize;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let last = (end / size).ceil().max(0.0) as usize;
-        first.saturating_sub(OVERSCAN)..(last + OVERSCAN).min(count)
+        first.saturating_sub(OVERSCAN)..last.saturating_add(OVERSCAN).min(count)
     }
 
     fn draw(&mut self, ui: &mut Ui, origin: Pos2, viewport: Rect) {

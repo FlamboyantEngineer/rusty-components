@@ -48,7 +48,8 @@ adds at once).
   `Bezier` (the default) curves out of each side. An end may be a bare point (a zero-size box),
   as a connection preview is. `svg_path` and `svg_arrow` give the SVG path data. Edges draw
   under the nodes with `--ref-border-strong` (selected: `--ref-accent`, wider), their labels on
-  a `--ref-canvas` chip; edges whose ends match no node are not drawn.
+  a `--ref-canvas` chip; edges whose ends match no node are not drawn. A box that is not finite counts as an
+  empty one at the origin, and a port `position` that is not finite as the middle.
 - **2.2** An end with a port starts at the port's point and leaves along its side; one without
   uses the middle of the side facing the other end (or, straight, the boundary point).
 - **2.3** Edges between the same two nodes are spread 24 points apart, each to the right of its
@@ -85,7 +86,7 @@ adds at once).
 - **4.2** In `Multiple`, a Shift drag on the background draws a marquee (`--ref-accent` outline
   over a `--ref-selected` fill) and selects the nodes it touches on release.
 - **4.3** With `editing(true)`, dragging a node moves it (with the selection when it is
-  selected), snapping to multiples of `grid_size` (10 by default; 0 turns snapping off). The
+  selected), snapping to multiples of `grid_size` (10 by default, also for one that is not finite; 0 turns snapping off). The
   moved nodes preview their place while dragged and are written on release, which announces
   "<label> moved" or "<n> nodes moved". Leaving edit mode, the outline, or the dragged node
   leaving the nodes gives the move up.
