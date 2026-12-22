@@ -187,6 +187,48 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
+/// A dashed line along `path`, whose segments run level or upright. A segment that reaches far out
+/// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
+/// axis would otherwise make millions of dashes.
+#[cfg(feature = "data-views")]
+pub(crate) fn dashed_line(
+    clip: Rect,
+    path: &[egui::Pos2],
+    stroke: Stroke,
+    dash: f32,
+    gap: f32,
+) -> Vec<egui::Shape> {
+    // Longer than any line that shows whole.
+    const LONG: f32 = 10_000.0;
+    let length: f32 = path.windows(2).map(|ends| ends[0].distance(ends[1])).sum();
+    if length <= LONG {
+        return egui::Shape::dashed_line(path, stroke, dash, gap);
+    }
+    let period = dash + gap;
+    let near = clip.expand(period);
+    let mut shapes = Vec::new();
+    for ends in path.windows(2) {
+        let (from, to) = (ends[0], ends[1]);
+        let length = from.distance(to);
+        if length <= 0.0 || !Rect::from_two_pos(from, to).intersects(near) {
+            continue;
+        }
+        let direction = (to - from) / length;
+        // How far along the segment the near rectangle starts and ends.
+        let along = |corner: egui::Pos2| (corner - from).dot(direction);
+        let (low, high) = (along(near.min), along(near.max));
+        let start = (low.min(high).max(0.0) / period).floor() * period;
+        let end = low.max(high).min(length);
+        shapes.extend(egui::Shape::dashed_line(
+            &[from + direction * start, from + direction * end],
+            stroke,
+            dash,
+            gap,
+        ));
+    }
+    shapes
+}
+
 /// Whether the drag on `response` ended this pass by letting go. egui also ends a drag on Escape
 /// and reports it as a stop; that one is abandoned, so whatever commits on a stop asks this.
 pub(crate) fn drag_dropped(response: &Response) -> bool {

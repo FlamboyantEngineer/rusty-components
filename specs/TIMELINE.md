@@ -19,16 +19,20 @@ right-to-left axes.
   (48 px) along the top, a 176 px row list along the start, and the body of rows (`row_height`, 36
   by default), at most `max_height` (384) tall. The body scrolls both ways; the scale and the row
   list stay pinned and follow it.
-- **1.2** The chart shows `range` (both days included) when it is readable, else the items' first
+- **1.2** The chart shows `range` (both days included) when it is readable (it does not end before
+  it starts), else the items' first
   to last day (today without items), found in one pass, widened to whole units of the scale and one
   more unit on each side. Items wholly outside it are left out; bars crossing an end are cut.
+  The chart supports the days from 0002-01-01 to 9998-12-31, a year inside each end of the
+  four-digit years: a range that reaches outside them is not readable, an item that does is left
+  out of the chart (the table lists it), and no drag or key moves an item past them.
 - **1.3** `scale` sets the pixels per day: `Day` 32, `Week` 16 (the default), `Month` 4, `Quarter`
   1.5. Weeks start on `first_day_of_week` (Sunday by default). The header's upper row holds months
   (over days and weeks) or years (over months and quarters), in the strong weight; the lower row
   holds the day of the month, the week's first day (`Mar 2`), the short month or `Q2`, muted. Each
   cell starts at its unit's first day (or the range's) and is as wide as its days in the range. The
   body draws a gridline at each lower unit, in the border color where an upper unit also starts and
-  a tinted border otherwise.
+  a tinted border otherwise. Header cells and gridlines are built for the days in view only.
 - **1.4** `rows` lists the rows top to bottom; a row with children is a group, walked with a stack,
   not recursion. Each row label is indented 16 px a level, holds an expand toggle named by the row
   (an empty box on rows that are not groups) and its name, strong on groups. Every group starts

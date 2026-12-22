@@ -14,10 +14,15 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 pub use geometry::TimelineScale;
-use geometry::{Placement, Tier, chart_range, connector, place, scale_cells, scale_label, step};
+use geometry::{
+    Placement, Tier, chart_range, connector, days_in_view, place, scale_cells, scale_label, step,
+    supported_days, supports,
+};
 
 use crate::{
-    Date, ExpandToggle, SelectionMode, Tone, common::paint_focus_halo, fit::hold_arrows,
+    Date, ExpandToggle, SelectionMode, Tone,
+    common::{dashed_line, paint_focus_halo},
+    fit::hold_arrows,
     focus_visible, strings,
 };
 
@@ -421,6 +426,11 @@ impl<'a> Timeline<'a> {
             // (RC-TIMELINE-3.2).
             return table::show(self, ui, id);
         }
+        // A range that ends before it starts, or one out of the supported days, counts for nothing
+        // (RC-TIMELINE-1.2).
+        self.range = self
+            .range
+            .filter(|range| range.0 <= range.1 && supports(*range));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         let shown = visible_rows(self.rows, &memory.collapsed);
         let row_index: HashMap<&str, usize> = shown
@@ -428,10 +438,16 @@ impl<'a> Timeline<'a> {
             .enumerate()
             .map(|(index, row)| (row.row.id.as_str(), index))
             .collect();
-        let fallback = self.today.unwrap_or_else(|| Date::from_days(0));
+        let fallback = self
+            .today
+            .filter(|today| supports((*today, *today)))
+            .unwrap_or_else(|| Date::from_days(0));
         let (first, last) = chart_range(
             self.range,
-            self.items.iter().map(TimelineItem::days),
+            self.items
+                .iter()
+                .map(TimelineItem::days)
+                .filter(|days| supports(*days)),
             fallback,
             self.scale,
             self.first_day_of_week,
@@ -543,13 +559,17 @@ impl<'a> Timeline<'a> {
         painter.rect_filled(corner, CornerRadius::ZERO, theme.surface());
         painter.rect_filled(header, CornerRadius::ZERO, theme.surface());
         let header_painter = ui.painter_at(header);
-        let minor_cells = scale_cells(first, last, self.scale, self.first_day_of_week, Tier::Minor);
-        let major_cells = scale_cells(first, last, self.scale, self.first_day_of_week, Tier::Major);
-        for (tier, cells, top) in [
-            (Tier::Major, &major_cells, header.min.y),
-            (Tier::Minor, &minor_cells, header.min.y + 24.0),
+        let axis = (first, last);
+        let (scale, week) = (self.scale, self.first_day_of_week);
+        let cells_in = move |tier, offset: f32, width: f32| {
+            let view = days_in_view(axis, scale, offset, width);
+            scale_cells(axis, view, scale, week, tier)
+        };
+        for (tier, top) in [
+            (Tier::Major, header.min.y),
+            (Tier::Minor, header.min.y + 24.0),
         ] {
-            for cell in cells {
+            for cell in cells_in(tier, offset.x, header.width()) {
                 let left = header.min.x + cell.x - offset.x;
                 let rect = Rect::from_min_size(pos2(left, top), vec2(cell.width, 24.0));
                 if !rect.intersects(header) {
@@ -599,6 +619,10 @@ impl<'a> Timeline<'a> {
                 let origin = canvas.min;
                 let painter = ui.painter().clone();
                 // Gridlines at each minor unit, stronger where a major one starts.
+                let view = ui.clip_rect();
+                let from = view.min.x - origin.x;
+                let [major_cells, minor_cells] =
+                    [Tier::Major, Tier::Minor].map(|tier| cells_in(tier, from, view.width()));
                 let major_starts: BTreeSet<i64> =
                     major_cells.iter().map(|cell| cell.start.days()).collect();
                 for cell in &minor_cells {
@@ -623,7 +647,7 @@ impl<'a> Timeline<'a> {
                         _ => item.days(),
                     };
                     let source = item.days();
-                    if source.1 < first || source.0 > last {
+                    if source.1 < first || source.0 > last || !supports(source) {
                         continue;
                     }
                     #[allow(clippy::cast_precision_loss)] // A row index.
@@ -675,7 +699,7 @@ impl<'a> Timeline<'a> {
                     };
                     let stroke = Stroke::new(1.5, color);
                     if dashed {
-                        painter.extend(Shape::dashed_line(&path, stroke, 4.0, 3.0));
+                        painter.extend(dashed_line(ui.clip_rect(), &path, stroke, 4.0, 3.0));
                     } else {
                         painter.add(Shape::line(path.clone(), stroke));
                     }
@@ -846,8 +870,10 @@ impl<'a> Timeline<'a> {
                                 None
                             };
                             let inside = |days: (Date, Date)| {
-                                self.range
-                                    .is_none_or(|(low, high)| days.1 >= low && days.0 <= high)
+                                supports(days)
+                                    && self
+                                        .range
+                                        .is_none_or(|(low, high)| days.1 >= low && days.0 <= high)
                             };
                             if let Some(next) =
                                 next.filter(|next| *next != (start, end) && inside(*next))
@@ -971,7 +997,8 @@ fn item_rect(
     }
 }
 
-/// The days after a drag of `delta` days on `edge`, never past the other end and, with an
+/// The days after a drag of `delta` days on `edge`, never past the other end or the supported
+/// days and, with an
 /// explicit range, never wholly out of it (RC-TIMELINE-2.1).
 fn dragged_days(
     source: (Date, Date),
@@ -980,7 +1007,14 @@ fn dragged_days(
     range: Option<(Date, Date)>,
 ) -> (Date, Date) {
     let (start, end) = source;
-    let mut delta = delta;
+    // No end leaves the supported days (RC-TIMELINE-1.2).
+    let (earliest, latest) = supported_days();
+    let (back, on) = (earliest.days() - start.days(), latest.days() - end.days());
+    let mut delta = match edge {
+        Edge::Body => delta.clamp(back, on),
+        Edge::Start => delta.max(back),
+        Edge::End => delta.min(on),
+    };
     if let Some((low, high)) = range {
         match edge {
             Edge::Body => {
@@ -1175,6 +1209,15 @@ mod tests {
         assert_eq!(
             dragged_days(source, Edge::Body, 60, range),
             (day("2026-03-31"), day("2026-04-03"))
+        );
+        let late = (day("9998-12-20"), day("9998-12-30"));
+        assert_eq!(
+            dragged_days(late, Edge::Body, 5, None),
+            (day("9998-12-21"), day("9998-12-31"))
+        );
+        assert_eq!(
+            dragged_days(late, Edge::Start, 5, None),
+            (day("9998-12-25"), day("9998-12-30"))
         );
     }
 }
