@@ -250,6 +250,8 @@ impl BarChart {
             low = low.min(below);
             high = high.max(above);
         }
+        // A stack can add up past the largest number.
+        let (low, high) = (low.max(f64::MIN), high.min(f64::MAX));
         if high - low > 0.0 {
             (low, high)
         } else {

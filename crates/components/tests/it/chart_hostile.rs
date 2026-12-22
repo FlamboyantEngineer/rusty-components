@@ -4,8 +4,9 @@
 use egui::{Event, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    ChartEvent, EventChart, LineChart, LineSeries, LinkedChannel, LinkedLayout, LinkedLineChart,
-    ScatterChart, ScatterSeries,
+    BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, Date, EventChart,
+    LineChart, LineSeries, LinkedChannel, LinkedLayout, LinkedLineChart, ScatterChart,
+    ScatterSeries, Sparkline,
 };
 
 /// Draws `ui` for two frames.
@@ -152,4 +153,99 @@ fn zooming_a_y_axis_stops_at_a_millionth_of_its_range() {
     }
     let (low, high) = harness.state()[0].1;
     assert!((3e-6..=1e-5).contains(&(high - low)), "{low} to {high}");
+}
+
+// RC-CHART-3.3, RC-CHART-12.2: a bound that is not a finite number fixes nothing, and values as
+// far apart as numbers go still draw.
+#[test]
+fn bounds_that_are_not_finite_are_left_out() {
+    let ends = [
+        None,
+        Some(f64::NAN),
+        Some(f64::INFINITY),
+        Some(f64::NEG_INFINITY),
+        Some(2.0),
+    ];
+    let sets: [&[f64]; 4] = [
+        &[5.0],
+        &[1.0, 3.0],
+        &[f64::MAX, f64::MIN],
+        &[f64::MAX, f64::MAX],
+    ];
+    for values in sets {
+        for low in ends {
+            for high in ends {
+                let harness = drawn(vec2(600.0, 2400.0), move |ui| {
+                    every_chart(ui, values, (low, high));
+                });
+                let texts = painted(&harness);
+                assert!(
+                    !texts.iter().any(|t| t.contains("NaN") || t.contains('∞')),
+                    "{values:?} {low:?} {high:?}: {texts:?}"
+                );
+                assert!(harness.query_all_by_role(Role::Image).count() > 6 * values.len());
+            }
+        }
+    }
+}
+
+/// Every chart that takes bounds, over `values` as its amplitudes and its places.
+fn every_chart(ui: &mut egui::Ui, values: &[f64], (low, high): (Option<f64>, Option<f64>)) {
+    let points: Vec<(f64, f64)> = values.iter().map(|value| (*value, *value)).collect();
+    let mut spark = Sparkline::new(values.to_vec()).label("Spark");
+    let mut line =
+        LineChart::new("line", "Line").series(LineSeries::new("a", "Alpha", points.clone()));
+    if let Some(low) = low {
+        (spark, line) = (spark.min_value(low), line.min_value(low));
+    }
+    if let Some(high) = high {
+        (spark, line) = (spark.max_value(high), line.max_value(high));
+    }
+    ui.add(spark);
+    let _ = line.show(ui);
+    for (id, layout, orientation) in [
+        ("g", BarLayout::Grouped, BarOrientation::Vertical),
+        ("s", BarLayout::Stacked, BarOrientation::Vertical),
+        ("h", BarLayout::Stacked, BarOrientation::Horizontal),
+    ] {
+        let mut bars = BarChart::new(id, "Bars")
+            .categories(["x"])
+            .layout(layout)
+            .orientation(orientation);
+        for (place, value) in values.iter().enumerate() {
+            bars = bars.series(BarSeries::new(place.to_string(), "Alpha", [*value]));
+        }
+        if let Some(low) = low {
+            bars = bars.min_value(low);
+        }
+        if let Some(high) = high {
+            bars = bars.max_value(high);
+        }
+        let _ = bars.show(ui);
+    }
+    let _ = ScatterChart::new("scatter", "Scatter")
+        .series(ScatterSeries::new("a", "Alpha", points.clone()))
+        .x_range(low, high)
+        .y_range(low, high)
+        .show(ui);
+    let mut heat = CalendarHeatmap::new("heat", "Heat").days(
+        (0i64..)
+            .zip(values)
+            .map(|(day, value)| (Date::from_days(20_000 + day), *value)),
+    );
+    if let Some(low) = low {
+        heat = heat.min_value(low);
+    }
+    if let Some(high) = high {
+        heat = heat.max_value(high);
+    }
+    let _ = heat.show(ui);
+    let mut channel = LinkedChannel::new("a", "Alpha", points);
+    if let (Some(low), Some(high)) = (low, high) {
+        channel = channel.y_range(low, high);
+    }
+    let _ = LinkedLineChart::new("linked", "Linked")
+        .show_readings(false)
+        .channel(channel)
+        .show(ui);
 }

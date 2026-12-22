@@ -4,6 +4,7 @@ use crate::common::access;
 use egui::{Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2};
 use rusty_theme::Theme;
 
+use super::scale::{finite_end, fraction};
 use super::{Spread, format, path};
 use crate::Tone;
 
@@ -134,8 +135,8 @@ impl Sparkline {
             .map(|(_, v)| v)
             .fold(f64::NEG_INFINITY, f64::max);
         (
-            self.min_value.unwrap_or(low),
-            self.max_value.unwrap_or(high),
+            finite_end(self.min_value).unwrap_or(low),
+            finite_end(self.max_value).unwrap_or(high),
         )
     }
 }
@@ -177,7 +178,7 @@ impl Widget for Sparkline {
             if high <= low {
                 rect.center().y
             } else {
-                let ratio = ((value - low) / (high - low)) as f32;
+                let ratio = fraction(value, (low, high)) as f32;
                 rect.max.y - INSET - ratio * (rect.height() - INSET * 2.0)
             }
         };

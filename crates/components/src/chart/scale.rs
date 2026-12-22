@@ -52,6 +52,22 @@ fn to_multiple(count: f64, step: f64) -> f64 {
     (count * step * factor).round() / factor
 }
 
+/// How far `value` lies from `low` (0) to `high` (1), also where the ends are further apart than a
+/// number can say.
+pub(crate) fn fraction(value: f64, (low, high): (f64, f64)) -> f64 {
+    let span = high - low;
+    if span.is_finite() {
+        (value - low) / span
+    } else {
+        (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0)
+    }
+}
+
+/// `value` as an axis's fixed end: one that is not a finite number fixes nothing (RC-CHART-3.3).
+pub(crate) fn finite_end(value: Option<f64>) -> Option<f64> {
+    value.filter(|value| value.is_finite())
+}
+
 /// Widens `low..high` to whole tick steps, twice so the step settles.
 pub fn nice(low: f64, high: f64, count: usize) -> (f64, f64) {
     let (mut low, mut high) = (low.min(high), low.max(high));
@@ -81,13 +97,14 @@ pub fn tick_count(length: f32, spacing: f32) -> usize {
 
 impl Linear {
     /// A scale over `low..high` (never reversed) made nice at the ends not fixed by `fixed_low`
-    /// or `fixed_high`.
+    /// or `fixed_high`; an end fixed to a number that is not finite is left out.
     pub fn bounded(
         (low, high): (f64, f64),
         (fixed_low, fixed_high): (Option<f64>, Option<f64>),
         range: (f32, f32),
         count: usize,
     ) -> Self {
+        let (fixed_low, fixed_high) = (finite_end(fixed_low), finite_end(fixed_high));
         let low = fixed_low.unwrap_or(low);
         let high = fixed_high.unwrap_or(high);
         let (low, high) = if super::same(low, high) {
@@ -115,8 +132,12 @@ impl Linear {
         if super::same(d0, d1) {
             return f32::midpoint(r0, r1);
         }
-        let ratio = (value - d0) / (d1 - d0);
-        r0 + (ratio as f32) * (r1 - r0)
+        let position = r0 + (fraction(value, (d0, d1)) as f32) * (r1 - r0);
+        if position.is_nan() {
+            f32::midpoint(r0, r1)
+        } else {
+            position
+        }
     }
 
     /// The position of `value`, held inside the range.

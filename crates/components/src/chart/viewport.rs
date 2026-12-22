@@ -8,7 +8,7 @@ use egui::{
 use rusty_theme::Theme;
 
 use super::format;
-use super::scale::{Linear, tick_count};
+use super::scale::{Linear, fraction, tick_count};
 
 /// How an x axis spaces its values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,7 +65,7 @@ impl Axis {
         if high - low <= 0.0 {
             return Some(f32::midpoint(left, right));
         }
-        Some(left + ((shown - low) / (high - low)) as f32 * (right - left))
+        Some(left + fraction(shown, (low, high)) as f32 * (right - left))
     }
 
     /// The source value at `position`.
@@ -77,7 +77,12 @@ impl Axis {
         } else {
             f64::from((position - left) / (right - left))
         };
-        self.scale.back(low + ratio * (high - low))
+        let span = high - low;
+        self.scale.back(if span.is_finite() {
+            low + ratio * span
+        } else {
+            low * (1.0 - ratio) + high * ratio
+        })
     }
 
     /// Whether `value` lies in the visible range.
@@ -112,7 +117,7 @@ impl Axis {
                     count,
                 };
                 // A tick a rounding error from zero is zero, not -0.
-                let span = (self.domain.1 - self.domain.0).abs();
+                let span = (self.domain.1 - self.domain.0).abs().min(f64::MAX);
                 linear
                     .ticks()
                     .into_iter()

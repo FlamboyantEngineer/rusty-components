@@ -11,6 +11,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
+use super::scale::{finite_end, fraction};
 use super::{Options, format, frame_options};
 use crate::Date;
 use crate::common::galley;
@@ -61,11 +62,22 @@ impl Levels {
             return self.count;
         }
         let step = (self.high - self.low) / f64::from(self.count);
-        (((value - self.low) / step).ceil() as u32).clamp(1, self.count)
+        let steps = if step.is_finite() {
+            (value - self.low) / step
+        } else {
+            fraction(value, (self.low, self.high)) * f64::from(self.count)
+        };
+        (steps.ceil() as u32).clamp(1, self.count)
     }
 
     fn bound(&self, level: u32) -> f64 {
-        self.low + (self.high - self.low) * f64::from(level) / f64::from(self.count)
+        let span = self.high - self.low;
+        let share = f64::from(level) / f64::from(self.count);
+        if (span * f64::from(self.count)).is_finite() {
+            self.low + span * f64::from(level) / f64::from(self.count)
+        } else {
+            self.low * (1.0 - share) + self.high * share
+        }
     }
 }
 
@@ -243,11 +255,9 @@ impl CalendarHeatmap {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let font = theme.font(tokens.font_size_sm, Weight::Regular);
-        let low = self
-            .min_value
+        let low = finite_end(self.min_value)
             .unwrap_or_else(|| values.iter().copied().fold(0.0, f64::min));
-        let high = self
-            .max_value
+        let high = finite_end(self.max_value)
             .unwrap_or_else(|| values.iter().copied().fold(f64::NEG_INFINITY, f64::max))
             .max(low);
         let levels = Levels {

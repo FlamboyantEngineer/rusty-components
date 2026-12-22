@@ -51,7 +51,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   tick, dashed 2 3 (both axes of a scatter chart), under the axis line.
 - **3.3** Value axes run over a nice domain (steps of 1, 2 or 5 times a power of ten) that holds
   zero and every drawn value, about one tick per 40 px up or 80 px across, labelled with the
-  step's decimals. `min_value` and `max_value` fix an end; the other stays nice.
+  step's decimals. `min_value` and `max_value` fix an end; the other stays nice. A bound
+  that is not a finite number fixes nothing, here and in every chart that takes bounds.
 - **3.4** An axis draws at most about 500 ticks. One whose ends lie so close together, for the size
   of its values, that a step would not change them draws a single tick at its low end.
 

@@ -413,7 +413,7 @@ impl LinkedChannel {
 
     /// Fixes the y axis's full range instead of fitting the data.
     pub fn y_range(mut self, low: f64, high: f64) -> Self {
-        if low < high {
+        if low < high && low.is_finite() && high.is_finite() {
             self.y_range = Some((low, high));
         }
         self
@@ -535,11 +535,17 @@ impl LinkedChannel {
         match scale {
             AxisScale::Linear if crate::chart::same(low, high) => (low - 1.0, high + 1.0),
             AxisScale::Linear => nice(low, high, 5),
-            AxisScale::Log if crate::chart::same(low, high) => (low / 10.0, high * 10.0),
-            AxisScale::Log => (
-                10f64.powf(low.log10().floor()),
-                10f64.powf(high.log10().ceil()),
-            ),
+            AxisScale::Log => {
+                let (low, high) = if crate::chart::same(low, high) {
+                    (low / 10.0, high * 10.0)
+                } else {
+                    (
+                        10f64.powf(low.log10().floor()),
+                        10f64.powf(high.log10().ceil()),
+                    )
+                };
+                (low.max(f64::MIN_POSITIVE), high.min(f64::MAX))
+            }
         }
     }
 

@@ -100,7 +100,7 @@ fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
     }
     if super::same(low, high) {
         let widen = if low == 0.0 { 1.0 } else { low.abs() / 10.0 };
-        return (low - widen, high + widen);
+        return ((low - widen).max(f64::MIN), (high + widen).min(f64::MAX));
     }
     (low, high)
 }
