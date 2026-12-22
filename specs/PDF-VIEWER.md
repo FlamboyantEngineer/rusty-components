@@ -69,7 +69,10 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   a place in the document goes there (RC-PDF-VIEWER-4.5), a page action (next, previous, first,
   last page) goes to that page, and a web address opens in a new tab through egui's
   `open_url`, only for `http`, `https` and `mailto`; other addresses make no link.
-  `link_followed` reports the target, once. Destinations, link actions and outline entries are
+  Hover and keyboard focus show a web address in a tooltip as RC-MARKDOWN-2.18 says.
+  `link_followed` reports the target, once. Up to 1,000 links a page and 20,000 a document are
+  read, cut to their page; links out of view are left out of the frame but for the ones next to
+  those in view and next to the focused one, so Tab still goes through all of them. Destinations, link actions and outline entries are
   read when the document opens: explicit destinations (`XYZ`, `Fit`, `FitH`, `FitV`, `FitR` and
   their bounding-box forms), names from the catalog's `/Dests` and the `/Names` tree, and `GoTo`,
   `URI` and `Named` actions, with at most 200,000 nodes and names of the tree and destination

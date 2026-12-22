@@ -1254,6 +1254,38 @@ fn rc_pdf_viewer_2_1_3_7_sizes_that_are_no_numbers() {
     assert!((percent(f64::NAN, &[50.0, 200.0]) - 100.0).abs() < f64::EPSILON);
 }
 
+/// A link annotation to `https://example.com/{name}` over `rect`.
+fn link(rect: &str, name: &str) -> String {
+    format!(
+        "<< /Type /Annot /Subtype /Link /Rect [{rect}] \
+         /A << /S /URI /URI (https://example.com/{name}) >> >>"
+    )
+}
+
+// RC-PDF-VIEWER-2.4: a page naming thousands of links reads a bounded number and draws those in
+// view; one whose place is no place is left out.
+#[test]
+fn rc_pdf_viewer_2_4_bounds_links() {
+    let entries = format!(
+        "/MediaBox [0 0 300 9000] /Annots [{}]",
+        "5 0 R ".repeat(20_000)
+    );
+    let mut host = Host::new(Some(page_pdf(&entries, "", [link("0 0 50 50", "same")])));
+    host.zoom = PdfZoom::Percent(100.0);
+    let harness = open(host);
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 2);
+
+    let far = "9".repeat(39);
+    let entries = "/MediaBox [0 0 300 300] /Annots [5 0 R 6 0 R]";
+    let extra = [
+        link(&format!("-{far} 0 {far} 50"), "far"),
+        link("0 0 50 50", "near"),
+    ];
+    let harness = open(Host::new(Some(page_pdf(entries, "", extra))));
+    assert!(harness.query_by_label("https://example.com/near").is_some());
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 1);
+}
+
 // RC-PDF-VIEWER-1.9: a file without its pages, such as one cut short, fails to open.
 #[test]
 fn rc_pdf_viewer_1_9_a_file_without_pages_fails() {

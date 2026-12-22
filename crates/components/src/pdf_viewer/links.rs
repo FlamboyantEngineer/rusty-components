@@ -174,7 +174,8 @@ impl PdfViewer<'_> {
     }
 
     /// The links over a page: each a link the keyboard reaches and the pointer clicks, named by
-    /// its address or the page it goes to (RC-PDF-VIEWER-2.4).
+    /// its address or the page it goes to (RC-PDF-VIEWER-2.4). Only the links in view are there,
+    /// with the one before and after each, and after the focused one, for Tab to go on to.
     pub(super) fn page_links(
         ui: &mut Ui,
         inner: &mut Inner,
@@ -187,17 +188,27 @@ impl PdfViewer<'_> {
             return;
         };
         let mut followed = None;
-        for (at, link) in links.iter().enumerate() {
-            let shown = inner.turned(index, link.rect);
-            let rect = Rect::from_min_max(
+        let id = |at: usize| ui.scope_id().with(("pdf-link", index, at));
+        let place = |at: usize| {
+            let shown = inner.turned(index, links[at].rect);
+            Rect::from_min_max(
                 page.min + shown.min.to_vec2() * scale,
                 page.min + shown.max.to_vec2() * scale,
-            );
-            let response = ui.interact(
-                rect,
-                ui.scope_id().with(("pdf-link", index, at)),
-                Sense::click(),
-            );
+            )
+        };
+        let focus = ui.memory(egui::Memory::focused);
+        let there: Vec<bool> = (0..links.len())
+            .map(|at| ui.is_rect_visible(place(at)) || focus == Some(id(at)))
+            .collect();
+        for (at, link) in links.iter().enumerate() {
+            let first = at.saturating_sub(1);
+            if !there[first..links.len().min(at + 2)].contains(&true)
+                && at != 0
+                && at + 1 != links.len()
+            {
+                continue;
+            }
+            let response = ui.interact(place(at), id(at), Sense::click());
             let label = match &link.target {
                 PdfLinkTarget::Uri(uri) => uri.clone(),
                 PdfLinkTarget::Destination(destination) => {
