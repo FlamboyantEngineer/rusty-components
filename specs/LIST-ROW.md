@@ -14,7 +14,8 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **1.2** Exactly one enabled row is a tab stop: the first row until focus enters the list, then
   the enabled row that last held focus, including focus on one of its trailing controls. A press
   or a focus request on another row moves the stop there. When the stop's row is disabled or
-  removed, the stop moves to a neighbouring enabled row.
+  removed, the stop moves to a neighbouring enabled row; a list with no enabled row has none, and
+  rests.
 - **1.3** Arrow Down and Arrow Up on a primary control move focus to the next or previous enabled
   row, and Home and End to the first or last, without wrapping or activating anything. Keys with
   a modifier, and keys in trailing controls, keep their ordinary behaviour.

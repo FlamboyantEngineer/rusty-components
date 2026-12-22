@@ -370,3 +370,23 @@ fn empty_lists_show_their_empty_state() {
     });
     assert!(harness.query_by_label("Nothing here").is_some());
 }
+
+// RC-LIST-ROW-1.2: a list with no row to stop at (empty, or every row disabled) is at rest.
+#[test]
+fn a_list_with_no_enabled_row_is_at_rest() {
+    Harness::new_ui(|ui| {
+        List::new("empty").show(ui, |_| {});
+    })
+    .run();
+    let mut harness = Harness::new_ui_state(
+        |ui, enabled: &mut bool| {
+            List::new("disabled").show(ui, |list| {
+                list.row(ListRow::new("a", "Apples").action().enabled(*enabled));
+            });
+        },
+        true,
+    );
+    harness.run();
+    *harness.state_mut() = false;
+    harness.run();
+}

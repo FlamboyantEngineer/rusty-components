@@ -967,7 +967,10 @@ impl List {
                         })
                         .or_else(|| drawn.iter().position(|row| row.enabled));
                     next.stop = fallback.map(|index| drawn[index].key.clone());
-                    ui.ctx().request_repaint();
+                    // With no enabled row there is no stop to find, now or next frame.
+                    if next.stop != memory.stop {
+                        ui.ctx().request_repaint();
+                    }
                 }
                 if !window_focused {
                     next.focused = None;
