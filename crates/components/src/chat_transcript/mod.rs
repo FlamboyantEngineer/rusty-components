@@ -1171,19 +1171,11 @@ impl<'a> ChatTranscript<'a> {
         } else if pressed(Key::Enter) {
             // Into the message's controls: the next focusable widget is its first.
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
-        } else if pressed(Key::PageUp) || pressed(Key::PageDown) {
-            let down = ui.input(|i| {
-                i.events.iter().any(|e| {
-                    matches!(
-                        e,
-                        egui::Event::Key {
-                            key: Key::PageDown,
-                            pressed: true,
-                            ..
-                        }
-                    )
-                })
-            });
+        } else if let Some(key) = [Key::PageDown, Key::PageUp]
+            .into_iter()
+            .find(|key| pressed(*key))
+        {
+            let down = key == Key::PageDown;
             let step = (memory.viewport - 40.0).max(40.0);
             let limit = (memory.content - memory.viewport).max(0.0);
             memory.offset = if down {

@@ -586,3 +586,32 @@ fn a_steer_stays_and_a_queued_message_glides() {
     harness.run_steps(45);
     assert!(top_of(&harness, "Queued question") < 60.0);
 }
+
+/// The top of the newest message, below the view while it is scrolled away.
+fn top_of_note(harness: &Harness<'_, Host>, note: usize) -> f32 {
+    harness.get_by_label(&format!("Note {note}")).rect().top()
+}
+
+// RC-CHAT-TRANSCRIPT-3.5: Page Up scrolls towards older messages and Page Down back towards the
+// newest.
+#[test]
+fn page_keys_scroll_both_ways() {
+    let mut harness = harness(host(60));
+    harness.run_steps(4);
+    harness.key_press(Key::Tab);
+    harness.run_steps(4);
+    let rest = top_of_note(&harness, 59);
+    for _ in 0..2 {
+        harness.key_press(Key::PageUp);
+        harness.run_steps(8);
+    }
+    let away = top_of_note(&harness, 59);
+    assert!(away > rest + 300.0, "{rest} {away}");
+    harness.key_press(Key::PageDown);
+    harness.run_steps(8);
+    let back = top_of_note(&harness, 59);
+    assert!(back < away - 100.0, "{away} {back}");
+    harness.key_press(Key::PageDown);
+    harness.run_steps(8);
+    assert!((top_of_note(&harness, 59) - rest).abs() < 1.0);
+}
