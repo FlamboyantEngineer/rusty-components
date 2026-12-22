@@ -1564,6 +1564,9 @@ impl TreeMemory {
             }
             self.stop = next;
         }
+        // A rename ends with its row (RC-TREE-7.1).
+        self.rename
+            .take_if(|rename| !(0..rows.len()).any(|place| *id_of(place) == rename.id));
         if self.order.len() != rows.len() || (0..rows.len()).any(|at| self.order[at] != *id_of(at))
         {
             self.order = Arc::new((0..rows.len()).map(|place| id_of(place).clone()).collect());

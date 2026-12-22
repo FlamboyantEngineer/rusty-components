@@ -800,3 +800,30 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
     harness.run();
     assert_eq!(focused(&harness).as_deref(), Some("Node b"));
 }
+
+// RC-TREE-7.1: a rename ends with its row: a row that comes back shows its name, and typing finds
+// rows meanwhile.
+#[test]
+fn a_rename_ends_when_its_row_goes() {
+    let mut harness = grove(vec![leaf("a"), leaf("b"), leaf("c")], |tree| {
+        tree.renamable(true)
+    });
+    focus(&mut harness, "b");
+    harness.key_press(Key::F2);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Rename")
+        .type_text("zz");
+    harness.run();
+    let gone = harness.state_mut().nodes.remove(1);
+    harness.run_steps(3);
+    assert_eq!(focused(&harness).as_deref(), Some("Node c"));
+    harness.state_mut().nodes.insert(1, gone);
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Rename")
+            .is_none()
+    );
+    assert_eq!(harness.state().renamed, []);
+}

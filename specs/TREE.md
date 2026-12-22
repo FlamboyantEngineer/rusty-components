@@ -100,7 +100,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **7.1** With `renamable`, F2 on an enabled row replaces its label with a field named "Rename"
   holding the text, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
   trimmed name when it is not blank and differs; Escape abandons. Enter and Escape return focus to
-  the row.
+  the row. A row that goes while it is renamed abandons it.
 
 ## RC-TREE-8 Sections
 
