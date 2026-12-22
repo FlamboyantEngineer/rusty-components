@@ -3190,8 +3190,6 @@ dependencies = [
  "egui_kittest",
  "fontdb",
  "hayro",
- "hayro-interpret",
- "hayro-syntax",
  "image",
  "jiff",
  "pulldown-cmark",
