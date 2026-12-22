@@ -187,7 +187,8 @@ paragraphs that changed).
 - **8.2** `language("json")` colours JSON with tokens covering the text exactly: object keys,
   other strings, numbers (`-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`), `true`, `false` and `null`
   (literals, not followed by a word character), braces, brackets, colons and commas
-  (punctuation), and any other character outside white space (invalid). A string without its
+  (punctuation), and any other character outside JSON's white space
+  (invalid; a no-break space or another wide or thin space is one). A string without its
   closing quote ends with its line. The code editor's `language("json")` colours it the same way.
 
 ## RC-CODE-EDITOR-9 JSON validation
