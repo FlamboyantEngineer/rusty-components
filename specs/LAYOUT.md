@@ -20,6 +20,10 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   `Columns::Count(n)` makes `n` columns; `Columns::Fit(min)` as many columns at least `min` wide
   as fit, down to one. A cell may span several columns; a span past the row's end starts a new
   row, and a row is as tall as its tallest cell. Cells keep their order.
+- **1.5** A grid cell, a disclosure's body and other containers leave their content's height open.
+  A widget that fills its space (a split, a resize handle, split tabs, a dock panel, a navigation
+  rail) takes the window's height there, so what follows it stays on the page; give it a height of
+  its own (`ui.allocate_ui`) for another.
 
 ## RC-LAYOUT-2 Rows of controls
 

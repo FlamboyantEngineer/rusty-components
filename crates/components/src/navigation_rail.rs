@@ -408,7 +408,7 @@ impl<'a> NavigationRail<'a> {
         } else {
             width
         };
-        let available = ui.available_rect_before_wrap();
+        let available = crate::layout::finite_area(ui);
         let rect = Rect::from_min_size(available.min, vec2(shown_width, available.height()));
         ui.painter().rect_filled(rect, 0.0, theme.surface());
         let memory: RailMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();

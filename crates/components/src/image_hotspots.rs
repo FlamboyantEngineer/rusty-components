@@ -219,10 +219,10 @@ impl<'a> ImageHotspots<'a> {
         self
     }
 
-    /// The viewport's height (320 by default).
+    /// The viewport's height (320 by default, and where `height` is no finite length).
     #[must_use]
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = crate::layout::length_or(height, self.height);
         self
     }
 

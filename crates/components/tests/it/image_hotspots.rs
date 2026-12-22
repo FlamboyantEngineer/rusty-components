@@ -241,3 +241,27 @@ fn two_images_zoom_apart() {
     harness.run_steps(3);
     assert_eq!(*harness.state(), (125.0, 100.0));
 }
+
+// RC-IMAGE-HOTSPOTS-1.1: a height that is no length, as the rest of a page that scrolls is, keeps
+// the viewport at its own height.
+#[test]
+fn a_viewport_without_a_usable_height_keeps_its_own() {
+    for height in [f32::INFINITY, f32::NAN, -5.0] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 900.0))
+            .build_ui(move |ui| {
+                ui.ctx().add_image_loader(Arc::new(TestImages));
+                let hotspots = sample();
+                ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &hotspots)
+                    .label("Card")
+                    .height(height)
+                    .show(ui);
+            });
+        harness.run_steps(3);
+        let viewport = harness.get_by_role_and_label(Role::Group, "Card").rect();
+        assert!(
+            (viewport.height() - 320.0).abs() < 1.0,
+            "{height}: {viewport:?}"
+        );
+    }
+}

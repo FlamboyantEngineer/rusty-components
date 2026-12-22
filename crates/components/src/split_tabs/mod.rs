@@ -13,7 +13,8 @@ use rusty_theme::{Size, Theme, Weight};
 pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsSplit};
 
 use crate::{
-    DropPosition, Orientation, Pane, SplitView, Tabs, common::galley, menu::MenuItem, strings,
+    DropPosition, Orientation, Pane, SplitView, Tabs, common::galley, layout::finite_area,
+    menu::MenuItem, strings,
 };
 
 /// What a pass of [`SplitTabs::show`] reports.
@@ -142,7 +143,7 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             closable,
             empty,
         } = self;
-        let rect = ui.available_rect_before_wrap();
+        let rect = finite_area(ui);
         let mut response = ui.allocate_rect(rect, Sense::hover());
         let drawn = layout.clone();
         let focus_id = id.with("focus");

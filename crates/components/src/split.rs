@@ -7,6 +7,7 @@ use egui::{
 use rusty_theme::{Size, Theme, radius};
 
 use crate::common::{focus_visible, memory, paint_focus_inset};
+use crate::layout::finite_area;
 
 /// Which way panes are laid out: side by side or stacked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -246,11 +247,11 @@ impl egui::Widget for ResizeHandle<'_> {
         let desired = if axis == 0 {
             vec2(
                 thickness,
-                self.length.unwrap_or_else(|| ui.available_height()),
+                self.length.unwrap_or_else(|| finite_area(ui).height()),
             )
         } else {
             vec2(
-                self.length.unwrap_or_else(|| ui.available_width()),
+                self.length.unwrap_or_else(|| finite_area(ui).width()),
                 thickness,
             )
         };
@@ -533,7 +534,7 @@ impl SplitView {
     pub fn show(self, ui: &mut Ui, mut content: impl FnMut(&mut Ui, &str)) -> SplitResponse {
         let theme = Theme::of(ui);
         let axis = self.orientation.axis();
-        let outer = ui.available_rect_before_wrap();
+        let outer = finite_area(ui);
         let (thickness, _, _) = handle_metrics(self.handle_size);
         let count = self.panes.len();
         let loaded = memory::load_kept::<SplitState>(ui.ctx(), self.id);
@@ -978,7 +979,7 @@ pub fn fixed_split(
 ) {
     let theme = Theme::of(ui);
     let axis = orientation.axis();
-    let outer = ui.available_rect_before_wrap();
+    let outer = finite_area(ui);
     let length = outer.size()[axis] - gap;
     let second = ratio.second(length, axis).min(length);
     let first = length - second;

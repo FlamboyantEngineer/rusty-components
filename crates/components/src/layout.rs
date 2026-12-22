@@ -7,6 +7,30 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
+/// The space `ui` has left, for a widget that fills it. A grid cell, a disclosure's body and the
+/// like leave their content's height open (infinite); such an axis takes the window's length, as
+/// what the widget holds has no size of its own to take (RC-LAYOUT-1.5).
+pub(crate) fn finite_area(ui: &Ui) -> Rect {
+    let mut area = ui.available_rect_before_wrap();
+    let window = ui.ctx().content_rect().size();
+    for axis in 0..2 {
+        if !area.max[axis].is_finite() {
+            area.max[axis] = area.min[axis] + window[axis];
+        }
+    }
+    area
+}
+
+/// `value` when it is a length (finite and not negative), else `fallback`: hosts work sizes out
+/// (a total over a count of nothing) and read kept ones back.
+pub(crate) fn length_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() && value >= 0.0 {
+        value
+    } else {
+        fallback
+    }
+}
+
 /// One step of the layout spacing scale, used for gaps and gutters (RC-LAYOUT-1.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Space {

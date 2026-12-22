@@ -4,16 +4,17 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Ui, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Ui, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, DockPane, DockPanel, DockPosition, DropPosition, EditorStep, FileUpload,
-    FileUploadItem, FileUploadMove, ListView, ListViewEntry, ListViewItem, Orientation,
-    ScrollRegion, ScrollbarMode, SplitTabs, SplitTabsNode, Step, StepColumn, StepListEditor, Steps,
-    TabMove, Tabs, ZoomControl,
+    Button, Columns, Disclosure, DockPane, DockPanel, DockPosition, DropPosition, EditorStep,
+    FileUpload, FileUploadItem, FileUploadMove, Grid, ListView, ListViewEntry, ListViewItem,
+    NavigationRail, Orientation, Pane, RailItem, Ratio, ResizeHandle, ScrollRegion, ScrollbarMode,
+    SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs,
+    ZoomControl, fixed_split,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -443,4 +444,118 @@ fn a_long_list_holds_still_after_a_jump() {
     harness.run_steps(60);
     let later = harness.get_by_label("row 100").rect().center().y;
     assert!((place - later).abs() < 1.0, "{place} -> {later}");
+}
+
+/// Shows `draw` in a grid cell on a page that scrolls, which gives it no height of its own, and
+/// a button after it; returns where that button is.
+fn below_a_cell(mut draw: impl FnMut(&mut Ui) + 'static) -> Rect {
+    let harness = app(600.0, 400.0, (), move |ui, ()| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            Grid::new(Columns::Count(2)).show(ui, |grid| {
+                grid.cell(&mut draw);
+            });
+            ui.add(Button::new("after"));
+        });
+    });
+    harness.get_by_label("after").rect()
+}
+
+/// The same in the body of an open disclosure.
+fn below_a_disclosure(mut draw: impl FnMut(&mut Ui) + 'static) -> Rect {
+    let mut harness = app(600.0, 400.0, (), move |ui, ()| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            Disclosure::new("section", "Section")
+                .default_expanded(true)
+                .show(ui, &mut draw);
+            ui.add(Button::new("after"));
+        });
+    });
+    harness.run_steps(40);
+    harness.get_by_label("after").rect()
+}
+
+// RC-LAYOUT-1.5: a widget that fills its space takes the window's height where the
+// space has none, so what follows it stays on the page.
+#[test]
+fn filling_widgets_stay_finite_without_a_height() {
+    type Draw = fn(&mut Ui);
+    let widgets: [(&str, Draw); 8] = [
+        ("split", |ui| {
+            SplitView::new("s")
+                .pane(Pane::percent("a"))
+                .pane(Pane::percent("b"))
+                .show(ui, |ui, id| {
+                    ui.label(id);
+                });
+        }),
+        ("fixed split", |ui| {
+            fixed_split(ui, Orientation::Vertical, Ratio::Equal, 4.0, |ui, track| {
+                ui.label(track.to_string());
+            });
+        }),
+        ("resize handle", |ui| {
+            let mut value = 50.0;
+            ui.add(ResizeHandle::new(&mut value, Orientation::Horizontal));
+        }),
+        ("bottom dock", |ui| {
+            DockPanel::new("d", "Dock")
+                .position(DockPosition::Bottom)
+                .pane(DockPane::new("a", "A"))
+                .show(ui, |pane| {
+                    pane.content(|ui| {
+                        ui.label("x");
+                    });
+                });
+        }),
+        ("side dock", |ui| {
+            DockPanel::new("d", "Dock")
+                .pane(DockPane::new("a", "A"))
+                .show(ui, |pane| {
+                    pane.content(|ui| {
+                        ui.label("x");
+                    });
+                });
+        }),
+        ("rail", |ui| {
+            let mut collapsed = false;
+            NavigationRail::new("rail", "Areas", &mut collapsed).show(ui, |rail| {
+                rail.item(RailItem::new("Home"));
+            });
+        }),
+        ("stacked split tabs", |ui| {
+            let mut layout = SplitTabsNode::split(
+                "root",
+                Orientation::Vertical,
+                vec![
+                    SplitTabsNode::group("a", vec![1, 2]),
+                    SplitTabsNode::group("b", vec![3]),
+                ],
+            );
+            SplitTabs::new("t", &mut layout).show(
+                ui,
+                |tab| tab.to_string().into(),
+                |ui, tab| {
+                    ui.label(format!("panel {tab}"));
+                },
+            );
+        }),
+        ("split tabs", |ui| {
+            let mut layout = SplitTabsNode::group("a", vec![1, 2]);
+            SplitTabs::new("t", &mut layout).show(
+                ui,
+                |tab| tab.to_string().into(),
+                |ui, tab| {
+                    ui.label(format!("panel {tab}"));
+                },
+            );
+        }),
+    ];
+    for (name, draw) in widgets {
+        for after in [below_a_cell(draw), below_a_disclosure(draw)] {
+            assert!(
+                after.top().is_finite() && after.top() < 600.0,
+                "{name}: {after:?}"
+            );
+        }
+    }
 }

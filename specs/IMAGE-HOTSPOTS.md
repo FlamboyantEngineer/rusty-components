@@ -10,7 +10,7 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
 
 - **1.1** `ImageHotspots::new(source, alt, natural, &hotspots).show(ui)` draws, top to bottom and
   8 px apart, a `ZoomControl` and the viewport: a focusable group named by `.label(…)`, 320 px tall
-  (`.height(…)`), filled with the canvas color inside a 1 px border, with the focus halo while the
+  (`.height(…)`, where a height that is not a finite length keeps the 320), filled with the canvas color inside a 1 px border, with the focus halo while the
   keyboard focused it. The canvas holds the image (an image node named by `alt`; an empty `alt`
   marks it decorative) and then the hotspots.
 - **1.2** At 100% the canvas fits the viewport inside its border and is never larger than the

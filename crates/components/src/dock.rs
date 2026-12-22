@@ -12,6 +12,7 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
+use crate::layout::finite_area;
 use crate::overlay::Edge;
 use crate::split::{KeyStep, paint_handle};
 use crate::tabs::Tabs;
@@ -341,7 +342,7 @@ impl<'a> DockPanel<'a> {
     pub fn show(mut self, ui: &mut Ui, mut content: impl FnMut(DockPaneUi<'_>)) -> DockResponse {
         let theme = Theme::of(ui);
         let axis = self.position.axis();
-        let frame = ui.available_rect_before_wrap();
+        let frame = finite_area(ui);
         let parent_length = frame.size()[axis];
         let overlay = self.overlay_below > 0.0 && frame.width() < self.overlay_below;
         let collapse_forced =
