@@ -238,7 +238,7 @@ mod tests {
     // RC-GLYPH-2.1: every provider name has a glyph, once.
     #[test]
     fn provider_names_find_their_glyphs() {
-        assert_eq!(Glyph::NAMED.len(), 194);
+        assert_eq!(Glyph::NAMED.len(), 195);
         for (index, (name, _)) in Glyph::NAMED.iter().enumerate() {
             assert!(
                 !Glyph::NAMED[..index].iter().any(|(other, _)| other == name),
@@ -254,6 +254,14 @@ mod tests {
         assert_eq!(
             Glyph::named("file-circuit-board"),
             Some(Glyph::CircuitBoard)
+        );
+        assert_eq!(
+            Glyph::named("file-symbol-library"),
+            Some(Glyph::SymbolLibrary)
+        );
+        assert_eq!(
+            Glyph::named("file-footprint-library"),
+            Some(Glyph::FootprintLibrary)
         );
         assert_eq!(Glyph::named("table-border-top"), Some(Glyph::BorderTop));
         assert_eq!(
@@ -322,6 +330,14 @@ mod tests {
             sheet.contains(&Color32::from_rgb(0xc6, 0x28, 0x39)),
             "the red pins"
         );
+        for library in [Glyph::SymbolLibrary, Glyph::FootprintLibrary] {
+            let book = colors(&painted(library, Color32::WHITE));
+            assert!(
+                book.contains(&Color32::from_rgb(0xf4, 0xb8, 0x62)),
+                "the orange cover"
+            );
+            assert!(library.is_full_color() && !book.contains(&Color32::WHITE));
+        }
         assert!(Glyph::CircuitBoard.is_full_color() && !Glyph::DocumentPdf.is_full_color());
         // Other glyphs take the drawing color.
         assert!(colors(&painted(Glyph::Check, Color32::RED)).contains(&Color32::RED));

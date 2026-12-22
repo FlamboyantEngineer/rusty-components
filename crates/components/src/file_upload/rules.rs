@@ -443,18 +443,18 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// The glyph that stands for a file of a MIME type: the image, video or audio badge for those
-/// families, else the plain file badge (RC-FILE-UPLOAD-3.7).
+/// The glyph that stands for a file of a MIME type: the image badge, the film or the speaker for
+/// those families, else the plain document (RC-FILE-UPLOAD-3.7).
 pub fn file_glyph(mime: &str) -> Glyph {
     let mime = mime.to_lowercase();
     if mime.starts_with("image/") {
         Glyph::FileBadgeImage
     } else if mime.starts_with("video/") {
-        Glyph::FileBadgeVideo
+        Glyph::Film
     } else if mime.starts_with("audio/") {
-        Glyph::FileBadgeAudio
+        Glyph::SpeakerWave
     } else {
-        Glyph::FileBadge
+        Glyph::Document
     }
 }
 

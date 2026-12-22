@@ -439,7 +439,7 @@ pub fn attachment(ui: &mut Ui, state: &mut TextState) {
                 ] {
                     let _ = AttachmentParts::new(format!("budget-{name}.pdf"))
                         .description("220 KB")
-                        .glyph(Glyph::FileBadgeDocument)
+                        .glyph(Glyph::DocumentPdf)
                         .size(size)
                         .action(Glyph::XMark, "Remove")
                         .show(ui);
@@ -454,7 +454,7 @@ pub fn attachment(ui: &mut Ui, state: &mut TextState) {
                     .show(ui);
                 let _ = AttachmentParts::new("draft.docx")
                     .description("Upload failed")
-                    .glyph(Glyph::FileBadge)
+                    .glyph(Glyph::Document)
                     .status(AttachmentStatus::Error)
                     .action(Glyph::ArrowPath, "Retry")
                     .show(ui);
