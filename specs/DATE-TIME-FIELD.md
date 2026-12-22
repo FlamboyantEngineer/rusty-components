@@ -30,7 +30,9 @@ month and year selects, the previous value line, restore and undo, `getDateState
 - **1.4** `min_value` and `max_value` are read by their meaning: a day bounds a date and time from
   its start or to its end, a date and time bounds a date by its day. The calendar refuses days
   outside them, and always those outside the years 1 to 9999, which no value can hold; a typed value outside them stays, invalid ("Choose a value on or after 3/10/2026."
-  or "… on or before …"). A range whose end precedes its start is invalid the same way.
+  or "… on or before …"). A minimum finer than the granularity is named by the first value the
+  field accepts (`09:30` in whole hours reads `10 AM`), or as written when the day has none left.
+  A range whose end precedes its start is invalid the same way.
 - **1.5** Required, `error` and `validation_mode` apply as in every field. A read-only field shows
   its segments and never opens the calendar; a disabled one also mutes them.
 

@@ -376,6 +376,35 @@ impl DateTimeField<'_> {
         self.bound(maximum).and_then(|bound| bound.date)
     }
 
+    /// The minimum `min` as a message names it: the first whole step of the granularity the field
+    /// accepts, or the bound as written when the day has none left (RC-DATE-TIME-FIELD-1.4).
+    fn first_allowed(&self, min: Moment) -> String {
+        let show = |moment: Moment| display(moment, self.granularity, self.hour_cycle);
+        let step = match self.granularity {
+            Granularity::Hour => 3600,
+            Granularity::Minute => 60,
+            Granularity::Second => 1,
+        };
+        let Some(time) = min.time else {
+            return show(min);
+        };
+        let seconds = (time.hour * 60 + time.minute) * 60 + time.second;
+        let target = seconds.div_ceil(step) * step;
+        let next_day = target >= 86_400;
+        if next_day && min.date.is_none() {
+            return self.min.clone().unwrap_or_default();
+        }
+        let target = target % 86_400;
+        show(Moment {
+            date: min.date.map(|date| date.add_days(i64::from(next_day))),
+            time: Some(Time {
+                hour: target / 3600,
+                minute: target / 60 % 60,
+                second: target % 60,
+            }),
+        })
+    }
+
     /// The field's own issue with `moments` (one value or a range's ends), if any
     /// (RC-DATE-TIME-FIELD-1.4, RC-DATE-TIME-FIELD-3.1).
     fn refusal(&self, moments: &[Moment]) -> Option<String> {
@@ -384,7 +413,7 @@ impl DateTimeField<'_> {
             if let Some(min) = self.bound(false)
                 && *moment < min
             {
-                return Some(strings::date_too_early(&show(min)));
+                return Some(strings::date_too_early(&self.first_allowed(min)));
             }
             if let Some(max) = self.bound(true)
                 && *moment > max

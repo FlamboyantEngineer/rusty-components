@@ -682,3 +682,34 @@ fn backspace_on_an_empty_segment_moves_back() {
     press(&mut harness, Key::Backspace);
     assert_eq!(focused(&harness).as_deref(), Some("Month, Due"));
 }
+
+// RC-DATE-TIME-FIELD-1.4: the message names the first value the field accepts at its granularity.
+#[test]
+fn a_minimum_is_named_at_the_granularity() {
+    for (value, granularity, min, named) in [
+        ("09:00", Granularity::Hour, "09:30", "10 AM"),
+        ("10:30", Granularity::Minute, "10:30:30", "10:31 AM"),
+        ("09:00", Granularity::Hour, "10:00", "10 AM"),
+        // No whole hour is left in the day: the bound as it was written.
+        ("09:00", Granularity::Hour, "23:30", "23:30"),
+    ] {
+        let mut harness = single(time, move |field| {
+            field.granularity(granularity).min_value(min)
+        });
+        harness.state_mut().value = Some(value.to_owned());
+        harness.run();
+        let message = harness.state().message.clone().unwrap_or_default();
+        assert_eq!(message, format!("Choose a value on or after {named}."));
+    }
+    let mut harness = single(date_time, |field| {
+        field
+            .granularity(Granularity::Hour)
+            .min_value("2026-03-05T23:30")
+    });
+    harness.state_mut().value = Some("2026-03-05T23:00".to_owned());
+    harness.run();
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("Choose a value on or after 3/6/2026, 12 AM.")
+    );
+}
