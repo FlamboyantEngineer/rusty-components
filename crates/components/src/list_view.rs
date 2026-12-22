@@ -384,9 +384,14 @@ impl ListView {
         self
     }
 
-    /// The height of each row while virtualized; 48 by default, and not above 0 means 48.
+    /// The height of each row while virtualized; 48 by default. A height not above 0 or not
+    /// finite means 48, and one below 4 means 4.
     pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = if height > 0.0 { height } else { 48.0 };
+        self.row_height = if height > 0.0 && height.is_finite() {
+            height.max(4.0)
+        } else {
+            48.0
+        };
         self
     }
 
@@ -496,8 +501,17 @@ impl ListView {
         let mut area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
             .auto_shrink([false, true]);
-        if let Some(height) = self.max_height {
+        if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
+        } else if virtualized && !ui.available_height().is_finite() {
+            // A container without a bounded height (a grid cell, an open disclosure) would have
+            // the scroll area draw endless rows: the list takes at most what shows at once.
+            let visible = ui.clip_rect().height();
+            area = area.max_height(if visible.is_finite() {
+                visible
+            } else {
+                ui.ctx().content_rect().height()
+            });
         }
         // A focus move to a row outside a virtualized window scrolls it in first.
         if virtualized

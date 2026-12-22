@@ -87,7 +87,9 @@ acts on, reorders, searches by typing or scrolls through at length.
   after); spots on or beside a dragged row are refused, and rows disabled by the drop are left
   out. The list never reorders itself.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
-  default; a height not above 0 means 48), headers included; unset, the list virtualizes itself
+  default; a height not above 0 means 48, one below 4 means 4), headers included. Where its
+  container offers no bounded height and `max_height` is unset, such a list takes at most the
+  visible height and scrolls inside; unset, the list virtualizes itself
   past 100 rows unless headers stick, and `Some(false)` draws every row. A focus move to a row
   out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows
   comes into view while nothing loads; `loading` draws a small loading empty state after the rows,

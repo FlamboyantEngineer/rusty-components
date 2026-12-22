@@ -9,8 +9,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    DragTrigger, DropPosition, List, ListMove, ListRow, ListView, ListViewEntry, ListViewItem,
-    ListViewSection, SelectionBehavior, SelectionMode,
+    Columns, DragTrigger, DropPosition, Grid, List, ListMove, ListRow, ListView, ListViewEntry,
+    ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
 };
 
 fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
@@ -584,4 +584,39 @@ fn a_drag_ends_without_its_row() {
     harness.run();
     assert_eq!(harness.state().moves, []);
     assert_eq!(accent_lines(&harness), 0);
+}
+
+// RC-LIST-ROW-3.6: a list long enough to virtualize draws its rows where its container offers
+// no bounded height, and with a row height too small to draw.
+#[test]
+fn long_lists_draw_in_unbounded_containers() {
+    let rows: Vec<ListViewEntry> = (0..150)
+        .map(|n| ListViewItem::new(n.to_string(), format!("Packet {n}")).into())
+        .collect();
+    for (row_height, max_height) in [(48.0, None), (1e-20, None), (48.0, Some(f32::INFINITY))] {
+        let mut harness = Harness::new_ui(|ui| {
+            Grid::new(Columns::Count(2)).show(ui, |grid| {
+                grid.cell(|ui| {
+                    let mut list = ListView::new("packets").row_height(row_height);
+                    if let Some(height) = max_height {
+                        list = list.max_height(height);
+                    }
+                    list.show(ui, &rows, &mut BTreeSet::new(), |_, _| ());
+                });
+            });
+        });
+        harness.run();
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Row, "Packet 0")
+                .is_some()
+        );
+        if row_height > 1.0 {
+            assert!(
+                harness
+                    .query_by_role_and_label(Role::Row, "Packet 149")
+                    .is_none()
+            );
+        }
+    }
 }
