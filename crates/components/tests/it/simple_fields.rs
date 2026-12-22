@@ -562,3 +562,22 @@ fn an_inline_text_set_without_focus_commits() {
     harness.run();
     assert_eq!(harness.state().commits, ["pond"]);
 }
+
+// RC-FIELD-2.1: a read-only field never shows dirty and offers no restore, so it keeps its value.
+#[test]
+fn a_read_only_pick_field_offers_no_restore() {
+    let mut harness = boolean_harness(Some(false), |field| {
+        field
+            .read_only(true)
+            .committed(Some(true))
+            .show_restore_button(true)
+    });
+    harness.run();
+    assert!(!harness.state().dirty);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restore Notify")
+            .is_none()
+    );
+    assert_eq!(harness.state().value, Some(false));
+}

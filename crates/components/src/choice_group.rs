@@ -167,7 +167,7 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
         let size = self.options.size;
         let read_only = self.options.read_only;
         let orientation = self.orientation;
-        let dirty = self
+        let differs = self
             .committed
             .as_ref()
             .is_some_and(|saved| saved.0 != *self.value);
@@ -182,7 +182,7 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
                     size,
                     orientation,
                     read_only,
-                    dirty,
+                    dirty: differs && !state.locked,
                 };
                 radios(
                     ui,
@@ -620,10 +620,13 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
             size: self.options.size,
             orientation: self.orientation,
             read_only: self.options.read_only,
-            dirty: self
-                .committed
-                .as_ref()
-                .is_some_and(|saved| saved.0 != *self.value),
+            dirty: !self.options.read_only
+                && self.options.enabled
+                && ui.is_enabled()
+                && self
+                    .committed
+                    .as_ref()
+                    .is_some_and(|saved| saved.0 != *self.value),
         };
         let select_all = self.select_all_label.as_deref();
         show_pick_field(

@@ -312,13 +312,14 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         invalid: decide(value, was_shown).is_invalid(),
                         enabled,
                     };
-                    let dirty_before = committed.is_some_and(|committed| committed != value);
+                    let dirty_before =
+                        !state.locked && committed.is_some_and(|committed| committed != value);
                     let (control, restore) = ui
                         .horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let control = draw(ui, context, value, state);
-                            let restore = (options.show_restore_button && dirty_before && enabled)
-                                .then(|| {
+                            let restore =
+                                (options.show_restore_button && dirty_before).then(|| {
                                     restore_button(ui, context.id, &options.label, options.size)
                                 });
                             (control, restore)
@@ -374,7 +375,8 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                             changed,
                             committed: picked,
                             restored,
-                            dirty: committed.is_some_and(|committed| committed != value),
+                            dirty: !state.locked
+                                && committed.is_some_and(|committed| committed != value),
                             validation,
                         },
                         report,
