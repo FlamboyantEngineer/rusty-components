@@ -125,9 +125,11 @@ each upload's state, as it reports submits.
   text or "Image", its upload state (3.3) or "Image unavailable" for a source `resolve` keeps
   nothing for, and while the composer is editable a ghost menu button named "Image options" with
   the sizes under "Size" as check items ("Small", "Medium", "Full width", the current one
-  checked; checking it again clears it), "Edit description", which shows an "Image description"
-  field with Save under the row (Enter or Save writes it), and "Remove image". Each change
-  rewrites the image's token.
+  checked; checking it again clears it), "Edit description", which shows a focused "Image
+  description" field with Cancel and Save under the row (Enter or Save writes it, Escape or Cancel
+  leaves the image as it was, and focus returns to the menu button), and "Remove image". The
+  field belongs to its image: it stays while images around it come and go or its upload is
+  stored, and goes with the image. Each change rewrites the image's token.
 - **3.5** Sources the host keeps: `resolve(source)` is the only way an image's address reaches
   the composer; a source it answers nothing for, such as a web address typed as a token, shows
   its alt text and loads nothing.
