@@ -41,7 +41,8 @@ and the stream adapter examples of UIC-CHAT-15.2.
   response and `update_messages` first fold what arrived. A blank message without uploaded
   files sends nothing unless `ChatSendOptions { allows_empty: true }`, which the chat's composer
   sends with. New message ids are a counter after 16 random hexadecimal digits, unique across
-  sessions.
+  sessions, also on the web, where they come from the time the session starts at; an id the
+  conversation or the queue already holds is skipped.
 - **1.2** Status line (UIC-CHAT-12.2): while a reply runs, `status_text` is its status line,
   which `Status` events set; none once it ends.
 - **1.3** Stop (UIC-CHAT-12.3): `stop()` ends the reply at once as `Cancelled`, keeping what it
@@ -62,7 +63,9 @@ and the stream adapter examples of UIC-CHAT-15.2.
   its end and the first goes out. `send_now` stops the running reply and sends at once, ahead of
   the queue; `steer(id)` does the same with a queued message, except the one being edited.
   `set_queue(queue, operation)` replaces the queue; `set_editing_queued(id)` holds the edited
-  message back, so when it is next the queue waits and goes on once the edit ends.
+  message back, so when it is next the queue waits and goes on once the edit ends. A queue change
+  the chat reports applies to the queue as it stands: a message sent since the chat drew it does
+  not come back.
 - **1.6** History (UIC-CHAT-12.6): `history` lists the reader's messages that are not deleted,
   oldest first, as `chat_prompts` does, for the composer's Up-arrow recall; streaming a reply
   leaves it as it is.

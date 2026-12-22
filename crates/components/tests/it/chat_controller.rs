@@ -7,7 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 
 use rusty_components::{
     ApprovalDecision, AttachmentData, AttachmentStatus, ChatController, ChatControllerReaction,
@@ -631,6 +634,10 @@ fn participants() -> Vec<ChatParticipant> {
 
 struct Host {
     fixture: Fixture,
+    /// The chat has no conversation name of its own.
+    unnamed: bool,
+    /// The chat's last response.
+    response: Option<ChatResponse>,
 }
 
 fn harness() -> Harness<'static, Host> {
@@ -642,16 +649,22 @@ fn harness() -> Harness<'static, Host> {
                 let people = participants();
                 let controller = &mut host.fixture.controller;
                 controller.poll(ui.ctx());
-                let response = controller
+                let mut chat = controller
                     .chat("assistant", &people)
                     .conversation("trip")
                     .preset(ChatPreset::Assistant)
-                    .placeholder("Write a message")
-                    .show(ui);
+                    .placeholder("Write a message");
+                if !host.unnamed {
+                    chat = chat.conversation("trip");
+                }
+                let response = chat.show(ui);
                 controller.apply(&response);
+                host.response = Some(response);
             },
             Host {
                 fixture: Fixture::new(),
+                unnamed: false,
+                response: None,
             },
         )
 }
@@ -849,4 +862,34 @@ fn rc_chat_controller_3_2_a_sent_message_carries_its_own_files() {
         ChatSendOptions::default(),
     );
     assert_eq!(f.calls.borrow().len(), 2);
+}
+
+#[test]
+fn rc_chat_controller_1_5_a_sent_queued_message_leaves_the_queue_for_good() {
+    let mut harness = harness();
+    harness.run_steps(1);
+    let state = harness.state_mut();
+    let f = &mut state.fixture;
+    f.send("First");
+    f.send("A");
+    f.send("B");
+    let queue = f.controller.queue().to_vec();
+    f.controller.set_editing_queued(Some(queue[0].id.clone()));
+    f.stream(0).emit(ChatStreamEvent::Finish);
+    f.controller.poll(&f.ctx);
+    assert_eq!(f.calls.borrow().len(), 1);
+    // One frame ends the edit, which sends A, and removes B.
+    let mut response = state.response.take().expect("a response");
+    response.queued_edit_changed = Some(None);
+    response.queue_change = Some((
+        vec![queue[0].clone()],
+        ChatQueueOperation::Remove {
+            id: queue[1].id.clone(),
+        },
+    ));
+    let f = &mut state.fixture;
+    f.controller.apply(&response);
+    assert_eq!(f.calls.borrow().len(), 2);
+    assert_eq!(text_of(&f.sent(1)[2]), "A");
+    assert!(f.controller.queue().is_empty());
 }
