@@ -33,6 +33,10 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **1.12** Raw HTML stays text. A link whose destination is not relative or `http`, `https`,
   `mailto` or `tel` (`is_safe_url`) is replaced by its content, and an image whose source is not
   relative or `http` or `https` by its alt text.
+- **1.13** One parse pads short table rows with at most as many empty cells as the source has bytes,
+  or 10,000 for a shorter source, so a few kilobytes under a wide heading cannot become hundreds of
+  thousands of cells. A row that would pass that ends its table; it and the table's lines after
+  it stay as a paragraph of text.
 
 ## RC-MARKDOWN-2 Drawing
 

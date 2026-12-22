@@ -243,6 +243,15 @@ impl Trail {
     }
 }
 
+/// An empty text to keep beside laid-out text that outlives its frame, its address in that text's
+/// key: egui hands back the same one until it drops what it laid out (when the font atlas fills or
+/// the fonts change), which leaves kept galleys pointing at nothing. It rasterizes no glyph.
+pub(crate) fn atlas_probe(ui: &Ui) -> Arc<Galley> {
+    ui.fonts_mut(|fonts| {
+        fonts.layout_no_wrap(String::new(), FontId::default(), egui::Color32::PLACEHOLDER)
+    })
+}
+
 /// Lays out one line of text without wrapping; paint it with the widget's text color as the
 /// fallback, which a `RichText` color overrides.
 pub fn galley(ui: &Ui, text: impl Into<WidgetText>, font: FontId) -> Arc<Galley> {

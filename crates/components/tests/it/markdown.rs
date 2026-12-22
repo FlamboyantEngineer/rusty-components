@@ -148,6 +148,48 @@ fn rc_markdown_1_5_deep_nesting_is_capped() {
     assert_eq!(blocks[0], MarkdownBlock::Paragraph(vec![text("deep")]));
 }
 
+// RC-MARKDOWN-1.13: short rows under a wide heading are padded within bounds; the rows past them
+// stay text.
+#[test]
+fn rc_markdown_1_13_bounds_table_padding() {
+    let source = format!(
+        "{}\n{}\n{}\nafter\n",
+        "|a".repeat(300),
+        "|-".repeat(300),
+        "|b\n".repeat(300)
+    );
+    let document = parse_markdown(&source);
+    let [
+        MarkdownBlock::Table(table),
+        MarkdownBlock::Paragraph(rest),
+        MarkdownBlock::Paragraph(after),
+    ] = document.children.as_slice()
+    else {
+        panic!(
+            "a table, its other rows and a paragraph: {}",
+            document.children.len()
+        );
+    };
+    assert_eq!(table.rows.len(), 33, "10,000 cells pad 33 rows of 299");
+    assert!(table.rows.iter().all(|row| row.len() == 300));
+    let MarkdownInline::Text(rest) = &rest[0] else {
+        panic!("text");
+    };
+    assert_eq!(rest.lines().count(), 300 - 33);
+    assert_eq!(after, &[text("after")]);
+    // Cells that are empty but written are not padding.
+    let written = format!(
+        "{}|\n{}|\n{}",
+        "|a".repeat(10),
+        "|-".repeat(10),
+        "| | | | | | | | | | |\n".repeat(2_000)
+    );
+    let document = parse_markdown(&written);
+    assert!(
+        matches!(&document.children[..], [MarkdownBlock::Table(table)] if table.rows.len() == 2_000)
+    );
+}
+
 const PAGE: &str = "# Guide\n\nRead the [setup](#setup) first.\n\n- [x] Water the beds\n- Plant beans\n\n## Setup\n\n![Seed tray](https://example.com/tray.png)\n";
 
 fn harness(images: MarkupImagePolicy) -> Harness<'static, Option<String>> {

@@ -14,6 +14,9 @@
   strong weight.
 - **1.5** The outer borders lie inside the table's width and height, so a frame that clips at
   the table's edge (a Markdown table's scroll area) shows all four.
+- **1.6** The column widths and row heights are worked out once and kept while the cells, the
+  fonts and the width stay the same. A table of more than 1,000 cells draws, and hands to
+  assistive technology, only the rows and columns in view.
 
 ## RC-PROSE-TABLE-2 Parts
 

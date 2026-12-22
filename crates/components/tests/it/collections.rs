@@ -411,3 +411,39 @@ fn image_loads_from_a_texture() {
     harness.get_by_role_and_label(Role::Image, "A gray square");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 1);
 }
+
+// RC-PROSE-TABLE-1.6: a long table draws the rows and columns in view, and scrolling brings the
+// others at their own place.
+#[test]
+fn a_long_prose_table_draws_what_is_in_view() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui_state(
+            |ui, offset: &mut f32| {
+                egui::ScrollArea::vertical()
+                    .vertical_scroll_offset(*offset)
+                    .show(ui, |ui| {
+                        let columns = ["First", "Second", "Third"].map(ProseColumn::new);
+                        let rows = (0..2_000).map(|row| {
+                            ProseRow::new([format!("row {row}"), "b".to_owned(), "c".to_owned()])
+                        });
+                        ui.add(ProseTable::new(columns).rows(rows));
+                        ui.label("after");
+                    });
+            },
+            0.0,
+        );
+    harness.run();
+    let cells = harness.query_all_by_role(Role::Cell).count();
+    assert!((3..100).contains(&cells), "{cells} cells");
+    let first = harness.get_by_label("row 0").rect();
+    let step = harness.get_by_label("row 1").rect().top() - first.top();
+    *harness.state_mut() = step * 1_000.0;
+    harness.run();
+    let shown = harness.get_by_label("row 1000").rect();
+    assert!(
+        (shown.top() - first.top()).abs() < 1.0,
+        "{shown:?} {first:?}"
+    );
+    assert!(harness.query_by_label("row 0").is_none());
+}
