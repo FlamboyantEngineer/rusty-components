@@ -261,7 +261,7 @@ fn branches_load_children() {
     );
 }
 
-// RC-TREE-7.1: F2 opens a rename field; Enter reports the trimmed new name.
+// RC-TREE-7.1: F2 opens a rename field with the name selected; Enter reports the trimmed new name.
 #[test]
 fn rows_rename_in_place() {
     let mut harness = harness(|tree| tree.renamable(true));
@@ -279,7 +279,7 @@ fn rows_rename_in_place() {
     harness.run();
     assert_eq!(
         harness.state().renamed,
-        [("roots".to_owned(), "Roots cellar".to_owned())]
+        [("roots".to_owned(), "cellar".to_owned())]
     );
 }
 
@@ -645,6 +645,11 @@ fn checks(tree: Tree<'_>) -> Tree<'_> {
         .selection_propagation(true)
 }
 
+fn replacing(tree: Tree<'_>) -> Tree<'_> {
+    tree.selection_mode(SelectionMode::Multiple)
+        .selection_behavior(SelectionBehavior::Replace)
+}
+
 // RC-TREE-6.1: a filter also opens the way to matches that arrive later, and a branch the reader
 // closed under the filter stays closed.
 #[test]
@@ -799,6 +804,64 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
     harness.key_press(Key::Tab);
     harness.run();
     assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+}
+
+// RC-TREE-3.1, RC-TREE-3.2: in a replacing tree the arrows select the row they reach and Shift
+// extends the selection from its anchor, by key or press; disabled rows are passed over.
+#[test]
+fn a_replacing_tree_selects_ranges() {
+    let rows = || {
+        vec![
+            leaf("a"),
+            leaf("b"),
+            leaf("c").disabled(true),
+            leaf("d"),
+            leaf("e"),
+        ]
+    };
+    let mut harness = grove(rows(), replacing);
+    let press = |harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers| {
+        harness
+            .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
+            .click_modifiers(modifiers);
+        harness.run();
+    };
+    press(&mut harness, "a", Modifiers::NONE);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(selected(&harness), ["b"]);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    harness.run();
+    assert_eq!(selected(&harness), ["b", "d"], "past the disabled row");
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+    harness.run();
+    assert_eq!(selected(&harness), ["b"]);
+    press(&mut harness, "e", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["b", "d", "e"]);
+    press(&mut harness, "a", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["a", "b"], "from the same anchor");
+}
+
+// RC-TREE-3.3: with actions and toggled selection a press acts, and Space or the checkbox selects.
+#[test]
+fn a_press_acts_without_selecting() {
+    let mut harness = grove(vec![leaf("a"), leaf("b")], |tree| {
+        tree.selection_mode(SelectionMode::Multiple)
+            .checkbox_selection(true)
+            .actions(true)
+    });
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Node b")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, ["b"]);
+    assert_eq!(selected(&harness), Vec::<&str>::new());
+    harness.key_press(Key::Space);
+    harness.run();
+    assert_eq!(selected(&harness), ["b"]);
+    tick(&mut harness, "a");
+    assert_eq!(selected(&harness), ["a", "b"]);
+    assert_eq!(harness.state().actions, ["b"]);
 }
 
 // RC-TREE-7.1: a rename ends with its row: a row that comes back shows its name, and typing finds

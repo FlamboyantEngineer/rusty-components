@@ -3,13 +3,15 @@
 
 mod model;
 
-use crate::fit::{Typeahead, TypeaheadFold, nearest_remaining_by};
+use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FontSelection, Id, Key, Modifiers, Rect, Response, Role, ScrollArea,
-    Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
+    Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2,
+    text::{CCursor, CCursorRange},
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -231,6 +233,8 @@ struct TreeMemory {
     /// The row that had focus, and the shown rows, in the last pass.
     focused: Option<String>,
     order: Arc<Vec<String>>,
+    /// Where a range of selected rows starts.
+    anchor: Option<String>,
     rename: Option<Rename>,
 }
 
@@ -665,7 +669,9 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
-                        self.row(ui, pass, &visits, visit, expanded, rect, &theme, actions);
+                        self.row(
+                            ui, pass, &visits, &rows, visit, expanded, rect, &theme, actions,
+                        );
                     }
                     Line::Loader { visit } => self.loader(ui, pass, &visits[visit], rect),
                 }
@@ -844,6 +850,7 @@ impl<'a> Tree<'a> {
         ui: &mut Ui,
         pass: &mut Pass<'_, '_>,
         visits: &[Visit<'_>],
+        rows: &[usize],
         index: usize,
         expanded: bool,
         rect: Rect,
@@ -1179,8 +1186,11 @@ impl<'a> Tree<'a> {
         if focus_visible(&row) {
             paint_focus_inset(&painter, rect, corner, theme);
         }
-        // Presses (RC-TREE-2.1, 3.2, 3.3).
-        if !node.disabled && row.clicked() {
+        // Presses (RC-TREE-2.1, 3.2, 3.3). egui also reports Enter and Space on the focused row as
+        // clicks; they are keys, handled once every row is drawn.
+        let keyed = row.has_focus()
+            && ui.input(|input| input.key_pressed(Key::Enter) || input.key_pressed(Key::Space));
+        if !node.disabled && row.clicked() && !keyed {
             if is_stop {
                 ui.memory_mut(|m| m.request_focus(row_id));
             } else {
@@ -1188,7 +1198,7 @@ impl<'a> Tree<'a> {
                 pass.memory.pending_focus = Some(node.id.clone());
                 ui.ctx().request_repaint();
             }
-            self.press(ui, pass, node, expanded);
+            self.press(ui, pass, visits, rows, index, expanded);
         }
         if !node.disabled && row.double_clicked() && self.replaces() && self.actions {
             pass.response.action = Some(node.id.clone());
@@ -1254,24 +1264,66 @@ impl<'a> Tree<'a> {
         self.propagation && self.selection_mode == SelectionMode::Multiple
     }
 
-    fn press(&self, ui: &Ui, pass: &mut Pass<'_, '_>, node: &TreeNode, expanded: bool) {
-        if self.selects() {
-            if self.replaces() {
-                let command = ui.input(|input| input.modifiers.command);
-                if command && self.selection_mode == SelectionMode::Multiple {
-                    self.toggle_selected(pass, &node.id);
-                } else if !pass.state.selected.contains(&node.id) || pass.state.selected.len() != 1
-                {
-                    pass.state.selected.clear();
-                    pass.state.selected.insert(node.id.clone());
-                    pass.response.selection_changed = true;
-                }
-            } else {
-                self.toggle_selected(pass, &node.id);
-                if self.actions {
-                    pass.response.action = Some(node.id.clone());
-                }
+    /// Selects the row at `index` alone, or with `shift` the rows from the anchor to it.
+    fn replace_selected(
+        &self,
+        pass: &mut Pass<'_, '_>,
+        visits: &[Visit<'_>],
+        rows: &[usize],
+        index: usize,
+        shift: bool,
+    ) {
+        let id = &visits[index].node.id;
+        let place = |id: &String| rows.iter().position(|row| visits[*row].node.id == *id);
+        let from = (shift && self.selection_mode == SelectionMode::Multiple)
+            .then(|| pass.memory.anchor.as_ref().and_then(place))
+            .flatten();
+        let next: BTreeSet<String> = if let (Some(from), Some(to)) = (from, place(id)) {
+            let mut range: BTreeSet<String> = rows[from.min(to)..=from.max(to)]
+                .iter()
+                .map(|row| visits[*row].node)
+                .filter(|node| !node.disabled)
+                .map(|node| node.id.clone())
+                .collect();
+            if self.propagates() {
+                model::select_descendants(visits, &mut range);
+                model::settle_branches(visits, &mut range);
             }
+            range
+        } else {
+            pass.memory.anchor = Some(id.clone());
+            let mut one = BTreeSet::from([id.clone()]);
+            if self.propagates() {
+                propagate(pass.nodes, &mut one, id, true);
+            }
+            one
+        };
+        if pass.state.selected != next {
+            pass.state.selected = next;
+            pass.response.selection_changed = true;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)] // The row and the pass's shared state.
+    fn press(
+        &self,
+        ui: &Ui,
+        pass: &mut Pass<'_, '_>,
+        visits: &[Visit<'_>],
+        rows: &[usize],
+        index: usize,
+        expanded: bool,
+    ) {
+        let node = visits[index].node;
+        if self.selects() && self.replaces() {
+            let modifiers = ui.input(|input| input.modifiers);
+            if modifiers.command && self.selection_mode == SelectionMode::Multiple {
+                self.toggle_selected(pass, &node.id);
+            } else {
+                self.replace_selected(pass, visits, rows, index, modifiers.shift);
+            }
+        } else if self.selects() && !self.actions {
+            self.toggle_selected(pass, &node.id);
         } else if self.actions || node.link {
             pass.response.action = Some(node.id.clone());
         } else if node.expandable() {
@@ -1281,6 +1333,7 @@ impl<'a> Tree<'a> {
 
     fn toggle_selected(&self, pass: &mut Pass<'_, '_>, id: &str) {
         let on = !pass.state.selected.contains(id);
+        pass.memory.anchor = Some(id.to_owned());
         match self.selection_mode {
             SelectionMode::None => return,
             SelectionMode::Single => {
@@ -1331,6 +1384,13 @@ impl<'a> Tree<'a> {
         if !rename.focused {
             rename.focused = true;
             ui.memory_mut(|m| m.request_focus(edit_id));
+            // The name opens selected, so typing replaces it (RC-TREE-7.1).
+            let mut edit = egui::text_edit::TextEditState::default();
+            edit.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(0),
+                CCursor::new(rename.draft.chars().count()),
+            )));
+            edit.store(ui.ctx(), edit_id);
             return;
         }
         let (enter, escape) = ui.input_mut(|input| {
@@ -1371,22 +1431,24 @@ impl<'a> Tree<'a> {
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         let expanded = pass.expanded_set().contains(&node.id);
+        // Disabled rows are passed over.
+        let usable = |place: usize| !visits[rows[place]].node.disabled;
+        let to = |step| step_target(step, place, rows.len(), usable).map(|place| rows[place]);
         let mut target = None;
         if pressed(Key::ArrowDown) {
-            target = rows.get(place + 1).copied();
+            target = to(Step::Next);
         } else if pressed(Key::ArrowUp) {
-            target = place.checked_sub(1).map(|place| rows[place]);
+            target = to(Step::Previous);
         } else if pressed(Key::Home) {
-            target = rows.first().copied();
+            target = to(Step::First);
         } else if pressed(Key::End) {
-            target = rows.last().copied();
+            target = to(Step::Last);
         } else if pressed(Key::ArrowRight) {
             if node.expandable() && !node.disabled {
                 if expanded {
-                    target = rows
-                        .get(place + 1)
-                        .copied()
-                        .filter(|next| visits[*next].parent == Some(focused));
+                    target = rows[place + 1..].iter().copied().find(|next| {
+                        visits[*next].parent == Some(focused) && !visits[*next].node.disabled
+                    });
                 } else {
                     pass.toggle_expanded(&node.id, true);
                 }
@@ -1395,12 +1457,17 @@ impl<'a> Tree<'a> {
             if node.expandable() && expanded && !node.disabled {
                 pass.toggle_expanded(&node.id, false);
             } else {
-                target = visits[focused].parent;
+                target = std::iter::successors(visits[focused].parent, |up| visits[*up].parent)
+                    .find(|up| !visits[*up].node.disabled);
             }
         } else if pressed(Key::Enter) && !node.disabled {
             if self.actions || node.link {
                 pass.response.action = Some(node.id.clone());
-            } else if !self.selects() && node.expandable() {
+            } else if self.replaces() {
+                self.replace_selected(pass, visits, rows, focused, false);
+            } else if self.selects() {
+                self.toggle_selected(pass, &node.id);
+            } else if node.expandable() {
                 pass.toggle_expanded(&node.id, !expanded);
             }
         } else if pressed(Key::Space) && !node.disabled && self.selects() {
@@ -1429,6 +1496,10 @@ impl<'a> Tree<'a> {
             target = Some(found);
         }
         if let Some(target) = target {
+            let modifiers = ui.input(|input| input.modifiers);
+            if self.replaces() && !modifiers.command {
+                self.replace_selected(pass, visits, rows, target, modifiers.shift);
+            }
             let target_id = visits[target].node.id.clone();
             pass.memory.stop = Some(target_id.clone());
             pass.memory.pending_focus = Some(target_id);

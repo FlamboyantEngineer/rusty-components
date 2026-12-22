@@ -39,19 +39,23 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## RC-TREE-3 Interaction
 
 - **3.1** The tree is one tab stop: the row focused last, else the current row, else the first
-  enabled row. Down and Up move between shown rows, Home and End to the first and last, Right
-  expands a branch and on an expanded one moves to its first child, Left collapses and otherwise
+  enabled row. Down and Up move between the shown rows that are not disabled, Home and End to the
+  first and last, Right expands a branch and on an expanded one moves to its first child, Left collapses and otherwise
   moves to the parent, and typed letters run typeahead over the text values. A row that assistive
   technology focuses becomes the tab stop, and so does one whose expand button is pressed. When the
   tab stop's row goes, its closest shown ancestor takes its place when its branch closed, else the
   nearest row left (after it first, then before), with focus when the row had it.
 - **3.2** `selection_mode` and `selection_behavior` select rows into `TreeState::selected`:
-  toggle presses toggle, replace presses replace (Ctrl adds); Space toggles. Selected rows report
+  toggle presses toggle, replace presses replace (Ctrl adds or removes); Space toggles, and Enter
+  selects as a press does without `actions` or a link. In a replacing tree the arrows, Home, End and
+  typeahead select the row they reach, and in multiple selection Shift with a press or those keys
+  selects from the row selected last to it. Selected rows report
   `selected`. Disabled rows cannot be selected, activated or expanded by the reader (a disabled
   branch in `expanded`, or opened by a filter, shows its children), and are drawn disabled, or
   greyed out in a `picker` tree.
 - **3.3** With `actions`, a press (toggle behaviour), a double click or Enter (replace behaviour)
-  reports the row in `action`. The owner's trailing controls act on their own.
+  reports the row in `action`; with toggled selection the press only acts, and Space or the checkbox
+  selects. The owner's trailing controls act on their own.
 - **3.4** A `link` row reports `action` on a press or Enter.
 - **3.5** `current` marks its row `aria-current` (`page` on a link row, `true` otherwise).
 - **3.7** `marks` draws the current row with an accent tint and outline (the default), a strong or
@@ -98,7 +102,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## RC-TREE-7 Renaming
 
 - **7.1** With `renamable`, F2 on an enabled row replaces its label with a field named "Rename"
-  holding the text, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
+  holding the text selected, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
   trimmed name when it is not blank and differs; Escape abandons. Enter and Escape return focus to
   the row. A row that goes while it is renamed abandons it.
 
