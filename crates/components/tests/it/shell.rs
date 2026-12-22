@@ -8,7 +8,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, DropPosition, Orientation, SplitTabs, SplitTabsNode, TabMove, Tabs,
+    Button, DropPosition, EditorStep, FileUpload, FileUploadItem, FileUploadMove, Orientation,
+    SplitTabs, SplitTabsNode, StepColumn, StepListEditor, TabMove, Tabs,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -167,4 +168,52 @@ fn a_finger_drops_a_tab_in_another_view() {
     lift_finger(&mut harness, end);
     let view = harness.state().group_of(&"A").map(|group| group.id.clone());
     assert_eq!(view.as_deref(), Some("right"));
+}
+
+// RC-STEP-LIST-EDITOR-2.4: a finger drops a step where it lifts.
+#[test]
+fn a_finger_drops_a_step() {
+    let steps: Vec<EditorStep> = ["a", "b", "c"].into_iter().map(EditorStep::new).collect();
+    let columns = [StepColumn::new("action", "Action")];
+    let mut harness = app(700.0, 600.0, steps, move |ui, steps| {
+        StepListEditor::new("steps", &columns).show(ui, steps);
+    });
+    let from = harness.get_by_label("Move step 1").rect().center();
+    let end = harness.get_by_label("Move step 3").rect().center();
+    hold_along(&mut harness, &[from, end]);
+    lift_finger(&mut harness, end);
+    let ids: Vec<&str> = harness
+        .state()
+        .iter()
+        .map(|step| step.id.as_str())
+        .collect();
+    assert_eq!(ids, ["b", "c", "a"]);
+}
+
+// RC-FILE-UPLOAD-3: a finger drops a listed file where it lifts.
+#[test]
+fn a_finger_drops_a_file() {
+    let files: Vec<FileUploadItem> = ["one", "two", "three"]
+        .into_iter()
+        .map(|name| FileUploadItem::new(name, name))
+        .collect();
+    let mut harness = app(
+        500.0,
+        500.0,
+        (files, Vec::new()),
+        |ui, (files, moves): &mut (Vec<FileUploadItem>, Vec<FileUploadMove>)| {
+            let shown = FileUpload::new("Files")
+                .files(files)
+                .reorderable(true)
+                .show(ui);
+            moves.extend(shown.moved);
+        },
+    );
+    let from = harness.get_by_label("Move one").rect().center();
+    let end = harness.get_by_label("Move three").rect().center();
+    hold_along(&mut harness, &[from, end]);
+    lift_finger(&mut harness, end);
+    let moves = &harness.state().1;
+    assert_eq!(moves.len(), 1);
+    assert_eq!(moves[0].target_key, "three");
 }
