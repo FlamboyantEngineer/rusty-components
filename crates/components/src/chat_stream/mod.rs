@@ -216,6 +216,8 @@ pub fn reduce_chat_stream(
             error,
             duration_ms,
         } => {
+            // A server that always sends the field leaves it empty on success.
+            let error = error.as_ref().filter(|error| !error.is_empty());
             if let Some(call) = tool_call(parts, id) {
                 if call.status != ToolCallStatus::Denied {
                     call.status = if error.is_some() {
@@ -225,7 +227,7 @@ pub fn reduce_chat_stream(
                     };
                 }
                 call.result.clone_from(result);
-                call.error.clone_from(error);
+                call.error = error.cloned();
                 call.duration_ms = duration_ms
                     .or(call.duration_ms)
                     .or_else(|| context.elapsed(id));
