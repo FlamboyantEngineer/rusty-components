@@ -805,6 +805,7 @@ impl<'a> TextField<'a> {
         let had_focus = memory.control_focused;
         let CommitKeys { enter, escape } = commit_keys(
             ui,
+            had_focus || ui.memory(|memory| memory.has_focus(control_id)),
             &mut memory.composing,
             CommitRule {
                 plain_enter: true,

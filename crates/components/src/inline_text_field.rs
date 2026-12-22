@@ -138,11 +138,12 @@ impl<'a> InlineTextField<'a> {
         }
 
         // Enter and Escape, read before the text edit; an input method's own Enter is left alone.
-        let CommitKeys { enter, escape } = if draft.focused && !self.read_only {
-            commit_keys(ui, &mut draft.composing, CommitRule::default())
-        } else {
-            CommitKeys::default()
-        };
+        let CommitKeys { enter, escape } = commit_keys(
+            ui,
+            draft.focused && !self.read_only,
+            &mut draft.composing,
+            CommitRule::default(),
+        );
         // The keys are the field's: a host reading them after it sees nothing
         // (RC-INLINE-TEXT-FIELD-1.5).
         if enter || escape {

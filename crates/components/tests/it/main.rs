@@ -168,5 +168,6 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+mod typing;
 mod widgets;
 mod wizard;

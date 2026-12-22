@@ -249,18 +249,15 @@ impl<'a> SearchField<'a> {
         let (mut composing, had_focus): (bool, bool) = ui
             .data(|data| data.get_temp(composing_id))
             .unwrap_or((false, false));
-        let CommitKeys { enter, escape } = if had_focus {
-            commit_keys(
-                ui,
-                &mut composing,
-                CommitRule {
-                    first_enter: true,
-                    ..CommitRule::default()
-                },
-            )
-        } else {
-            CommitKeys::default()
-        };
+        let CommitKeys { enter, escape } = commit_keys(
+            ui,
+            had_focus,
+            &mut composing,
+            CommitRule {
+                first_enter: true,
+                ..CommitRule::default()
+            },
+        );
         let mut changed = false;
         let mut cleared = false;
         // Escape empties a query and stops there; an empty box lets it go on

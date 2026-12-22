@@ -60,3 +60,9 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **3.4** The message shows under the control in the danger color while invalid, the warning
   color while warning, muted italic while pending; it describes the control, which is marked
   invalid while the field is.
+
+## RC-FIELD-6 Typing
+
+- **6.2** While an input method composes in a field, Enter, Escape, Tab and the arrow keys are the
+  input method's. A composition left unfinished ends when focus leaves the field, and holds no
+  key of any other field.

@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Event, Id, ImeEvent, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder,
-    accesskit, pos2, text_edit::TextEditState, vec2,
+    Event, Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder, accesskit,
+    pos2, text_edit::TextEditState, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     FieldContext, FieldReport, Issue, MatchOptions, SelectionMode, Tone, Validation,
+    common::keys::{CommitRule, commit_keys},
     field::{FrameState, frame_shapes},
     field_value::{FieldOptions, field_option_setters, restore_button, validation_shown},
     input_group::{BareText, bare_edit},
@@ -416,7 +417,17 @@ impl<'a> TagsInput<'a> {
         // The input's keys and paste, read before the text edit sees them (RC-TAGS-INPUT-1.4).
         let mut to_last_tag = false;
         let mut enter_text: Option<String> = None;
-        if memory.input_focused && !locked {
+        let entry = CommitRule {
+            plain_enter: true,
+            ..CommitRule::default()
+        };
+        let reads_keys = memory.input_focused && !locked;
+        if commit_keys(ui, reads_keys, &mut memory.composing, entry).enter
+            && !text.trim().is_empty()
+        {
+            enter_text = Some(text.clone());
+        }
+        if reads_keys {
             let caret_at_start = TextEditState::load(ui.ctx(), input_id)
                 .and_then(|state| state.cursor.char_range())
                 .is_none_or(|range| range.primary.index.0 == 0 && range.secondary.index.0 == 0);
@@ -424,18 +435,6 @@ impl<'a> TagsInput<'a> {
             let mut drop_paste = false;
             for event in &events {
                 match event {
-                    Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                        memory.composing = !text.is_empty();
-                    }
-                    Event::Ime(ImeEvent::Commit(_)) => memory.composing = false,
-                    Event::Key {
-                        key: Key::Enter,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if !memory.composing && modifiers.is_none() && !text.trim().is_empty() => {
-                        enter_text = Some(text.clone());
-                    }
                     Event::Key {
                         key: Key::Backspace,
                         pressed: true,
