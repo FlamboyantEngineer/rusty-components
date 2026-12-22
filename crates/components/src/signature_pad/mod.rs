@@ -489,10 +489,7 @@ fn draw_mode(
     outcome: &mut Outcome,
 ) -> Response {
     let theme = Theme::of(ui);
-    let drawing = match value {
-        Some(SignatureValue::Drawn(drawing)) => Some(drawing.clone()),
-        _ => None,
-    };
+    let drawing = usable_drawing(value.as_ref());
     let (space_width, space_height) = drawing
         .as_ref()
         .map_or(SIGNATURE_SPACE, |drawing| (drawing.width, drawing.height));
@@ -609,6 +606,19 @@ fn draw_mode(
         }
     });
     surface
+}
+
+/// The value's drawing, in the default space when the stored one has no usable width or height.
+fn usable_drawing(value: Option<&SignatureValue>) -> Option<DrawnSignature> {
+    let Some(SignatureValue::Drawn(drawing)) = value else {
+        return None;
+    };
+    let mut drawing = drawing.clone();
+    let usable = |length: f32| length.is_finite() && length > 0.0;
+    if !usable(drawing.width) || !usable(drawing.height) {
+        (drawing.width, drawing.height) = SIGNATURE_SPACE;
+    }
+    Some(drawing)
 }
 
 /// A row of the pad's small icon buttons (`.ui-signature-pad__actions { gap: 6px }`).

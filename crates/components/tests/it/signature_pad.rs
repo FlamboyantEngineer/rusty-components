@@ -2,7 +2,7 @@
 //! pointer strokes, keys and clicks as a user would. The harness stands in for the owner that
 //! reads image files and the clipboard.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -354,4 +354,43 @@ fn a_held_image_stays_shown_across_frames_and_follows_a_new_one() {
         area.value().as_deref(),
         Some("No image yet. Upload or paste one.")
     );
+}
+
+fn drawn(width: f32, height: f32, paths: &[&str]) -> SignatureValue {
+    SignatureValue::Drawn(DrawnSignature {
+        width,
+        height,
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+    })
+}
+
+/// A point of the drawing area, in pixels from its top left corner.
+fn in_area(harness: &Harness<'_, PadState>, x: f32, y: f32) -> Pos2 {
+    let area = harness.get_by_role_and_label(Role::Image, "Signature");
+    area.rect().min + vec2(x, y)
+}
+
+#[test]
+fn a_stored_drawing_without_a_usable_space_takes_strokes_in_the_default_one() {
+    // RC-SIGNATURE-PAD-1.3
+    for (width, height) in [
+        (-5.0, 200.0),
+        (600.0, -5.0),
+        (f32::NAN, 200.0),
+        (600.0, f32::NEG_INFINITY),
+        (f32::INFINITY, 200.0),
+        (0.0, 0.0),
+    ] {
+        let mut harness = pad(PadState {
+            value: Some(drawn(width, height, &["M1 1 L20 20"])),
+            ..PadState::default()
+        });
+        harness.run();
+        stroke(&mut harness, &[(0.5, 0.5)]);
+        assert_eq!(
+            harness.state().value,
+            Some(drawn(600.0, 200.0, &["M1 1 L20 20", "M300 100 L300 100"])),
+            "{width} by {height}"
+        );
+    }
 }
