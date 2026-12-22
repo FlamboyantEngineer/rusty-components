@@ -564,6 +564,10 @@ fn carousel_waits_any_interval() {
         },
         0_usize,
     );
+    // The harness asks for reduced motion, with which rotation starts stopped.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
     harness.run_steps(4);
     assert_eq!(*harness.state(), 0);
     harness.get_by_role_and_label(Role::Button, "Stop automatic slide show");

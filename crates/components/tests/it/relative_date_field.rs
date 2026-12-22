@@ -374,8 +374,8 @@ fn any_count_has_words() {
         State::default(),
     );
     open(&mut harness);
-    harness.get_by_label("Last 9223372036854775808 days");
-    harness.get_by_label("Next 9223372036854775807 weeks");
+    harness.get_by_label("Last 9,223,372,036,854,775,808 days");
+    harness.get_by_label("Next 9,223,372,036,854,775,807 weeks");
 }
 
 // RC-RELATIVE-DATE-FIELD-1.3: the trigger names the highlighted preset as its active option.
