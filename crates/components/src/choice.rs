@@ -28,7 +28,7 @@ pub(crate) fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, the
 fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
     let id = ui.scope_id().with(("rc-sibling", kind));
     let pass = ui.ctx().cumulative_pass_nr();
-    let last: Option<(u64, egui::Pos2)> = ui.data(|data| data.get_temp(id));
+    let last: Option<(u64, egui::Pos2)> = crate::common::memory::recall_drawn(ui.ctx(), id);
     if ui.layout().main_dir() == egui::Direction::LeftToRight
         && last.is_some_and(|(at_pass, at)| at_pass == pass && at == ui.cursor().min)
     {
@@ -40,7 +40,7 @@ fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
 fn note_sibling(ui: &mut Ui, kind: &'static str) {
     let id = ui.scope_id().with(("rc-sibling", kind));
     let at = (ui.ctx().cumulative_pass_nr(), ui.cursor().min);
-    ui.data_mut(|data| data.insert_temp(id, at));
+    crate::common::memory::keep_drawn(ui.ctx(), id, at);
 }
 
 /// Allocates a mark-then-label row as tall as a control of `size` and paints the label.

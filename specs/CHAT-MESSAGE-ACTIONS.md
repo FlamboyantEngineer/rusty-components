@@ -66,6 +66,7 @@ classes and caller attributes.
 - **4.3** `menu_icons` sets the menu's icons by `ChatMessageMenuAction` (`menuIcons`): a glyph
   replaces the command's own, `None` removes it. The bar keeps its own icons, which name its
   buttons.
+- **4.4** The shared state is kept only for a message something was done with.
 
 ## RC-CHAT-MESSAGE-ACTIONS-5 Reactions
 

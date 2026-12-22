@@ -24,6 +24,8 @@ Reference: ui-components `labs/reference/*.css` (every `transition` and `@keyfra
 - **1.6** A reveal eases a panel's height open and closed, its content clipped to it.
 - **1.7** A part that slides inside its parent (the tab bar, the segmented thumb) eases relative
   to the parent, so scrolling or moving the parent carries it along with no delay.
+- **1.8** What a transition keeps goes away soon after its part is no longer drawn; a part that
+  returns starts at its target.
 
 ## RC-MOTION-2 Inventory
 

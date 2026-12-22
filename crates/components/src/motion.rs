@@ -9,6 +9,8 @@
 
 use egui::{Color32, Context, Id, Rect, Ui, Vec2, emath::TSTransform, pos2};
 
+use crate::common::memory::{keep_drawn, recall_drawn};
+
 /// The timing function of a transition (CSS `transition-timing-function`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ease {
@@ -125,7 +127,7 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
     let now = ctx.input(|input| input.time);
     let id = id.with("rusty-components/tween");
     let seconds = if reduced(ctx) { 0.0 } else { seconds };
-    let stored = ctx.data(|data| data.get_temp::<Tween<T>>(id));
+    let stored = recall_drawn::<Tween<T>>(ctx, id);
     let at = |tween: &Tween<T>| {
         let elapsed = (now - tween.start) as f32;
         if seconds <= 0.0 || elapsed >= seconds {
@@ -134,7 +136,6 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
             tween.from.lerp(tween.to, ease.at(elapsed / seconds))
         }
     };
-    // Only a new target is written: a value at rest or on its way costs a read, not a write.
     let tween = match stored {
         Some(tween) if tween.to == target => tween,
         Some(tween) => Tween {
@@ -149,7 +150,7 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
         },
     };
     if stored.is_none_or(|stored| stored.to != target) {
-        ctx.data_mut(|data| data.insert_temp(id, tween));
+        keep_drawn(ctx, id, tween);
     }
     let value = at(&tween);
     if value != target {
@@ -178,18 +179,26 @@ pub(crate) fn toggle(ctx: &Context, id: Id, on: bool, seconds: f32, ease: Ease) 
     tween(ctx, id, if on { 1.0 } else { 0.0 }, seconds, ease)
 }
 
+/// The pass a part was last drawn in.
+#[derive(Clone, Copy)]
+struct Entered(u64);
+
 /// How far a part that just appeared is through its entrance, from 0 to 1 over `seconds`
 /// (a CSS `[data-entering]` animation from `opacity: 0`, RC-MOTION-1.5). A part counts as new when
 /// it was not drawn in the pass before; it then plays its entrance again.
 pub(crate) fn enter(ctx: &Context, id: Id, seconds: f32, ease: Ease) -> f32 {
     let pass = ctx.cumulative_pass_nr();
     let seen_id = id.with("rusty-components/entered");
-    let last = ctx.data(|data| data.get_temp::<u64>(seen_id));
-    ctx.data_mut(|data| data.insert_temp(seen_id, pass));
+    let last = recall_drawn::<Entered>(ctx, seen_id);
+    keep_drawn(ctx, seen_id, Entered(pass));
     let tween_id = id.with("rusty-components/entrance");
-    if last.is_none_or(|last| last + 1 < pass) {
-        ctx.data_mut(|data| data.remove::<Tween<f32>>(tween_id.with("rusty-components/tween")));
-        let _ = tween(ctx, tween_id, 0.0, seconds, ease);
+    if last.is_none_or(|last| last.0 + 1 < pass) {
+        let start = Tween {
+            from: 0.0,
+            to: 0.0,
+            start: ctx.input(|input| input.time),
+        };
+        keep_drawn::<Tween<f32>>(ctx, tween_id.with("rusty-components/tween"), start);
     }
     tween(ctx, tween_id, 1.0, seconds, ease)
 }

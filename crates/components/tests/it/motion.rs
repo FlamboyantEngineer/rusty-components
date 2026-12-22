@@ -3,7 +3,9 @@
 
 use egui::{Color32, Rect, Role, Shape, epaint::ClippedShape};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{ProgressBar, SegmentedChoice, Skeleton, Spinner, Tabs};
+use rusty_components::{
+    Button, Checkbox, ProgressBar, SegmentedChoice, Skeleton, Spinner, Switch, Tabs,
+};
 use rusty_theme::Theme;
 
 /// Every filled rectangle drawn this frame, in `color`.
@@ -303,4 +305,33 @@ fn loops_run_smoothly_with_a_large_clock() {
             );
         }
     }
+}
+
+// RC-MOTION-1.8: what a transition keeps goes with the part it belongs to, so rows that come and go
+// leave nothing behind.
+#[test]
+fn transitions_of_parts_gone_leave_nothing_behind() {
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut usize| {
+            for row in 0..4 {
+                ui.push_id((*page, row), |ui| {
+                    let _ = ui.add(Button::new("Open"));
+                    let _ = ui.add(Checkbox::new(&mut true, "Keep"));
+                    let _ = ui.add(Switch::new(&mut true, "Wrap"));
+                });
+            }
+        },
+        0_usize,
+    );
+    let kept = |harness: &mut Harness<'_, usize>, pages: usize| {
+        for _ in 0..pages {
+            *harness.state_mut() += 1;
+            harness.step();
+        }
+        harness.ctx.data(|data| data.len())
+    };
+    let before = kept(&mut harness, 4);
+    let after = kept(&mut harness, 24);
+    // egui's own state of a row's scope is not the library's.
+    assert!(after - before < 24 * 4, "{before} to {after}");
 }
