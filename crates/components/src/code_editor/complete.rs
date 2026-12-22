@@ -8,7 +8,6 @@ use egui::{Galley, Id, Key, Modifiers, Pos2, Rect, Ui, text::CCursor};
 use super::{
     CodeEditor, Memory, apply_edit, byte_to_char, changed_range,
     edit::{edit, normalize_line_breaks},
-    hash_of,
     tools::{select, selection},
 };
 use crate::{Completion, CompletionList, completion_list::completion_option_id, match_completions};
@@ -244,7 +243,7 @@ impl CodeEditor<'_> {
             }
         };
         (!options.is_empty()).then(|| Open {
-            hash: hash_of(value),
+            hash: egui::util::hash(value),
             caret,
             from,
             to,
@@ -261,7 +260,7 @@ impl CodeEditor<'_> {
     /// stepping, Ctrl+Space, the open list's arrows, Enter, Tab and Escape, and Tab revealing the
     /// list. Answers whether the source changed.
     pub(super) fn completion_keys(&mut self, ui: &Ui, text_id: Id, memory: &mut Memory) -> bool {
-        let hash = hash_of(self.value.as_str());
+        let hash = egui::util::hash(self.value.as_str());
         let current = selection(ui, text_id, self.value);
         let open = memory
             .completion
@@ -361,7 +360,7 @@ impl CodeEditor<'_> {
             return false;
         };
         // RC-COMPLETION-LIST-2.6: an answer for other text never edits this one.
-        if open.hash != hash_of(self.value.as_str()) {
+        if open.hash != egui::util::hash(self.value.as_str()) {
             return false;
         }
         let (text, fields) = match &completion.insert_text {

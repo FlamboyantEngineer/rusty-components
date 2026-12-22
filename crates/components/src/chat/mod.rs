@@ -1133,8 +1133,10 @@ impl<'a> Chat<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat", &self.id_salt));
-        let conversation = hash_of(self.conversation.unwrap_or(""))
-            ^ self.session.map_or(0, |key| hash_of(key).rotate_left(1));
+        let conversation = egui::util::hash(self.conversation.unwrap_or(""))
+            ^ self
+                .session
+                .map_or(0, |key| egui::util::hash(key).rotate_left(1));
         let state_id = id.with("state");
         // Taken out and put back at the end, so its maps are not cloned every frame.
         let mut state: State = ui.data_mut(|d| d.remove_temp(state_id)).unwrap_or_default();
@@ -1395,10 +1397,10 @@ impl<'a> Chat<'a> {
             .map(|item| match item {
                 ChatSequenceItem::Message { key, index, .. } => {
                     let m = &self.messages[*index];
-                    let mut message =
-                        TranscriptMessage::new(self.origin_of(m), read_message_text(m))
-                            .status(m.status)
-                            .error(m.error.as_deref());
+                    // Its text is read by `texts` below, only once it is announced.
+                    let mut message = TranscriptMessage::new(self.origin_of(m), "")
+                        .status(m.status)
+                        .error(m.error.as_deref());
                     if let Some(author) = m.author_id.as_deref() {
                         message = message.author(
                             self.participant(author)
@@ -1422,7 +1424,14 @@ impl<'a> Chat<'a> {
         });
         let highlighted = state.search.current.clone();
         let kept = state.actions_open.clone();
+        let texts = |index: usize| match items.get(index) {
+            Some(ChatSequenceItem::Message { index, .. }) => {
+                read_message_text(&self.messages[*index]).into_owned()
+            }
+            _ => String::new(),
+        };
         let mut transcript = ChatTranscript::new(self.id_salt_for("transcript"), &entries)
+            .texts(&texts)
             .virtualized(self.virtualized)
             .keep(kept.as_deref())
             .label(label)
@@ -2016,13 +2025,6 @@ fn banner_view(ui: &mut Ui, label: &str, quote: Option<&(String, String)>, cance
             *cancel |= pressed;
         }
     });
-}
-
-fn hash_of(value: &str) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish()
 }
 
 /// The line saying what the chat waits for the host to do, once it has waited 400 ms

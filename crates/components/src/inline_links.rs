@@ -3,13 +3,11 @@
 
 use std::ops::Range;
 
-use egui::{
-    CornerRadius, CursorIcon, Galley, Id, Pos2, Rect, Sense, Ui, WidgetInfo, accesskit::Role,
-    epaint::text::CharIndex, pos2,
-};
+use egui::{CornerRadius, CursorIcon, Galley, Id, Pos2, Sense, Ui, WidgetInfo, accesskit::Role};
 use rusty_theme::Theme;
 
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::token_text::text_rects;
 
 /// A link's text range in a galley, by character, and its destination.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,31 +15,6 @@ pub(crate) struct InlineLink {
     pub(crate) chars: Range<usize>,
     pub(crate) href: String,
     pub(crate) text: String,
-}
-
-/// The rectangles a range of characters covers in a galley, one per row it takes width on.
-/// Reading the rows rather than cursor positions keeps a range that wraps whole to the next row
-/// off the end of the row before (a cursor at a wrap belongs to the earlier row).
-pub(crate) fn link_rects(galley: &Galley, chars: &Range<usize>) -> Vec<Rect> {
-    let mut rects = Vec::new();
-    let mut row_start = 0;
-    for row in &galley.rows {
-        let count = row.char_count_excluding_newline().0;
-        let from = chars.start.max(row_start);
-        let to = chars.end.min(row_start + count);
-        if from < to {
-            let left = row.pos.x + row.x_offset(CharIndex(from - row_start));
-            let right = row.pos.x + row.x_offset(CharIndex(to - row_start));
-            if right - left >= 0.5 {
-                rects.push(Rect::from_min_max(
-                    pos2(left, row.min_y()),
-                    pos2(right, row.max_y()),
-                ));
-            }
-        }
-        row_start += row.char_count_including_newline().0;
-    }
-    rects
 }
 
 /// Makes each link of a galley drawn at `origin` a clickable link node, keyed by `id`; answers
@@ -76,7 +49,7 @@ pub(crate) fn interact_links_with(
         if !keep(link) {
             continue;
         }
-        for (part, rect) in link_rects(galley, &link.chars).into_iter().enumerate() {
+        for (part, rect) in text_rects(galley, &link.chars).into_iter().enumerate() {
             let rect = rect.translate(origin.to_vec2());
             let response = ui
                 .interact(rect, id.with(("link", index, part)), Sense::click())

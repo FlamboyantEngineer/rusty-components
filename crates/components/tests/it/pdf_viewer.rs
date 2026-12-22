@@ -2,8 +2,6 @@
 //! accessibility tree by role and label, with keys and presses as a reader would. The engine works
 //! on its own thread, so the tests step frames until it has answered.
 
-#![cfg(feature = "pdf")]
-
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,9 +19,9 @@ use rusty_components::{
 };
 
 /// Three pages of 420 by 595 points.
-const REPORT: &[u8] = include_bytes!("../../../labs/samples/seasonal-report.pdf");
+const REPORT: &[u8] = include_bytes!("../../../../labs/samples/seasonal-report.pdf");
 /// The same report behind the password `orchard`.
-const LOCKED: &[u8] = include_bytes!("../../../labs/samples/seasonal-report-locked.pdf");
+const LOCKED: &[u8] = include_bytes!("../../../../labs/samples/seasonal-report-locked.pdf");
 
 /// A text-only PDF of `count` pages of 420 by 595 points.
 fn long_pdf(count: usize) -> Arc<[u8]> {
@@ -47,6 +45,11 @@ fn long_pdf(count: usize) -> Arc<[u8]> {
             content.len()
         );
     }
+    write_pdf(&objects)
+}
+
+/// A PDF of the `objects`, numbered from 1 by their place: number 1 is its catalog.
+fn write_pdf(objects: &[String]) -> Arc<[u8]> {
     let mut body = String::from("%PDF-1.4\n");
     let mut offsets = Vec::new();
     for (id, object) in objects.iter().enumerate().skip(1) {
@@ -64,6 +67,19 @@ fn long_pdf(count: usize) -> Arc<[u8]> {
         objects.len()
     );
     Arc::from(body.into_bytes())
+}
+
+/// A one-page PDF whose catalog also holds `entries`, with `extra` objects from number 5.
+fn catalog_pdf(entries: &str, extra: impl IntoIterator<Item = String>) -> Arc<[u8]> {
+    let mut objects = vec![
+        String::new(),
+        format!("<< /Type /Catalog /Pages 2 0 R {entries} >>"),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 595] /Contents 4 0 R >>".to_owned(),
+        "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+    ];
+    objects.extend(extra);
+    write_pdf(&objects)
 }
 
 /// The host: the bytes, the caller's zoom and page, and what the viewer reported.
@@ -102,6 +118,8 @@ struct Host {
     viewports: Vec<PdfPageViewport>,
     document: Option<PdfDocument>,
     default_sidebar_open: bool,
+    /// The host shows something else in the viewer's place.
+    hidden: bool,
     sidebar_open: bool,
     rotation: u16,
     rotations: Vec<u16>,
@@ -144,6 +162,7 @@ impl Host {
             viewports: Vec::new(),
             document: None,
             default_sidebar_open: false,
+            hidden: false,
             sidebar_open: false,
             rotation: 0,
             rotations: Vec::new(),
@@ -155,6 +174,9 @@ impl Host {
 fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
     Harness::builder().with_size(size).build_ui_state(
         |ui, host: &mut Host| {
+            if host.hidden {
+                return;
+            }
             let mut viewer = PdfViewer::new("viewer", host.source.as_ref())
                 .label("Report")
                 .zoom(&mut host.zoom)
@@ -1059,4 +1081,57 @@ fn rc_pdf_viewer_9_4_hands_the_document_over_to_save() {
     assert_eq!(downloads.len(), 1);
     assert_eq!(downloads[0].file_name, "Report.pdf");
     assert_eq!(&downloads[0].bytes[..], REPORT);
+}
+
+// RC-PDF-VIEWER-2.4: a destination or a tree of names that holds itself ends, and the document
+// opens.
+#[test]
+fn rc_pdf_viewer_2_4_navigation_that_holds_itself_ends() {
+    let looped = catalog_pdf(
+        "/Dests << /A 5 0 R /B [3 0 R /Fit] >>",
+        ["<< /D 5 0 R >>".to_owned()],
+    );
+    let mut host = Host::new(Some(looped));
+    host.destination = Some("A".to_owned());
+    assert_eq!(open(host).state().page_count, 1);
+    // Each of 30 levels lists the next one ten times: 10^30 nodes to a walk without a bound.
+    let levels = (5..35).map(|id| {
+        let kids = format!("{} 0 R ", id + 1).repeat(10);
+        format!("<< /Kids [{kids}] >>")
+    });
+    let leaf = "<< /Names [(Seeds) [3 0 R /Fit]] >>".to_owned();
+    let tree = catalog_pdf("/Names << /Dests 5 0 R >>", levels.chain([leaf]));
+    assert_eq!(open(Host::new(Some(tree))).state().page_count, 1);
+}
+
+// RC-PDF-VIEWER-1.8: a viewer shown again after a while keeps its document, place and password.
+#[test]
+fn rc_pdf_viewer_1_8_returns_where_the_reader_left() {
+    let mut harness = harness(Host::new(Some(Arc::from(LOCKED))), vec2(800.0, 600.0));
+    wait(&mut harness, |host| host.status == PdfStatus::Locked);
+    let field = harness.get_by_role_and_label(Role::PasswordInput, "Password");
+    field.click();
+    field.type_text("orchard");
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Open").click();
+    wait(&mut harness, |host| {
+        host.status == PdfStatus::Open && !host.drawing
+    });
+    harness.state_mut().page = 2;
+    harness.run_steps(3);
+    let position = harness.state().position;
+    let document = harness.state().document.clone().expect("a document");
+    harness.state_mut().hidden = true;
+    harness.run_steps(80);
+    assert_eq!(document.page_text(0), PdfPageTextRead::Closed);
+    harness.state_mut().hidden = false;
+    harness.step();
+    assert_eq!(harness.state().status, PdfStatus::Open);
+    assert_eq!(harness.state().page, 2);
+    wait(&mut harness, |host| !host.drawing);
+    assert_eq!(harness.state().position, position);
+    wait(&mut harness, |_| {
+        matches!(document.page_text(0), PdfPageTextRead::Ready(_))
+    });
+    assert_eq!(harness.state().errors, Vec::<String>::new());
 }

@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Glyph, Tone,
     common::{focus_visible, paint_focus_inset},
-    fit::{Step, hold_arrows, one_line, step_pressed, step_target},
+    fit::{Step, hold_arrows, nearest_remaining, one_line, step_pressed, step_target},
 };
 
 /// A row's chrome (`data-variant`, RC-LIST-ROW-2.10).
@@ -937,7 +937,9 @@ impl List {
                             .is_none_or(|focused| focused == id.with(("row", lost)).with("primary"))
                     })
                 {
-                    focus_to = nearest_remaining(&memory.keys, lost, &drawn);
+                    focus_to = nearest_remaining(&memory.keys, lost, &next.keys, |index| {
+                        drawn[index].enabled
+                    });
                 }
                 if let Some(target) = focus_to {
                     let row = &drawn[target];
@@ -958,7 +960,11 @@ impl List {
                     let fallback = next
                         .stop
                         .as_ref()
-                        .and_then(|stop| nearest_remaining(&memory.keys, stop, &drawn))
+                        .and_then(|stop| {
+                            nearest_remaining(&memory.keys, stop, &next.keys, |index| {
+                                drawn[index].enabled
+                            })
+                        })
                         .or_else(|| drawn.iter().position(|row| row.enabled));
                     next.stop = fallback.map(|index| drawn[index].key.clone());
                     ui.ctx().request_repaint();
@@ -990,23 +996,4 @@ impl List {
             navigated_past_start,
         }
     }
-}
-
-/// The enabled row nearest to `lost` in last frame's order, the next one winning a tie.
-fn nearest_remaining(old: &[String], lost: &str, drawn: &[Drawn]) -> Option<usize> {
-    let position = old.iter().position(|key| key == lost)?;
-    let usable = |key: &String| drawn.iter().position(|row| row.enabled && &row.key == key);
-    for distance in 1..=old.len() {
-        if let Some(index) = old.get(position + distance).and_then(usable) {
-            return Some(index);
-        }
-        if let Some(index) = position
-            .checked_sub(distance)
-            .and_then(|at| old.get(at))
-            .and_then(usable)
-        {
-            return Some(index);
-        }
-    }
-    drawn.iter().position(|row| row.enabled)
 }

@@ -1,5 +1,7 @@
 //! Painting a state channel's runs as steps or labelled segments (RC-CHART-17).
 
+use std::borrow::Cow;
+
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
@@ -162,24 +164,37 @@ fn segments(
     let clip = painter.clip_rect();
     let half = ((y.range.0 - y.range.1).abs() / 2.0 - 4.0).clamp(4.0, 10.0);
     let band = Rect::from_x_y_ranges(clip.x_range(), middle - half..=middle + half);
+    // Runs too narrow for a segment are vertical lines, one a pixel column: the last run there
+    // draws over the others.
+    let column = |x: f32| (x * painter.pixels_per_point()).floor() as i64;
+    let mut line: Option<(f32, Color32)> = None;
+    let flush = |line: &mut Option<(f32, Color32)>| {
+        if let Some((at, tint)) = line.take() {
+            painter.line_segment(
+                [pos2(at, band.min.y), pos2(at, band.max.y)],
+                Stroke::new(1.0, tint),
+            );
+        }
+    };
     for run in runs {
-        // A bus value draws in the channel's color and writes itself in the radix.
-        let (tint, label, floating) = match (run.state, run.value, states.bus) {
+        // A bus value draws in the channel's color.
+        let (tint, floating) = match (run.state, run.value, states.bus) {
             (Some(state), _, _) => (
                 color_of(states, state, theme, color),
-                if states.names {
-                    states.list[state].label.clone()
-                } else {
-                    String::new()
-                },
                 states.list[state].floating,
             ),
-            (None, Some(value), Some(bus)) => {
-                (color, bus.write(value, radix.unwrap_or(bus.radix)), false)
-            }
+            (None, Some(_), Some(_)) => (color, false),
             _ => continue,
         };
         let width = run.to - run.from;
+        if !floating && width < 2.0 {
+            if line.is_some_and(|(at, _)| column(at) != column(run.from)) {
+                flush(&mut line);
+            }
+            line = Some((run.from, tint));
+            continue;
+        }
+        flush(&mut line);
         if floating {
             painter.extend(Shape::dashed_line(
                 &[pos2(run.from, middle), pos2(run.to, middle)],
@@ -187,13 +202,6 @@ fn segments(
                 4.0,
                 3.0,
             ));
-            continue;
-        }
-        if width < 2.0 {
-            painter.line_segment(
-                [pos2(run.from, band.min.y), pos2(run.from, band.max.y)],
-                Stroke::new(1.0, tint),
-            );
             continue;
         }
         // A segment's ends close in a point, as a bus waveform's transitions do.
@@ -211,9 +219,21 @@ fn segments(
             tint.gamma_multiply(0.15),
             Stroke::new(1.0, tint),
         ));
+        let pad = 2.0 * point + 4.0;
+        if width <= pad {
+            continue;
+        }
+        // A bus value writes itself in the radix.
+        let label = match (run.state, run.value, states.bus) {
+            (Some(state), _, _) if states.names => Cow::Borrowed(states.list[state].label.as_str()),
+            (None, Some(value), Some(bus)) => {
+                Cow::Owned(bus.write(value, radix.unwrap_or(bus.radix)))
+            }
+            _ => continue,
+        };
         // A name too long for its segment shortens to its first letter (A for ACK).
-        let fits = |text: &std::sync::Arc<egui::Galley>| text.size().x + 2.0 * point + 4.0 <= width;
-        let mut text = galley(ui, &label, font.clone());
+        let fits = |text: &std::sync::Arc<egui::Galley>| text.size().x + pad <= width;
+        let mut text = galley(ui, &*label, font.clone());
         if !fits(&text)
             && let Some(first) = label.chars().next()
         {
@@ -234,6 +254,7 @@ fn segments(
             );
         }
     }
+    flush(&mut line);
 }
 
 /// Paints a point where `channel` is sampled: at each chosen edge of its clock channel, moved by
@@ -334,5 +355,43 @@ fn paint_mark(painter: &Painter, at: Pos2, shape: SampleShape, fill: Color32, ri
                 Stroke::new(1.5, fill),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chart::linked::BusValue;
+    use crate::chart::viewport::AxisScale;
+
+    // RC-CHART-17.7: a bus lane zoomed out draws a line a pixel column, not one a sample.
+    #[test]
+    fn a_dense_bus_draws_one_line_a_column() {
+        const WIDTH: f32 = 400.0;
+        let samples = (0..100_000_u32).map(|at| (f64::from(at), BusValue::Value(at.into())));
+        let bus = LinkedChannel::bus("d", "Data", 8, [], samples);
+        let axis = |domain, range| Axis {
+            domain,
+            range,
+            scale: AxisScale::Linear,
+        };
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let area = Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, 40.0));
+            let states = bus.states.as_ref().expect("a bus has states");
+            paint(
+                ui,
+                &ui.painter_at(area),
+                (states, None),
+                &bus.samples,
+                &axis((0.0, 99_999.0), (0.0, WIDTH)),
+                &axis((0.0, 1.0), (40.0, 0.0)),
+                Color32::RED,
+                None,
+            );
+        });
+        output.textures_delta.clear();
+        let shapes = output.shapes.len() as f32;
+        assert!((WIDTH - 2.0..=WIDTH + 4.0).contains(&shapes), "{shapes}");
     }
 }

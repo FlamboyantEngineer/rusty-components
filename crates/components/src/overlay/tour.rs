@@ -1,6 +1,6 @@
 //! Tour (`specs/TOUR.md`).
 
-use crate::common::access::info_labeled;
+use crate::common::{access::info_labeled, memory};
 use crate::strings;
 use egui::{Color32, Context, CornerRadius, Id, Margin, Order, Rect, Stroke, Ui, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
@@ -110,17 +110,7 @@ impl<'a> Tour<'a> {
 
     /// Whether the tour stored under `key` was finished or skipped.
     pub fn completed(ctx: &Context, key: &str) -> bool {
-        let id = completion_id(key);
-        ctx.data_mut(|data| {
-            #[cfg(feature = "persistence")]
-            {
-                data.get_persisted::<bool>(id).unwrap_or(false)
-            }
-            #[cfg(not(feature = "persistence"))]
-            {
-                data.get_temp::<bool>(id).unwrap_or(false)
-            }
-        })
+        memory::load_kept(ctx, completion_id(key)).unwrap_or(false)
     }
 
     /// Forgets that the tour stored under `key` was completed, so it can open again.
@@ -227,13 +217,7 @@ impl<'a> Tour<'a> {
             Focus::new(self.id.with(("step", step_index))).close(ctx, None);
             focus.close(ctx, None);
             if let Some(key) = &self.persist_key {
-                let id = completion_id(key);
-                ctx.data_mut(|data| {
-                    #[cfg(feature = "persistence")]
-                    data.insert_persisted(id, true);
-                    #[cfg(not(feature = "persistence"))]
-                    data.insert_temp(id, true);
-                });
+                memory::store_kept(ctx, completion_id(key), true, true);
             }
             ctx.request_repaint();
         }

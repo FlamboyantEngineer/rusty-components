@@ -29,8 +29,9 @@
 ## RC-THEME-3 Fonts
 
 - **3.1** With the default `geist` feature, Geist Regular, Medium and SemiBold and Geist Mono are
-  embedded (SIL Open Font License, `crates/theme/fonts/OFL.txt`) and installed ahead of egui's
-  fonts, which remain fallbacks. `Weight` picks the face. Until the fonts are installed every
+  embedded (SIL Open Font License, `crates/theme/fonts/OFL.txt`) and installed ahead of the
+  fonts the context has, egui's and the host's, which remain fallbacks. Without the feature
+  `install` changes no font. `Weight` picks the face. Until the fonts are installed every
   weight draws with the proportional family, so widgets never ask egui for a missing family.
 - **3.2** Lines of text are `line-height: 1.5` tall, as the reference document sets on its root:
   `Theme::line_height(size)` rounds 1.5 × the size (21 px at 14 px), and the style's

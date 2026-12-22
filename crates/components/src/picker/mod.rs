@@ -679,11 +679,11 @@ pub(crate) fn text_row(
 /// The popup panel of a picker: `--ref-raised`, the border, `--ref-radius` and the shadow
 /// (`.ui-combobox__popover`).
 pub(crate) fn popup_frame(theme: &Theme) -> egui::Frame {
-    egui::Frame::new()
-        .fill(theme.raised())
-        .stroke(egui::Stroke::new(1.0, theme.border()))
-        .corner_radius(rusty_theme::radius(theme.tokens.radius))
-        .shadow(rusty_theme::shadow(theme))
+    crate::common::raised_frame(
+        theme,
+        rusty_theme::radius(theme.tokens.radius),
+        egui::Margin::ZERO,
+    )
 }
 
 /// A small round of the trailing buttons' hover (`--ref-radius-sm`).

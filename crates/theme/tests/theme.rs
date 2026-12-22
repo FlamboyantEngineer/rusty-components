@@ -57,7 +57,76 @@ fn install_sets_light_and_dark_styles() {
     );
 }
 
+/// Runs an empty pass, after which the context's fonts are in use.
+fn pass(ctx: &egui::Context) {
+    let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+    output.textures_delta.clear();
+}
+
+/// Adds a font of the host's own as the last proportional fallback and as its own family.
+fn add_host_font(ctx: &egui::Context) {
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    let family = |family| InsertFontFamily {
+        family,
+        priority: FontPriority::Lowest,
+    };
+    ctx.add_font(FontInsert::new(
+        "Host",
+        egui::FontData::from_static(include_bytes!("../fonts/GeistMono-Regular.ttf")),
+        vec![
+            family(egui::FontFamily::Proportional),
+            family(egui::FontFamily::Name("host".into())),
+        ],
+    ));
+}
+
+fn definitions(ctx: &egui::Context) -> egui::FontDefinitions {
+    ctx.fonts(|fonts| fonts.definitions().clone())
+}
+
+// RC-THEME-3.1: the host's fonts stay behind Geist, and installing again changes nothing.
+#[cfg(feature = "geist")]
+#[test]
+fn install_keeps_the_fonts_of_the_host() {
+    let ctx = egui::Context::default();
+    add_host_font(&ctx);
+    pass(&ctx);
+    install(&ctx, Flavor::Reference);
+    pass(&ctx);
+    let fonts = definitions(&ctx);
+    assert!(fonts.font_data.contains_key("Host"));
+    let host = egui::FontFamily::Name("host".into());
+    assert_eq!(fonts.families[&host], ["Host"]);
+    for (weight, face) in [
+        (Weight::Regular, "Geist"),
+        (Weight::Medium, "Geist Medium"),
+        (Weight::Strong, "Geist SemiBold"),
+    ] {
+        let family = &fonts.families[&weight.family()];
+        assert_eq!(family.first().map(String::as_str), Some(face));
+        assert_eq!(family.last().map(String::as_str), Some("Host"));
+    }
+    install(&ctx, Flavor::Shadcn);
+    pass(&ctx);
+    assert!(definitions(&ctx) == fonts, "a second install changes fonts");
+}
+
+// RC-THEME-3.1: without Geist, installing the theme leaves every font as the host set it.
+#[cfg(not(feature = "geist"))]
+#[test]
+fn install_without_geist_changes_no_font() {
+    let ctx = egui::Context::default();
+    add_host_font(&ctx);
+    pass(&ctx);
+    let fonts = definitions(&ctx);
+    install(&ctx, Flavor::Reference);
+    pass(&ctx);
+    assert!(definitions(&ctx) == fonts, "the fonts changed");
+    assert_eq!(Weight::Strong.family(), egui::FontFamily::Proportional);
+}
+
 // RC-THEME-3.1: the weights draw from their own Geist families.
+#[cfg(feature = "geist")]
 #[test]
 fn weights_name_their_families() {
     assert_ne!(Weight::Medium.family(), Weight::Regular.family());
@@ -78,7 +147,8 @@ fn mix_matches_css_color_mix() {
     assert_eq!(clear.to_srgba_unmultiplied(), [0, 0, 0, 77]);
 }
 
-// RC-THEME-3.2: a line of body text is `line-height: 1.5` tall, 21 px at 14 px.
+// RC-THEME-3.2: a line of body text is `line-height: 1.5` tall, 21 px at 14 px, in Geist.
+#[cfg(feature = "geist")]
 #[test]
 fn body_lines_are_one_and_a_half_tall() {
     let ctx = egui::Context::default();

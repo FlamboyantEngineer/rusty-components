@@ -83,7 +83,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **6.1** While `filter` is not blank, only rows whose text holds every term (case and accents
   aside), their ancestors and their descendants show. The ancestors of matches open; expanding
   and collapsing then changes the filter's own expansion, which a new query starts again, and the
-  reader's expansion returns once the filter clears.
+  reader's expansion returns once the filter clears. The rows are matched again only when the
+  filter, a row's text or the hierarchy changes.
 - **6.2** Ctrl+A (Cmd+A) in multiple selection selects the shown rows that are not disabled.
 
 ## RC-TREE-7 Renaming

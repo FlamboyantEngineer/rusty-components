@@ -279,7 +279,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one
   of the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments
   written in hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by
-  four), masked to the width; `radix` sets the host's choice and the row's axis menu lets the
+  four), masked to the width; a segment under 2 px wide is a vertical line, one for each pixel
+  column however many fall in it; `radix` sets the host's choice and the row's axis menu lets the
   reader change it.
 - **17.8** `sampled_on(clock, edge, delay)` marks where a channel is read: a point at each rising,
   falling or both edges of the channel keyed `clock` (where it crosses the middle of its fitted
@@ -293,7 +294,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-18 Live streams
 
 - **18.1** `ChannelStream` holds a channel that grows: `push`, `push_state` and `extend` append
-  from any thread, `keep_last` and `keep_span` drop the oldest samples, `repaint_on_push`
+  from any thread, `keep_last` and `keep_span` drop the oldest samples (a push to a full stream
+  costs the same however many it keeps), `repaint_on_push`
   wakes the chart, `channel()` hands a snapshot to the chart. Each channel streams at its own
   rate.
 - **18.2** With `live(span)`, the view follows the newest sample of all channels with the last

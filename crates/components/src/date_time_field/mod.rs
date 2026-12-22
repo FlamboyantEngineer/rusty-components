@@ -2,6 +2,7 @@
 //! picked in a calendar, held as ISO 8601 texts (`specs/DATE-TIME-FIELD.md`).
 
 mod calendar;
+#[cfg(feature = "data-views")]
 pub(crate) use calendar::{day_name, month_heading};
 mod multi;
 mod relative;

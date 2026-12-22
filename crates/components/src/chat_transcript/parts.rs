@@ -9,6 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Avatar, AvatarGroup, Date, Popover, UserIdentity,
     common::{focus_visible, galley, live_region, paint_focus_halo},
+    date::{MONTH_NAMES, WEEKDAY_NAMES},
     strings,
 };
 
@@ -130,34 +131,11 @@ impl ChatQuote {
 
 /// `Saturday, April 18, 2026`.
 fn full_date(date: Date) -> String {
-    const WEEKDAYS: [&str; 7] = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-    ];
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     let (year, month, day) = date.ymd();
     format!(
         "{}, {} {day}, {year}",
-        WEEKDAYS[date.weekday() as usize],
-        MONTHS[month as usize - 1]
+        WEEKDAY_NAMES[date.weekday() as usize],
+        MONTH_NAMES[month as usize - 1]
     )
 }
 

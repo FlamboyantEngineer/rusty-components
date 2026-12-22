@@ -214,3 +214,55 @@ fn rc_markdown_1_parses_once_and_frees_when_hidden() {
     assert!(!std::sync::Arc::ptr_eq(&second, &returned));
     assert_eq!(returned.children, second.children);
 }
+
+// RC-MARKDOWN-2.2: the response's document carries the prefixed ids, and the document's own
+// `#slug` links, or a link to the prefixed id, scroll to the heading rather than open.
+#[test]
+fn rc_markdown_2_2_prefixes_heading_ids() {
+    const LINKED: &str = "# Guide\n\n[plain](#setup) [prefixed](#doc-setup) \
+                          [missing](#nowhere)\n\n> ## Setup\n\n- # Steps\n";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut (Vec<String>, usize)| {
+                let response = Markdown::new("doc", LINKED)
+                    .heading_id_prefix("doc-")
+                    .show(ui);
+                state.0 = list_markdown_headings(&response.document, "")
+                    .into_iter()
+                    .map(|heading| heading.id)
+                    .collect();
+                state.1 += ui.output(|output| {
+                    let opens = |command: &&egui::OutputCommand| {
+                        matches!(command, egui::OutputCommand::OpenUrl(_))
+                    };
+                    output.commands.iter().filter(opens).count()
+                });
+            },
+            (Vec::new(), 0),
+        );
+    harness.run();
+    assert_eq!(harness.state().0, ["doc-guide", "doc-setup", "doc-steps"]);
+    for (link, opened) in [("plain", 0), ("prefixed", 0), ("missing", 1)] {
+        harness.get_by_role_and_label(Role::Link, link).click();
+        harness.run();
+        assert_eq!(harness.state().1, opened, "{link}");
+    }
+}
+
+// RC-MARKDOWN-2.1: a shared document is drawn as it is, without a copy.
+#[test]
+fn rc_markdown_2_1_draws_a_shared_document() {
+    let document = std::sync::Arc::new(parse_markdown("# Guide"));
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let shown = Markdown::new("doc", &document).show(ui).document;
+        assert!(std::sync::Arc::ptr_eq(&shown, &document));
+        let prefixed = Markdown::new("other", &document)
+            .heading_id_prefix("p-")
+            .show(ui)
+            .document;
+        assert_eq!(list_markdown_headings(&prefixed, "")[0].id, "p-guide");
+    });
+    output.textures_delta.clear();
+}

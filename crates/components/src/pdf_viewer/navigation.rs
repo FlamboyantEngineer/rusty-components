@@ -80,6 +80,12 @@ pub(crate) struct Navigation {
 /// The most outline entries read, against a cycle or a runaway document.
 const MAX_OUTLINE_ITEMS: usize = 10_000;
 
+/// The most nodes and names read of the tree of named destinations, against a tree that lists its
+/// branches again and again.
+const MAX_NAME_TREE_ITEMS: usize = 200_000;
+/// How deep a destination's dictionaries are followed: PDF has one, a cycle has no end.
+const MAX_DESTINATION_DEPTH: usize = 4;
+
 /// Decodes a PDF text string: UTF-16 with its byte-order mark, UTF-8 with its mark, else
 /// `PDFDocEncoding`, read as Latin-1 (they share the printable characters that matter here).
 pub(crate) fn text_string(bytes: &[u8]) -> String {
@@ -181,14 +187,19 @@ impl<'p> Reader<'p> {
     }
 
     /// A destination given as an array, a name or a string, or a dictionary holding it in `D`.
-    fn destination(&self, object: Object<'_>) -> Option<PdfDestination> {
-        match object {
-            Object::Array(array) => self.explicit(&array),
-            Object::Name(name) => self.named.get(name.as_str()).copied(),
-            Object::String(name) => self.named.get(&text_string(name.as_bytes())).copied(),
-            Object::Dict(dict) => self.destination(dict.get::<Object<'_>>(keys::D)?),
-            _ => None,
+    fn destination(&self, mut object: Object<'_>) -> Option<PdfDestination> {
+        for _ in 0..=MAX_DESTINATION_DEPTH {
+            object = match object {
+                Object::Array(array) => return self.explicit(&array),
+                Object::Name(name) => return self.named.get(name.as_str()).copied(),
+                Object::String(name) => {
+                    return self.named.get(&text_string(name.as_bytes())).copied();
+                }
+                Object::Dict(dict) => dict.get::<Object<'_>>(keys::D)?,
+                _ => return None,
+            };
         }
+        None
     }
 
     /// The named destinations of the catalog's `Dests` dictionary and its `Names` tree.
@@ -211,7 +222,8 @@ impl<'p> Reader<'p> {
             .get::<Dict<'_>>(keys::NAMES)
             .and_then(|names| names.get::<Dict<'_>>(keys::DESTS))
         {
-            self.read_name_tree(&tree, &mut found, 0);
+            let mut budget = MAX_NAME_TREE_ITEMS;
+            self.read_name_tree(&tree, &mut found, &mut budget, 0);
         }
         self.named = found;
     }
@@ -220,6 +232,7 @@ impl<'p> Reader<'p> {
         &self,
         node: &Dict<'_>,
         found: &mut HashMap<String, PdfDestination>,
+        budget: &mut usize,
         depth: usize,
     ) {
         if depth > 32 {
@@ -227,7 +240,10 @@ impl<'p> Reader<'p> {
         }
         if let Some(names) = node.get::<Array<'_>>(keys::NAMES) {
             let mut items = names.flex_iter();
-            while let Some(key) = items.next::<hayro::hayro_syntax::object::String<'_>>() {
+            while *budget > 0
+                && let Some(key) = items.next::<hayro::hayro_syntax::object::String<'_>>()
+            {
+                *budget -= 1;
                 let Some(value) = items.next::<Object<'_>>() else {
                     break;
                 };
@@ -238,7 +254,11 @@ impl<'p> Reader<'p> {
         }
         if let Some(kids) = node.get::<Array<'_>>(keys::KIDS) {
             for kid in kids.iter::<Dict<'_>>() {
-                self.read_name_tree(&kid, found, depth + 1);
+                if *budget == 0 {
+                    return;
+                }
+                *budget -= 1;
+                self.read_name_tree(&kid, found, budget, depth + 1);
             }
         }
     }

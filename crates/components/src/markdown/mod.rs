@@ -6,7 +6,7 @@ mod headings;
 mod math;
 mod parse;
 
-use std::{hash::Hash, sync::Arc};
+use std::{borrow::Cow, hash::Hash, sync::Arc};
 
 use egui::{
     Align, CornerRadius, Id, IdSalt, Layout, OpenUrl, Rect, Response, Sense, Stroke, Ui, UiBuilder,
@@ -18,9 +18,10 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use headings::prefix_heading_ids;
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
-pub(crate) use math::{MarkdownMath, TokenMath, math_tokens};
+pub(crate) use math::{MarkdownMath, TokenMath, append_math, math_tokens};
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,
     MarkdownTable, parse_markdown,
@@ -60,8 +61,12 @@ pub enum MarkupImagePolicy {
 pub enum MarkdownSource<'a> {
     /// Markdown text.
     Text(&'a str),
-    /// A document [`parse_markdown`] returned.
+    /// A document [`parse_markdown`] returned: read and copied when it changes, which reads all
+    /// of it each frame to tell.
     Document(&'a MarkdownDocument),
+    /// A document [`parse_markdown`] returned, shared: drawn as it is, without reading it to tell
+    /// whether it changed.
+    Shared(&'a Arc<MarkdownDocument>),
 }
 
 impl<'a> From<&'a str> for MarkdownSource<'a> {
@@ -82,6 +87,12 @@ impl<'a> From<&'a MarkdownDocument> for MarkdownSource<'a> {
     }
 }
 
+impl<'a> From<&'a Arc<MarkdownDocument>> for MarkdownSource<'a> {
+    fn from(document: &'a Arc<MarkdownDocument>) -> Self {
+        Self::Shared(document)
+    }
+}
+
 /// Draws a block in place of the widget's own drawing (`renderNode`, for blocks): answers
 /// whether it drew it. Callers highlight code, draw diagrams or resolve images with it.
 pub type MarkdownRenderBlock<'r> = &'r mut dyn FnMut(&mut Ui, &MarkdownBlock) -> bool;
@@ -91,7 +102,8 @@ pub type MarkdownRenderBlock<'r> = &'r mut dyn FnMut(&mut Ui, &MarkdownBlock) ->
 pub struct MarkdownResponse {
     /// The document.
     pub response: Response,
-    /// The parsed document, for an outline ([`list_markdown_headings`]).
+    /// The parsed document, for an outline ([`list_markdown_headings`]). Its headings' ids carry
+    /// the [`Markdown::heading_id_prefix`], so list them with an empty prefix.
     pub document: Arc<MarkdownDocument>,
     /// The destination of the link clicked this frame. Links to another place open through
     /// egui's `open_url`; a `#fragment` naming one of the document's headings scrolls to it.
@@ -103,7 +115,7 @@ pub struct MarkdownResponse {
 pub struct Markdown<'a> {
     source: MarkdownSource<'a>,
     id_salt: IdSalt,
-    heading_id_prefix: Option<String>,
+    heading_id_prefix: String,
     images: MarkupImagePolicy,
     render_block: Option<MarkdownRenderBlock<'a>>,
     citations: &'a [ChatSource],
@@ -137,7 +149,6 @@ struct Context<'c, 'r> {
     theme: &'c Theme,
     id: Id,
     images: MarkupImagePolicy,
-    prefix: Option<&'c str>,
     render_block: Option<&'c mut MarkdownRenderBlock<'r>>,
     scroll_to: Option<String>,
     clicked: Option<String>,
@@ -171,7 +182,7 @@ impl<'a> Markdown<'a> {
         Self {
             source: source.into(),
             id_salt: IdSalt::new(id_salt),
-            heading_id_prefix: None,
+            heading_id_prefix: String::new(),
             images: MarkupImagePolicy::Show,
             render_block: None,
             citations: &[],
@@ -204,10 +215,11 @@ impl<'a> Markdown<'a> {
         self
     }
 
-    /// Prefixes the headings' ids, which `#slug` links of the document scroll to
-    /// (RC-MARKDOWN-2.2).
+    /// Prefixes the headings' ids in [`MarkdownResponse::document`], so two documents of a page
+    /// keep theirs apart. A link of the document scrolls to a heading by `#slug` or by its
+    /// prefixed id (RC-MARKDOWN-2.2).
     pub fn heading_id_prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.heading_id_prefix = Some(prefix.into());
+        self.heading_id_prefix = prefix.into();
         self
     }
 
@@ -236,15 +248,22 @@ impl<'a> Markdown<'a> {
         crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(("rusty-markdown", &self.id_salt));
-        let document = self.document(ui, id);
+        // The tokens of a text, in the order their markers number them.
+        let listed = match self.source {
+            MarkdownSource::Text(text) => list_text_tokens(text, self.tokens),
+            MarkdownSource::Document(_) | MarkdownSource::Shared(_) => Vec::new(),
+        };
+        let document = self.document(ui, id, &listed);
         let mut state: State = ui.data(|data| data.get_temp(id)).unwrap_or_default();
-        let pills = self.pills();
-        let chips = self.chips();
+        let pills = listed
+            .iter()
+            .map(|token| (token_label(token), token.kind))
+            .collect();
+        let chips = self.chips(&listed);
         let mut context = Context {
             theme: &theme,
             id,
             images: self.images,
-            prefix: self.heading_id_prefix.as_deref(),
             render_block: self.render_block.as_mut(),
             scroll_to: state.scroll_to.take(),
             clicked: None,
@@ -268,7 +287,7 @@ impl<'a> Markdown<'a> {
         if let Some(href) = &clicked {
             if let Some(heading) = href
                 .strip_prefix('#')
-                .and_then(|fragment| heading_named(&document, fragment))
+                .and_then(|fragment| heading_named(&document, &self.heading_id_prefix, fragment))
             {
                 scroll_to = Some(heading);
                 ui.ctx().request_repaint();
@@ -291,60 +310,71 @@ impl<'a> Markdown<'a> {
         }
     }
 
-    /// The tokens' chips, in the order their markers number them: the label a record reference
-    /// shows and its presentation, when the host gives one.
-    fn chips(&self) -> Vec<Option<(String, MessageReferencePresentation)>> {
-        match self.source {
-            MarkdownSource::Text(text) => list_text_tokens(text, self.tokens)
-                .into_iter()
-                .map(|token| {
-                    let presentation = resolve_reference(self.references, token)?;
-                    let label = presentation.label.clone().unwrap_or(token.label.clone());
-                    Some((label, presentation))
-                })
-                .collect(),
-            MarkdownSource::Document(_) => Vec::new(),
-        }
-    }
-
-    /// The tokens' pills, in the order their markers number them.
-    fn pills(&self) -> Vec<(String, TokenKind)> {
-        match self.source {
-            MarkdownSource::Text(text) => list_text_tokens(text, self.tokens)
-                .into_iter()
-                .map(|token| (token_label(token), token.kind))
-                .collect(),
-            MarkdownSource::Document(_) => Vec::new(),
-        }
-    }
-
-    /// The parsed document, kept in the shared memo while the text and its tokens (or the
-    /// caller's document) stay the same, and freed once the widget is no longer drawn.
-    fn document(&self, ui: &Ui, id: Id) -> Arc<MarkdownDocument> {
-        let parse = || {
-            Arc::new(match self.source {
-                MarkdownSource::Text(text) if !self.tokens.is_empty() => parse_markdown(
-                    &write_token_source(text, &list_text_tokens(text, self.tokens)),
-                ),
-                MarkdownSource::Text(text) => parse_markdown(text),
-                MarkdownSource::Document(document) => document.clone(),
+    /// The listed tokens' chips: the label a record reference shows and its presentation, when
+    /// the host gives one.
+    fn chips(
+        &self,
+        listed: &[&MessageToken],
+    ) -> Vec<Option<(String, MessageReferencePresentation)>> {
+        listed
+            .iter()
+            .map(|token| {
+                let presentation = resolve_reference(self.references, token)?;
+                let label = presentation.label.clone().unwrap_or(token.label.clone());
+                Some((label, presentation))
             })
+            .collect()
+    }
+
+    /// The parsed document with its headings' ids prefixed, kept in the shared memo while the
+    /// text and its tokens (or the caller's document) and the prefix stay the same, and freed
+    /// once the widget is no longer drawn.
+    fn document(&self, ui: &Ui, id: Id, listed: &[&MessageToken]) -> Arc<MarkdownDocument> {
+        let prefix = self.heading_id_prefix.as_str();
+        let prefixed = |mut document: MarkdownDocument| {
+            prefix_heading_ids(&mut document, prefix);
+            Arc::new(document)
         };
         let id = id.with("document");
+        let kept = |document: &MarkdownDocument| {
+            memo(ui.ctx(), id, &(1, document, prefix), || {
+                prefixed(document.clone())
+            })
+        };
         match self.source {
-            MarkdownSource::Text(text) => memo(ui.ctx(), id, &(0, text, self.tokens), parse),
-            MarkdownSource::Document(document) => memo(ui.ctx(), id, &(1, document), parse),
+            MarkdownSource::Text(text) => {
+                memo(ui.ctx(), id, &(0, text, self.tokens, prefix), || {
+                    prefixed(if listed.is_empty() {
+                        parse_markdown(text)
+                    } else {
+                        parse_markdown(&write_token_source(text, listed))
+                    })
+                })
+            }
+            MarkdownSource::Shared(document) if prefix.is_empty() => Arc::clone(document),
+            MarkdownSource::Shared(document) => kept(document),
+            MarkdownSource::Document(document) => kept(document),
         }
     }
 }
 
-/// The id of the heading a fragment names, as written or percent-decoded once.
-fn heading_named(document: &MarkdownDocument, fragment: &str) -> Option<String> {
+/// The id of the heading a fragment names, as written or percent-decoded once, with the
+/// document's prefix or without it.
+fn heading_named(document: &MarkdownDocument, prefix: &str, fragment: &str) -> Option<String> {
     let decoded = percent_decode(fragment);
-    list_markdown_headings(document, "")
-        .into_iter()
-        .find(|heading| heading.id == fragment || heading.id == decoded)
-        .map(|heading| heading.id)
+    let headings = list_markdown_headings(document, "");
+    let find = |named: &dyn Fn(&str) -> bool| {
+        headings
+            .iter()
+            .find(|heading| named(&heading.id))
+            .map(|heading| heading.id.clone())
+    };
+    // The document's own links are written without the prefix its host adds.
+    find(&|id| {
+        id.strip_prefix(prefix)
+            .is_some_and(|slug| slug == fragment || slug == decoded)
+    })
+    .or_else(|| find(&|id| id == fragment || id == decoded))
 }
 
 /// `%XX` escapes decoded once, as UTF-8; a malformed escape is left as written.
@@ -416,18 +446,12 @@ fn draw_blocks(
         if let Some(previous) = below {
             ui.add_space(f32::max(previous, top));
         }
-        draw_block(ui, context, block, tight, depth);
+        draw_block(ui, context, block, depth);
         below = Some(bottom);
     }
 }
 
-fn draw_block(
-    ui: &mut Ui,
-    context: &mut Context<'_, '_>,
-    block: &MarkdownBlock,
-    tight: bool,
-    depth: usize,
-) {
+fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock, depth: usize) {
     if let Some(render) = context.render_block.as_mut()
         && render(ui, block)
     {
@@ -449,7 +473,7 @@ fn draw_block(
             let response = draw_inlines(ui, context, children, size, 1.25, base);
             // The label is built only when the accessibility tree asks for it.
             response.widget_info(|| {
-                let label = restore_pill_text(&markdown_plain_text(children), &context.pills);
+                let label = restore_pill_text(markdown_plain_text(children), &context.pills);
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
@@ -459,7 +483,6 @@ fn draw_block(
                 ui.scroll_to_rect(response.rect, Some(Align::Min));
                 context.scroll_to = None;
             }
-            let _ = context.prefix;
         }
         MarkdownBlock::Paragraph(children) => {
             let response = draw_inlines(
@@ -471,7 +494,7 @@ fn draw_block(
                 InlineStyle::default(),
             );
             response.widget_info(|| {
-                let label = restore_pill_text(&markdown_plain_text(children), &context.pills)
+                let label = restore_pill_text(markdown_plain_text(children), &context.pills)
                     .replace('\n', " ");
                 WidgetInfo::labeled(Role::Paragraph, true, label)
             });
@@ -509,7 +532,6 @@ fn draw_block(
             ui.add(Separator::horizontal());
         }
     }
-    let _ = tight;
 }
 
 /// `.ui-markdown__code-block`: the code on the surface, monospace, scrolling sideways.
@@ -546,10 +568,9 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
                     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
                     ui.painter().galley(rect.min, galley, theme.text());
-                    let code = code.to_owned();
                     response.widget_info(|| {
                         let mut info = WidgetInfo::labeled(Role::Code, true, "");
-                        info.current_text_value = Some(code.clone());
+                        info.current_text_value = Some(code.to_owned());
                         info
                     });
                 });
@@ -594,7 +615,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             let label = match blocks.first() {
                 Some(MarkdownBlock::Paragraph(children)) => {
                     blocks = &blocks[1..];
-                    restore_pill_text(&markdown_plain_text(children), &context.pills)
+                    restore_pill_text(markdown_plain_text(children), &context.pills)
                         .replace('\n', " ")
                 }
                 _ => String::new(),
@@ -642,15 +663,11 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
             Some(MarkdownAlign::End) => ColumnAlign::End,
             Some(MarkdownAlign::Start) | None => ColumnAlign::Start,
         };
-        ProseColumn::new(restore_pill_text(
-            &markdown_plain_text(cell),
-            &context.pills,
-        ))
-        .align(align)
+        ProseColumn::new(restore_pill_text(markdown_plain_text(cell), &context.pills)).align(align)
     });
     let rows = table.rows.iter().map(|row| {
         ProseRow::new(row.iter().map(|cell| {
-            restore_pill_text(&markdown_plain_text(cell), &context.pills).replace('\n', " ")
+            restore_pill_text(markdown_plain_text(cell), &context.pills).replace('\n', " ")
         }))
     });
     let prose = ProseTable::new(columns).rows(rows);
@@ -697,7 +714,6 @@ fn draw_inlines(
 ) -> Response {
     let pieces = layout_inlines(ui, context, nodes, size, line_height, base);
     let width = ui.available_width();
-    let top = ui.cursor().min;
     let mut response = None;
     for piece in pieces {
         match piece {
@@ -775,18 +791,21 @@ fn draw_inlines(
     }
     response.unwrap_or_else(|| {
         let (_, empty) = ui.allocate_exact_size(vec2(width, size * line_height), Sense::hover());
-        let _ = top;
         empty
     })
 }
 
-/// Code with its token markers written back as the pills' text.
-fn restore_pill_text(code: &str, pills: &[(String, TokenKind)]) -> String {
+/// Text with its token markers written back as the pills' text.
+fn restore_pill_text<'t>(
+    text: impl Into<Cow<'t, str>>,
+    pills: &[(String, TokenKind)],
+) -> Cow<'t, str> {
+    let text = text.into();
     if pills.is_empty() {
-        return code.to_owned();
+        return text;
     }
     let labels: Vec<String> = pills.iter().map(|(label, _)| label.clone()).collect();
-    restore_token_labels(code, &labels)
+    Cow::Owned(restore_token_labels(&text, &labels))
 }
 
 /// The href that marks a citation link, which only this widget makes: `cite:` and the number.
@@ -808,7 +827,6 @@ fn layout_inlines(
     base: InlineStyle,
 ) -> Vec<Piece> {
     let theme = context.theme;
-    let tokens = theme.tokens;
     let text_color = ui
         .style()
         .visuals
@@ -891,7 +909,7 @@ fn layout_inlines(
         };
         match node {
             MarkdownInline::Text(text) => {
-                let text: std::borrow::Cow<'_, str> = if text.contains('\n') {
+                let text: Cow<'_, str> = if text.contains('\n') {
                     text.replace('\n', " ").into()
                 } else {
                     text.as_str().into()
@@ -926,7 +944,7 @@ fn layout_inlines(
                                     Some(typeset) => rooms.push(math::append_room(
                                         ui,
                                         id.with("laid"),
-                                        (typeset, token),
+                                        (&typeset, token),
                                         (&mut job, &mut chars),
                                         &format(style, false),
                                     )),
@@ -1031,7 +1049,7 @@ fn layout_inlines(
             }
             MarkdownInline::InlineCode(code) => {
                 // `.ui-markdown__code { padding: 0.1em 0.35em }`, as thin spaces either side.
-                let code = restore_pill_text(code, &context.pills);
+                let code = restore_pill_text(code.as_str(), &context.pills);
                 let padded = format!("\u{2009}{code}\u{2009}");
                 append(
                     &mut job,
@@ -1173,6 +1191,5 @@ fn layout_inlines(
             rooms,
         }));
     }
-    let _ = tokens;
     pieces
 }

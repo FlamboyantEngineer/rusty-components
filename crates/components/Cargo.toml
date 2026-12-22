@@ -17,8 +17,9 @@ unicode-general-category = "1"
 # A search pane cuts its snippets at word and grapheme boundaries.
 unicode-segmentation = "1"
 # A time zone field lists the IANA zones and their offsets; chat and filters read dates in a
-# zone. The database is bundled (`time-zones`) or read from the system (`system-time-zones`).
-jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform"] }
+# zone, the system's by default (`tz-system`, on the web `js`). The database is bundled
+# (`time-zones`) or read from the system (`system-time-zones`).
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform", "tz-system", "js"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 # The emoji picker draws the color Twemoji images (graphics CC-BY 4.0, Twitter and contributors),
 # decoded from PNG.
@@ -36,10 +37,9 @@ pulldown-latex = { version = "0.8", optional = true }
 # Markdown reads CommonMark with tables, task lists and strikethrough, without HTML output.
 pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 # The PDF viewer parses and renders pages in pure Rust (also on the web): hayro draws a page to
-# pixels, hayro-interpret reads its glyphs for the text layer, hayro-syntax its links and outline.
+# pixels, and the hayro-interpret and hayro-syntax it exports read the glyphs for the text layer, the
+# links and the outline.
 hayro = { version = "0.10", optional = true }
-hayro-interpret = { version = "0.10", optional = true }
-hayro-syntax = { version = "0.10", optional = true }
 # A code editor keeps the indentation on Enter, Tab, Shift+Tab, Backspace and closing brackets.
 alumina-code = { version = "=0.1.1", optional = true }
 # The rich text editor runs on the canvist engine (Unlicense): its ProseMirror-shaped document
@@ -63,9 +63,20 @@ wasm-bindgen = { version = "0.2", optional = true }
 
 [features]
 default = [
-  "rich-text", "math", "code", "conversation", "time-zones", "geist", "fallback-fonts",
-  "monochrome-emoji", "color-emoji", "system-emoji", "pdf",
+  "charts", "data-views", "canvas", "compare", "codes", "rich-text", "math", "code",
+  "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "color-emoji", "system-emoji", "pdf",
 ]
+# Bar, line, scatter, donut and event charts, sparklines, the heatmap and linked line charts.
+charts = []
+# Table, pivot table, timeline, calendar, board, dashboard grid, filter bar and condition builder,
+# facet and transfer lists, relation matrix and columns, and the time zone field.
+data-views = ["dep:jiff"]
+# Diagram canvas, state machine views, annotation layer, image hotspots and signature pad.
+canvas = []
+# Text, tree, block and redline comparison, the merge view, and the diffs behind them.
+compare = []
+# QR codes and barcodes.
+codes = []
 # The rich text editor, on the canvist engine.
 rich-text = ["dep:canvist", "dep:serde_json"]
 # The math preview, typesetting LaTeX.
@@ -73,16 +84,17 @@ math = ["dep:pulldown-latex"]
 # Code blocks, the code editor and its JSON editing, and the expression field.
 code = ["dep:regex-automata", "dep:alumina-code", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message
-# scrollers. Chat draws fenced code and tool calls with the code widgets.
-# The history menu also needs a wall clock when the host omits now on the web.
-conversation = ["code", "dep:pulldown-cmark", "jiff/js"]
-# Bundles the IANA time zone database (about 0.2 MB) on every platform, so zone names resolve the
-# same on every desktop and on the web. The web and Windows bundle it in any case.
-time-zones = ["jiff/tzdb-bundle-always"]
+# scrollers. Chat draws fenced code and tool calls with the code widgets, and a change to a file
+# with the text diff.
+conversation = ["code", "compare", "dep:pulldown-cmark", "dep:jiff"]
+# Bundles the IANA time zone database (about 0.2 MB) on every platform for the widgets that read
+# zones (`data-views`, `conversation`), so zone names resolve the same on every desktop and on the
+# web. The web and Windows bundle it in any case.
+time-zones = ["jiff?/tzdb-bundle-always"]
 # Reads the system's time zone database on Unix (/usr/share/zoneinfo) instead: turn `time-zones`
 # off with it, since the system's database wins where it exists. With neither on, a Unix desktop
 # knows only UTC.
-system-time-zones = ["jiff/tzdb-zoneinfo"]
+system-time-zones = ["jiff?/tzdb-zoneinfo"]
 # Embeds and installs Geist and Geist Mono (about 0.5 MB).
 geist = ["rusty-theme/geist"]
 # egui's fallback text fonts, Hack and Ubuntu Light (about 0.7 MB), for code points the theme's
@@ -92,7 +104,7 @@ fallback-fonts = ["rusty-theme/fallback-fonts"]
 # drawing use.
 monochrome-emoji = ["egui/monochrome_emoji_fonts"]
 # The PDF viewer, rendered by hayro with its embedded standard fonts and CMaps.
-pdf = ["dep:hayro", "dep:hayro-interpret", "dep:hayro-syntax"]
+pdf = ["dep:hayro"]
 # Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
 # draws the font's monochrome glyphs.
 color-emoji = ["dep:twemoji-assets", "dep:image"]
@@ -101,131 +113,6 @@ color-emoji = ["dep:twemoji-assets", "dep:image"]
 system-emoji = ["dep:fontdb", "dep:swash", "dep:web-sys", "dep:wasm-bindgen"]
 # Keeps split view and dock panel state in egui's persisted memory, which eframe saves.
 persistence = ["egui/persistence", "dep:serde"]
-
-# Tests of the widgets behind a feature run only with it (the defaults turn every one on).
-[[test]]
-name = "chat"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_controller"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_activity"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_list"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_message_actions"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_model_picker"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_parts"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_math"
-required-features = ["conversation", "math"]
-
-[[test]]
-name = "message_reference"
-required-features = ["conversation"]
-
-[[test]]
-name = "message_reference_link"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_question"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_stream"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_tool_call"
-required-features = ["conversation"]
-
-[[test]]
-name = "chat_transcript"
-required-features = ["conversation"]
-
-[[test]]
-name = "comment_composer"
-required-features = ["conversation"]
-
-[[test]]
-name = "comment_images"
-required-features = ["conversation"]
-
-[[test]]
-name = "comment_thread"
-required-features = ["conversation"]
-
-[[test]]
-name = "comment_math"
-required-features = ["conversation", "math"]
-
-[[test]]
-name = "markdown"
-required-features = ["conversation"]
-
-[[test]]
-name = "message_composer"
-required-features = ["conversation"]
-
-[[test]]
-name = "composer_insertions"
-required-features = ["conversation"]
-
-[[test]]
-name = "composer_hooks"
-required-features = ["conversation"]
-
-[[test]]
-name = "message_scroller"
-required-features = ["conversation"]
-
-[[test]]
-name = "code_block"
-required-features = ["code"]
-
-[[test]]
-name = "code_editor"
-required-features = ["code"]
-
-[[test]]
-name = "code_field"
-required-features = ["code"]
-
-[[test]]
-name = "expression_field"
-required-features = ["code"]
-
-[[test]]
-name = "math_preview"
-required-features = ["math"]
-
-[[test]]
-name = "rich_text_blocks"
-required-features = ["rich-text"]
-
-[[test]]
-name = "rich_text_editor"
-required-features = ["rich-text"]
-
-[[test]]
-name = "rich_text_export"
-required-features = ["rich-text"]
 
 [dev-dependencies]
 # The test harness is the host when the components supply no fonts.

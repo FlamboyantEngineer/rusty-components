@@ -3,11 +3,12 @@
 //! `FloatingToolbar`).
 
 use egui::{
-    Context, Frame, Id, Key, LayerId, Margin, Modifiers, Order, Rect, Response, Sense, Stroke, Ui,
+    Context, Frame, Id, Key, LayerId, Margin, Modifiers, Order, Rect, Response, Sense, Ui,
     WidgetInfo, accesskit::Role,
 };
 use rusty_theme::Theme;
 
+use crate::common::raised_frame;
 use crate::overlay::{Float, Placement, PlacementAlign};
 
 /// What the toolbar remembers between frames.
@@ -177,12 +178,11 @@ impl FloatingToolbar {
 
 /// `.ui-floating-toolbar`: raised, bordered, `--ref-radius`, the shadow, `padding: 2px 4px`.
 fn toolbar_frame(theme: &Theme) -> Frame {
-    Frame::new()
-        .fill(theme.raised())
-        .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(rusty_theme::radius(theme.tokens.radius))
-        .shadow(rusty_theme::shadow(theme))
-        .inner_margin(Margin::symmetric(4, 2))
+    raised_frame(
+        theme,
+        rusty_theme::radius(theme.tokens.radius),
+        Margin::symmetric(4, 2),
+    )
 }
 
 /// Whether the focused widget was drawn on `layer`.

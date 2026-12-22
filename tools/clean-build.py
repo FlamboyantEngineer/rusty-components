@@ -24,8 +24,9 @@ EVIDENCE = STATE / "preview-inputs"
 MANIFESTS = {ROOT / p for p in (
     "Cargo.toml", "crates/theme/Cargo.toml", "crates/components/Cargo.toml", "labs/Cargo.toml")}
 COMMANDS = {"build", "check", "clippy", "test", "run", "bench", "doc", "rustc", "rustdoc"}
-FEATURES = ("rich-text math code conversation time-zones geist fallback-fonts "
-            "monochrome-emoji color-emoji system-emoji pdf persistence system-time-zones").split()
+FEATURES = ("charts data-views canvas compare codes rich-text math code conversation "
+            "time-zones geist fallback-fonts monochrome-emoji color-emoji system-emoji pdf "
+            "persistence system-time-zones").split()
 NATIVE_LOCKS = {".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"}
 TRIPLE = re.compile(r"[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)?(?:-[a-zA-Z0-9_.]+){2,}"
                     r"|wasm(?:32|64)(?:v1)?-(?:wasi(?:p\d+)?|none)")
@@ -501,7 +502,7 @@ def web(args, proof=False):
         require(shutil.which("wasm-opt"), "--wasm-opt needs binaryen's wasm-opt on PATH")
     dest = OUT / triple / profile / "bundle" if proof else ROOT / "dist" / "web"
     safe_chain(dest)
-    stage(["rustc", "--manifest-path", ROOT / "Cargo.toml", "-p", "rusty-labs", "--lib",
+    stage(["rustc", "--locked", "--manifest-path", ROOT / "Cargo.toml", "-p", "rusty-labs", "--lib",
            "--profile", profile, "--target", triple, "--crate-type", "cdylib"], cwd=ROOT)
     dest.mkdir(parents=True, exist_ok=True)
     for name in ("rusty_labs.js", "rusty_labs_bg.wasm", "index.html"):
@@ -520,20 +521,24 @@ def web(args, proof=False):
 
 
 def batch(name):
+    wasm = ["--target", "wasm32-unknown-unknown"]
+    deny = ["--", "-D", "warnings"]
     if name == "lint":
-        return [["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
-                ["clippy", "-p", "rusty-components", "--lib", "--features", "persistence",
-                 "--", "-D", "warnings"],
-                ["clippy", "-p", "rusty-components", "--no-default-features",
-                 "--all-targets", "--", "-D", "warnings"],
-                *[["clippy", "-p", "rusty-components", "--lib", "--no-default-features",
-                   "--features", f, "--", "-D", "warnings"] for f in FEATURES]]
+        components = ["clippy", "--locked", "-p", "rusty-components"]
+        return [["clippy", "--locked", "--workspace", "--all-targets", *deny],
+                [*components, "--lib", "--features", "persistence", *deny],
+                [*components, "--no-default-features", "--all-targets", *deny],
+                *[[*components, "--lib", "--no-default-features", "--features", f, *deny]
+                  for f in FEATURES],
+                # The web's own code: the canvas emoji and the labs' entry.
+                [*components, "-p", "rusty-labs", "--lib", *wasm, *deny],
+                [*components, "--lib", "--no-default-features", *wasm, *deny]]
     if name == "verify":
-        return [["test", "--workspace"],
-                ["build", "--workspace", "--examples"],
-                ["build", "-p", "rusty-labs", "--bin", "rusty-labs"],
-                ["build", "-p", "rusty-labs", "--lib", "--target", "wasm32-unknown-unknown"],
-                ["test", "-p", "rusty-components", "--no-default-features"]]
+        return [["test", "--locked", "--workspace"],
+                ["build", "--locked", "-p", "rusty-labs", "--bin", "rusty-labs"],
+                ["build", "--locked", "-p", "rusty-labs", "--lib", *wasm],
+                ["test", "--locked", "-p", "rusty-components", "-p", "rusty-theme",
+                 "--no-default-features"]]
     return None
 
 

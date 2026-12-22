@@ -18,6 +18,8 @@ pub use part::{
     ToolGrouping,
 };
 
+#[cfg(feature = "math")]
+use crate::common::memory::memo;
 use crate::{
     AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
     ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock, Denial, Glyph,
@@ -589,9 +591,13 @@ impl Drawer<'_, '_> {
             ChatTextFormat::Plain => plain_text(ui, part, self.references),
             ChatTextFormat::Markdown => {
                 #[cfg(feature = "math")]
-                let found = self
-                    .math
-                    .then(|| crate::markdown::math_tokens(&part.text, &part.tokens));
+                let found = self.math.then(|| {
+                    // The math is found once while the text stays as it is.
+                    let id = ui.make_persistent_id("text-math");
+                    memo(ui.ctx(), id, &(&part.text, &part.tokens), || {
+                        std::sync::Arc::new(crate::markdown::math_tokens(&part.text, &part.tokens))
+                    })
+                });
                 #[cfg(feature = "math")]
                 let tokens: &[MessageToken] = found.as_ref().map_or(&part.tokens, |f| &f.tokens);
                 #[cfg(not(feature = "math"))]
@@ -600,10 +606,13 @@ impl Drawer<'_, '_> {
                     let _ = self.math;
                     &part.tokens
                 };
-                let labels: Vec<String> = list_text_tokens(&part.text, tokens)
-                    .into_iter()
-                    .map(token_label)
-                    .collect();
+                // Only code blocks read them.
+                let labels = std::cell::LazyCell::new(|| -> Vec<String> {
+                    list_text_tokens(&part.text, tokens)
+                        .into_iter()
+                        .map(token_label)
+                        .collect()
+                });
                 let apply = self.apply.clone();
                 let mut applied = None;
                 let mut block_index = 0;
@@ -612,12 +621,16 @@ impl Drawer<'_, '_> {
                         return false;
                     };
                     block_index += 1;
-                    let code = restore_token_labels(text, &labels);
-                    let code = code.strip_suffix('\n').unwrap_or(&code).to_owned();
+                    let restored = if labels.is_empty() {
+                        Cow::Borrowed(text.as_str())
+                    } else {
+                        Cow::Owned(restore_token_labels(text, &labels))
+                    };
+                    let code = restored.strip_suffix('\n').unwrap_or(&restored);
                     let plain = language
                         .as_deref()
                         .is_none_or(|language| matches!(language, "text" | "txt" | "plain"));
-                    let mut view = CodeBlock::new(&code)
+                    let mut view = CodeBlock::new(code)
                         .id_salt(("fence", block_index))
                         .wrap(plain)
                         .in_reply();
@@ -631,7 +644,7 @@ impl Drawer<'_, '_> {
                         applied = Some(AppliedCode {
                             code: value,
                             part: ChatCodePart {
-                                code: code.clone(),
+                                code: code.to_owned(),
                                 language: language.clone(),
                                 ..ChatCodePart::default()
                             },

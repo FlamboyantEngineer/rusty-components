@@ -373,7 +373,7 @@ impl<'a> CodeEditor<'a> {
             *self.value = edit::normalize_line_breaks(self.value);
         }
         let mut memory = Memory::load(ui, id);
-        let hash = hash_of(self.value.as_str());
+        let hash = egui::util::hash(self.value.as_str());
         if memory.hash != Some(hash) {
             // Replaced from outside: the closers the editor inserted are forgotten.
             memory.closers.clear();
@@ -749,7 +749,7 @@ impl<'a> CodeEditor<'a> {
         {
             response.mark_changed();
         }
-        memory.hash = Some(hash_of(self.value.as_str()));
+        memory.hash = Some(egui::util::hash(self.value.as_str()));
         memory.store(ui, id);
         CodeEditorResponse {
             changed: response.changed(),
@@ -1130,12 +1130,6 @@ fn changed_range(old: &str, new: &str) -> (Range<usize>, usize) {
         suffix -= 1;
     }
     (prefix..new.len() - suffix, old.len() - suffix)
-}
-
-fn hash_of(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
 }
 
 /// Selects `selection` (bytes of `text`) in the text area `text_id`, recording the text before

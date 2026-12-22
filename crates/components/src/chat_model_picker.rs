@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Badge, Button, Glyph, Menu, MenuItem, Tone, Variant, chat_effort_slider::EffortSlider,
-    menu::show_menu_closing, strings,
+    common::memory, menu::show_menu_closing, strings,
 };
 
 /// A short mark beside a model's or an effort's name in the menu, such as "New" or
@@ -465,7 +465,7 @@ impl<'a> ChatModelPicker<'a> {
         let mut out = ChatModelPickerResponse::default();
         let id = ui.make_persistent_id(self.id_salt);
         let stored_id = Id::unique(("chat-model-picker-choice", &self.persist_key)).with(id);
-        let mut stored = load(ui, stored_id, self.persist_key.is_some());
+        let mut stored = memory::load_kept::<Stored>(ui.ctx(), stored_id).unwrap_or_default();
         let request_id = id.with("requested");
         let mut requested: Option<Requested> = ui.data(|d| d.get_temp(request_id)).flatten();
 
@@ -599,7 +599,7 @@ impl<'a> ChatModelPicker<'a> {
         if out.model.as_deref() != Some(model.id.as_str()) || out.effort_changed.is_some() {
             ui.ctx().request_repaint();
         }
-        save(ui, stored_id, self.persist_key.is_some(), &stored);
+        memory::store_kept(ui.ctx(), stored_id, stored, self.persist_key.is_some());
         ui.data_mut(|d| d.insert_temp(request_id, requested));
         out.response = Some(response);
         out
@@ -948,29 +948,4 @@ fn trigger_text(theme: &Theme, model: &str, effort: Option<&str>) -> LayoutJob {
         job.append(effort, 0.0, format(font(Weight::Regular), theme.muted()));
     }
     job
-}
-
-/// The held choice under `id`.
-fn load(ui: &Ui, id: Id, persisted: bool) -> Stored {
-    #[cfg(feature = "persistence")]
-    if persisted {
-        return ui
-            .data_mut(|d| d.get_persisted::<Stored>(id))
-            .unwrap_or_default();
-    }
-    let _ = persisted;
-    ui.data(|d| d.get_temp::<Stored>(id)).unwrap_or_default()
-}
-
-/// Keeps the held choice under `id`.
-fn save(ui: &Ui, id: Id, persisted: bool, stored: &Stored) {
-    ui.data_mut(|d| {
-        #[cfg(feature = "persistence")]
-        if persisted {
-            d.insert_persisted(id, stored.clone());
-            return;
-        }
-        let _ = persisted;
-        d.insert_temp(id, stored.clone());
-    });
 }

@@ -5,6 +5,7 @@ mod model;
 
 use crate::fit::{Typeahead, TypeaheadFold};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FontSelection, Id, Key, Modifiers, Rect, Response, Role, ScrollArea,
@@ -15,14 +16,16 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Glyph, MenuEntry, SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, galley, paint_focus_inset},
+    common::{focus_visible, galley, memory::memo, paint_focus_inset},
     feedback::{EmptyState, EmptyVariant, InlineError},
     menu::{context_menu, context_menu_shortcut, keyed_context_menu, keyed_context_menu_id},
     menu_entries::show_entries_with_focus,
 };
 
 pub use model::RevealMiss;
-use model::{Visit, filter_shown, indeterminate, match_ancestors, preorder, propagate, sections};
+use model::{
+    Filtered, Visit, filter_shown, indeterminate, match_ancestors, preorder, propagate, sections,
+};
 
 /// Seconds within which typed letters search together.
 const TYPEAHEAD_SECONDS: f64 = crate::fit::TYPEAHEAD_PAUSE;
@@ -525,7 +528,15 @@ impl<'a> Tree<'a> {
         }
         // The filter opens the ancestors of its matches; its own expansion ends with the query.
         let filter = self.filter.trim().to_owned();
-        let shown = filter_shown(&visits, &filter);
+        // Matched once while the filter and the nodes' texts stay the same.
+        let shown = (!filter.is_empty())
+            .then(|| {
+                let inputs = (&filter, Filtered(&visits));
+                memo(ui.ctx(), id.with("shown"), &inputs, || {
+                    filter_shown(&visits, &filter).map(Arc::new)
+                })
+            })
+            .flatten();
         if shown.is_some() {
             if memory.filter.as_deref() != Some(filter.as_str()) {
                 memory.filter = Some(filter.clone());
@@ -547,7 +558,7 @@ impl<'a> Tree<'a> {
             reveal: None,
             focused: None,
         };
-        let lines = self.lines(&visits, shown.as_ref(), state, &memory);
+        let lines = self.lines(&visits, shown.as_deref(), state, &memory);
         let rows: Vec<usize> = lines
             .iter()
             .filter_map(|line| match line {
@@ -592,7 +603,7 @@ impl<'a> Tree<'a> {
                     }
                     Ok(())
                 }
-                None => Err(miss(&visits, shown.as_ref(), target)),
+                None => Err(miss(&visits, shown.as_deref(), target)),
             });
         }
         let pending_index = memory.pending_focus.as_ref().and_then(|pending| {

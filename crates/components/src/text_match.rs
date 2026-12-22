@@ -272,14 +272,25 @@ pub fn find_term_ranges<S: AsRef<str>>(
 /// Whether every term occurs in `text`; no terms means no filter, so every text matches, and an
 /// empty term matches nothing (RC-TEXT-MATCH-1.2).
 pub fn text_matches_terms<S: AsRef<str>>(text: &str, terms: &[S], options: MatchOptions) -> bool {
+    terms_matcher(terms, options)(text)
+}
+
+/// [`text_matches_terms`] for many texts: the terms are folded once.
+pub(crate) fn terms_matcher<S: AsRef<str>>(
+    terms: &[S],
+    options: MatchOptions,
+) -> impl Fn(&str) -> bool {
     let terms = folded_terms(terms, options);
-    if terms.iter().any(|(_, term)| term.is_empty()) {
-        return false;
+    let matchable = terms.iter().all(|(_, term)| !term.is_empty());
+    move |text| {
+        if !matchable {
+            return false;
+        }
+        let folded = Folded::new(text, options);
+        terms
+            .iter()
+            .all(|(_, term)| next_hit(&folded, text, term, 0, options).is_some())
     }
-    let folded = Folded::new(text, options);
-    terms
-        .iter()
-        .all(|(_, term)| next_hit(&folded, text, term, 0, options).is_some())
 }
 
 /// A query that [`TextMatch`] labels mark: its terms and how they match. Publish it to a region

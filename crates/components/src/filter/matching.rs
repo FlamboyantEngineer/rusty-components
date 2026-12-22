@@ -361,6 +361,16 @@ mod tests {
         }
     }
 
+    // RC-FILTER-BAR-3.2: the default zone is the system's, which jiff reads only with its
+    // `tz-system` feature. Naming the zone keeps the test off the host's own.
+    #[cfg(unix)]
+    #[test]
+    fn the_system_zone_is_readable() {
+        let zone = jiff::tz::TimeZone::try_system_with_tz_env(Some(b"Asia/Tokyo"))
+            .expect("jiff reads the system's zone");
+        assert_eq!(zone.iana_name(), Some("Asia/Tokyo"));
+    }
+
     #[test]
     fn folding_drops_case_and_accents() {
         assert_eq!(fold("Café"), "cafe");

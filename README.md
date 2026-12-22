@@ -134,7 +134,7 @@ rusty-components = { git = "…", default-features = false, features = ["geist",
 ```
 
 Measured with a minimal eframe app (release, stripped, x86-64 Linux; egui alone is 12.6 MB and
-251 crates). One `Button` with no features costs 0.5 MB and 6 crates; with every default
+251 crates). One `Button` with no features costs 0.5 MB and 5 crates; with every default
 feature 2.2 MB and 116 crates. Showing Markdown with the defaults costs 9.6 MB, of which 4.9 MB
 are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
 
@@ -145,17 +145,23 @@ are the Twemoji images: an app that leaves out `color-emoji` draws emoji with th
 | `monochrome-emoji` | egui's emoji fonts, for the monochrome emoji drawing | | 0.74 MB |
 | `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, image | 4.9 MB once emoji are drawn |
 | `system-emoji` | emoji drawn with the system's color emoji font | fontdb, swash | 9 crates |
-| `rich-text` | the rich text editor | canvist, serde_json | 57 crates |
+| `charts` | the charts, sparklines, heatmap and linked line charts | | |
+| `data-views` | table, pivot table, timeline, calendar, board, dashboard grid, filter bar, condition builder, facet and transfer lists, relation matrix and columns, time zone field | jiff | 2 crates |
+| `canvas` | diagram canvas, state machine views, annotation layer, image hotspots, signature pad | | |
+| `compare` | text, tree, block and redline comparison, merge view | | |
+| `codes` | QR code, barcode | | |
+| `rich-text` | the rich text editor | canvist, serde_json | 46 crates |
 | `math` | the math preview | pulldown-latex | 2 crates |
-| `code` | code block, code editor, JSON editing, expression field | regex-automata, alumina-code, serde_json | 7 crates |
-| `conversation` | Markdown, chat, comments, composers, message scroller (with `code`) | pulldown-cmark | 9 crates; Markdown alone 1.0 MB |
-| `time-zones` | the IANA time zone database on every platform | jiff's bundle | 0.2 MB once zones are read |
-| `pdf` | the PDF viewer | hayro | 35 crates |
+| `code` | code block, code editor, JSON editing, expression field | regex-automata, alumina-code, serde_json | 8 crates |
+| `conversation` | Markdown, chat, comments, composers, message scroller (with `code` and `compare`) | pulldown-cmark, jiff | 12 crates; Markdown alone 1.0 MB |
+| `time-zones` | the IANA time zone database on every platform, for `data-views` and `conversation` | jiff's bundle | 0.2 MB once zones are read |
+| `pdf` | the PDF viewer | hayro | 39 crates |
 | `persistence` (off) | split view and dock panel sizes kept by eframe | serde | |
 | `system-time-zones` (off) | reads `/usr/share/zoneinfo` instead of bundling; use without `time-zones` | | |
 
 The linker drops widgets an app does not call, so a feature mostly costs build time until its
-widgets are used. Build the application's release binary small:
+widgets are used. `charts`, `data-views`, `canvas`, `compare` and `codes` together are a third of
+the source that an application of basic widgets would compile for nothing. Build the application's release binary small:
 
 ```toml
 [profile.release]

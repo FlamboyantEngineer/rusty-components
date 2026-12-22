@@ -14,10 +14,12 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::{
-    MathDisplay, MathElement, MathPreview, MathRenderer, MathTypeset, MessageToken, TokenKind,
+    DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathPreview, MathRenderer, MathTypeset,
+    MessageToken, TokenKind,
     chat_text_tokens::{TokenPiece, list_text_tokens, split_text_tokens},
     comment_math::{CommentMathPart, split_comment_math},
-    math_preview::{KeptLayout, MathBox, MathColors},
+    common::memory::{recall, remember},
+    math_preview::{MathBox, MathColors, is_math_too_long, lay_out},
     render_latex_math, sanitize_math_markup,
 };
 
@@ -67,31 +69,42 @@ pub(crate) fn math_tokens(text: &str, tokens: &[MessageToken]) -> MathTokens {
                 out.math.push(None);
             }
             TokenPiece::Text(run) => {
-                let mut from = at;
-                for part in split_comment_math(run) {
-                    match part {
-                        CommentMathPart::Text(text) => from += text.len(),
-                        CommentMathPart::Math {
-                            source,
-                            display,
-                            raw,
-                        } => {
-                            let mut token = MessageToken::new(TokenKind::Reference, "math", raw);
-                            token.range = from..from + raw.len();
-                            from += raw.len();
-                            out.tokens.push(token);
-                            out.math.push(Some(TokenMath {
-                                source: source.to_owned(),
-                                display,
-                            }));
-                        }
-                    }
-                }
-                at = from;
+                append_math(run, at, &mut out.tokens, &mut out.math);
+                at += run.len();
             }
         }
     }
     out
+}
+
+/// Appends a token for each math span of `run`, which starts at byte `start` of the text the
+/// tokens belong to, and the math it stands for (RC-COMMENT-THREAD-3.7).
+pub(crate) fn append_math(
+    run: &str,
+    start: usize,
+    tokens: &mut Vec<MessageToken>,
+    math: &mut Vec<Option<TokenMath>>,
+) {
+    let mut from = start;
+    for part in split_comment_math(run) {
+        match part {
+            CommentMathPart::Text(text) => from += text.len(),
+            CommentMathPart::Math {
+                source,
+                display,
+                raw,
+            } => {
+                let mut token = MessageToken::new(TokenKind::Reference, "math", raw);
+                token.range = from..from + raw.len();
+                from += raw.len();
+                tokens.push(token);
+                math.push(Some(TokenMath {
+                    source: source.to_owned(),
+                    display,
+                }));
+            }
+        }
+    }
 }
 
 /// Inline math laid out in a text: the hidden character after its room, and its box.
@@ -103,8 +116,9 @@ pub(super) struct MathRoom {
     text: (f32, f32),
 }
 
-/// The math typeset, kept under `id` while its source stays the same: none while the renderer
-/// works or when it does not typeset.
+/// The math typeset, kept under `id` while its source stays the same and it is drawn: none while
+/// the renderer works, when it does not typeset, or when the source is longer than a preview
+/// typesets.
 pub(super) fn typeset(
     ui: &Ui,
     id: Id,
@@ -112,10 +126,7 @@ pub(super) fn typeset(
     renderer: Option<MathRenderer<'_>>,
 ) -> Option<Arc<MathElement>> {
     let key = egui::util::hash(math);
-    let kept: Option<(u64, Option<Arc<MathElement>>)> = ui.data(|data| data.get_temp(id));
-    if let Some((kept_key, kept)) = kept
-        && kept_key == key
-    {
+    if let Some(kept) = recall(ui.ctx(), id, key) {
         return kept;
     }
     let display = if math.display {
@@ -123,9 +134,13 @@ pub(super) fn typeset(
     } else {
         MathDisplay::Inline
     };
-    let answer = match renderer {
-        Some(renderer) => renderer(&math.source, display),
-        None => render_latex_math(&math.source, display),
+    let answer = if is_math_too_long(&math.source, DEFAULT_MATH_MAX_LENGTH) {
+        MathTypeset::Invalid(String::new())
+    } else {
+        renderer.map_or_else(
+            || render_latex_math(&math.source, display),
+            |renderer| renderer(&math.source, display),
+        )
     };
     let typeset = match answer {
         MathTypeset::Ready(markup) => sanitize_math_markup(&markup).map(Arc::new),
@@ -136,7 +151,7 @@ pub(super) fn typeset(
             return None;
         }
     };
-    ui.data_mut(|data| data.insert_temp(id, (key, typeset.clone())));
+    remember(ui.ctx(), id, key, typeset.clone());
     typeset
 }
 
@@ -163,7 +178,7 @@ fn text_metrics(ui: &Ui, format: &TextFormat) -> (f32, f32) {
 pub(super) fn append_room(
     ui: &Ui,
     id: Id,
-    math: (Arc<MathElement>, &TokenMath),
+    math: (&Arc<MathElement>, &TokenMath),
     (job, chars): (&mut LayoutJob, &mut usize),
     format: &TextFormat,
 ) -> MathRoom {
@@ -174,7 +189,7 @@ pub(super) fn append_room(
         text: format.color,
         danger: theme.tokens.danger.color(),
     };
-    let laid = KeptLayout::of(ui, id, math.0, size, bold, colors);
+    let laid = lay_out(ui, id, math.0, size, &bold, colors);
     let (above, height) = text_metrics(ui, format);
     let grow = f32::max(laid.ascent - above, laid.descent - (height - above)).max(0.0);
     let mut hidden = format.clone();

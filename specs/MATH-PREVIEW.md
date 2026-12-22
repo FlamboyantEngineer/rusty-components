@@ -30,10 +30,12 @@ hook classes.
   then the renderer's reason, small and muted, then the source as written in small muted
   monospace; inline on one wrapping line, display stacked. A source longer than `max_length`
   characters (10,000 by default) is not typeset; its error is `mathTooLong` and it shows no
-  reason.
+  reason. Source whose markup holds no math, or nests past the limit of RC-MATH-PREVIEW-3.1, shows
+  the same way without a reason.
 - **1.3** Each new source or display typesets again, and returning to an earlier source asks
   again. While newer source is pending the last typeset math stays shown at 0.6 opacity and
-  `stale` is set. Each preview keeps its own state under its id.
+  `stale` is set. Each preview keeps its own state under its id while it is drawn: one that a
+  frame leaves out gives its math and layout back and typesets again when it returns.
 - **1.4** A renderer (`MathRenderer`, `render_latex_math` by default) answers
   `MathTypeset::Ready(mathml)`, `Invalid(reason)` or `Pending`. The markup draws only through the
   allow-list: MathML Core's presentation elements and their presentation attributes; any other
@@ -65,7 +67,8 @@ hook classes.
 - **3.1** `sanitize_math_markup(markup)` reads markup as forgivingly as an HTML parser (unclosed
   elements, stray end tags, attributes run together, character references) and answers its first
   `<math>` element rebuilt through the allow-list of 1.4 as a `MathElement`, or `None` without
-  math.
+  math. Elements nested more than 128 deep, far beyond real formulas, also answer `None`: drawing
+  them would overflow the stack.
 - **3.2** `math_markup(math, source)` answers the element as standalone MathML in the MathML
   namespace; with `source`, when the math carries no `application/x-tex` annotation, its content
   is wrapped in `semantics` with the source as that annotation, so an editor that reads LaTeX

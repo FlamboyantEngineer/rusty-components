@@ -22,7 +22,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   scroller busy, covers the stage with a loading overlay and disables its zoom and page controls.
 - **1.4** Bytes the engine cannot open report `PdfStatus::Failed` with the reason, report the
   reason once in `error`, and show an inline error "The document could not be opened." over the
-  stage; its Retry loads the same bytes again.
+  stage; its Retry loads the same bytes again. A document that makes the engine panic while it opens
+  is reported the same way, and the viewer opens the next one.
 - **1.6** A protected document reports `PdfStatus::Locked` and shows, over the stage, a password
   text field "Password" described by "This document is protected. Enter its password to open
   it." and an Open button. Open, or Enter in the field, tries the password and marks the button
@@ -30,6 +31,11 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   is incorrect. Try again." until it changes. The document opens once a password opens it.
 - **1.7** The viewer opens documents of at least 250 pages and draws only the pages within one
   view height above or below the view (RC-PDF-VIEWER-2.1).
+- **1.8** A viewer that its window has not shown for 60 passes, or whose window closed, gives back
+  its engine and worker thread, the parsed document, the bitmaps and the pages' texts. It keeps the
+  document's bytes and the reader's place, zoom, rotation, sidebar and find. Shown again, it opens
+  the same document again (a protected one with the password that opened it) and its pages draw
+  again where the reader left them, without a loading state.
 
 ## RC-PDF-VIEWER-2 Pages
 
@@ -57,7 +63,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   `link_followed` reports the target, once. Destinations, link actions and outline entries are
   read when the document opens: explicit destinations (`XYZ`, `Fit`, `FitH`, `FitV`, `FitR` and
   their bounding-box forms), names from the catalog's `/Dests` and the `/Names` tree, and `GoTo`,
-  `URI` and `Named` actions; text strings are read as UTF-16 with a byte order mark, UTF-8 with
+  `URI` and `Named` actions, with at most 200,000 nodes and names of the tree and destination
+  dictionaries at most 4 deep, so a tree or a dictionary that holds itself ends; text strings are read as UTF-16 with a byte order mark, UTF-8 with
   one, or PDFDocEncoding.
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
@@ -112,7 +119,7 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **5.1** The toolbar's find row, a [find bar](FIND-BAR.md) named "Find in document" (not a
   landmark of its own), finds the query in the text of every page, ignoring case; whitespace in
   the query matches any run of whitespace, a line break included, so a phrase is found across
-  lines. Every match is highlighted over its page with `--ref-highlight`, the current one with
+  lines. Each page is searched once, as its text arrives. Every match is highlighted over its page with `--ref-highlight`, the current one with
   `--ref-highlight-current`, 1 px beyond the glyphs with the small radius. A blank query finds
   nothing.
 - **5.2** The bar reads the current match of the total ("2 of 4"), "No results" once a query
@@ -223,7 +230,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **11.1** While a document is open, `document` gives a `PdfDocument` handle: `page_count()`, and
   `page_text(page)`, which gives the page's text (its lines, each followed by a line break) once
   the engine has read it, `Pending` while it reads (the viewer repaints when it has), and
-  `NoSuchPage`, `Failed` or, once the viewer moves to another document, `Closed`.
+  `NoSuchPage`, `Failed` or, once the viewer moves to another document or is released
+  (RC-PDF-VIEWER-1.8), `Closed`.
 
 - **11.2** A primary click on a page reports `page_click`: the page, the spot in page
   coordinates (points from the page's top-left corner as displayed) and the scale. The drag that

@@ -42,22 +42,24 @@ fn is_space_before(text: &str, end: usize) -> bool {
         .is_none_or(char::is_whitespace)
 }
 
-/// A line holding only spaces and tabs between two line breaks.
-fn has_blank_line(source: &str) -> bool {
-    let mut lines = source.split('\n');
-    lines.next();
-    let mut lines = lines.peekable();
-    while let Some(line) = lines.next() {
-        if lines.peek().is_some() && line.chars().all(|c| c == ' ' || c == '\t') {
-            return true;
+/// The first line at or after `from` that holds only spaces and tabs between two line breaks:
+/// where those breaks are.
+fn find_blank_line(text: &str, from: usize) -> Option<(usize, usize)> {
+    let mut last: Option<usize> = None;
+    for (at, byte) in text.bytes().enumerate().skip(from) {
+        match (byte, last) {
+            (b'\n', Some(start)) => return Some((start, at)),
+            (b'\n', None) => last = Some(at),
+            (b' ' | b'\t', _) => {}
+            _ => last = None,
         }
     }
-    false
+    None
 }
 
 /// Math may not hold a backtick or a blank line, and is not blank.
 fn is_math_source(source: &str) -> bool {
-    !source.trim().is_empty() && !source.contains('`') && !has_blank_line(source)
+    !source.trim().is_empty() && !source.contains('`') && find_blank_line(source, 0).is_none()
 }
 
 /// The end of `$$…$$` opened at `at`, after its closing `$$`.
@@ -74,33 +76,70 @@ fn read_display(text: &str, at: usize) -> Option<usize> {
     None
 }
 
-/// The end of `$…$` opened at `at`, after its closing `$`.
-fn read_inline(text: &str, at: usize) -> Option<usize> {
-    if is_space_at(text, Some(at + 1)) || text[at + 1..].starts_with('$') {
-        return None;
+/// Where the next inline math may close and what cancels it before that. Neither depends on the
+/// opening `$`, and both only move forward through the text, so any number of `$` costs one walk
+/// of the text and not one each.
+struct InlineEnds<'t> {
+    text: &'t str,
+    /// The first `$` at or after the opener that can close: not escaped, after a non-space and
+    /// before no digit. `usize::MAX` once the text has no more, as below.
+    close: usize,
+    /// The first backtick.
+    backtick: usize,
+    /// The first blank line: the line breaks before and after it.
+    blank: (usize, usize),
+}
+
+impl<'t> InlineEnds<'t> {
+    fn new(text: &'t str) -> Self {
+        let mut ends = Self {
+            text,
+            close: 0,
+            backtick: 0,
+            blank: (0, 0),
+        };
+        ends.advance(0);
+        ends
     }
-    let mut from = at + 1;
-    while let Some(found) = text[from..].find('$') {
-        let close = from + found;
-        from = close + 1;
-        let source = &text[at + 1..close];
-        if source.contains('`') || has_blank_line(source) {
+
+    /// Moves each end to the first at or after `from`; one that is further already stays.
+    fn advance(&mut self, from: usize) {
+        let text = self.text;
+        if self.close <= from {
+            self.close = text[from..]
+                .match_indices('$')
+                .map(|(at, _)| from + at)
+                .find(|&at| {
+                    !is_escaped(text, at)
+                        && !is_space_before(text, at)
+                        && !text[at + 1..].starts_with(|c: char| c.is_ascii_digit())
+                })
+                .unwrap_or(usize::MAX);
+        }
+        if self.backtick <= from {
+            self.backtick = text[from..].find('`').map_or(usize::MAX, |at| from + at);
+        }
+        if self.blank.0 <= from {
+            self.blank = find_blank_line(text, from).unwrap_or((usize::MAX, usize::MAX));
+        }
+    }
+
+    /// The end of `$…$` opened at `at`, after its closing `$`.
+    fn read(&mut self, at: usize) -> Option<usize> {
+        if is_space_at(self.text, Some(at + 1)) || self.text[at + 1..].starts_with('$') {
             return None;
         }
-        if is_escaped(text, close) || is_space_before(text, close) {
-            continue;
-        }
-        if text[close + 1..].starts_with(|c: char| c.is_ascii_digit()) {
-            continue;
-        }
-        return Some(close + 1);
+        self.advance(at + 1);
+        let open =
+            self.close != usize::MAX && self.close < self.backtick && self.close <= self.blank.1;
+        open.then(|| self.close + 1)
     }
-    None
 }
 
 /// Splits a comment's text into text and math, in order. Text with no math is one text part.
 pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
     let mut parts = Vec::new();
+    let mut inline = InlineEnds::new(text);
     let mut start = 0;
     let mut next = text.find('$');
     while let Some(at) = next {
@@ -112,7 +151,7 @@ pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
         let end = if display {
             read_display(text, at)
         } else {
-            read_inline(text, at)
+            inline.read(at)
         };
         let Some(end) = end else {
             let skip = at + if display { 2 } else { 1 };
@@ -208,6 +247,40 @@ mod tests {
             split_comment_math("Closing $x$5 b"),
             vec![Text("Closing $x$5 b")]
         );
+    }
+
+    // RC-COMMENT-THREAD-3.7: math ends before a backtick or a blank line, and what canceled one
+    // `$` does not cancel a later one.
+    #[test]
+    fn a_canceled_opener_leaves_the_next_math() {
+        assert_eq!(
+            split_comment_math("$a `b` $c$"),
+            vec![Text("$a `b` "), math("$c$")]
+        );
+        assert_eq!(
+            split_comment_math("$a\n \t\n$b$ `$c$`"),
+            vec![
+                Text("$a\n \t\n"),
+                math("$b$"),
+                Text(" `"),
+                math("$c$"),
+                Text("`")
+            ]
+        );
+        assert_eq!(split_comment_math("$a\nb$"), vec![math("$a\nb$")]);
+        assert_eq!(split_comment_math("$a\n$\n"), vec![Text("$a\n$\n")]);
+    }
+
+    // RC-COMMENT-THREAD-3.7: the text is walked once however many `$` never close; these would
+    // not finish if each `$` read the text again.
+    #[test]
+    fn unclosed_dollars_cost_one_walk() {
+        let table = "| R1 | $0.10 | $1.00 | $12.50 |\n".repeat(20_000);
+        assert_eq!(split_comment_math(&table), vec![Text(&table)]);
+        let open = "$a ".repeat(200_000);
+        assert_eq!(split_comment_math(&open), vec![Text(&open)]);
+        let ticks = "$a` ".repeat(200_000);
+        assert_eq!(split_comment_math(&ticks), vec![Text(&ticks)]);
     }
 
     // RC-COMMENT-THREAD-3.7: a spaced dollar inside math, an escaped backslash, display lines.

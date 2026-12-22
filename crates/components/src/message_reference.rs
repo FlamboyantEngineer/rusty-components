@@ -541,7 +541,7 @@ pub(crate) fn paint_spans(
 ) {
     let corner = rusty_theme::radius(theme.tokens.radius_sm);
     for span in spans {
-        let rows = crate::inline_links::link_rects(galley, &span.chars);
+        let rows = crate::token_text::text_rects(galley, &span.chars);
         for (index, row) in rows.into_iter().enumerate() {
             let mut row = row.translate(origin.to_vec2());
             if index == 0 {
@@ -613,7 +613,7 @@ pub(crate) fn chip_context_menus(
                     .hline(left + at.x..=right + at.x, y + at.y, stroke);
             }
         }
-        for (row, rect) in crate::inline_links::link_rects(galley, &menu.chars)
+        for (row, rect) in crate::token_text::text_rects(galley, &menu.chars)
             .into_iter()
             .enumerate()
         {

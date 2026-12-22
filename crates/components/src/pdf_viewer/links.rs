@@ -55,13 +55,14 @@ pub enum PdfPageTextRead {
     NoSuchPage,
     /// The engine could not read the page.
     Failed,
-    /// The document this handle belongs to has closed.
+    /// The document this handle belongs to has closed, or its viewer has not been shown for a
+    /// while and gave its engine back.
     Closed,
 }
 
 /// A handle on the open document (`onDocumentChange`, RC-PDF-VIEWER-11.1): its page count and
 /// each page's text, read without drawing the page or scrolling to it. It lasts as long as its
-/// document is open in the viewer.
+/// document is open in the viewer and the viewer is shown.
 #[derive(Clone)]
 pub struct PdfDocument {
     shared: Shared,
@@ -100,7 +101,7 @@ impl PdfDocument {
     /// A page's text, asking the engine for it the first time.
     pub fn page_text(&self, page: usize) -> PdfPageTextRead {
         let mut inner = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
-        if inner.lifetime != self.lifetime || inner.phase != Phase::Open {
+        if inner.lifetime != self.lifetime || inner.phase != Phase::Open || inner.released {
             return PdfPageTextRead::Closed;
         }
         if page >= inner.sizes.len() {

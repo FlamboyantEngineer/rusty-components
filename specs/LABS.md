@@ -30,6 +30,9 @@
   Changing the lab, available space, scale or theme triggers fresh measurements. Keyboard focus,
   dragging, Tab navigation and the accessibility tree still reach the controls. The long transcript
   and pinned table reuse grouping and row order while their data and settings stay the same.
+- **1.8** Native labs built with the `a11y` feature (`python3 tools/clean-build.py run -p
+  rusty-labs --features a11y`) reach the system's screen reader. It is off by default: tests read
+  the accessibility tree in process.
 
 ## RC-LABS-2 Web labs
 

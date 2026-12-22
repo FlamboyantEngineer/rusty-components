@@ -57,7 +57,10 @@ impl ChannelStream {
         self.with(|inner| inner.repaint = Some(ctx.clone()));
     }
 
-    /// Appends one `(x, y)` sample to an amplitude channel.
+    /// Appends one `(x, y)` sample to an amplitude channel. The samples kept move only now and
+    /// then, so a push stays cheap however many there are; the first after
+    /// [`ChannelStream::channel`] copies them while that snapshot is held. [`ChannelStream::extend`]
+    /// takes a batch in one go.
     pub fn push(&self, x: f64, y: f64) {
         self.extend([(x, y)]);
     }
@@ -123,6 +126,30 @@ mod tests {
         let spans = ChannelStream::new(LinkedChannel::new("v", "Voltage", [])).keep_span(2.0);
         spans.extend((0..10).map(|x| (f64::from(x), 0.0)));
         assert_eq!(spans.channel().samples.first().map(|s| s.x), Some(7.0));
+    }
+
+    // RC-CHART-18.1: single pushes into a long full stream leave exactly its newest samples in x
+    // order, and hold no more than the slack beyond them. Moving all of them on every push would
+    // take minutes here.
+    #[test]
+    fn a_full_stream_keeps_its_newest_samples_cheaply() {
+        const KEPT: usize = 50_000;
+        let stream = ChannelStream::new(LinkedChannel::new("v", "Voltage", [])).keep_last(KEPT);
+        for x in 0..200_000 {
+            stream.push(f64::from(x), 1.0);
+        }
+        let channel = stream.channel();
+        assert_eq!(channel.samples.len(), KEPT);
+        let expected = (150_000..200_000).map(f64::from);
+        assert!(channel.samples.iter().map(|s| s.x).eq(expected));
+        assert_eq!(
+            channel.x_extent(crate::chart::AxisScale::Linear),
+            Some((150_000.0, 199_999.0))
+        );
+        stream.clear();
+        assert!(stream.channel().samples.is_empty());
+        stream.push(1.0, 2.0);
+        assert_eq!(stream.channel().samples.len(), 1);
     }
 
     // RC-CHART-18.1: a state stream reads its states back.

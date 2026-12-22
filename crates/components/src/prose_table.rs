@@ -137,6 +137,7 @@ impl ProseTable {
 
     /// Sets the table's text in `size` instead of the medium text size, as a table inherits the
     /// font of what holds it (a chart's table view is in body text).
+    #[cfg(feature = "charts")]
     pub(crate) fn text_size(mut self, size: f32) -> Self {
         self.text_size = Some(size);
         self
