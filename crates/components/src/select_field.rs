@@ -93,6 +93,7 @@ pub struct SelectField<'a> {
     propagation: bool,
     selectable_branches: bool,
     value_display: ValueDisplay,
+    also_named: &'a [(&'a str, &'a str)],
 }
 
 impl<'a> SelectField<'a> {
@@ -122,6 +123,7 @@ impl<'a> SelectField<'a> {
             propagation: true,
             selectable_branches: false,
             value_display: ValueDisplay::Label,
+            also_named: &[],
         }
     }
 
@@ -217,6 +219,13 @@ impl<'a> SelectField<'a> {
         self
     }
 
+    /// Other names the filter finds options by: pairs of a name and an option's id.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn also_named(mut self, names: &'a [(&'a str, &'a str)]) -> Self {
+        self.also_named = names;
+        self
+    }
+
     /// How a tree choice reads its nodes: their label or their path (RC-SELECT-FIELD-9.4).
     pub fn value_display(mut self, display: ValueDisplay) -> Self {
         self.value_display = display;
@@ -244,13 +253,22 @@ fn matches_filter(option: &PickerOption, needle: &str) -> bool {
 
 /// The entries left by `filter`; groups none of whose options match are hidden. Without a
 /// filter the entries are borrowed as they are.
-fn filter_entries<'e>(entries: &'e [PickerEntry], filter: &str) -> Cow<'e, [PickerEntry]> {
+fn filter_entries<'e>(
+    entries: &'e [PickerEntry],
+    filter: &str,
+    also_named: &[(&str, &str)],
+) -> Cow<'e, [PickerEntry]> {
     let needle = normalize_match_text(filter.trim(), FILTER_MATCH);
     if needle.is_empty() {
         return Cow::Borrowed(entries);
     }
+    let named: Vec<&str> = also_named
+        .iter()
+        .filter(|(name, _)| normalize_match_text(name, FILTER_MATCH).contains(&needle))
+        .map(|(_, id)| *id)
+        .collect();
     Cow::Owned(keep_entries(entries, |option| {
-        matches_filter(option, &needle)
+        matches_filter(option, &needle) || named.contains(&option.id.as_str())
     }))
 }
 
@@ -458,6 +476,7 @@ impl SelectField<'_> {
             } else {
                 ""
             },
+            self.also_named,
         );
         let mut rows = entry_rows(&filtered);
         let mut activate = None;
