@@ -299,11 +299,8 @@ fn a_coming_absolute_date_asks_for_a_frame() {
         out.textures_delta.clear();
         delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
     }
-    assert!(
-        delay <= std::time::Duration::from_secs(12 * 3600),
-        "{delay:?}"
-    );
-    assert!(delay > std::time::Duration::from_secs(3600), "{delay:?}");
+    assert!(delay <= std::time::Duration::from_hours(12), "{delay:?}");
+    assert!(delay > std::time::Duration::from_hours(1), "{delay:?}");
 }
 
 // RC-RELATIVE-TIME-1.1: an offset is `Z`, `±HH`, `±HHMM` or `±HH:MM`, a clock part has two

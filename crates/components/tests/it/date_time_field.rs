@@ -393,8 +393,8 @@ fn press(harness: &mut Harness<'_, State>, key: Key) {
 /// The name of the focused widget.
 fn focused(harness: &Harness<'_, State>) -> Option<String> {
     harness
-        .query_all(By::new().predicate(|node| node.is_focused()))
-        .next()
+        .query_all(By::new())
+        .find(egui_kittest::Node::is_focused)
         .and_then(|node| node.accesskit_node().label())
 }
 

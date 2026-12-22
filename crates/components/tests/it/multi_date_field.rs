@@ -280,8 +280,8 @@ fn an_empty_field_is_reached_by_keyboard() {
             harness.run();
         }
         let focused = harness
-            .query_all(By::new().predicate(|node| node.is_focused()))
-            .next()
+            .query_all(By::new())
+            .find(egui_kittest::Node::is_focused)
             .and_then(|node| node.accesskit_node().label());
         assert_eq!(focused.as_deref(), Some(start), "from {min}");
         harness.key_press(Key::Enter);

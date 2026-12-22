@@ -800,7 +800,7 @@ fn a_repeated_id_is_switched_off_at_once() {
 fn active_option(harness: &Harness<'_, Picks>) -> Option<String> {
     harness
         .query_all_by_role(Role::ListBoxOption)
-        .find(|node| node.is_focused())
+        .find(egui_kittest::Node::is_focused)
         .and_then(|node| node.accesskit_node().label())
 }
 
