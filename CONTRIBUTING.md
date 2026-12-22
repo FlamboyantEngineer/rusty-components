@@ -28,6 +28,11 @@ and cleaning the local workspace outputs. Use the same entry point in editor tas
    `tools/showcase.mjs`.
 6. Run the gates in [AGENTS.md](AGENTS.md) and attach a showcase to the pull request.
 
+## Dependencies
+
+The egui family in `Cargo.lock` stays on the version the applications that use these crates lock,
+so the tests and the showcase check the egui they ship.
+
 ## Branches
 
 Work on a short-lived branch from `dev` and open a pull request to `dev`. CI (`check`) runs the
