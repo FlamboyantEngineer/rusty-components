@@ -25,7 +25,8 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
   orientation, value range and position.
 - **2.3** A focused thumb scrolls 40 px per arrow along its axis, a viewport per Page Up or Page
   Down, and to either end with Home and End.
-- **2.4** Dragging a thumb scrolls in proportion to the content.
+- **2.4** Dragging a thumb scrolls in proportion to the content, from where the drag began: past an
+  end and back, the thumb meets the pointer again.
 - **2.8** `scrollbar_visibility`: `Auto` (the default) and `Always` keep the bars shown, `Scroll`
   shows them from a scroll until `hide_delay` (0.6 s) passes without one, `Hover` while the
   pointer is over the region and while scrolling.

@@ -143,6 +143,10 @@ struct RegionState {
     last_scroll: f64,
     hover_left: f64,
     pending: Option<Vec2>,
+    /// The offset a drag of a thumb began at.
+    drag_from: f32,
+    /// Whether the pointer was over the region last frame.
+    hovered: bool,
     /// How far the content could scroll last frame.
     range: Vec2,
 }
@@ -358,13 +362,19 @@ impl ScrollRegion {
         let delay = f64::from(self.hide_delay);
         let scrolling = now - state.last_scroll < delay && state.last_scroll > 0.0;
         let hovering = ui.rect_contains_pointer(viewport);
-        if hovering {
+        if hovering || state.hovered {
             state.hover_left = now;
         }
-        if scrolling || now - state.hover_left < delay {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(100));
+        state.hovered = hovering;
+        // One frame when the bars are due to hide; a resting pointer asks for none.
+        let mut hides_in = f64::INFINITY;
+        if scrolling {
+            hides_in = state.last_scroll + delay - now;
         }
+        if !hovering && now - state.hover_left < delay {
+            hides_in = hides_in.min(state.hover_left + delay - now);
+        }
+        wake_in(ui.ctx(), hides_in);
 
         // RC-SCROLL-REGION-4.6: fades over the edges the content reaches past.
         if self.edge_fades && self.axis != ScrollAxis::None {
@@ -495,9 +505,16 @@ impl ScrollRegion {
                 };
                 let response = ui.interact(thumb, thumb_id, sense);
                 scrollbar_info(&response, axis, offset[axis], scroll_range);
-                if response.dragged() && free > 0.0 {
-                    let delta = response.drag_delta()[axis];
-                    target = Some(offset[axis] + delta * scroll_range / free);
+                // From where the drag began, so past an end and back the thumb meets the pointer
+                // again (`active.value + delta / travel * max`).
+                if response.drag_started() {
+                    state.drag_from = offset[axis];
+                }
+                if response.dragged()
+                    && free > 0.0
+                    && let Some(travel) = crate::split::drag_travel(ui, axis)
+                {
+                    target = Some(state.drag_from + travel * scroll_range / free);
                 }
                 if response.has_focus() {
                     target = target
@@ -540,6 +557,13 @@ impl ScrollRegion {
             top_reached,
             bottom_reached,
         }
+    }
+}
+
+/// Asks for a frame in `seconds`, or for none when that is never.
+pub(crate) fn wake_in(ctx: &egui::Context, seconds: f64) {
+    if let Ok(delay) = std::time::Duration::try_from_secs_f64(seconds.max(0.0)) {
+        ctx.request_repaint_after(delay);
     }
 }
 

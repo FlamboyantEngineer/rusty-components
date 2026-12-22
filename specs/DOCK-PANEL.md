@@ -57,7 +57,8 @@ each pane's state in its own data.
 - **3.1** Expanded and docked, the panel takes its size along its axis (width beside a side edge,
   height at the bottom): 320 px by default, between 200 and 640; `min_main_size` lowers the
   largest size so the panel leaves that much of the frame to the main content, never below the
-  smallest size.
+  smallest size. A frame too small for the kept size shows the largest that fits, and drags and
+  keys go from there.
 - **3.2** While docked, a 6 px separator straddles the panel's inner edge: a fill of the surface
   mixed with 6 % text between two border lines, a 2 by 40 px grip that turns accent while
   hovered, focused or dragged, named "Resize <label>" and reporting the size. Moving it toward

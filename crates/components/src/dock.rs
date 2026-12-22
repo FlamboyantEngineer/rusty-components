@@ -920,14 +920,16 @@ impl<'a> DockPanel<'a> {
                 (true, false) => Sense::hover(),
             },
         );
+        // The size it is drawn at, which the frame may hold below the kept one.
+        let drawn = state.size.clamp(self.min_size, max);
         let start_id = id.with("start");
         if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(start_id, (state.size, collapsed)));
+            ui.data_mut(|data| data.insert_temp(start_id, (drawn, collapsed)));
         }
         if response.dragged() {
             let (start, was_collapsed): (f32, bool) = ui
                 .data(|data| data.get_temp(start_id))
-                .unwrap_or((state.size, collapsed));
+                .unwrap_or((drawn, collapsed));
             let travel = drag_travel(ui, axis).unwrap_or(0.0);
             if travel.abs() > 0.0 {
                 if was_collapsed {
@@ -948,7 +950,7 @@ impl<'a> DockPanel<'a> {
         if response.has_focus() && !collapsed {
             let growth = self.position.growth();
             let next = match crate::split::key_step(ui, id, axis, 200.0, 0.05, 0.01) {
-                Some(KeyStep::By(step)) => Some(state.size + growth * step),
+                Some(KeyStep::By(step)) => Some(drawn + growth * step),
                 Some(KeyStep::ToMin) => Some(self.min_size),
                 Some(KeyStep::ToMax) => Some(max),
                 Some(KeyStep::Toggle) | None => None,
@@ -959,7 +961,7 @@ impl<'a> DockPanel<'a> {
                 events.size_changed_end = true;
             }
         }
-        let value = f64::from(state.size);
+        let value = f64::from(state.size.clamp(self.min_size, max));
         crate::common::access::widget_info(&response, &|| {
             let mut info =
                 WidgetInfo::labeled(Role::Splitter, true, format!("Resize {}", self.label));

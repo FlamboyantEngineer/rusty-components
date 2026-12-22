@@ -84,6 +84,8 @@ struct CarouselState {
     height: f32,
     rotating: Option<bool>,
     shown_at: f64,
+    /// Whether rotation was paused last frame.
+    paused: bool,
     visited: Vec<bool>,
     focus_slide: Option<usize>,
     swipe: Option<f32>,
@@ -230,6 +232,7 @@ impl<'a> Carousel<'a> {
             height: 0.0,
             rotating: None,
             shown_at: now,
+            paused: false,
             visited: Vec::new(),
             focus_slide: None,
             swipe: None,
@@ -266,6 +269,11 @@ impl<'a> Carousel<'a> {
         });
         let rotating = self.autoplay && several && rotating_wanted;
         let paused = hovering || focus_inside;
+        if paused || state.paused {
+            // Every slide gets a whole interval once rotation resumes.
+            state.shown_at = now;
+        }
+        state.paused = paused;
         let mut changed = false;
         let response = ui
             .scope_builder(
@@ -356,23 +364,12 @@ impl<'a> Carousel<'a> {
                         }
                     }
                     // Rotation (RC-CAROUSEL-3.1, 3.2).
-                    if rotating && !paused {
-                        let due = state.shown_at + self.interval;
-                        if now >= due {
-                            index = if index >= last {
-                                0
-                            } else {
-                                carousel_step(index, true, per_move, count, per_page, false)
-                            };
+                    if rotating && !paused && now >= state.shown_at + self.interval {
+                        index = if index >= last {
+                            0
                         } else {
-                            ui.ctx()
-                                .request_repaint_after(std::time::Duration::from_secs_f64(
-                                    due - now,
-                                ));
-                        }
-                    } else if rotating {
-                        // Paused: every slide gets a whole interval once rotation resumes.
-                        state.shown_at = now;
+                            carousel_step(index, true, per_move, count, per_page, false)
+                        };
                     }
                     // Viewport.
                     let viewport_height = state.height.max(1.0) + 2.0;
@@ -567,14 +564,14 @@ impl<'a> Carousel<'a> {
             node.set_label(label.as_str());
             node.set_role_description("carousel");
         });
+        if rotating && !paused {
+            // One frame when the next page is due.
+            crate::scroll_region::wake_in(ui.ctx(), state.shown_at + self.interval - now);
+        }
         ui.data_mut(|data| {
             data.insert_temp(id.with("rect"), response.rect);
             data.insert_temp(id, state);
         });
-        if rotating {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(0.25));
-        }
         CarouselResponse {
             response,
             changed: changed.then_some(index),

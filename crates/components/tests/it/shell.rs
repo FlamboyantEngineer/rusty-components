@@ -18,7 +18,8 @@ use rusty_components::{
     Pane, PropertyRow, RailItem, RatingField, Ratio, ReplyOptions, ResizeHandle, ScrollRegion,
     ScrollbarMode, SignaturePad, SignatureValue, SplitState, SplitTabs, SplitTabsNode, SplitView,
     Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, ThreadActivity, ThreadComment,
-    ToolApproval, ToolCallData, ToolCallStatus, ZoomControl, fixed_split,
+    ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, ToolApproval, ToolCallData,
+    ToolCallStatus, ZoomControl, fixed_split,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -1300,4 +1301,148 @@ fn only_a_drag_across_the_slides_swipes() {
         harness.run_steps(3);
         assert_eq!(*harness.state(), expected, "{from_button} {by:?}");
     }
+}
+
+// RC-SCROLL-REGION-2.4: after an overshoot past either end the thumb is under the pointer again.
+#[test]
+fn a_scroll_thumb_stays_with_the_pointer() {
+    for beyond in [500.0, -500.0] {
+        let mut harness = app(300.0, 300.0, 0.0, |ui, at| {
+            let out = ScrollRegion::new("log")
+                .scrollbar(ScrollbarMode::Overlay)
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for line in 0..60 {
+                        ui.label(format!("line {line}"));
+                    }
+                });
+            *at = out.offset.y;
+        });
+        let thumb = |harness: &Harness<'_, f32>| {
+            let name = "Scroll vertically";
+            harness.get_by_role_and_label(Role::ScrollBar, name).rect()
+        };
+        let before = thumb(&harness);
+        let grab = before.center();
+        let down = |by| grab + vec2(0.0, by);
+        hold_along(&mut harness, &[grab, down(beyond), down(60.0)]);
+        harness.run_steps(3);
+        let moved = thumb(&harness).top() - before.top();
+        assert!((moved - 60.0).abs() < 1.5, "{beyond}: moved {moved}");
+    }
+}
+
+// RC-DOCK-PANEL-3.1: a panel that the window holds below its kept size is dragged from the size
+// it is drawn at.
+#[test]
+fn a_dock_drags_from_the_size_it_shows() {
+    let mut harness = app(500.0, 600.0, Rect::NOTHING, |ui, rect| {
+        *rect = DockPanel::new("dock", "Files")
+            .position(DockPosition::Bottom)
+            .size_range(100.0..=900.0)
+            .default_size(800.0)
+            .pane(DockPane::new("a", "Alpha"))
+            .show(ui, |_| ())
+            .rect;
+    });
+    let before = *harness.state();
+    let grab = before.center_top();
+    hold_along(&mut harness, &[grab, grab + vec2(0.0, 50.0)]);
+    harness.run_steps(2);
+    let moved = harness.state().top() - before.top();
+    assert!((moved - 50.0).abs() < 1.0, "moved {moved}");
+}
+
+/// The delay until the next frame `harness` asks for, once it rests.
+fn next_frame<S>(harness: &mut Harness<'_, S>) -> f64 {
+    harness.run_steps(90);
+    let delay = harness.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    delay.as_secs_f64()
+}
+
+// RC-CAROUSEL-3.1, RC-SCROLL-REGION-4.2, RC-TOAST-1.2: an application at rest is woken only when
+// something is due.
+#[test]
+fn resting_widgets_ask_for_no_frames() {
+    let slides = |ui: &mut Ui, shown: &mut usize| {
+        Carousel::new("slides", "Slides", 3)
+            .index(shown)
+            .autoplay(true)
+            .interval(60.0)
+            .show(ui, |ui, slide| {
+                ui.label(format!("slide {slide}"));
+            });
+    };
+    let mut harness = app(400.0, 300.0, 0, slides);
+    let next = next_frame(&mut harness);
+    assert!((55.0..60.0).contains(&next), "carousel {next}");
+    let start = harness.get_by_label("Next slide").rect().center();
+    harness.hover_at(start);
+    let next = next_frame(&mut harness);
+    assert!(next > 1e6, "paused carousel {next}");
+
+    let mut harness = app(300.0, 300.0, (), |ui, ()| {
+        ScrollRegion::new("log")
+            .max_height(200.0)
+            .show(ui, |ui| ui.label("line\n".repeat(60)));
+    });
+    harness.hover_at(pos2(50.0, 50.0));
+    let next = next_frame(&mut harness);
+    assert!(next > 1e6, "scroll region {next}");
+
+    for (timeout, least, most) in [(0, 1e6, f64::INFINITY), (30_000, 20.0, 30.0)] {
+        let queue = ToastQueue::new();
+        queue.add(
+            ToastContent::new("Saved"),
+            ToastOptions::default().timeout(timeout),
+        );
+        let mut harness = app(500.0, 300.0, queue, |ui, queue| {
+            let _ = ToastRegion::new(queue).show(ui.ctx());
+        });
+        let next = next_frame(&mut harness);
+        assert!(least <= next && next <= most, "toast {timeout}: {next}");
+        let queue = ToastQueue::new();
+        queue.add(
+            ToastContent::new("Saved"),
+            ToastOptions::default().timeout(timeout),
+        );
+        let mut harness = app(500.0, 300.0, queue, |ui, queue| {
+            let _ = ToastList::new(queue).show(ui);
+        });
+        let next = next_frame(&mut harness);
+        assert!(
+            least <= next && next <= most,
+            "listed toast {timeout}: {next}"
+        );
+    }
+}
+
+// RC-CAROUSEL-3.1, 3.2: rotation still turns every page on time, and after a pause gives the
+// slide a whole interval.
+#[test]
+fn rotation_turns_pages_when_they_are_due() {
+    let mut harness = app(400.0, 300.0, 0, |ui, shown| {
+        Carousel::new("slides", "Slides", 3)
+            .index(shown)
+            .autoplay(true)
+            .interval(1.0)
+            .show(ui, |ui, slide| {
+                ui.label(format!("slide {slide}"));
+            });
+    });
+    harness.run_steps(70);
+    assert_eq!(*harness.state(), 1);
+    let delay = harness.output().viewport_output[&egui::ViewportId::ROOT]
+        .repaint_delay
+        .as_secs_f64();
+    assert!(delay < 1.0, "the next page is awaited: {delay}");
+    harness.run_steps(40);
+    harness.hover_at(harness.get_by_label("Next slide").rect().center());
+    harness.run_steps(120);
+    assert_eq!(*harness.state(), 1, "paused");
+    harness.event(Event::PointerGone);
+    harness.run_steps(40);
+    assert_eq!(*harness.state(), 1, "a whole interval after the pause");
+    harness.run_steps(30);
+    assert_eq!(*harness.state(), 2);
 }
