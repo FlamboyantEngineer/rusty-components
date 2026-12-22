@@ -181,7 +181,7 @@ pub enum SelectedMark {
     Caret,
 }
 
-/// Why the tree asks for a branch's children (RC-TREE-2.4, 2.5).
+/// Why the tree asks for a branch's children (RC-TREE-2.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadReason {
     /// An expanded branch with no children loaded came into view.
@@ -236,7 +236,7 @@ struct Rename {
 }
 
 /// What the tree keeps of its expansion and selection: the owner holds it, so it can persist
-/// it (RC-TREE-2.3) or change it.
+/// it (RC-TREE-2.1) or change it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeState {
     /// The expanded rows.

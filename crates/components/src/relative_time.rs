@@ -109,7 +109,7 @@ fn unit(count: i64, singular: &str) -> String {
 /// east of UTC, in English words: within an hour in whole minutes (`Now` under a minute), within
 /// a day in rounded hours, within `fallback_after_days` calendar days in days (`Today`,
 /// `Yesterday`, `In 3 days`), farther as the absolute date. `None` for an unreadable value
-/// (RC-RELATIVE-TIME-1.2, RC-RELATIVE-TIME-2.1).
+/// (RC-RELATIVE-TIME-1.2, RC-RELATIVE-TIME-1.3).
 pub fn describe_relative_time(
     value: &str,
     now: f64,

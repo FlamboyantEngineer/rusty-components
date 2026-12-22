@@ -59,7 +59,7 @@ struct Memory {
     open: bool,
     /// The color the open picker edits.
     picked: Option<Hsba>,
-    /// The picker offers opacity until it closes on an opaque color (RC-COLOR-FIELD-3.1).
+    /// The picker offers opacity until it closes on an opaque color (RC-COLOR-FIELD-3.3).
     opacity: bool,
     /// The format, while the caller does not control it.
     format: Option<ColorFormat>,
@@ -129,7 +129,7 @@ impl<'a> ColorField<'a> {
     field_option_setters!(no_restore);
 
     /// The formats the picker's format choice offers; two or more show the choice
-    /// (RC-COLOR-FIELD-3.3).
+    /// (RC-COLOR-FIELD-3.2).
     pub fn formats(mut self, formats: impl IntoIterator<Item = ColorFormat>) -> Self {
         self.formats = formats.into_iter().collect();
         self
@@ -148,7 +148,7 @@ impl<'a> ColorField<'a> {
         self
     }
 
-    /// The format the value is stored in; lowercase hex by default (RC-COLOR-FIELD-3.4).
+    /// The format the value is stored in; lowercase hex by default (RC-COLOR-FIELD-2.5).
     pub fn value_format(mut self, format: ColorFormat) -> Self {
         self.value_format = format;
         self
@@ -160,13 +160,13 @@ impl<'a> ColorField<'a> {
         self
     }
 
-    /// Draws a swatch button and a text input to type a color into (RC-COLOR-FIELD-4.3).
+    /// Draws a swatch button and a text input to type a color into (RC-COLOR-FIELD-4.1).
     pub fn allows_typing(mut self, allows: bool) -> Self {
         self.allows_typing = allows;
         self
     }
 
-    /// Preset colors the picker offers as swatches (RC-COLOR-FIELD-4.1).
+    /// Preset colors the picker offers as swatches (RC-COLOR-FIELD-3.1).
     pub fn swatches<S: Into<String>>(mut self, swatches: impl IntoIterator<Item = S>) -> Self {
         self.swatches = swatches.into_iter().map(Into::into).collect();
         self
@@ -491,7 +491,7 @@ impl<'a> ColorField<'a> {
             ui.memory_mut(|m| m.request_focus(opener.id));
         }
 
-        // Validation (RC-COLOR-FIELD-2.4, RC-COLOR-FIELD-3.2, RC-COLOR-FIELD-4.4).
+        // Validation (RC-COLOR-FIELD-2.3, RC-COLOR-FIELD-2.4, RC-COLOR-FIELD-4.2).
         let mut issues = Vec::new();
         let typed_unreadable = memory
             .typed
@@ -571,7 +571,7 @@ impl<'a> ColorField<'a> {
         (outcome, validation, actual)
     }
 
-    /// With typing: the group's swatch button and text input (RC-COLOR-FIELD-4.3). Returns the
+    /// With typing: the group's swatch button and text input (RC-COLOR-FIELD-4.1). Returns the
     /// input, the group's frame and the button.
     fn typing_group(
         &mut self,
@@ -591,7 +591,7 @@ impl<'a> ColorField<'a> {
         let font = theme.mono(tokens.font_size_sm);
         let width = (12.0 * tokens.font_size_md + side + 10.0).min(ui.available_width());
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
-        // The swatch button: `{label} picker` (RC-COLOR-FIELD-4.3).
+        // The swatch button: `{label} picker` (RC-COLOR-FIELD-4.1).
         let button_rect = Rect::from_min_size(rect.min, vec2(side + 10.0, height));
         let button = ui.interact(
             button_rect,

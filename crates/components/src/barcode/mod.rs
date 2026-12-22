@@ -220,7 +220,7 @@ impl Barcode {
         self
     }
 
-    /// Names the image instead of "<format> barcode: <value>" (`aria-label`).
+    /// Names the image instead of `<format> barcode: <value>` (`aria-label`).
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self

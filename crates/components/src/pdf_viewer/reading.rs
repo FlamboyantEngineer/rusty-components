@@ -9,7 +9,7 @@ use super::{Inner, PdfViewer, Report, strings as text};
 
 /// A spot on a page: the page, zero-based, a point in page coordinates (points from the top-left
 /// corner of the page as displayed) and the zoom's scale, in screen points per page point
-/// (RC-PDF-VIEWER-7.4).
+/// (RC-PDF-VIEWER-8.4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PdfPageSpot {
     /// The page, zero-based.

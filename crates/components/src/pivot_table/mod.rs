@@ -233,7 +233,7 @@ impl<'a, T> PivotTable<'a, T> {
         self
     }
 
-    /// The row height, as the table's `size` (RC-PIVOT-TABLE-2.8).
+    /// The row height, as the table's `size` (RC-PIVOT-TABLE-2.7).
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self

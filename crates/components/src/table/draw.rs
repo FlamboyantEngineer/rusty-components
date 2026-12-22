@@ -847,7 +847,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         declared
     }
 
-    /// The widest header or text cell of a `content` column (RC-TABLE-4.5).
+    /// The widest header or text cell of a `content` column (RC-TABLE-4.1).
     fn measure_column(&self, ui: &Ui, at: usize) -> f32 {
         let column = &self.columns()[at];
         let tokens = self.theme.tokens;

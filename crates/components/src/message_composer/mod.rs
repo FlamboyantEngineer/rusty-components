@@ -771,7 +771,7 @@ impl<'a> MessageComposer<'a> {
                             ..
                         } if !memory.composing => {
                             let bare = modifiers.is_none();
-                            // The open list's keys come first (RC-MESSAGE-COMPOSER-1.6, 4.4).
+                            // The open list's keys come first (RC-MESSAGE-COMPOSER-4.4).
                             if list_open && bare && matches!(key, Key::Enter | Key::Tab) {
                                 list_keys.choose = true;
                                 choice_at.get_or_insert(index);

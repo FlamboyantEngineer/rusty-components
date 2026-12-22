@@ -304,7 +304,7 @@ fn boolean_required_checkbox_needs_true() {
     assert_eq!(harness.state().status, ValidationStatus::Valid);
 }
 
-// RC-BOOLEAN-FIELD-3.2: the toggle button is named by its caption and the label, and a press
+// RC-BOOLEAN-FIELD-1.4, 2.1: the toggle button is named by its caption and the label, and a press
 // gives the other value.
 #[test]
 fn boolean_toggle_button_names_its_value() {

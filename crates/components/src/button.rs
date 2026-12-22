@@ -212,7 +212,7 @@ impl Button {
     }
 
     /// Keeps a disabled button focusable, so focus is not lost when it turns disabled and a
-    /// tooltip explaining it can be read (`aria-disabled`, RC-BUTTON-1.6).
+    /// tooltip explaining it can be read (`aria-disabled`, RC-BUTTON-1.8).
     pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
         self.focusable_when_disabled = focusable;
         self
@@ -239,7 +239,6 @@ impl Button {
         self
     }
 
-    /// The narrowest the button gets.
     /// Turns the last glyph half a turn while `turned`, over `--ref-duration-fast` (a dropdown's
     /// caret while its menu is open, a card's chevron while expanded; RC-BUTTON-1.11).
     pub(crate) fn turned(mut self, turned: bool) -> Self {
@@ -247,6 +246,7 @@ impl Button {
         self
     }
 
+    /// The narrowest the button gets.
     pub(crate) fn min_width(mut self, min_width: f32) -> Self {
         self.min_width = min_width;
         self

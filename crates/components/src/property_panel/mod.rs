@@ -586,7 +586,7 @@ impl<'a> PropertyPanel<'a> {
         }
     }
 
-    /// Names the panel (`aria-label`), and its search box ("Filter <label>").
+    /// Names the panel (`aria-label`), and its search box (`Filter <label>`).
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self

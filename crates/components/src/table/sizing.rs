@@ -33,7 +33,7 @@ pub(crate) struct Track {
 
 impl Track {
     /// The bounds, a maximum never below the minimum; a flexible column's minimum is 75 points
-    /// unless it declares one (RC-TABLE-4.1, RC-TABLE-4.4).
+    /// unless it declares one (RC-TABLE-4.1).
     pub fn bounds(&self) -> (f32, f32) {
         let flexible = !matches!(self.width, ColumnWidth::Points(_));
         let min = self
@@ -57,7 +57,7 @@ pub(crate) fn usable(width: ColumnWidth) -> bool {
 
 /// Each track's width in a table `available` points wide: points and percentages kept in their
 /// bounds, shares splitting what remains by weight, each held in its bounds and the rest shared
-/// again among the others (RC-TABLE-4.1, RC-TABLE-4.6).
+/// again among the others (RC-TABLE-4.1).
 pub(crate) fn track_widths(tracks: &[Track], available: f32) -> Vec<f32> {
     let mut widths = vec![0.0; tracks.len()];
     let mut flexible = Vec::new();

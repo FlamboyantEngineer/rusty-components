@@ -574,7 +574,7 @@ fn escape_and_ctrl_space() {
     assert_eq!(option_names(&harness).len(), 4);
 }
 
-// RC-COMPLETION-LIST-2.8: without indent_with_tab, Tab shows the list after Escape, the next Tab
+// RC-CODE-EDITOR-4.3: without indent_with_tab, Tab shows the list after Escape, the next Tab
 // inserts, and the one after that leaves.
 #[test]
 fn tab_shows_then_inserts_then_leaves() {

@@ -38,7 +38,7 @@ pub struct StateMachineState {
     pub count: Option<u32>,
     /// A notification count, shown only when positive and capped at 9+; `count` wins.
     pub notification_count: Option<u32>,
-    /// What the shown count is read as; "<n> items" by default.
+    /// What the shown count is read as; `<n> items` by default.
     pub count_label: Option<String>,
 }
 

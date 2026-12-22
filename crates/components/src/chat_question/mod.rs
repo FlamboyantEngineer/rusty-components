@@ -371,7 +371,7 @@ impl<'a> ChatQuestion<'a> {
         });
     }
 
-    /// Back, Next or Submit, and Dismiss (RC-CHAT-QUESTION-2.2, 2.3, 3.5).
+    /// Back, Next or Submit, and Dismiss (RC-CHAT-QUESTION-2.2, 2.3, 3.4).
     fn actions(
         &self,
         ui: &mut Ui,

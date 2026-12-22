@@ -95,7 +95,7 @@ pub struct ChoiceGroup<'a, K: Clone + PartialEq> {
     validate: Option<KeyCheck<'a, K>>,
 }
 
-/// The named single-selection group (`RadioGroup`, RC-CHOICE-GROUP-5.1): the same field.
+/// The named single-selection group (`RadioGroup`, RC-CHOICE-GROUP-1.1): the same field.
 pub type RadioGroup<'a, K> = ChoiceGroup<'a, K>;
 
 impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {

@@ -1,25 +1,64 @@
-//! Basic egui widgets drawn after ui-components: buttons, links, badges, checkboxes, switches,
-//! radios, segmented choices, tabs, tooltips, menus and dropdowns; inputs and text fields in their
-//! labelled field; comboboxes, combobox fields, select fields and date time fields; textareas,
-//! input groups, inline text fields, search fields, boolean fields, choice groups and rating
-//! fields; and the layouts that hold them: stacks, clusters, grids, toolbar rows, status bars,
-//! split views and dock panels; and charts: bar, line, donut and scatter charts, calendar heatmaps
-//! and sparklines; and navigation: breadcrumbs, overflow lists, navigation menus, action rows, zoom
-//! controls, drag handles, traces, reaction bars, lists of rows, list views, cards, card grids and
-//! attributions; and display pieces: markers, skeletons, labels, meta lines, bubbles, messages,
-//! expand toggles, copy buttons, save statuses, inline errors, banners, empty states and sections;
-//! and overlays: disclosures and accordions, popovers, hover cards, dialogs and confirmations, an
-//! unsaved changes guard, drawers, toasts, a live-region announcer, loading overlays and tours; and
-//! avatars, avatar groups, user identities, steps, description lists and relative times; and prose
-//! tables, segmented bars, pagination, load more buttons, images and text matches; and scroll
-//! regions, outlines, navigation rails, carousels and trees; transfer lists, facet lists, relation
-//! columns and step list editors;
-//! character grids, emoji pickers, QR codes and barcodes; and annotation layers with their
-//! margins; and the rich text editor.
+//! Widgets, layouts and overlays for [egui], drawn after ui-components: from a button to a table, a
+//! chart, a code editor and a chat.
 //!
-//! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens, so call
-//! [`rusty_theme::install`] once at startup. Each widget's behaviour is specified in `specs/` and
-//! shown in its lab (`python3 tools/clean-build.py run -p rusty-labs -- <widget>`).
+//! Every widget reads its colors, type, sizes and radii from the [`rusty_theme`] tokens (exported here
+//! as [`theme`]), so call [`theme::install`] once at startup:
+//!
+//! ```no_run
+//! use rusty_components::{Button, Glyph, Variant, theme};
+//!
+//! # let ctx = egui::Context::default();
+//! theme::install(&ctx, theme::Flavor::Reference);
+//!
+//! # egui::__run_test_ui(|ui| {
+//! if ui.add(Button::new("Save").variant(Variant::Primary)).clicked() { /* … */ }
+//! ui.add(Button::icon(Glyph::Trash, "Delete"));
+//! # });
+//! ```
+//!
+//! # How widgets work
+//!
+//! - A widget is a builder: a constructor takes what it cannot do without (a label, the value), methods
+//!   set the rest, and `ui.add(widget)` or `widget.show(ui)` draws it.
+//! - A value belongs to the caller: a field takes `&mut value`, a table or a tree a state struct such
+//!   as [`TableState`] or [`TreeState`] that the caller keeps and may store. What only matters while the
+//!   widget shows (an open popup, a draft being typed) stays in egui's memory under the widget's id.
+//! - `show` returns a response struct, such as [`TableResponse`], naming what the reader did this frame:
+//!   `changed`, `committed`, `action`, the sort asked for. Nothing calls back later.
+//! - Widgets are named to assistive technology by their label, and tests find them by role and label.
+//! - [`Size`] and [`Variant`] mean the same on every control, and [`Tone`] on every message.
+//!
+//! # What there is
+//!
+//! | Family | Start with |
+//! | --- | --- |
+//! | Actions and menus | [`Button`], [`ToggleButton`], [`DropdownMenu`], [`context_menu`], [`Menubar`], [`ActionRow`], [`CommandPalette`] |
+//! | Text and choice fields | [`TextField`], [`Textarea`], [`NumberField`], [`SearchField`], [`SelectField`], [`ComboboxField`], [`BooleanField`], [`ChoiceGroup`] |
+//! | Pickers | [`DateTimeField`], [`PeriodField`], [`ColorField`], [`PeoplePicker`], [`FileUpload`], [`EmojiPicker`] |
+//! | Forms | [`Form`], [`FormLayout`], [`PropertyPanel`], [`SettingsDialog`], [`Wizard`], [`Questionnaire`]; any control of yours in a [`Field`] |
+//! | Layout | [`Stack`], [`Cluster`], [`Grid`], [`ToolbarRow`], [`StatusBar`], [`SplitView`], [`SplitTabs`], [`DockPanel`], [`ScrollRegion`] |
+//! | Navigation | [`Tabs`], [`Breadcrumb`], [`NavigationMenu`], [`NavigationRail`], [`Outline`], [`Pagination`] |
+//! | Lists and trees | [`ListRow`], [`ListView`], [`Tree`], [`Card`], [`CardGrid`], [`StepListEditor`] |
+//! | Display and feedback | [`Badge`], [`Avatar`], [`Banner`], [`EmptyState`], [`ProgressBar`], [`Steps`], [`Skeleton`] |
+//! | Overlays | [`Popover`], [`HoverCard`], [`Dialog`], [`ConfirmDialog`], [`Drawer`], [`ToastQueue`], [`Tour`], [`tooltip()`] |
+//! | Charts (`charts`) | [`BarChart`], [`LineChart`], [`ScatterChart`], [`DonutChart`], [`EventChart`], [`LinkedLineChart`], [`CalendarHeatmap`], [`Sparkline`] |
+//! | Data views (`data-views`) | [`Table`], [`PivotTable`], [`Timeline`], [`CalendarView`], [`Board`], [`DashboardGrid`], [`FilterBar`], [`ConditionBuilder`] |
+//! | Canvases (`canvas`) | [`DiagramCanvas`], [`StateMachineGraph`], [`AnnotationLayer`], [`ImageHotspots`], [`SignaturePad`] |
+//! | Comparison (`compare`) | [`TextDiff`], [`TreeCompare`], [`MergeView`], [`RedlineCompare`] |
+//! | Code and math (`code`, `math`) | [`CodeBlock`], [`CodeEditor`], [`ExpressionField`], [`MathPreview`] |
+//! | Documents (`rich-text`, `pdf`) | [`RichTextEditor`], [`PdfViewer`] |
+//! | Conversation (`conversation`) | [`Chat`], [`ChatController`], [`Markdown`], [`CommentThread`], [`MessageComposer`] |
+//! | Codes (`codes`) | [`QrCode`], [`Barcode`] |
+//!
+//! The families with a name in parentheses are behind that Cargo feature. All are on by default; an
+//! application that turns the defaults off names the ones it shows (`specs/FEATURES.md`).
+//!
+//! Each widget's behaviour is specified in
+//! [`specs/`](https://github.com/FlamboyantEngineer/rusty-components/tree/dev/specs), whose `RC-` ids
+//! these pages name, and shown in its lab
+//! (`python3 tools/clean-build.py run -p rusty-labs -- <widget>`).
+//!
+//! [egui]: https://docs.rs/egui
 
 mod action_row;
 #[cfg(feature = "canvas")]
@@ -845,3 +884,8 @@ pub use wizard::{Wizard, WizardCheck, WizardResponse, WizardStep};
 pub use zoom_control::{
     DEFAULT_ZOOM_LEVELS, ZoomControl, ZoomPreset, ZoomResponse, find_next_zoom_level, format_zoom,
 };
+
+/// The README's examples, compiled as documentation tests.
+#[cfg(all(doctest, feature = "charts"))]
+#[doc = include_str!("../../../README.md")]
+struct ReadmeExamples;

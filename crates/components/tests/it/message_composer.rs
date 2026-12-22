@@ -162,7 +162,7 @@ fn type_message(harness: &mut Harness<'_, Host>, text: &str) {
     harness.run_steps(2);
 }
 
-// RC-MESSAGE-COMPOSER-1.1, 1.2, 2.2: a text box named "Message"; Enter sends and empties it,
+// RC-MESSAGE-COMPOSER-1.1, 1.2: a text box named "Message"; Enter sends and empties it,
 // Shift+Enter breaks the line, and blank text is not sent.
 #[test]
 fn enter_sends_and_shift_enter_breaks_the_line() {

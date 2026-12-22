@@ -285,7 +285,7 @@ pub struct EmojiPopoverResponse {
 
 /// Chooses a standard or custom emoji: a search field, category tabs over a grid of emoji, the
 /// recently used ones first, a preview and a skin tone choice (`EmojiPicker`;
-/// RC-EMOJI-PICKER-1 to RC-EMOJI-PICKER-6).
+/// RC-EMOJI-PICKER-1 to RC-EMOJI-PICKER-5).
 #[must_use = "show it with `picker.show(ui)` or `picker.popover(&button)`"]
 pub struct EmojiPicker<'a> {
     id_salt: IdSalt,
