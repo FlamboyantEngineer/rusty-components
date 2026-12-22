@@ -120,7 +120,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   bound leave the sharing and the rest share again. The selection column is 44 points.
 - **4.2** A `resizable` column draws an 8 point resizer at its header's end, a 2 point border line
   20 points shorter than the header, full height in accent while hovered, dragged or focused. It is
-  a slider named `Resize <header>` reading the width. A drag resizes the column live; Right from
+  a slider named `Resize <header>` reading the width. A drag resizes the column live, its edge
+  staying with the pointer between the column's bounds and never under 1 point; Right from
   the header reaches the resizer, Enter starts a keyboard resize, the arrows step it by 10 points,
   Enter, Space, Tab or leaving it keeps the width, and Escape returns to where it began. Widths
   stay within the column's bounds.

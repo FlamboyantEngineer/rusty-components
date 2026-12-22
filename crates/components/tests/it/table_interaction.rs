@@ -7,8 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    DragTrigger, GroupBy, SelectionBehavior, SelectionMode, Table, TableColumn, TableMove,
-    TableResponse, TableState, apply_table_move,
+    ColumnWidth, DragTrigger, GroupBy, SelectionBehavior, SelectionMode, Table, TableColumn,
+    TableMove, TableResponse, TableState, apply_table_move,
 };
 
 use super::fingers::{swipe, tap};
@@ -250,4 +250,78 @@ fn release(harness: &mut Harness<'_, Sheet>, at: Pos2) {
     for _ in 0..4 {
         harness.step();
     }
+}
+
+fn header_width(harness: &Harness<'_, Sheet>, header: &str) -> f32 {
+    let node = harness.get_by_role_and_label(Role::ColumnHeader, header);
+    node.rect().width()
+}
+
+fn resizable_columns() -> Vec<TableColumn<'static, Item>> {
+    vec![
+        TableColumn::new("name", "Name", |row: &Item| row.id.into())
+            .width(ColumnWidth::Points(160.0))
+            .resizable(true),
+        TableColumn::new("color", "Color", |row: &Item| row.color.into()),
+    ]
+}
+
+/// A table whose Name column resizes, with the button down on its resizer.
+fn resizing() -> (Harness<'static, Sheet>, Pos2) {
+    let mut harness = show(Sheet {
+        columns: resizable_columns,
+        ..sheet(colors(), |table| table)
+    });
+    let edge = harness
+        .get_by_role_and_label(Role::Slider, "Resize Name")
+        .rect()
+        .center();
+    mouse_carry(&mut harness, edge, edge);
+    (harness, edge)
+}
+
+fn move_to(harness: &mut Harness<'_, Sheet>, at: Pos2) {
+    harness.event(Event::PointerMoved(at));
+    harness.step();
+    harness.step();
+}
+
+#[test]
+fn a_column_dragged_past_its_own_edge_stays_at_its_narrowest() {
+    // RC-TABLE-4.2, RC-TABLE-4.3
+    let (mut harness, edge) = resizing();
+    for (by, width) in [
+        (-60.0, 100.0),
+        (-159.0, 1.0),
+        (-160.0, 1.0),
+        (-400.0, 1.0),
+        (-150.0, 10.0),
+        (-400.0, 1.0),
+    ] {
+        move_to(&mut harness, edge + vec2(by, 0.0));
+        let shown = header_width(&harness, "Name");
+        assert!((shown - width).abs() <= 1.0, "{shown} at {by}");
+    }
+    release(&mut harness, edge + vec2(-400.0, 0.0));
+    assert_eq!(harness.state().state.widths.get("name"), Some(&1.0));
+    assert!(header_width(&harness, "Name") <= 1.0);
+}
+
+#[test]
+fn a_column_edge_stays_under_a_pointer_that_ran_past_its_end() {
+    // RC-TABLE-4.2
+    let (mut harness, edge) = resizing();
+    move_to(&mut harness, edge + vec2(-1000.0, 0.0));
+    move_to(&mut harness, edge + vec2(-60.0, 0.0));
+    release(&mut harness, edge + vec2(-60.0, 0.0));
+    assert_eq!(harness.state().state.widths.get("name"), Some(&100.0));
+    // A slow drag counts the way travelled before it became a drag.
+    let edge = edge + vec2(-60.0, 0.0);
+    mouse_carry(&mut harness, edge, edge);
+    for step in 1..=60_u8 {
+        harness.event(Event::PointerMoved(edge + vec2(f32::from(step), 0.0)));
+        harness.step();
+    }
+    release(&mut harness, edge + vec2(60.0, 0.0));
+    assert_eq!(harness.state().state.widths.get("name"), Some(&160.0));
 }

@@ -121,8 +121,10 @@ enum Part {
 struct Resize {
     column: String,
     start: f32,
+    /// The width asked for; a pointer may ask for one outside the column's bounds.
     width: f32,
-    keyboard: bool,
+    /// Where the pointer pressed; none for a keyboard resize.
+    origin: Option<f32>,
 }
 
 /// What a table keeps between passes.
@@ -829,7 +831,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let (min, max) = declared.bounds();
         let kept = match &self.memory.resize {
-            Some(resize) if resize.column == column.id => Some(resize.width),
+            Some(resize) if resize.column == column.id => {
+                let (min, max) = declared.resize_bounds();
+                Some(resize.width.clamp(min, max))
+            }
             _ => self.state.widths.get(&column.id).copied(),
         };
         if let Some(width) = kept.filter(|width| width.is_finite() && *width > 0.0) {
@@ -2960,7 +2965,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             min: self.columns()[at].min_width,
             max: self.columns()[at].max_width,
         };
-        let (min, max) = declared.bounds();
+        let (min, max) = declared.resize_bounds();
         ui.ctx().accesskit_node_builder(id, |node| {
             node.set_role(accesskit::Role::Slider);
             node.set_numeric_value(f64::from(width));
@@ -2977,16 +2982,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 column: column_id.clone(),
                 start: width,
                 width,
-                keyboard: false,
+                origin: ui.input(|input| input.pointer.press_origin().map(|at| at.x)),
             });
         }
-        if response.dragged()
+        if (response.dragged() || response.drag_stopped())
             && let Some(resize) = self.memory.resize.as_mut()
             && resize.column == column_id
-            && !resize.keyboard
+            && let Some(origin) = resize.origin
+            && let Some(pointer) = response.interact_pointer_pos()
         {
-            let delta = response.drag_delta().x;
-            resize.width = (resize.width + delta).max(0.0);
+            // From where it began, so the edge meets a pointer that ran past its end and back.
+            resize.width = resize.start + pointer.x - origin;
         }
         if response.drag_stopped() {
             self.end_resize(&column_id, min, max, true);
@@ -3003,7 +3009,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .memory
                 .resize
                 .as_ref()
-                .is_some_and(|resize| resize.keyboard && resize.column == column_id);
+                .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id);
             if keyboard {
                 self.end_resize(&column_id, min, max, true);
             } else if keyed(ui) == Some(Key::Enter) {
@@ -3011,7 +3017,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     column: column_id.clone(),
                     start: width,
                     width,
-                    keyboard: true,
+                    origin: None,
                 });
             }
         }
@@ -3019,7 +3025,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .memory
             .resize
             .as_ref()
-            .is_some_and(|resize| resize.keyboard && resize.column == column_id);
+            .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id);
         if is_current && keyboard && ui.input(|input| input.key_pressed(Key::Escape)) {
             // Escape returns to the width the resize began at. egui drops focus on Escape
             // before the pass, so the resizer takes it back.
@@ -3035,7 +3041,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .memory
                 .resize
                 .as_ref()
-                .is_some_and(|resize| resize.keyboard && resize.column == column_id)
+                .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id)
             {
                 // Leaving the resizer keeps the width.
                 self.end_resize(&column_id, min, max, true);
@@ -3079,7 +3085,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .memory
             .resize
             .as_ref()
-            .is_some_and(|resize| resize.keyboard && resize.column == column);
+            .is_some_and(|resize| resize.origin.is_none() && resize.column == column);
         if !keyboard {
             self.keys(ui, spot);
             return;
