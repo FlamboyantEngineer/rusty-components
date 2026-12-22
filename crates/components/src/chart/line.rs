@@ -72,6 +72,7 @@ pub struct LineChart {
     x_references: Vec<Reference>,
     connects_missing: bool,
     downsample: Option<bool>,
+    points: bool,
     category_label: String,
     options: Options,
 }
@@ -102,6 +103,7 @@ impl LineChart {
             x_references: Vec::new(),
             connects_missing: false,
             downsample: None,
+            points: true,
             category_label: "Category".to_owned(),
             options: Options::default(),
         }
@@ -159,6 +161,14 @@ impl LineChart {
     /// value (`false`). By default a run longer than twice the plot's width is downsampled.
     pub fn downsample(mut self, downsample: bool) -> Self {
         self.downsample = Some(downsample);
+        self
+    }
+
+    /// Draws a point on every value (`true`, the default), or only the line (`false`) for a series
+    /// too dense for points. Values stay focusable and named; the active one, and one with no
+    /// neighbour to draw a line to, still show their point.
+    pub fn points(mut self, points: bool) -> Self {
+        self.points = points;
         self
     }
 
@@ -383,6 +393,8 @@ impl LineChart {
         let (domain_low, domain_high) = values.extent();
         let baseline = values.map(0.0f64.clamp(domain_low, domain_high));
         let mut marks = Vec::new();
+        // Whether each mark stands alone in its run, with no line through it.
+        let mut lone = Vec::new();
         let mut drawn: Vec<(&str, Color32, bool, Vec<Vec<Pos2>>)> = Vec::new();
         for (row, series) in read.iter().enumerate() {
             let color = series_color(&theme, series.slot, series.series.tone);
@@ -397,7 +409,9 @@ impl LineChart {
                         .map(|index| place(&series.points[*index]))
                         .collect(),
                 );
+                let single = kept.len() == 1;
                 for index in kept {
+                    lone.push(single);
                     let point = &series.points[index];
                     marks.push(Mark {
                         key: (series.series.id.clone(), index),
@@ -467,6 +481,10 @@ impl LineChart {
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;
             };
+            let resting = !state.is_active(index) && !state.has_ring(index);
+            if !self.points && resting && !lone[index] {
+                continue;
+            }
             let fill = if state.is_active(index) {
                 mark.color
             } else {

@@ -337,6 +337,54 @@ fn line_chart_names_dated_points_and_skips_missing_ones() {
     );
 }
 
+// RC-CHART-6.6: without points only the line rests; a value with no neighbour and the focused value
+// keep theirs, and every value stays reachable by name.
+#[test]
+fn points_can_be_left_out() {
+    let circles = |harness: &Harness<'_>| {
+        let shapes = &harness.output().shapes;
+        shapes
+            .iter()
+            .filter(|clipped| match &clipped.shape {
+                // Icons draw stroke caps as filled circles without a stroke of their own.
+                egui::Shape::Circle(circle) => {
+                    circle.stroke.width > 0.0
+                        && (circle.radius + circle.stroke.width / 2.0 - 3.0).abs() < 0.01
+                }
+                _ => false,
+            })
+            .count()
+    };
+    let chart = |points: bool| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(640.0, 360.0))
+            .build_ui(move |ui| {
+                let values = [3.0, 4.0, 5.0, f64::NAN, 6.0, f64::NAN, 2.0, 3.0];
+                let _ = LineChart::new("trace", "Trace")
+                    .series(LineSeries::new(
+                        "a",
+                        "Level",
+                        (1..).map(f64::from).zip(values),
+                    ))
+                    .points(points)
+                    .show(ui);
+            });
+        harness.run();
+        harness
+    };
+    assert_eq!(circles(&chart(true)), 6);
+    let mut harness = chart(false);
+    assert_eq!(circles(&harness), 1, "only the value between two gaps");
+    harness
+        .get_by_role_and_label(Role::Image, "Level, 1: 3")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Level, 2: 4"));
+    assert_eq!(circles(&harness), 2, "the focused value shows its point");
+}
+
 // RC-CHART-6.4: the line chart's table has a row per distinct x, blank where a series has none.
 #[test]
 fn line_table_has_a_row_per_x() {

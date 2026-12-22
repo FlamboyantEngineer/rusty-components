@@ -108,6 +108,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   there or a blank.
 - **6.5** A run longer than twice the plot's width in pixels keeps only each pixel column's first,
   lowest, highest and last value; `downsample(bool)` forces it on or off.
+- **6.6** `points(false)` leaves out the resting points of 6.2, for a series too dense to read them.
+  The hovered or focused value still shows its point (and ring), and so does a value alone between
+  missing ones; names, focus and tooltips do not change.
 
 ## RC-CHART-7 Donut chart
 
