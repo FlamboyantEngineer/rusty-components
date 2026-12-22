@@ -14,7 +14,7 @@ use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
 use crate::layout::{finite_area, length_or};
 use crate::overlay::Edge;
-use crate::split::{KeyStep, paint_handle};
+use crate::split::{KeyStep, drag_travel, paint_handle};
 use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
 
@@ -910,13 +910,7 @@ impl<'a> DockPanel<'a> {
             let (start, was_collapsed): (f32, bool) = ui
                 .data(|data| data.get_temp(start_id))
                 .unwrap_or((state.size, collapsed));
-            let travel = ui.input(|input| {
-                input
-                    .pointer
-                    .press_origin()
-                    .zip(input.pointer.latest_pos())
-                    .map_or(0.0, |(origin, now)| (now - origin)[axis])
-            });
+            let travel = drag_travel(ui, axis).unwrap_or(0.0);
             if travel.abs() > 0.0 {
                 if was_collapsed {
                     state.expanded = true;

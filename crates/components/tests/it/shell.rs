@@ -784,3 +784,46 @@ fn damaged_kept_state_takes_the_defaults() {
         assert!((harness.state() - 320.0).abs() < 1.0, "{size}");
     }
 }
+
+// RC-SPLIT-1.3, RC-DOCK-PANEL-3.2: a separator dragged out of the window keeps the
+// size it had there, also when the button goes up outside.
+#[test]
+fn a_separator_keeps_its_size_when_the_pointer_leaves() {
+    let leave = |harness: &mut Harness<'_, f32>| {
+        let grip = harness.get_by_role(Role::Splitter).rect().center();
+        let end = grip + vec2(60.0, 0.0);
+        hold_along(harness, &[grip, end]);
+        let dragged = *harness.state();
+        harness.event(Event::PointerGone);
+        harness.run_steps(3);
+        assert!((*harness.state() - dragged).abs() < 1.0, "still held");
+        harness.event(button(end, false));
+        harness.run_steps(3);
+        assert!((*harness.state() - dragged).abs() < 1.0, "let go");
+        dragged
+    };
+    let mut split = app(618.0, 200.0, 0.0, |ui, first: &mut f32| {
+        *first = SplitView::new("split")
+            .pane(Pane::percent("a"))
+            .pane(Pane::percent("b"))
+            .show(ui, |ui, id| {
+                ui.label(id);
+            })
+            .state
+            .sizes[0];
+    });
+    assert!(leave(&mut split) > 58.0);
+    let mut handle = app(618.0, 200.0, 20.0, |ui, value: &mut f32| {
+        ui.add(ResizeHandle::new(value, Orientation::Horizontal));
+    });
+    assert!(leave(&mut handle) > 75.0);
+    let mut dock = app(800.0, 200.0, 0.0, |ui, size: &mut f32| {
+        *size = DockPanel::new("dock", "Files")
+            .position(DockPosition::Start)
+            .pane(DockPane::new("a", "Alpha"))
+            .show(ui, |_| {})
+            .state
+            .size;
+    });
+    assert!(leave(&mut dock) > 375.0);
+}

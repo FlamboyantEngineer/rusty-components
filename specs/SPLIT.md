@@ -16,7 +16,8 @@ Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
   the value unless `reversed`.
 - **1.3** A drag changes the value by its travel times `units_per_pixel` (1 by default), from the
   value when the drag started, clamped to the bounds; the response reports `changed()` while the
-  value changes and `drag_stopped()` at the end.
+  value changes and `drag_stopped()` at the end. While the pointer is outside the window the
+  value stays as it was there, for a split's separators too.
 
 ## RC-SPLIT-2 Resizable split
 

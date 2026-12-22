@@ -104,6 +104,15 @@ pub(crate) fn key_step(
     })
 }
 
+/// How far the pointer is from where the drag began along `axis`, or `None` while it is outside
+/// the window, where nothing tells its place: a separator then stays where it is.
+pub(crate) fn drag_travel(ui: &Ui, axis: usize) -> Option<f32> {
+    ui.input(|input| {
+        let origin = input.pointer.press_origin()?;
+        Some((input.pointer.interact_pos()? - origin)[axis])
+    })
+}
+
 /// Paints a separator bar: the surface between two lines along its long edges, and a grip in the
 /// middle that turns accent while hovered, focused or dragged, when `movable`.
 pub(crate) fn paint_handle(
@@ -269,14 +278,7 @@ impl egui::Widget for ResizeHandle<'_> {
             let start: f32 = ui
                 .data(|data| data.get_temp(start_id))
                 .unwrap_or(*self.value);
-            let travel = ui.input(|input| {
-                input
-                    .pointer
-                    .press_origin()
-                    .zip(input.pointer.latest_pos())
-                    .map_or(0.0, |(origin, now)| (now - origin)[axis])
-            });
-            next = Some(start + sign * travel * self.units_per_pixel);
+            next = drag_travel(ui, axis).map(|travel| start + sign * travel * self.units_per_pixel);
         }
         if response.has_focus() {
             let step = key_step(ui, response.id, axis, self.extent, 0.05, 0.01);
@@ -833,13 +835,7 @@ fn separator_edit(
         let start = memory::load::<SplitDrag>(ui.ctx(), drag_id(split))
             .filter(|drag| drag.handle == response.id)?
             .start;
-        let travel = ui.input(|input| {
-            input
-                .pointer
-                .press_origin()
-                .zip(input.pointer.latest_pos())
-                .map_or(0.0, |(origin, now)| (now - origin)[axis])
-        });
+        let travel = drag_travel(ui, axis)?;
         let raw = start.sizes[sized] + sign * travel * units_per_pixel;
         return Some(apply_size(&start, panes, index, sized, raw, room, true));
     }
