@@ -758,6 +758,35 @@ fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Gall
         .expect("the source is drawn")
 }
 
+// RC-CODE-EDITOR-1.12: the text is laid out again for a screen of another scale and once egui
+// clears its font atlas, and only then.
+#[test]
+fn the_text_follows_the_scale_and_the_font_atlas() {
+    let mut harness = harness("print(answer);", |editor| editor);
+    harness.run();
+    let before = drawn(&harness, "answer");
+    harness.run();
+    assert!(std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")));
+    harness.set_pixels_per_point(2.0);
+    harness.run();
+    let sharp = drawn(&harness, "answer").pixels_per_point;
+    assert!((sharp - 2.0).abs() < f32::EPSILON);
+    harness.set_pixels_per_point(1.0);
+    harness.run();
+    let before = drawn(&harness, "answer");
+    for size in 20..200 {
+        harness.ctx.fonts_mut(|fonts| {
+            fonts.layout_no_wrap(
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".into(),
+                egui::FontId::proportional(size as f32),
+                egui::Color32::WHITE,
+            );
+        });
+        harness.step();
+    }
+    assert!(!std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")));
+}
+
 // RC-CODE-EDITOR-3.6: a hover source is given the text its offset belongs to, also in the frame
 // of an edit.
 #[test]

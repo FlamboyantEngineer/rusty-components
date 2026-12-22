@@ -10,8 +10,8 @@ mod markup;
 use std::{fmt, sync::Arc};
 
 use egui::{
-    Align, FontFamily, FontId, Galley, Id, IdSalt, Layout, Response, RichText, Sense, Ui,
-    WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, FontFamily, Galley, Id, IdSalt, Layout, Response, RichText, Sense, Ui, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -128,11 +128,7 @@ pub(crate) fn lay_out(
     bold: &FontFamily,
     colors: MathColors,
 ) -> Arc<MathBox> {
-    // An empty text laid out with the math: egui hands back the same galley until it drops its
-    // laid-out text (when the font atlas fills or the fonts change), which the math's galleys
-    // would not survive either. It rasterizes no glyph, so it leaves the font atlas as it is.
-    let probe =
-        ui.fonts_mut(|fonts| fonts.layout_no_wrap(String::new(), FontId::default(), colors.text));
+    let probe = crate::common::atlas_probe(ui);
     let inputs = (
         [Arc::as_ptr(math).addr(), Arc::as_ptr(&probe).addr()],
         [size.to_bits(), ui.ctx().pixels_per_point().to_bits()],
