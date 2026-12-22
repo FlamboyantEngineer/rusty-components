@@ -158,6 +158,42 @@ fn cursor(harness: &Harness<'_, Linked>, id: &str) -> Option<f64> {
         .map(|(_, value)| *value)
 }
 
+// RC-CHART-15.2: a cursor's name stands at the top of its line, lower where a point's label is.
+#[test]
+fn a_cursors_name_keeps_clear_of_a_points_label() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(720.0, 500.0))
+        .build_ui(|ui| {
+            let samples = (0..=10).map(|i| (f64::from(i), f64::from(i % 5)));
+            let _ = LinkedLineChart::new("labels", "Capture")
+                .channel(
+                    LinkedChannel::new("v", "Voltage", samples.collect::<Vec<_>>())
+                        .y_range(0.0, 4.0)
+                        .point("p", "Overshoot", 0.5, 3.8),
+                )
+                .default_cursors(vec![ChartCursor::new("A", 1.0), ChartCursor::new("B", 8.0)])
+                .show(ui);
+        });
+    harness.run();
+    let painted = |label: &str| {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.job.text == label => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let (point, a, b) = (painted("Overshoot"), painted("A"), painted("B"));
+    assert!(!point.intersects(a), "{a:?} covers {point:?}");
+    assert!(a.min.y > b.min.y, "A moved down, B stays at the top");
+    assert!(point.x_range().contains(a.min.x), "the case still collides");
+}
+
 // RC-CHART-15.2: each cursor is a slider named after it whose value reads the coordinate and
 // every channel's reading, ≈ marking an interpolated one.
 #[test]

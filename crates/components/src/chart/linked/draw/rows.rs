@@ -118,6 +118,7 @@ pub(in super::super) fn draw(
         let lane = Lane {
             plot,
             channels: vec![index],
+            point_labels: Vec::new(),
         };
         let axis = lane_view(chart, ui, id, index, &lane, &widths, extent, view, linked);
         x_axis.get_or_insert(axis);
@@ -166,7 +167,7 @@ pub(in super::super) fn draw(
             }
         }
     }
-    for lane in &lanes {
+    for lane in &mut lanes {
         paint_lane(chart, ui, id, lane, &widths, &axis, linked, &theme);
     }
     lines(chart, ui, id, &lanes, &axis, extent, linked, &theme);
