@@ -26,7 +26,9 @@ Markdown override (with Markdown), caller attributes and hook classes.
   `json`, `javascript` (`js`…), `typescript` (`ts`…), `html`, `css`, `sql`, `python`, `java`,
   `markdown`, `c`, `cpp`, `yaml`, `xml` and `shell` (`sh`, `bash`…); any other name leaves the
   code plain. `CodeSyntax::new([(type, pattern)])` makes custom ordered rules. Lines over 5,000
-  bytes stay plain.
+  bytes stay plain, and a custom rule's match is at most 10,000 bytes long. Highlighting takes time
+  in proportion to the code's length, and code that grows at its end is read again from the line
+  above its end only (from 10,000 bytes before it for `html` and custom rules).
 - **1.5** `line_numbers(true)` numbers the lines, from `first_line_number` (1), in a muted gutter
   `digits * 1ch + 20px` wide that stays put while the code scrolls sideways; the empty line after
   a final line break gets no number, and the numbers never join the copied text.

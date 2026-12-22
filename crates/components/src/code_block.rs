@@ -15,7 +15,12 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, CodeToken, CopyButton, TextMatchQuery, Variant,
-    common::{focus_visible, memory::memo, paint_focus_inset},
+    code_syntax::{Reader, retokenize},
+    common::{
+        focus_visible,
+        memory::{recall, remember},
+        paint_focus_inset,
+    },
     sideways_scroll::scroll_sideways,
     strings,
     text_match::{mark_color, published_query},
@@ -663,8 +668,15 @@ impl<'a> CodeBlock<'a> {
     }
 }
 
-/// Highlights `code` in `language` once while the block keeps showing the same text: the tokens
-/// stay in the shared memo, which forgets them once the block is not drawn for a frame
+/// A block's highlighted code, kept while the block is drawn.
+struct Highlighted {
+    language: String,
+    code: String,
+    tokens: Option<Arc<[CodeToken]>>,
+}
+
+/// Highlights `code` in `language` once while the block keeps showing the same text; code that
+/// grew at its end, as streamed code does, is read again from the line above its end only
 /// (RC-CODE-BLOCK-1.4).
 fn highlighted(
     ctx: &egui::Context,
@@ -672,7 +684,24 @@ fn highlighted(
     language: &str,
     code: &str,
 ) -> Option<Arc<[CodeToken]>> {
-    memo(ctx, id.with("tokens"), &(language, code), || {
-        tokenize_code(language, code).map(Arc::from)
-    })
+    let id = id.with("tokens");
+    let kept = recall::<Arc<Highlighted>>(ctx, id, 0).filter(|kept| kept.language == language);
+    let tokens = match kept {
+        Some(kept) if kept.code == code => return kept.tokens.clone(),
+        Some(kept) if code.starts_with(&kept.code) => {
+            let grown = kept.code.len();
+            Reader::for_language(language)
+                .zip(kept.tokens.as_deref())
+                .map(|(reader, old)| retokenize(reader, old, grown, code, grown..code.len()))
+        }
+        _ => tokenize_code(language, code),
+    };
+    let tokens = tokens.map(Arc::from);
+    let highlighted = Highlighted {
+        language: language.to_owned(),
+        code: code.to_owned(),
+        tokens: tokens.clone(),
+    };
+    remember(ctx, id, 0, Arc::new(highlighted));
+    tokens
 }
