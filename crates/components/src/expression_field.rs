@@ -351,6 +351,7 @@ impl<'a> ExpressionField<'a> {
         }
 
         // Leaving the field commits.
+        crate::common::leave_on_press(&response, ui.min_rect());
         let focus_within = response.has_focus() || ui.memory(|m| m.has_focus(context.control_id));
         commit |= memory.focus_within && !focus_within;
         let committed_value = (commit && !locked && *value != committed).then(|| {

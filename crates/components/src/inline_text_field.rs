@@ -186,6 +186,7 @@ impl<'a> InlineTextField<'a> {
             edit(&mut edit_text)
         };
 
+        crate::common::leave_on_press(&response, response.rect);
         let mut committed = None;
         let mut cancelled = false;
         if edit_text != before {

@@ -72,3 +72,9 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   key of any other field.
 - **6.3** The caret stays inside the text, whatever its script: deleting or passing a word from the
   end of right-to-left text, or of text that begins with a combining mark, is safe.
+- **6.4** A press outside a field whose text commits when focus leaves it (the text, masked,
+  number, expression, code and inline text fields, the inline edit and a table's cell editor) ends
+  the edit at once, before the release that clicks: choosing another record commits the draft to
+  the record it was typed in. A form that shows one record after another gives each of its fields
+  `id_salt` with the record's id, as a `key` does in React: a record changed any other way, such as
+  by a keyboard shortcut, then leaves no draft behind either.

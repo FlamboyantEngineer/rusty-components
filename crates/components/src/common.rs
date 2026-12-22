@@ -128,6 +128,32 @@ pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
         .scroll_to_me_animation(None, animation);
 }
 
+/// Takes focus from the text edit of a field whose text commits when focus leaves it, as soon as
+/// the pointer is pressed outside `own`, the field with its buttons (RC-FIELD-6.4). egui itself
+/// waits for the release, which is also when a click lands: a list drawn before the field has then
+/// already shown another record, and the draft would be committed to that one. Call it after the
+/// text edit and before asking whether focus left. A press on a floating layer over the field (its
+/// own menu or list) keeps focus.
+pub(crate) fn leave_on_press(response: &Response, own: Rect) {
+    let ctx = &response.ctx;
+    if !response.has_focus() || !ctx.input(|input| input.pointer.any_pressed()) {
+        return;
+    }
+    let Some(pos) = ctx.input(|input| input.pointer.interact_pos()) else {
+        return;
+    };
+    let other = ctx
+        .layer_id_at(pos)
+        .filter(|layer| *layer != response.layer_id);
+    let leaves = match other {
+        Some(layer) => layer.order < egui::Order::Foreground,
+        None => !own.contains(pos),
+    };
+    if leaves {
+        ctx.memory_mut(|memory| memory.surrender_focus(response.id));
+    }
+}
+
 /// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap (RC-FOCUS-1.2).
 pub fn paint_focus_halo(painter: &Painter, rect: Rect, corner: CornerRadius, theme: &Theme) {
     let grow = |amount: f32| {

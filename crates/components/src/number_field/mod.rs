@@ -32,6 +32,8 @@ use text::Format;
 struct Draft {
     text: String,
     edited: bool,
+    /// The input had focus as the last frame ended.
+    focused: bool,
     /// The value and text the draft last showed; another value replaces the draft.
     shown: Option<(Option<Decimal>, String)>,
     /// The committed value while the caller passes none (RC-NUMBER-FIELD-4.3).
@@ -506,6 +508,7 @@ impl<'a> NumberField<'a> {
         if press_on_stepper && focused_before {
             ui.memory_mut(|memory| memory.request_focus(control_id));
         }
+        crate::common::leave_on_press(&response, group);
 
         let mut out_committed = false;
         let mut changed = false;
@@ -525,7 +528,8 @@ impl<'a> NumberField<'a> {
         }
 
         // Reads the draft: Enter commits, focus leaving commits (RC-NUMBER-FIELD-2.1).
-        let left = response.lost_focus() && editable;
+        // egui reports a lost focus for two frames; the second may show another value.
+        let left = draft.focused && response.lost_focus() && editable;
         if (enter || submit || left)
             && let Ok(typed) = parsed
         {
@@ -600,6 +604,7 @@ impl<'a> NumberField<'a> {
         );
         ui.painter().set(frame_slot, egui::Shape::Vec(frame));
         draft.shown = Some((*self.value, self.write(*self.value)));
+        draft.focused = focused;
         ui.data_mut(|data| data.insert_temp(draft_id, draft));
         if changed {
             response.mark_changed();

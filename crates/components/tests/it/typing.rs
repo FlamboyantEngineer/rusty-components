@@ -4,9 +4,9 @@
 use egui::{Event, ImeEvent, Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    CodeEditor, Combobox, Command, CommandEntry, CommandPalette, Decimal, ExpressionField,
-    InlineTextField, InputGroup, MaskedTextField, NumberField, PickerOption, SearchField,
-    SelectField, TagsInput, TextField,
+    Button, CodeEditor, Combobox, Command, CommandEntry, CommandPalette, Decimal, ExpressionField,
+    InlineEdit, InlineTextField, InputGroup, MaskedTextField, NumberField, PickerOption,
+    SearchField, SelectField, TagsInput, TextField,
 };
 
 /// What two fields of one kind hold and reported.
@@ -377,5 +377,112 @@ fn keys_inside_a_composition_belong_to_the_input_method() {
         focus_text(&mut harness);
         composed(&mut harness, "12", key);
         assert_eq!(harness.state(), &None, "{key:?}");
+    }
+}
+
+/// Two records behind one form, and what the form reported with the record shown at that time.
+#[derive(Default)]
+struct Records {
+    shown: usize,
+    texts: [String; 2],
+    numbers: [Option<Decimal>; 2],
+    commits: Vec<(usize, String)>,
+}
+
+/// A list of the two records before a form that shows one of them.
+fn records(form: impl Fn(&mut egui::Ui, &mut Records) + 'static) -> Harness<'static, Records> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut Records| {
+            for (index, name) in ["First", "Second"].into_iter().enumerate() {
+                if ui.add(Button::new(name)).clicked() {
+                    state.shown = index;
+                }
+            }
+            form(ui, state);
+        },
+        Records {
+            texts: ["alpha".into(), "beta".into()],
+            numbers: [Some(Decimal::from(5)), Some(Decimal::from(5))],
+            ..Records::default()
+        },
+    );
+    harness.run();
+    harness
+}
+
+fn choose_second(harness: &mut Harness<'_, Records>) {
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+}
+
+// RC-FIELD-6.4: pressing another record ends the edit before the press can change what the form
+// shows, so the draft goes to the record it was typed in.
+#[test]
+fn choosing_another_record_commits_the_draft_to_the_first() {
+    let mut harness = records(|ui, state| {
+        let shown = state.shown;
+        let edit = NumberField::new("Count", &mut state.numbers[shown]).show(ui);
+        if edit.committed {
+            state.commits.push((shown, "number".into()));
+        }
+    });
+    focus_text(&mut harness);
+    one_frame(&mut harness, [key_event(Key::A, Modifiers::COMMAND)]);
+    one_frame(&mut harness, [text_event("77")]);
+    choose_second(&mut harness);
+    let state = harness.state();
+    assert_eq!(
+        state.numbers,
+        [Some(Decimal::from(77)), Some(Decimal::from(5))]
+    );
+    assert_eq!(state.commits, [(0, "number".to_owned())]);
+
+    let forms: [fn(&mut egui::Ui, &mut Records); 4] = [
+        |ui, state| {
+            let shown = state.shown;
+            let edit = TextField::new("Name", &mut state.texts[shown]).show(ui);
+            state
+                .commits
+                .extend(edit.committed.map(|text| (shown, text)));
+        },
+        |ui, state| {
+            let shown = state.shown;
+            let edit = InlineTextField::new("Name", &state.texts[shown]).show(ui);
+            if let Some(text) = edit.committed {
+                state.texts[shown].clone_from(&text);
+                state.commits.push((shown, text));
+            }
+        },
+        |ui, state| {
+            let shown = state.shown;
+            let edit = InlineEdit::new("Name", &state.texts[shown]).show(ui);
+            if let Some(text) = edit.save {
+                state.texts[shown].clone_from(&text);
+                state.commits.push((shown, text));
+            }
+        },
+        |ui, state| {
+            let shown = state.shown;
+            let edit = MaskedTextField::new("Name", &mut state.texts[shown], "aaaaaaaaaa").show(ui);
+            state
+                .commits
+                .extend(edit.committed.map(|text| (shown, text)));
+        },
+    ];
+    for (index, form) in forms.into_iter().enumerate() {
+        let mut harness = records(form);
+        if index == 2 {
+            harness.get_by_label("Edit Name alpha").click();
+            harness.run();
+        }
+        focus_text(&mut harness);
+        one_frame(&mut harness, [press(Key::End)]);
+        one_frame(&mut harness, [text_event("x")]);
+        choose_second(&mut harness);
+        let state = harness.state();
+        assert_eq!(state.commits, [(0, "alphax".to_owned())], "form {index}");
+        assert_eq!(state.texts, ["alphax", "beta"], "form {index}");
     }
 }
