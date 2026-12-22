@@ -227,7 +227,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **10.1** `page_size` shows the presented rows a page at a time, after searching and sorting,
   under a pagination at the end of the table named `<label> pagination`; the page is
-  `TableState::page`, reported in `page_changed`. A page beyond the last shows the last.
+  `TableState::page`, reported in `page_changed` when the reader moves. A page beyond the last
+  shows the last and stays in the state, so it is back once its rows are.
 - **10.2** With `row_count`, `rows` is the current page of that many rows: the table counts pages
   from it and does not slice the rows.
 - **10.3** A sort or a search through the table's controls returns to the first page.

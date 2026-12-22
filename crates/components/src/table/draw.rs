@@ -315,11 +315,16 @@ pub(super) fn show<T>(
             let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
             ui.horizontal(|ui| {
                 ui.add_space((ui.available_width() - last).max(0.0));
-                let before = state.page;
-                let shown = Pagination::new(&mut state.page, count)
+                // The page asked for stays the owner's; only the page shown is kept in range.
+                let before = state.page.min(count);
+                let mut page = before;
+                let shown = Pagination::new(&mut page, count)
                     .label(strings::pagination_of(&table.label))
                     .show(ui);
-                out.page_changed |= state.page != before;
+                if page != before {
+                    state.page = page;
+                    out.page_changed = true;
+                }
                 let width = shown.rect.width();
                 if (width - last).abs() > 0.5 {
                     ui.data_mut(|data| data.insert_temp(width_id, width));
@@ -426,11 +431,13 @@ fn present<'a, T>(
         Some(size) => {
             let count = table.row_count.unwrap_or(roots.len());
             let pages = count.div_ceil(size).max(1);
-            state.page = state.page.clamp(1, pages);
+            // Pages count from 1; a page past the last waits for its rows to come back.
+            state.page = state.page.max(1);
+            let shown = state.page.min(pages);
             if table.row_count.is_some() {
                 (roots.clone(), Some(pages))
             } else {
-                let start = (state.page - 1) * size;
+                let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
                 (roots[start.min(end)..end].to_vec(), Some(pages))
             }

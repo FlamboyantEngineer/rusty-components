@@ -448,7 +448,7 @@ fn pages_show_a_slice_and_a_sort_returns_to_the_first() {
         ..desk()
     });
     harness.run();
-    assert_eq!(harness.state().state.page, 3);
+    assert_eq!(harness.state().state.page, 9, "the page asked for stays");
     assert_eq!(order(&harness, &NAMES), ["Éclair"]);
     harness.get_by_label("Previous page").click();
     harness.run();

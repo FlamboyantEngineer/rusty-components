@@ -325,3 +325,37 @@ fn a_column_edge_stays_under_a_pointer_that_ran_past_its_end() {
     release(&mut harness, edge + vec2(60.0, 0.0));
     assert_eq!(harness.state().state.widths.get("name"), Some(&160.0));
 }
+
+#[test]
+fn a_page_comes_back_with_its_rows() {
+    // RC-TABLE-10.1
+    let mut harness = show(Sheet {
+        state: TableState {
+            page: 4,
+            ..TableState::default()
+        },
+        ..sheet(many(), |table| table.page_size(5))
+    });
+    row_y(&harness, "p");
+    let rows = std::mem::take(&mut harness.state_mut().rows);
+    harness.state_mut().loading = true;
+    harness.run();
+    assert_eq!(harness.state().state.page, 4, "while the rows load");
+    harness.state_mut().rows = rows.clone();
+    harness.state_mut().loading = false;
+    harness.run();
+    row_y(&harness, "p");
+    // Fewer rows show their last page, and moving goes from there.
+    harness.state_mut().rows.truncate(8);
+    harness.run();
+    row_y(&harness, "h");
+    let seen = &harness.state().seen;
+    assert!(seen.iter().all(|response| !response.page_changed));
+    harness.get_by_label("Previous page").click();
+    harness.run();
+    row_y(&harness, "a");
+    assert_eq!(harness.state().state.page, 1);
+    let seen = &harness.state().seen;
+    let reported = seen.iter().filter(|response| response.page_changed).count();
+    assert_eq!(reported, 1);
+}
