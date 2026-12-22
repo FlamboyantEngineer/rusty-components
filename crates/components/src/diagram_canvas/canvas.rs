@@ -958,6 +958,17 @@ fn node_action(
                 .collect();
             let moved = shift_origins(&origins, key, step * grid, state.grid);
             apply_moves(state, nodes, &moved, announce);
+            // The moved node stays in view, as one that gains focus does (RC-DIAGRAM-CANVAS-3.4).
+            if let Some(node) = nodes.iter().find(|node| node.id == key)
+                && let Some(size) = state.memory.size
+            {
+                let box_ = node.rect();
+                let drawn = Rect::from_min_max(
+                    state.viewport.to_view(box_.min),
+                    state.viewport.to_view(box_.max),
+                );
+                reveal(state.viewport, drawn, Rect::from_min_size(Pos2::ZERO, size));
+            }
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
         }
         NodeKey::Focus(direction) => {

@@ -716,3 +716,17 @@ fn rc_diagram_canvas_5_1_a_connection_dropped_on_its_own_port_is_given_up() {
     press_key(&mut harness, Key::Enter, Modifiers::NONE);
     assert_eq!(harness.state().connected, None);
 }
+
+#[test]
+fn rc_diagram_canvas_3_4_a_node_moved_from_the_keyboard_stays_in_view() {
+    let mut harness = canvas(true);
+    harness.run();
+    focus_node(&mut harness, "Filter");
+    for _ in 0..14 {
+        press_key(&mut harness, Key::ArrowRight, Modifiers::SHIFT);
+        let node = harness.get_by_role_and_label(Role::Group, "Filter").rect();
+        // The harness is 700 wide with a margin of 8, and the view keeps 16 more free.
+        assert!(node.right() < 676.5, "the node ends at {}", node.right());
+    }
+    assert_eq!(origins(&harness)[1], pos2(900.0, 80.0));
+}
