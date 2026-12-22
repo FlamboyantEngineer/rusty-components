@@ -50,6 +50,8 @@ Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
   size wins over theirs. Pixel panes that take more than the split has are drawn smaller, the
   last first and to its minimum before less, so every separator stays in reach; they keep their
   sizes for when there is room again.
+- **2.8** Kept state is checked as it is read, as a saved file may be damaged: a size that is not
+  finite or below 0 takes the pane's default, and missing entries are filled in.
 
 ## RC-SPLIT-3 Fixed split
 

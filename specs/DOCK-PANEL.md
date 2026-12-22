@@ -71,6 +71,8 @@ each pane's state in its own data.
 - **3.6** While the frame is smaller than `collapse_below` along the panel's axis (and not
   narrow enough for the drawer), the panel stays collapsed with its toggle and launchers
   disabled and no separator; its expanded state is kept as it was.
+- **3.7** A kept size that is not finite or below 0, as a damaged file may hold, takes the size at
+  first.
 
 ## RC-DOCK-PANEL-4 Overlay
 

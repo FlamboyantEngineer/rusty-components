@@ -722,11 +722,24 @@ fn span_rect(inner: Rect, axis: usize, start: f32, length: f32) -> Rect {
     }
 }
 
+/// Whether a kept size can be one; a saved file may be damaged or from elsewhere.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "a filter over kept sizes"
+)]
+fn is_size(size: &f32) -> bool {
+    size.is_finite() && *size >= 0.0
+}
+
 /// Brings the kept state in line with the panes shown: sizes follow panes by id, new panes take
-/// their defaults (RC-SPLIT-2.3).
+/// their defaults, as do kept sizes that are none (RC-SPLIT-2.3, RC-SPLIT-2.8).
 /// [`sizes::fit`] then brings the sizes within the panes' bounds.
 fn reconcile(state: &mut SplitState, panes: &[Pane]) {
-    if state.sizes.len() == panes.len() && holds_panes(state, panes) {
+    let whole = [state.collapsed.len(), state.sizes.len(), state.reopen.len()]
+        .iter()
+        .all(|length| *length == panes.len())
+        && state.sizes.iter().chain(&state.reopen).all(is_size);
+    if whole && holds_panes(state, panes) {
         return;
     }
     let defaulted: f32 = panes
@@ -752,7 +765,7 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) {
         };
         next.ids.push(pane.id.clone());
         next.sizes.push(
-            kept.and_then(|i| state.sizes.get(i).copied())
+            kept.and_then(|i| state.sizes.get(i).copied().filter(is_size))
                 .unwrap_or(default),
         );
         next.collapsed.push(
@@ -760,7 +773,7 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) {
                 .unwrap_or(false),
         );
         next.reopen.push(
-            kept.and_then(|i| state.reopen.get(i).copied())
+            kept.and_then(|i| state.reopen.get(i).copied().filter(is_size))
                 .unwrap_or(default),
         );
     }

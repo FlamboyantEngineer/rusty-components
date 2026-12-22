@@ -10,11 +10,11 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Columns, Disclosure, DockPane, DockPanel, DockPosition, DropPosition, EditorStep,
-    FileUpload, FileUploadItem, FileUploadMove, Grid, ListView, ListViewEntry, ListViewItem,
-    NavigationRail, Orientation, Pane, RailItem, Ratio, ResizeHandle, ScrollRegion, ScrollbarMode,
-    SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps,
-    TabMove, Tabs, ZoomControl, fixed_split,
+    Button, Columns, Disclosure, DockPane, DockPanel, DockPosition, DockState, DropPosition,
+    EditorStep, FileUpload, FileUploadItem, FileUploadMove, Grid, ListView, ListViewEntry,
+    ListViewItem, NavigationRail, Orientation, Pane, RailItem, Ratio, ResizeHandle, ScrollRegion,
+    ScrollbarMode, SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn,
+    StepListEditor, Steps, TabMove, Tabs, ZoomControl, fixed_split,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -718,4 +718,69 @@ fn a_pixel_pane_wider_than_the_split_stays_inside() {
         (moved.x - (grip.x - 50.0)).abs() < 1.5,
         "{grip:?} -> {moved:?}"
     );
+}
+
+// RC-SPLIT-2.8, RC-DOCK-PANEL-3.7: kept state that a damaged file could hold does not stop the
+// widget: what makes no sense takes the default.
+#[test]
+fn damaged_kept_state_takes_the_defaults() {
+    let kept = |sizes: &[f32], flags: &[bool], reopen: &[f32]| SplitState {
+        ids: vec!["a".to_owned(), "b".to_owned()],
+        sizes: sizes.to_vec(),
+        collapsed: flags.to_vec(),
+        reopen: reopen.to_vec(),
+    };
+    let nan = f32::NAN;
+    for (damaged, expected) in [
+        (kept(&[50.0, 50.0], &[], &[]), [50.0, 50.0]),
+        (kept(&[50.0, 50.0], &[false], &[50.0]), [50.0, 50.0]),
+        (
+            kept(&[nan, nan], &[false, false], &[nan, nan]),
+            [30.0, 70.0],
+        ),
+        (
+            kept(&[f32::INFINITY, -20.0], &[false, false], &[50.0, 50.0]),
+            [30.0, 70.0],
+        ),
+        (
+            kept(&[70.0, 70.0], &[false, false], &[50.0, 50.0]),
+            [70.0, 30.0],
+        ),
+    ] {
+        let mut stored = Some(damaged.clone());
+        let mut harness = app(600.0, 200.0, SplitState::default(), move |ui, state| {
+            let view = SplitView::new("split")
+                .pane(Pane::percent("a").default_size(30.0))
+                .pane(Pane::percent("b"));
+            if let Some(stored) = stored.take() {
+                ui.data_mut(|data| data.insert_temp(view.id(), stored));
+            }
+            *state = view
+                .show(ui, |ui, id| {
+                    ui.label(id);
+                })
+                .state;
+        });
+        harness.run_steps(2);
+        assert_eq!(harness.state().sizes, expected, "{damaged:?}");
+    }
+    for size in [nan, f32::INFINITY, -40.0] {
+        let mut stored = Some(DockState {
+            selected: None,
+            expanded: true,
+            size,
+            drawer_open: false,
+        });
+        let harness = app(800.0, 300.0, 0.0, move |ui, width: &mut f32| {
+            if let Some(stored) = stored.take() {
+                ui.data_mut(|data| data.insert_temp(DockPanel::id_of("dock"), stored));
+            }
+            *width = DockPanel::new("dock", "Files")
+                .pane(DockPane::new("a", "Alpha"))
+                .show(ui, |_| {})
+                .rect
+                .width();
+        });
+        assert!((harness.state() - 320.0).abs() < 1.0, "{size}");
+    }
 }

@@ -12,7 +12,7 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
-use crate::layout::finite_area;
+use crate::layout::{finite_area, length_or};
 use crate::overlay::Edge;
 use crate::split::{KeyStep, paint_handle};
 use crate::tabs::Tabs;
@@ -360,6 +360,8 @@ impl<'a> DockPanel<'a> {
             drawer_open: false,
         });
         let before = state.clone();
+        // A saved file may be damaged.
+        state.size = length_or(state.size, self.default_size);
         self.fix_selection(&mut state);
         for command in ui
             .data_mut(|data| data.remove_temp::<Vec<Command>>(self.id.with("commands")))
