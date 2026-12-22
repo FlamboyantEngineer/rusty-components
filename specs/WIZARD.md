@@ -23,7 +23,7 @@ own focus trap applies).
 ## RC-WIZARD-2 Navigation
 
 - **2.1** The shown step is `current` when held, else the kept one, else the first; a held or
-  kept id that names no step shows the first. Every move sets `current` and reports `moved`.
+  kept id that names no step shows the first, which then stays shown when a kept step comes back. Every move sets `current` and reports `moved`.
   Steps before the shown one are complete (or skipped), the shown one current.
 - **2.2** Next or Finish, or Enter in a field, submits the form: an invalid field keeps the step
   and takes focus. Once the fields pass, `validate` runs: `Stay` keeps the step, `Fail(message)`

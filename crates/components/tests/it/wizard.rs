@@ -534,3 +534,31 @@ fn a_step_the_host_holds_back_takes_no_focus_later() {
             .is_focused()
     );
 }
+
+// RC-WIZARD-2.1: when the shown step goes, the first takes its place and stays shown when the
+// step comes back.
+#[test]
+fn a_step_that_comes_back_does_not_take_over() {
+    let mut harness = Harness::new_ui_state(
+        |ui, without: &mut bool| {
+            let mut steps = vec![
+                WizardStep::new("a", "Contact"),
+                WizardStep::new("b", "Extras"),
+                WizardStep::new("c", "Review"),
+            ];
+            if *without {
+                steps.remove(1);
+            }
+            let _ = Wizard::new("setup", &steps).show(ui, |_, _| ());
+        },
+        false,
+    );
+    press(&mut harness, "Next");
+    harness.get_by_role_and_label(Role::Heading, "Extras");
+    *harness.state_mut() = true;
+    harness.run();
+    harness.get_by_role_and_label(Role::Heading, "Contact");
+    *harness.state_mut() = false;
+    harness.run();
+    harness.get_by_role_and_label(Role::Heading, "Contact");
+}

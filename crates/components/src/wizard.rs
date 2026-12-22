@@ -265,6 +265,10 @@ impl<'a> Wizard<'a> {
             .filter(|key| has(key))
             .or_else(|| memory.shown.clone().filter(|key| has(key)))
             .or_else(|| steps.first().map(|step| step.id.clone()));
+        // The first step took the kept one's place: a step that comes back does not take over.
+        if self.current.is_none() && memory.current.as_deref().is_some_and(|key| !has(key)) {
+            memory.current.clone_from(&shown);
+        }
         if memory.shown != shown {
             // Another step shows: its failure, finish and attempt are over.
             if memory.attempt.take().is_some() {
