@@ -225,7 +225,8 @@ fn download_opens_web_addresses_only() {
     for (url, opens) in [
         ("https://example.com/page.html", true),
         ("http://example.com/page.html", true),
-        ("/files/page.html", true),
+        // Nothing but a web page resolves a relative address (RC-ATTACHMENT-1.6).
+        ("/files/page.html", cfg!(target_arch = "wasm32")),
         ("data:text/html,<p>Hello</p>", false),
         ("blob:https://example.com/1", false),
         ("bytes://page", false),
