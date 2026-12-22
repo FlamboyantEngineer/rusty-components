@@ -8,11 +8,11 @@ use egui_kittest::{
 };
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Command, CommandPalette,
-    ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus, Drawer,
-    DropdownMenu, Input, LoadingCard, LoadingRegion, NavigationLink, NavigationMenu, PeoplePicker,
-    PeriodField, PickerOption, PickerPerson, Popover, RelativeDateField, Select, SelectField,
-    TimeZoneField, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tour, TourStep, TourTarget,
-    context_menu,
+    ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus,
+    Disclosure, Drawer, DropdownMenu, Input, LoadingCard, LoadingRegion, NavigationLink,
+    NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
+    RelativeDateField, Select, SelectField, TimeZoneField, ToastContent, ToastOptions, ToastQueue,
+    ToastRegion, Tour, TourStep, TourTarget, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -634,6 +634,26 @@ fn a_modal_overlay_hides_the_page_from_assistive_technology() {
         click(&mut harness, "Behind");
         assert_eq!(harness.state().1, 1);
     }
+}
+
+// --- Disclosure ----------------------------------------------------------------------------------
+
+// RC-DISCLOSURE-2.3: a header's actions stand inside the panel from the first frame it shows.
+#[test]
+fn header_actions_are_placed_on_the_first_frame() {
+    let mut harness = sized(vec2(400.0, 300.0), false, |ui, shown: &mut bool| {
+        if *shown {
+            Disclosure::new("d", "A section with quite a long title that is cut")
+                .actions(|ui| {
+                    ui.add(Button::new("Edit all of it"));
+                })
+                .show(ui, |ui| ui.label("in"));
+        }
+    });
+    *harness.state_mut() = true;
+    harness.step();
+    let action = harness.get_by_label("Edit all of it").rect();
+    assert!(action.right() <= 400.0, "{action:?}");
 }
 
 // --- Focus ---------------------------------------------------------------------------------------
