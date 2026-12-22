@@ -579,3 +579,28 @@ fn opening_shows_the_chosen_option() {
     harness.run();
     assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
 }
+
+// RC-COMBOBOX-3.1: an id stored twice goes with one pick.
+#[test]
+fn a_repeated_id_is_switched_off_at_once() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = Combobox::multiple("fruits", &mut picks.values)
+                .label("Fruit")
+                .default_items(fruits())
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: ["pear", "apple", "pear", "apple"].map(str::to_owned).into(),
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    type_into(&mut harness, "pear");
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().values, ["apple"]);
+}

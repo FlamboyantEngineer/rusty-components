@@ -19,7 +19,7 @@ use crate::{
     field::{FrameState, ValidationStatus, control_frame_shapes},
     picker::{
         Row, RowKey, chips, entry_rows, filtered_entries, fold_case, list, picker_options,
-        small_corner,
+        small_corner, toggle_id,
     },
     strings,
 };
@@ -852,11 +852,7 @@ impl Combobox<'_> {
                                 );
                             }
                             ComboboxValue::Multiple(values) => {
-                                if let Some(at) = values.iter().position(|id| *id == picked) {
-                                    values.remove(at);
-                                } else {
-                                    values.push(picked.clone());
-                                }
+                                toggle_id(values, &picked);
                                 events.changed = Some(ComboboxChangeReason::Select);
                                 memory.query = Some(String::new());
                                 events.text(

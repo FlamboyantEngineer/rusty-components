@@ -772,3 +772,17 @@ fn a_long_list_names_every_option_and_keys_reach_the_hidden_ones() {
     harness.run();
     assert_eq!(harness.state().value.as_deref(), Some("o41"));
 }
+
+// RC-SELECT-FIELD-1.2: an id stored twice goes with one pick, and every write drops repeats.
+#[test]
+fn a_repeated_id_is_switched_off_at_once() {
+    let mut harness = multiple(|select| select);
+    harness.state_mut().values = ["apple", "pear", "apple", "pear"].map(str::to_owned).into();
+    harness.run();
+    open(&mut harness);
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Apple")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().values, ["pear"]);
+}

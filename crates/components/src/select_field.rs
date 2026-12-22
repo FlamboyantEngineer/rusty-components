@@ -15,7 +15,7 @@ use crate::{
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
     picker::{
-        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key,
+        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
         tree::{TreeIndex, ValueDisplay},
     },
     strings,
@@ -878,11 +878,8 @@ impl SelectField<'_> {
                     focus_trigger = true;
                 }
                 SelectValue::Multiple(values) => {
-                    if let Some(at) = values.iter().position(|id| *id == picked) {
-                        values.remove(at);
-                        changed = true;
-                    } else if !blocked.contains(&picked) {
-                        values.push(picked);
+                    if !blocked.contains(&picked) {
+                        toggle_id(values, &picked);
                         changed = true;
                     }
                 }

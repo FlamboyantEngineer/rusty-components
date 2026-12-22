@@ -181,6 +181,17 @@ impl PickValue<'_> {
     }
 }
 
+/// Takes `picked` out of `values`, or adds it at the end; every id is held once afterwards.
+pub(crate) fn toggle_id(values: &mut Vec<String>, picked: &str) {
+    let mut seen = std::collections::HashSet::new();
+    values.retain(|id| seen.insert(id.clone()));
+    if seen.contains(picked) {
+        values.retain(|id| id != picked);
+    } else {
+        values.push(picked.to_owned());
+    }
+}
+
 /// Every option of `entries`, sections opened, in list order.
 pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOption> {
     entries.iter().flat_map(|entry| match entry {
