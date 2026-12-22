@@ -31,7 +31,7 @@ than English.
   to the calendar's focused day. A read-only field shows the set and changes nothing (no remove
   buttons); a disabled field disables its days and tags.
 - **1.4** `min_value` and `max_value` (a date, or a date and time read by its day) bound the
-  dates: the calendar refuses days outside them and a set holding one is invalid ("Choose a value
+  dates: the calendar refuses days outside them (and outside the years 1 to 9999) and a set holding one is invalid ("Choose a value
   on or after 3/2/2026.", range underflow, or "… on or before …", range overflow). `unavailable` refuses
   days in the calendar and makes a set holding one invalid ("Choose an available date."). While
   the set holds `max_values` dates every other day is unavailable, so a press can only remove; a

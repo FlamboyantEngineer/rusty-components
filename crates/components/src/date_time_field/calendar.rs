@@ -31,6 +31,12 @@ pub(crate) fn day_name(date: Date) -> String {
     )
 }
 
+/// The first and last days a `YYYY-MM-DD` value can hold: the years 1 to 9999.
+pub(crate) fn writable_days() -> (Date, Date) {
+    let day = |year, month, day| Date::new(year, month, day).unwrap_or(Date::from_days(0));
+    (day(1, 1, 1), day(9999, 12, 31))
+}
+
 /// What the calendar is given.
 pub(crate) struct Calendar<'a> {
     pub id: Id,
@@ -133,23 +139,20 @@ impl Calendar<'_> {
         shown
     }
 
-    /// The first and last days focus can reach: the bounds, and while a range is being chosen the
-    /// span its other end can reach.
-    fn limits(&self) -> (Option<Date>, Option<Date>) {
-        let (min, max) = self.bounds;
-        self.picking.map_or((min, max), |(_, low, high)| {
-            (
-                Some(min.map_or(low, |min| min.max(low))),
-                Some(max.map_or(high, |max| max.min(high))),
-            )
-        })
+    /// The first and last days focus can reach: the bounds within the days a value can hold, and
+    /// while a range is being chosen the span its other end can reach.
+    fn limits(&self) -> (Date, Date) {
+        let (first, last) = writable_days();
+        let min = self.bounds.0.map_or(first, |min| min.max(first));
+        let max = self.bounds.1.map_or(last, |max| max.min(last));
+        self.picking
+            .map_or((min, max), |(_, low, high)| (min.max(low), max.min(high)))
     }
 
     /// `date`, or the nearest day focus can reach.
     fn reachable(&self, date: Date) -> Date {
         let (min, max) = self.limits();
-        let date = max.map_or(date, |max| date.min(max));
-        min.map_or(date, |min| date.max(min))
+        date.min(max).max(min)
     }
 
     fn shown(&self) -> Shown {
@@ -252,8 +255,8 @@ impl Calendar<'_> {
     fn header(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
         let width = 7.0 * 30.0;
         let (min, max) = self.limits();
-        let has_previous = min.is_none_or(|min| shown.view.month_start(0) > min);
-        let has_next = max.is_none_or(|max| shown.view.month_start(1) <= max);
+        let has_previous = shown.view.month_start(0) > min;
+        let has_next = shown.view.month_start(1) <= max;
         ui.allocate_ui_with_layout(
             vec2(width, 28.0),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -320,6 +323,7 @@ impl Calendar<'_> {
         let font = theme.control_font(Size::Md, Weight::Regular);
         let strong = theme.control_font(Size::Md, Weight::Strong);
         let mut moved = None;
+        let (first_day, last_day) = self.limits();
         for index in 0..weeks * 7 {
             let date = start.add_days(index);
             let row = (index / 7) as f32;
@@ -332,9 +336,7 @@ impl Calendar<'_> {
                 Vec2::splat(28.0),
             );
             let outside = date.month_start(0) != first;
-            let reachable = self
-                .picking
-                .is_none_or(|(_, low, high)| low <= date && date <= high);
+            let reachable = first_day <= date && date <= last_day;
             let enabled = (self.allowed)(date) && reachable;
             let id = self.id.with(("day", date.days()));
             let sense = match (enabled, date == shown.focus && !self.disabled) {

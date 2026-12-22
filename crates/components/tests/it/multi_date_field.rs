@@ -295,3 +295,21 @@ fn an_empty_field_is_reached_by_keyboard() {
         assert_eq!(harness.state().value.len(), 1, "from {min}");
     }
 }
+
+// RC-MULTI-DATE-FIELD-1.4: the calendar stays in the years 1 to 9999 a date can be written in.
+#[test]
+fn the_calendar_stops_at_the_last_year() {
+    let harness = field(&["9999-12-31"], |field| field);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Saturday, January 1, 10000")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Next")
+            .accesskit_node()
+            .is_disabled()
+    );
+}

@@ -587,3 +587,27 @@ fn a_range_may_span_more_than_ten_years() {
         );
     }
 }
+
+// RC-DATE-TIME-FIELD-1.4: the calendar stays in the years 1 to 9999 a value can be written in.
+#[test]
+fn the_calendar_stops_at_the_years_a_value_can_hold() {
+    for (value, key, page) in [
+        ("9999-12-31", Key::ArrowRight, "Next"),
+        ("0001-01-01", Key::ArrowLeft, "Previous"),
+    ] {
+        let mut harness = single(date, |field| field);
+        harness.state_mut().value = Some(value.to_owned());
+        harness.run();
+        open_calendar(&mut harness);
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Button, page)
+                .accesskit_node()
+                .is_disabled()
+        );
+        press(&mut harness, key);
+        press(&mut harness, Key::Enter);
+        assert_eq!(harness.state().value.as_deref(), Some(value));
+        assert!(!harness.state().open);
+    }
+}

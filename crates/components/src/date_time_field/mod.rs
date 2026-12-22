@@ -332,10 +332,10 @@ impl DateTimeField<'_> {
     /// the bound, or the day before an unavailable one. The days are asked for one by one only as
     /// far as the months beside the one on `view`, which is all the calendar can show next.
     fn reach(&self, anchor: Date, view: Date, later: bool) -> Date {
-        let years = if later { 10_000 } else { -10_000 };
+        let (first, last) = calendar::writable_days();
         let limit = self
             .day_bound(later)
-            .unwrap_or_else(|| anchor.add_days(years * 366));
+            .unwrap_or(if later { last } else { first });
         let Some(refuse) = &self.unavailable else {
             return limit;
         };
