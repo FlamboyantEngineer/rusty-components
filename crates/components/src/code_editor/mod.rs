@@ -77,8 +77,9 @@ pub struct CodeEditorResponse {
 /// The caller's toolbar content.
 type Toolbar<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
-/// The caller's hover content at a byte offset of the source (`renderHover`).
-pub type CodeHover<'a> = &'a dyn Fn(usize) -> Option<String>;
+/// The caller's hover content (`renderHover`): given the source and a byte offset of it. Read the
+/// source given, not a copy: it holds what the reader typed this frame.
+pub type CodeHover<'a> = &'a dyn Fn(&str, usize) -> Option<String>;
 
 /// A caller's tokenizer of the whole source (`tokenize`).
 pub type CodeTokenizer<'a> = &'a dyn Fn(&str) -> Vec<CodeToken>;
@@ -375,15 +376,18 @@ impl<'a> CodeEditor<'a> {
         let mut memory = Memory::load(ui, id);
         let hash = egui::util::hash(self.value.as_str());
         if memory.hash != Some(hash) {
-            // Replaced from outside: the closers the editor inserted are forgotten.
+            // Replaced from outside: the closers the editor inserted, the tip and the snippet
+            // fields point into the text before (RC-CODE-EDITOR-1.11).
             memory.closers.clear();
+            memory.tip = None;
+            memory.completion.snippet = None;
         }
 
         let focused = ui.memory(|m| m.has_focus(text_id));
         if !focused {
             memory.escaped = false;
         }
-        let marks = diagnostics::marks(self.value, self.diagnostics, self.first_line_number);
+        let mut marks = self.marks(ui, id, hash);
         let mut reveal = None;
         let mut search_replaced = false;
         if focused {
@@ -502,6 +506,11 @@ impl<'a> CodeEditor<'a> {
             // RC-CODE-EDITOR-1.7: line breaks that arrived another way become spaces in place.
             *self.value = self.value.replace('\n', " ");
             response.mark_changed();
+        }
+
+        // RC-CODE-EDITOR-1.11: after an edit the problems mark the text drawn, not the one before.
+        if response.changed() {
+            marks = self.marks(ui, id, egui::util::hash(self.value.as_str()));
         }
 
         let text_focused = response.has_focus();
@@ -757,6 +766,18 @@ impl<'a> CodeEditor<'a> {
             submitted: outcome.submitted,
             selection,
         }
+    }
+
+    /// The ranges the diagnostics mark, kept until they or the source (of this `hash`) change.
+    fn marks(&self, ui: &Ui, id: Id, hash: u64) -> Arc<Vec<diagnostics::Mark>> {
+        let inputs = (hash, self.diagnostics, self.first_line_number);
+        crate::common::memory::memo(ui.ctx(), id.with("marks"), &inputs, || {
+            Arc::new(diagnostics::marks(
+                self.value,
+                self.diagnostics,
+                self.first_line_number,
+            ))
+        })
     }
 
     /// The source's tokens, kept until the source or what reads it changes. After an edit a

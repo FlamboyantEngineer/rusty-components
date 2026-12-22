@@ -292,7 +292,7 @@ impl CodeEditor<'_> {
             })
             .collect();
         if let Some(hover) = self.hover
-            && let Some(text) = hover(offset)
+            && let Some(text) = hover(self.value, offset)
         {
             lines.push((text, theme.text()));
         }

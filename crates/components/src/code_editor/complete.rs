@@ -223,8 +223,10 @@ impl CodeEditor<'_> {
                     query,
                     explicit,
                 })?;
-                let from = answer.from.unwrap_or(start).min(caret);
+                // An offset inside a character takes the whole character.
+                let from = value.floor_char_boundary(answer.from.unwrap_or(start).min(caret));
                 let to = answer.to.unwrap_or(caret).clamp(caret, value.len());
+                let to = value.ceil_char_boundary(to);
                 let typed = &value[from..caret];
                 let options = if !answer.filter {
                     answer.options
@@ -493,7 +495,11 @@ impl CodeEditor<'_> {
             return false;
         }
         match selection {
-            _ if on_list => {}
+            // An edit made while the pointer holds an option leaves the list to another text.
+            _ if on_list => {
+                let hash = egui::util::hash(self.value.as_str());
+                memory.completion.open.take_if(|open| open.hash != hash);
+            }
             Some(range) if range.is_empty() => {
                 if (edited || moved) && !inserted {
                     let caret = range.start;

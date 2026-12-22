@@ -9,7 +9,7 @@ use crate::Severity;
 
 /// A problem in the source, as the caller reports it (`CodeDiagnostic`). Lines are numbered as
 /// the gutter numbers them (from `first_line_number`); columns count characters from 1.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CodeDiagnostic {
     /// The line it is on.
     pub line: usize,

@@ -674,3 +674,110 @@ fn a_source_names_what_it_replaces() {
     harness.run();
     assert_eq!(harness.state().text, "ask @grace");
 }
+
+// RC-CODE-EDITOR-1.11: a source replaced from outside closes the tip, whose place was in the
+// source before.
+#[test]
+fn a_source_from_outside_closes_the_tip() {
+    let diagnostics: &'static [CodeDiagnostic] =
+        Box::leak(Box::new([CodeDiagnostic::error(1, "Unknown name")]));
+    let mut harness = harness(" x = 1", move |editor| {
+        editor.diagnostics(diagnostics).list_diagnostics(false)
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.key_press(Key::F8);
+    harness.run();
+    assert!(harness.query_by_role(Role::Tooltip).is_some());
+    harness.state_mut().text = "é = 1".to_owned();
+    harness.run();
+    assert!(harness.query_by_role(Role::Tooltip).is_none());
+}
+
+// RC-CODE-EDITOR-1.11, 4.4: an edit made while the pointer holds an option closes the list.
+#[test]
+fn an_edit_while_an_option_is_held_closes_the_list() {
+    let mut harness = harness("é", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    harness.run();
+    type_text(&mut harness, "t");
+    harness.run();
+    let option = harness
+        .get_by_role_and_label(Role::ListBoxOption, "total")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(option));
+    harness.event(Event::PointerButton {
+        pos: option,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    harness.key_press(Key::Backspace);
+    harness.step();
+    harness.step();
+    assert_eq!(harness.state().text, "é");
+    assert!(harness.query_by_role(Role::ListBox).is_none());
+}
+
+// RC-CODE-EDITOR-4.6: a source's range that cuts a character takes the whole character.
+#[test]
+fn a_source_range_inside_a_character_takes_it_whole() {
+    let mut harness = harness("éaλ", |editor| {
+        editor.completion_source(&|request| {
+            (request.caret == 3).then(|| {
+                CompletionAnswer::new(vec![Completion::new("done")])
+                    .from(1)
+                    .to(4)
+                    .filter(false)
+            })
+        })
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(option_names(&harness), ["done"]);
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().text, "done");
+}
+
+/// The laid-out source holding `text`, as drawn in the last frame.
+fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Galley> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
+                Some(shape.galley.clone())
+            }
+            _ => None,
+        })
+        .expect("the source is drawn")
+}
+
+// RC-CODE-EDITOR-3.6: a hover source is given the text its offset belongs to, also in the frame
+// of an edit.
+#[test]
+fn a_hover_source_reads_the_edited_text() {
+    let mut harness = harness("", |editor| {
+        editor.hover(&|source, offset| Some(format!("{offset}: {source}")))
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "ab");
+    let at = drawn(&harness, "ab");
+    let place = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .rect()
+        .min
+        + egui::vec2(8.0 + at.size().x * 0.75, 16.0);
+    harness.hover_at(place);
+    harness.run();
+    assert!(harness.query_by_label("1: ab").is_some());
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
+    harness.event(Event::Text("é".to_owned()));
+    harness.run();
+    assert!(harness.query_by_label("2: éab").is_some());
+}

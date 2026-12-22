@@ -50,6 +50,12 @@ paragraphs that changed).
   the rest are plain runs, which lay out exactly as tall. The window follows scrolling. A frame
   without an edit lays nothing out again. A typed key at 5,000 lines of a preset language takes
   about 13 ms on the test machine (release build).
+- **1.11** What marks a place in the source holds for the text on screen: after an edit the
+  problems mark the edited text in the same frame, a source replaced from outside closes the hover
+  tip and ends a snippet's fields, and an offset inside a character counts as its start. No edit
+  or replacement ends the application, whatever characters the source holds.
+- **1.12** The text is laid out again when the display's scale changes and when egui clears its
+  font atlas, so it stays sharp and whole.
 
 ## RC-CODE-EDITOR-2 Line numbers
 
@@ -78,8 +84,9 @@ paragraphs that changed).
   previous one, wrapping at either end, scrolls it into view, shows its hover tip and reads its
   message out in a polite status, present while the editor has diagnostics. Without a marked
   range the keys do nothing.
-- **3.6** When the pointer rests on a marked range, or on an offset for which `hover` answers
-  text, a tooltip under that character lists each problem marked there in its severity's tone,
+- **3.6** When the pointer rests on a marked range, or on an offset for which `hover(source,
+  offset)` answers text (`source` being the text the byte offset belongs to, this frame's edits
+  included), a tooltip under that character lists each problem marked there in its severity's tone,
   then the caller's text (`max-width: 360px; padding: 6px 8px`, the popup surface). The tip
   stays while the pointer moves into it, hides 0.3 s after the pointer leaves both, and closes on
   Escape (which goes no further), on an edit and when the text area loses focus.
@@ -104,13 +111,15 @@ paragraphs that changed).
   in the text area. Losing focus closes the list.
 - **4.4** Inserting an option replaces the word before the caret (or the range its source names)
   with its label as an editor edit (6.1), puts the caret after it and closes the list. Options
-  found for text that has changed since insert nothing.
+  found for text that has changed since insert nothing, and an edit made while the pointer holds
+  an option closes the list.
 - **4.5** The list opens at the caret: below its line, or above it when there is more room there;
   `flip_completions(false)` keeps it below. It follows the caret as the reader types.
 - **4.6** `completion_source(&source)` instead calls `source(&CompletionRequest { value, caret,
   query, explicit })` on each edit, caret move, Ctrl+Space and revealing Tab, which answers at
   once `None` or a `CompletionAnswer` of options and, optionally, the text they replace (`from`,
-  defaulting to the start of the word, `to`, defaulting to the caret). The options are matched
+  defaulting to the start of the word, `to`, defaulting to the caret, in bytes; an offset
+  inside a character takes the whole character). The options are matched
   against the text from `from` to the caret unless the answer sets `filter(false)`; when that
   text is empty, all of them show after an edit or Ctrl+Space and none after a bare caret move.
 - **4.7** An option shows its completion's `kind` as a tag; while an option with

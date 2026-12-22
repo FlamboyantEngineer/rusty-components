@@ -468,10 +468,8 @@ impl<'a> CodeField<'a> {
         let schema_completions = |request: &CompletionRequest<'_>| -> Option<CompletionAnswer> {
             schema.and_then(|schema| json::complete::complete(schema, request))
         };
-        let source = reading.clone().filter(|_| schema.is_some());
-        let schema_hover = move |offset: usize| {
-            let source = source.as_deref()?;
-            schema.and_then(|schema| json::complete::describe_at(schema, &source.text, offset))
+        let schema_hover = |source: &str, offset: usize| {
+            schema.and_then(|schema| json::complete::describe_at(schema, source, offset))
         };
         let invalid_before = check.as_ref().is_some_and(|check| check.issue.is_some());
         let mut editor = CodeEditor::new(&mut *self.value)

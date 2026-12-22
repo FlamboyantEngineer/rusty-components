@@ -267,15 +267,13 @@ pub fn code_editor(ui: &mut Ui, state: &mut CodeEditorState) {
          shows a tip.",
         |ui| {
             let diagnostics = problems();
-            let source = state.checked.clone();
-            let hover = move |offset: usize| documentation(&source, offset);
             let _ = CodeEditor::new(&mut state.checked)
                 .label("Checked script")
                 .language("javascript")
                 .line_numbers(true)
                 .auto_close_brackets(true)
                 .diagnostics(&diagnostics)
-                .hover(&hover)
+                .hover(&documentation)
                 .width(460.0)
                 .show(ui);
         },
