@@ -27,6 +27,7 @@
 - **1.3** Segments are equal by default (`sizing="equal"`): in a column the group takes the whole
   width and shares it evenly, in a row every segment takes the widest label's width.
   `equal(false)` sizes each segment to its label.
+- **1.7** The group is one Tab stop: the focused segment, else the selected one, else the first.
 - **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
   label, which shows in a tooltip on hover and keyboard focus.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over

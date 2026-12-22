@@ -610,8 +610,15 @@ fn segmented_core(
         ui.painter()
             .rect_filled(thumb, thumb_corner, fade(theme.selected()));
     }
+    // Tab reaches the focused segment, else the selected one, else the first (RC-SEGMENTED-1.7).
+    let stop = ui
+        .memory(egui::Memory::focused)
+        .and_then(|focused| (0..count).find(|index| focused == group.id.with(*index)))
+        .or(selected_index)
+        .unwrap_or(0);
     let mut x = frame.min.x + 1.0;
     let mut pick = None;
+    let mut moved = None;
     for (index, (label_text, (label, width))) in labels
         .iter()
         .zip(galleys.into_iter().zip(widths.iter().copied()))
@@ -619,10 +626,13 @@ fn segmented_core(
     {
         let rect = Rect::from_min_size(pos2(x, frame.min.y + 1.0), vec2(width, height - 2.0));
         let id = group.id.with(index);
-        let sense = if enabled {
+        let sense = if !enabled {
+            Sense::hover()
+        } else if index == stop {
             Sense::click()
         } else {
-            Sense::hover()
+            // Pressable, but not a Tab stop of its own.
+            Sense::CLICK
         };
         let response = ui.interact(rect, id, sense);
         let selected = selected_index == Some(index);
@@ -647,7 +657,7 @@ fn segmented_core(
             if let Some(step) = step {
                 let next = (index + step) % count;
                 pick = Some(next);
-                ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+                moved = Some(next);
             }
         }
         let segment_corner = CornerRadius {
@@ -702,6 +712,10 @@ fn segmented_core(
             paint_focus_inset(painter, rect, segment_corner, &theme);
         }
         x += width;
+    }
+    // After the row: egui takes the focus from a segment drawn later that is not yet the stop.
+    if let Some(next) = moved {
+        ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
     }
     (group, pick)
 }

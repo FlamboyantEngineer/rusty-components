@@ -596,6 +596,31 @@ fn a_long_progress_label_wraps_before_the_percentage() {
     );
 }
 
+// RC-SEGMENTED-1.7: Tab enters a group once, on its selected segment, and then leaves it.
+#[test]
+fn a_segmented_choice_is_one_tab_stop() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<u8>| {
+            let options = [1, 2, 3].map(|n| (Some(n), format!("Part {n}")));
+            ui.add(SegmentedChoice::new(value, options));
+            ui.add(Button::new("After"));
+        },
+        Some(2),
+    );
+    let focused = |harness: &mut Harness<'_, Option<u8>>, role, label: &str| {
+        harness.run();
+        harness.get_by_role_and_label(role, label).is_focused()
+    };
+    harness.key_press(Key::Tab);
+    assert!(focused(&mut harness, Role::RadioButton, "Part 2"));
+    harness.key_press(Key::ArrowRight);
+    assert!(focused(&mut harness, Role::RadioButton, "Part 3"));
+    harness.key_press(Key::Tab);
+    assert!(focused(&mut harness, Role::Button, "After"));
+    *harness.state_mut() = None;
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    assert!(focused(&mut harness, Role::RadioButton, "Part 1"));
+}
 
 // RC-PROGRESS-2.1: a half percent rounds up, as a reader rounds the digits.
 #[test]
