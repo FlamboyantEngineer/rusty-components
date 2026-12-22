@@ -7,8 +7,8 @@ Reference: ui-components `specs/ZOOM-CONTROL.md`, `labs/reference/zoom-control.c
 - **1.1** `ZoomControl` draws a group named "Zoom" holding, 4 px apart: a zoom-out icon button
   (minus), a slider, a zoom-in icon button (plus) and the value.
 - **1.2** `levels` are percentages, used sorted without duplicates or non-finite entries;
-  `DEFAULT_ZOOM_LEVELS` without them. The bound value may lie between levels; every request is
-  applied to it and reported.
+  `DEFAULT_ZOOM_LEVELS` (25, 50, 75, 100, 125, 150, 200, 300 and 400) without them. The bound value
+  may lie between levels; every request is applied to it and reported.
 - **1.3** Zoom in requests the first level above the value, zoom out the last below it
   (`find_next_zoom_level`). With none on its side a step button is disabled but stays focusable.
 - **1.4** The slider runs over the levels, with a value between them as a stop of its own; Left,
@@ -17,8 +17,8 @@ Reference: ui-components `specs/ZOOM-CONTROL.md`, `labs/reference/zoom-control.c
   10/14/16/20 px thumb), as tall as the buttons.
 - **1.5** The value shows the percentage unrounded and grouped (`137.5%`, `1,600%`) at least six
   digits wide, end aligned.
-- **1.6** `reset(value)` adds a reset button (arrow path glyph) after the value, disabled but
-  focusable at that value.
+- **1.6** `reset(value)` adds a reset button (arrow path glyph) after the value and the preset menu,
+  disabled but focusable at that value.
 - **1.7** `enabled(false)` disables every part.
 - **1.9** `size` sizes the buttons and the slider; small by default.
 - **1.10** `presets` add a menu after the value listing percentages, which request that zoom,

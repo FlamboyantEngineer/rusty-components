@@ -6,6 +6,7 @@ same pull request.
 
 | File | Area |
 | --- | --- |
+| [FEATURES.md](FEATURES.md) | Cargo features: the widgets and data each one adds |
 | [THEME.md](THEME.md) | Tokens from ui-components, egui styles, fonts |
 | [GLYPHS.md](GLYPHS.md) | Built-in glyphs |
 | [FOCUS.md](FOCUS.md) | Keyboard focus rings |
@@ -23,6 +24,7 @@ same pull request.
 | [SEARCH-FIELD.md](SEARCH-FIELD.md) | Search field |
 | [COMBOBOX.md](COMBOBOX.md) | Combobox, combobox field, picker options |
 | [SELECT-FIELD.md](SELECT-FIELD.md) | Select field |
+| [DATE.md](DATE.md) | The calendar day dates are made of |
 | [DATE-TIME-FIELD.md](DATE-TIME-FIELD.md) | Date time field |
 | [MULTI-DATE-FIELD.md](MULTI-DATE-FIELD.md) | Multi date field |
 | [RELATIVE-DATE-FIELD.md](RELATIVE-DATE-FIELD.md) | Relative date field |

@@ -110,4 +110,4 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## Not ported
 
 Reordering (`TREE-REORDER.md`), wrapping labels, refresh on expand and reload commands, owner key
-hooks, Shift+F10 menus, async rename feedback, `canRename` and server rendering.
+hooks, async rename feedback, `canRename` and server rendering.

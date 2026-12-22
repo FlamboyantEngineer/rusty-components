@@ -55,3 +55,5 @@
   flavor it reports the share of pixels that differ beyond antialiasing (a few percent pass), and
   the margins, row heights, gaps between rows and items, and item boxes that differ by more than
   `--box-tolerance` px, in one self-contained HTML report.
+- **3.3** `node tools/readme-images.mjs` cuts the README pictures (`docs/images/*.webp`) from the
+  web labs at two pixels per point. Its table names each picture's labs, themes and crops.

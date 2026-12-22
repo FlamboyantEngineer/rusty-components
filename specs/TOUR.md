@@ -14,8 +14,8 @@
 
 ## RC-TOUR-2 Navigation
 
-- **2.1** The footer has Skip at the start and Back (from the second step) and Next at the end;
-  the last step's Next reads Finish.
+- **2.1** The footer has Skip at the start (on every step but the last) and Back (from the second
+  step) and Next at the end; the last step's Next reads Finish.
 - **2.2** Next and Back move the step; Finish and Skip close the tour and report it.
 - **2.3** Escape skips the tour.
 - **2.4** Finishing or skipping sets `open` false; a closed tour's step returns to 0.

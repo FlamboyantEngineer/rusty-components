@@ -8,7 +8,8 @@
 - **1.2** It toggles with its trigger (state kept by the popover) or shows while the caller's
   `open` is true against any anchor rectangle (`show_open`).
 - **1.3** It sits on the bottom of its trigger by default, 8 px away (7 px with an arrow), placed
-  and flipped as RC-OVERLAY-1.1 says.
+  and flipped as RC-OVERLAY-1.1 says. `offset` sets that distance, `cross_offset` shifts the panel
+  along the side, and `should_flip(false)` keeps it on its side.
 - **1.4** `show_arrow` draws an arrow pointing at the trigger (RC-OVERLAY-1.2).
 - **1.5** The response reports whether it opened or closed this pass, and why it closed.
 - **1.6** `match_trigger_width` makes the panel as wide as its trigger.
