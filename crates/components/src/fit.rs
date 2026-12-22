@@ -166,15 +166,23 @@ pub(crate) fn nearest_remaining<K: PartialEq>(
     keys: &[K],
     usable: impl Fn(usize) -> bool,
 ) -> Option<usize> {
-    let first = || (0..keys.len()).find(|&index| usable(index));
+    let place = |key: &K| keys.iter().position(|candidate| candidate == key);
+    nearest_remaining_by(before, lost, keys.len(), place, usable)
+}
+
+/// [`nearest_remaining`] among `count` items found by `place`, for a long group that indexes them.
+pub(crate) fn nearest_remaining_by<K: PartialEq>(
+    before: &[K],
+    lost: &K,
+    count: usize,
+    place: impl Fn(&K) -> Option<usize>,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let first = || (0..count).find(|&index| usable(index));
     let Some(position) = before.iter().position(|key| key == lost) else {
         return first();
     };
-    let usable_key = |key: &K| {
-        keys.iter()
-            .position(|candidate| candidate == key)
-            .filter(|&index| usable(index))
-    };
+    let usable_key = |key: &K| place(key).filter(|&index| usable(index));
     for distance in 1..=before.len() {
         if let Some(index) = before.get(position + distance).and_then(usable_key) {
             return Some(index);

@@ -2,9 +2,11 @@
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
 use crate::fit::{Typeahead, TypeaheadFold};
-use std::borrow::Cow;
-
-use std::collections::BTreeSet;
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+};
 
 use egui::{
     CursorIcon, Id, IdSalt, Key, Rect, Response, Role, ScrollArea, Sense, Stroke, TextureId, Ui,
@@ -15,8 +17,8 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{drag_abandoned, focus_visible, paint_focus_inset},
-    fit::{Step, hold_arrows, one_line, step_pressed},
+    common::{drag_abandoned, focus_is_free, focus_visible, paint_focus_inset},
+    fit::{Step, hold_arrows, nearest_remaining_by, one_line, step_pressed},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
 
@@ -246,6 +248,10 @@ struct KeyDrag {
 struct ViewMemory {
     stop: Option<String>,
     focused: Option<String>,
+    /// The focused row or its handle.
+    focused_id: Option<Id>,
+    /// The rows of the last pass, in order.
+    order: Arc<Vec<String>>,
     pending_focus: Option<String>,
     anchor: Option<String>,
     typeahead: Typeahead,
@@ -296,6 +302,7 @@ struct Pass<'s> {
     /// Whether the focused row was drawn this pass, so typed text searches from it.
     typed: bool,
     focused: Option<String>,
+    focused_id: Option<Id>,
     order: Vec<&'s str>,
     row_rects: Vec<(&'s str, Rect)>,
     drop_line: Option<(f32, f32, f32)>,
@@ -494,6 +501,7 @@ impl ListView {
             step: None,
             typed: false,
             focused: None,
+            focused_id: None,
             order: items.iter().map(|&item| &*item.key).collect(),
             row_rects: Vec::new(),
             drop_line: None,
@@ -927,6 +935,7 @@ impl ListView {
         // Keys on the focused row.
         if response.has_focus() {
             pass.focused = Some(item.key.to_string());
+            pass.focused_id = Some(row_id);
             hold_arrows(ui, &response);
             if let Some(step) = step_pressed(ui, true, false) {
                 pass.step = Some((index, step));
@@ -991,6 +1000,7 @@ impl ListView {
             return;
         }
         pass.focused = Some(item.key.to_string());
+        pass.focused_id = Some(handle.id);
         hold_arrows(ui, handle);
         let (left, escape, up, down) = ui.input(|input| {
             (
@@ -1265,18 +1275,45 @@ impl ListView {
         } else if let Some(focused) = &pass.focused {
             pass.memory.stop = Some(focused.clone());
         }
-        // The stop moves off a disabled or removed row (RC-LIST-ROW-1.2 for lists).
+        // The stop moves off a disabled or removed row to the nearest one left, with focus when
+        // the row had it (RC-LIST-ROW-3.1).
         let stop_usable = pass.memory.stop.as_ref().is_some_and(|stop| {
             keys.iter()
                 .enumerate()
                 .any(|(index, key)| key == stop && usable(index))
         });
         if !stop_usable {
-            pass.memory.stop = (0..keys.len())
-                .find(|&index| usable(index))
-                .map(|index| keys[index].to_owned());
+            let places: HashMap<&str, usize> = keys
+                .iter()
+                .enumerate()
+                .map(|(index, key)| (*key, index))
+                .collect();
+            let lost = pass.memory.stop.take().unwrap_or_default();
+            let nearest = nearest_remaining_by(
+                &pass.memory.order,
+                &lost,
+                keys.len(),
+                |key| places.get(key.as_str()).copied(),
+                usable,
+            )
+            .map(|index| keys[index].to_owned());
+            let had_focus = pass.focused.is_none()
+                && pass.memory.focused.as_ref() == Some(&lost)
+                && pass
+                    .memory
+                    .focused_id
+                    .is_some_and(|id| focus_is_free(ui, id));
+            if had_focus {
+                pass.memory.pending_focus.clone_from(&nearest);
+                ui.ctx().request_repaint();
+            }
+            pass.memory.stop = nearest;
         }
         pass.memory.focused.clone_from(&pass.focused);
+        pass.memory.focused_id = pass.focused_id;
+        if !pass.memory.order.iter().eq(keys.iter()) {
+            pass.memory.order = Arc::new(keys.iter().map(|key| (*key).to_owned()).collect());
+        }
         self.settle_pointer_drag(ui, pass);
         // Where a pointer drag would land, or the keyboard drag's spot.
         let spot = if pass.memory.pointer_drag.is_some() {

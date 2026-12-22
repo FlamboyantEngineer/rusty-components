@@ -620,3 +620,36 @@ fn long_lists_draw_in_unbounded_containers() {
         }
     }
 }
+
+// RC-LIST-ROW-3.1: when the focused row leaves the list, focus moves to the nearest row left; a
+// row that leaves without focus only hands on the tab stop.
+#[test]
+fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
+    for count in [6, 150] {
+        let mut harness = movable_list(Movable::new(count, DragTrigger::Handle));
+        harness.run();
+        harness.get_by_role_and_label(Role::Row, "Row 2").focus();
+        harness.run();
+        harness.state_mut().rows.retain(|row| *row != 2);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 3"), "{count}");
+        // The nearest left when several go at once, looking after the row first.
+        harness.state_mut().rows.retain(|row| *row < 2);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 1"));
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 0"));
+        // Focus elsewhere stays there, and Tab comes back to the row's neighbour.
+        harness.ctx.memory_mut(|memory| {
+            memory.surrender_focus(memory.focused().expect("the row has focus"));
+        });
+        harness.run();
+        harness.state_mut().rows = vec![5, 1];
+        harness.run();
+        assert_eq!(focused_label(&harness), None);
+        harness.key_press(Key::Tab);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Row 1"));
+    }
+}

@@ -558,3 +558,113 @@ fn menus_skip_empty_disabled_and_nested_controls() {
         );
     }
 }
+
+/// A tree whose nodes and settings the test changes while it shows.
+#[derive(Default)]
+struct Grove {
+    nodes: Vec<TreeNode>,
+    state: TreeState,
+    filter: String,
+    pending: Vec<String>,
+    loads: Vec<(String, LoadReason)>,
+    renamed: Vec<(String, String)>,
+    actions: Vec<String>,
+    changes: usize,
+}
+
+fn leaf(id: &str) -> TreeNode {
+    TreeNode::new(id, format!("Node {id}"))
+}
+
+fn grove(nodes: Vec<TreeNode>, configure: fn(Tree<'_>) -> Tree<'_>) -> Harness<'static, Grove> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, grove: &mut Grove| {
+            let response = configure(Tree::new("grove", "Grove"))
+                .filter(&grove.filter)
+                .pending(grove.pending.clone())
+                .show(ui, &grove.nodes, &mut grove.state, |_, _| {});
+            grove.loads.extend(response.load);
+            grove.renamed.extend(response.renamed);
+            grove.actions.extend(response.action);
+            grove.changes += usize::from(response.selection_changed);
+        },
+        Grove {
+            nodes,
+            ..Grove::default()
+        },
+    );
+    harness.run();
+    harness
+}
+
+/// The shown rows, top to bottom.
+fn shown(harness: &Harness<'_, Grove>) -> Vec<String> {
+    let mut rows: Vec<(f32, String)> = harness
+        .get_all_by_role(Role::TreeItem)
+        .map(|row| {
+            (
+                row.rect().min.y,
+                row.accesskit_node().label().unwrap_or_default(),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter()
+        .map(|(_, label)| label.trim_start_matches("Node ").to_owned())
+        .collect()
+}
+
+fn focused(harness: &Harness<'_, Grove>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+fn focus(harness: &mut Harness<'_, Grove>, id: &str) {
+    harness
+        .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
+        .focus();
+    harness.run();
+}
+
+// RC-TREE-3.1: when the focused row goes, focus moves to the nearest row left, or to the closest
+// shown ancestor when its branch closed; without focus only the tab stop moves.
+#[test]
+fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
+    let mut harness = grove(
+        vec![
+            leaf("a"),
+            leaf("b"),
+            leaf("c").children(vec![leaf("c1"), leaf("c2")]),
+            leaf("d"),
+        ],
+        |tree| tree,
+    );
+    harness.state_mut().state.expanded.insert("c".to_owned());
+    harness.run();
+    focus(&mut harness, "c2");
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Node c")
+        .click();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node c"));
+    harness.state_mut().nodes.remove(2);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node d"));
+    harness.state_mut().nodes.pop();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node a"));
+    harness.ctx.memory_mut(|memory| {
+        memory.surrender_focus(memory.focused().expect("the row has focus"));
+    });
+    harness.run();
+    harness.state_mut().nodes = vec![leaf("x"), leaf("b")];
+    harness.run();
+    assert_eq!(focused(&harness), None);
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+}

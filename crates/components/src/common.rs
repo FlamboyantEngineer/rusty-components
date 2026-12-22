@@ -92,7 +92,6 @@ pub fn focus_visible(response: &Response) -> bool {
 
 /// Whether focus that was on the widget `lost`, no longer drawn, may be placed anew: the window has
 /// the keyboard and nothing else took focus.
-#[cfg(feature = "data-views")]
 pub(crate) fn focus_is_free(ui: &Ui, lost: egui::Id) -> bool {
     ui.input(|input| input.focused)
         && ui.memory(|memory| memory.focused().is_none_or(|focused| focused == lost))

@@ -60,6 +60,8 @@ acts on, reorders, searches by typing or scrolls through at length.
   one tab stop: Arrow Down and Arrow Up move between enabled rows, Home and End to the ends, and
   Enter or a press acts: it follows the row's `url` or, with `actions(true)`, reports `action`.
   `focused` reports the row holding focus; `focus_row` moves focus to a row when the list draws.
+  When the tab stop's row leaves the list, the nearest row left (after it first, then before) takes
+  its place, and focus when the row had it.
   A row's key and text may be borrowed (`Cow`), so an owner can build its entries each frame
   without copying their text.
 - **3.2** Typing printable characters moves focus to the next row whose text value (its title

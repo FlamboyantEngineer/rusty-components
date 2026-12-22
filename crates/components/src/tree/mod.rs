@@ -3,8 +3,8 @@
 
 mod model;
 
-use crate::fit::{Typeahead, TypeaheadFold};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::fit::{Typeahead, TypeaheadFold, nearest_remaining_by};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use egui::{
@@ -16,7 +16,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Glyph, MenuEntry, SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, galley, memory::memo, paint_focus_inset},
+    common::{focus_is_free, focus_visible, galley, memory::memo, paint_focus_inset},
     feedback::{EmptyState, EmptyVariant, InlineError},
     menu::{context_menu, context_menu_shortcut, keyed_context_menu, keyed_context_menu_id},
     menu_entries::show_entries_with_focus,
@@ -225,6 +225,9 @@ struct TreeMemory {
     requested: BTreeSet<String>,
     filter: Option<String>,
     filter_expanded: BTreeSet<String>,
+    /// The row that had focus, and the shown rows, in the last pass.
+    focused: Option<String>,
+    order: Arc<Vec<String>>,
     rename: Option<Rename>,
 }
 
@@ -567,6 +570,7 @@ impl<'a> Tree<'a> {
             })
             .collect();
         let usable = |visit: usize| !visits[visit].node.disabled;
+        memory.settle_rows(ui, id, &visits, &rows);
         let stop_index = memory
             .stop
             .as_ref()
@@ -672,6 +676,7 @@ impl<'a> Tree<'a> {
         if let Some(focused) = *pass.focused {
             self.keys(ui, &mut pass, &visits, &rows, focused);
         }
+        memory.focused = focused_row.map(|focused| visits[focused].node.id.clone());
         let shown_row = |key: &String| rows.iter().any(|row| &visits[*row].node.id == key);
         if memory
             .pending_focus
@@ -978,6 +983,10 @@ impl<'a> Tree<'a> {
             glyph.paint(&painter, expand_rect.shrink(3.0), theme.muted());
             if expand.clicked() {
                 pass.toggle_expanded(&node.id, !expanded);
+                // The press took focus from the row that had it, maybe one it hides.
+                pass.memory.stop = Some(node.id.clone());
+                pass.memory.pending_focus = Some(node.id.clone());
+                ui.ctx().request_repaint();
             }
         }
         x += 20.0 + 4.0; // .ui-tree__item gap: 4px
@@ -1474,6 +1483,46 @@ struct Pass<'p, 'n> {
     mixed: &'p BTreeSet<String>,
     filtering: bool,
     nodes: &'n [TreeNode],
+}
+
+impl TreeMemory {
+    /// Takes in the rows now shown. When the tab stop's row is gone, the stop moves to its closest
+    /// shown ancestor, or when the row was removed to the nearest row left, with focus when the
+    /// row had it (RC-TREE-3.1).
+    fn settle_rows(&mut self, ui: &Ui, tree: Id, visits: &[Visit<'_>], rows: &[usize]) {
+        let id_of = |place: usize| &visits[rows[place]].node.id;
+        let lost = self
+            .stop
+            .take_if(|stop| !(0..rows.len()).any(|place| id_of(place) == stop));
+        if let Some(lost) = lost {
+            let places: HashMap<&str, usize> = (0..rows.len())
+                .map(|place| (id_of(place).as_str(), place))
+                .collect();
+            let place = |id: &String| places.get(id.as_str()).copied();
+            let usable = |place: usize| !visits[rows[place]].node.disabled;
+            let hidden = visits.iter().find(|visit| visit.node.id == lost);
+            let next = hidden
+                .and_then(|hidden| {
+                    std::iter::successors(hidden.parent, |up| visits[*up].parent)
+                        .filter_map(|up| place(&visits[up].node.id))
+                        .find(|place| usable(*place))
+                })
+                .or_else(|| nearest_remaining_by(&self.order, &lost, rows.len(), place, usable))
+                .map(|place| id_of(place).clone());
+            let row_id = tree.with(("row", &lost));
+            let had_focus = (self.focused.as_ref() == Some(&lost) && focus_is_free(ui, row_id))
+                || (self.rename.as_ref().is_some_and(|rename| rename.id == lost)
+                    && focus_is_free(ui, row_id.with("rename")));
+            if had_focus {
+                self.pending_focus.clone_from(&next);
+            }
+            self.stop = next;
+        }
+        if self.order.len() != rows.len() || (0..rows.len()).any(|at| self.order[at] != *id_of(at))
+        {
+            self.order = Arc::new((0..rows.len()).map(|place| id_of(place).clone()).collect());
+        }
+    }
 }
 
 impl Pass<'_, '_> {

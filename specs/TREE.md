@@ -41,7 +41,9 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   enabled row. Down and Up move between shown rows, Home and End to the first and last, Right
   expands a branch and on an expanded one moves to its first child, Left collapses and otherwise
   moves to the parent, and typed letters run typeahead over the text values. A row that assistive
-  technology focuses becomes the tab stop.
+  technology focuses becomes the tab stop, and so does one whose expand button is pressed. When the
+  tab stop's row goes, its closest shown ancestor takes its place when its branch closed, else the
+  nearest row left (after it first, then before), with focus when the row had it.
 - **3.2** `selection_mode` and `selection_behavior` select rows into `TreeState::selected`:
   toggle presses toggle, replace presses replace (Ctrl adds); Space toggles. Selected rows report
   `selected`. Disabled rows cannot be selected, activated or expanded, and are drawn disabled, or
