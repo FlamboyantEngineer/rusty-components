@@ -246,6 +246,7 @@ pub(crate) fn interact(
         .as_ref()
         .and_then(|key| marks.iter().position(|mark| &mark.key == key))
         .unwrap_or(0);
+    let mut moved = false;
     if ui.memory(|m| m.has_focus(value_id(chart, &marks[current].key))) {
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(
@@ -260,6 +261,7 @@ pub(crate) fn interact(
         });
         if let Some(next) = step(marks, current, nav, ui).filter(|next| *next != current) {
             current = next;
+            moved = true;
             ui.memory_mut(|m| m.request_focus(value_id(chart, &marks[next].key)));
         }
     }
@@ -290,6 +292,10 @@ pub(crate) fn interact(
         });
         if index == current && response.has_focus() {
             focused = Some((index, focus_visible(&response)));
+            // As a browser does, whatever the value scrolls in brings it into view.
+            if moved || response.gained_focus() {
+                response.scroll_to_me(None);
+            }
         }
     }
     let active = hovered.or(focused.map(|(index, _)| index));

@@ -595,3 +595,36 @@ fn the_table_of_an_empty_chart_lists_hidden_series() {
     let _ = harness.get_by_role_and_label(Role::Table, "Bars");
     let _ = harness.get_by_label("3");
 }
+
+// RC-CHART-11.1: a heatmap wider than its room scrolls sideways, and a day that takes the
+// keyboard's focus scrolls into view.
+#[test]
+fn a_wide_heatmap_scrolls_to_the_focused_day() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 400.0))
+        .build_ui(|ui| {
+            let _ = CalendarHeatmap::new("days", "Daily readings")
+                .days([(date("2025-01-01"), 4.0), (date("2025-12-31"), 5.0)])
+                .show(ui);
+        });
+    harness.run();
+    let last = "Dec 31, 2025: 5";
+    let room = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(260.0, 400.0));
+    let scale = harness.get_by_role_and_label(Role::List, "Scale").rect();
+    harness
+        .get_by_role_and_label(Role::Image, "Jan 1, 2025: 4")
+        .focus();
+    harness.run();
+    harness.key_press(Key::End);
+    for _ in 0..60 {
+        harness.step();
+    }
+    assert_eq!(focused(&harness).as_deref(), Some(last));
+    let day = harness.get_by_role_and_label(Role::Image, last).rect();
+    assert!(room.contains_rect(day), "{day:?}");
+    assert_eq!(
+        harness.get_by_role_and_label(Role::List, "Scale").rect(),
+        scale,
+        "the scale does not scroll"
+    );
+}

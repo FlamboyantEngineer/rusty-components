@@ -45,6 +45,10 @@ pub struct CalendarHeatmap {
     options: Options,
 }
 
+/// The space between two days, and the room above them for the month names.
+const GAP: f32 = 2.0;
+const MONTHS: f32 = 18.0;
+
 /// The most levels a heatmap shades: more read as one gradient, and the scale names each.
 const MOST_LEVELS: u32 = 100;
 
@@ -296,8 +300,6 @@ impl CalendarHeatmap {
         values: &[f64],
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let tokens = theme.tokens;
-        let font = theme.font(tokens.font_size_sm, Weight::Regular);
         let low = finite_end(self.min_value)
             .unwrap_or_else(|| values.iter().copied().fold(0.0, f64::min));
         let high = finite_end(self.max_value)
@@ -320,18 +322,58 @@ impl CalendarHeatmap {
             (first.weekday() + 7 - self.first_day_of_week) % 7,
         ));
         let weeks = ((last.days() - first_week.days()) / 7 + 1) as usize;
-        // Room for the weekday names (the widest, measured as the axes measure theirs, plus 12)
-        // and 18 for the month names.
+        // Room for the weekday names: the widest, measured as the axes measure theirs, plus 12.
         let left = frame::widest_label(
             ui,
             (0..7).map(|row| first_week.add_days(row).weekday_name().to_owned()),
         ) + 12.0;
-        let top = 18.0;
-        let gap = 2.0;
-        let room = (ui.available_width() - left) / weeks as f32 - gap;
+        let room = (ui.available_width() - left) / weeks as f32 - GAP;
         let cell = room.floor().clamp(8.0, self.cell_size.max(8.0));
-        let pitch = cell + gap;
-        let size = vec2(left + weeks as f32 * pitch, top + 7.0 * pitch);
+        let pitch = cell + GAP;
+        let size = vec2(left + weeks as f32 * pitch, MONTHS + 7.0 * pitch);
+        // Days that do not fit scroll sideways under the scale (`overflow-x: auto`).
+        if size.x > ui.available_width() {
+            return egui::ScrollArea::horizontal()
+                .id_salt(id.with("days"))
+                .show(ui, |ui| {
+                    self.squares(
+                        ui,
+                        id,
+                        memory,
+                        (first, last, first_week),
+                        &levels,
+                        (cell, size),
+                    )
+                })
+                .inner;
+        }
+        self.squares(
+            ui,
+            id,
+            memory,
+            (first, last, first_week),
+            &levels,
+            (cell, size),
+        )
+    }
+
+    /// The days from `first` to `last` in a drawing of `size`, each a square `cell` wide.
+    fn squares(
+        &self,
+        ui: &mut Ui,
+        id: egui::Id,
+        memory: &mut frame::Memory,
+        (first, last, first_week): (Date, Date, Date),
+        levels: &Levels,
+        (cell, size): (f32, Vec2),
+    ) -> Option<frame::ValueRef> {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let font = theme.font(tokens.font_size_sm, Weight::Regular);
+        let pitch = cell + GAP;
+        let top = MONTHS;
+        let weeks = (last.days() - first_week.days()) / 7 + 1;
+        let left = size.x - weeks as f32 * pitch;
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter();
         for row in [1, 3, 5] {

@@ -64,10 +64,10 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **4.2** Each drawn value is an image named `<series>, <place>: <value>` (`Apples, Q1: 42`);
   values are written with thousands separators and at most three decimals.
 - **4.3** The values are one tab stop, on the first value or the last one focused. Left and right
-  move along a series (up and down for horizontal bars), up and down move to the previous and
-  next shown series' value nearest along the shared axis (the first of equals), Home and End to
-  the series' ends. Keys with modifiers do nothing. Clicking a value focuses it without a ring;
-  keyboard focus draws a 3 px `--ref-focus` stroke.
+  move along a series (up and down for horizontal bars), up and down move to the previous and next
+  shown series' value nearest along the shared axis (the first of equals), Home and End to the
+  series' ends. A value that takes focus scrolls into view. Keys with modifiers do nothing. Clicking
+  a value focuses it without a ring; keyboard focus draws a 3 px `--ref-focus` stroke.
 - **4.4** Hovering or focusing a value makes it active (`ChartResponse::active`) and opens a
   tooltip 8 px above it (below without room), drawn as the label tooltip (RC-TOOLTIP) with an
   8×4 px arrow from its edge pointing at the value's centre: its place
@@ -159,14 +159,15 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-11 Calendar heatmap
 
 - **11.1** `CalendarHeatmap` draws every day from `start` to `end` (by default the first and last
-  given) as a square, a week per column from `first_day_of_week` (Sunday by default) and a
-  weekday per row, 2 px apart. Squares are 14 px (`cell_size`) and shrink to fit the width, down
-  to 8. Month names label each month's first column (when the next is at least 3 columns away)
-  and weekday names every other row, 4 px from the edge, in muted `--ref-font-size-sm`; the
-  days start after the widest weekday name (measured as the axes measure, RC-CHART-4.6) plus
-  12 px and 18 px below the top. At most ten years (3,660 days) draw: where the days lie further
-  apart, the ten years at the `end` or the `start` the host fixed, else the ten years that hold the
-  most given days, so a stray placeholder day does not push the others out.
+  given) as a square, a week per column from `first_day_of_week` (Sunday by default) and a weekday
+  per row, 2 px apart. Squares are 14 px (`cell_size`) and shrink to fit the width, down to 8; days
+  that still do not fit scroll sideways under the scale. Month names label each month's first column
+  (when the next is at least 3 columns away) and weekday names every other row, 4 px from the edge,
+  in muted `--ref-font-size-sm`; the days start after the widest weekday name (measured as the axes
+  measure, RC-CHART-4.6) plus 12 px and 18 px below the top. At most ten years (3,660 days) draw:
+  where the days lie further apart, the ten years at the `end` or the `start` the host fixed, else
+  the ten years that hold the most given days, so a stray placeholder day does not push the others
+  out.
 - **11.2** A value's level runs from 0 (at or below `min_value`, zero or the lowest value) to
   `levels` (4, at most 100) (at or above `max_value`, the highest value), each level an equal step;
   its square is `--ref-category-0` mixed into the canvas at level / levels. A day given without a
