@@ -696,12 +696,7 @@ impl ListUi<'_> {
             match kind {
                 Kind::Link => {
                     if let Some(url) = &row.url {
-                        let open = if self.ui.input(|input| input.modifiers.command) {
-                            egui::OpenUrl::new_tab(url)
-                        } else {
-                            egui::OpenUrl::same_tab(url)
-                        };
-                        self.ui.ctx().open_url(open);
+                        crate::common::press::follow(self.ui, url);
                     }
                     self.pressed = Some(row.key.clone());
                 }

@@ -30,8 +30,9 @@ cards as a navigable, selectable collection.
 
 ## RC-CARD-3 Whole-card action
 
-- **3.1** With `url` the title is a link, opened in the same tab; with `action` it is a button.
-  Either reports `activated`, underlines the title while the card is hovered and shows a pointer.
+- **3.1** With `url` the title is a link, opened in the same tab, or in a new one with Ctrl
+  or Cmd; with `action` it is a button. Either reports `activated`, underlines the title while
+  the card is hovered and shows a pointer.
 - **3.2** A press anywhere on the card that no inner control takes runs the action; text in an
   action card is not selectable, so a press on it reaches the card.
 

@@ -679,7 +679,7 @@ impl<'a> Card<'a> {
             press.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
         if activated && let Some(url) = &self.url {
-            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+            crate::common::press::follow(ui, url);
         }
         if (memory.rect.size() - rect.size()).length() > 0.5 || memory.rect.min != rect.min {
             ui.ctx().request_repaint();

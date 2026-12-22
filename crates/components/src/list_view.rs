@@ -1134,7 +1134,7 @@ impl ListView {
     /// Runs a row's action: follows its URL or reports it.
     fn act(&self, ui: &Ui, pass: &mut Pass<'_>, item: &ListViewItem<'_>) {
         if let Some(url) = &item.url {
-            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+            crate::common::press::follow(ui, url);
             pass.action = Some(item.key.to_string());
         } else if self.actions {
             pass.action = Some(item.key.to_string());

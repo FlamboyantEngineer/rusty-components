@@ -59,7 +59,8 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **3.1** `ListView` draws rows (`ListViewItem`, keyed) and sections from `entries`, each row a
   focusable row named by its title and meta, with `trailing` controls after its text. The list is
   one tab stop: Arrow Down and Arrow Up move between enabled rows, Home and End to the ends, and
-  Enter or a press acts: it follows the row's `url` or, with `actions(true)`, reports `action`.
+  Enter or a press acts: it follows the row's `url` (in a new tab with Ctrl or Cmd, where that does not
+  select) or, with `actions(true)`, reports `action`.
   `focused` reports the row holding focus; `focus_row` moves focus to a row when the list draws.
   A row's key and text may be borrowed (`Cow`), so an owner can build its entries each frame
   without copying their text.

@@ -286,7 +286,7 @@ impl Breadcrumb {
                         );
                         if !current && response.clicked() {
                             if let Some(url) = &crumb.url {
-                                ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+                                crate::common::press::follow(ui, url);
                             }
                             action = Some(crumb.key(index));
                         }

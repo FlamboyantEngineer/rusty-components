@@ -679,7 +679,7 @@ impl NavigationPanel<'_> {
 
 fn follow(ui: &Ui, link: &NavigationLink) {
     if let Some(url) = &link.url {
-        ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+        crate::common::press::follow(ui, url);
     }
 }
 
