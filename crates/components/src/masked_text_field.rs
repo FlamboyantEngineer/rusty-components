@@ -2,7 +2,7 @@
 //! ui-components' `MaskedTextField`).
 
 use egui::{
-    Event, Id, Key, Modifiers, Ui,
+    Event, Id, ImeEvent, Key, Modifiers, Ui,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
 };
@@ -21,6 +21,8 @@ struct Memory {
     control: Option<Id>,
     /// A paste too long for the mask was refused; the field says so until its next edit.
     refused: bool,
+    /// The text while an input method composes in it, not yet read by the mask.
+    composed: Option<String>,
 }
 
 /// A text field with a fixed token mask, such as `(999) 999-9999` or `AAA-9999`, as
@@ -106,7 +108,11 @@ impl<'a> MaskedTextField<'a> {
 
         // Backspace and Delete next to literals remove the nearest slot character past them
         // (RC-MASKED-TEXT-FIELD-2.2), before the text edit sees the key.
-        let editable = !self.options.read_only && self.options.enabled && ui.is_enabled();
+        let composed = memory.composed.take();
+        let editable = composed.is_none()
+            && !self.options.read_only
+            && self.options.enabled
+            && ui.is_enabled();
         if let Some(control) = memory.control
             && editable
             && ui.memory(|m| m.has_focus(control))
@@ -136,7 +142,10 @@ impl<'a> MaskedTextField<'a> {
         }
 
         let before = mask.format(&raw);
-        let mut text = before.clone();
+        // Text an input method is composing stands as it is until it ends: the input method
+        // replaces it at each step, so the mask reads it once (RC-MASKED-TEXT-FIELD-2.3).
+        let was_composing = composed.is_some();
+        let mut text = composed.unwrap_or_else(|| before.clone());
         let pasted = ui.input(|input| input.events.iter().any(|e| matches!(e, Event::Paste(_))));
         let committed_text = self.committed.map(|committed| mask.format(committed));
         let check_mask = mask.clone();
@@ -172,7 +181,18 @@ impl<'a> MaskedTextField<'a> {
         let control = response.response.id;
         memory.control = Some(control);
 
-        if response.changed {
+        let last_composed = ui.input(|input| {
+            input.events.iter().rev().find_map(|event| match event {
+                Event::Ime(ImeEvent::Preedit { text, .. }) => Some(!text.is_empty()),
+                Event::Ime(ImeEvent::Commit(_)) => Some(false),
+                _ => None,
+            })
+        });
+        let composing =
+            last_composed.unwrap_or(was_composing) && ui.memory(|memory| memory.has_focus(control));
+        if composing {
+            memory.composed = Some(text);
+        } else if response.changed || was_composing {
             let edit = MaskEdit::between(&before, &text);
             let overfilled = !edit.inserted.is_empty() && mask.overfills(&edit);
             if !response.reverted && (overfilled || mask.drops_kept(&edit)) {

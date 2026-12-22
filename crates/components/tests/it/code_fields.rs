@@ -555,3 +555,35 @@ fn grid_keys_move_grow_and_choose() {
     harness.run();
     assert_eq!(harness.state().0, [GridSize::new(3, 6)]);
 }
+
+// RC-MASKED-TEXT-FIELD-2.3: text an input method composes stays as it stands until the
+// composition ends; then the mask reads it once.
+#[test]
+fn masked_composition_is_read_once() {
+    let preedit = |text: &str| {
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: text.to_owned(),
+            active_range_chars: None,
+        })
+    };
+    let commit = |text: &str| Event::Ime(egui::ImeEvent::Commit(text.to_owned()));
+    let mut harness = masked_harness("", "aaaa-99");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Phone")
+        .focus();
+    harness.run();
+    masked_send(&mut harness, preedit("k"));
+    masked_send(&mut harness, preedit("ka"));
+    assert_eq!(masked_text(&harness).as_deref(), Some("ka"));
+    masked_send(&mut harness, commit("ka"));
+    assert_eq!(harness.state().value, "ka");
+    masked_send(&mut harness, preedit("n1"));
+    masked_send(&mut harness, commit("n1t"));
+    assert_eq!(harness.state().value, "kant");
+    masked_send(&mut harness, Event::Text("7".to_owned()));
+    assert_eq!(masked_text(&harness).as_deref(), Some("kant-7"));
+    // A cancelled composition leaves what was there.
+    masked_send(&mut harness, preedit("8"));
+    masked_send(&mut harness, preedit(""));
+    assert_eq!(harness.state().value, "kant7");
+}

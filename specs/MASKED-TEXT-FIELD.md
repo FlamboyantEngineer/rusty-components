@@ -2,7 +2,7 @@
 
 Reference: ui-components `specs/MASKED-TEXT-FIELD.md`, `src/components/masked-text-field/text-mask.ts`.
 
-Not ported: forms (`formValue`), input method composition, drag and drop, the announcement of a
+Not ported: forms (`formValue`), drag and drop, the announcement of a
 refused paste (the description says it), tabular figures.
 
 ## RC-MASKED-TEXT-FIELD-1 Contract
@@ -29,3 +29,5 @@ refused paste (the description says it), tabular figures.
   later characters into slots that refuse them is refused too.
 - **2.2** Backspace and Delete at a caret next to literals remove the nearest slot character past
   them, never a literal.
+- **2.3** Text an input method is composing stays in the field as it stands, unmasked, and the
+  value waits. When the composition ends, or focus leaves, the mask reads the text once.
