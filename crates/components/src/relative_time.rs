@@ -17,6 +17,43 @@ enum Value {
     DateTime { seconds: i64, offset: Option<i64> },
 }
 
+/// A clock part of exactly two digits.
+fn two_digits(text: &str) -> Option<i64> {
+    (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+/// `HH`, `HHMM` or `HH:MM` after an offset's sign, in seconds.
+fn parse_offset(text: &str) -> Option<i64> {
+    let (hours, minutes) = match text.len() {
+        2 => (text, "00"),
+        4 => text.split_at_checked(2)?,
+        _ => text.split_once(':')?,
+    };
+    let (hours, minutes) = (two_digits(hours)?, two_digits(minutes)?);
+    (hours <= 23 && minutes <= 59).then_some(hours * 3600 + minutes * 60)
+}
+
+/// `HH:MM`, `HH:MM:SS` or `HH:MM:SS.fff`, in whole seconds.
+fn parse_clock(text: &str) -> Option<i64> {
+    let mut parts = text.split(':');
+    let hours = two_digits(parts.next()?)?;
+    let minutes = two_digits(parts.next()?)?;
+    let seconds = match parts.next() {
+        Some(seconds) => {
+            let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, "0"));
+            if fraction.is_empty() || !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            two_digits(whole)?
+        }
+        None => 0,
+    };
+    (parts.next().is_none() && hours <= 23 && minutes <= 59 && seconds <= 59)
+        .then_some(hours * 3600 + minutes * 60 + seconds)
+}
+
 fn parse(text: &str) -> Option<Value> {
     let text = text.trim();
     let (date, rest) = match text.split_once(['T', ' ']) {
@@ -28,30 +65,22 @@ fn parse(text: &str) -> Option<Value> {
         return Some(Value::Date(date));
     };
     // A bracketed zone name is dropped; its offset must be given too.
-    let rest = rest.split('[').next().unwrap_or(rest);
+    let (rest, zoned) = match rest.split_once('[') {
+        Some((rest, _)) => (rest, true),
+        None => (rest, false),
+    };
     let (clock, offset) = if let Some(clock) = rest.strip_suffix(['Z', 'z']) {
         (clock, Some(0))
     } else if let Some(at) = rest.rfind(['+', '-']) {
         let (clock, zone) = rest.split_at(at);
         let sign = if zone.starts_with('-') { -1 } else { 1 };
-        let digits: String = zone[1..].chars().filter(char::is_ascii_digit).collect();
-        if digits.len() != 4 {
-            return None;
-        }
-        let hours: i64 = digits[..2].parse().ok()?;
-        let minutes: i64 = digits[2..].parse().ok()?;
-        (clock, Some(sign * (hours * 3600 + minutes * 60)))
+        (clock, Some(sign * parse_offset(&zone[1..])?))
+    } else if zoned {
+        return None;
     } else {
         (rest, None)
     };
-    let mut parts = clock.split(':');
-    let hours: i64 = parts.next()?.parse().ok()?;
-    let minutes: i64 = parts.next()?.parse().ok()?;
-    let seconds: f64 = parts.next().map_or(Ok(0.0), str::parse).ok()?;
-    if hours > 23 || minutes > 59 || !(0.0..61.0).contains(&seconds) {
-        return None;
-    }
-    let local = date.days() * 86_400 + hours * 3600 + minutes * 60 + seconds.floor() as i64;
+    let local = date.days() * 86_400 + parse_clock(clock)?;
     Some(Value::DateTime {
         seconds: offset.map_or(local, |offset| local - offset),
         offset,
@@ -102,6 +131,20 @@ fn unit(count: i64, singular: &str) -> String {
         format!("1 {singular}")
     } else {
         format!("{count} {singular}s")
+    }
+}
+
+/// Just past the moment the words change, in seconds: a coming moment's count falls once less
+/// than its edge is left.
+const PAST_THE_EDGE: f64 = 0.001;
+
+/// Seconds until an instant `away` seconds from now, coming when `future`, leaves the span of
+/// distances from `nearest` up to `farthest` that its words stand for.
+fn until_change(away: f64, future: bool, nearest: f64, farthest: f64) -> f64 {
+    if future {
+        away - nearest + PAST_THE_EDGE
+    } else {
+        farthest - away
     }
 }
 
@@ -163,17 +206,19 @@ pub fn describe_relative_time(
                 absolute,
                 relative: true,
                 relation: Relation::Present,
-                next_change: 60.0 - away,
+                // A coming moment stays Now until it is a minute past.
+                next_change: 60.0 + delta,
             });
         }
         if away < 3600.0 {
             let minutes = (away / 60.0).floor() as i64;
+            let from = minutes as f64 * 60.0;
             return Some(RelativeDescription {
                 text: phrase(minutes, "minute", future),
                 absolute,
                 relative: true,
                 relation: relation_of(delta),
-                next_change: 60.0 - away % 60.0,
+                next_change: until_change(away, future, from, from + 60.0),
             });
         }
         let hours = (away / 3600.0).round() as i64;
@@ -183,12 +228,25 @@ pub fn describe_relative_time(
                 absolute,
                 relative: true,
                 relation: relation_of(delta),
-                next_change: 60.0 - away % 60.0,
+                next_change: until_change(
+                    away,
+                    future,
+                    ((hours as f64 - 0.5) * 3600.0).max(3600.0),
+                    (hours as f64 + 0.5) * 3600.0,
+                ),
             });
         }
     }
     let days = day - today;
     let until_midnight = 86_400.0 - (now_local.rem_euclid(86_400)) as f64;
+    // A coming instant read in days, or as its date, reads in hours once it is near enough.
+    let until_hours = instant
+        .map(|instant| instant as f64 - now)
+        .filter(|delta| *delta > 0.0)
+        .map_or(f64::INFINITY, |delta| {
+            until_change(delta, true, 23.5 * 3600.0, 0.0)
+        });
+    let next_change = until_midnight.min(until_hours);
     let relation = relation_of(days as f64);
     if days.abs() < fallback_after_days {
         let text = match days {
@@ -202,7 +260,7 @@ pub fn describe_relative_time(
             absolute,
             relative: true,
             relation,
-            next_change: until_midnight,
+            next_change,
         });
     }
     Some(RelativeDescription {
@@ -210,7 +268,7 @@ pub fn describe_relative_time(
         absolute,
         relative: false,
         relation,
-        next_change: until_midnight,
+        next_change,
     })
 }
 
@@ -327,12 +385,18 @@ impl Widget for RelativeTime {
             WidgetInfo::labeled(Role::Label, true, &words)
         });
         ui.painter().galley(rect.min, text, color);
-        let Some(description) = description.filter(|description| description.relative) else {
+        let Some(description) = description else {
             return response;
         };
-        // Keep the words current: ask for a frame when they may change.
-        ui.ctx()
-            .request_repaint_after_secs(description.next_change.max(1.0) as f32);
+        // Keep the words current: ask for a frame when they may change. A date ahead turns into
+        // words; one behind stays a date.
+        if description.relative || description.relation == Relation::Future {
+            ui.ctx()
+                .request_repaint_after_secs(description.next_change.max(1.0) as f32);
+        }
+        if !description.relative {
+            return response;
+        }
         crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_description(description.absolute.clone());
         });

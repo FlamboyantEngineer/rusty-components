@@ -4,8 +4,9 @@
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Avatar, AvatarGroup, DescriptionList, DescriptionRow, PresenceStatus, Relation, RelativeTime,
-    Step, StepStatus, Steps, UserIdentity, color_index, describe_relative_time, initials,
+    Avatar, AvatarGroup, Date, DescriptionList, DescriptionRow, PresenceStatus, Relation,
+    RelativeTime, Step, StepStatus, Steps, UserIdentity, color_index, describe_relative_time,
+    initials,
 };
 
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
@@ -244,4 +245,98 @@ fn relative_time_mid_sentence_form() {
     harness.get_by_role_and_label(Role::Label, "yesterday");
     harness.get_by_role_and_label(Role::Label, "Oct 2, 2026");
     harness.get_by_role_and_label(Role::Label, "Not set");
+}
+
+/// The moment `ahead` seconds after [`NOON`], as a date and time in UTC.
+fn stamp(ahead: i64) -> String {
+    let seconds = NOON as i64 + ahead;
+    let (day, time) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    format!(
+        "{}T{:02}:{:02}:{:02}Z",
+        Date::from_days(day),
+        time / 3600,
+        time / 60 % 60,
+        time % 60
+    )
+}
+
+// RC-RELATIVE-TIME-1.3: the words stay until `next_change` and no longer, for a coming moment
+// too: it reads in days until 23.5 hours are left, and an absolute date turns into words.
+#[test]
+fn next_change_tells_when_the_words_change() {
+    let described = |value: &str, passed: i64| {
+        describe_relative_time(value, NOON + passed as f64, 0, 2)
+            .map(|description| (description.text, description.next_change))
+            .unwrap_or_default()
+    };
+    let (words, next) = described(&stamp(61), 0);
+    assert_eq!(words, "In 1 minute");
+    assert!(next <= 2.0, "{next}");
+    let (words, next) = described(&stamp(24 * 3600), 0);
+    assert_eq!(words, "Tomorrow");
+    assert!((next - 1800.0).abs() < 2.0, "{next}");
+    for ahead in (-90_000..400_000_i64).step_by(617) {
+        let value = stamp(ahead);
+        let (words, next) = described(&value, 0);
+        let wait = next.ceil() as i64;
+        for passed in [1, wait / 3, wait / 2, wait - 1] {
+            if (1..wait).contains(&passed) {
+                assert_eq!(described(&value, passed).0, words, "{ahead} after {passed}");
+            }
+        }
+    }
+}
+
+// RC-RELATIVE-TIME-1.3: an absolute date still ahead asks for the frame that turns it into words.
+#[test]
+fn a_coming_absolute_date_asks_for_a_frame() {
+    let ctx = egui::Context::default();
+    let mut delay = std::time::Duration::MAX;
+    for _ in 0..4 {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.add(RelativeTime::new("2026-12-24", NOON));
+        });
+        out.textures_delta.clear();
+        delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    }
+    assert!(
+        delay <= std::time::Duration::from_secs(12 * 3600),
+        "{delay:?}"
+    );
+    assert!(delay > std::time::Duration::from_secs(3600), "{delay:?}");
+}
+
+// RC-RELATIVE-TIME-1.1: an offset is `Z`, `±HH`, `±HHMM` or `±HH:MM`, a clock part has two
+// digits, and a named zone needs its offset beside it.
+#[test]
+fn offsets_and_clocks_are_read_strictly() {
+    let words =
+        |value: &str| describe_relative_time(value, NOON, 0, 7).map(|description| description.text);
+    let hour_ago = Some("1 hour ago".to_owned());
+    for value in [
+        "2026-12-14T16:00:00+05",
+        "2026-12-14T16:00:00+0500",
+        "2026-12-14T16:00:00+05:00",
+        "2026-12-14T06:00-05",
+        "2026-12-14T11:00:00.250Z",
+        "2026-12-14T16:30:00+05:30[Asia/Kolkata]",
+        "2026-12-14 11:00",
+    ] {
+        assert_eq!(words(value), hour_ago, "{value}");
+    }
+    for value in [
+        "2026-12-14T11:00:00+99:00",
+        "2026-12-14T11:00:00+05:60",
+        "2026-12-14T11:00:00+a05:30",
+        "2026-12-14T11:00:00+5",
+        "2026-12-14T11:00:00+05:3",
+        "2026-12-14T11:00:60Z",
+        "2026-12-14T9:5",
+        "2026-12-14T11:00:5Z",
+        "2026-12-14T+1:00",
+        "2026-12-14T11:00:00[Asia/Tokyo]",
+        "2026-12-14T11:00:00:00Z",
+    ] {
+        assert_eq!(words(value), None, "{value}");
+    }
 }

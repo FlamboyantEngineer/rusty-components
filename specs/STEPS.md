@@ -35,13 +35,17 @@
 
 ## RC-RELATIVE-TIME-1 Words
 
-- **1.1** Values are ISO dates, date-times with an offset or `Z`, read against `now` (Unix
-  seconds) in `utc_offset_minutes`.
+- **1.1** Values are ISO dates and date-times, with an offset (`±HH`, `±HHMM`, `±HH:MM`) or `Z`,
+  or without one on the reader's clock (`utc_offset_minutes`), read against `now` (Unix
+  seconds). Each clock part has two digits, seconds with an optional fraction, and
+  a bracketed zone name needs its offset beside it.
 - **1.2** "Now" within a minute, minutes within an hour, rounded hours within a day, "Today",
   "Yesterday" and "Tomorrow" for dates, days within `fallback_after_days` (default 7), and past
   that the absolute date ("Oct 2, 2026, 4:45 PM").
 - **1.3** `describe_relative_time` returns the words, the absolute text, the relation and when
-  the words next change, so hosts can repaint then.
+  the words next change, so hosts can repaint then; `RelativeTime` asks for that frame itself,
+  for an absolute date still ahead too. A coming moment's count falls once less than its edge is
+  left: two minutes to one at 120 seconds, days to hours at 23.5 hours.
 - **1.4** An unreadable value shows `placeholder` ("Not set").
 - **1.5** `capitalize` (true by default) upper-cases the first letter of relative words and the
   placeholder, as at the start of a label; `false` gives relative words their mid-sentence form
