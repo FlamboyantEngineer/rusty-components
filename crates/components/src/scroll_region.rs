@@ -143,6 +143,8 @@ struct RegionState {
     last_scroll: f64,
     hover_left: f64,
     pending: Option<Vec2>,
+    /// How far the content could scroll last frame.
+    range: Vec2,
 }
 
 /// An area that scrolls on its own (RC-SCROLL-REGION-1).
@@ -306,6 +308,11 @@ impl ScrollRegion {
         }
         if let Some(offset) = self.jump.or(state.pending.take()) {
             area = area.scroll_offset(offset);
+            // egui keeps a region that sticks at its end until its own bar, the wheel or a finger
+            // moves it, so a jump elsewhere lets go; it sticks again once it is back at the end.
+            if offset.y < state.range.y - 1.0 {
+                area = area.stick_to_bottom(false);
+            }
         }
         let output = area.show(ui, |ui| content(ui));
         let viewport = output.inner_rect;
@@ -343,6 +350,7 @@ impl ScrollRegion {
             && offset.y >= range.y - 0.5
             && overflow[1];
         state.offset = Some(offset);
+        state.range = range;
         let delay = f64::from(self.hide_delay);
         let scrolling = now - state.last_scroll < delay && state.last_scroll > 0.0;
         let hovering = ui.rect_contains_pointer(viewport);

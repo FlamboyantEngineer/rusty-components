@@ -49,6 +49,8 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
 - **4.3** `top_reached` and `bottom_reached` report a scroll that brought the viewport to an edge
   from away from it, once each time.
 - **4.4** `stick_to_bottom` keeps the newest content in view while the reader stays at the bottom.
+  The overlay bar (its thumb, its track and its keys) and `scroll_to` leave the bottom as the
+  wheel does; the region sticks again once it is back there.
 - **4.5** `scroll_spy(tops, offset, range, spy_offset)` returns the last item whose top has reached
   `spy_offset` below the viewport's top, the first before any has, and the last once the viewport
   is scrolled to its end.

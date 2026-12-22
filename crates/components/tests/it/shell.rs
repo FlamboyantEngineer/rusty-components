@@ -9,8 +9,8 @@ use egui_kittest::{
 };
 use rusty_components::{
     Button, DockPane, DockPanel, DockPosition, DropPosition, EditorStep, FileUpload,
-    FileUploadItem, FileUploadMove, Orientation, SplitTabs, SplitTabsNode, Step, StepColumn,
-    StepListEditor, Steps, TabMove, Tabs, ZoomControl,
+    FileUploadItem, FileUploadMove, Orientation, ScrollRegion, ScrollbarMode, SplitTabs,
+    SplitTabsNode, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, ZoomControl,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -303,4 +303,92 @@ fn tab_passes_a_collapsed_dock_panel() {
             "{position:?}"
         );
     }
+}
+
+struct Log {
+    lines: usize,
+    offset: f32,
+    range: f32,
+    /// Asks the region to scroll there on its next frame.
+    jump: Option<f32>,
+}
+
+/// A region 300 px high over 80 lines, as `region` sets it up.
+fn log(region: impl Fn(ScrollRegion) -> ScrollRegion + 'static) -> Harness<'static, Log> {
+    app(
+        400.0,
+        400.0,
+        Log {
+            lines: 80,
+            offset: 0.0,
+            range: 0.0,
+            jump: None,
+        },
+        move |ui, log: &mut Log| {
+            let mut shown = region(ScrollRegion::new("log").max_height(300.0));
+            if let Some(jump) = log.jump.take() {
+                shown = shown.scroll_to(vec2(0.0, jump));
+            }
+            let shown = shown.show(ui, |ui| {
+                for line in 0..log.lines {
+                    ui.label(format!("line {line}"));
+                }
+            });
+            log.offset = shown.offset.y;
+            log.range = shown.content_size.y - shown.viewport.height();
+        },
+    )
+}
+
+// RC-SCROLL-REGION-4.4: at the bottom of a region that sticks there, the overlay bar's keys, its
+// track, a drag of its thumb and `scroll_to` still leave the bottom.
+#[test]
+fn a_region_that_sticks_lets_its_bar_leave_the_bottom() {
+    let overlay = |region: ScrollRegion| {
+        region
+            .stick_to_bottom(true)
+            .scrollbar(ScrollbarMode::Overlay)
+    };
+    let mut harness = log(overlay);
+    let bottom = harness.state().range;
+    assert!((harness.state().offset - bottom).abs() < 1.0);
+    let thumb = harness.get_by_role(Role::ScrollBar);
+    let grip = thumb.rect().center();
+    thumb.focus();
+    harness.run_steps(2);
+    for pages in 1..=3_u8 {
+        harness.key_press(Key::PageUp);
+        harness.run_steps(4);
+        let expected = bottom - f32::from(pages) * 300.0;
+        assert!((harness.state().offset - expected).abs() < 1.0);
+    }
+    harness.key_press(Key::End);
+    harness.run_steps(4);
+    assert!((harness.state().offset - bottom).abs() < 1.0);
+    // Back at the bottom it sticks again.
+    harness.state_mut().lines = 90;
+    harness.run_steps(4);
+    assert!(harness.state().range > bottom + 50.0);
+    assert!((harness.state().offset - harness.state().range).abs() < 1.0);
+    harness.state_mut().lines = 80;
+    harness.run_steps(4);
+    // The thumb follows a drag up to the top.
+    hold_along(&mut harness, &[grip, grip - vec2(0.0, 290.0)]);
+    harness.event(button(grip - vec2(0.0, 290.0), false));
+    harness.run_steps(4);
+    assert!(harness.state().offset < 1.0, "{}", harness.state().offset);
+}
+
+// RC-SCROLL-REGION-4.4: `scroll_to` leaves the bottom with egui's own bars too.
+#[test]
+fn scroll_to_leaves_the_bottom_of_a_region_that_sticks() {
+    let mut harness = log(|region| region.stick_to_bottom(true));
+    harness.state_mut().jump = Some(200.0);
+    harness.run_steps(5);
+    assert!((harness.state().offset - 200.0).abs() < 1.0);
+    harness.state_mut().jump = Some(1e6);
+    harness.run_steps(5);
+    harness.state_mut().lines = 90;
+    harness.run_steps(5);
+    assert!((harness.state().offset - harness.state().range).abs() < 1.0);
 }
