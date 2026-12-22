@@ -31,3 +31,18 @@ fn fonts_set_after_the_theme_leave_no_missing_weights() {
     harness.run_steps(3);
     assert!(weights_installed(&harness.ctx));
 }
+
+// RC-MOTION-1.3: reduced motion, a style whose `animation_time` is 0, outlives a change of look.
+#[test]
+fn a_change_of_look_keeps_reduced_motion() {
+    let ctx = egui::Context::default();
+    install(&ctx, Flavor::Reference);
+    assert!(ctx.global_style().animation_time > 0.0);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+    for flavor in [Flavor::Shadcn, Flavor::Reference] {
+        set_flavor(&ctx, flavor);
+        assert!(ctx.global_style().animation_time <= 0.0);
+    }
+    install(&ctx, Flavor::Reference);
+    assert!(ctx.global_style().animation_time <= 0.0);
+}

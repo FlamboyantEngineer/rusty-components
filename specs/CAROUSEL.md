@@ -37,7 +37,8 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
   the rotation button; every slide gets a whole interval.
 - **3.3** The controls start with a rotation button: "Stop automatic slide show" (pause) and, once
   stopped, "Start automatic slide show" (play). A stopped carousel stays stopped.
-- **3.4** `reduced_motion` starts rotation stopped.
+- **3.4** `reduced_motion`, or the egui style asking for reduced motion (RC-MOTION-1.3), starts
+  rotation stopped.
 
 ## Not ported
 

@@ -190,7 +190,8 @@ impl<'a> Carousel<'a> {
         self
     }
 
-    /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4).
+    /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
+    /// when the egui style's `animation_time` is 0.
     pub fn reduced_motion(mut self, reduced: bool) -> Self {
         self.reduced_motion = reduced;
         self
@@ -245,7 +246,9 @@ impl<'a> Carousel<'a> {
             .min(last);
         let before = index;
         let several = count > per_page;
-        let rotating_wanted = state.rotating.unwrap_or(!self.reduced_motion);
+        let rotating_wanted = state
+            .rotating
+            .unwrap_or(!self.reduced_motion && !crate::motion::reduced(ui.ctx()));
         let max_width = 120.0 + 240.0 * per_page as f32; // max-width: calc(120px + 240px * per-page)
         let width = ui.available_width().min(max_width);
         let outer = Rect::from_min_size(ui.cursor().min, vec2(width, 0.0));

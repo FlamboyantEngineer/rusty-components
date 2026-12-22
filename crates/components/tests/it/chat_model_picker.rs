@@ -506,6 +506,8 @@ fn stepped_with(
         .build_ui_state(
             move |ui, chosen: &mut Vec<String>| {
                 rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                // The harness asks for reduced motion, which the theme keeps.
+                ui.ctx().all_styles_mut(|style| style.animation_time = 0.1);
                 ui.add_space(300.0);
                 let out = ChatModelPicker::new("stepped", &models)
                     .efforts(&efforts)

@@ -222,15 +222,20 @@ fn installed(ctx: &Context) -> (Flavor, bool) {
     })
 }
 
-/// Switches the flavor: rebuilds the light and dark styles from its tokens.
+/// Switches the flavor: rebuilds the light and dark styles from its tokens. A style whose
+/// `animation_time` is 0 keeps it: that is how the host asks for reduced motion (RC-MOTION-1.3).
 pub fn set_flavor(ctx: &Context, flavor: Flavor) {
     ctx.data_mut(|data| data.insert_temp(flavor_id(), flavor));
     let weights = crate::weights_installed(ctx);
     for (theme, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
-        let next = style(&Theme {
+        let still = ctx.style_of(theme).animation_time <= 0.0;
+        let mut next = style(&Theme {
             weights,
             ..Theme::new(flavor, dark)
         });
+        if still {
+            next.animation_time = 0.0;
+        }
         ctx.set_style_of(theme, next);
     }
 }

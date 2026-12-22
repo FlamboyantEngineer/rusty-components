@@ -15,7 +15,8 @@ Reference: ui-components `labs/reference/*.css` (every `transition` and `@keyfra
 - **1.3** Reduced motion: a host sets the egui style's `animation_time` to 0 (the counterpart of
   `prefers-reduced-motion: reduce`; `egui_kittest` does so by default); every transition then
   jumps to its target and every loop rests in its still state (a still spinner ring, an unlit
-  skeleton, a resting indeterminate fill, dots at 35%).
+  skeleton, a resting indeterminate fill, dots at 35%). Installing the theme or switching its flavor
+  keeps the 0.
 - **1.4** Durations are seconds, as egui takes them.
 - **1.5** An entrance (`[data-entering]` keyframes) plays when a part is drawn after a pass
   without it: it fades in from transparent and may slide in from an offset; layout does not move.
