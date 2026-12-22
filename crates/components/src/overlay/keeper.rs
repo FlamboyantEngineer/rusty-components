@@ -27,6 +27,8 @@ struct Kept {
     modal: Vec<LayerId>,
     /// The widget the pointer clicked last, and when.
     clicked: Option<(Id, u64)>,
+    /// A clicked widget that is no opener: a row of a menu that closed.
+    ignored: Option<Id>,
 }
 
 fn kept_id(ctx: &Context) -> Id {
@@ -91,9 +93,19 @@ pub(crate) fn clicked(ctx: &Context) -> Option<Id> {
             (at + 1 >= pass).then_some(clicked)
         })
         .filter(|id| {
+            let ignored = ctx.data(|data| data.get_temp::<Kept>(kept_id(ctx)));
+            ignored.is_none_or(|kept| kept.ignored != Some(*id))
+        })
+        .filter(|id| {
             ctx.read_response(*id)
                 .is_some_and(|response| response.sense.is_focusable())
         })
+}
+
+/// Leaves a click on `widget` out of [`clicked`]: it goes away, and its menu's trigger opened what
+/// it opens.
+pub(crate) fn ignore_click(ctx: &Context, widget: Id) {
+    kept(ctx, |kept| kept.ignored = Some(widget));
 }
 
 struct Keeper;

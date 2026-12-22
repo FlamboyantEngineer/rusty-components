@@ -6,7 +6,8 @@ use rusty_theme::Size;
 
 use crate::{
     Button, EmojiPicker, Glyph, Menu, MenuItem, Placement, PlacementAlign, Variant,
-    menu::show_menu_closing, strings,
+    menu::{Trigger, show_menu_closing},
+    strings,
 };
 
 /// What pressing a "+" menu item does in the composer, besides reporting it
@@ -368,6 +369,7 @@ impl ComposerControls<'_> {
         let own = self.own_sections;
         let chosen = show_menu_closing(
             ui,
+            Trigger::new(&response),
             popup,
             (Size::Md, 280.0),
             PopupCloseBehavior::CloseOnClickOutside,
@@ -492,6 +494,7 @@ impl ComposerControls<'_> {
         let current_id = current.id.clone();
         let picked = show_menu_closing(
             ui,
+            Trigger::new(&response),
             popup,
             (Size::Md, 240.0),
             PopupCloseBehavior::CloseOnClick,

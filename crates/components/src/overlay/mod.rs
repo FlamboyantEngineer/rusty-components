@@ -427,8 +427,8 @@ impl Focus {
         Self { id }
     }
 
-    /// Records the opener the first pass the overlay shows: the widget with focus, or the one the
-    /// pointer clicked. Called on every pass the overlay is open; one it misses closes the overlay
+    /// Records the opener the first pass the overlay shows: the widget the pointer clicked, or the
+    /// one with focus. Called on every pass the overlay is open; one it misses closes the overlay
     /// (RC-OVERLAY-3.5).
     pub(crate) fn open(&self, ctx: &Context) -> bool {
         self.start(ctx, true)
@@ -456,7 +456,7 @@ impl Focus {
             });
         let state = FocusState {
             before,
-            opener: before.or(clicked).filter(|_| returns),
+            opener: clicked.or(before).filter(|_| returns),
             by_pointer,
             stage: 0,
             layer: None,

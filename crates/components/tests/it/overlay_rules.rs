@@ -1140,3 +1140,19 @@ fn a_panel_above_its_anchor_does_not_jump_as_it_grows() {
         }
     }
 }
+
+// RC-POPOVER-1.9: the trigger says that it opens a dialog and whether it is open.
+#[test]
+fn a_popover_trigger_says_what_it_opens() {
+    let mut harness = harness(String::new(), header);
+    for expanded in [false, true] {
+        let trigger = harness.get_by_label("Pick");
+        let node = trigger.accesskit_node();
+        assert_eq!(node.data().is_expanded(), Some(expanded));
+        assert_eq!(
+            node.data().has_popup(),
+            Some(egui::accesskit::HasPopup::Dialog)
+        );
+        click(&mut harness, "Pick");
+    }
+}

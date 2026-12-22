@@ -666,6 +666,7 @@ pub(crate) fn chip_context_menus(
             let popup = egui::Popup::menu(&area).at_position(at).open_memory(open);
             if let Some(inner) = crate::menu::show_menu_closing(
                 ui,
+                crate::menu::Trigger::target(&area),
                 popup,
                 (Size::Md, 180.0),
                 egui::PopupCloseBehavior::CloseOnClick,
@@ -784,6 +785,7 @@ pub(crate) fn paint_icons(
                 let popup = egui::Popup::menu(&response).id(menu_id(&response));
                 if let Some(inner) = crate::menu::show_menu_closing(
                     ui,
+                    crate::menu::Trigger::new(&response),
                     popup,
                     (Size::Sm, 180.0),
                     egui::PopupCloseBehavior::CloseOnClick,

@@ -1,5 +1,6 @@
 //! Popover (`specs/POPOVER.md`).
 
+use crate::common::access::accesskit_node;
 use crate::strings;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
@@ -205,6 +206,14 @@ impl Popover {
         let id = trigger.map_or(self.id, |trigger| trigger.id.with(self.id));
         let focus = Focus::new(id);
         let mut opened = false;
+        // The trigger says that it opens a dialog and whether that is open (RC-POPOVER-1.9).
+        if let Some(trigger) = trigger {
+            let expanded = *open;
+            accesskit_node(ctx, trigger.id, &mut |node| {
+                node.set_expanded(expanded);
+                node.set_has_popup(egui::accesskit::HasPopup::Dialog);
+            });
+        }
         // The popover of a trigger that was disabled, by itself or by the region around it, goes
         // with it (RC-POPOVER-2.5).
         if *open && trigger.is_some_and(|trigger| !trigger.enabled()) {

@@ -18,7 +18,9 @@ use crate::{
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, galley, memory::memo, paint_focus_inset},
     feedback::{EmptyState, EmptyVariant, InlineError},
-    menu::{context_menu, context_menu_shortcut, keyed_context_menu, keyed_context_menu_id},
+    menu::{
+        context_menu_shortcut, keyed_context_menu, keyed_context_menu_id, pointer_context_menu,
+    },
     menu_entries::show_entries_with_focus,
 };
 
@@ -1214,7 +1216,7 @@ impl<'a> Tree<'a> {
         let chosen = if keyed {
             keyed_context_menu(row, open_keys, content)
         } else {
-            context_menu(row, content)
+            pointer_context_menu(row, content)
         }
         .flatten();
         if chosen.is_some() || escape {

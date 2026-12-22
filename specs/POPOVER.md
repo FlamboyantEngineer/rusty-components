@@ -17,6 +17,7 @@
   content that lays out its own margins, such as the emoji picker.
 - **1.8** The state the popover keeps goes with its trigger: one whose trigger is not drawn any more
   (its page changed) is closed when the trigger comes back.
+- **1.9** For assistive technology the trigger opens a dialog, and is expanded while it is open.
 
 ## RC-POPOVER-2 Dismissal
 

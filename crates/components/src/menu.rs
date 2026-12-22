@@ -2,9 +2,10 @@
 
 use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use egui::{
-    Align2, Color32, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior, Rect,
-    Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
-    containers::menu::{MenuConfig, SubMenu},
+    Align2, Color32, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup,
+    PopupCloseBehavior, Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget,
+    WidgetInfo, WidgetText,
+    containers::menu::{MenuConfig, MenuState, SubMenu},
     pos2,
     text::LayoutJob,
     vec2,
@@ -14,6 +15,8 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, Glyph, Tone, Variant,
     common::{focus_visible, galley, overlay_frame, paint_focus_inset},
+    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    overlay::keeper,
 };
 
 /// The width of the leading check or glyph column, with its gap.
@@ -261,20 +264,35 @@ impl Widget for MenuItem {
                 node.set_description(description.clone());
             });
         }
-        // The row closes its menu itself: egui's own closing on a click knows the pointer only,
-        // and closes on a press that chooses nothing as well (RC-MENU-3.2).
-        if response.clicked()
-            && !self.submenu
-            && Level::of(ui).is_some_and(|level| level.close_on_select)
-        {
-            ui.close();
+        let level = Level::of(ui);
+        if let Some(level) = &level {
+            // The row closes its menu itself: egui's own closing on a click knows the pointer only,
+            // and closes on a press that chooses nothing as well (RC-MENU-3.2).
+            if response.clicked() && !self.submenu && level.close_on_select {
+                ui.close();
+            }
+            level.row(
+                ui,
+                &response,
+                Row {
+                    id: response.id,
+                    label: self.label.text().to_owned(),
+                    checked: self.checked == Some(true),
+                    submenu: self.submenu,
+                    hovered: enabled && response.hovered(),
+                    focusable: enabled || self.focusable_disabled,
+                },
+            );
         }
         if !ui.is_rect_visible(rect) {
             return response;
         }
         let painter = ui.painter();
         let corner = rusty_theme::radius(tokens.radius_sm);
-        let highlighted = enabled && (self.highlight || response.hovered() || response.has_focus());
+        // The highlight goes with the keys once they moved into the menu (RC-MENU-2.10).
+        let keyed = level.is_some_and(|level| level.focus == MenuFocus::Row);
+        let highlighted =
+            enabled && (self.highlight || response.has_focus() || (response.hovered() && !keyed));
         if response.is_pointer_button_down_on() && enabled {
             painter.rect_filled(rect, corner, theme.pressed());
         } else if highlighted {
@@ -362,18 +380,126 @@ impl Widget for MenuItem {
     }
 }
 
+/// Where keyboard focus is, as an open menu sees it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum MenuFocus {
+    /// Nowhere.
+    #[default]
+    None,
+    /// On the widget that opened the menu.
+    Trigger,
+    /// On a row of the menu, or of one opened from it.
+    Row,
+    /// Elsewhere: the menu's keys are not for it.
+    Elsewhere,
+}
+
 /// What an open menu or submenu knows of itself while its rows are drawn, kept under its layer: a
 /// row learns here that it is in a menu, and what choosing it does.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Level {
     /// Choosing a row closes the menu, with every menu it opened from (RC-MENU-3.2).
     close_on_select: bool,
+    /// The widget that opened the first of the menus.
+    trigger: Option<Id>,
+    /// The menubar a menu belongs to; its submenus do not.
+    bar: Option<Id>,
+    focus: MenuFocus,
+    /// The row to scroll to in this pass: the one a key moved focus to in the last one.
+    reveal: Option<Id>,
+}
+
+/// A row as the keys see it.
+#[derive(Clone, Debug)]
+struct Row {
+    id: Id,
+    label: String,
+    checked: bool,
+    submenu: bool,
+    hovered: bool,
+    focusable: bool,
+}
+
+/// The row an opening menu starts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Start {
+    First,
+    Last,
+    /// The checked row; without one the first, if `keyed`.
+    Checked {
+        keyed: bool,
+    },
+}
+
+/// What a menu remembers from its opening to its closing, under its popup's id.
+#[derive(Clone, Debug, Default)]
+struct Opening {
+    /// The last pass it showed in.
+    seen: u64,
+    /// What focus goes back to when it closes (RC-MENU-3.8).
+    back: Option<Id>,
+    /// The row to start on, once the rows can take focus.
+    start: Option<Start>,
+    reveal: Option<Id>,
+    typeahead: Typeahead,
+}
+
+impl Opening {
+    fn id(popup: Id) -> Id {
+        popup.with("rusty-components/menu-opening")
+    }
+
+    /// The opening of the menu `popup`, while it is open.
+    fn get(ctx: &egui::Context, popup: Id) -> Option<Self> {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data(|data| data.get_temp::<Self>(Self::id(popup)))
+            .filter(|opening| opening.seen + 1 >= pass)
+    }
+
+    fn change(ctx: &egui::Context, popup: Id, change: impl FnOnce(&mut Self)) {
+        let pass = ctx.cumulative_pass_nr();
+        let mut opening = Self::get(ctx, popup).unwrap_or_default();
+        opening.seen = pass;
+        change(&mut opening);
+        ctx.data_mut(|data| data.insert_temp(Self::id(popup), opening));
+    }
+
+    /// Whether `widget` is a row of an open menu.
+    fn holds(ctx: &egui::Context, widget: Id) -> bool {
+        ctx.read_response(widget)
+            .is_some_and(|response| Self::get(ctx, response.layer_id.id).is_some())
+    }
+
+    /// Ends the opening of `popup` when it closed: focus that was in the menu, on its trigger or
+    /// nowhere goes back, unless another menu opened instead (RC-MENU-3.8).
+    fn end(ctx: &egui::Context, popup: Id) {
+        let Some(opening) = Self::get(ctx, popup) else {
+            return;
+        };
+        let focused = ctx.memory(egui::Memory::focused);
+        let inside = focused
+            .is_none_or(|focused| Some(focused) == opening.back || Self::holds(ctx, focused));
+        let clicked = ctx.viewport(|viewport| viewport.interact_widgets.clicked);
+        if let Some(clicked) = clicked.filter(|clicked| Self::holds(ctx, *clicked)) {
+            keeper::ignore_click(ctx, clicked);
+        }
+        ctx.data_mut(|data| data.remove::<Self>(Self::id(popup)));
+        if inside
+            && !Popup::is_any_open(ctx)
+            && let Some(back) = opening.back
+        {
+            keeper::give_back(ctx, back);
+        }
+    }
 }
 
 impl Level {
-    fn new(close: PopupCloseBehavior) -> Self {
+    fn new(close: PopupCloseBehavior, trigger: &Trigger<'_>) -> Self {
         Self {
             close_on_select: close == PopupCloseBehavior::CloseOnClick,
+            trigger: Some(trigger.response.id),
+            bar: trigger.bar,
+            ..Self::default()
         }
     }
 
@@ -381,17 +507,234 @@ impl Level {
         layer.id.with("rusty-components/menu-level")
     }
 
+    fn rows_id(layer: LayerId) -> Id {
+        layer.id.with("rusty-components/menu-rows")
+    }
+
     /// The menu whose rows `ui` draws, if any.
     fn of(ui: &Ui) -> Option<Self> {
         ui.data(|data| data.get_temp(Self::id(ui.layer_id())))
     }
 
-    /// Draws the rows of a menu's popup.
-    fn show(self, ui: &mut Ui, size: Size, content: &mut dyn FnMut(&mut Menu<'_>)) {
-        let id = Self::id(ui.layer_id());
+    /// Draws the rows of a menu's popup, then answers the keys that move among them.
+    fn show(mut self, ui: &mut Ui, size: Size, content: &mut dyn FnMut(&mut Menu<'_>)) {
+        let layer = ui.layer_id();
+        let focused = ui.memory(egui::Memory::focused);
+        self.focus = match focused {
+            None => MenuFocus::None,
+            focused if focused == self.trigger => MenuFocus::Trigger,
+            Some(focused) if Opening::holds(ui.ctx(), focused) => MenuFocus::Row,
+            Some(_) => MenuFocus::Elsewhere,
+        };
+        Opening::change(ui.ctx(), layer.id, |opening| {
+            self.reveal = opening.reveal.take();
+        });
+        let id = Self::id(layer);
         ui.data_mut(|data| data.insert_temp(id, self));
         content(&mut Menu::new(ui, size));
-        ui.data_mut(|data| data.remove::<Self>(id));
+        let rows = ui.data_mut(|data| {
+            data.remove::<Self>(id);
+            data.remove_temp::<Vec<Row>>(Self::rows_id(layer))
+        });
+        // The rows take focus once the popup knows its size.
+        if !ui.is_sizing_pass()
+            && ui.memory(|memory| memory.allows_interaction(layer))
+            && let Some(rows) = rows
+        {
+            self.keys(ui, &rows);
+        }
+    }
+
+    /// Notes `row` for the keys, and moves focus and the list with the pointer and the keys.
+    fn row(&self, ui: &Ui, response: &Response, row: Row) {
+        if response.gained_focus() || self.reveal == Some(row.id) {
+            response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+        }
+        // The pointer takes focus along once the keys are in use, so one row is lit and the keys go
+        // on from it (RC-MENU-2.10).
+        if row.hovered
+            && matches!(self.focus, MenuFocus::Row | MenuFocus::Trigger)
+            && !response.has_focus()
+            && ui.input(|input| {
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::PointerMoved(_)))
+            })
+        {
+            response.request_focus();
+            ui.ctx().request_repaint();
+        }
+        if row.focusable {
+            let id = Self::rows_id(ui.layer_id());
+            ui.data_mut(|data| data.get_temp_mut_or_default::<Vec<Row>>(id).push(row));
+        }
+    }
+
+    /// Moves focus among `rows` by Home, End, typed text and, from the row under the pointer, the
+    /// arrows; egui answers the arrows from a focused row (RC-MENU-3.6, 3.7).
+    fn keys(&self, ui: &Ui, rows: &[Row]) {
+        let ctx = ui.ctx();
+        let popup = ui.layer_id().id;
+        let mut opening = Opening::get(ctx, popup).unwrap_or_default();
+        let target = if let Some(start) = opening.start.take() {
+            let checked = rows.iter().position(|row| row.checked);
+            match start {
+                Start::First => Some(0),
+                Start::Last => Some(rows.len() - 1),
+                Start::Checked { keyed } => checked.or(keyed.then_some(0)),
+            }
+        } else {
+            let focused = ctx.memory(egui::Memory::focused);
+            let at = rows.iter().position(|row| Some(row.id) == focused);
+            let deepest = MenuState::is_deepest_open_sub_menu(ctx, popup);
+            if at.is_none()
+                && !(deepest && matches!(self.focus, MenuFocus::None | MenuFocus::Trigger))
+            {
+                return;
+            }
+            self.step(ui, rows, at, &mut opening.typeahead)
+        };
+        if let Some(row) = target.and_then(|target| rows.get(target)) {
+            opening.reveal = Some(row.id);
+            ctx.memory_mut(|memory| {
+                memory.move_focus(FocusDirection::None);
+                memory.request_focus(row.id);
+            });
+            ctx.request_repaint();
+        }
+        ctx.data_mut(|data| data.insert_temp(Opening::id(popup), opening));
+    }
+
+    /// The row a key of this pass moves to from `at`, or from nowhere.
+    fn step(
+        &self,
+        ui: &Ui,
+        rows: &[Row],
+        at: Option<usize>,
+        typeahead: &mut Typeahead,
+    ) -> Option<usize> {
+        let count = rows.len();
+        let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::Home) {
+            return Some(0);
+        }
+        if pressed(Key::End) {
+            return Some(count - 1);
+        }
+        let hovered = rows.iter().position(|row| row.hovered);
+        if at.is_none()
+            && let Some(hovered) = hovered
+        {
+            if pressed(Key::ArrowDown) {
+                return Some((hovered + 1) % count);
+            }
+            if pressed(Key::ArrowUp) {
+                return Some((hovered + count - 1) % count);
+            }
+        }
+        if let Some(bar) = self.bar {
+            let on_submenu = at.is_some_and(|at| rows[at].submenu);
+            let step = if pressed(Key::ArrowLeft) {
+                Some(BarStep::Back)
+            } else if !on_submenu && pressed(Key::ArrowRight) {
+                Some(BarStep::On)
+            } else {
+                None
+            };
+            if let Some(step) = step {
+                ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+                ui.data_mut(|data| data.insert_temp(bar.with("step"), step));
+                return None;
+            }
+        }
+        typeahead.step(
+            ui,
+            TYPEAHEAD_PAUSE,
+            TypeaheadFold::Lowercase,
+            at.or(hovered).unwrap_or(count - 1),
+            count,
+            |index| rows.get(index).map(|row| row.label.as_str()),
+        )
+    }
+}
+
+/// The widget that opens a menu.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Trigger<'a> {
+    response: &'a Response,
+    /// Whether Arrow Down and Arrow Up on it open the menu.
+    arrows: bool,
+    /// Whether the menu starts on its checked row.
+    checked: bool,
+    bar: Option<Id>,
+}
+
+impl<'a> Trigger<'a> {
+    /// A button that opens a menu by a press, Arrow Down or Arrow Up.
+    pub(crate) fn new(response: &'a Response) -> Self {
+        Self {
+            response,
+            arrows: true,
+            checked: false,
+            bar: None,
+        }
+    }
+
+    /// Something else that has a menu, which the arrows leave alone.
+    pub(crate) fn target(response: &'a Response) -> Self {
+        Self {
+            arrows: false,
+            ..Self::new(response)
+        }
+    }
+
+    /// The row a key opening the menu in this pass starts it on, and whether an arrow opens it
+    /// (RC-MENU-3.7).
+    fn opening(&self, open: bool) -> Option<(Start, bool)> {
+        let response = self.response;
+        if open || !response.enabled() {
+            return None;
+        }
+        let first = if self.checked {
+            Start::Checked { keyed: true }
+        } else {
+            Start::First
+        };
+        if response.clicked() {
+            let by_pointer = response.clicked_by(egui::PointerButton::Primary);
+            return match (by_pointer, self.checked) {
+                (false, _) => Some((first, false)),
+                (true, true) => Some((Start::Checked { keyed: false }, false)),
+                (true, false) => None,
+            };
+        }
+        if !self.arrows || !response.has_focus() {
+            return None;
+        }
+        let ctx = &response.ctx;
+        let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let start = if pressed(Key::ArrowDown) {
+            first
+        } else if pressed(Key::ArrowUp) {
+            if self.checked { first } else { Start::Last }
+        } else {
+            return None;
+        };
+        ctx.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+        Some((start, true))
+    }
+
+    /// Tells assistive technology that it opens a menu and whether that is open: it is no toggle,
+    /// though it draws pressed meanwhile (RC-MENU-3.10).
+    fn describe(&self, popup: Id) {
+        let ctx = &self.response.ctx;
+        let open = Popup::is_id_open(ctx, popup);
+        accesskit_node(ctx, self.response.id, &mut |node| {
+            node.clear_toggled();
+            node.set_expanded(open);
+            node.set_has_popup(egui::accesskit::HasPopup::Menu);
+        });
     }
 }
 
@@ -558,9 +901,13 @@ impl<'u> Menu<'u> {
             return response;
         }
         let theme = Theme::of(self.ui);
-        let level = Level::of(self.ui).unwrap_or(Level {
-            close_on_select: true,
-        });
+        let level = Level {
+            bar: None,
+            ..Level::of(self.ui).unwrap_or(Level {
+                close_on_select: true,
+                ..Level::default()
+            })
+        };
         SubMenu::new()
             .config(menu_config(theme))
             .show(self.ui, &response, |ui| {
@@ -595,9 +942,10 @@ fn menu_style(theme: Theme) -> impl Fn(&mut egui::Style) + Send + Sync + 'static
     }
 }
 
-/// Shows a menu popup under `anchor` if it is open; `toggle` is a click that opens or closes it.
+/// Shows the menu `popup` of `trigger` if it is open, or opened by the trigger in this pass.
 fn show_menu<R>(
     ui: &Ui,
+    trigger: Trigger<'_>,
     popup: Popup<'_>,
     size: Size,
     min_width: f32,
@@ -605,6 +953,7 @@ fn show_menu<R>(
 ) -> Option<InnerResponse<R>> {
     show_menu_closing(
         ui,
+        trigger,
         popup,
         (size, min_width),
         PopupCloseBehavior::CloseOnClick,
@@ -616,17 +965,19 @@ fn show_menu<R>(
 /// ([`PopupCloseBehavior::CloseOnClick`]), or a click outside alone.
 pub(crate) fn show_menu_closing<R>(
     ui: &Ui,
+    trigger: Trigger<'_>,
     popup: Popup<'_>,
     sizes: (Size, f32),
     close: PopupCloseBehavior,
     content: impl FnOnce(&mut Menu<'_>) -> R,
 ) -> Option<InnerResponse<R>> {
-    show_menu_placed(ui, popup, sizes, close, (4.0, 1.0), content)
+    show_menu_placed(ui, trigger, popup, sizes, close, (4.0, 1.0), content)
 }
 
 /// [`show_menu_closing`] `gap` pixels from its anchor, its frame and rows at `opacity`.
 pub(crate) fn show_menu_placed<R>(
     ui: &Ui,
+    trigger: Trigger<'_>,
     popup: Popup<'_>,
     sizes: (Size, f32),
     close: PopupCloseBehavior,
@@ -635,7 +986,7 @@ pub(crate) fn show_menu_placed<R>(
 ) -> Option<InnerResponse<R>> {
     let mut content = Some(content);
     let mut inner = None;
-    let response = show_menu_placed_dyn(ui, popup, sizes, close, look, &mut |menu| {
+    let response = show_menu_placed_dyn(ui, trigger, popup, sizes, close, look, &mut |menu| {
         inner = content.take().map(|content| content(menu));
     })?;
     inner.map(|inner| InnerResponse::new(inner, response))
@@ -645,33 +996,31 @@ pub(crate) fn show_menu_placed<R>(
 /// copied per menu.
 fn show_menu_placed_dyn(
     ui: &Ui,
+    trigger: Trigger<'_>,
     popup: Popup<'_>,
     (size, min_width): (Size, f32),
     close: PopupCloseBehavior,
     (gap, opacity): (f32, f32),
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
-    if closed_by_escape(&popup) {
-        return None;
-    }
     let theme = Theme::of(ui);
     // The popover scrolls a menu taller than the room on the side it opens
     // (`.ui-menu-popover { overflow: auto }`): the side of its anchor with more room, 8 px clear of
     // the window's edge, less the frame's 4 px padding and border. Measured from the anchor, not
     // from where the menu stands, which depends on its height in turn (RC-MENU-1.2).
     let window = ui.ctx().content_rect();
-    let side = popup.get_anchor_rect().map_or(window.height(), |anchor| {
+    let reach = popup.get_anchor_rect().map_or(window.height(), |anchor| {
         (window.bottom() - anchor.bottom()).max(anchor.top() - window.top()) - gap
     });
-    let room = (side - 8.0 - 10.0).max(ui.spacing().interact_size.y * 3.0);
-    menu_popup(
+    let room = (reach - 8.0 - 10.0).max(ui.spacing().interact_size.y * 3.0);
+    let popup = menu_popup(
         popup,
         overlay_frame(&theme).multiply_with_opacity(opacity),
         theme,
     )
     .close_behavior(outside(close))
-    .gap(gap)
-    .show(|ui| {
+    .gap(gap);
+    show_popup(trigger, ui.is_enabled(), popup, &mut |ui| {
         ui.multiply_opacity(opacity);
         ui.set_min_width(min_width);
         // The popup's first pass is capped at egui's default area height (400).
@@ -681,10 +1030,9 @@ fn show_menu_placed_dyn(
             .auto_shrink([true, true])
             .show(ui, |ui| {
                 ui.set_min_width(min_width);
-                Level::new(close).show(ui, size, content);
+                Level::new(close, &trigger).show(ui, size, content);
             });
     })
-    .map(|inner| inner.response)
 }
 
 /// Where a menu that grows its anchor's band draws: ui-components' dock user menu over a panel
@@ -703,19 +1051,19 @@ pub(crate) struct Band {
 /// caller places it (`gap`) to make it rise.
 pub(crate) fn show_menu_band(
     ui: &Ui,
+    trigger: Trigger<'_>,
     popup: Popup<'_>,
     (size, min_width): (Size, f32),
     band: &Band,
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
-    if closed_by_escape(&popup) {
-        return None;
-    }
     let theme = Theme::of(ui);
-    menu_popup(popup, egui::Frame::NONE, theme)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| band_body(ui, theme, (size, min_width), band, content))
-        .map(|inner| inner.response)
+    let popup = menu_popup(popup, egui::Frame::NONE, theme)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    let level = Level::new(PopupCloseBehavior::CloseOnClick, &trigger);
+    show_popup(trigger, ui.is_enabled(), popup, &mut |ui| {
+        band_body(ui, theme, (size, min_width), band, Some(level), content);
+    })
 }
 
 /// A band menu leaving: drawn at `top_left` without taking input, as the popover still draws
@@ -737,7 +1085,7 @@ pub(crate) fn show_menu_band_leaving(
         .fade_in(false)
         .show(ctx, |ui| {
             menu_style(theme)(ui.style_mut());
-            band_body(ui, theme, (size, min_width), band, content);
+            band_body(ui, theme, (size, min_width), band, None, content);
         });
 }
 
@@ -747,6 +1095,7 @@ fn band_body(
     theme: Theme,
     (size, min_width): (Size, f32),
     band: &Band,
+    level: Option<Level>,
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) {
     ui.shrink_clip_rect(band.clip);
@@ -769,7 +1118,10 @@ fn band_body(
                 .auto_shrink([true, true])
                 .show(ui, |ui| {
                     ui.set_min_width(min_width);
-                    Level::new(PopupCloseBehavior::CloseOnClick).show(ui, size, content);
+                    match level {
+                        Some(level) => level.show(ui, size, content),
+                        None => content(&mut Menu::new(ui, size)),
+                    }
                 });
         })
         .response
@@ -789,17 +1141,55 @@ fn menu_popup(popup: Popup<'_>, frame: egui::Frame, theme: Theme) -> Popup<'_> {
     )
 }
 
-/// Closes an open menu on Escape before it draws, and takes the key: egui's popup would leave it
-/// for the dialog around the menu, which then closed as well (RC-OVERLAY-2.1).
-fn closed_by_escape(popup: &Popup<'_>) -> bool {
-    let ctx = popup.ctx();
-    let escape =
-        popup.is_open() && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-    if escape {
-        Popup::close_id(ctx, popup.get_id());
+/// Shows the menu `popup` of `trigger`, drawn by `body`: every menu but a submenu opens, closes and
+/// gives focus back here.
+///
+/// An open menu closes on Escape before it draws, and takes the key: egui's popup would leave it
+/// for the dialog around the menu, which then closed as well (RC-OVERLAY-2.1). It also closes when
+/// its trigger, or the ui around it, is disabled (RC-MENU-3.9).
+fn show_popup(
+    trigger: Trigger<'_>,
+    enabled: bool,
+    popup: Popup<'_>,
+    body: &mut dyn FnMut(&mut Ui),
+) -> Option<Response> {
+    let ctx = popup.ctx().clone();
+    let id = popup.get_id();
+    let open = popup.is_open();
+    let enabled = enabled && trigger.response.enabled();
+    if open && (!enabled || ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)))
+    {
+        Popup::close_id(&ctx, id);
+        Opening::end(&ctx, id);
         ctx.request_repaint();
+        return None;
     }
-    escape
+    let opening = trigger.opening(open);
+    let popup = match opening {
+        Some((_, true)) => popup.open_memory(Some(egui::SetOpenCommand::Bool(true))),
+        _ => popup,
+    };
+    let focused = ctx.memory(egui::Memory::focused);
+    let shown = popup.show(|ui| {
+        Opening::change(&ctx, id, |state| {
+            // The trigger, if it can take focus; else what had it.
+            if state.back.is_none() {
+                let trigger = trigger.response;
+                state.back = Some(trigger.id)
+                    .filter(|_| trigger.sense.is_focusable())
+                    .or(focused);
+            }
+            if let Some((start, _)) = opening {
+                state.start = Some(start);
+            }
+        });
+        body(ui);
+    });
+    let shown = shown.map(|inner| inner.response);
+    if shown.as_ref().is_none_or(Response::should_close) {
+        Opening::end(&ctx, id);
+    }
+    shown
 }
 
 /// The style of our menus, closed by egui on a click outside only: a chosen row closes its menu.
@@ -817,23 +1207,32 @@ fn outside(close: PopupCloseBehavior) -> PopupCloseBehavior {
     }
 }
 
-/// A context menu popup (by pointer or keys), at least 180 px wide, compiled once.
+/// A context menu popup (by pointer or keys), at least 180 px wide, compiled once. It stands over
+/// its target, so it has the window's height, 8 px clear of its edges, before it scrolls
+/// (RC-MENU-4.1).
 fn show_context_dyn(
+    response: &Response,
     popup: Popup<'_>,
-    ctx: &egui::Context,
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
-    if closed_by_escape(&popup) {
-        return None;
-    }
+    let ctx = &response.ctx;
     let theme = Theme::of_ctx(ctx);
-    menu_popup(popup, overlay_frame(&theme), theme)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| {
-            ui.set_min_width(180.0);
-            Level::new(PopupCloseBehavior::CloseOnClick).show(ui, Size::Md, content);
-        })
-        .map(|inner| inner.response)
+    let trigger = Trigger::target(response);
+    let level = Level::new(PopupCloseBehavior::CloseOnClick, &trigger);
+    let room = ctx.content_rect().height() - 16.0 - 10.0;
+    let popup = menu_popup(popup, overlay_frame(&theme), theme)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    show_popup(trigger, true, popup, &mut |ui| {
+        ui.set_min_width(180.0);
+        ui.set_max_height(room);
+        egui::ScrollArea::vertical()
+            .max_height(room)
+            .auto_shrink([true, true])
+            .show(ui, |ui| {
+                ui.set_min_width(180.0);
+                level.show(ui, Size::Md, content);
+            });
+    })
 }
 
 /// A button that opens a menu under it (RC-MENU-3). The trigger shows as selected while the
@@ -895,28 +1294,51 @@ impl DropdownMenu {
             // `.ui-dropdown-menu__caret` turns half a turn while open (RC-MENU-3.5).
             trigger = trigger.end_glyph(Glyph::ChevronDown).turned(open);
         }
-        let response = ui.add(trigger);
+        let enabled = trigger.is_enabled();
+        let mut response = ui.add(trigger);
+        // A button's own disabled state is not the ui's, which its response tells.
+        if !enabled {
+            response.flags.remove(egui::response::Flags::ENABLED);
+        }
         let close = if self.close_on_select {
             PopupCloseBehavior::CloseOnClick
         } else {
             PopupCloseBehavior::CloseOnClickOutside
         };
+        let trigger = Trigger::new(&response);
         let inner = show_menu_closing(
             ui,
+            trigger,
             Popup::menu(&response),
             (self.size, 180.0),
             close,
             content,
         );
+        trigger.describe(popup_id);
         (response, inner.map(|inner| inner.inner))
     }
 }
 
-/// Opens a menu at the pointer when `response` is right-clicked (RC-MENU-4).
+/// Opens a menu when `response` is right-clicked, at the pointer, or, while it has focus, by
+/// Shift+F10 or the Context Menu key, below it (RC-MENU-4).
 pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) -> R) -> Option<R> {
+    let open_keys = context_menu_shortcut(response, response.has_focus());
+    let keyed = Popup::is_id_open(&response.ctx, keyed_context_menu_id(response));
+    if open_keys || (keyed && !response.secondary_clicked()) {
+        keyed_context_menu(response, open_keys, content)
+    } else {
+        pointer_context_menu(response, content)
+    }
+}
+
+/// The context menu of `response` by the pointer alone, for a widget that reads the keys itself.
+pub(crate) fn pointer_context_menu<R>(
+    response: &Response,
+    content: impl FnOnce(&mut Menu<'_>) -> R,
+) -> Option<R> {
     let mut content = Some(content);
     let mut inner = None;
-    show_context_dyn(Popup::context_menu(response), &response.ctx, &mut |menu| {
+    show_context_dyn(response, Popup::context_menu(response), &mut |menu| {
         inner = content.take().map(|content| content(menu));
     })?;
     inner
@@ -947,7 +1369,12 @@ pub(crate) fn keyed_context_menu<R>(
     let popup = Popup::menu(response)
         .id(keyed_context_menu_id(response))
         .open_memory(open.then_some(egui::containers::SetOpenCommand::Bool(true)));
-    show_context_dyn(popup, &response.ctx, &mut |menu| {
+    if open {
+        Opening::change(&response.ctx, keyed_context_menu_id(response), |opening| {
+            opening.start = Some(Start::First);
+        });
+    }
+    show_context_dyn(response, popup, &mut |menu| {
         inner = content.take().map(|content| content(menu));
     })?;
     inner
@@ -972,7 +1399,7 @@ pub(crate) fn context_menu_keyed<R>(
     if !(response.secondary_clicked() || open_keys || pointer_open || keyed_open) {
         return None;
     }
-    let by_pointer = context_menu(response, &mut content);
+    let by_pointer = pointer_context_menu(response, &mut content);
     let by_keys = keyed_context_menu(response, open_keys, &mut content);
     match (by_pointer, by_keys) {
         (Some(chosen), _) | (None, Some(chosen)) => Some(chosen),
@@ -1001,18 +1428,53 @@ impl Menubar {
         let bar_id = ui.next_auto_id().with("menubar");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            content(&mut MenubarUi { ui, bar_id })
+            let mut bar = MenubarUi {
+                ui,
+                bar_id,
+                menus: Vec::new(),
+            };
+            let inner = content(&mut bar);
+            bar.step();
+            inner
         })
     }
+}
+
+/// Left or Right in an open menu of a bar: to the title before or after (RC-MENU-5.2).
+#[derive(Clone, Copy, Debug, Default)]
+enum BarStep {
+    Back,
+    #[default]
+    On,
 }
 
 /// What a [`Menubar`]'s content adds its menus to.
 pub struct MenubarUi<'u> {
     ui: &'u mut Ui,
     bar_id: Id,
+    /// The menus of the bar, in order.
+    menus: Vec<Id>,
 }
 
 impl MenubarUi<'_> {
+    /// Opens the menu beside the open one when a key asked for it, with the next pass.
+    fn step(&mut self) {
+        let ui = &*self.ui;
+        let step = ui.data_mut(|data| data.remove_temp::<BarStep>(self.bar_id.with("step")));
+        let open: Option<Id> = ui.data(|data| data.get_temp(self.bar_id));
+        let count = self.menus.len();
+        let at = self.menus.iter().position(|menu| Some(*menu) == open);
+        if let (Some(step), Some(at)) = (step, at) {
+            let next = match step {
+                BarStep::Back => (at + count - 1) % count,
+                BarStep::On => (at + 1) % count,
+            };
+            let next = self.menus[next];
+            ui.data_mut(|data| data.insert_temp(self.bar_id.with("next"), next));
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// A menu titled `title`.
     pub fn menu<R>(
         &mut self,
@@ -1028,7 +1490,20 @@ impl MenubarUi<'_> {
                 .size(Size::Sm)
                 .selected(open),
         );
+        self.menus.push(popup_id);
+        let trigger = Trigger {
+            bar: Some(self.bar_id),
+            ..Trigger::new(&response)
+        };
         let mut popup = Popup::menu(&response);
+        let next_id = self.bar_id.with("next");
+        if ui.data(|data| data.get_temp::<Id>(next_id)) == Some(popup_id) {
+            ui.data_mut(|data| data.remove::<Id>(next_id));
+            popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
+            Opening::change(ui.ctx(), popup_id, |opening| {
+                opening.start = Some(Start::First);
+            });
+        }
         let open_in_bar: Option<Id> = ui.data(|data| data.get_temp(self.bar_id));
         if response.hovered()
             && !response.clicked()
@@ -1039,7 +1514,8 @@ impl MenubarUi<'_> {
             Popup::close_id(ui.ctx(), other);
             popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
         }
-        let inner = show_menu(ui, popup, Size::Md, 180.0, content);
+        let inner = show_menu(ui, trigger, popup, Size::Md, 180.0, content);
+        trigger.describe(popup_id);
         if inner.is_some() {
             ui.data_mut(|data| data.insert_temp(self.bar_id, popup_id));
         }
@@ -1056,6 +1532,7 @@ pub struct Select<'a, T: PartialEq + Clone> {
     size: Size,
     width: Option<f32>,
     placeholder: String,
+    label: Option<String>,
 }
 
 impl<'a, T: PartialEq + Clone> Select<'a, T> {
@@ -1073,6 +1550,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             size: Size::Md,
             width: None,
             placeholder: "Select…".to_owned(),
+            label: None,
         }
     }
 
@@ -1085,6 +1563,13 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
     /// The button's width; the widest option's by default, so picking never resizes it.
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// Names the dropdown for assistive technology, which reads the current option as its value; by
+    /// default the option is the name too (RC-SELECT-1.5).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -1124,7 +1609,11 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             },
         );
         widget_info(&response, &|| {
-            let mut info = WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), shown);
+            let mut info = WidgetInfo::labeled(
+                Role::ComboBox,
+                ui.is_enabled(),
+                self.label.as_deref().unwrap_or(shown),
+            );
             info.current_text_value = Some(shown.to_owned());
             info
         });
@@ -1173,7 +1662,12 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             }
         }
         let size = self.size;
-        let picked = show_menu(ui, Popup::menu(&response), size, rect.width(), |menu| {
+        let trigger = Trigger {
+            checked: true,
+            ..Trigger::new(&response)
+        };
+        let popup = Popup::menu(&response);
+        let picked = show_menu(ui, trigger, popup, size, rect.width(), |menu| {
             let mut picked = None;
             for (value, label) in &self.options {
                 let row = menu.add(MenuItem::new(label.as_str()).checked(value == self.current));
@@ -1184,6 +1678,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             picked
         })
         .and_then(|inner| inner.inner);
+        trigger.describe(popup_id);
         if let Some(value) = picked
             && *self.current != value
         {

@@ -41,7 +41,7 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **3.2** A modal overlay traps focus: Tab and Shift+Tab cycle through its focus stops, and the
   layers beneath it take no presses.
 - **3.3** Closing, by the reader or by the host, returns focus to the widget that opened it (the one
-  that had focus, or the one the pointer clicked), when focus was inside the overlay or nowhere;
+  the pointer clicked, or the one that had focus), when focus was inside the overlay or nowhere;
   focus the reader moved elsewhere stays there. Closing a dialog opened from a dialog returns focus
   into the one beneath.
 - **3.4** For assistive technology the overlay is one node with its role and name that holds

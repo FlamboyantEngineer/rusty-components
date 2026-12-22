@@ -651,7 +651,7 @@ impl Strip<'_> {
                             this_closes: closes,
                             others_close: (0..count).any(|at| at != index && self.closes(at)),
                         };
-                        let by_pointer = crate::context_menu(&response, |menu| {
+                        let by_pointer = crate::menu::pointer_context_menu(&response, |menu| {
                             tab_menu(menu, &facts, &mut extra, index)
                         });
                         let by_keys = keyed_context_menu(&response, keyed_menu, |menu| {
