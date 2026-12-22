@@ -19,8 +19,10 @@ value drawing (`renderValue`), and values other than text. The caller saves: a p
 - **1.3** The editor's value starts at the saved value each time it opens; its changes stay in
   the inline edit until saved.
 - **1.4** Enter in the editor, or focus leaving it, saves: an unchanged value only closes the
-  editor; a changed one is reported in `save`, and the editor closes once the caller passes it as
-  the value. A press inside the editor saves on leaving only after the pointer is released and
+  editor; a changed one is reported in `save`, which settles on the next frame unless the caller
+  then passes `pending` (it settles once that ends) or `error`. A settled save closes the editor
+  on the value the caller passes, be it the text saved, a trimmed one or the old one; text typed
+  since the save keeps the editor open for the next save. A press inside the editor saves on leaving only after the pointer is released and
   focus is outside. Closing after Enter or the save button returns focus to the read view; closing
   because focus left keeps focus where it went. An Enter inside an input method composition saves
   nothing.
@@ -28,7 +30,7 @@ value drawing (`renderValue`), and values other than text. The caller saves: a p
   to the read view.
 - **1.6** While `pending`, the editor stays open and editable, says "Saving" with a spinner, and
   ignores cancels; a save asked for meanwhile waits for it, then saves what was asked if it
-  changed. The editor closes when the last save landed and the draft equals it. `error` keeps the
+  changed. The editor closes when the last save settled and the draft equals what it saved. `error` keeps the
   editor open with the draft, an invalid frame and an Inline Error after it; `strings::SAVE_FAILED`
   is the message of a failure without one.
 - **1.7** `show_actions` draws two small secondary icon buttons after the editor: save (check,
