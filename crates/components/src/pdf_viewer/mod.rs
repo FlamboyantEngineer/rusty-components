@@ -8,6 +8,7 @@ mod geometry;
 mod links;
 mod navigation;
 mod reading;
+mod release;
 mod search;
 mod sidebar;
 mod text;
@@ -242,12 +243,16 @@ struct Inner {
     /// The reader's quarter turns, and those the column was laid out at.
     turns: Turns,
     laid_turns: Turns,
+    /// The password that opened the document, to open it again after a release.
+    unlocked: Option<String>,
+    /// The engine and what it made were given back while the viewer was not shown.
+    released: bool,
 }
 
 impl Inner {
-    fn new(ctx: &Context) -> Self {
+    fn new() -> Self {
         Self {
-            engine: Engine::new(ctx),
+            engine: Engine::default(),
             source: None,
             lifetime: 0,
             phase: Phase::Loading,
@@ -284,12 +289,14 @@ impl Inner {
             sidebar: sidebar::SidebarState::default(),
             turns: Turns::default(),
             laid_turns: Turns::default(),
+            unlocked: None,
+            released: false,
         }
     }
 
     /// Ends the current document lifetime and starts the next with `source`
     /// (RC-PDF-VIEWER-1.1).
-    fn load(&mut self, source: Option<&Arc<[u8]>>) {
+    fn load(&mut self, ctx: &Context, source: Option<&Arc<[u8]>>) {
         self.lifetime += 1;
         self.source = source.cloned();
         self.phase = Phase::Loading;
@@ -317,9 +324,41 @@ impl Inner {
         self.sidebar.reset();
         self.turns = Turns::default();
         self.laid_turns = Turns::default();
+        self.unlocked = None;
+        self.released = false;
         match source {
-            Some(bytes) => self.engine.open(self.lifetime, Arc::clone(bytes), None),
-            None => self.engine.close(self.lifetime),
+            Some(bytes) => self
+                .engine
+                .open(ctx, self.lifetime, Arc::clone(bytes), None),
+            None => self.engine.release(),
+        }
+    }
+
+    /// Gives back everything the engine made and the engine itself, keeping the reader's place,
+    /// choices and find, for a viewer that is not shown (RC-PDF-VIEWER-1.8).
+    fn release(&mut self) {
+        self.engine.release();
+        self.textures = HashMap::new();
+        self.sidebar.thumbs = HashMap::new();
+        self.requested.clear();
+        self.texts = HashMap::new();
+        self.text_requested.clear();
+        if let Phase::Locked { pending, .. } = &mut self.phase {
+            // The answer to a password being tried is lost: the reader tries it again.
+            *pending = false;
+        }
+        self.released = true;
+    }
+
+    /// Opens the document again in the same lifetime after a [`Self::release`]: the pages in view
+    /// are asked for again as a new page is.
+    fn resume(&mut self, ctx: &Context) {
+        self.released = false;
+        if matches!(self.phase, Phase::Loading | Phase::Open)
+            && let Some(bytes) = self.source.clone()
+        {
+            self.engine
+                .open(ctx, self.lifetime, bytes, self.unlocked.clone());
         }
     }
 }
@@ -562,9 +601,10 @@ impl<'a> PdfViewer<'a> {
     pub fn show(mut self, ui: &mut Ui) -> PdfViewerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let shared: Shared = ui.data_mut(|data| {
-            data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::new(ui.ctx()))))
+            data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::new())))
                 .clone()
         });
+        release::mark_shown(ui.ctx(), id, &shared);
         let mut inner = shared.lock().unwrap_or_else(PoisonError::into_inner);
         let mut out = Report::default();
         if !inner.sidebar.seeded {
@@ -578,9 +618,11 @@ impl<'a> PdfViewer<'a> {
         };
         if !same_source {
             inner.own_zoom = self.default_zoom;
-            inner.load(self.source);
+            inner.load(ui.ctx(), self.source);
             // A closed document takes its selection with it (RC-PDF-VIEWER-11.3).
             Self::report_selection(&mut inner, &mut out);
+        } else if inner.released {
+            inner.resume(ui.ctx());
         }
         self.receive(ui, id, &mut inner, &mut out);
         self.take_search(&mut inner);
@@ -693,6 +735,8 @@ impl<'a> PdfViewer<'a> {
         for done in inner.engine.poll(ui.ctx()) {
             match done {
                 Done::Opened { lifetime, result } if lifetime == inner.lifetime => match result {
+                    // Open again after a release: the reader's place is kept.
+                    Ok(_) if inner.phase == Phase::Open => {}
                     Ok((sizes, navigation)) => {
                         inner.sizes = sizes;
                         inner.outline = Arc::from(navigation.outline.clone());
@@ -997,7 +1041,7 @@ impl<'a> PdfViewer<'a> {
                             .retry
                         {
                             let source = inner.source.clone();
-                            inner.load(source.as_ref());
+                            inner.load(ui.ctx(), source.as_ref());
                         }
                     });
             }
@@ -1065,7 +1109,10 @@ impl<'a> PdfViewer<'a> {
                 pending: true,
             };
             let password = inner.password.clone();
-            inner.engine.open(inner.lifetime, bytes, Some(password));
+            inner.unlocked = Some(password.clone());
+            inner
+                .engine
+                .open(ui.ctx(), inner.lifetime, bytes, Some(password));
         }
     }
 
