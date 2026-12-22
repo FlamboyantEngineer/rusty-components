@@ -309,6 +309,8 @@ struct Memory {
     delete_failed: HashSet<String>,
     /// The revealed reply that takes focus.
     focus_reply: Option<String>,
+    /// The comment whose editor opens in the next pass, past the click or key that chose Edit.
+    opening: Option<String>,
     /// The highlighted comment last frame, to scroll once a change.
     highlighted: Option<String>,
     /// The width of the header's trailing controls last frame.
@@ -698,6 +700,19 @@ impl<'a> CommentThread<'a> {
             images: CommentComposerImagesResponse::default(),
         };
 
+        // An editor opens in the pass after its choice: drawn in the same one, it would take the
+        // key or the click that chose it (RC-COMMENT-THREAD-2.3).
+        if let Some(id) = memory.opening.take()
+            && let Some(comment) = self.comments.iter().find(|c| c.id == id)
+        {
+            memory.editors.insert(
+                id,
+                Editor {
+                    draft: comment.text.clone(),
+                    ..Editor::default()
+                },
+            );
+        }
         // Outcomes of edits and deletions the host reports (RC-COMMENT-THREAD-2.3, 2.4).
         settle(&mut memory, self.comments);
 
@@ -770,6 +785,9 @@ impl<'a> CommentThread<'a> {
                 }
                 memory.expanded = Some(expanded);
             }
+        }
+        if memory.opening.is_some() {
+            ui.ctx().request_repaint();
         }
         ui.data_mut(|d| d.insert_temp(memory_id, memory));
         out
@@ -1479,15 +1497,7 @@ impl<'a> CommentThread<'a> {
         out: &mut CommentThreadResponse,
     ) {
         match choice {
-            MenuChoice::Edit => {
-                memory.editors.insert(
-                    comment.id.clone(),
-                    Editor {
-                        draft: comment.text.clone(),
-                        ..Editor::default()
-                    },
-                );
-            }
+            MenuChoice::Edit => memory.opening = Some(comment.id.clone()),
             MenuChoice::Delete => {
                 if comment.confirms_delete.unwrap_or(self.confirms_delete) {
                     memory.confirm = Some(comment.id.clone());

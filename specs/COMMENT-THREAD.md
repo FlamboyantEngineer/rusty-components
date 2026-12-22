@@ -78,7 +78,8 @@ caller attributes.
 - **2.3** Edit replaces the text with a focused composer named "Edit comment" holding it, with
   Save and Cancel. Save reports `edited` (id, text); the editor stays pending until the comment
   shows that text, and the comment's `save` submission can report a failure, which keeps the
-  editor open with an error. Cancel or Escape closes it.
+  editor open with an error. Cancel or Escape closes it. The editor opens in the pass after its
+  choice, so the key or click that chose Edit neither edits the text nor takes focus from it.
 - **2.4** Delete opens a confirmation dialog ("Delete comment", Delete and Cancel) and reports
   `deleted` once confirmed; `confirms_delete(false)` on the thread or the comment (which wins)
   reports it at once. A failed `delete` submission

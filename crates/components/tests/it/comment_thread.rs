@@ -402,3 +402,53 @@ fn tab_walks_through_a_collapsible_thread() {
     harness.run();
     assert!(!harness.state(), "a press on the quote folds the thread");
 }
+
+fn editor_text(harness: &Harness<'_, Host>) -> Option<String> {
+    harness
+        .query_by_role_and_label(Role::MultilineTextInput, "Edit comment")
+        .and_then(|node| node.accesskit_node().value())
+}
+
+// RC-COMMENT-THREAD-2.3: Edit chosen with the keyboard opens the editor on the comment's own
+// text, without the Enter that chose it.
+#[test]
+fn edit_by_keyboard_keeps_the_text() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Comment actions")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    if focused_label(&harness).as_deref() != Some("Edit") {
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+    }
+    assert_eq!(focused_label(&harness).as_deref(), Some("Edit"));
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(editor_text(&harness).as_deref(), Some("Yes, moving it."));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Edit comment"));
+}
+
+// RC-COMMENT-THREAD-2.3: Edit chosen with the pointer focuses the editor, the second time too.
+#[test]
+fn edit_by_pointer_focuses_the_editor() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    for _ in 0..2 {
+        harness
+            .get_by_role_and_label(Role::Button, "Comment actions")
+            .click();
+        harness.run();
+        harness.get_by_label("Edit").click();
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Edit comment"));
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert_eq!(editor_text(&harness), None);
+    }
+}

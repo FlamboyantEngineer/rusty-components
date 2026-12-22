@@ -41,7 +41,7 @@ classes and caller attributes.
 - **1.6** Disabled: `enabled(false)` disables the text box and the submit button and drops
   Cancel; Escape leaves the draft as it is.
 - **1.7** Accessibility: the text box is the only labelled control besides the buttons;
-  `auto_focus` focuses it when the composer first shows.
+  `auto_focus` focuses it each time the composer comes to show.
 - **1.8** Compact start: with `actions_on_focus`, the buttons show only while focus is in the
   composer, the draft is not blank or a submit is pending; while focus is inside, Cancel shows
   even for an empty draft, and Cancel or Escape then take focus out of the composer.

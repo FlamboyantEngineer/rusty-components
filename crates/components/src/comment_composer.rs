@@ -63,7 +63,8 @@ struct Completion {
 /// What a comment composer keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    started: bool,
+    /// The pass the composer was last drawn in: `auto_focus` works each time it comes back.
+    drawn: Option<u64>,
     /// The draft, uncontrolled.
     draft: Option<String>,
     /// A submitted draft whose outcome is not seen yet.
@@ -357,11 +358,11 @@ impl<'a> CommentComposer<'a> {
             }
         }
         let pending = self.submission == Submission::Pending;
-        if !memory.started {
-            memory.started = true;
-            if self.auto_focus && enabled {
-                ui.memory_mut(|m| m.request_focus(control_id));
-            }
+        let pass = ui.ctx().cumulative_pass_nr();
+        let returns = memory.drawn.is_none_or(|last| pass > last + 1);
+        memory.drawn = Some(pass);
+        if returns && self.auto_focus && enabled {
+            ui.memory_mut(|m| m.request_focus(control_id));
         }
 
         let has_text = !draft.trim().is_empty();

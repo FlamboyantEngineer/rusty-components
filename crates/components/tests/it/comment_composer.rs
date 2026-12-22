@@ -349,3 +349,30 @@ fn escape_closes_a_list_without_options() {
         assert_eq!(harness.state(), &(String::new(), 1), "{message}");
     }
 }
+
+// RC-COMMENT-COMPOSER-1.7: `auto_focus` focuses the text box each time the composer comes back.
+#[test]
+fn auto_focus_works_each_time_it_shows() {
+    let mut harness = Harness::new_ui_state(
+        |ui, shown: &mut bool| {
+            if *shown {
+                CommentComposer::new("reply")
+                    .label("Reply")
+                    .auto_focus(true)
+                    .show(ui);
+            }
+        },
+        true,
+    );
+    for _ in 0..2 {
+        *harness.state_mut() = true;
+        harness.run();
+        assert!(
+            harness
+                .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+                .is_focused()
+        );
+        *harness.state_mut() = false;
+        harness.run();
+    }
+}
