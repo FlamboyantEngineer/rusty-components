@@ -1,8 +1,9 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
 //! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
-//! memory and a keyed memo ([`memory`]), and a field's Enter and Escape ([`keys`]).
+//! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), and a field's Enter and Escape ([`keys`]).
 
 pub(crate) mod access;
+pub(crate) mod file_drop;
 pub(crate) mod keys;
 pub(crate) mod memory;
 

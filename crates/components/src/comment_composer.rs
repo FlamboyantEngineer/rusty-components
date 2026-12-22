@@ -865,18 +865,15 @@ impl<'a> CommentComposer<'a> {
                 })
         });
         let mut adding = std::mem::take(&mut self.insert);
-        let files = ui.input(|i| {
-            let over = i
-                .pointer
-                .latest_pos()
-                .zip(memory.rect)
-                .is_some_and(|(pos, rect)| rect.contains(pos));
-            if over && enabled {
-                i.raw.dropped_files.clone()
-            } else {
-                Vec::new()
-            }
-        });
+        let takes_files = enabled
+            && memory.rect.is_some_and(|rect| {
+                crate::common::file_drop::is_file_target(ui, id.with("files"), rect)
+            });
+        let files = if takes_files {
+            ui.input(|i| i.raw.dropped_files.clone())
+        } else {
+            Vec::new()
+        };
         for file in files {
             if !takes_file(&file) {
                 events.refused += 1;

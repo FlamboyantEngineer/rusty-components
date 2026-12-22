@@ -66,6 +66,14 @@ egui's loaders read).
 - **2.8** A drag over the zone shows whether its files would pass what a drag tells (their count
   and the MIME rules): a success border and tint, else a danger border, tint and the no-drop
   cursor.
+- **2.9** Of the widgets on a page that take files (drop zones, a message composer, a comment
+  composer), at most one takes a drag or a drop: the innermost in sight under the pointer, on the
+  layer on top there, so a file dropped on a dialog never reaches the page behind it and a zone
+  scrolled out of sight takes nothing. egui's backends report no pointer position during a system
+  drag. Without one, the only such widget in sight takes the drop, else the one holding focus,
+  else the one the pointer was last over, else none; one behind an open modal never does. An
+  application that knows the position (its own `dragover` handler, the system's cursor) sends it
+  as `Event::PointerMoved` before the drop.
 
 ## RC-FILE-UPLOAD-3 Listed files
 

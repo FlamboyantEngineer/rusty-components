@@ -1249,13 +1249,11 @@ impl<'a> MessageComposer<'a> {
                 inner.min_rect().bottom() + padding + 1.0,
             ),
         );
-        let pointer_in = ui
-            .input(|i| i.pointer.latest_pos())
-            .is_none_or(|pos| root.contains(pos));
-        let takes_files = self.accepts_files && enabled;
-        let drop_target =
-            takes_files && pointer_in && ui.input(|i| !i.raw.hovered_files.is_empty());
-        let dropped = if takes_files && pointer_in {
+        let takes_files = self.accepts_files
+            && enabled
+            && crate::common::file_drop::is_file_target(ui, id.with("files"), root);
+        let drop_target = takes_files && ui.input(|i| !i.raw.hovered_files.is_empty());
+        let dropped = if takes_files {
             ui.input(|i| i.raw.dropped_files.clone())
         } else {
             Vec::new()
