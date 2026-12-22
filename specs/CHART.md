@@ -279,9 +279,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   mode's names.
 - **17.2** `StateStyle::Steps` (the default) draws a level per solid state, bottom to top in list
   order, floating states dashed halfway up, edges within one pixel column merged. As its own plot
-  the axis ticks name the levels. `StateStyle::Segments` draws one band of bus-style segments,
-  pointed at each change, floating runs as a dashed middle line. Each state draws in its tone's
-  color, else the channel's.
+  the axis ticks name the levels in view. `StateStyle::Segments` draws one band of bus-style
+  segments, pointed at each change, floating runs as a dashed middle line. Each state draws in its
+  tone's color, else the channel's.
 - **17.3** State names are written in their runs where they fit (steps above the level,
   segments centred in the visible part, shortened to the first letter where the whole name does
   not fit); `state_names(false)` leaves them to the readings, where a trace's levels say enough.

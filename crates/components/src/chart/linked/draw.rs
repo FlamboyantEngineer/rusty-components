@@ -69,6 +69,7 @@ pub(super) fn y_ticks(channel: &LinkedChannel, axis: &Axis) -> Vec<(f64, String)
                 .list
                 .iter()
                 .zip(&states.levels)
+                .filter(|(_, level)| axis.contains(**level))
                 .map(|(state, level)| (*level, state.label.clone()))
                 .collect(),
         };

@@ -462,3 +462,40 @@ fn zooming_works_over_an_event() {
     let (low, high) = *harness.state();
     assert!((high - low - 5.0).abs() < 1e-6, "{low} to {high}");
 }
+
+// RC-CHART-17.2: a zoomed state channel names only the levels inside its plot.
+#[test]
+fn a_zoomed_state_axis_names_only_levels_in_its_plot() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 700.0))
+        .build_ui(|ui| {
+            let _ = bare(LinkedChannel::new("b", "Before", [(0.0, 1.0), (4.0, 2.0)]))
+                .allows_y_zoom(true)
+                .channel(LinkedChannel::states(
+                    "a",
+                    "Alpha",
+                    ["Idle", "Run", "Stop", "Fault"].map(ChannelState::new),
+                    (0..4).map(|i| (i as f64, i)),
+                ))
+                .show(ui);
+        });
+    harness.run_steps(3);
+    let plot = plot(&harness);
+    point_at(
+        &mut harness,
+        pos2(plot.min.x - 10.0, plot.center().y - 20.0),
+    );
+    harness.event(Event::Zoom(3.0));
+    harness.run_steps(3);
+    let mut inside = 0;
+    for (text, at) in painted(&harness) {
+        if ["Idle", "Run", "Stop", "Fault"].contains(&text.as_str()) && at.max.x < plot.min.x {
+            assert!(
+                plot.expand(8.0).y_range().contains(at.center().y),
+                "{text} {at:?}"
+            );
+            inside += 1;
+        }
+    }
+    assert!((1..4).contains(&inside), "{inside} names");
+}
