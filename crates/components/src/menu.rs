@@ -1175,8 +1175,10 @@ fn show_popup(
             // The trigger, if it can take focus; else what had it.
             if state.back.is_none() {
                 let trigger = trigger.response;
-                state.back = Some(trigger.id)
-                    .filter(|_| trigger.sense.is_focusable())
+                state.back = trigger
+                    .sense
+                    .is_focusable()
+                    .then_some(trigger.id)
                     .or(focused);
             }
             if let Some((start, _)) = opening {

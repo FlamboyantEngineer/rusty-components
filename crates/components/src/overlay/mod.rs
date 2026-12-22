@@ -699,24 +699,21 @@ impl Float {
         let screen = ctx.content_rect();
         let known = remembered_size(ctx, id);
         let extent = known.unwrap_or(vec2(self.max_width, 120.0));
-        let (rect, side) = match self.anchor {
-            Some(anchor) => {
-                let (rect, side) = place(
-                    anchor,
-                    extent,
-                    self.placement,
-                    self.offset,
-                    self.cross_offset,
-                    screen,
-                    PADDING,
-                    self.flip,
-                );
-                (rect, Some(side))
-            }
-            None => {
-                let extent = extent.min(vec2(f32::INFINITY, self.room(ctx)));
-                (Rect::from_center_size(screen.center(), extent), None)
-            }
+        let (rect, side) = if let Some(anchor) = self.anchor {
+            let (rect, side) = place(
+                anchor,
+                extent,
+                self.placement,
+                self.offset,
+                self.cross_offset,
+                screen,
+                PADDING,
+                self.flip,
+            );
+            (rect, Some(side))
+        } else {
+            let extent = extent.min(vec2(f32::INFINITY, self.room(ctx)));
+            (Rect::from_center_size(screen.center(), extent), None)
         };
         // On whole pixels: from a fractional corner the drawn panel rounds to another size, which
         // moved an end-aligned or centred panel on every pass (RC-OVERLAY-1.1).

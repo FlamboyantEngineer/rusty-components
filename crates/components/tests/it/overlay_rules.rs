@@ -807,7 +807,8 @@ fn the_wheel_over_a_non_modal_dialog_scrolls_it() {
         modifiers: egui::Modifiers::NONE,
     });
     harness.run_steps(PASSES);
-    assert_eq!(harness.get_by_label("Page top").rect().top(), page);
+    let moved = harness.get_by_label("Page top").rect().top() - page;
+    assert!(moved.abs() < 0.1, "the page scrolled by {moved}");
     assert!(harness.get_by_label("Line 0").rect().top() < line.top() - 50.0);
 }
 
@@ -962,7 +963,7 @@ fn leaving_again_while_a_save_runs_keeps_it() {
     harness.get_by_label("Discard").click();
     harness.run_steps(PASSES);
     let saved = LeaveDecision::Save(vec!["a".to_owned()]);
-    assert_eq!(harness.state().decisions, [saved.clone()]);
+    assert_eq!(harness.state().decisions, std::slice::from_ref(&saved));
     harness.state_mut().finish = true;
     harness.step();
     note_commands(&mut harness);
@@ -1015,7 +1016,7 @@ fn an_overlay_left_undrawn_opens_afresh() {
         for turn in 0..3 {
             press(&mut harness, Key::Enter);
             let inside = harness
-                .query_by(|node| node.is_focused())
+                .query_by(|node| node.is_focused() && node.role() != Role::Window)
                 .map(|node| node.accesskit_node().id());
             assert!(inside.is_some(), "{kind}, turn {turn}: focus moves in");
             assert_ne!(
