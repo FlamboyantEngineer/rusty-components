@@ -401,6 +401,11 @@ impl<'a> SearchPane<'a> {
 
     /// Draws the pane.
     pub fn show(self, ui: &mut Ui) -> SearchPaneResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> SearchPaneResponse {
         let salt = self.id_salt.unwrap_or_else(|| IdSalt::new("search-pane"));
         ui.scope_builder(
             UiBuilder::new()

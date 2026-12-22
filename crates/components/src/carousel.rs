@@ -210,7 +210,16 @@ impl<'a> Carousel<'a> {
 
     /// Shows the carousel; `slide` draws the content of the slide it is given.
     #[allow(clippy::too_many_lines)] // controls, viewport, swipe, rotation and pickers in order
-    pub fn show(mut self, ui: &mut Ui, mut slide: impl FnMut(&mut Ui, usize)) -> CarouselResponse {
+    pub fn show(self, ui: &mut Ui, slide: impl FnMut(&mut Ui, usize)) -> CarouselResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, slide))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        mut self,
+        ui: &mut Ui,
+        mut slide: impl FnMut(&mut Ui, usize),
+    ) -> CarouselResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let theme = Theme::of(ui);
         let tokens = theme.tokens;

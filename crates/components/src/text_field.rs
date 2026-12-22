@@ -113,6 +113,20 @@ pub(crate) fn text_box(
     start: Option<&mut dyn FnMut(&mut Ui)>,
     end: Option<&mut dyn FnMut(&mut Ui)>,
 ) -> Response {
+    crate::common::upright(ui, |ui| {
+        text_box_upright(ui, value, width, options, start, end)
+    })
+}
+
+/// [`text_box`] in a layout that runs down from the top left.
+fn text_box_upright(
+    ui: &mut Ui,
+    value: &mut String,
+    width: f32,
+    options: &TextBox<'_>,
+    start: Option<&mut dyn FnMut(&mut Ui)>,
+    end: Option<&mut dyn FnMut(&mut Ui)>,
+) -> Response {
     crate::common::typing::settle_composition(ui.ctx(), options.control_id);
     crate::common::typing::before_edit(ui, options.control_id, value);
     let theme = Theme::of(ui);

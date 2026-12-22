@@ -379,6 +379,15 @@ impl<'a> PropertySection<'a> {
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),
     ) -> PropertyDisclosureResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> PropertyDisclosureResponse<()> {
         let theme = Theme::of(ui);
         let panel = panel_info(ui);
         let key = self.key.clone().unwrap_or_else(|| self.title.clone());
@@ -583,6 +592,15 @@ impl<'a> PropertyCard<'a> {
 
     /// The body of [`Self::show`], compiled once.
     fn show_dyn(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> PropertyDisclosureResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
         self,
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),

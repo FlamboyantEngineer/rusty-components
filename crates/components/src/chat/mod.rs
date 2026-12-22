@@ -1129,7 +1129,12 @@ impl<'a> Chat<'a> {
 
     /// Shows the chat.
     #[allow(clippy::too_many_lines)]
-    pub fn show(mut self, ui: &mut Ui) -> ChatResponse {
+    pub fn show(self, ui: &mut Ui) -> ChatResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ChatResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat", &self.id_salt));

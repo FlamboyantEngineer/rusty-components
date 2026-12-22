@@ -342,7 +342,12 @@ impl<'a> CharacterGrid<'a> {
     }
 
     /// Draws the grid.
-    pub fn show(mut self, ui: &mut Ui) -> CharacterGridResponse {
+    pub fn show(self, ui: &mut Ui) -> CharacterGridResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> CharacterGridResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory = load_memory(ui, id);

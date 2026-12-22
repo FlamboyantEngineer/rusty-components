@@ -139,6 +139,7 @@ mod rich_text_blocks;
 mod rich_text_editor;
 #[cfg(feature = "rich-text")]
 mod rich_text_export;
+mod right_to_left;
 mod scroll_collections;
 mod select_field;
 mod settings_dialog;

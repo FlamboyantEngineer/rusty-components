@@ -667,6 +667,15 @@ impl<'a> PropertyPanel<'a> {
 
     /// The body of [`Self::show`], compiled once.
     fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> PropertyPanelResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> PropertyPanelResponse<()> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let query_id = id.with("query");

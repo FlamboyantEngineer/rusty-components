@@ -175,6 +175,16 @@ impl TagGroup {
         tags: &[Tag],
         selection: &mut BTreeSet<String>,
     ) -> TagGroupResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, tags, selection))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        self,
+        ui: &mut Ui,
+        tags: &[Tag],
+        selection: &mut BTreeSet<String>,
+    ) -> TagGroupResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(
             self.id_salt

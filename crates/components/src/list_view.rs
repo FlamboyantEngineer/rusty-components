@@ -454,6 +454,19 @@ impl ListView {
         selection: &mut BTreeSet<String>,
         trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
     ) -> ListViewResponse {
+        crate::common::upright(ui, |ui| {
+            self.show_dyn_upright(ui, entries, selection, trailing)
+        })
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        entries: &[ListViewEntry<'_>],
+        selection: &mut BTreeSet<String>,
+        trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
+    ) -> ListViewResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let lines = flatten(entries);
         let items: Vec<&ListViewItem<'_>> = lines

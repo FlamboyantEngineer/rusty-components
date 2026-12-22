@@ -197,6 +197,11 @@ impl<'a> ChatSources<'a> {
 
     /// Draws the trigger and, while open, the list.
     pub fn show(self, ui: &mut Ui) -> ChatSourcesResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> ChatSourcesResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat-sources", &self.id_salt));

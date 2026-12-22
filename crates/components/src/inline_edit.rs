@@ -195,6 +195,11 @@ impl<'a> InlineEdit<'a> {
 
     /// Draws the read view or the editor.
     pub fn show(self, ui: &mut Ui) -> InlineEditResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> InlineEditResponse {
         // One scope, whichever view shows, so the widgets after it keep their ids as the editor
         // opens and closes.
         ui.scope(|ui| self.show_inside(ui)).inner

@@ -301,7 +301,16 @@ struct Landing {
 impl<T> Board<'_, T> {
     /// Shows the board, drawing each card's content with `card(ui, item, collapsed)`.
     #[allow(clippy::too_many_lines)] // One pass over headers, lanes and cells.
-    pub fn show(mut self, ui: &mut Ui, mut card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
+    pub fn show(self, ui: &mut Ui, card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, card))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        mut self,
+        ui: &mut Ui,
+        mut card: impl FnMut(&mut Ui, &T, bool),
+    ) -> BoardResponse {
         let id = ui.make_persistent_id(("board", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         if !memory.seeded {

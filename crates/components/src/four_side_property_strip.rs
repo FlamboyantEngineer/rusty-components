@@ -246,6 +246,11 @@ impl<'a> FourSidePropertyStrip<'a> {
 
     /// Draws the strip as a property row.
     pub fn show(self, ui: &mut Ui) -> FourSideResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> FourSideResponse {
         let id = ui.make_persistent_id(("four-side-property-strip", &self.label));
         let sides = self.sides.sides();
         let mut row = PropertyRow::new(self.label.clone()).keywords(sides.map(BoxSide::name));

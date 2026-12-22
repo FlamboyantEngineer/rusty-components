@@ -248,6 +248,17 @@ impl<'a> AnnotationLayer<'a> {
     fn show_inner<R>(
         self,
         ui: &mut Ui,
+        margin: Option<AnnotationMargin<'_>>,
+        content: impl FnOnce(&mut Ui, &mut AnnotationTargets) -> R,
+        card: &mut dyn FnMut(&mut Ui, &Annotation, AnnotationCardState),
+    ) -> AnnotationLayerResponse<R> {
+        crate::common::upright(ui, |ui| self.show_inner_upright(ui, margin, content, card))
+    }
+
+    /// [`Self::show_inner`] in a layout that runs down from the top left.
+    fn show_inner_upright<R>(
+        self,
+        ui: &mut Ui,
         mut margin: Option<AnnotationMargin<'_>>,
         content: impl FnOnce(&mut Ui, &mut AnnotationTargets) -> R,
         card: &mut dyn FnMut(&mut Ui, &Annotation, AnnotationCardState),

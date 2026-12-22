@@ -348,7 +348,12 @@ impl<'a> DiagramCanvas<'a> {
     }
 
     /// Shows the canvas.
-    pub fn show(mut self, ui: &mut Ui) -> DiagramCanvasResponse {
+    pub fn show(self, ui: &mut Ui) -> DiagramCanvasResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> DiagramCanvasResponse {
         let id = ui.make_persistent_id(("diagram-canvas", &self.label));
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let theme = Theme::of(ui);

@@ -401,6 +401,11 @@ impl<'a> TransferList<'a> {
     /// Shows the list; `value` holds the chosen ids, in the chosen side's order
     /// (RC-TRANSFER-LIST-1.2).
     pub fn show(self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, value))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: TransferMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         // Each key once, at its first place; the next change reports the value without repeats.

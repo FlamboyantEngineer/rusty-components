@@ -227,6 +227,18 @@ pub(crate) fn reveal<R>(
     seconds: f32,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    crate::common::upright(ui, |ui| reveal_upright(ui, id, open, seconds, content))
+}
+
+#[cfg(feature = "conversation")]
+/// [`reveal`] in a layout that runs down from the top left.
+fn reveal_upright<R>(
+    ui: &mut Ui,
+    id: Id,
+    open: bool,
+    seconds: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     let openness = toggle(ui.ctx(), id.with("openness"), open, seconds, Ease::Smooth);
     if openness <= 0.0 {
         return None;

@@ -381,6 +381,16 @@ impl Field {
         id: Id,
         control: &mut dyn FnMut(&mut Ui, &FieldContext) -> Option<FieldReport>,
     ) -> (Validation, Rect) {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, id, control))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        id: Id,
+        control: &mut dyn FnMut(&mut Ui, &FieldContext) -> Option<FieldReport>,
+    ) -> (Validation, Rect) {
         let theme = Theme::of(ui);
         let context = FieldContext {
             id,

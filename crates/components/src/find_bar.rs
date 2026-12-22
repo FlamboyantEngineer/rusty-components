@@ -451,6 +451,11 @@ impl<'a> FindBar<'a> {
 
     /// Draws the bar.
     pub fn show(self, ui: &mut Ui) -> FindBarResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> FindBarResponse {
         let label = self
             .label
             .clone()

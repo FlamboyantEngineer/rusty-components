@@ -213,6 +213,16 @@ impl ActionRow {
         actions: &[RowAction],
         lead: Option<Lead<'_>>,
     ) -> ActionRowResponse {
+        crate::common::upright(ui, |ui| self.show_inner_upright(ui, actions, lead))
+    }
+
+    /// [`Self::show_inner`] in a layout that runs down from the top left.
+    fn show_inner_upright(
+        self,
+        ui: &mut Ui,
+        actions: &[RowAction],
+        lead: Option<Lead<'_>>,
+    ) -> ActionRowResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let size = self.size;

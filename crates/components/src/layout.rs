@@ -258,6 +258,11 @@ impl Grid {
 
     /// Lays out the cells `content` adds with [`GridUi::cell`].
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut GridUi<'_>) -> R) -> R {
+        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<R>(self, ui: &mut Ui, content: impl FnOnce(&mut GridUi<'_>) -> R) -> R {
         let gap = self.space.px();
         let width = ui.available_width();
         let count = match self.columns {

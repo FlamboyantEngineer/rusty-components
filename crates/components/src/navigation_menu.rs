@@ -138,6 +138,16 @@ impl NavigationMenu {
         open: &mut Option<String>,
         content: impl FnOnce(&mut NavigationMenuUi<'_>),
     ) -> NavigationMenuResponse {
+        crate::common::upright(ui, |ui| self.show_with_upright(ui, open, content))
+    }
+
+    /// [`Self::show_with`] in a layout that runs down from the top left.
+    fn show_with_upright(
+        self,
+        ui: &mut Ui,
+        open: &mut Option<String>,
+        content: impl FnOnce(&mut NavigationMenuUi<'_>),
+    ) -> NavigationMenuResponse {
         let id = ui.make_persistent_id(("navigation-menu", &self.label));
         let mut state: NavState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         state.open.clone_from(open);

@@ -301,7 +301,12 @@ impl ChatList<'_> {
         clippy::too_many_lines,
         reason = "one pass over the list's parts, in order"
     )]
-    pub fn show(mut self, ui: &mut Ui) -> ChatListResponse {
+    pub fn show(self, ui: &mut Ui) -> ChatListResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ChatListResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);

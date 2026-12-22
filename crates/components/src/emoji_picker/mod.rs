@@ -450,7 +450,12 @@ impl<'a> EmojiPicker<'a> {
     }
 
     /// Draws the picker.
-    pub fn show(mut self, ui: &mut Ui) -> EmojiPickerResponse {
+    pub fn show(self, ui: &mut Ui) -> EmojiPickerResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> EmojiPickerResponse {
         crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);

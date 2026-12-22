@@ -155,6 +155,19 @@ impl CardGrid {
         selection: &mut BTreeSet<String>,
         content: &mut dyn FnMut(&mut Ui, &CardGridItem, CardGridSlot),
     ) -> CardGridResponse {
+        crate::common::upright(ui, |ui| {
+            self.show_dyn_upright(ui, items, selection, content)
+        })
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        items: &[CardGridItem],
+        selection: &mut BTreeSet<String>,
+        content: &mut dyn FnMut(&mut Ui, &CardGridItem, CardGridSlot),
+    ) -> CardGridResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: GridMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();

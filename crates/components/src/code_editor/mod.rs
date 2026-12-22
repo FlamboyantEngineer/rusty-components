@@ -355,7 +355,12 @@ impl<'a> CodeEditor<'a> {
             .inner
     }
 
-    fn show_inner(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
+    fn show_inner(self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
+        crate::common::upright(ui, |ui| self.show_inner_upright(ui, enabled))
+    }
+
+    /// [`Self::show_inner`] in a layout that runs down from the top left.
+    fn show_inner_upright(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
         let theme = Theme::of(ui);
         let (id, text_id) = self.ids.unwrap_or_else(|| {
             let id = match (&self.id_salt, &self.label) {

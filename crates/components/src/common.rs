@@ -443,6 +443,66 @@ pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
         .map_or(0.0, |memory| memory.trail)
 }
 
+/// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
+/// the next place only in a layout that runs to the right or down: in one that runs to the left or
+/// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
+/// layout has left, placed by the size `add` took the pass before: next to the widget before it,
+/// aligned across as the layout asks (RC-LAYOUT-3.1). Every widget that reads its corner from the
+/// cursor starts with this.
+pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if ui.cursor().min.is_finite() {
+        return add(ui);
+    }
+    let key = ui
+        .unique_id()
+        .with(("rusty-components/upright", ui.next_auto_id()));
+    let last: Option<egui::Vec2> = memory::load(ui.ctx(), key);
+    let builder = egui::UiBuilder::new()
+        .max_rect(upright_rect(ui, last))
+        .layout(egui::Layout::top_down(egui::Align::Min));
+    let shown = ui.scope_builder(builder, add);
+    let size = shown.response.rect.size();
+    if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
+        memory::store(ui.ctx(), key, size);
+        if last.is_none() {
+            ui.ctx()
+                .request_discard("a widget in a layout from the end");
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    shown.inner
+}
+
+/// The room left in a layout that runs left or up, moved so that a widget of `size` at its top left
+/// corner stands where the layout puts the next widget.
+fn upright_rect(ui: &Ui, size: Option<egui::Vec2>) -> Rect {
+    let room = ui.available_rect_before_wrap();
+    let Some(size) = size else {
+        return room;
+    };
+    let layout = ui.layout();
+    let (across, down) = match layout.main_dir() {
+        egui::Direction::RightToLeft => (egui::Align::Max, layout.vertical_align()),
+        egui::Direction::BottomUp => (layout.horizontal_align(), egui::Align::Max),
+        _ => return room,
+    };
+    let shift = |align: egui::Align, free: f32| {
+        let part = match align {
+            egui::Align::Min => 0.0,
+            egui::Align::Center => 0.5,
+            egui::Align::Max => 1.0,
+        };
+        if free.is_finite() {
+            part * free.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let free = room.size() - size;
+    room.translate(egui::vec2(shift(across, free.x), shift(down, free.y)))
+}
+
 /// A left-to-right row as `ui.horizontal` lays it out (as tall as a control, growing with its
 /// content), but built from `builder`, so the row can carry a role, a name or a live region.
 pub(crate) fn row_scope<R>(
@@ -451,16 +511,18 @@ pub(crate) fn row_scope<R>(
     align: egui::Align,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<R> {
-    let rect = Rect::from_min_size(
-        ui.cursor().min,
-        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
-    );
-    ui.scope_builder(
-        builder
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(align)),
-        content,
-    )
+    upright(ui, |ui| {
+        let rect = Rect::from_min_size(
+            ui.cursor().min,
+            egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        );
+        ui.scope_builder(
+            builder
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(align)),
+            content,
+        )
+    })
 }
 
 #[cfg(feature = "conversation")]

@@ -209,6 +209,13 @@ impl egui::Widget for ProseTable {
         reason = "one pass lays out, paints and names the table"
     )]
     fn ui(self, ui: &mut Ui) -> Response {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+}
+
+impl ProseTable {
+    /// Draws it from its top left corner down.
+    fn show_upright(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let size = self.text_size.unwrap_or(tokens.font_size_md);

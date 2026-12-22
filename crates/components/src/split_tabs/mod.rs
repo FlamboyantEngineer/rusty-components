@@ -132,6 +132,16 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
         self,
         ui: &mut Ui,
         tab_label: impl Fn(&T) -> WidgetText,
+        panel: impl FnMut(&mut Ui, &T),
+    ) -> SplitTabsResponse<T> {
+        crate::common::upright(ui, |ui| self.show_upright(ui, tab_label, panel))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        self,
+        ui: &mut Ui,
+        tab_label: impl Fn(&T) -> WidgetText,
         mut panel: impl FnMut(&mut Ui, &T),
     ) -> SplitTabsResponse<T> {
         let Self {

@@ -416,6 +416,13 @@ fn arc(center: Pos2, radius: f32, from: f32, to: f32, stroke: Stroke) -> Shape {
 
 impl egui::Widget for SegmentedBar {
     fn ui(self, ui: &mut Ui) -> Response {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+}
+
+impl SegmentedBar {
+    /// Draws it from its top left corner down.
+    fn show_upright(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let values: Vec<f64> = self.segments.iter().map(|segment| segment.value).collect();

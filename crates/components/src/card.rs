@@ -405,7 +405,12 @@ impl<'a> Card<'a> {
 
     /// [`Card::show`]'s body, compiled once for every caller's `body`.
     #[allow(clippy::too_many_lines)] // The parts in their order.
-    fn show_dyn(mut self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
+    fn show_dyn(self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, body))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(mut self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
