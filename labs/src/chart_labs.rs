@@ -233,6 +233,21 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 .height(180.0)
                 .show(ui);
             state.report("Build minutes", &response);
+            ui.add_space(12.0);
+            let response = LineChart::new("warm-up", "Warm-up, without points")
+                .series(LineSeries::new(
+                    "temperature",
+                    "Temperature",
+                    (0..=240).map(|second| {
+                        let time = f64::from(second);
+                        let level = 20.0 + 60.0 * (1.0 - (-time / 50.0).exp());
+                        (time, (level * 10.0).round() / 10.0)
+                    }),
+                ))
+                .points(false)
+                .height(180.0)
+                .show(ui);
+            state.report("Warm-up", &response);
         },
     );
     section(

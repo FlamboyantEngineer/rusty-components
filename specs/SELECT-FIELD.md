@@ -23,7 +23,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
   without, the value at the first pass is the committed one.
 - **1.3** `required` reports an empty value as invalid ("A value is required."), `error` adds a
   caller's message, both shown as `validation_mode` allows. Read only draws the dashed inactive
-  frame, disabled the inactive fill; neither opens the list.
+  frame, disabled the inactive fill; neither opens the list. Focus moving from the trigger into
+  the open list's search box does not leave the field.
 
 ## RC-SELECT-FIELD-2 Trigger
 
@@ -38,6 +39,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **3.1** Pressing the trigger, or ArrowDown or ArrowUp on it, opens the list under the trigger,
   at least as wide as it, highlighting the chosen option or else the first. Arrow keys move the
   highlight past disabled and blocked options; Enter (and Space without a search box) picks it.
+  Pressing the trigger focuses it, and while it has focus the arrow keys, sideways too, never move
+  focus to a neighbour.
 - **3.2** Options show their icon, label and description; disabled options are muted and cannot
   be picked. Every option is a list option reporting whether it is chosen.
 - **3.3** Picking in a single select sets the value, closes the list and returns focus to the

@@ -2,7 +2,7 @@
 //! with a search box for long lists and chips for several values (`specs/SELECT-FIELD.md`).
 
 use egui::{
-    Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
+    EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use std::borrow::Cow;
@@ -659,9 +659,14 @@ impl SelectField<'_> {
             info.current_text_value = Some(shown_for_info.clone());
             info
         });
-        if trigger.clicked() && editable {
-            let open = !memory.open;
-            set_open(&mut memory, open, &mut open_changed);
+        if trigger.clicked() {
+            // A press focuses the trigger, as a button on the web, so the keys work in the list it
+            // opens (RC-SELECT-FIELD-3.1).
+            focus_trigger = true;
+            if editable {
+                let open = !memory.open;
+                set_open(&mut memory, open, &mut open_changed);
+            }
         }
         let clear = clear_shown.then(|| {
             let rect = Rect::from_min_size(
@@ -936,11 +941,25 @@ impl SelectField<'_> {
             }
             changed = true;
         }
+        // Without the lock egui moves focus to a neighbour on an arrow key, before the select reads
+        // it (RC-SELECT-FIELD-3.1).
+        ui.memory_mut(|m| {
+            if m.has_focus(trigger_id) {
+                m.set_focus_lock_filter(
+                    trigger_id,
+                    EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..EventFilter::default()
+                    },
+                );
+            }
+        });
 
-        // Validation (RC-SELECT-FIELD-1.3).
+        // Validation (RC-SELECT-FIELD-1.3). Focus moving into the open list stays in the field.
         let value = self.value.ids();
         let dirty = value != committed;
-        let left = open_changed == Some(false) || trigger.lost_focus();
+        let left = open_changed == Some(false) || (trigger.lost_focus() && !memory.open);
         let mode = crate::form::field_mode(ui, self.options.validation_mode);
         if crate::form::starts_showing(mode, changed, left) {
             memory.shown = true;
