@@ -246,7 +246,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 ## RC-TABLE-11 Editing
 
 - **11.1** A cell of an `editable` column in an enabled row opens its editor on F2 or Enter while
-  the cell has focus, or on a double click on the cell outside its controls. One cell is edited
+  the cell has focus, or on a double click on the cell outside its controls, which leaves the
+  row as selected as it was. One cell is edited
   at a time; while the editor holds focus the grid's arrow keys are the editor's.
 - **11.2** The default editor is an input filling the cell less 4 points each side
   (`.ui-table__cell[data-editing] { padding: 0 4px }`), named by the column's header, holding the

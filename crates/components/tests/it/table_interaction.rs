@@ -62,6 +62,8 @@ fn sheet(rows: Vec<Item>, configure: Configure) -> Sheet {
 fn show(sheet: Sheet) -> Harness<'static, Sheet> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(600.0, 700.0))
+        // Short steps keep two clicks within egui's double click delay.
+        .with_step_dt(0.1)
         .build_ui_state(
             |ui, sheet: &mut Sheet| {
                 let columns = (sheet.columns)();
@@ -705,4 +707,42 @@ fn rows_selected_apart_drop_together_beside_one_of_them() {
     let to = pos2(from.x, row_y(&harness, "b") + 8.0);
     mouse_drag(&mut harness, from, to);
     assert_eq!(moves(&harness), []);
+}
+
+fn editable_columns() -> Vec<TableColumn<'static, Item>> {
+    vec![
+        TableColumn::new("name", "Name", |row: &Item| row.id.into()),
+        TableColumn::new("color", "Color", |row: &Item| row.color.into()).editable(true),
+    ]
+}
+
+#[test]
+fn a_double_click_that_opens_an_editor_leaves_the_selection() {
+    // RC-TABLE-11.1
+    let mut harness = show(Sheet {
+        columns: editable_columns,
+        ..sheet(colors(), toggles)
+    });
+    press_row(&mut harness, "a", Modifiers::NONE);
+    let at = harness
+        .get_by_role_and_label(Role::Cell, "Green")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false, true, false] {
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.run();
+    assert!(
+        harness.query_by_role(Role::TextInput).is_some(),
+        "the editor opened"
+    );
+    assert_eq!(selected(&harness), ["a"]);
 }

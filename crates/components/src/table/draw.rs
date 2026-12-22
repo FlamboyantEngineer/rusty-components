@@ -149,6 +149,8 @@ struct Memory {
     /// The row Shift extends the selection from, and the row it last extended to.
     anchor: Option<String>,
     extended_to: Option<String>,
+    /// The row the last pointer press toggled, and the selection before it.
+    toggled: Option<(String, BTreeSet<String>)>,
     /// The letters typed to find a row.
     typeahead: Typeahead,
     /// The column whose filter dialog is open.
@@ -2297,6 +2299,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Some((spot, _, Some(Key::Enter), _) | (spot, false, None, true))
                 if self.can_edit(&key, spot.lane) =>
             {
+                self.untoggle(&key);
                 if let Some(lane) = spot.lane {
                     self.open_editor(&key, lane);
                 }
@@ -2309,6 +2312,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 if self.current != Some(target) || !row_focused {
                     self.next = Some(target);
                 }
+                self.memory.toggled = None;
                 if checkbox {
                     self.toggle(&key);
                 } else {
@@ -3288,6 +3292,25 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.out.selection_changed |= before != self.state.selected;
     }
 
+    /// Toggles the row a pointer pressed, which a second press may take back.
+    fn press_toggle(&mut self, key: &str) {
+        let before = self.state.selected.clone();
+        self.toggle(key);
+        self.memory.toggled = Some((key.to_owned(), before));
+    }
+
+    /// Takes back the toggle of a double click's first press, once the second opens an editor
+    /// (RC-TABLE-11.1).
+    fn untoggle(&mut self, key: &str) {
+        if let Some((toggled, before)) = self.memory.toggled.take()
+            && toggled == key
+            && self.state.selected != before
+        {
+            self.state.selected = before;
+            self.out.selection_changed = true;
+        }
+    }
+
     fn replace(&mut self, key: &str) {
         self.out.selection_pressed = true;
         let next: BTreeSet<String> = std::iter::once(key.to_owned()).collect();
@@ -3434,7 +3457,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             SelectionBehavior::Replace if selectable && !double => {
                 let modifiers = ui.input(|input| input.modifiers);
                 if modifiers.command {
-                    self.toggle(key);
+                    self.press_toggle(key);
                 } else if modifiers.shift && self.table.selection_mode == SelectionMode::Multiple {
                     self.select_range(key);
                 } else {
@@ -3447,7 +3470,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 {
                     self.select_range(key);
                 } else {
-                    self.toggle(key);
+                    self.press_toggle(key);
                 }
             }
             _ if self.table.actions => self.out.row_action = Some(key.to_owned()),
