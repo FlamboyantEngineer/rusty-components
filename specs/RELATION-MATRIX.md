@@ -36,7 +36,8 @@ row height (rows are `row_height` tall).
 
 ## RC-RELATION-MATRIX-2 Interaction
 
-- **2.1** The grid has one tab stop, on its focused cell (the first body cell at first). The plain
+- **2.1** The grid has one tab stop, on its focused cell (the first body cell at first,
+  also when the items load later; a press on a cell focuses it). The plain
   arrows move it one cell through the body cells, the row headers and the header row; Page Up and
   Page Down by the rows the view shows; Home and End to the row header or the last cell of its
   row, and with Command (Control) to the corner header or the last cell of the last row. Arrows

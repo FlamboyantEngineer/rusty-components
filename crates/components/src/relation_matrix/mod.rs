@@ -200,6 +200,8 @@ struct Memory {
     refocus: bool,
     /// Rows a page shows, from the last pass.
     page: usize,
+    /// The cell that stood in for the current one while an axis had no items.
+    stand_in: Option<Id>,
 }
 
 /// A movement key pressed on the focused cell.
@@ -430,6 +432,17 @@ impl<'a> RelationMatrix<'a> {
         current.row = key_of(self.rows, current.at.row);
         current.column = key_of(self.columns, current.at.column);
 
+        // While an axis is empty, as while its items load, the place waits for them and a cell
+        // that is left stands in, handing its focus over.
+        let waiting = rows == 0 || columns == 0;
+        let shown = cell_id(id, self.rows, self.columns, current.at);
+        if let Some(stand_in) = memory.stand_in.take()
+            && stand_in != shown
+            && ui.memory(|memory| memory.has_focus(stand_in))
+        {
+            memory.refocus = true;
+        }
+
         let mut run = Run {
             matrix: &self,
             id,
@@ -467,6 +480,7 @@ impl<'a> RelationMatrix<'a> {
             node.set_column_count(columns + 1);
         });
 
+        let went = run.next.is_some();
         if let Some(next) = run.next {
             current.at = next;
             current.row = key_of(self.rows, next.row);
@@ -480,7 +494,11 @@ impl<'a> RelationMatrix<'a> {
             ui.ctx().request_repaint();
         }
         memory.page = run.page;
-        memory.current = Some(current);
+        if waiting && !went {
+            memory.stand_in = Some(shown);
+        } else {
+            memory.current = Some(current);
+        }
         let out = run.out;
         crate::common::memory::put_state(ui.ctx(), id, memory);
         RelationMatrixResponse {
@@ -694,7 +712,8 @@ impl Run<'_, '_> {
         self.paint(ui, part, rect, &response);
 
         if response.clicked() || response.secondary_clicked() {
-            if !is_current {
+            // A press focuses the cell, also the one that is the tab stop already.
+            if !is_current || !response.has_focus() {
                 self.next = Some(spot);
             }
             if response.clicked()

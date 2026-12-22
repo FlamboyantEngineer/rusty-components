@@ -265,3 +265,44 @@ fn large_matrices_draw_only_the_cells_in_view() {
     assert!(focused(&harness, "Row 150, Col 120"));
     assert!(harness.query_by_label("Row 1, Col 1").is_none());
 }
+
+#[test]
+fn a_matrix_filled_later_starts_on_its_first_cell() {
+    // RC-RELATION-MATRIX-2.1
+    let mut empty = desk();
+    let (rows, columns) = (
+        std::mem::take(&mut empty.rows),
+        std::mem::take(&mut empty.columns),
+    );
+    let mut harness = matrix(empty);
+    harness.run();
+    harness.state_mut().rows.clone_from(&rows);
+    harness.run();
+    harness.state_mut().columns = columns;
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(focused(&harness, "Row 1, Col 1"));
+    // A reload that empties it for a moment keeps the place and the focus.
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(focused(&harness, "Row 2, Col 1"));
+    harness.state_mut().rows.clear();
+    harness.run();
+    harness.state_mut().rows = rows;
+    harness.run();
+    assert!(focused(&harness, "Row 2, Col 1"));
+}
+
+#[test]
+fn a_press_on_the_tab_stop_focuses_it() {
+    // RC-RELATION-MATRIX-2.1
+    let mut harness = matrix(desk());
+    harness.run();
+    harness.get_by_label("Row 1, Col 1").click();
+    harness.run();
+    assert!(focused(&harness, "Row 1, Col 1"));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert!(focused(&harness, "Row 1, Col 2"));
+}
