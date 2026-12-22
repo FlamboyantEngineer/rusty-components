@@ -1,6 +1,6 @@
 //! Geist and Geist Mono, the faces ui-components names (`--ref-font`, `--ref-mono`).
 
-use egui::{FontDefinitions, FontFamily};
+use egui::FontFamily;
 
 /// A text weight the tokens name: regular, `--ref-font-weight-medium` and `--ref-font-weight-strong`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -30,11 +30,13 @@ impl Weight {
 }
 
 /// Installs Geist as the proportional family, Geist Medium and `SemiBold` as the families
-/// [`Weight::family`] names, and Geist Mono as the monospace family, ahead of egui's own fonts,
-/// which stay as fallbacks for the glyphs Geist lacks. Without the `geist` feature it does
-/// nothing, and the host's fonts stand in, as they do for the stylesheets (RC-THEME-3.1).
+/// [`Weight::family`] names, and Geist Mono as the monospace family, ahead of the fonts `ctx`
+/// has: egui's own and the host's, which stay as fallbacks for the glyphs Geist lacks. A font to
+/// draw before Geist is added after this. Without the `geist` feature it changes no font, and the
+/// host's fonts stand in, as they do for the stylesheets (RC-THEME-3.1).
 pub fn install_fonts(ctx: &egui::Context) {
-    ctx.set_fonts(definitions());
+    #[cfg(feature = "geist")]
+    ctx.set_fonts(with_geist(ctx.fonts(|fonts| fonts.definitions().clone())));
     ctx.data_mut(|data| data.insert_temp(installed_id(), cfg!(feature = "geist")));
 }
 
@@ -49,12 +51,12 @@ pub fn weights_installed(ctx: &egui::Context) -> bool {
         .unwrap_or(false)
 }
 
+/// `fonts` with the Geist faces first in their families. Installing again changes nothing.
 #[cfg(feature = "geist")]
-fn definitions() -> FontDefinitions {
+fn with_geist(mut fonts: egui::FontDefinitions) -> egui::FontDefinitions {
     use egui::FontData;
     use std::sync::Arc;
 
-    let mut fonts = FontDefinitions::default();
     let faces: [(&str, &'static [u8]); 4] = [
         ("Geist", include_bytes!("../fonts/Geist-Regular.ttf")),
         ("Geist Medium", include_bytes!("../fonts/Geist-Medium.ttf")),
@@ -72,36 +74,27 @@ fn definitions() -> FontDefinitions {
             .font_data
             .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
     }
-    let fallbacks = fonts
+    let mut fallbacks = fonts
         .families
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    let with_fallbacks = |first: &str| {
-        let mut list = vec![first.to_owned()];
-        list.extend(fallbacks.iter().cloned());
-        list
-    };
+    fallbacks.retain(|name| name != "Geist");
+    let none: &[String] = &[];
+    for (family, face, fallbacks) in [
+        (FontFamily::Proportional, "Geist", none),
+        (Weight::Medium.family(), "Geist Medium", &fallbacks),
+        (Weight::Strong.family(), "Geist SemiBold", &fallbacks),
+        (FontFamily::Monospace, "Geist Mono", none),
+    ] {
+        let list = fonts.families.entry(family).or_default();
+        list.retain(|name| name != face);
+        list.insert(0, face.to_owned());
+        for name in fallbacks {
+            if !list.contains(name) {
+                list.push(name.clone());
+            }
+        }
+    }
     fonts
-        .families
-        .insert(FontFamily::Proportional, with_fallbacks("Geist"));
-    fonts.families.insert(
-        FontFamily::Name(MEDIUM.into()),
-        with_fallbacks("Geist Medium"),
-    );
-    fonts.families.insert(
-        FontFamily::Name(STRONG.into()),
-        with_fallbacks("Geist SemiBold"),
-    );
-    fonts
-        .families
-        .entry(FontFamily::Monospace)
-        .or_default()
-        .insert(0, "Geist Mono".to_owned());
-    fonts
-}
-
-#[cfg(not(feature = "geist"))]
-fn definitions() -> FontDefinitions {
-    FontDefinitions::default()
 }
