@@ -80,5 +80,6 @@ open state and locales other than English.
   optional value, other text leaves it and the field reports "Enter a color, such as #3366ff."
   (empty text in a required field: the required message). Enter or focus leaving ends typing and
   commits; text that is no color, or empty text in a required field, puts back the value typing
-  started from, and the input shows the value in its format. Escape puts back the value typing
-  started from.
+  started from, and the input shows the value in its format. Escape after typing puts back the
+  value typing started from, without a commit, and keeps focus in the input; without typed text
+  it is not the field's, so focus leaves.

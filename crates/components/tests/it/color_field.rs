@@ -321,3 +321,27 @@ fn typing_a_color() {
     assert_eq!(input_text(&harness, "Accent"), "#00FF00");
     assert_eq!(harness.state().message, None);
 }
+
+/// RC-COLOR-FIELD-4.1: Escape puts back the color typing started from without a commit, and the
+/// input keeps focus; an Escape with nothing to put back is not the field's.
+#[test]
+fn escape_puts_back_the_typed_color() {
+    let mut harness = field(Some("#112233"), |field| field.allows_typing(true));
+    type_into(&mut harness, "Accent", "#ff0000");
+    assert_eq!(harness.state().value.as_deref(), Some("#ff0000"));
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("#112233"));
+    assert_eq!(harness.state().commits, 0);
+    assert_eq!(input_text(&harness, "Accent"), "#112233");
+    let input = |harness: &Harness<'_, State>| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Accent")
+            .is_focused()
+    };
+    assert!(input(&harness));
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!input(&harness));
+    assert_eq!(harness.state().commits, 0);
+}
