@@ -756,9 +756,7 @@ pub(crate) fn focus_moved_out(ctx: &Context, layers: &[Id], own: &[Id], by_tab: 
             },
         );
     });
-    let inside = |layer: LayerId| {
-        layer.order == Order::Foreground && layers.iter().any(|popup| *popup == layer.id)
-    };
+    let inside = |layer: LayerId| layer.order == Order::Foreground && layers.contains(&layer.id);
     settled
         && (tabbed || !by_tab)
         && layer.is_some_and(|layer| !inside(layer))
