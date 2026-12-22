@@ -40,6 +40,9 @@ jobs:
         run: python3 -B tools/test-clean-build.py
       - name: Lint workspace, persistence, no defaults, each feature in isolation and the web
         run: python3 tools/clean-build.py lint
+      - name: API documentation without warnings
+        env: { RUSTDOCFLAGS: -D warnings }
+        run: python3 tools/clean-build.py doc --locked --no-deps --workspace --all-features
       - name: Check the libraries with the declared rust-version
         env: { RUSTUP_TOOLCHAIN: 1.95.0 }
         run: |
