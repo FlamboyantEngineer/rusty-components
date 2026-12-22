@@ -448,3 +448,24 @@ fn a_segment_name_that_only_just_fits_draws() {
     }
     assert!(names(20.0) > 10);
 }
+
+// RC-CHART-6.1: a date axis reaches the first and the last year a date holds.
+#[test]
+fn date_axes_reach_the_ends_of_the_calendar() {
+    let ends = |days: i64| Date::from_days(days);
+    for (first, last) in [
+        (ends(i64::MIN), ends(20_000)),
+        (ends(20_000), ends(i64::MAX)),
+        (ends(i64::MIN), ends(i64::MAX)),
+        (ends(i64::MAX).add_days(-4000), ends(i64::MAX)),
+        (ends(i64::MAX).add_days(-20), ends(i64::MAX)),
+        (ends(i64::MIN), ends(i64::MIN).add_days(4000)),
+    ] {
+        let harness = drawn(vec2(600.0, 300.0), move |ui| {
+            let _ = LineChart::new("l", "Line")
+                .series(LineSeries::new("a", "Alpha", [(first, 1.0), (last, 2.0)]))
+                .show(ui);
+        });
+        assert_eq!(harness.query_all_by_role(Role::Image).count(), 2);
+    }
+}

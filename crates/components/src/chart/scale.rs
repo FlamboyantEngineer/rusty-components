@@ -284,7 +284,12 @@ fn boundaries(first: Date, last: Date, unit: TimeUnit) -> Vec<Date> {
             let mut date = first.add_days(i64::from((7 - first.weekday()) % 7));
             while date <= last && dates.len() < 4000 {
                 push(&mut dates, date);
-                date = date.add_days(7);
+                let next = date.add_days(7);
+                // Dates stop at the last one there is.
+                if next <= date {
+                    break;
+                }
+                date = next;
             }
         }
         TimeUnit::Month | TimeUnit::Quarter => {
@@ -298,13 +303,23 @@ fn boundaries(first: Date, last: Date, unit: TimeUnit) -> Vec<Date> {
             });
             while date <= last && dates.len() < 4000 {
                 push(&mut dates, date);
-                date = date.month_start(months);
+                let next = date.month_start(months);
+                if next <= date {
+                    break;
+                }
+                date = next;
             }
         }
         TimeUnit::Year(step) => {
             let (year, _, _) = first.ymd();
-            let mut start = year.div_euclid(step) * step;
-            while let Some(date) = Date::new(start, 1, 1) {
+            // Counted wider than a year, which the steps can pass at either end of the calendar.
+            let step = i64::from(step);
+            let mut start = i64::from(year).div_euclid(step) * step;
+            if start < i64::from(i32::MIN) {
+                start += step;
+            }
+            let january = |year: i64| Date::new(i32::try_from(year).ok()?, 1, 1);
+            while let Some(date) = january(start) {
                 if date > last || dates.len() >= 4000 {
                     break;
                 }
