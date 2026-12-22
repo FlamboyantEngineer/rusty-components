@@ -84,6 +84,9 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   cut and paste act at the selection. egui's clipboard carries text: a paste of the text this
   editor last copied keeps its blocks and marks; other text pastes one paragraph per line,
   verbatim inside code.
+- **3.6** A composition ends with the text it shows, as a browser commits it, when focus leaves the
+  document, when the editor turns read-only or disabled, and when a press moves the caret, which
+  the input method is told of. The editor then takes typing and keys as before.
 
 ## RC-RICH-TEXT-EDITOR-4 Field behaviour
 

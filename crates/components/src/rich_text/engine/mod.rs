@@ -429,6 +429,21 @@ impl Engine {
         self.edit(fonts, now, Editor::cancel_composition)
     }
 
+    /// Ends the composition, keeping the text it shows, as a browser does when focus leaves or
+    /// the caret moves (RC-RICH-TEXT-EDITOR-3.6).
+    pub(crate) fn end_composition(&mut self, fonts: &mut FontsView<'_>, now: Duration) -> Changed {
+        if !self.composing() {
+            return Changed::default();
+        }
+        let bound: Command = canvist::core::command(|state| {
+            state.change(canvist::core::EditKind::Composition, |tr| {
+                tr.set_composition(None);
+                Ok(true)
+            })
+        });
+        self.edit(fonts, now, |editor, env| editor.run(&bound, env))
+    }
+
     /// Whether an input method composition is running.
     pub(crate) fn composing(&self) -> bool {
         self.editor.state().composition().is_some()
