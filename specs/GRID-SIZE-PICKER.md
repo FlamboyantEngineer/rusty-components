@@ -13,7 +13,8 @@ Not ported: right-to-left mirroring of Left and Right.
   `min` (5 by 5) and at most `max` (10 by 10); bounds are 1 to 100. Cells up to the preview are
   drawn in the accent tint with an accent border.
 - **1.3** Hovering a cell previews its size; a press chooses it (`selected`). `enabled(false)`
-  dims the grid and ignores presses and keys; `auto_focus` focuses the first cell once.
+  dims the grid and ignores presses and keys; `auto_focus` focuses the first cell when
+  the picker comes to show. A picker shown again after it was away starts at 1 by 1.
 
 ## RC-GRID-SIZE-PICKER-2 Keyboard
 

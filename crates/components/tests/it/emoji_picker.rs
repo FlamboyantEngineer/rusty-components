@@ -748,6 +748,36 @@ fn keys_on_the_tabs_keep_the_focus() {
     }
 }
 
+// RC-EMOJI-PICKER-3.1, RC-EMOJI-PICKER-3.2: a picker shown again after it was away starts
+// without the last search and focuses its search field again.
+#[test]
+fn a_picker_starts_afresh_when_shown_again() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(360.0, 420.0))
+        .build_ui_state(
+            |ui, shown: &mut bool| {
+                if *shown {
+                    let _ = EmojiPicker::new("again").auto_focus(true).show(ui);
+                }
+            },
+            true,
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .type_text("cat");
+    harness.run();
+    assert!(harness.query_all_by_role(Role::Tab).next().is_none());
+    *harness.state_mut() = false;
+    harness.run_steps(4);
+    *harness.state_mut() = true;
+    harness.run();
+    assert!(harness.query_all_by_role(Role::Tab).next().is_some());
+    let search = harness.get_by_role_and_label(Role::SearchInput, "Search emoji");
+    assert_eq!(search.value().unwrap_or_default(), "");
+    assert!(search.is_focused());
+}
+
 // RC-EMOJI-PICKER-5.1: two regional letters that name no country draw as text, and a black flag
 // with tags that name no region as the plain flag, instead of stopping the shaper.
 #[test]

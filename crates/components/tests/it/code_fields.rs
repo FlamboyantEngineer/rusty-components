@@ -577,3 +577,33 @@ fn translucent_swatches_are_told_apart() {
         assert_eq!(selected("Second"), Some(false), "{colors:?}");
     }
 }
+
+// RC-GRID-SIZE-PICKER-1.3: a picker shown again after it was away starts afresh, with
+// `auto_focus` on its first cell.
+#[test]
+fn a_grid_size_picker_starts_afresh_when_shown_again() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (shown, preview): &mut (bool, GridSize)| {
+            if *shown {
+                *preview = GridSizePicker::new().auto_focus(true).show(ui).preview;
+            }
+        },
+        (true, GridSize::new(1, 1)),
+    );
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(harness.state().1, GridSize::new(2, 2));
+    harness.state_mut().0 = false;
+    harness.run_steps(4);
+    harness.state_mut().0 = true;
+    harness.run();
+    assert_eq!(harness.state().1, GridSize::new(1, 1));
+    assert!(
+        harness
+            .query_all_by_role(Role::Cell)
+            .any(|cell| cell.is_focused())
+    );
+}

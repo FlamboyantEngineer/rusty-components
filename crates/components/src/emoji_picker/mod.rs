@@ -256,6 +256,8 @@ struct PickerMemory {
     viewport: f32,
     max_offset: f32,
     focused_once: bool,
+    /// The pass it last drew in.
+    pass: u64,
     /// The offered emoji and the tabs while what they come from stays the same.
     lists: Option<Arc<Lists>>,
     found: Option<Arc<Found>>,
@@ -1395,6 +1397,17 @@ fn message(ui: &mut Ui, id: Id, theme: &Theme, text: &str) {
 
 fn load_memory(ui: &Ui, id: Id) -> PickerMemory {
     let mut state: PickerMemory = memory::load(ui.ctx(), id).unwrap_or_default();
+    let pass = ui.ctx().cumulative_pass_nr();
+    if state.pass + 1 < pass {
+        // It was away: a new picker, but for what the reader chose (RC-EMOJI-PICKER-3.2).
+        state = PickerMemory {
+            recent: state.recent,
+            tone: state.tone,
+            lists: state.lists,
+            ..PickerMemory::default()
+        };
+    }
+    state.pass = pass;
     if state.recent.is_empty()
         && let Some(recent) = memory::load_kept(ui.ctx(), id.with("recent"))
     {

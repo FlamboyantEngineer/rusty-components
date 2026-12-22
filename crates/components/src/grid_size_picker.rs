@@ -67,6 +67,8 @@ struct Memory {
     focused: GridSize,
     /// Focus is to go to the focused cell (`autoFocus`, or a key moved it).
     focus: bool,
+    /// The pass it last drew in.
+    pass: u64,
 }
 
 /// Chooses a number of rows and columns, as for a new table, as ui-components' `GridSizePicker`
@@ -143,7 +145,7 @@ impl GridSizePicker {
         self
     }
 
-    /// Focuses the first cell the first time the picker shows.
+    /// Focuses the first cell each time the picker comes to show.
     pub fn auto_focus(mut self, auto_focus: bool) -> Self {
         self.auto_focus = auto_focus;
         self
@@ -166,11 +168,18 @@ impl GridSizePicker {
         );
         let cell_id = |size: GridSize| id.with(("cell", size.rows, size.columns));
         let first = GridSize::new(1, 1);
-        let mut memory = ui.data(|data| data.get_temp(id)).unwrap_or(Memory {
-            preview: first,
-            focused: first,
-            focus: self.auto_focus,
-        });
+        // One that was away starts afresh (RC-GRID-SIZE-PICKER-1.3).
+        let pass = ui.ctx().cumulative_pass_nr();
+        let mut memory = ui
+            .data(|data| data.get_temp::<Memory>(id))
+            .filter(|memory| memory.pass + 1 >= pass)
+            .unwrap_or(Memory {
+                preview: first,
+                focused: first,
+                focus: self.auto_focus,
+                pass,
+            });
+        memory.pass = pass;
         // Bounds that shrink clamp the preview and the focused cell for good.
         memory.preview = memory.preview.clamp_to(self.max);
         memory.focused = memory.focused.clamp_to(self.max);
