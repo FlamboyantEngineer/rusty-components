@@ -406,3 +406,20 @@ fn named_items_drop_unnamed_tiles_and_place_new_ones_below() {
     let d = harness.get_by_role_and_label(Role::Group, "Tile D").rect();
     assert!(d.top() > c.bottom());
 }
+
+#[test]
+fn stored_rows_past_the_limit_are_held_to_it() {
+    // RC-DASHBOARD-GRID-1.2: a stored layout with rows near the largest number, and a tile a
+    // million rows tall in edit mode, draw.
+    for layout in [
+        vec![item("a", 0, u32::MAX, 1, 1), item("b", 0, 0, 1, 1)],
+        vec![item("a", 0, 0, 1, u32::MAX), item("b", 0, 1, 1, 1)],
+        vec![item("a", 0, 0, 1, 1_000_000), item("b", 1, 0, 1, 1)],
+    ] {
+        let mut harness = grid(Desk { layout, ..desk() });
+        harness.run();
+        harness.get_by_role_and_label(Role::Group, "Tile A");
+        harness.get_by_role_and_label(Role::Group, "Tile B");
+        assert!(harness.output().shapes.len() < 2_000);
+    }
+}

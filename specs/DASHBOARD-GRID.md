@@ -28,7 +28,8 @@ tile menu's Remove is always offered while editable).
 - **1.2** With `items`, the layout only places the tiles `items` names: a placed tile it does not
   name is left out, and a named tile without a place takes its `fallback` place (else the whole
   width, two rows high) below the last row of the settled placed tiles. The grid shows the layout
-  normalised: each tile at least one cell and kept inside the columns, the first of repeated ids
+  normalised: each tile at least one cell and kept inside the columns, starting no lower than row
+  10,000 and spanning at most 10,000 rows, the first of repeated ids
   kept, and overlapping tiles settled in reading order, each moving down just below a tile settled
   before it.
 

@@ -17,7 +17,7 @@ pub use layout::{
 
 use crate::{
     Glyph, MenuEntry,
-    common::{drag_dropped, focus_visible, paint_focus_halo},
+    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo},
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
@@ -318,7 +318,7 @@ impl<'a> DashboardGrid<'a> {
             order.push(item);
         }
 
-        let rows = shown.iter().map(|item| item.y + item.h).max().unwrap_or(0);
+        let rows = shown.iter().map(DashboardItem::bottom).max().unwrap_or(0);
         let step = vec2((width + GAP) / shown_columns as f32, self.row_height + GAP);
         let height = if rows == 0 {
             0.0
@@ -497,7 +497,7 @@ impl Run<'_> {
                 outer.left_top(),
             ];
             let stroke = Stroke::new(1.0, self.theme.border_strong());
-            painter.extend(egui::Shape::dashed_line(&corners, stroke, 3.0, 3.0));
+            painter.extend(dashed_line(ui.clip_rect(), &corners, stroke, 3.0, 3.0));
         }
 
         // The tile's own Ui is its group and a context menu target, under its handles and content
@@ -632,7 +632,7 @@ impl Run<'_> {
         let mut next = origin.clone();
         if kind == DashboardTileAction::Move {
             next.x = add(origin.x, dx, 0, self.columns.saturating_sub(origin.w));
-            next.y = add(origin.y, dy, 0, u32::MAX / 2);
+            next.y = add(origin.y, dy, 0, layout::MAX_ROWS);
         } else {
             let widest = self.columns.saturating_sub(origin.x).max(1);
             next.w = add(origin.w, dx, tile.min_columns.min(widest), widest);
