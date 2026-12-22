@@ -45,8 +45,9 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **3.1** A trigger button (with a chevron when labelled) toggles the menu under it; the trigger
   draws selected while the menu is open.
 - **3.2** Choosing a row, by a click, Enter or Space, reports it once and closes the menu with every
-  menu it opened from. A click outside and Escape close it too. A press on a disabled row, a
-  heading or a separator chooses nothing and leaves the menu open.
+  menu it opened from. A click outside, Escape, Tab past its rows and the trigger scrolling out of
+  sight (RC-OVERLAY-1.7) close it too. A press on a disabled row, a heading or a separator chooses
+  nothing and leaves the menu open.
 - **3.3** A submenu row ends in a chevron and opens its menu beside it while hovered.
   Long submenus scroll within the larger span above or below the row, so they can open on
   either side without hiding the parent when there is room beside it. A disabled submenu row opens

@@ -77,7 +77,9 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   the trigger opens it against the trigger with focus in the search field, flush with the
   panel's border; choosing, Escape or a press outside closes it and focus returns to the
   trigger. The popover is then the dialog, named like the picker.
-- **3.2** `auto_focus` focuses the search field the first time an inline picker shows; without
+- **3.2** A picker shown again after it was away, in its popover or inline, starts afresh: no
+  query, the first tab, no preview; the recently used emoji and the skin tone stay.
+  `auto_focus` focuses the search field each time an inline picker comes to show; without
   it the picker moves no focus.
 
 ## RC-EMOJI-PICKER-4 Emoji data
@@ -105,7 +107,9 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   Color Emoji, Segoe UI Emoji, Noto Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels
   (found with fontdb once; the file is mapped for each glyph it shapes or draws, not copied), and
   an emoji is drawn when the font shapes its text (without variation selectors) to one glyph
-  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash. The native
+  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash; two regional
+  letters that are no flag of the emoji data stay text, and a black flag with unknown tags is
+  the plain one. The native
   availability check excludes monochrome letters in mixed fonts such as Segoe UI Emoji.
   On the web it is
   the browser's emoji font stack, drawn on an offscreen canvas, and an emoji is drawn when

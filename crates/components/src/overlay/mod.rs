@@ -885,6 +885,79 @@ fn follow_focus(ui: &Ui, id: Id) {
     }
 }
 
+/// What an [`abandoned`] popup knew of the keyboard in the pass before.
+#[derive(Clone, Copy)]
+struct Watched {
+    pass: u64,
+    focused: Option<Id>,
+    /// Tab was pressed since focus last moved.
+    tabbed: bool,
+}
+
+/// Whether the keyboard moved, since the pass before, to a widget that is neither one of `own`
+/// nor on one of the popup's foreground `layers` (its own first). Focus that was elsewhere when
+/// the popup opened has not left it. `by_tab` counts only a move made with Tab: a menu, whose
+/// host may focus the row it opened on. Call it once in each pass the popup is open.
+pub(crate) fn focus_moved_out(ctx: &Context, layers: &[Id], own: &[Id], by_tab: bool) -> bool {
+    let Some(popup) = layers.first() else {
+        return false;
+    };
+    let pass = ctx.cumulative_pass_nr();
+    let key = popup.with("keyboard");
+    let focused = ctx.memory(egui::Memory::focused);
+    let before = ctx
+        .data(|data| data.get_temp::<Watched>(key))
+        .filter(|watched| watched.pass + 1 >= pass);
+    let layer = focused.and_then(|focused| Some(ctx.read_response(focused)?.layer_id));
+    let tabbed = ctx.input(|input| input.key_pressed(Key::Tab))
+        || before.is_some_and(|watched| watched.tabbed);
+    let moved = before.is_some_and(|watched| watched.focused != focused);
+    // Focus asked for this pass is on a widget not drawn yet: look again next pass.
+    let unknown = focused.is_some() && layer.is_none();
+    let settled = moved && focused.is_some() && !unknown;
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            key,
+            Watched {
+                pass,
+                focused: match before {
+                    Some(watched) if unknown => watched.focused,
+                    _ => focused,
+                },
+                tabbed: tabbed && !settled,
+            },
+        );
+    });
+    let inside = |layer: LayerId| layer.order == Order::Foreground && layers.contains(&layer.id);
+    settled
+        && (tabbed || !by_tab)
+        && layer.is_some_and(|layer| !inside(layer))
+        && focused.is_some_and(|focused| !own.contains(&focused))
+}
+
+/// Whether `trigger` is drawn wholly outside what its Ui shows, such as scrolled away.
+pub(crate) fn out_of_sight(trigger: &Response) -> bool {
+    trigger.rect.is_positive() && !trigger.interact_rect.is_positive()
+}
+
+/// Whether an open list or calendar of a field closes by itself (RC-OVERLAY-1.7): the keyboard
+/// went to a widget that is neither `own` nor on the popup's `layers`, or `trigger` is out of
+/// sight. The value says whether the keyboard was in the popup, so that it belongs on the
+/// trigger now. Call it once in each pass the popup is open.
+pub(crate) fn abandoned(trigger: &Response, layers: &[Id], own: &[Id]) -> Option<bool> {
+    let ctx = &trigger.ctx;
+    if focus_moved_out(ctx, layers, own, false) {
+        ctx.request_repaint();
+        return Some(false);
+    }
+    out_of_sight(trigger).then(|| {
+        ctx.request_repaint();
+        ctx.memory(egui::Memory::focused)
+            .and_then(|focused| ctx.read_response(focused))
+            .is_some_and(|response| layers.contains(&response.layer_id.id))
+    })
+}
+
 /// Paints the panel's title row: strong text at `font_size`, an optional close button at the end.
 /// Returns whether the close button was clicked.
 pub(crate) fn title_row(

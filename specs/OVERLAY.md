@@ -24,6 +24,12 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   rather than leave the screen.
 - **1.6** A panel above its anchor, or centred on it, whose content grows or shrinks is drawn at its
   new place in the same frame: its foot stays at the anchor.
+- **1.7** The list, calendar or picker a field opens and a dropdown menu's or select's menu close
+  once the keyboard moves to a widget that is neither the trigger nor in them, as Tab past their
+  last stop does; that widget keeps the focus. A menu closes this way only for Tab. They, a
+  combobox's list and a non-modal popover also close once their trigger has scrolled wholly out of
+  sight; a field whose popup held the keyboard then takes it back on its trigger. Focus that was
+  elsewhere when the popup opened, as after a press on the trigger, does not close it.
 
 ## RC-OVERLAY-2 Escape
 

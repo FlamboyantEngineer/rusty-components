@@ -45,7 +45,8 @@ open state and locales other than English.
 - **2.4** The inputs follow the format: one hex input named "Hex color" for `hex`, else one per
   channel (Red, Green and Blue; Hue, Saturation and Lightness; Hue, Saturation and Brightness),
   each under its initial, then Alpha while the picker offers opacity, where the hex input is
-  labelled `#`. The arrow keys up and down step a channel by 1 (alpha by 1%), and a typed value
+  labelled `#`. The hue reads with `°` and percentages with `%`; a typed value may leave the sign
+  out, and the hue takes `deg` too. The arrow keys up and down step a channel by 1 (alpha by 1%), and a typed value
   sets it on Enter or when focus leaves. The hex input reads any color text the field reads (4.1)
   and never changes the alpha; text that is no color stays, marked invalid, and the field reports
   "Enter a color, such as #3366ff." until it is corrected or the picker closes; empty text puts
@@ -80,5 +81,6 @@ open state and locales other than English.
   optional value, other text leaves it and the field reports "Enter a color, such as #3366ff."
   (empty text in a required field: the required message). Enter or focus leaving ends typing and
   commits; text that is no color, or empty text in a required field, puts back the value typing
-  started from, and the input shows the value in its format. Escape puts back the value typing
-  started from.
+  started from, and the input shows the value in its format. Escape after typing puts back the
+  value typing started from, without a commit, and keeps focus in the input; without typed text
+  it is not the field's, so focus leaves.

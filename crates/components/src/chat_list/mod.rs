@@ -19,6 +19,7 @@ pub use model::{
 use row::{MIN_HEIGHT, PAD_X, RowPaint, paint_row, row_height, row_label, time_text, veil};
 
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::relative_time::Clock;
 use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
 use crate::{
     EmptyState, Glyph, ListLoading, Menu, SearchField, Skeleton, SkeletonShape, Spinner, strings,
@@ -104,7 +105,7 @@ pub struct ChatList<'a> {
     context_menu: Option<ContextMenuFn<'a>>,
     has_context_menu: Option<HasMenuFn<'a>>,
     now: f64,
-    utc_offset_minutes: i32,
+    clock: Clock,
     fallback_after_days: u32,
     height: Option<f32>,
 }
@@ -133,7 +134,7 @@ impl<'a> ChatList<'a> {
             context_menu: None,
             has_context_menu: None,
             now: 0.0,
-            utc_offset_minutes: 0,
+            clock: Clock::Fixed(0),
             fallback_after_days: 7,
             height: None,
         }
@@ -231,7 +232,14 @@ impl<'a> ChatList<'a> {
 
     /// The reader's clock, this many minutes east of UTC.
     pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.utc_offset_minutes = minutes;
+        self.clock = Clock::Fixed(i64::from(minutes) * 60);
+        self
+    }
+
+    /// The reader's time zone, in place of a fixed offset, so a time from the other half of the
+    /// year keeps its own hour and day.
+    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
+        self.clock = Clock::Zone(time_zone);
         self
     }
 
@@ -596,7 +604,7 @@ impl ChatList<'_> {
                             let time = time_text(
                                 conversation,
                                 self.now,
-                                self.utc_offset_minutes,
+                                &self.clock,
                                 self.fallback_after_days,
                             );
                             let label = row_label(conversation, time.as_deref());

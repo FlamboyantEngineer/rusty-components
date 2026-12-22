@@ -334,7 +334,7 @@ impl<'a> CommandPalette<'a> {
                 let frame = crate::overlay::panel_frame(&theme, Margin::ZERO);
                 let drawn = frame
                     .show(&mut child, |ui| {
-                        ui.set_width(width - 2.0);
+                        ui.set_width((width - 2.0).max(0.0));
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         if let Some(title) = titles.last() {
                             back |= page_row(ui, &theme, title);

@@ -149,3 +149,31 @@ fn required() {
     let harness = field(None, |field| field.required(true));
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
 }
+
+// RC-TIME-ZONE-FIELD-1.2: each zone is listed once, under the name the database keeps; an older
+// name still finds it, and a stored one still shows.
+#[test]
+fn older_names_find_the_zone_that_replaced_them() {
+    let names = rusty_components::time_zone_names();
+    for (older, kept) in [
+        ("Asia/Calcutta", "Asia/Kolkata"),
+        ("Asia/Katmandu", "Asia/Kathmandu"),
+        ("Australia/ACT", "Australia/Sydney"),
+        ("Europe/Kiev", "Europe/Kyiv"),
+    ] {
+        assert!(names.iter().any(|name| name == kept), "{kept}");
+        assert!(!names.iter().any(|name| name == older), "{older}");
+    }
+    // A country's own name is no older name.
+    assert!(names.iter().any(|name| name == "Europe/Vatican"));
+
+    let mut harness = field(None, |field| field.reference_time(JULY));
+    open(&mut harness);
+    harness.get_by_label("Filter Zone").type_text("calcutta");
+    harness.run();
+    assert_eq!(options(&harness), ["Asia/Kolkata GMT+05:30"]);
+
+    let harness = field(Some("Europe/Kiev"), |field| field.reference_time(JULY));
+    assert_eq!(trigger_text(&harness), "Europe/Kiev");
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+}

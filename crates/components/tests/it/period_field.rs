@@ -4,7 +4,7 @@
 use egui::{Key, Role};
 use egui_kittest::{
     Harness,
-    kittest::{NodeT as _, Queryable as _},
+    kittest::{By, NodeT as _, Queryable as _},
 };
 use rusty_components::{Date, PeriodField, ValidationStatus, Validity};
 
@@ -235,4 +235,55 @@ fn locked_fields() {
 fn required() {
     let harness = field(None, month, |field| field.required(true));
     assert_eq!(harness.state().validity, [Validity::ValueMissing]);
+}
+
+fn focused(harness: &Harness<'_, State>) -> Option<String> {
+    harness
+        .query_all(By::new())
+        .find(egui_kittest::Node::is_focused)
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-PERIOD-FIELD-1.2, RC-PERIOD-FIELD-1.3: the keys stop at the bounds and keep the focus; a
+// chosen period beyond the bounds still has a way back to them.
+#[test]
+fn keys_stay_within_the_bounds() {
+    let mut harness = field(Some("2026-11"), month, |field| {
+        field.min_value("2026-02").max_value("2026-11")
+    });
+    open(&mut harness);
+    for key in [Key::ArrowRight, Key::ArrowDown, Key::End] {
+        harness.key_press(key);
+        harness.run();
+        harness.run();
+        assert_eq!(focused(&harness).as_deref(), Some("November 2026"));
+    }
+    harness.key_press(Key::Home);
+    harness.run();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("February 2026"));
+
+    let mut harness = field(Some("2031-05"), month, |field| {
+        field.min_value("2026-02").max_value("2026-11")
+    });
+    open(&mut harness);
+    assert_eq!(focused(&harness).as_deref(), Some("May 2031"));
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("November 2026"));
+}
+
+// RC-PERIOD-FIELD-1.3: a year field reads the year of a bound given as a month.
+#[test]
+fn a_year_is_bounded_by_a_month() {
+    let mut harness = field(Some("2020"), year, |field| {
+        field.min_value("2026-03").max_value("2027-01")
+    });
+    harness.run();
+    assert_eq!(harness.state().validity, [Validity::RangeUnderflow]);
+    open(&mut harness);
+    harness.state_mut().value = Some("2028".to_owned());
+    harness.run();
+    assert_eq!(harness.state().validity, [Validity::RangeOverflow]);
 }

@@ -100,6 +100,7 @@ mod glyphs;
 #[cfg(feature = "canvas")]
 mod image_hotspots;
 mod layouts;
+mod leaving;
 mod lists;
 #[cfg(feature = "conversation")]
 mod markdown;

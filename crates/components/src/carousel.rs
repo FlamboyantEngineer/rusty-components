@@ -367,10 +367,7 @@ impl<'a> Carousel<'a> {
                                 carousel_step(index, true, per_move, count, per_page, false)
                             };
                         } else {
-                            ui.ctx()
-                                .request_repaint_after(std::time::Duration::from_secs_f64(
-                                    due - now,
-                                ));
+                            crate::common::repaint_after_seconds(ui.ctx(), due - now);
                         }
                     } else if rotating {
                         // Paused: every slide gets a whole interval once rotation resumes.
@@ -414,7 +411,9 @@ impl<'a> Carousel<'a> {
                     let corner = CornerRadius::from(tokens.radius);
                     ui.painter().rect_filled(viewport, corner, theme.surface());
                     let inner = viewport.shrink(1.0);
-                    let column = (inner.width() - (per_page - 1) as f32) / per_page as f32; // column-gap: 1px
+                    // `column-gap: 1px`; a panel dragged closed leaves less than the gaps.
+                    let column =
+                        ((inner.width() - (per_page - 1) as f32) / per_page as f32).max(0.0);
                     let offset = state.swipe.unwrap_or(0.0);
                     if state.visited.len() != count {
                         state.visited.resize(count, false);

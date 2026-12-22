@@ -179,9 +179,14 @@ pub(crate) fn ask_for_keyboard(ui: &Ui, rect: Rect, purpose: IMEPurpose) {
 /// The most characters one input method event deletes in a control of a few characters.
 const MAX_DELETED: usize = 64;
 
-/// This frame's events for such a control: text the input method commits as typed text, and its
-/// deletions before the caret as Backspace presses, which is how a phone's keyboard may send them.
+/// This frame's events for such a control, as [`as_typed`] reads them.
 pub(crate) fn typed_events(ui: &Ui) -> Vec<Event> {
+    ui.input(|input| as_typed(&input.events))
+}
+
+/// `events` with text the input method commits as typed text, and its deletions before the caret as
+/// Backspace presses, which is how a phone's keyboard may send them.
+pub(crate) fn as_typed(events: &[Event]) -> Vec<Event> {
     let backspace = Event::Key {
         key: Key::Backspace,
         physical_key: None,
@@ -189,20 +194,18 @@ pub(crate) fn typed_events(ui: &Ui) -> Vec<Event> {
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     };
-    let mut events = Vec::new();
-    ui.input(|input| {
-        for event in &input.events {
-            match event {
-                Event::Ime(ImeEvent::Commit(text)) => events.push(Event::Text(text.clone())),
-                Event::Ime(ImeEvent::DeleteSurrounding { before_chars, .. }) => {
-                    let count = (*before_chars).min(MAX_DELETED);
-                    events.extend(std::iter::repeat_n(backspace.clone(), count));
-                }
-                _ => events.push(event.clone()),
+    let mut typed = Vec::new();
+    for event in events {
+        match event {
+            Event::Ime(ImeEvent::Commit(text)) => typed.push(Event::Text(text.clone())),
+            Event::Ime(ImeEvent::DeleteSurrounding { before_chars, .. }) => {
+                let count = (*before_chars).min(MAX_DELETED);
+                typed.extend(std::iter::repeat_n(backspace.clone(), count));
             }
+            _ => typed.push(event.clone()),
         }
-    });
-    events
+    }
+    typed
 }
 
 /// Where focus goes when the item `lost` left the group: the nearest usable item of `keys` to its

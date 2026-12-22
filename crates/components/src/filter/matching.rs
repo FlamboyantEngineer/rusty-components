@@ -81,6 +81,7 @@ fn real_day(text: &str) -> Option<Date> {
 
 /// The day a record's text falls on: an instant's day in `zone`, else the written day.
 fn record_day(text: &str, zone: &jiff::tz::TimeZone) -> Option<Date> {
+    let text = text.trim();
     let day = real_day(text.get(..10)?)?;
     if text.len() == 10 {
         return Some(day);

@@ -316,3 +316,42 @@ fn a_new_search_key_clears_the_choice_and_searches_again() {
     harness.run();
     assert_eq!(harness.state().cancelled, 1);
 }
+
+#[test]
+fn the_picker_draws_at_any_width() {
+    // RC-ASSET-PICKER-1.1: also in a side panel dragged closed.
+    let results = catalog();
+    let mut harness = Harness::new_ui_state(
+        move |ui, width: &mut u8| {
+            let size = egui::vec2(f32::from(*width), 300.0);
+            let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                let _ = AssetPicker::new("Insert an image")
+                    .results(&results)
+                    .state(AssetSearchState::Ready)
+                    .show(ui);
+            });
+        },
+        60_u8,
+    );
+    for width in (0..60).rev() {
+        *harness.state_mut() = width;
+        harness.run_steps(2);
+    }
+    harness.get_by_role_and_label(Role::Group, "Insert an image");
+}
+
+#[test]
+fn a_delay_without_end_never_searches() {
+    // RC-ASSET-PICKER-1.1
+    for delay in [f64::INFINITY, f64::MAX, f64::NAN] {
+        let mut harness = picker(Owner { delay, ..owner() });
+        harness.run_steps(2);
+        harness.get_by_label("Search images").focus();
+        harness.run_steps(2);
+        harness.get_by_label("Search images").type_text("a");
+        harness.run_steps(8);
+        let searches = harness.state().searches.len();
+        assert_eq!(searches, if delay.is_nan() { 2 } else { 1 }, "{delay}");
+    }
+}

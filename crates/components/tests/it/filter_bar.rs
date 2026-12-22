@@ -126,6 +126,8 @@ fn dates_fall_on_their_day_in_the_time_zone() {
     let utc = FilterMatcher::new(std::slice::from_ref(&on), &fields).time_zone("UTC");
     assert!(!utc.matches(|_| text("2024-03-02T23:30:00Z")));
     assert!(utc.matches(|_| text("2024-03-03 morning")));
+    assert!(utc.matches(|_| text(" 2024-03-03")));
+    assert!(tokyo.matches(|_| text("\t2024-03-02T23:30:00Z ")));
     let range = condition(
         "due",
         FilterOperator::Between,

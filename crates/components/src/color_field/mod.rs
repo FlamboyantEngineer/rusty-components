@@ -14,10 +14,13 @@ use rusty_theme::{Theme, Weight};
 use crate::{
     FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     color_swatch::paint_swatch,
-    common::{focus_visible, galley},
+    common::{
+        focus_visible, galley,
+        keys::{CommitRule, commit_keys},
+    },
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::Float,
+    overlay::{Float, abandoned},
     picker::popup_frame,
     strings,
 };
@@ -73,6 +76,10 @@ struct Memory {
     hex_issue: bool,
     /// With typing: the typed text, and the value the typing started from.
     typed: Option<(String, Option<String>)>,
+    /// With typing: the text input had focus last pass.
+    input_focused: bool,
+    /// An input method composition is open in the text input.
+    composing: bool,
     /// The validation mode has let the validation show.
     shown: bool,
 }
@@ -474,6 +481,14 @@ impl<'a> ColorField<'a> {
             } else if pressed_outside && outcome.open_changed.is_none() {
                 memory.open = false;
                 outcome.open_changed = Some(false);
+            } else if outcome.open_changed.is_none()
+                && let Some(refocus) =
+                    abandoned(&opener, &[id.with("popover")], &[opener.id, control_id])
+            {
+                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
+                memory.open = false;
+                outcome.open_changed = Some(false);
+                focus_trigger = refocus;
             }
         }
         if outcome.open_changed == Some(false) {
@@ -605,6 +620,32 @@ impl<'a> ColorField<'a> {
         let name = strings::color_picker(&self.options.label);
         button.widget_info(|| WidgetInfo::labeled(Role::Button, editable, &name));
 
+        // Escape puts back the value the typing started from and keeps focus. egui drops focus on
+        // Escape before the pass, so it counts against the last pass's focus.
+        let typing = memory.input_focused || ui.memory(|m| m.has_focus(control_id));
+        let keys = commit_keys(
+            ui,
+            typing,
+            &mut memory.composing,
+            CommitRule {
+                plain_escape: true,
+                ..CommitRule::default()
+            },
+        );
+        if keys.escape
+            && memory.input_focused
+            && !memory.open
+            && editable
+            && let Some((_, start)) = memory.typed.take()
+        {
+            if *self.value != start {
+                *self.value = start;
+                outcome.changed = true;
+            }
+            ui.memory_mut(|m| m.request_focus(control_id));
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        }
+
         let shown = match &*self.value {
             Some(text) => display_text(text, format, self.allows_transparency),
             None => String::new(),
@@ -655,35 +696,19 @@ impl<'a> ColorField<'a> {
             }
         });
         if response.has_focus() && editable {
-            let (enter, escape) = ui.input(|input| {
-                (
-                    input.key_pressed(Key::Enter),
-                    input.key_pressed(Key::Escape) && !memory.open,
-                )
-            });
-            if text != before || memory.typed.is_some() || enter || escape {
+            if text != before || memory.typed.is_some() || keys.enter {
                 let start = memory
                     .typed
                     .as_ref()
                     .map_or_else(|| self.value.clone(), |(_, start)| start.clone());
-                if escape {
-                    // Escape puts back the value the typing started from.
-                    if *self.value != start {
-                        *self.value = start;
-                        outcome.changed = true;
-                    }
-                    memory.typed = None;
-                    ui.memory_mut(|m| m.request_focus(control_id));
+                if text != before {
+                    self.apply_typed(&text, outcome);
+                }
+                if keys.enter {
+                    self.end_typing(memory, &text, start, outcome);
+                    outcome.committed = true;
                 } else {
-                    if text != before {
-                        self.apply_typed(&text, outcome);
-                    }
-                    if enter {
-                        self.end_typing(memory, &text, start, outcome);
-                        outcome.committed = true;
-                    } else {
-                        memory.typed = Some((text.clone(), start));
-                    }
+                    memory.typed = Some((text.clone(), start));
                 }
             }
         } else if let Some((typed, start)) = memory.typed.take() {
@@ -691,6 +716,7 @@ impl<'a> ColorField<'a> {
             self.end_typing(memory, &typed, start, outcome);
             outcome.committed = true;
         }
+        memory.input_focused = response.has_focus();
         (response, rect, button)
     }
 

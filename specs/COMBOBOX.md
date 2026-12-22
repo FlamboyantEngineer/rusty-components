@@ -36,17 +36,19 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   the icon comes 8 px before the label, the description sits under the label in the small muted
   type. The highlighted row takes the hover fill; the selected row's label takes the accent ink;
   a disabled row is faded and cannot be picked.
-- **2.2** `default_items` are filtered by the typed text (labels containing it, ignoring case;
-  sections left empty are dropped). `items` are shown as given, for a caller that filters them.
+- **2.2** `default_items` are filtered by the typed text (labels containing it, ignoring case and
+  accents; sections left empty are dropped). `items` are shown as given, for a caller that filters them.
   `input_value` holds the text outside the combobox.
 - **2.3** The list opens as the reader types (`MenuTrigger::Input`, the default), also on focus
-  (`Focus`), or only on Arrow Down, Arrow Up and the button (`Manual`). It closes when focus
-  leaves the input.
+  (`Focus`), or only on Arrow Down, Arrow Up and the button (`Manual`). Opened without typing, the
+  list of a single combobox starts at the chosen option, highlighted and in view. It closes when
+  focus leaves the input.
 - **2.4** Arrow Down and Arrow Up move the highlight over enabled options; Enter or a press picks
   the option, writes its label to the input and closes the list; Escape closes it. Tab with a
   highlighted option picks it.
 - **2.5** With `allows_custom_value`, typed text stays when the input loses focus or Escape
-  closes the list, and no option is chosen. Without it, the input goes back to the chosen label
+  closes the list, and no option is chosen: a value whose label the text no longer is becomes
+  `None`, reported as `Clear`. Without it, the input goes back to the chosen label
   or empties.
 - **2.6** An empty list still opens (unless `allows_empty_collection(false)`) and says "No
   results", or "Loading" while loading.
@@ -64,8 +66,10 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   reports the text in `created` and closes the list.
 - **3.3** `auto_highlight` highlights the first enabled row after each change of the text.
 - **3.4** `completes_inline` completes text typed at the end of the input with the rest of the
-  first matching label, selecting the added part and highlighting that option; deleting never
-  completes.
+  first label that starts with it, ignoring case and composition, and goes on, selecting the added
+  part and highlighting that option; an option the text spells out whole is highlighted when no
+  longer one is left. Every insertion completes, also one typed over the added part; deleting
+  never does, and text being composed waits for its commit.
 - **3.5** A chip draws its option's icon before its label.
 - **3.7** The combobox remembers the option of every id it picked, and `known_options` names
   chosen ids the suggestions do not list; a listed option names an id first.

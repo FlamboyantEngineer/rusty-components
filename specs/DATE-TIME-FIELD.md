@@ -29,8 +29,10 @@ month and year selects, the previous value line, restore and undo, `getDateState
   while the value is refused (1.4) or typed in part (5.3).
 - **1.4** `min_value` and `max_value` are read by their meaning: a day bounds a date and time from
   its start or to its end, a date and time bounds a date by its day. The calendar refuses days
-  outside them; a typed value outside them stays, invalid ("Choose a value on or after 3/10/2026."
-  or "… on or before …"). A range whose end precedes its start is invalid the same way.
+  outside them, and always those outside the years 1 to 9999, which no value can hold; a typed value outside them stays, invalid ("Choose a value on or after 3/10/2026."
+  or "… on or before …"). A minimum finer than the granularity is named by the first value the
+  field accepts (`09:30` in whole hours reads `10 AM`), or as written when the day has none left.
+  A range whose end precedes its start is invalid the same way.
 - **1.5** Required, `error` and `validation_mode` apply as in every field. A read-only field shows
   its segments and never opens the calendar; a disabled one also mutes them.
 
@@ -41,38 +43,46 @@ month and year selects, the previous value line, restore and undo, `getDateState
   its full date (`Tuesday, March 17, 2026`). Days of other months are muted, today is strong and
   underlined, the chosen day is filled, a range's inner days take the selected fill. The arrow
   keys move the focused day (by a day or a week), Page Up and Page Down by a month, Enter or a
-  press picks, and Escape or a press outside closes it. Picking a day closes it; in the date and
+  press picks, and Escape or a press outside closes it. Focus starts on the chosen day, else
+  today, moved into the bounds; the keys stop at the bounds, and Previous and Next are disabled
+  (still focusable) where no day within them is left. An unavailable day within the bounds takes
+  focus, so the keys walk past it, and refuses the pick. Picking a day closes it; in the date and
   time mode the day keeps the time typed, else midnight.
 - **2.2** The popover ends with quick actions: Today for a date and Now for a date and time (both
-  only with `now`, the clock, and disabled while the field would refuse their value), and Clear
+  only with `now`, the clock, and disabled while the field would refuse the value they would
+  write, cut to the granularity), and Clear
   unless the field is required (disabled without a value). Each sets its value, commits and
   closes.
 
 ## RC-DATE-TIME-FIELD-3 Availability and presets
 
 - **3.1** `unavailable(date)` refuses dates: the calendar does not pick them and a value on one is
-  invalid ("Choose an available date."); a range is refused when any day it spans is.
+  invalid ("Choose an available date."); a range is refused when either end or any day between
+  them is (of a range longer than 200 years, the ends and the first 200 years are asked for).
 - **3.2** `presets` are offered before the calendar as ghost buttons; one sets its value, commits
-  and closes. A preset the field would refuse is disabled.
+  and closes. A preset whose value, cut to the granularity, the field would refuse is disabled.
 
 ## RC-DATE-TIME-FIELD-4 Time and ranges
 
 - **4.1** `granularity` (`Hour`, `Minute`, the default, or `Second`) sets the smallest time
   segment; `hour_cycle` shows hours 1 to 12 with AM or PM (the default) or 00 to 23.
 - **4.3** A range picks its first day, then its last (either order); while the second is chosen
-  the days past an unavailable day from the first are disabled.
+  the days past an unavailable day from the first are disabled. Nothing else limits its length.
 - **4.6** The wheel over a time segment steps it, one step a notch. A time field ends with later
   and earlier buttons (out of the tab order) that step the time segment focused last, else the
   hour.
 
 ## RC-DATE-TIME-FIELD-5 Segments
 
-- **5.1** Digits typed into a segment fill it; it moves on once no further digit fits (`2` fills a
-  month, `15` a day, four digits a year). `a` or `p` sets the day period.
+- **5.1** Digits typed into a segment, of any script, fill it; it moves on once no further digit fits (`2` fills a
+  month, `15` a day, four digits a year), whatever number of keys one frame brings. A segment that
+  takes focus starts afresh: earlier digits do not join new ones. `a` or `p` sets the day period.
 - **5.2** The arrow keys step the focused segment, wrapping (the day within its month; the year
   stops at 1 and 9999); an empty segment starts from the clock's part. Left and Right move
-  between segments; Backspace removes the last digit.
+  between segments; Backspace removes the last digit, and on an empty segment moves to the one
+  before it.
 - **5.3** While some segments of a value are empty, the value stays the last one set and the field
-  reports "Finish entering the date."; a day past its month's end takes the month's last day.
+  reports "Finish entering the date."; a day past its month's end takes the month's last day,
+  which the day segment shows once the reader presses Enter or leaves the field.
 - **5.4** The focused segment of a field that can be edited asks for the on-screen keyboard. Text
   its input method commits counts as typed, and a deletion before the caret as Backspace.

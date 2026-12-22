@@ -4,7 +4,7 @@
 use egui::{Key, Role};
 use egui_kittest::{
     Harness,
-    kittest::{NodeT as _, Queryable as _},
+    kittest::{By, NodeT as _, Queryable as _},
 };
 use rusty_components::{Date, MultiDateField, ValidationStatus, Validity};
 
@@ -259,4 +259,57 @@ fn hide_tags() {
     let harness = field(&["2026-03-09"], |field| field.hide_tags(true));
     assert_eq!(tags(&harness), Vec::<String>::new());
     assert!(harness.query_by_label("Days off selected values").is_none());
+}
+
+// RC-MULTI-DATE-FIELD-1.3, RC-MULTI-DATE-FIELD-1.4: an empty field's tab stop is today, moved into
+// the bounds, and an unavailable day can hold it, so the days can be reached by keyboard.
+#[test]
+fn an_empty_field_is_reached_by_keyboard() {
+    for (min, start) in [
+        ("2026-03-05", "Thursday, March 5, 2026"),
+        ("2026-04-02", "Thursday, April 2, 2026"),
+        ("2026-03-02", "Thursday, March 5, 2026"),
+    ] {
+        let mut harness = field(&[], move |field| {
+            field
+                .min_value(min)
+                .unavailable(|date: Date| date.weekday() == 4)
+        });
+        for _ in 0..3 {
+            harness.key_press(Key::Tab);
+            harness.run();
+        }
+        let focused = harness
+            .query_all(By::new())
+            .find(egui_kittest::Node::is_focused)
+            .and_then(|node| node.accesskit_node().label());
+        assert_eq!(focused.as_deref(), Some(start), "from {min}");
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().value, Vec::<String>::new());
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().value.len(), 1, "from {min}");
+    }
+}
+
+// RC-MULTI-DATE-FIELD-1.4: the calendar stays in the years 1 to 9999 a date can be written in.
+#[test]
+fn the_calendar_stops_at_the_last_year() {
+    let harness = field(&["9999-12-31"], |field| field);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Saturday, January 1, 10000")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Next")
+            .accesskit_node()
+            .is_disabled()
+    );
 }

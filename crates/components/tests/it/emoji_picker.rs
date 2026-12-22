@@ -695,3 +695,101 @@ fn typed_letters_move_the_active_emoji() {
     harness.run();
     assert_eq!(active(&harness), "grinning face with smiling eyes");
 }
+
+// RC-EMOJI-PICKER-1.3: a picker in a side panel dragged closed draws at every width down to none.
+#[test]
+fn draws_at_any_width() {
+    let mut harness = Harness::new_ui_state(
+        |ui, width: &mut u8| {
+            let size = egui::vec2(f32::from(*width), 300.0);
+            let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                let _ = EmojiPicker::new("narrow").show(ui);
+            });
+        },
+        60_u8,
+    );
+    for width in (0..60).rev() {
+        *harness.state_mut() = width;
+        harness.run_steps(2);
+    }
+    assert!(!tabs(&harness).is_empty());
+}
+
+// RC-EMOJI-PICKER-1.2: Left, Right, Home and End move between the category tabs and take the
+// focus along.
+#[test]
+fn keys_on_the_tabs_keep_the_focus() {
+    let mut harness = harness(&[], false);
+    let names = tabs(&harness);
+    harness
+        .get_by_role_and_label(Role::Tab, "Smileys & Emotion")
+        .focus();
+    harness.run();
+    for (key, at) in [
+        (Key::ArrowRight, 1),
+        (Key::ArrowRight, 2),
+        (Key::ArrowLeft, 1),
+        (Key::End, names.len() - 1),
+        (Key::ArrowRight, 0),
+        (Key::ArrowLeft, names.len() - 1),
+        (Key::Home, 0),
+    ] {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(selected_tab(&harness).as_deref(), Some(names[at].as_str()));
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Tab, &names[at])
+                .is_focused(),
+            "{key:?} to {}",
+            names[at]
+        );
+    }
+}
+
+// RC-EMOJI-PICKER-3.1, RC-EMOJI-PICKER-3.2: a picker shown again after it was away starts
+// without the last search and focuses its search field again.
+#[test]
+fn a_picker_starts_afresh_when_shown_again() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(360.0, 420.0))
+        .build_ui_state(
+            |ui, shown: &mut bool| {
+                if *shown {
+                    let _ = EmojiPicker::new("again").auto_focus(true).show(ui);
+                }
+            },
+            true,
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search emoji")
+        .type_text("cat");
+    harness.run();
+    assert!(harness.query_all_by_role(Role::Tab).next().is_none());
+    *harness.state_mut() = false;
+    harness.run_steps(4);
+    *harness.state_mut() = true;
+    harness.run();
+    assert!(harness.query_all_by_role(Role::Tab).next().is_some());
+    let search = harness.get_by_role_and_label(Role::SearchInput, "Search emoji");
+    assert_eq!(search.value().unwrap_or_default(), "");
+    assert!(search.is_focused());
+}
+
+// RC-EMOJI-PICKER-5.1: two regional letters that name no country draw as text, and a black flag
+// with tags that name no region as the plain flag, instead of stopping the shaper.
+#[test]
+fn impossible_flags_are_drawn() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_components::install_color_emoji(ui.ctx());
+        ui.label("\u{1F1F5}\u{1F1F5} \u{1F1EA}\u{1F1F5} \u{1F1EB}");
+        ui.label("\u{1F3F4}\u{E0067}\u{E0062}\u{E0078}\u{E007F}");
+        ui.label(
+            "\u{1F1EB}\u{1F1F7} \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+        );
+    });
+    harness.run();
+    assert_eq!(harness.query_all_by_role(Role::Label).count(), 3);
+}

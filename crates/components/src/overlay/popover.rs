@@ -367,7 +367,9 @@ impl Popover {
             reason = Some(CloseReason::Outside);
         } else if self.non_modal && !opened {
             // Until focus has moved in it is still where it was before the opening.
-            if focus.moved(ctx) && focus_left(ctx, layer, trigger) {
+            if focus.moved(ctx) && focus_left(ctx, layer, trigger)
+                || trigger.is_some_and(super::out_of_sight)
+            {
                 reason = Some(CloseReason::Trigger);
             } else if pressed_outside(ctx, layer, trigger) {
                 reason = Some(CloseReason::Outside);

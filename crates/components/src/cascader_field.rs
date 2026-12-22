@@ -14,7 +14,7 @@ use crate::{
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
-    overlay::{Float, height_left},
+    overlay::{Float, abandoned, height_left},
     picker::popup_frame,
     strings,
 };
@@ -443,6 +443,14 @@ impl<'a> CascaderField<'a> {
 
         if memory.open {
             let panels_outcome = self.panels(ui, id, trigger_rect, &mut memory, &mut outcome);
+            // The keyboard moving on and the trigger scrolling away close it (RC-OVERLAY-1.7).
+            if outcome.open_changed.is_none()
+                && let Some(refocus) = abandoned(&trigger, &[id.with("popover")], &[trigger_id])
+            {
+                memory.open = false;
+                outcome.open_changed = Some(false);
+                focus_trigger = refocus;
+            }
             if let Some(path) = panels_outcome {
                 if self.value.as_ref() != Some(&path) {
                     *self.value = Some(path);
@@ -541,8 +549,12 @@ impl<'a> CascaderField<'a> {
                 memory.requested.push(path.clone());
                 outcome.load_requested.push(path);
             }
-            memory.focus = Some((level, waiting.id.clone()));
-            memory.focus_now = true;
+            // The wait takes focus once: a move or a press by the reader ends it.
+            let focus = Some((level, waiting.id.clone()));
+            if memory.focus != focus {
+                memory.focus = focus;
+                memory.focus_now = true;
+            }
             return;
         }
         if found.len() < pending.path.len() {
@@ -721,9 +733,22 @@ impl<'a> CascaderField<'a> {
         if let Some(path) = retry {
             memory.requested.retain(|asked| *asked != path);
             memory.requested.push(path.clone());
+            // The Retry button goes while the branch loads: its branch takes the focus and waits.
+            if let Some(branch) = path.last() {
+                memory.focus = Some((path.len() - 1, branch.clone()));
+                memory.focus_now = true;
+            }
+            if memory.pending.is_none() {
+                memory.pending = Some(Pending {
+                    path: path.clone(),
+                    into: true,
+                });
+            }
             outcome.load_requested.push(path);
         }
         if let Some(step) = moves {
+            // The reader went on: nothing waits any more.
+            memory.pending = None;
             ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
             match step {
                 Move::Focus(level, option) => {

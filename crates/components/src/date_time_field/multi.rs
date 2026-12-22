@@ -221,17 +221,14 @@ impl<'a> MultiDateField<'a> {
             .collect();
         let dates: Vec<Date> = set.iter().copied().collect();
         let today = self.now.map(clock_date);
-        let view = *memory.view.get_or_insert_with(|| {
+        let focus = *memory.focus.get_or_insert_with(|| {
             dates
                 .first()
                 .copied()
                 .or(today)
                 .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)))
-                .month_start(0)
         });
-        let focus = *memory
-            .focus
-            .get_or_insert(dates.first().copied().unwrap_or(view));
+        let view = *memory.view.get_or_insert(focus.month_start(0));
         let full = self.max_values.is_some_and(|max| dates.len() >= max);
         let (min, max) = (self.bound(false), self.bound(true));
         let unavailable = self.unavailable.as_deref();
@@ -265,6 +262,8 @@ impl<'a> MultiDateField<'a> {
                         selected: None,
                         range: false,
                         today,
+                        bounds: (min, max),
+                        disabled,
                         allowed: &allowed,
                         picking: None,
                         set: &dates,

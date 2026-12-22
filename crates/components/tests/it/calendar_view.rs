@@ -3,7 +3,10 @@
 //! change, as an owner does.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     CalendarChangeKind, CalendarDragMode, CalendarEvent, CalendarEventChange, CalendarMenuAction,
     CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind, CalendarViewState,
@@ -499,5 +502,23 @@ fn only_the_primary_button_moves_an_event() {
             (from, from + egui::vec2(cell.width(), 0.0))
         },
         |harness| format!("{:?}", when(harness, "offsite")),
+    );
+}
+
+// RC-CALENDAR-VIEW-1.3: without a today there is nowhere for Today to go.
+#[test]
+fn today_is_off_without_a_today() {
+    let mut harness = Harness::new_ui_state(
+        |ui, book: &mut Book| {
+            CalendarView::new("Team", &book.events, &mut book.state).show(ui);
+        },
+        book(CalendarViewKind::Month),
+    );
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Today")
+            .accesskit_node()
+            .is_disabled()
     );
 }

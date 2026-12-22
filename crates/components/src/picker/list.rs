@@ -15,6 +15,9 @@ use crate::{
     strings,
 };
 
+/// `.ui-combobox__listbox { max-height: 20rem }`: how tall the rows get before they scroll.
+pub(crate) const MAX_HEIGHT: f32 = 320.0;
+
 /// Content drawn above the list, such as filters or a search box.
 pub(crate) type Header<'h> = Box<dyn FnOnce(&mut egui::Ui) + 'h>;
 
@@ -54,6 +57,15 @@ pub(crate) fn row_id(list: Id, key: &RowKey) -> Id {
         RowKey::Option(option) => list.with(("option", option.as_str())),
         RowKey::Create => list.with("create"),
     }
+}
+
+/// The row the focused input names as its active descendant: the highlighted one, while the list
+/// draws it.
+pub(crate) fn active_row(list: Id, rows: &[Row<'_>], highlight: Option<&RowKey>) -> Option<Id> {
+    let key = highlight?;
+    rows.iter()
+        .any(|row| row.key().as_ref() == Some(key))
+        .then(|| row_id(list, key))
 }
 
 impl List<'_, '_> {
@@ -108,11 +120,11 @@ impl List<'_, '_> {
                 ui.painter()
                     .hline(line, y, egui::Stroke::new(1.0, theme.border()));
             }
-            // `.ui-combobox__listbox { max-height: 20rem; padding: 4px; gap: 1px }`, less when the
-            // window has less room (RC-OVERLAY-1.5).
+            // `.ui-combobox__listbox { padding: 4px; gap: 1px }`, lower when the window has less
+            // room (RC-OVERLAY-1.5).
             let list = egui::ScrollArea::vertical()
                 .id_salt(id.with("scroll"))
-                .max_height(height_left(ui).min(320.0))
+                .max_height(height_left(ui).min(MAX_HEIGHT))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     egui::Frame::new()

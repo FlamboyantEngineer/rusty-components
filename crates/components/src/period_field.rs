@@ -13,7 +13,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::Float,
+    overlay::{Float, abandoned},
     picker::popup_frame,
     strings,
 };
@@ -83,11 +83,19 @@ impl PeriodGranularity {
     /// the month or year it falls in.
     fn parse_bound(self, text: &str) -> Option<i64> {
         let text = text.trim();
-        self.parse(text).or_else(|| {
-            let day = text.get(..10).and_then(Date::parse)?;
-            let (year, month, _) = day.ymd();
-            Some(self.index(i64::from(year), i64::from(month)))
-        })
+        self.parse(text)
+            .or_else(|| {
+                let day = text.get(..10).and_then(Date::parse)?;
+                let (year, month, _) = day.ymd();
+                Some(self.index(i64::from(year), i64::from(month)))
+            })
+            .or_else(|| match self {
+                // A year field reads a month's year.
+                Self::Year => Self::Month
+                    .parse(text)
+                    .map(|month| Self::Month.year_of(month)),
+                Self::Month => None,
+            })
     }
 
     fn write(self, index: i64) -> String {
@@ -291,11 +299,14 @@ impl<'a> PeriodField<'a> {
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
         let (min, max) = self.bounds();
-        let allowed = |index: i64| {
-            granularity.in_years(index)
-                && min.is_none_or(|min| index >= min)
-                && max.is_none_or(|max| index <= max)
-        };
+        // The first and last periods offered.
+        let (first, last) = (
+            granularity.index(YEARS.0, 1),
+            granularity.index(YEARS.1, 12),
+        );
+        let first = min.map_or(first, |min| min.max(first));
+        let last = max.map_or(last, |max| max.min(last));
+        let allowed = |index: i64| first <= index && index <= last;
         let chosen = self
             .value
             .as_deref()
@@ -432,8 +443,8 @@ impl<'a> PeriodField<'a> {
                                 |ui| {
                                     ui.set_width(grid_width);
                                     let page = memory.page;
-                                    let previous_allowed = (page - 12..page).any(allowed);
-                                    let next_allowed = (page + 12..page + 24).any(allowed);
+                                    let previous_allowed = page > page_of(first);
+                                    let next_allowed = page < page_of(last);
                                     let previous = ui.add(
                                         Button::icon(Glyph::ChevronLeft, strings::PREVIOUS)
                                             .variant(Variant::Ghost)
@@ -499,12 +510,15 @@ impl<'a> PeriodField<'a> {
                                     vec2(64.0, 32.0),
                                 );
                                 let enabled = allowed(index);
-                                let sense = if !enabled {
-                                    Sense::hover()
-                                } else if index == memory.focus {
-                                    Sense::click()
-                                } else {
-                                    Sense::CLICK
+                                let sense = match (enabled, index == memory.focus) {
+                                    (true, true) => Sense::click(),
+                                    (true, false) => Sense::CLICK,
+                                    // A chosen period beyond the bounds holds the focus, so the
+                                    // keys lead back to them.
+                                    (false, true) => {
+                                        Sense::focusable_noninteractive() | Sense::hover()
+                                    }
+                                    (false, false) => Sense::hover(),
                                 };
                                 let response = ui.interact(rect, id.with(("period", index)), sense);
                                 let selected = chosen == Some(index);
@@ -536,14 +550,24 @@ impl<'a> PeriodField<'a> {
                                             (Key::ArrowDown, 3),
                                         ] {
                                             if input.consume_key(Modifiers::NONE, key) {
-                                                step = Some(index + by);
+                                                // At a bound the focus stays; from beyond
+                                                // them it moves to the nearest period.
+                                                step = Some(if allowed(index + by) {
+                                                    index + by
+                                                } else if allowed(index) {
+                                                    index
+                                                } else {
+                                                    index.min(last).max(first)
+                                                });
                                             }
                                         }
                                         if input.consume_key(Modifiers::NONE, Key::Home) {
-                                            step = Some(memory.page);
+                                            step =
+                                                Some(memory.page.max(first).min(memory.page + 11));
                                         }
                                         if input.consume_key(Modifiers::NONE, Key::End) {
-                                            step = Some(memory.page + 11);
+                                            step =
+                                                Some((memory.page + 11).min(last).max(memory.page));
                                         }
                                         step
                                     });
@@ -610,6 +634,13 @@ impl<'a> PeriodField<'a> {
             } else if pressed_outside && open_changed.is_none() {
                 memory.open = false;
                 open_changed = Some(false);
+            } else if open_changed.is_none()
+                && let Some(refocus) = abandoned(&trigger, &[id.with("popover")], &[trigger_id])
+            {
+                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
+                memory.open = false;
+                open_changed = Some(false);
+                focus_trigger = refocus;
             }
         }
         if focus_trigger {

@@ -1,7 +1,7 @@
 //! Behaviour of the combobox and the combobox field, driven through their accessibility tree by
 //! role and label, with keys and clicks as a user would.
 
-use egui::{Key, Role};
+use egui::{Event, ImeEvent, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -9,6 +9,7 @@ use egui_kittest::{
 use rusty_components::{
     Combobox, ComboboxChangeReason, ComboboxField, ComboboxInputChangeReason,
     ComboboxOpenChangeReason, PickerEntry, PickerOption, PickerSection, ValidationStatus,
+    filter_picker_entries,
 };
 
 fn fruits() -> Vec<PickerOption> {
@@ -367,4 +368,239 @@ fn field_validates_a_required_value() {
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
     harness.get_by_label("A value is required.");
+}
+
+/// A combobox `Fruit` of the given options, each its own id.
+fn completing(labels: &'static [&'static str]) -> Harness<'static, Picks> {
+    single(move |combobox| {
+        combobox
+            .default_items(labels.iter().map(|label| PickerOption::new(*label, *label)))
+            .completes_inline(true)
+    })
+}
+
+fn preedit(text: &str) -> Event {
+    Event::Ime(ImeEvent::Preedit {
+        text: text.to_owned(),
+        active_range_chars: None,
+    })
+}
+
+// RC-COMBOBOX-3.4: every letter typed over the completion completes again; a deletion does not.
+#[test]
+fn inline_completion_follows_every_key() {
+    let mut harness = completing(&["Mango"]);
+    for key in ["m", "a", "n", "g"] {
+        type_into(&mut harness, key);
+        assert_eq!(harness.state().text.to_lowercase(), "mango", "after {key}");
+    }
+    harness.key_press(Key::Backspace);
+    harness.run();
+    assert_eq!(harness.state().text, "mang");
+    harness.key_press(Key::Backspace);
+    harness.run();
+    assert_eq!(harness.state().text, "man");
+}
+
+// RC-COMBOBOX-3.4: text being composed is left alone and completes once it is committed.
+#[test]
+fn inline_completion_waits_for_a_composition() {
+    let mut harness = completing(&["kiwi"]);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    for composed in ["k", "ki", "kiw"] {
+        harness.event(preedit(composed));
+        harness.run();
+        assert_eq!(harness.state().text, composed);
+    }
+    harness.event(Event::Ime(ImeEvent::Commit("kiw".to_owned())));
+    harness.run();
+    assert_eq!(harness.state().text, "kiwi");
+    type_into(&mut harness, "x");
+    assert_eq!(harness.state().text, "kiwx");
+}
+
+// RC-COMBOBOX-3.4: the added part is the rest of the label after the letters typed, and an option
+// with nothing to add gives way to a longer one.
+#[test]
+fn inline_completion_adds_the_rest_of_the_label() {
+    let mut harness = completing(&["Go", "Google"]);
+    type_into(&mut harness, "go");
+    assert_eq!(harness.state().text, "google");
+    // The caller filters: spaces, separators and accents reach the completion as they are.
+    for (label, typed, text) in [
+        ("Apple", "a ", "a "),
+        ("Top-level", "top l", "top l"),
+        ("E\u{301}clair", "é", "éclair"),
+        ("Éclair", "e\u{301}c", "e\u{301}clair"),
+        ("Go", "go", "go"),
+    ] {
+        let mut harness = single(move |combobox| {
+            combobox
+                .items([PickerOption::new("only", label)])
+                .completes_inline(true)
+        });
+        type_into(&mut harness, typed);
+        assert_eq!(harness.state().text, text, "{typed:?} over {label}");
+    }
+}
+
+// RC-COMBOBOX-2.2: plain letters find accented labels, however either is composed; separators
+// count as typed.
+#[test]
+fn typing_ignores_accents() {
+    let labels = ["José", "Jose\u{301}phine", "Top-level"];
+    let finds = |text: &str| -> Vec<String> {
+        let entries = labels.map(|label| PickerOption::new(label, label).into());
+        filter_picker_entries(&entries, text)
+            .iter()
+            .map(|entry| match entry {
+                PickerEntry::Option(option) => option.id.clone(),
+                PickerEntry::Section(section) => section.id.clone(),
+            })
+            .collect()
+    };
+    for text in ["jose", "JOSÉ", "jose\u{301}"] {
+        assert_eq!(finds(text), labels[..2], "{text}");
+    }
+    assert_eq!(finds("top-"), ["Top-level"]);
+    assert_eq!(finds("top level"), Vec::<String>::new());
+}
+
+// RC-COMBOBOX-3.2: a separator makes another label, so it can be added.
+#[test]
+fn add_row_offers_a_label_with_another_separator() {
+    for (typed, offered) in [("top level", true), ("a-b", true), ("TOP-LEVEL", false)] {
+        let mut harness = single(|combobox| {
+            combobox
+                .default_items([
+                    PickerOption::new("t", "Top-level"),
+                    PickerOption::new("ab", "a_b"),
+                ])
+                .allows_create(true)
+        });
+        type_into(&mut harness, typed);
+        let add = format!("Add “{typed}”");
+        assert_eq!(harness.query_by_label(&add).is_some(), offered, "{typed}");
+    }
+}
+
+/// A harness holding `value`, with something else to focus.
+fn holding(
+    value: &str,
+    build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static,
+) -> Harness<'static, Picks> {
+    let mut harness = single(build);
+    harness.state_mut().value = Some(value.to_owned());
+    harness.run();
+    harness
+}
+
+/// Replaces the input's text by `text`.
+fn retype(harness: &mut Harness<'_, Picks>, text: &str) {
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    type_into(harness, text);
+}
+
+// RC-COMBOBOX-2.5: text of the reader's own takes the place of the chosen option.
+#[test]
+fn custom_text_replaces_the_choice() {
+    for key in [Key::Tab, Key::Enter, Key::Escape] {
+        let mut harness = holding("mango", |combobox| combobox.allows_custom_value(true));
+        assert_eq!(harness.state().text, "Mango");
+        retype(&mut harness, "zz");
+        harness.key_press(key);
+        harness.run();
+        harness.run();
+        assert_eq!(harness.state().text, "zz", "{key:?}");
+        assert_eq!(harness.state().value, None, "{key:?}");
+        assert_eq!(harness.state().changes, [ComboboxChangeReason::Clear]);
+    }
+    // The chosen label typed again keeps the choice.
+    let mut harness = holding("mango", |combobox| combobox.allows_custom_value(true));
+    retype(&mut harness, "Mango");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("mango"));
+    assert_eq!(harness.state().changes, []);
+}
+
+/// The option the focused input points at, which assistive technology reads as focused.
+fn highlighted(harness: &Harness<'_, Picks>) -> Option<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .find(|node| node.accesskit_node().is_focused())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-COMBOBOX-2.3: opened without typing, the list starts at the chosen option, in view.
+#[test]
+fn opening_shows_the_chosen_option() {
+    fn build(combobox: Combobox<'_>) -> Combobox<'_> {
+        let options = (0..40).map(|at| PickerOption::new(format!("o{at}"), format!("Item {at}")));
+        combobox.default_items(options)
+    }
+    let mut harness = holding("o30", build);
+    harness
+        .get_by_role_and_label(Role::Button, "Show suggestions")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
+    let input = harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .rect();
+    let row = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Item 30")
+        .rect();
+    // The list scrolls within 320 px below the field.
+    assert!(row.top() > input.bottom(), "{row:?} below {input:?}");
+    assert!(
+        row.bottom() < input.bottom() + 340.0,
+        "{row:?} below {input:?}"
+    );
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(highlighted(&harness).as_deref(), Some("Item 31"));
+
+    let mut harness = holding("o30", build);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
+}
+
+// RC-COMBOBOX-3.1: an id stored twice goes with one pick.
+#[test]
+fn a_repeated_id_is_switched_off_at_once() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = Combobox::multiple("fruits", &mut picks.values)
+                .label("Fruit")
+                .default_items(fruits())
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: ["pear", "apple", "pear", "apple"].map(str::to_owned).into(),
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    type_into(&mut harness, "pear");
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().values, ["apple"]);
 }

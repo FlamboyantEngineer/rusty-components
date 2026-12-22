@@ -10,7 +10,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::{
     DateRange, DateTimeMode, PresetValue,
-    calendar::{Calendar, same_day_in},
+    calendar::{Calendar, same_day_in, writable_days},
     clock_date,
     value::{date_bound, parse},
 };
@@ -21,6 +21,7 @@ use crate::{
     describe_relative_time,
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
+    overlay::abandoned,
     picker::{Row, RowKey, list, step_key},
     strings,
 };
@@ -52,9 +53,9 @@ impl DateUnit {
     fn add(self, date: Date, amount: i64) -> Date {
         match self {
             Self::Day => date.add_days(amount),
-            Self::Week => date.add_days(amount * 7),
+            Self::Week => date.add_days(amount.saturating_mul(7)),
             Self::Month => same_day_in(date, date.month_start(amount)),
-            Self::Year => same_day_in(date, date.month_start(amount * 12)),
+            Self::Year => same_day_in(date, date.month_start(amount.saturating_mul(12))),
         }
     }
 }
@@ -122,7 +123,7 @@ impl<'a> RelativePreset<'a> {
             return String::new();
         };
         if range && amount != 0 {
-            let count = count_of(amount.abs(), unit.name());
+            let count = count_of(amount.unsigned_abs(), unit.name());
             return if amount < 0 {
                 format!("Last {count}")
             } else {
@@ -132,32 +133,36 @@ impl<'a> RelativePreset<'a> {
         relative_words(amount, unit)
     }
 
-    /// The value the preset stands for at `now`.
+    /// The value the preset stands for at `now`; `None` for a count that leaves the years a value
+    /// can hold.
     fn resolve(&self, now: f64, mode: DateTimeMode) -> Option<PresetValue> {
         let (amount, unit) = match &self.kind {
             PresetKind::Computed(value) => return value(now),
             PresetKind::Offset { amount, unit } => (*amount, *unit),
         };
         let today = clock_date(now);
+        let moved = unit.add(today, amount);
+        let (first, last) = writable_days();
+        if !(first..=last).contains(&moved) {
+            return None;
+        }
         Some(match mode {
             DateTimeMode::DateRange => {
                 let (start, end) = match amount {
                     0 => (today, today),
-                    _ if amount < 0 => (unit.add(today, amount).add_days(1), today),
-                    _ => (today, unit.add(today, amount).add_days(-1)),
+                    _ if amount < 0 => (moved.add_days(1), today),
+                    _ => (today, moved.add_days(-1)),
                 };
                 PresetValue::Range(DateRange::new(start.to_string(), end.to_string()))
             }
-            DateTimeMode::DateTime => {
-                PresetValue::Single(with_time_of(unit.add(today, amount), now))
-            }
-            _ => PresetValue::Single(unit.add(today, amount).to_string()),
+            DateTimeMode::DateTime => PresetValue::Single(with_time_of(moved, now)),
+            _ => PresetValue::Single(moved.to_string()),
         })
     }
 }
 
 /// `3 days`, `1 week`.
-fn count_of(count: i64, unit: &str) -> String {
+fn count_of(count: u64, unit: &str) -> String {
     if count == 1 {
         format!("1 {unit}")
     } else {
@@ -175,8 +180,8 @@ fn relative_words(amount: i64, unit: DateUnit) -> String {
         (0, _) => format!("This {}", unit.name()),
         (1, _) => format!("Next {}", unit.name()),
         (-1, _) => format!("Last {}", unit.name()),
-        _ if amount > 0 => format!("In {}", count_of(amount, unit.name())),
-        _ => format!("{} ago", count_of(-amount, unit.name())),
+        _ if amount > 0 => format!("In {}", count_of(amount.unsigned_abs(), unit.name())),
+        _ => format!("{} ago", count_of(amount.unsigned_abs(), unit.name())),
     }
 }
 
@@ -642,6 +647,8 @@ impl<'a> RelativeDateField<'a> {
         if trigger.clicked() && editable {
             let open = !memory.open;
             set_open(&mut memory, open, &mut open_changed);
+            // A press focuses the trigger, so the keys work in the list it opens.
+            focus_trigger = true;
         }
         if memory.open && open_changed == Some(true) {
             memory.highlight = step_key(&navigable, None, 1);
@@ -706,6 +713,8 @@ impl<'a> RelativeDateField<'a> {
                     },
                     range,
                     today: self.now.map(clock_date),
+                    bounds: (min, max),
+                    disabled: false,
                     allowed: &allowed,
                     picking: memory.anchor.map(|anchor| (anchor, far.0, far.1)),
                     set: &[],
@@ -758,6 +767,21 @@ impl<'a> RelativeDateField<'a> {
         });
         if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
             set_open(&mut memory, false, &mut open_changed);
+        }
+        // So do the keyboard moving on and the trigger scrolling away (RC-OVERLAY-1.7).
+        if memory.open
+            && open_changed.is_none()
+            && let Some(refocus) = abandoned(
+                &trigger,
+                &[
+                    id.with("list").with("popup"),
+                    id.with("calendar").with("popover"),
+                ],
+                &[trigger_id],
+            )
+        {
+            set_open(&mut memory, false, &mut open_changed);
+            focus_trigger |= refocus;
         }
 
         // A pick resolves its preset now and commits it unless the bounds refuse it.
@@ -858,8 +882,13 @@ impl<'a> RelativeDateField<'a> {
         }
         ui.allocate_rect(used, Sense::hover());
         let expanded = memory.open;
+        let active = list::active_row(id.with("list"), &rows, memory.highlight.as_ref())
+            .filter(|_| expanded);
         ui.ctx().accesskit_node_builder(trigger_id, |node| {
             node.set_expanded(expanded);
+            if let Some(active) = active {
+                node.set_active_descendant(active.accesskit_id());
+            }
         });
         let open = memory.open;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));

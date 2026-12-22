@@ -625,3 +625,55 @@ fn a_focused_cell_takes_an_on_screen_keyboard() {
     focus_cell(&mut harness, 4, 1);
     assert!(harness.output().platform_output.ime.is_none(), "read only");
 }
+
+// RC-COLOR-SWATCH-2.1: two colors that differ only a little, or only under full transparency,
+// are two colors.
+#[test]
+fn translucent_swatches_are_told_apart() {
+    for colors in [["#0077FF22", "#0078FF22"], ["#FFFFFF00", "#00000000"]] {
+        let harness = Harness::new_ui(move |ui| {
+            ColorSwatchPicker::new(&mut Some(colors[0].to_owned()))
+                .item(SwatchItem::new(colors[0]).color_name("First"))
+                .item(SwatchItem::new(colors[1]).color_name("Second"))
+                .show(ui);
+        });
+        let selected = |name: &str| {
+            harness
+                .get_by_role_and_label(Role::ListBoxOption, name)
+                .accesskit_node()
+                .is_selected()
+        };
+        assert_eq!(selected("First"), Some(true), "{colors:?}");
+        assert_eq!(selected("Second"), Some(false), "{colors:?}");
+    }
+}
+
+// RC-GRID-SIZE-PICKER-1.3: a picker shown again after it was away starts afresh, with
+// `auto_focus` on its first cell.
+#[test]
+fn a_grid_size_picker_starts_afresh_when_shown_again() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (shown, preview): &mut (bool, GridSize)| {
+            if *shown {
+                *preview = GridSizePicker::new().auto_focus(true).show(ui).preview;
+            }
+        },
+        (true, GridSize::new(1, 1)),
+    );
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(harness.state().1, GridSize::new(2, 2));
+    harness.state_mut().0 = false;
+    harness.run_steps(4);
+    harness.state_mut().0 = true;
+    harness.run();
+    assert_eq!(harness.state().1, GridSize::new(1, 1));
+    assert!(
+        harness
+            .query_all_by_role(Role::Cell)
+            .any(|cell| cell.is_focused())
+    );
+}
