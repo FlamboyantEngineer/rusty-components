@@ -345,3 +345,21 @@ fn escape_puts_back_the_typed_color() {
     assert!(!input(&harness));
     assert_eq!(harness.state().commits, 0);
 }
+
+/// RC-COLOR-FIELD-2.4: the hue reads in degrees and is taken with or without its sign.
+#[test]
+fn the_hue_reads_in_degrees() {
+    let mut harness = field(Some("#336699"), |field| {
+        field
+            .formats([ColorFormat::Hsl])
+            .default_format(ColorFormat::Hsl)
+    });
+    open(&mut harness);
+    assert_eq!(input_text(&harness, "Hue"), "210°");
+    for (typed, value) in [("120°", "#339933"), ("240deg", "#333399"), ("0", "#993333")] {
+        type_into(&mut harness, "Hue", typed);
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().value.as_deref(), Some(value), "{typed}");
+    }
+}
