@@ -840,11 +840,33 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .position(|lane| matches!(lane, Lane::Data(_)))
             });
         }
+        run.forget_gone_columns();
         run.layout_columns(ui);
         run.layout_rows(ui);
         run.resolve_current(ui);
         run.revoke_edit();
         run
+    }
+
+    /// Ends the filter dialog, the resize and the drag of a column that is no longer drawn
+    /// (RC-TABLE-8.2).
+    fn forget_gone_columns(&mut self) {
+        let drawn: BTreeSet<&str> = self
+            .lanes
+            .iter()
+            .filter_map(|lane| match lane {
+                Lane::Data(at) => Some(self.table.columns[*at].id.as_str()),
+                Lane::Select | Lane::Actions => None,
+            })
+            .collect();
+        let gone = |column: &str| !drawn.contains(column);
+        let memory = &mut *self.memory;
+        memory.filter_open.take_if(|column| gone(column));
+        memory.resize.take_if(|resize| gone(&resize.column));
+        if memory.column_drag.take_if(|column| gone(column)).is_some() {
+            memory.column_drop = None;
+        }
+        memory.column_drop.take_if(|(column, _)| gone(column));
     }
 
     fn columns(&self) -> &'a [TableColumn<'a, T>] {

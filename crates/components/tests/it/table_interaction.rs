@@ -746,3 +746,58 @@ fn a_double_click_that_opens_an_editor_leaves_the_selection() {
     );
     assert_eq!(selected(&harness), ["a"]);
 }
+
+/// Shows the columns `hidden` does not name.
+fn hide(harness: &mut Harness<'_, Sheet>, hidden: &[&str]) {
+    let hidden = hidden.iter().map(|id| (*id).to_owned()).collect();
+    harness.state_mut().state.layout.hidden = hidden;
+    for _ in 0..3 {
+        harness.step();
+    }
+}
+
+#[test]
+fn a_column_that_went_comes_back_at_rest() {
+    // RC-TABLE-2.8, RC-TABLE-4.2
+    let columns = || {
+        vec![
+            TableColumn::new("name", "Name", |row: &Item| row.id.into())
+                .width(ColumnWidth::Points(100.0))
+                .resizable(true)
+                .filter(ColumnFilter::Text),
+            TableColumn::new("color", "Color", |row: &Item| row.color.into()),
+        ]
+    };
+    let mut harness = show(Sheet {
+        columns,
+        ..sheet(colors(), |table| table)
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Filter Name")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Filter Name")
+            .is_some(),
+        "open"
+    );
+    hide(&mut harness, &["name"]);
+    hide(&mut harness, &[]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Filter Name")
+            .is_none(),
+        "closed"
+    );
+    // A resize under way when its column goes is abandoned.
+    let edge = harness
+        .get_by_role_and_label(Role::Slider, "Resize Name")
+        .rect()
+        .center();
+    mouse_carry(&mut harness, edge, edge + vec2(60.0, 0.0));
+    hide(&mut harness, &["name"]);
+    release(&mut harness, edge + vec2(60.0, 0.0));
+    hide(&mut harness, &[]);
+    assert!((header_width(&harness, "Name") - 100.0).abs() <= 1.0);
+}
