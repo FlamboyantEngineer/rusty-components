@@ -1,0 +1,119 @@
+//! The charts over data and options a careless host can hand them (missing or endless bounds,
+//! values too close together, far-off days): every frame ends and still reads.
+
+use egui::{Event, Role, Vec2, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    ChartEvent, EventChart, LineChart, LineSeries, LinkedChannel, LinkedLayout, LinkedLineChart,
+    ScatterChart, ScatterSeries,
+};
+
+/// Draws `ui` for two frames.
+fn drawn(size: Vec2, ui: impl FnMut(&mut egui::Ui) + 'static) -> Harness<'static> {
+    let mut harness = Harness::builder().with_size(size).build_ui(ui);
+    harness.run_steps(2);
+    harness
+}
+
+fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
+    match shape {
+        egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts)),
+        _ => {}
+    }
+}
+
+/// Every text painted in the last frame.
+fn painted(harness: &Harness<'_, impl Sized>) -> Vec<String> {
+    let mut texts = Vec::new();
+    for clipped in &harness.output().shapes {
+        collect(&clipped.shape, &mut texts);
+    }
+    texts
+}
+
+// RC-CHART-3.4: values that differ by rounding only, or whose spread is near the resolution of
+// their size, draw and end the frame, on every axis.
+#[test]
+fn values_too_close_for_a_tick_step_still_draw() {
+    let sets: [[f64; 3]; 4] = [
+        [1.0, 1.000_000_000_000_000_4, 1.0],
+        [0.1 + 0.2 + 0.3, 0.6, 0.600_000_000_000_000_2],
+        [1e16, 1e16 + 2.0, 1e16 + 4.0],
+        [5e-324, 1e-323, 5e-324],
+    ];
+    for set in sets {
+        for layout in [
+            LinkedLayout::Stacked,
+            LinkedLayout::Overlay,
+            LinkedLayout::Rows,
+        ] {
+            let harness = drawn(vec2(600.0, 500.0), move |ui| {
+                let up = set.iter().zip([0.0, 1.0, 2.0]).map(|(y, x)| (x, *y));
+                let along = set.iter().zip([0.0, 1.0, 2.0]).map(|(x, y)| (*x, y));
+                let _ = LinkedLineChart::new("y", "Up")
+                    .layout(layout)
+                    .channel(LinkedChannel::new("a", "Alpha", up))
+                    .show(ui);
+                let _ = LinkedLineChart::new("x", "Along")
+                    .layout(layout)
+                    .channel(LinkedChannel::new("a", "Beta", along))
+                    .show(ui);
+            });
+            let _ = harness.get_by_role_and_label(Role::Figure, "Along");
+        }
+        let harness = drawn(vec2(600.0, 1200.0), move |ui| {
+            let points: Vec<(f64, f64)> = set.iter().map(|x| (*x, *x)).collect();
+            let _ = LineChart::new("line", "Line")
+                .series(LineSeries::new("a", "Alpha", points.clone()))
+                .show(ui);
+            let _ = ScatterChart::new("scatter", "Scatter")
+                .series(ScatterSeries::new("a", "Alpha", points))
+                .show(ui);
+            let _ = EventChart::new("events", "Events")
+                .events(set.map(|x| ChartEvent::point(x.to_string(), "Event", x)))
+                .show(ui);
+        });
+        let _ = harness.get_by_role_and_label(Role::Figure, "Events");
+    }
+}
+
+// RC-CHART-3.4, RC-CHART-14.2: a capture stamped in nanoseconds zooms until its ticks would
+// stop differing, and no further.
+#[test]
+fn nanosecond_stamps_zoom_to_a_readable_axis() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 300.0))
+        .build_ui_state(
+            |ui, visible: &mut (f64, f64)| {
+                let samples = (0..1000).map(|i| (1.76e18 + f64::from(i) * 1e5, f64::from(i % 7)));
+                *visible = LinkedLineChart::new("l", "Capture")
+                    .show_readings(false)
+                    .default_cursors(Vec::new())
+                    .channel(LinkedChannel::new("a", "Alpha", samples))
+                    .show(ui)
+                    .view
+                    .visible_range;
+            },
+            (0.0, 0.0),
+        );
+    harness.run_steps(2);
+    let at = harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(at));
+    for _ in 0..40 {
+        harness.event(Event::Zoom(2.0));
+        harness.step();
+    }
+    let (low, high) = *harness.state();
+    assert!(high - low > 1000.0, "{low} to {high}");
+    let mut ticks: Vec<String> = painted(&harness)
+        .into_iter()
+        .filter(|text| text.starts_with("1,7"))
+        .collect();
+    let count = ticks.len();
+    ticks.dedup();
+    assert!(count > 2 && ticks.len() == count, "{ticks:?}");
+}

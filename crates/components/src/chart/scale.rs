@@ -37,7 +37,13 @@ pub fn tick_step(span: f64, count: usize) -> Option<f64> {
         1.0
     };
     let step = power * factor;
-    step.is_finite().then_some(step)
+    // A span near the smallest number has no step: its power of ten rounds to zero.
+    (step.is_finite() && step > 0.0).then_some(step)
+}
+
+/// Whether adding `step` changes both ends: below that resolution no tick differs from the next.
+fn resolves((low, high): (f64, f64), step: f64) -> bool {
+    low + step > low && high - step < high
 }
 
 fn to_multiple(count: f64, step: f64) -> f64 {
@@ -53,15 +59,24 @@ pub fn nice(low: f64, high: f64, count: usize) -> (f64, f64) {
         let Some(step) = tick_step(high - low, count) else {
             break;
         };
-        low = to_multiple((low / step).floor(), step);
-        high = to_multiple((high / step).ceil(), step);
+        let ends = (
+            to_multiple((low / step).floor(), step),
+            to_multiple((high / step).ceil(), step),
+        );
+        if !ends.0.is_finite() || !ends.1.is_finite() {
+            break;
+        }
+        (low, high) = ends;
     }
     (low, high)
 }
 
+/// The most ticks an axis aims for, however long it is.
+const MOST_TICKS: usize = 500;
+
 /// About one tick per `spacing` pixels of `length`, and never fewer than two.
 pub fn tick_count(length: f32, spacing: f32) -> usize {
-    ((length / spacing).round() as usize).max(2)
+    ((length / spacing).round() as usize).clamp(2, MOST_TICKS)
 }
 
 impl Linear {
@@ -118,10 +133,11 @@ impl Linear {
         )
     }
 
-    /// The tick step, `None` for an empty domain.
+    /// The tick step, `None` for an empty domain or one too narrow for its size to tell ticks
+    /// apart.
     pub fn step(&self) -> Option<f64> {
         let (low, high) = self.extent();
-        tick_step(high - low, self.count)
+        tick_step(high - low, self.count).filter(|step| resolves((low, high), *step))
     }
 
     /// The round values inside the domain.
@@ -132,14 +148,17 @@ impl Linear {
         };
         let first = (low / step - 1e-9).ceil();
         let last = (high / step + 1e-9).floor();
+        if !first.is_finite() || !last.is_finite() {
+            return vec![low];
+        }
         let mut values: Vec<f64> = Vec::new();
-        let mut index = first;
-        while index <= last && values.len() < 1000 {
+        // Counts whole rounds: past 2^53 adding one to a tick's number would change nothing.
+        for offset in 0..=(last - first).clamp(0.0, 1000.0) as u32 {
+            let index = first + f64::from(offset);
             let value = to_multiple(index, step);
-            if value >= low && value <= high && values.last() != Some(&value) {
+            if index <= last && value >= low && value <= high && values.last() != Some(&value) {
                 values.push(value);
             }
-            index += 1.0;
         }
         values
     }
@@ -352,5 +371,26 @@ mod tests {
         assert_eq!(unit.label(ticks[1]), "Apr 2026");
         let (unit, _) = time_ticks(date("1990-01-01"), date("2026-12-31"), 8);
         assert_eq!(unit, TimeUnit::Year(5));
+    }
+
+    // RC-CHART-3.4: the ticks end, and tell their values apart, however close or large the ends.
+    #[test]
+    fn ticks_end_for_any_domain() {
+        let ticks = |low, high| {
+            Linear {
+                domain: (low, high),
+                range: (0.0, 400.0),
+                count: 5,
+            }
+            .ticks()
+        };
+        assert_eq!(ticks(1e16, 1e16 + 4.0), vec![1e16]);
+        assert_eq!(ticks(1e16, 1e16 + 40.0).len(), 5);
+        assert_eq!(ticks(1.0, 1.0 + f64::EPSILON * 2.0), vec![1.0]);
+        assert_eq!(ticks(5e-324, 1e-323), vec![5e-324]);
+        assert_eq!(ticks(0.0, 10.0), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
+        assert_eq!(tick_step(5e-324, 5), None);
+        let (low, high) = nice(0.0, f64::MAX, 5);
+        assert!(low.is_finite() && high.is_finite());
     }
 }

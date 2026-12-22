@@ -282,12 +282,23 @@ impl ViewState {
     }
 }
 
+/// The deepest zoom, as a share of the whole extent.
+const DEEPEST: f64 = 1e-6;
+/// The narrowest view, as a count of the smallest steps numbers of the extent's size can take: wide
+/// enough for ticks that differ.
+const NARROWEST: f64 = 64.0;
+
 /// The visible range in the scale's displayed space, held inside the extent.
 fn clamp_shown(scale: AxisScale, extent: (f64, f64), wanted: (f64, f64)) -> (f64, f64) {
     let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
     let (e0, e1) = (shown(extent.0), shown(extent.1));
     let full = e1 - e0;
-    let span = (wanted.1 - wanted.0).clamp(full * 1e-6, full);
+    if !full.is_finite() {
+        return extent;
+    }
+    let resolution = e0.abs().max(e1.abs()) * f64::EPSILON * NARROWEST;
+    let deepest = (full * DEEPEST).max(resolution).min(full);
+    let span = (wanted.1 - wanted.0).clamp(deepest, full);
     // Rounding can leave `e1 - span` a hair below `e0` when the view spans the whole extent.
     let start = wanted.0.clamp(e0, (e1 - span).max(e0));
     (scale.back(start), scale.back(start + span))

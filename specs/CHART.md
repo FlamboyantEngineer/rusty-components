@@ -52,6 +52,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **3.3** Value axes run over a nice domain (steps of 1, 2 or 5 times a power of ten) that holds
   zero and every drawn value, about one tick per 40 px up or 80 px across, labelled with the
   step's decimals. `min_value` and `max_value` fix an end; the other stays nice.
+- **3.4** An axis draws at most about 500 ticks. One whose ends lie so close together, for the size
+  of its values, that a step would not change them draws a single tick at its low end.
 
 ## RC-CHART-4 Drawn values
 
@@ -203,7 +205,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   Shift+drag zooms to an interval (shaded while it is chosen), Ctrl+wheel or a pinch zooms around
   the pointer. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
   and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
-  plot's menu has Reset view.
+  plot's menu has Reset view. Zooming in stops at a millionth of the extent, or sooner where the
+  values are too large for its ticks to differ.
 
 ## RC-CHART-15 Linked line chart
 
