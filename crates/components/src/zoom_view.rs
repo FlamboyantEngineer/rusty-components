@@ -134,7 +134,7 @@ impl ZoomView<'_> {
         // Panning: drag, the wheel (unless it zooms) and the arrow keys.
         view.offset -= response.drag_delta();
         if self.steps_on_wheel {
-            if let Some(level) = wheel_step(ui, self.id, &response, self.levels, self.zoom) {
+            if let Some(level) = wheel_step(ui, self.id, &response, self.levels, self.zoom, true) {
                 if let Some(pointer) = response.hover_pos() {
                     let canvas = place(stage, size, clamp(view.offset, size, stage.size()));
                     view.anchor = Some(Anchor {

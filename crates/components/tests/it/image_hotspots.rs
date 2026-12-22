@@ -265,3 +265,49 @@ fn a_viewport_without_a_usable_height_keeps_its_own() {
         );
     }
 }
+
+/// The zoom after `events` over the image, from 100%, with the wheel zooming.
+fn zoom_after(events: Vec<egui::Event>) -> f64 {
+    let mut harness = harness("test://ok", sample());
+    harness.state_mut().wheel = true;
+    harness.run();
+    let at = harness
+        .get_by_role_and_label(Role::Image, "A test card")
+        .rect()
+        .center();
+    harness.hover_at(at);
+    harness.run();
+    for event in events {
+        harness.event(event);
+        harness.run();
+    }
+    harness.state().zoom
+}
+
+fn wheel(points: f32, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, points),
+        source: egui::MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+        modifiers,
+    }
+}
+
+// RC-IMAGE-HOTSPOTS-1.2, RC-MEDIA-VIEWER-2.5: a pinch and the wheel with Ctrl step the zoom as the
+// plain wheel does; 50 points are a notch, and a change of direction starts afresh.
+#[test]
+fn a_pinch_and_small_wheel_deltas_step_the_zoom() {
+    use egui::{Event, Modifiers};
+    let plain = |points| wheel(points, Modifiers::NONE);
+    assert_eq!(zoom_after(vec![Event::Zoom(1.5)]), 125.0);
+    assert_eq!(zoom_after(vec![Event::Zoom(1.1); 3]), 125.0);
+    assert_eq!(zoom_after(vec![Event::Zoom(0.7)]), 75.0);
+    assert_eq!(zoom_after(vec![wheel(60.0, Modifiers::COMMAND)]), 125.0);
+    assert_eq!(zoom_after(vec![plain(83.0)]), 125.0);
+    assert_eq!(zoom_after(vec![plain(34.0)]), 100.0);
+    assert_eq!(
+        zoom_after(vec![plain(34.0), plain(-30.0), plain(-30.0)]),
+        75.0
+    );
+}

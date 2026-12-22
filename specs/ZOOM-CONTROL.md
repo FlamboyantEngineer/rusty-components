@@ -23,8 +23,8 @@ Reference: ui-components `specs/ZOOM-CONTROL.md`, `labs/reference/zoom-control.c
 - **1.9** `size` sizes the buttons and the slider; small by default.
 - **1.10** `presets` add a menu after the value listing percentages, which request that zoom,
   and named presets, which the response reports for the caller to resolve.
-- **1.11** The vertical wheel over the control steps a level per notch (100 points, or one line
-  or page event), smaller deltas adding up, and keeps the page from scrolling. The zoom gesture
+- **1.11** The vertical wheel over the control steps a level per notch (50 points or more, or
+  one line or page event), smaller deltas adding up and a change of direction starting afresh, and keeps the page from scrolling. The zoom gesture
   (Ctrl or Cmd) and sideways wheels are left alone; `zooms_on_wheel(false)` turns it off.
 - **1.12** Several controls in one place, with the same label too, are apart: each has its own
   slider, focus and keys.

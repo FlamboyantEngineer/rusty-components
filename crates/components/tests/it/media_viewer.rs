@@ -222,3 +222,32 @@ fn downloads_and_closes() {
     harness.run();
     assert!(!harness.state().open);
 }
+
+// RC-MEDIA-VIEWER-1.4: the focused zoom slider keeps its keys, and presses with a modifier, such
+// as a browser's Alt+Left, move nothing.
+#[test]
+fn the_slider_and_modified_presses_leave_the_set_alone() {
+    let mut harness = harness(items());
+    harness
+        .get_by_role_and_label(Role::Slider, "Zoom level")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let asked: Vec<f64> = harness
+        .state()
+        .events
+        .iter()
+        .filter_map(|event| event.zoom_requested)
+        .collect();
+    assert_eq!(asked, [125.0]);
+    assert_eq!(harness.state().selected, "");
+
+    let mut harness = self::harness(items());
+    for modifiers in [egui::Modifiers::ALT, egui::Modifiers::SHIFT] {
+        harness.key_press_modifiers(modifiers, Key::ArrowRight);
+        harness.key_press_modifiers(modifiers, Key::PageDown);
+        harness.run();
+        assert_eq!(harness.state().selected, "", "{modifiers:?}");
+    }
+}

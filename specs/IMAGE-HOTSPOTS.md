@@ -21,7 +21,8 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
   button (100%). A canvas narrower or shorter than the viewport is centred on that axis; a larger
   one scrolls by dragging, the wheel and the arrow keys (40 px). A new zoom keeps the point at the
   viewport's centre in place as far as the scroll bounds allow. With `.zooms_on_wheel(true)`, the
-  wheel over the viewport steps the zoom one level a notch (small touchpad deltas add up to one),
+  wheel over the viewport steps the zoom one level a notch (small touchpad deltas add up to one,
+  a change of direction starting afresh), as do a pinch and the wheel with Ctrl or Cmd,
   keeping the point under the pointer in place, and does not scroll. Several images in one place
   zoom and scroll apart; `.id_salt(…)` keeps an image's own state when what comes before it
   changes.
