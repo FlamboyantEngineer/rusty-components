@@ -36,13 +36,13 @@ fn app<S: 'static>(
 /// The focused widget's name, or its role in angle brackets when it has none.
 fn focused<S>(harness: &Harness<'_, S>) -> Option<String> {
     harness
-        .query_all_by(|node| node.is_focused())
+        .query_all_by(|node| node.is_focused() && node.role() != Role::Window)
+        .next()
         .map(|node| {
             let node = node.accesskit_node();
             node.label()
                 .unwrap_or_else(|| format!("<{:?}>", node.role()))
         })
-        .find(|name| name != "<Window>")
 }
 
 /// What `presses` of Tab (Shift+Tab with `back`) focus in turn.
@@ -649,10 +649,10 @@ fn a_split_whose_panes_change_mid_drag_ends_the_drag() {
 // either side of the separator, and holds still while the pointer does.
 #[test]
 fn a_pixel_pane_follows_a_long_drag() {
-    let side = || Pane::pixel("side").default_size(100.0);
+    let fixed = || Pane::pixel("side").default_size(100.0);
     for (panes, sign) in [
-        (vec![side(), Pane::percent("main")], 1.0),
-        (vec![Pane::percent("main"), side()], -1.0),
+        (vec![fixed(), Pane::percent("main")], 1.0),
+        (vec![Pane::percent("main"), fixed()], -1.0),
     ] {
         let mut harness = split(420.0, panes);
         let grip = harness.get_by_role(Role::Splitter).rect().center();
@@ -663,4 +663,59 @@ fn a_pixel_pane_follows_a_long_drag() {
             assert!((size - 300.0).abs() < 1.0, "{size}");
         }
     }
+}
+
+// RC-SPLIT-2.7: the kept sizes are fitted to the panes shown: a new percent pane gets room, and
+// a pane whose bounds changed goes inside them.
+#[test]
+fn kept_sizes_fit_the_panes_shown() {
+    let mut harness = split(600.0, vec![Pane::percent("a"), Pane::percent("b")]);
+    expect_sizes(&harness, "two panes", &[50.0, 50.0]);
+    harness.state_mut().panes.push(Pane::percent("c"));
+    harness.run_steps(2);
+    // The new pane takes its smallest size from its neighbour.
+    expect_sizes(&harness, "a third", &[50.0, 40.0, 10.0]);
+    harness.state_mut().panes[0] = Pane::percent("a").max(30.0);
+    harness.run_steps(2);
+    expect_sizes(&harness, "a lower maximum", &[30.0, 40.0, 30.0]);
+    harness.state_mut().panes[2] = Pane::percent("c").min(50.0);
+    harness.run_steps(2);
+    expect_sizes(&harness, "a higher minimum", &[30.0, 20.0, 50.0]);
+    let mut harness = split(
+        600.0,
+        vec![Pane::pixel("a").default_size(300.0), Pane::percent("b")],
+    );
+    harness.state_mut().panes[0] = Pane::pixel("a").max(120.0);
+    harness.run_steps(2);
+    expect_sizes(&harness, "a pixel maximum", &[120.0, 100.0]);
+}
+
+// RC-SPLIT-2.7: a pixel pane wider than the split is drawn within it, its separator in reach, and
+// takes its size again once there is room.
+#[test]
+fn a_pixel_pane_wider_than_the_split_stays_inside() {
+    let mut harness = split(
+        300.0,
+        vec![
+            Pane::pixel("side").default_size(500.0),
+            Pane::percent("main"),
+        ],
+    );
+    let grip = harness.get_by_role(Role::Splitter).rect();
+    assert!(grip.right() <= 300.0, "{grip:?}");
+    harness.set_size(vec2(900.0, 200.0));
+    harness.run_steps(3);
+    let grip = harness.get_by_role(Role::Splitter).rect();
+    assert!((grip.left() - 509.0).abs() < 2.0, "{grip:?}");
+    harness.set_size(vec2(300.0, 200.0));
+    harness.run_steps(3);
+    // A drag goes on from where the separator is drawn.
+    let grip = harness.get_by_role(Role::Splitter).rect().center();
+    hold_along(&mut harness, &[grip, grip - vec2(50.0, 0.0)]);
+    harness.run_steps(1);
+    let moved = harness.get_by_role(Role::Splitter).rect().center();
+    assert!(
+        (moved.x - (grip.x - 50.0)).abs() < 1.5,
+        "{grip:?} -> {moved:?}"
+    );
 }

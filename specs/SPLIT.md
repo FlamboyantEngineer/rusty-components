@@ -44,6 +44,12 @@ Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
 - **2.6** When the panes change while a separator is dragged (one is added, removed or moved), the
   drag ends there: the panes return to their sizes before it, fitted to the new panes, and the
   rest of the gesture changes nothing.
+- **2.7** The kept sizes are fitted to the panes each frame: an open pane goes within its bounds,
+  and the last percent pane takes what the others leave of 100. When that is outside its own
+  bounds, the nearest open percent panes before it give or take the difference, and its smallest
+  size wins over theirs. Pixel panes that take more than the split has are drawn smaller, the
+  last first and to its minimum before less, so every separator stays in reach; they keep their
+  sizes for when there is room again.
 
 ## RC-SPLIT-3 Fixed split
 

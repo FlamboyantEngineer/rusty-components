@@ -1,5 +1,7 @@
 //! `ResizeHandle` and `SplitView` after ui-components' split view (specs/SPLIT.md).
 
+mod sizes;
+
 use egui::{
     Align, Context, CornerRadius, CursorIcon, EventFilter, Id, Key, Layout, Rect, Response, Role,
     Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
@@ -538,10 +540,9 @@ impl SplitView {
         let (thickness, _, _) = handle_metrics(self.handle_size);
         let count = self.panes.len();
         let loaded = memory::load_kept::<SplitState>(ui.ctx(), self.id);
-        let fresh = loaded.is_none();
-        let mut state = loaded.unwrap_or_default();
+        let mut state = loaded.clone().unwrap_or_default();
         let mut changed = self.end_foreign_drag(ui.ctx(), &mut state);
-        let reconciled = reconcile(&mut state, &self.panes);
+        reconcile(&mut state, &self.panes);
         let mut changed_end = false;
         if let Some((pane, collapse)) =
             ui.data_mut(|data| data.remove_temp::<(String, bool)>(self.id.with("command")))
@@ -553,13 +554,16 @@ impl SplitView {
             changed = true;
             changed_end = true;
         }
+        sizes::fit(&mut state, &self.panes);
         // The split's own border, as `.ui-split-view[data-resizable]` draws it.
         let inner = outer.shrink(1.0);
         let length = inner.size()[axis];
         let handles = thickness * count.saturating_sub(1) as f32;
+        // What is drawn and dragged; `state` keeps the sizes a larger split takes again.
+        let shown = sizes::shown(&state, &self.panes, length - handles);
         let pixel_total: f32 = (0..count)
             .filter(|&i| self.panes[i].unit == Unit::Pixel)
-            .map(|i| state.sizes[i])
+            .map(|i| shown.sizes[i])
             .sum();
         let percent_space = (length - handles - pixel_total).max(0.0);
         let last_percent = (0..count)
@@ -568,8 +572,8 @@ impl SplitView {
         // Each pane's length along the axis: the last percent pane takes what the others leave.
         let mut lengths: Vec<f32> = (0..count)
             .map(|i| match self.panes[i].unit {
-                Unit::Pixel => state.sizes[i],
-                Unit::Percent => state.sizes[i] / 100.0 * percent_space,
+                Unit::Pixel => shown.sizes[i],
+                Unit::Percent => shown.sizes[i] / 100.0 * percent_space,
             })
             .collect();
         if let Some(last) = last_percent {
@@ -605,12 +609,18 @@ impl SplitView {
                 &response,
                 axis,
                 index,
-                &state,
+                &shown,
                 &self.panes,
                 percent_space,
                 length,
             );
-            if let Some(next) = edit {
+            if let Some(mut next) = edit {
+                // Only what the edit changed is kept.
+                for (at, size) in next.sizes.iter_mut().enumerate() {
+                    if (*size - shown.sizes[at]).abs() < f32::EPSILON {
+                        *size = state.sizes[at];
+                    }
+                }
                 if next != state {
                     state = next;
                     changed = true;
@@ -624,7 +634,7 @@ impl SplitView {
             if response.drag_stopped() {
                 ui.data_mut(|data| data.remove::<SplitDrag>(drag_id(self.id)));
             }
-            let value = separator_value(&state, &self.panes, index);
+            let value = separator_value(&shown, &self.panes, index);
             crate::common::access::widget_info(&response, &|| {
                 let label = format!(
                     "Resize {} and {}",
@@ -653,7 +663,7 @@ impl SplitView {
         );
         ui.allocate_rect(outer, Sense::hover());
         // The kept state is written only when it differs from what was read.
-        if fresh || reconciled || changed {
+        if loaded.as_ref() != Some(&state) {
             memory::store_kept(ui.ctx(), self.id, state.clone(), self.persist);
         }
         SplitResponse {
@@ -713,11 +723,11 @@ fn span_rect(inner: Rect, axis: usize, start: f32, length: f32) -> Rect {
 }
 
 /// Brings the kept state in line with the panes shown: sizes follow panes by id, new panes take
-/// their defaults and the percent panes share 100 (RC-SPLIT-2.3).
-/// Reports whether it changed anything.
-fn reconcile(state: &mut SplitState, panes: &[Pane]) -> bool {
+/// their defaults (RC-SPLIT-2.3).
+/// [`sizes::fit`] then brings the sizes within the panes' bounds.
+fn reconcile(state: &mut SplitState, panes: &[Pane]) {
     if state.sizes.len() == panes.len() && holds_panes(state, panes) {
-        return false;
+        return;
     }
     let defaulted: f32 = panes
         .iter()
@@ -754,19 +764,7 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) -> bool {
                 .unwrap_or(default),
         );
     }
-    // The percent panes share exactly 100; the last one absorbs the difference.
-    let total: f32 = (0..panes.len())
-        .filter(|&i| panes[i].unit == Unit::Percent)
-        .map(|i| next.sizes[i])
-        .sum();
-    if let Some(last) = (0..panes.len())
-        .rev()
-        .find(|&i| panes[i].unit == Unit::Percent)
-    {
-        next.sizes[last] = (next.sizes[last] + 100.0 - total).max(0.0);
-    }
     *state = next;
-    true
 }
 
 /// The size of the pane a separator sizes: its accessible value.
