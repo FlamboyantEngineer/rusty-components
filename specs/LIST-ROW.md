@@ -80,7 +80,8 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **3.5** With `reorder`, each row draws a `DragHandle` first. A pointer drag from the row
   (`DragTrigger::Row`) or only its handle (`DragTrigger::Handle`) moves the row, or the selection
   when the row is selected, drawn at the dragging opacity, and a 2 px accent line inset 8 px marks
-  where it would land. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
+  where it would land. The drag lasts while the button is down, whether or not the row is still
+  drawn, and drops at the spot under the pointer; rows that leave the list leave the drag. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
   handle starts a keyboard drag at the first spot that moves the rows, the arrow keys move the
   spot, Enter drops and Escape cancels. A drop reports one `ListMove` (keys, target, before or
   after); spots on or beside a dragged row are refused, and rows disabled by the drop are left

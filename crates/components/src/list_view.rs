@@ -948,15 +948,9 @@ impl ListView {
             if self.reorder == Some(DragTrigger::Handle) && handle.drag_started() {
                 pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
             }
-            if handle.drag_stopped() {
-                self.drop_pointer(ui, pass);
-            }
         }
         if drag_by_row && response.drag_started() {
             pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
-        }
-        if drag_by_row && response.drag_stopped() {
-            self.drop_pointer(ui, pass);
         }
         rect
     }
@@ -1054,13 +1048,31 @@ impl ListView {
             .unwrap_or(from)
     }
 
-    /// Ends a pointer drag over the spot under the pointer.
-    fn drop_pointer(&self, ui: &Ui, pass: &mut Pass<'_>) {
-        let Some(keys) = pass.memory.pointer_drag.take() else {
+    /// Ends a pointer drag once no button is down, over the spot under the pointer when the
+    /// button was let go in this pass. It reads the pointer, not the dragged row, which may have
+    /// scrolled out of view or left the list, and runs once every row has its place.
+    fn settle_pointer_drag(&self, ui: &Ui, pass: &mut Pass<'_>) {
+        let Some(keys) = &mut pass.memory.pointer_drag else {
             return;
         };
-        let pointer = ui.ctx().pointer_latest_pos();
-        if let Some(spot) = pointer.and_then(|pointer| pointer_spot(pass, pointer.y)) {
+        keys.retain(|key| pass.order.contains(&key.as_str()));
+        let (down, released, pointer) = ui.input(|input| {
+            (
+                input.pointer.any_down(),
+                input.pointer.any_released(),
+                input.pointer.interact_pos(),
+            )
+        });
+        if down && !keys.is_empty() && self.reorder.is_some() {
+            return;
+        }
+        let keys = std::mem::take(keys);
+        pass.memory.pointer_drag = None;
+        if !down
+            && released
+            && self.reorder.is_some()
+            && let Some(spot) = pointer.and_then(|pointer| pointer_spot(pass, pointer.y))
+        {
             pass.moved = self.finish_drop(pass, &keys, spot);
         }
     }
@@ -1249,10 +1261,10 @@ impl ListView {
                 .map(|index| keys[index].to_owned());
         }
         pass.memory.focused.clone_from(&pass.focused);
+        self.settle_pointer_drag(ui, pass);
         // Where a pointer drag would land, or the keyboard drag's spot.
         let spot = if pass.memory.pointer_drag.is_some() {
-            ui.ctx()
-                .pointer_latest_pos()
+            ui.input(|input| input.pointer.interact_pos())
                 .and_then(|pointer| pointer_spot(pass, pointer.y))
         } else {
             pass.memory.key_drag.as_ref().map(|drag| drag.spot)

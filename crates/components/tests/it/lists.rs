@@ -370,3 +370,218 @@ fn empty_lists_show_their_empty_state() {
     });
     assert!(harness.query_by_label("Nothing here").is_some());
 }
+
+fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Presses at `from` and moves to `to` in steps, leaving the button down.
+fn drag_to(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(from));
+    harness.run();
+    harness.event(button(from, true));
+    harness.run();
+    for step in 1..=4_u8 {
+        harness.event(egui::Event::PointerMoved(
+            from.lerp(to, f32::from(step) / 4.0),
+        ));
+        harness.run();
+    }
+}
+
+fn drag_and_drop(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
+    drag_to(harness, from, to);
+    harness.event(button(to, false));
+    harness.run();
+    harness.run();
+}
+
+/// A list view of the rows `rows`, named "Row <n>", in two sections when `split` is set.
+struct Movable {
+    rows: Vec<usize>,
+    trigger: DragTrigger,
+    split: Option<usize>,
+    moves: Vec<ListMove>,
+}
+
+impl Movable {
+    fn new(count: usize, trigger: DragTrigger) -> Self {
+        Self {
+            rows: (0..count).collect(),
+            trigger,
+            split: None,
+            moves: Vec::new(),
+        }
+    }
+}
+
+fn movable_list(state: Movable) -> Harness<'static, Movable> {
+    Harness::builder()
+        .with_size(egui::vec2(400.0, 420.0))
+        .build_ui_state(
+            |ui, state: &mut Movable| {
+                let items = |rows: &[usize]| -> Vec<ListViewItem<'static>> {
+                    rows.iter()
+                        .map(|row| ListViewItem::new(format!("k{row}"), format!("Row {row}")))
+                        .collect()
+                };
+                let entries: Vec<ListViewEntry> = match state.split {
+                    Some(at) => vec![
+                        ListViewSection::new("a", "Early", items(&state.rows[..at])).into(),
+                        ListViewSection::new("b", "Late", items(&state.rows[at..])).into(),
+                    ],
+                    None => items(&state.rows).into_iter().map(Into::into).collect(),
+                };
+                let response = ListView::new("movable")
+                    .reorder(Some(state.trigger))
+                    .max_height(400.0)
+                    .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+                state.moves.extend(response.moved);
+            },
+            state,
+        )
+}
+
+fn row_rect(harness: &Harness<'_, Movable>, row: usize) -> egui::Rect {
+    harness
+        .get_by_role_and_label(Role::Row, &format!("Row {row}"))
+        .rect()
+}
+
+fn list_move(key: usize, target: usize, position: DropPosition) -> ListMove {
+    ListMove {
+        keys: vec![format!("k{key}")],
+        target: format!("k{target}"),
+        position,
+    }
+}
+
+// RC-LIST-ROW-3.5: a pointer drag moves a row down as well as up, to the end and across a
+// section, from the row or its handle, in a short list and a virtualized one.
+#[test]
+fn pointer_drags_move_rows_both_ways() {
+    for (count, trigger) in [
+        (6, DragTrigger::Row),
+        (6, DragTrigger::Handle),
+        (150, DragTrigger::Row),
+    ] {
+        let mut harness = movable_list(Movable::new(count, trigger));
+        harness.run();
+        let grab = |harness: &Harness<'_, Movable>, row: usize| match trigger {
+            DragTrigger::Row => row_rect(harness, row).center(),
+            DragTrigger::Handle => harness
+                .get_by_label(&format!("Drag Row {row}"))
+                .rect()
+                .center(),
+        };
+        let below = |rect: egui::Rect| egui::pos2(rect.center().x, rect.bottom() - 4.0);
+        let above = |rect: egui::Rect| egui::pos2(rect.center().x, rect.top() + 4.0);
+        let (from, to) = (grab(&harness, 1), below(row_rect(&harness, 3)));
+        drag_and_drop(&mut harness, from, to);
+        let (from, to) = (grab(&harness, 4), above(row_rect(&harness, 2)));
+        drag_and_drop(&mut harness, from, to);
+        assert_eq!(
+            harness.state().moves,
+            [
+                list_move(1, 4, DropPosition::Before),
+                list_move(4, 2, DropPosition::Before)
+            ],
+            "{count} rows, {trigger:?}"
+        );
+    }
+    let mut harness = movable_list(Movable::new(4, DragTrigger::Row));
+    harness.run();
+    let (from, to) = (
+        row_rect(&harness, 0).center(),
+        row_rect(&harness, 3).center_bottom() - egui::vec2(0.0, 2.0),
+    );
+    drag_and_drop(&mut harness, from, to);
+    assert_eq!(
+        harness.state().moves,
+        [list_move(0, 3, DropPosition::After)]
+    );
+
+    let mut harness = movable_list(Movable {
+        split: Some(2),
+        ..Movable::new(4, DragTrigger::Row)
+    });
+    harness.run();
+    let (from, to) = (
+        row_rect(&harness, 0).center(),
+        row_rect(&harness, 2).center_bottom() - egui::vec2(0.0, 2.0),
+    );
+    drag_and_drop(&mut harness, from, to);
+    assert_eq!(
+        harness.state().moves,
+        [list_move(0, 3, DropPosition::Before)]
+    );
+}
+
+/// The accent-filled 2-point lines painted this frame.
+fn accent_lines(harness: &Harness<'_, impl Sized>) -> usize {
+    let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => rect.fill == accent && rect.rect.height() <= 2.5,
+            _ => false,
+        })
+        .count()
+}
+
+// RC-LIST-ROW-3.5: a drag whose row leaves the view drops where the pointer is, and one whose
+// row leaves the list ends with the button, leaving no line behind.
+#[test]
+fn a_drag_ends_without_its_row() {
+    let mut harness = movable_list(Movable::new(200, DragTrigger::Row));
+    harness.run();
+    let from = row_rect(&harness, 3).center();
+    let to = from + egui::vec2(0.0, 30.0);
+    drag_to(&mut harness, from, to);
+    for _ in 0..12 {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Row 3")
+            .is_none()
+    );
+    harness.event(button(to, false));
+    harness.run();
+    let moves = &harness.state().moves;
+    assert_eq!(moves.len(), 1);
+    assert_eq!(moves[0].keys, ["k3"]);
+    assert!(!["k3", "k4"].contains(&moves[0].target.as_str()));
+    harness.event(egui::Event::PointerMoved(to + egui::vec2(0.0, 60.0)));
+    harness.run();
+    assert_eq!(accent_lines(&harness), 0);
+
+    let mut harness = movable_list(Movable::new(8, DragTrigger::Row));
+    harness.run();
+    let from = row_rect(&harness, 1).center();
+    let to = from + egui::vec2(0.0, 100.0);
+    drag_to(&mut harness, from, to);
+    assert_eq!(accent_lines(&harness), 1);
+    harness.state_mut().rows.remove(1);
+    harness.run();
+    harness.event(button(to, false));
+    harness.run();
+    harness.event(egui::Event::PointerMoved(to + egui::vec2(0.0, 60.0)));
+    harness.run();
+    assert_eq!(harness.state().moves, []);
+    assert_eq!(accent_lines(&harness), 0);
+}
