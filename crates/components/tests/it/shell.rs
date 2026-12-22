@@ -8,8 +8,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, DropPosition, EditorStep, FileUpload, FileUploadItem, FileUploadMove, Orientation,
-    SplitTabs, SplitTabsNode, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, ZoomControl,
+    Button, DockPane, DockPanel, DockPosition, DropPosition, EditorStep, FileUpload,
+    FileUploadItem, FileUploadMove, Orientation, SplitTabs, SplitTabsNode, Step, StepColumn,
+    StepListEditor, Steps, TabMove, Tabs, ZoomControl,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -253,4 +254,53 @@ fn two_step_lists_are_apart() {
     let walk = tab_walk(&mut harness, 4, false);
     let starts: Vec<&str> = walk.iter().map(|name| &name[..5]).collect();
     assert_eq!(starts, ["A one", "A two", "B one", "B two"]);
+}
+
+/// A panel named "Files" with two panes at `position`, between buttons before and after it.
+fn docked(position: DockPosition, expanded: bool) -> Harness<'static, ()> {
+    app(800.0, 400.0, (), move |ui, ()| {
+        ui.add(Button::new("before"));
+        let dock = DockPanel::new("dock", "Files")
+            .position(position)
+            .default_expanded(expanded)
+            .pane(DockPane::new("a", "Alpha"))
+            .pane(DockPane::new("b", "Beta"))
+            .show(ui, |pane| {
+                pane.content(|ui| {
+                    ui.add(Button::new("inside"));
+                });
+            });
+        dock.main(ui, |ui| {
+            ui.add(Button::new("main one"));
+            ui.add(Button::new("main two"));
+        });
+    })
+}
+
+// RC-DOCK-PANEL-3.2: a collapsed panel's separator is no Tab stop, so Tab and Shift+Tab pass from
+// the rail to the main content and back.
+#[test]
+fn tab_passes_a_collapsed_dock_panel() {
+    for position in DockPosition::ALL {
+        let mut harness = docked(position, false);
+        let walk = tab_walk(&mut harness, 6, false);
+        assert_eq!(
+            walk,
+            [
+                "before",
+                "Expand Files",
+                "Alpha",
+                "Beta",
+                "main one",
+                "main two"
+            ],
+            "{position:?}"
+        );
+        let back = tab_walk(&mut harness, 5, true);
+        assert_eq!(
+            back,
+            ["main one", "Beta", "Alpha", "Expand Files", "before"],
+            "{position:?}"
+        );
+    }
 }

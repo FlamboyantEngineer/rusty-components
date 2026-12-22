@@ -58,7 +58,8 @@ each pane's state in its own data.
   mixed with 6 % text between two border lines, a 2 by 40 px grip that turns accent while
   hovered, focused or dragged, named "Resize <label>" and reporting the size. Moving it toward
   the main content grows the panel. Expanded, it takes keyboard focus: the arrow keys step 10 px,
-  Shift+arrows 2, Home and End jump to the bounds. Without the separator (drawer or forced
+  Shift+arrows 2, Home and End jump to the bounds. Collapsed, it is no Tab stop: Tab passes from
+  the rail to the main content. Without the separator (drawer or forced
   collapse) the panel draws one border line along its inner edge.
 - **3.3** Unless `resizable_while_collapsed(false)`, a drag on the collapsed separator expands the
   panel at its first move and keeps resizing it in the same gesture, from its remembered size.

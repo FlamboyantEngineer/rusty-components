@@ -892,10 +892,11 @@ impl<'a> DockPanel<'a> {
         let response = ui.interact(
             handle,
             id,
-            if draggable {
-                Sense::click_and_drag()
-            } else {
-                Sense::hover()
+            // Collapsed, its keys do nothing, so it is no Tab stop.
+            match (collapsed, draggable) {
+                (false, _) => Sense::click_and_drag(),
+                (true, true) => Sense::CLICK | Sense::DRAG,
+                (true, false) => Sense::hover(),
             },
         );
         let start_id = id.with("start");
@@ -942,8 +943,6 @@ impl<'a> DockPanel<'a> {
                 events.size_changed = true;
                 events.size_changed_end = true;
             }
-        } else if response.has_focus() {
-            ui.memory_mut(|memory| memory.surrender_focus(id));
         }
         let value = f64::from(state.size);
         crate::common::access::widget_info(&response, &|| {
