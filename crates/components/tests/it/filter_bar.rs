@@ -361,3 +361,37 @@ fn a_condition_on_an_unknown_field_draws_an_unavailable_chip() {
     harness.run();
     assert_eq!(harness.state().conditions.len(), 0);
 }
+
+// RC-FILTER-BAR-2.2: with the clock, an empty date opens its calendar on today's month.
+#[test]
+fn the_date_editors_calendar_opens_on_today() {
+    // Noon, June 15, 2026.
+    const NOW: f64 = 1_781_524_800.0;
+    let fields = fields();
+    for operator in [FilterOperator::Equals, FilterOperator::Between] {
+        let conditions = vec![condition("due", operator, FilterValue::Null)];
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(600.0, 700.0))
+            .build_ui_state(
+                |ui, conditions: &mut Vec<FilterCondition>| {
+                    FilterBar::new("bar", &fields, conditions).now(NOW).show(ui);
+                },
+                conditions,
+            );
+        harness.run();
+        harness
+            .query_all_by_role(Role::Button)
+            .find(|node| {
+                let label = node.accesskit_node().label();
+                label.is_some_and(|label| label.starts_with("Due"))
+            })
+            .unwrap()
+            .click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Button, "Calendar")
+            .click();
+        harness.run();
+        assert!(harness.query_all_by_label("June 2026").next().is_some());
+    }
+}

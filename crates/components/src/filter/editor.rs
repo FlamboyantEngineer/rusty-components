@@ -25,6 +25,8 @@ pub(crate) struct EditorLayout {
     pub density: Density,
     /// The gap between a range's two fields.
     pub gap: f32,
+    /// The clock of the date fields.
+    pub now: Option<f64>,
 }
 
 /// Draws the operator select (when the field offers more than one) and the value control the
@@ -147,12 +149,15 @@ fn value_control(
                 _ => None,
             };
             let before = day.clone();
-            let _ = DateTimeField::date(label, &mut day)
+            let mut editor = DateTimeField::date(label, &mut day)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
                 .density(layout.density)
-                .width(layout.width)
-                .show(ui);
+                .width(layout.width);
+            if let Some(now) = layout.now {
+                editor = editor.now(now);
+            }
+            let _ = editor.show(ui);
             if day != before {
                 condition.value = day.map_or(FilterValue::Null, FilterValue::Date);
             }
@@ -163,12 +168,15 @@ fn value_control(
                 _ => None,
             };
             let before = range.clone();
-            let _ = DateTimeField::date_range(label, &mut range)
+            let mut editor = DateTimeField::date_range(label, &mut range)
                 .id_salt("value")
                 .label_layout(layout.label_layout)
                 .density(layout.density)
-                .width(layout.width)
-                .show(ui);
+                .width(layout.width);
+            if let Some(now) = layout.now {
+                editor = editor.now(now);
+            }
+            let _ = editor.show(ui);
             if range != before {
                 condition.value = range.map_or(FilterValue::Null, FilterValue::DateRange);
             }

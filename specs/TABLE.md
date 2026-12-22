@@ -76,7 +76,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   same under the button with the field of the filter's type: `Text` a `Contains` text field,
   `Number` `From` and `To` number fields, `Date` a date range field, `Set` a checkbox group of its
   options or, without any, the column's distinct values in the table's order; then a Clear filter
-  button. Each change filters the rows at once and an emptied filter is dropped. The button is
+  button. With `now`, the clock, a date filter's calendar opens on today's month and offers
+  today. Each change filters the rows at once and an emptied filter is dropped. The button is
   reached from its header with the right arrow while the header keeps Enter for sorting; closing
   the dialog returns focus to the button.
 - **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,

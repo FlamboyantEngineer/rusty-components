@@ -22,6 +22,7 @@ use rusty_components::{
     Theme, ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
 };
 
+use crate::picker_labs::lab_now;
 use crate::section::{caption, section};
 
 /// The sample document: titled sections of plain paragraphs.
@@ -1637,8 +1638,9 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
         "A search leads the row; each chip opens its editor, Add filter lists the fields and the \
          list below keeps the tasks that pass every filter.",
         |ui| {
-            let bar =
-                FilterBar::new("tasks", &fields, &mut lab.conditions).show_with_search(ui, |ui| {
+            let bar = FilterBar::new("tasks", &fields, &mut lab.conditions)
+                .now(lab_now())
+                .show_with_search(ui, |ui| {
                     SearchField::new("Search tasks", &mut lab.query).show(ui);
                 });
             if bar.changed {
@@ -1679,6 +1681,7 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
         |ui| {
             let bar = FilterBar::new("every", &fields, &mut lab.every)
                 .label("Every filter")
+                .now(lab_now())
                 .show(ui);
             if bar.changed {
                 log.push(format!("Every filter: {} conditions", lab.every.len()));
@@ -1759,6 +1762,7 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
          a value and filters nothing.",
         |ui| {
             let response = ConditionBuilder::new("tasks-tree", &fields, &mut lab.tree)
+                .now(lab_now())
                 .label("Task conditions")
                 .show(ui);
             if response.changed {
@@ -1794,7 +1798,9 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
         "An empty tree",
         "A group with no rules; groups nest at most three levels deep.",
         |ui| {
-            let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree).show(ui);
+            let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree)
+                .now(lab_now())
+                .show(ui);
         },
     );
     for event in log {

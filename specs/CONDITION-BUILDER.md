@@ -22,7 +22,8 @@ carry its limits ([FILTER-BAR.md](FILTER-BAR.md)).
   "Add group". Nested groups are framed with an accent border, `Or` groups with a warning one.
 - **1.3** Each rule draws a compact field select (150 pixels), then the operator select and value
   control of the field's kind as the filter bar's editor draws them (RC-FILTER-BAR-2.2), labelled
-  for assistive technology only, then its menu; on a narrow builder the controls wrap. Choosing
+  for assistive technology only, then its menu; on a narrow builder the controls wrap. `now` is the clock
+  of its date fields. Choosing
   another field starts the rule over with that field's first operator and empty value, keeping its
   id. A rule on a field not in `fields` draws only its field select (showing no field) and menu.
 - **1.4** "Add rule" appends a rule on the first field with its first operator, and "Add group" an

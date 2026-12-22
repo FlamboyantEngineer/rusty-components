@@ -7,8 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    CellValue, ColumnWidth, DragTrigger, GroupBy, SelectionBehavior, SelectionMode, Table,
-    TableColumn, TableMove, TableResponse, TableState, apply_table_move,
+    CellValue, ColumnFilter, ColumnWidth, DragTrigger, GroupBy, SelectionBehavior, SelectionMode,
+    Table, TableColumn, TableMove, TableResponse, TableState, apply_table_move,
 };
 
 use super::fingers::{swipe, tap};
@@ -485,4 +485,28 @@ fn negative_zero_reads_and_groups_as_zero() {
     key(&mut harness, Modifiers::NONE, Key::F2);
     let editor = harness.get_by_role_and_label(Role::TextInput, "Change");
     assert_eq!(editor.value().as_deref(), Some("0"));
+}
+
+#[test]
+fn a_date_filters_calendar_opens_on_today() {
+    // RC-TABLE-2.8
+    let columns = || {
+        vec![
+            TableColumn::new("name", "Name", |row: &Item| row.id.into()).filter(ColumnFilter::Date),
+        ]
+    };
+    let mut harness = show(Sheet {
+        columns,
+        // Noon, June 15, 2026.
+        ..sheet(colors(), |table| table.now(1_781_524_800.0))
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Filter Name")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Calendar")
+        .click();
+    harness.run();
+    assert!(harness.query_all_by_label("June 2026").next().is_some());
 }

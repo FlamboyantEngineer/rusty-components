@@ -36,7 +36,8 @@ key.
   control: a text field, a number field, two number fields ("From", "To") in equal columns, a date
   field, a date range field, a multiple select with chips inside for choices, a multiple people
   picker searching the options' names for people, segmented True and False, and nothing for
-  empty and not empty. Each edit writes the condition at once.
+  empty and not empty. Each edit writes the condition at once. With `now`, the clock, the date
+  fields' calendars open on today's month and offer today (RC-DATE-TIME-FIELD-2.2).
 - **2.3** "Add filter" (a ghost menu button) lists the fields in order; choosing one appends a new
   condition on it and opens its editor.
 - **2.4** Each chip's remove button ("Remove filter <text>") removes its condition, and "Clear all"
