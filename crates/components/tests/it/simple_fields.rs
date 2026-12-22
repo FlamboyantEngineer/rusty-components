@@ -527,3 +527,37 @@ fn rating_is_one_image_named_by_its_score() {
             .is_some()
     );
 }
+
+// RC-RATING-FIELD-1.3: drawing a field leaves the caller's stored average as it is; a pick
+// replaces it, and restoring puts the committed average back.
+#[test]
+fn rating_field_keeps_a_stored_average_until_a_pick() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut (Option<f64>, Option<f64>, u32)| {
+            let first = RatingField::new("Score", &mut state.0)
+                .committed(Some(4.3))
+                .show_restore_button(true)
+                .show(ui);
+            let second = RatingField::new("Past score", &mut state.1)
+                .read_only(true)
+                .show(ui);
+            state.2 += u32::from(first.changed || second.changed);
+            assert!(!second.dirty);
+        },
+        (Some(4.3), Some(12.0), 0),
+    );
+    harness.run();
+    assert_eq!(*harness.state(), (Some(4.3), Some(12.0), 0));
+    harness
+        .get_all_by_role_and_label(Role::RadioButton, "2 out of 5")
+        .next()
+        .expect("the first field")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), (Some(2.0), Some(12.0), 1));
+    harness
+        .get_by_role_and_label(Role::Button, "Restore Score")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), (Some(4.3), Some(12.0), 2));
+}

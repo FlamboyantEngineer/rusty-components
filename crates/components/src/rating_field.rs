@@ -185,9 +185,11 @@ impl<'a> RatingField<'a> {
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> PickResponse<Option<f64>> {
         let (step, max) = (self.step, self.max);
-        // The field holds the pick, not the given number (RC-RATING-FIELD-1.3).
-        *self.value = rating_pick(*self.value, step, max);
-        let committed = self.committed.map(|saved| rating_pick(saved.0, step, max));
+        // The field works on the pick; the caller's number stays until the reader picks
+        // (RC-RATING-FIELD-1.3).
+        let mut value = rating_pick(*self.value, step, max);
+        let saved = self.committed.map(|saved| saved.0);
+        let committed = saved.map(|saved| rating_pick(saved, step, max));
         let empty = |value: &Option<f64>| value.is_none();
         let validate = &self.validate;
         let issues = |value: &Option<f64>| {
@@ -207,14 +209,20 @@ impl<'a> RatingField<'a> {
             glyphs: (self.icon, self.empty_icon.unwrap_or(self.icon)),
             size: self.options.size,
         };
-        show_pick_field(
+        let response = show_pick_field(
             ui,
             &self.options,
-            self.value,
+            &mut value,
             committed.as_ref(),
             &rules,
             |ui, context, value, state| look.radios(ui, context.control_id, *value, state),
-        )
+        );
+        if response.restored {
+            *self.value = saved.flatten();
+        } else if response.changed {
+            *self.value = value;
+        }
+        response
     }
 }
 

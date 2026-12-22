@@ -14,7 +14,8 @@ Not ported: forms (`name`), undo and redo chords, the field menu, right-to-left 
   the whole glyph). Each glyph fills by its share of the shown value.
 - **1.3** The field holds the pick, not the given number: `rating_pick` rounds a value to the
   step and bounds it to the maximum; zero, a value below one step and a non-finite number pick
-  none. Validation, dirty state and restore see the pick.
+  none. Validation and dirty state see the pick. The caller's number stays as it is, a stored
+  average of 4.3 included, until the reader picks; a restore puts the committed number back.
 - **1.5** `icon` sets the glyph (a star by default), `empty_icon` a different glyph for the
   empty layer. The empty glyph is outlined in the muted color where the fill is not; the filled
   one is drawn in the warning fill, clipped to its share from the start, so a rating reads by
