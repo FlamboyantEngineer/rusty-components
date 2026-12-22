@@ -24,6 +24,8 @@ pub(crate) struct Memory {
     pub table: bool,
     pub current: Option<Key2>,
     pub dismissed: Option<Key2>,
+    /// The frame Escape dismissed that value's tooltip in.
+    pub dismissed_at: Option<u64>,
     pub legend_focus: usize,
     /// The series whose legend item is hovered or focused, or was just shown again, while it
     /// shows: a line chart draws it last (RC-CHART-2.4).

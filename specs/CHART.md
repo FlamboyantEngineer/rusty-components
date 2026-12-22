@@ -73,7 +73,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
   8×4 px arrow from its edge pointing at the value's centre: its place
   (not for a donut) in regular 85 % text, then an 8 px swatch, the series in medium and, 6 px
   after it, the value in strong, on lines 1.4 tall. Escape closes it until another value is
-  active.
+  active, and goes no further: a dialog around the chart stays open.
 - **4.5** Without a `summary`, a bar, line or scatter chart reads `<n> series, <m> values, from
   <low> to <high>`, then `. Marked: ` and its references; a chart with no drawn value shows `No
   data` (muted, centred, 24 px padding) under its legend, so a hidden series can be shown again,

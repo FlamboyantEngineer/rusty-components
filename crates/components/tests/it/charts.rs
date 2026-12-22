@@ -7,7 +7,7 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BarChart, BarOrientation, BarSeries, CalendarHeatmap, Date, DonutChart, DonutSegment,
+    BarChart, BarOrientation, BarSeries, CalendarHeatmap, Date, Dialog, DonutChart, DonutSegment,
     LineChart, LineSeries, Reference, ScatterChart, ScatterPoint, ScatterSeries, Sparkline,
 };
 
@@ -627,4 +627,41 @@ fn a_wide_heatmap_scrolls_to_the_focused_day() {
         scale,
         "the scale does not scroll"
     );
+}
+
+// RC-CHART-4.4: Escape closes the tooltip and nothing around the chart; the next one is the
+// dialog's.
+#[test]
+fn escape_closes_the_tooltip_before_the_dialog() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, open: &mut bool| {
+                let _ = Dialog::new("host")
+                    .title("Report")
+                    .show(ui.ctx(), open, |ui, _| {
+                        let _ = BarChart::new("bar", "Bars")
+                            .categories(["Q1", "Q2"])
+                            .series(BarSeries::new("a", "Alpha", [21.0, 42.0]))
+                            .show(ui);
+                    });
+            },
+            true,
+        );
+    for _ in 0..5 {
+        harness.run();
+    }
+    let bar = harness
+        .get_by_role_and_label(Role::Image, "Alpha, Q2: 42")
+        .rect();
+    harness.event(egui::Event::PointerMoved(bar.center()));
+    harness.run();
+    assert!(harness.query_by_label("42").is_some(), "the tooltip shows");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("42").is_none(), "the tooltip closed");
+    assert!(*harness.state(), "the dialog stays");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!*harness.state(), "the next Escape closes the dialog");
 }

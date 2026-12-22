@@ -3,8 +3,8 @@
 
 use crate::common::access;
 use egui::{
-    Color32, EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Role, Sense, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    Color32, EventFilter, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Role, Sense, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -303,8 +303,15 @@ pub(crate) fn interact(
     if active_key != memory.dismissed.as_ref() {
         memory.dismissed = None;
     }
-    if active.is_some() && ui.input(|input| input.key_pressed(Key::Escape)) {
+    // The tooltip takes the Escape that closes it, so a dialog around the chart stays open; egui may
+    // run the frame again with the same press, which is then taken again.
+    let frame = ui.ctx().cumulative_frame_nr();
+    if active.is_some()
+        && (memory.dismissed.is_none() || memory.dismissed_at == Some(frame))
+        && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+    {
         memory.dismissed = active_key.cloned();
+        memory.dismissed_at = Some(frame);
     }
     if let Some(index) = active
         && memory.dismissed.is_none()
