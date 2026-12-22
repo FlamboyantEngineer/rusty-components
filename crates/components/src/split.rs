@@ -526,12 +526,12 @@ impl SplitView {
 
     /// Collapses the collapsible pane `pane` of the split `id` the next time it shows.
     pub fn collapse(ctx: &Context, id: Id, pane: &str) {
-        ctx.data_mut(|data| data.insert_temp(id.with("command"), (pane.to_owned(), true)));
+        queue(ctx, id, pane, true);
     }
 
     /// Opens the collapsed pane `pane` of the split `id` the next time it shows.
     pub fn expand(ctx: &Context, id: Id, pane: &str) {
-        ctx.data_mut(|data| data.insert_temp(id.with("command"), (pane.to_owned(), false)));
+        queue(ctx, id, pane, false);
     }
 
     /// Lays out the split in the available space, calling `content` for each pane by id.
@@ -546,15 +546,18 @@ impl SplitView {
         let mut changed = self.end_foreign_drag(ui.ctx(), &mut state);
         reconcile(&mut state, &self.panes);
         let mut changed_end = false;
-        if let Some((pane, collapse)) =
-            ui.data_mut(|data| data.remove_temp::<(String, bool)>(self.id.with("command")))
-            && let Some(index) = self.panes.iter().position(|p| p.id == pane)
-            && self.panes[index].collapsible
-            && state.collapsed[index] != collapse
-        {
-            toggle_collapse(&mut state, &self.panes, index);
-            changed = true;
-            changed_end = true;
+        let commands = ui
+            .data_mut(|data| data.remove_temp::<Vec<(String, bool)>>(self.id.with("commands")))
+            .unwrap_or_default();
+        for (pane, collapse) in commands {
+            if let Some(index) = self.panes.iter().position(|p| p.id == pane)
+                && self.panes[index].collapsible
+                && state.collapsed[index] != collapse
+            {
+                toggle_collapse(&mut state, &self.panes, index);
+                changed = true;
+                changed_end = true;
+            }
         }
         sizes::fit(&mut state, &self.panes);
         // The split's own border, as `.ui-split-view[data-resizable]` draws it.
@@ -703,6 +706,14 @@ impl SplitView {
         }
         held
     }
+}
+
+/// Keeps a collapse (`true`) or an opening of `pane` for the next time the split `id` shows.
+fn queue(ctx: &Context, id: Id, pane: &str, collapse: bool) {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Vec<(String, bool)>>(id.with("commands"))
+            .push((pane.to_owned(), collapse));
+    });
 }
 
 /// The drag of one of a split's separators, kept while it lasts.

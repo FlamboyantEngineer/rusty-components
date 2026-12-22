@@ -893,3 +893,20 @@ fn the_ends_collapse_the_pane_they_shut() {
     harness.run_steps(2);
     expect_sizes(&harness, "Home", &[32.0, 100.0]);
 }
+
+// RC-SPLIT-2.4: collapse and expand commands given in one frame all apply, in order.
+#[test]
+fn two_collapse_commands_both_apply() {
+    let pane = |id: &str| Pane::percent(id).collapsible(true);
+    let mut harness = split(600.0, vec![pane("a"), Pane::percent("b"), pane("c")]);
+    let id = SplitView::new("split").id();
+    SplitView::collapse(&harness.ctx, id, "a");
+    SplitView::collapse(&harness.ctx, id, "c");
+    harness.run_steps(2);
+    assert_eq!(harness.state().state.collapsed, [true, false, true]);
+    SplitView::expand(&harness.ctx, id, "c");
+    SplitView::collapse(&harness.ctx, id, "c");
+    SplitView::expand(&harness.ctx, id, "a");
+    harness.run_steps(2);
+    assert_eq!(harness.state().state.collapsed, [false, false, true]);
+}
