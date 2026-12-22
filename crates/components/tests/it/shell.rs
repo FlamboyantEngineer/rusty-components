@@ -13,8 +13,8 @@ use rusty_components::{
     Button, Columns, Disclosure, DockPane, DockPanel, DockPosition, DropPosition, EditorStep,
     FileUpload, FileUploadItem, FileUploadMove, Grid, ListView, ListViewEntry, ListViewItem,
     NavigationRail, Orientation, Pane, RailItem, Ratio, ResizeHandle, ScrollRegion, ScrollbarMode,
-    SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs,
-    ZoomControl, fixed_split,
+    SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps,
+    TabMove, Tabs, ZoomControl, fixed_split,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -557,5 +557,90 @@ fn filling_widgets_stay_finite_without_a_height() {
                 "{name}: {after:?}"
             );
         }
+    }
+}
+
+/// A split shown over panes the application changes, and what it reported last.
+struct Split {
+    panes: Vec<Pane>,
+    state: SplitState,
+}
+
+/// A split of `panes` alone in a window `width` wide.
+fn split(width: f32, panes: Vec<Pane>) -> Harness<'static, Split> {
+    app(
+        width,
+        200.0,
+        Split {
+            panes,
+            state: SplitState::default(),
+        },
+        |ui, split: &mut Split| {
+            let mut view = SplitView::new("split");
+            for pane in &split.panes {
+                view = view.pane(pane.clone());
+            }
+            split.state = view
+                .show(ui, |ui, id| {
+                    ui.label(id);
+                })
+                .state;
+        },
+    )
+}
+
+/// Asserts that the sizes are `expected`, each within half a unit.
+#[track_caller]
+fn expect_sizes(harness: &Harness<'_, Split>, case: &str, expected: &[f32]) {
+    let sizes = &harness.state().state.sizes;
+    let near = sizes.len() == expected.len()
+        && sizes.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.5);
+    assert!(near, "{case}: {sizes:?}, not {expected:?}");
+}
+
+// RC-SPLIT-2.6: panes that change while a separator is dragged end the drag, back at the sizes
+// before it, wherever the change is.
+#[test]
+fn a_split_whose_panes_change_mid_drag_ends_the_drag() {
+    type Change = fn(&mut Vec<Pane>);
+    let changes: [(&str, Change, &[f32]); 5] = [
+        (
+            "added after",
+            |panes| panes.push(Pane::pixel("c").default_size(80.0)),
+            &[30.0, 70.0, 80.0],
+        ),
+        (
+            "added before",
+            |panes| panes.insert(0, Pane::pixel("c").default_size(80.0)),
+            &[80.0, 30.0, 70.0],
+        ),
+        (
+            "two added",
+            |panes| {
+                panes.push(Pane::pixel("c").default_size(80.0));
+                panes.push(Pane::pixel("d").default_size(60.0));
+            },
+            &[30.0, 70.0, 80.0, 60.0],
+        ),
+        ("removed", |panes| drop(panes.pop()), &[100.0]),
+        ("reordered", |panes| panes.reverse(), &[70.0, 30.0]),
+    ];
+    for (name, change, expected) in changes {
+        let mut harness = split(
+            600.0,
+            vec![Pane::percent("a").default_size(30.0), Pane::percent("b")],
+        );
+        let grip = harness.get_by_role(Role::Splitter).rect().center();
+        hold_along(&mut harness, &[grip, grip + vec2(60.0, 0.0)]);
+        assert!(harness.state().state.sizes[0] > 35.0, "{name}");
+        change(&mut harness.state_mut().panes);
+        harness.run_steps(1);
+        expect_sizes(&harness, name, expected);
+        harness.event(Event::PointerMoved(grip + vec2(120.0, 0.0)));
+        harness.run_steps(2);
+        expect_sizes(&harness, name, expected);
+        harness.event(button(grip + vec2(120.0, 0.0), false));
+        harness.run_steps(2);
+        expect_sizes(&harness, name, expected);
     }
 }

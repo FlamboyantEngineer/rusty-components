@@ -41,6 +41,9 @@ Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
   resizes. A separator beside it changes it in pixels, between its minimum (0 by default) and its
   maximum, at most the space the percent panes hold; when the pixel pane is after the separator,
   moving toward the end shrinks it. Its key steps are a share of the split's length.
+- **2.6** When the panes change while a separator is dragged (one is added, removed or moved), the
+  drag ends there: the panes return to their sizes before it, fitted to the new panes, and the
+  rest of the gesture changes nothing.
 
 ## RC-SPLIT-3 Fixed split
 

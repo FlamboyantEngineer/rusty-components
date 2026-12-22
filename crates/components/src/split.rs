@@ -540,8 +540,8 @@ impl SplitView {
         let loaded = memory::load_kept::<SplitState>(ui.ctx(), self.id);
         let fresh = loaded.is_none();
         let mut state = loaded.unwrap_or_default();
+        let mut changed = self.end_foreign_drag(ui.ctx(), &mut state);
         let reconciled = reconcile(&mut state, &self.panes);
-        let mut changed = false;
         let mut changed_end = false;
         if let Some((pane, collapse)) =
             ui.data_mut(|data| data.remove_temp::<(String, bool)>(self.id.with("command")))
@@ -601,6 +601,7 @@ impl SplitView {
             let response = ui.interact(rect, id, Sense::click_and_drag());
             let edit = separator_edit(
                 ui,
+                self.id,
                 &response,
                 axis,
                 index,
@@ -619,6 +620,9 @@ impl SplitView {
                 }
             } else if response.drag_stopped() {
                 changed_end = true;
+            }
+            if response.drag_stopped() {
+                ui.data_mut(|data| data.remove::<SplitDrag>(drag_id(self.id)));
             }
             let value = separator_value(&state, &self.panes, index);
             crate::common::access::widget_info(&response, &|| {
@@ -660,6 +664,46 @@ impl SplitView {
     }
 }
 
+impl SplitView {
+    /// Ends the drag of a separator once the panes are no longer those it began over, back at the
+    /// sizes before it: its start says nothing about the new panes (RC-SPLIT-2.6). Reports whether
+    /// it did.
+    fn end_foreign_drag(&self, ctx: &Context, state: &mut SplitState) -> bool {
+        let id = drag_id(self.id);
+        let Some(drag) = memory::load::<SplitDrag>(ctx, id) else {
+            return false;
+        };
+        if holds_panes(&drag.start, &self.panes) {
+            return false;
+        }
+        ctx.data_mut(|data| data.remove::<SplitDrag>(id));
+        // One left by a split that went away while it was dragged changes nothing.
+        let held = ctx.is_being_dragged(drag.handle);
+        if held {
+            *state = drag.start;
+        }
+        held
+    }
+}
+
+/// The drag of one of a split's separators, kept while it lasts.
+#[derive(Clone)]
+struct SplitDrag {
+    /// The separator dragged.
+    handle: Id,
+    /// The sizes when it began.
+    start: SplitState,
+}
+
+fn drag_id(split: Id) -> Id {
+    split.with("drag")
+}
+
+/// Whether `state` is about `panes`, in their order.
+fn holds_panes(state: &SplitState, panes: &[Pane]) -> bool {
+    state.ids.iter().eq(panes.iter().map(|pane| &pane.id))
+}
+
 fn span_rect(inner: Rect, axis: usize, start: f32, length: f32) -> Rect {
     if axis == 0 {
         Rect::from_min_size(pos2(start, inner.min.y), vec2(length, inner.height()))
@@ -672,10 +716,7 @@ fn span_rect(inner: Rect, axis: usize, start: f32, length: f32) -> Rect {
 /// their defaults and the percent panes share 100 (RC-SPLIT-2.3).
 /// Reports whether it changed anything.
 fn reconcile(state: &mut SplitState, panes: &[Pane]) -> bool {
-    if state.ids.len() == panes.len()
-        && state.sizes.len() == panes.len()
-        && state.ids.iter().zip(panes).all(|(id, pane)| *id == pane.id)
-    {
+    if state.sizes.len() == panes.len() && holds_panes(state, panes) {
         return false;
     }
     let defaulted: f32 = panes
@@ -742,6 +783,7 @@ fn separator_value(state: &SplitState, panes: &[Pane], index: usize) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn separator_edit(
     ui: &Ui,
+    split: Id,
     response: &Response,
     axis: usize,
     index: usize,
@@ -750,9 +792,12 @@ fn separator_edit(
     percent_space: f32,
     length: f32,
 ) -> Option<SplitState> {
-    let start_id = response.id.with("start");
     if response.drag_started() {
-        ui.data_mut(|data| data.insert_temp(start_id, state.clone()));
+        let drag = SplitDrag {
+            handle: response.id,
+            start: state.clone(),
+        };
+        memory::store(ui.ctx(), drag_id(split), drag);
     }
     // The pane this separator sizes: a pixel pane on either side, else the one before.
     let (sized, sign) = if panes[index].unit == Unit::Pixel {
@@ -770,9 +815,10 @@ fn separator_edit(
         0.0
     };
     if response.dragged() {
-        let start: SplitState = ui
-            .data(|data| data.get_temp(start_id))
-            .unwrap_or_else(|| state.clone());
+        // Without its start the drag was ended by a change of the panes.
+        let start = memory::load::<SplitDrag>(ui.ctx(), drag_id(split))
+            .filter(|drag| drag.handle == response.id)?
+            .start;
         let travel = ui.input(|input| {
             input
                 .pointer
