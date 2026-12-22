@@ -898,7 +898,11 @@ impl<'a> Timeline<'a> {
                             }
                         }
                     }
-                    // Presses select (RC-TIMELINE-2.4).
+                    // Presses focus the item, so its keys work at once, and select it
+                    // (RC-TIMELINE-2.4).
+                    if response.clicked() && !just_dragged {
+                        response.request_focus();
+                    }
                     if response.clicked()
                         && !just_dragged
                         && let Some(selection) = self.selection.as_deref_mut()

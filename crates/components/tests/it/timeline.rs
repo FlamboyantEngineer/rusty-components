@@ -607,3 +607,25 @@ fn an_item_that_starts_on_the_day_the_other_ends_is_no_conflict() {
     harness.run();
     assert!(description(&harness, "Sketches").contains("Starts before"));
 }
+
+#[test]
+fn a_press_gives_an_item_focus_for_its_keys() {
+    // RC-TIMELINE-2.4
+    let mut harness = timeline(plan());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Interviews")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Interviews")
+            .is_focused()
+    );
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(
+        days(&harness, "interviews"),
+        (day("2026-03-03"), day("2026-03-07"))
+    );
+}

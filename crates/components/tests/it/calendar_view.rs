@@ -24,8 +24,6 @@ struct Book {
     views: Vec<CalendarViewKind>,
     drag_mode: CalendarDragMode,
     refuse_move: bool,
-    /// The owner keeps its events as they are, whatever the calendar reports.
-    keeps_events: bool,
     actions: Vec<String>,
     changes: Vec<CalendarEventChange>,
     menu: Vec<CalendarMenuAction>,
@@ -71,7 +69,6 @@ fn book(view: CalendarViewKind) -> Book {
         views: Vec::new(),
         drag_mode: CalendarDragMode::Move,
         refuse_move: false,
-        keeps_events: false,
         actions: Vec::new(),
         changes: Vec::new(),
         menu: Vec::new(),
@@ -100,11 +97,10 @@ fn calendar(book: Book) -> Harness<'static, Book> {
                     book.actions.push(id);
                 }
                 if let Some(change) = response.change {
-                    if !book.keeps_events
-                        && let Some(event) = book
-                            .events
-                            .iter_mut()
-                            .find(|event| event.id == change.next.id)
+                    if let Some(event) = book
+                        .events
+                        .iter_mut()
+                        .find(|event| event.id == change.next.id)
                     {
                         *event = change.next.clone();
                     }
@@ -578,4 +574,38 @@ fn dragging_a_short_events_edge_out_and_back_changes_nothing() {
         1,
         "a real drag still reports"
     );
+}
+
+fn event_focused(harness: &Harness<'_, Book>, label: &str) -> bool {
+    harness
+        .get_by_role_and_label(Role::Button, label)
+        .is_focused()
+}
+
+#[test]
+fn a_press_gives_an_event_focus_and_makes_its_day_the_focused_day() {
+    // RC-CALENDAR-VIEW-4.2, 2.2
+    let mut harness = calendar(book(CalendarViewKind::Month));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Offsite, March 2 – 4")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, vec!["offsite".to_owned()]);
+    assert_eq!(harness.state().state.date, day("2026-03-02"));
+    assert!(event_focused(&harness, "Offsite, March 2 – 4"));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(
+        when(&harness, "offsite"),
+        CalendarWhen::AllDay {
+            first: day("2026-03-03"),
+            last: day("2026-03-05")
+        }
+    );
+    assert!(event_focused(&harness, "Offsite, March 3 – 5"));
+    // The owner may still move the calendar elsewhere.
+    harness.state_mut().state.date = day("2026-03-26");
+    harness.run();
+    assert_eq!(harness.state().state.date, day("2026-03-26"));
 }

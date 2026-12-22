@@ -12,6 +12,7 @@ use super::{
     CalendarChangeKind, CalendarDragMode, CalendarEventChange, CalendarMenuAction, Drag, Run,
 };
 use crate::{
+    Date,
     common::{focus_visible, paint_focus_halo},
     fit::hold_arrows,
     strings,
@@ -56,7 +57,7 @@ impl EventShape {
     }
 
     /// Changes by drag and key: on the grids only, never in a list or the agenda.
-    fn changes(self) -> bool {
+    pub fn changes(self) -> bool {
         matches!(self, Self::Bar { .. } | Self::Block { .. })
     }
 }
@@ -86,6 +87,13 @@ pub(super) struct Drawn {
     pub key: (u8, i64),
 }
 
+impl Drawn {
+    /// The first day it is drawn on, in its week, day or list.
+    pub fn day(&self) -> Date {
+        Date::from_days(self.key.1)
+    }
+}
+
 /// The text shown before the title.
 fn time_text(placed: &Placed, time: TimeText) -> Option<String> {
     match time {
@@ -101,6 +109,17 @@ fn time_text(placed: &Placed, time: TimeText) -> Option<String> {
     }
 }
 
+/// Whether an event or edge that is no tab stop takes focus all the same: it has it, as an event of
+/// a neighbouring month's day, or assistive technology asks for it.
+fn takes_focus(ui: &Ui, id: egui::Id) -> bool {
+    let asked =
+        ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Focus));
+    if asked {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    asked || ui.memory(|memory| memory.has_focus(id))
+}
+
 /// Draws one event and handles its press, menu, drags and keys.
 pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     let event = &run.events[drawn.placed.index];
@@ -110,7 +129,7 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         && run.drag_mode == CalendarDragMode::Move
         && run.may(event, CalendarChangeKind::Move);
     let resizable = changes && run.may(event, CalendarChangeKind::Resize);
-    let mut sense = if drawn.tab_stop {
+    let mut sense = if drawn.tab_stop || takes_focus(ui, id) {
         Sense::click()
     } else {
         Sense::CLICK
@@ -299,9 +318,14 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         }
     }
 
-    // A press, Enter or Space (RC-CALENDAR-VIEW-2.2).
+    // A press, Enter or Space; a press gives the event focus (RC-CALENDAR-VIEW-2.2, 4.2).
     if response.clicked() && !just_dragged {
+        response.request_focus();
         run.out.action = Some(event.id.clone());
+    }
+
+    if response.gained_focus() {
+        run.land(drawn);
     }
 
     // The menu (RC-CALENDAR-VIEW-5.1).

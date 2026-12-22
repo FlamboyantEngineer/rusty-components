@@ -773,6 +773,18 @@ impl Run<'_> {
         self.memory.focus_cell = Some(next);
     }
 
+    /// Focus landed on an event of a grid: its day becomes the focused day, unless it covers it
+    /// already or belongs to a neighbouring month (RC-CALENDAR-VIEW-4.2).
+    fn land(&mut self, drawn: &event::Drawn) {
+        if drawn.tab_stop || !drawn.shape.changes() {
+            return;
+        }
+        let day = drawn.day();
+        if self.view != CalendarViewKind::Month || day.month_start(0) == self.focus.month_start(0) {
+            self.out.moved_to = Some(day);
+        }
+    }
+
     /// Whether `event` has a menu entry: Edit only while it may be edited.
     fn has_menu(&self, event: &CalendarEvent) -> bool {
         self.menu.iter().any(|entry| match entry {

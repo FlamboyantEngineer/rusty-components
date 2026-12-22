@@ -616,7 +616,9 @@ impl<T> Board<'_, T> {
                 });
                 memory
                     .current
-                    .insert((landing.lane, landing.column), drag.key);
+                    .insert((landing.lane, landing.column), drag.key.clone());
+                memory.focus = Some(drag.key);
+                ui.ctx().request_repaint();
             }
             if let Some(drag) = memory.column_drag.take()
                 && drag.moved
@@ -1177,6 +1179,7 @@ impl<T> Board<'_, T> {
             .as_ref()
             .is_some_and(|drag| drag.key == key && drag.moved);
         if response.clicked() && !was_dragged {
+            response.request_focus();
             out.action = Some(key.to_owned());
         }
         rect

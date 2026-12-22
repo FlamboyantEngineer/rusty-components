@@ -59,7 +59,7 @@ day when a focused event leaves the view.
   4`, `March 30 – April 2`), or its times (`9:00 – 10:30 AM`, `11:00 AM – 1:00 PM`, `Mar 2, 9:00 AM –
   Mar 3, 10:00 AM`). It shows its title after its start time in the month view, its time range on
   the time grid, and no time on a week's bars or for all-day events. A press, Enter or Space reports
-  its `id` (`action`). Events are tinted with their tone (neutral: the strong border) with a 3 px
+  its `id` (`action`), and a press gives the event focus. Events are tinted with their tone (neutral: the strong border) with a 3 px
   stripe of it at the start; a bar that continues from an earlier week has no stripe and square
   start corners, one that continues after square end corners.
 - **2.3** All-day events and timed events lasting at least a day are bars across the days they
@@ -89,7 +89,8 @@ day when a focused event leaves the view.
   Down a week, Home and End to the week's first and last day, and Page Up and Page Down a month,
   a week or a day as the view's period; moving to another period shows it, and focus follows to the
   new day's cell. A click on a day makes it the focused day and
-  gives its cell focus. Only the focused day's events, edges
+  gives its cell focus. A press on an event outside it makes the event's day there (its first in the
+  week) the focused day, unless that is a day of a neighbouring month. Only the focused day's events, edges
   and `+n more` button are in the Tab sequence; the day keys also move from a focused event that
   does not step (RC-CALENDAR-VIEW-6.3).
 
