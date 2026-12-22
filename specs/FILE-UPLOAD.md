@@ -41,7 +41,11 @@ egui's loaders read).
 ## RC-FILE-UPLOAD-2 Checking files
 
 - **2.1** A file passes when it matches one of the accepted types by extension, exact MIME type or
-  MIME family, ignoring case, or always without types. A single-file upload considers only the
+  MIME family, ignoring case, or always without types. A dropped file has the type of its
+  extension: every type the description names by a short name comes from its extension, as do the
+  common image, audio, video, text, office and archive types; for another extension the type the
+  drag told counts. Two names of one type match (`application/x-zip-compressed` and
+  `application/zip`). A single-file upload considers only the
   first offered file (`MultipleFileBehavior::First`) or refuses a multi-file offer whole
   (`Reject`).
 - **2.2** A file larger than `max_size` is refused (`Size`); **2.5** one smaller than `min_size`

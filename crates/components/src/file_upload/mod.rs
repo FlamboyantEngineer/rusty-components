@@ -586,6 +586,12 @@ impl<'a> FileUpload<'a> {
                 input.pointer.latest_pos(),
             )
         });
+        // What the drag tells of its files, kept for the drop: a file of an extension
+        // `mime_of` does not know has no other type.
+        let drag_id = ui.scope_id().with("drag-types");
+        if !hovered.is_empty() {
+            ui.data_mut(|data| data.insert_temp(drag_id, hovered.clone()));
+        }
         let last_rect: Option<Rect> =
             ui.data(|data| data.get_temp(ui.scope_id().with("zone-rect")));
         let over = |rect: Option<Rect>| match (pointer, rect) {
@@ -698,7 +704,11 @@ impl<'a> FileUpload<'a> {
             ui.ctx().set_cursor_icon(egui::CursorIcon::NoDrop);
         }
         if enabled && !dropped.is_empty() && over(Some(rect)) {
-            match read_dropped(&dropped, self.accept_directory) {
+            let types: Vec<String> = ui
+                .data_mut(|data| data.remove_temp(drag_id))
+                .filter(|types: &Vec<String>| types.len() == dropped.len())
+                .unwrap_or_default();
+            match read_dropped(&dropped, &types, self.accept_directory) {
                 Ok(files) => outcome.dropped = files,
                 Err(failure) => outcome.read_failure = Some(failure),
             }
@@ -766,19 +776,27 @@ pub(crate) fn paint_border(
 
 /// The files of a drop, folders read for their files when `directories` (else ignored), in
 /// entry order with each subfolder's files before the next entry (RC-FILE-UPLOAD-1.5).
+/// `types` are the MIME types the drag told, for files whose extension tells none.
 fn read_dropped(
     dropped: &[egui::DroppedFileHandle],
+    types: &[String],
     directories: bool,
 ) -> Result<Vec<OfferedFile>, String> {
     let mut files = Vec::new();
-    for entry in dropped {
+    for (index, entry) in dropped.iter().enumerate() {
         let path = entry.path();
         if path.is_dir() {
             if directories {
                 read_folder(path, &mut files)?;
             }
         } else {
-            files.push(OfferedFile::from_dropped(entry.as_ref()));
+            let mut file = OfferedFile::from_dropped(entry.as_ref());
+            if file.mime.is_empty()
+                && let Some(mime) = types.get(index)
+            {
+                file.mime.clone_from(mime);
+            }
+            files.push(file);
         }
     }
     Ok(files)

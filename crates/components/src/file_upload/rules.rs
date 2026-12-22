@@ -72,18 +72,51 @@ pub fn mime_of(name: &str) -> &'static str {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "avif" => "image/avif",
+        "tif" | "tiff" => "image/tiff",
+        "ico" => "image/x-icon",
         "pdf" => "application/pdf",
-        "txt" => "text/plain",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" => "application/vnd.oasis.opendocument.presentation",
+        "rtf" => "application/rtf",
+        "epub" => "application/epub+zip",
+        "txt" | "log" => "text/plain",
         "csv" => "text/csv",
+        "tsv" => "text/tab-separated-values",
         "md" => "text/markdown",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "xml" => "text/xml",
+        "yaml" | "yml" => "text/yaml",
         "json" => "application/json",
         "zip" => "application/zip",
-        "mp4" => "video/mp4",
+        "gz" | "tgz" => "application/gzip",
+        "tar" => "application/x-tar",
+        "7z" => "application/x-7z-compressed",
+        "rar" => "application/vnd.rar",
+        "mp4" | "m4v" => "video/mp4",
+        "mpeg" | "mpg" => "video/mpeg",
         "webm" => "video/webm",
         "mov" => "video/quicktime",
+        "avi" => "video/x-msvideo",
+        "mkv" => "video/x-matroska",
+        "ogv" => "video/ogg",
         "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "opus" | "ogg" | "oga" => "audio/ogg",
         "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
         _ => "",
     }
 }
@@ -162,6 +195,31 @@ pub(crate) struct FileRules<'a> {
     pub behavior: MultipleFileBehavior,
 }
 
+/// Other names systems and lists of accepted types use for the types [`mime_of`] gives.
+const TYPE_ALIASES: [(&str, &str); 13] = [
+    ("application/x-zip-compressed", "application/zip"),
+    ("application/x-gzip", "application/gzip"),
+    ("application/x-rar-compressed", "application/vnd.rar"),
+    ("application/xml", "text/xml"),
+    ("application/yaml", "text/yaml"),
+    ("application/x-yaml", "text/yaml"),
+    ("text/rtf", "application/rtf"),
+    ("image/vnd.microsoft.icon", "image/x-icon"),
+    ("audio/x-m4a", "audio/mp4"),
+    ("audio/mp3", "audio/mpeg"),
+    ("audio/x-wav", "audio/wav"),
+    ("audio/x-flac", "audio/flac"),
+    ("audio/opus", "audio/ogg"),
+];
+
+/// The one name of a lowercase MIME type that has several.
+fn canonical_type(mime: &str) -> &str {
+    TYPE_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == mime)
+        .map_or(mime, |(_, name)| name)
+}
+
 fn matches_type(name: &str, mime: &str, entry: &str) -> bool {
     let entry = entry.trim().to_lowercase();
     if entry.is_empty() {
@@ -171,7 +229,7 @@ fn matches_type(name: &str, mime: &str, entry: &str) -> bool {
     } else if let Some(family) = entry.strip_suffix('*') {
         entry.ends_with("/*") && mime.to_lowercase().starts_with(family)
     } else {
-        mime.to_lowercase() == entry
+        canonical_type(&mime.to_lowercase()) == canonical_type(&entry)
     }
 }
 
@@ -467,6 +525,33 @@ mod tests {
             accepted: accepted.iter().map(|entry| (*entry).to_owned()).collect(),
             multiple: true,
             ..FileRules::default()
+        }
+    }
+
+    /// RC-FILE-UPLOAD-2.1: a dropped file has only its name, so every type the description names
+    /// has to come back from some extension.
+    #[test]
+    fn dropped_files_match_every_type_with_a_known_name() {
+        for (mime, kind) in KNOWN_TYPES {
+            let name = format!("report.{}", kind.to_lowercase());
+            assert!(
+                is_file_type_accepted(&name, mime_of(&name), &[mime.to_owned()]),
+                "{name} is not {mime}"
+            );
+        }
+        for (names, family) in [
+            ("bmp heic heif avif tif tiff ico", "image/*"),
+            ("m4a aac flac opus oga", "audio/*"),
+            ("avi mkv m4v mpeg ogv", "video/*"),
+            ("html htm xml log yaml yml css", "text/*"),
+        ] {
+            for extension in names.split(' ') {
+                let name = format!("a.{extension}");
+                assert!(
+                    is_file_type_accepted(&name, mime_of(&name), &[family.to_owned()]),
+                    "{name} is not {family}"
+                );
+            }
         }
     }
 

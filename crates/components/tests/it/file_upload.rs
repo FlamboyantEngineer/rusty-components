@@ -2,6 +2,8 @@
 //! role and label, with keys and clicks as a user would. The harness stands in for the system
 //! file chooser: a press of the command offers the files queued in its state.
 
+use std::{path::PathBuf, sync::Arc};
+
 use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
@@ -318,4 +320,81 @@ fn a_single_file_field_takes_one_file() {
     harness.run();
     assert_eq!(harness.state().selected, ["one.png"]);
     harness.get_by_role_and_label(Role::Button, "Photo Add a file");
+}
+
+/// A file dropped on the window, known by its path alone.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+}
+
+fn drop_file<S>(harness: &mut Harness<'_, S>, path: &str) {
+    harness
+        .input_mut()
+        .dropped_files
+        .push(Arc::new(Dropped(path.into())));
+    harness.run();
+}
+
+#[derive(Default)]
+struct Drops {
+    selected: Vec<OfferedFile>,
+    refused: Vec<RejectionReason>,
+}
+
+impl Drops {
+    fn take(&mut self, response: rusty_components::FileUploadResponse) {
+        self.selected.extend(response.selected);
+        self.refused
+            .extend(response.rejected.iter().map(|refusal| refusal.reason));
+    }
+
+    fn names(&self) -> Vec<&str> {
+        self.selected
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect()
+    }
+}
+
+/// RC-FILE-UPLOAD-2.1, RC-FILE-UPLOAD-2.4: a dropped document passes by the type of its
+/// extension; one whose extension says nothing passes by the type its drag told.
+#[test]
+fn a_drop_zone_takes_documents_by_their_type() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut Drops| {
+            let response = FileUpload::new("Upload")
+                .variant(FileUploadVariant::Dropzone)
+                .allows_multiple(true)
+                .accepted_file_types(&[
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "model/*",
+                ])
+                .show(ui);
+            state.take(response);
+        },
+        Drops::default(),
+    );
+    harness.get_by_label("Browse").hover();
+    harness.run();
+    drop_file(&mut harness, "/tmp/report.docx");
+    harness.input_mut().hovered_files.push(egui::HoveredFile {
+        mime: "model/part".to_owned(),
+        ..egui::HoveredFile::default()
+    });
+    harness.step();
+    harness.input_mut().hovered_files.clear();
+    drop_file(&mut harness, "/tmp/bracket.part");
+    drop_file(&mut harness, "/tmp/notes.txt");
+    let state = harness.state();
+    assert_eq!(state.names(), ["report.docx", "bracket.part"]);
+    assert_eq!(state.refused, [RejectionReason::Type]);
 }
