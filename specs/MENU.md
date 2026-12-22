@@ -47,7 +47,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   heading or a separator chooses nothing and leaves the menu open.
 - **3.3** A submenu row ends in a chevron and opens its menu beside it while hovered.
   Long submenus scroll within the larger span above or below the row, so they can open on
-  either side without hiding the parent when there is room beside it.
+  either side without hiding the parent when there is room beside it. A disabled submenu row opens
+  nothing.
 - **3.4** `close_on_select(false)` keeps the menu open as rows are chosen (`shouldCloseOnSelect`),
   for options turned on and off one after another, in its submenus too; a click outside and
   Escape still close it.

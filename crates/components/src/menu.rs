@@ -551,7 +551,12 @@ impl<'u> Menu<'u> {
     /// [`Menu::submenu`]'s body, compiled once.
     fn submenu_dyn(&mut self, item: MenuItem, content: &mut dyn FnMut(&mut Menu<'_>)) -> Response {
         let size = self.size;
+        let enabled = item.enabled;
         let response = self.ui.add(item.size(size).submenu());
+        // egui asks the response, which knows the ui's state but not the row's own.
+        if !enabled {
+            return response;
+        }
         let theme = Theme::of(self.ui);
         let level = Level::of(self.ui).unwrap_or(Level {
             close_on_select: true,

@@ -212,3 +212,22 @@ fn a_menu_too_tall_for_either_side_keeps_its_place() {
         assert!(first.top() >= 8.0, "{rows} rows at {top}: {first:?}");
     }
 }
+
+// RC-MENU-3.3: a disabled submenu row opens nothing.
+#[test]
+fn a_disabled_submenu_row_stays_closed() {
+    let mut harness = harness((), |ui, ()| {
+        let _ = DropdownMenu::new("Pick").show(ui, |menu| {
+            let _ = menu.submenu(MenuItem::new("Dead").enabled(false), |menu| {
+                let _ = menu.item("In dead");
+            });
+            let _ = menu.item("Live");
+        });
+    });
+    click(&mut harness, "Pick");
+    harness.get_by_label("Dead").hover();
+    harness.run_steps(PASSES);
+    assert!(!shown(&harness, "In dead"));
+    click(&mut harness, "Dead");
+    assert!(!shown(&harness, "In dead"));
+}
