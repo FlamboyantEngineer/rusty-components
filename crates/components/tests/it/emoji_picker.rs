@@ -715,3 +715,35 @@ fn draws_at_any_width() {
     }
     assert!(!tabs(&harness).is_empty());
 }
+
+// RC-EMOJI-PICKER-1.2: Left, Right, Home and End move between the category tabs and take the
+// focus along.
+#[test]
+fn keys_on_the_tabs_keep_the_focus() {
+    let mut harness = harness(&[], false);
+    let names = tabs(&harness);
+    harness
+        .get_by_role_and_label(Role::Tab, "Smileys & Emotion")
+        .focus();
+    harness.run();
+    for (key, at) in [
+        (Key::ArrowRight, 1),
+        (Key::ArrowRight, 2),
+        (Key::ArrowLeft, 1),
+        (Key::End, names.len() - 1),
+        (Key::ArrowRight, 0),
+        (Key::ArrowLeft, names.len() - 1),
+        (Key::Home, 0),
+    ] {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(selected_tab(&harness).as_deref(), Some(names[at].as_str()));
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Tab, &names[at])
+                .is_focused(),
+            "{key:?} to {}",
+            names[at]
+        );
+    }
+}
