@@ -457,3 +457,31 @@ fn rc_annotation_layer_2_11_a_press_under_the_scroll_area_reaches_no_card_scroll
     click_at(&mut harness, shown);
     assert_eq!(harness.state().current.as_deref(), Some("a2"));
 }
+
+#[test]
+fn rc_annotation_layer_2_4_arrow_keys_scroll_to_the_entry_they_focus() {
+    for presentation in [AnnotationPresentation::Cards, AnnotationPresentation::Icons] {
+        let mut harness = scrolled(presentation);
+        harness.run();
+        harness.key_press(Key::Tab);
+        harness.run();
+        let entry = |index: usize| match presentation {
+            AnnotationPresentation::Cards => format!("Note a{index}"),
+            AnnotationPresentation::Icons => format!("Annotation {} of 6", index + 1),
+        };
+        for index in [1, 2, 3, 4, 5, 0] {
+            harness.key_press(if index == 0 {
+                Key::Home
+            } else {
+                Key::ArrowDown
+            });
+            harness.run();
+            assert_eq!(harness.state().current, Some(format!("a{index}")));
+            let rect = harness.get_by_label(&entry(index)).rect();
+            assert!(
+                rect.top() >= 7.0 && rect.bottom() <= 209.0,
+                "{presentation:?} {index} at {rect:?}"
+            );
+        }
+    }
+}

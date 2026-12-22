@@ -62,8 +62,8 @@ margins, the card slide transition.
   margin, whichever is taller.
 - **2.4** The cards are one tab stop: the card holding focus, else the current card, else the
   first is focusable, the others are not. While a card itself has focus, ArrowDown and ArrowUp
-  focus the next and the previous card, and Home and End the first and the last; the card shows
-  the focus ring. Focus moving into a card, onto it or a control inside it, makes its annotation
+  focus the next and the previous card, and Home and End the first and the last; a scroll area
+  around the layer scrolls to the card focused, and the card shows the focus ring. Focus moving into a card, onto it or a control inside it, makes its annotation
   current once no pointer button is held.
 - **2.5** With `presentation(AnnotationPresentation::Icons)` each item is an entry holding a
   marker button (28 px round, `--ref-surface`, a 1 px `--ref-border` border, `--ref-warning-fill`
