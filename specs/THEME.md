@@ -31,9 +31,10 @@
 - **3.1** With the default `geist` feature, Geist Regular, Medium and SemiBold and Geist Mono are
   embedded (SIL Open Font License, `crates/theme/fonts/OFL.txt`) and installed ahead of the fonts
   the context has, egui's and the host's, which remain fallbacks. A font the host wants before Geist
-  is added after `install`. Without the feature `install` changes no font. `Weight` picks the face.
-  Until the fonts are installed every weight draws with the proportional family, so widgets never
-  ask egui for a missing family.
+  is added after `install`, with `Context::add_font`; `Context::set_fonts` replaces every font, so
+  it is called before `install`. Without the feature `install` changes no font. `Weight` picks the face.
+  Until the fonts are installed, and from the pass after `set_fonts` has replaced them, every weight
+  draws with the proportional family, so widgets never ask egui for a missing family.
 - **3.3** With the default `fallback-fonts` feature, egui's own text fonts (Hack and Ubuntu Light,
   egui's `default_fonts`) are compiled in and draw the glyphs Geist lacks. Without it, and without
   a host that turns `default_fonts` on, only Geist and the host's fonts draw.

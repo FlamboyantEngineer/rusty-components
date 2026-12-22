@@ -160,6 +160,7 @@ mod tabs;
 #[cfg(feature = "compare")]
 mod text_diff;
 mod text_fields;
+mod theme;
 #[cfg(feature = "data-views")]
 mod time_zone_field;
 #[cfg(feature = "data-views")]

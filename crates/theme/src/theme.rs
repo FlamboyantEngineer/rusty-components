@@ -225,8 +225,13 @@ fn installed(ctx: &Context) -> (Flavor, bool) {
 /// Switches the flavor: rebuilds the light and dark styles from its tokens.
 pub fn set_flavor(ctx: &Context, flavor: Flavor) {
     ctx.data_mut(|data| data.insert_temp(flavor_id(), flavor));
+    let weights = crate::weights_installed(ctx);
     for (theme, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
-        ctx.set_style_of(theme, style(&Theme::new(flavor, dark)));
+        let next = style(&Theme {
+            weights,
+            ..Theme::new(flavor, dark)
+        });
+        ctx.set_style_of(theme, next);
     }
 }
 
