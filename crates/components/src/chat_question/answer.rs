@@ -10,7 +10,11 @@ use rusty_theme::{Size, Theme, Weight};
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
 use crate::{
     Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
-    common::{focus_visible, paint_focus_inset},
+    common::{
+        focus_visible,
+        keys::{CommitRule, commit_keys},
+        paint_focus_inset,
+    },
     strings,
 };
 
@@ -140,9 +144,19 @@ fn answer_field(
                 .color(Tone::Danger.color(&theme)),
         );
     }
-    let enter = editable
-        && response.lost_focus()
-        && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
+    // The Enter that ends an input method composition is the input method's.
+    let composing_id = response.id.with("composing");
+    let focused = response.has_focus() || response.lost_focus();
+    let was_composing = ui.data(|d| d.get_temp(composing_id)).unwrap_or(false);
+    let mut composing = focused && was_composing;
+    let rule = CommitRule {
+        plain_enter: true,
+        ..CommitRule::default()
+    };
+    let enter = focused && commit_keys(ui, &mut composing, rule).enter && editable;
+    if composing != was_composing {
+        ui.data_mut(|d| d.insert_temp(composing_id, composing));
+    }
     if enter {
         response.request_focus();
     }

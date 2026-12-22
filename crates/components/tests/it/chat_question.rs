@@ -228,3 +228,55 @@ fn sums_up_answers() {
             .is_none()
     );
 }
+
+fn type_answer(harness: &mut Harness<'_, Host>, name: &str, text: &str) {
+    harness.get_by_role_and_label(Role::TextInput, name).focus();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::TextInput, name)
+        .type_text(text);
+    harness.run_steps(2);
+}
+
+// RC-CHAT-QUESTION-2.4, 2.5: Enter in an answer field goes on to the next question, submits from
+// the last one, and shows what is missing in an empty one; an Enter that ends a composition stays
+// with the input method.
+#[test]
+fn enter_goes_on_from_an_answer_field() {
+    let mut data = loaves();
+    data.questions.swap(0, 1);
+    let mut harness = harness(data, true);
+    harness.run_steps(3);
+    let when = "When should it be ready?";
+    harness.get_by_role_and_label(Role::TextInput, when).focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    harness.get_by_label_contains("A value is required.");
+    type_answer(&mut harness, when, "Friday");
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: "k".into(),
+        active_range_chars: None,
+    }));
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Label, "Question 1 of 2");
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: String::new(),
+        active_range_chars: None,
+    }));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Label, "Question 2 of 2");
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Other")
+        .click();
+    harness.run_steps(3);
+    type_answer(&mut harness, "Other answer", "Oat");
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    let answers = harness.state().submitted.first().expect("submitted");
+    assert_eq!(answers[0].other_text.as_deref(), Some("Friday"));
+    assert_eq!(answers[1].other_text.as_deref(), Some("Oat"));
+}

@@ -58,7 +58,8 @@ and caller attributes.
   `dismissed`.
 - **2.4** Enter: Enter in the free-text or Other field of an answerable card goes on as the
   primary button would: to the next question, from the last one to Submit, or back to an earlier
-  question still open. Without an answer, it shows the field's validation instead.
+  question still open. Without an answer, it shows the field's validation instead. The Enter that
+  ends an input method composition is the input method's.
 - **2.5** Validation: the answer fields are required: once focus leaves them empty, or Enter finds
   them empty, they are invalid and say "A value is required.".
 - **2.6** Focus once settled: when the card leaves pending with focus inside it, or lost, focus
