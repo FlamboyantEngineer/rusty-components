@@ -119,6 +119,8 @@ pub(super) fn draw(
     if chart.layout == LinkedLayout::Rows {
         return rows::draw(chart, ui, id, extent, view, linked);
     }
+    // Only rows fit what is visible (RC-CHART-17.6).
+    linked.fitted.clear();
     let overlay = chart.layout == LinkedLayout::Overlay;
     let height = chart.channel_height.unwrap_or(if overlay {
         OVERLAY_HEIGHT

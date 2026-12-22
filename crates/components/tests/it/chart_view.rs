@@ -371,3 +371,19 @@ fn default_cursors_of_a_stream_stand_on_its_samples() {
     harness.run_steps(3);
     assert_eq!(harness.state().cursors, [0.0, 4.0]);
 }
+
+// RC-CHART-17.6: only rows fit their visible samples: another layout chosen after them has its
+// own y range again.
+#[test]
+fn leaving_the_rows_drops_their_fitted_range() {
+    let mut host = Host::new(wave(100));
+    host.layout = LinkedLayout::Rows;
+    let mut harness = linked(host, |channel, _| bare(channel));
+    harness.state_mut().layout = LinkedLayout::Stacked;
+    for (_, y) in &mut harness.state_mut().samples {
+        *y *= 100.0;
+    }
+    harness.run_steps(3);
+    let labels = y_labels(&harness);
+    assert!(labels.contains(&"400".to_owned()), "{labels:?}");
+}
