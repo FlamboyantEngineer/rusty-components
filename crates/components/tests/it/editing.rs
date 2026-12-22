@@ -609,3 +609,26 @@ fn tags_input_edits_a_tag_in_place() {
             .is_focused()
     );
 }
+
+// RC-TAGS-INPUT-2.2: an edit emptied removes its tag; with no tag left, focus goes to the input.
+#[test]
+fn tags_input_emptying_the_only_tag_focuses_the_input() {
+    let mut harness = tags_harness_with(Tags {
+        value: vec!["fig".to_owned()],
+        editing: true,
+        ..Tags::default()
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "fig").focus();
+    harness.run();
+    for key in [Key::F2, Key::Backspace, Key::Enter] {
+        harness.key_press(key);
+        harness.run();
+    }
+    assert_eq!(harness.state().value, Vec::<String>::new());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Labels")
+            .is_focused()
+    );
+}

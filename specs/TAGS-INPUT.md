@@ -33,6 +33,6 @@ locale collation (similar tags compare by the text matching fold: case and accen
   the tag's place: a text box 12 characters wide, bordered in the focus color (danger once refused),
   named `strings::edit_value(tag)`, focused with its text selected.
 - **2.2** Enter accepts the draft, Escape restores the tag; both return focus to the tag at that
-  place. The draft is trimmed and checked against the other tags; an empty draft removes the tag;
+  place, or to the input once no tag is left. The draft is trimmed and checked against the other tags; an empty draft removes the tag;
   a refused one keeps the editor open with the field's message. Focus leaving accepts the draft, or
   restores the tag when it is refused. A tag that changes from outside ends its edit.

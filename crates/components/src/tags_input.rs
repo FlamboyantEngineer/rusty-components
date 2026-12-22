@@ -572,11 +572,13 @@ impl<'a> TagsInput<'a> {
         let mut none = BTreeSet::new();
         let outcome = layout.show(ui, &places, &mut none);
         if let Some(index) = focus_tag {
-            // Reached by a key: the tag shows its focus ring.
-            ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
-            ui.memory_mut(|m| {
-                m.request_focus(layout.tag_id(index.min(tags.len().saturating_sub(1))));
-            });
+            if let Some(last) = tags.len().checked_sub(1) {
+                // Reached by a key: the tag shows its focus ring.
+                ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
+                ui.memory_mut(|m| m.request_focus(layout.tag_id(index.min(last))));
+            } else {
+                focus_input = true;
+            }
         }
 
         // The input after the tags, on their last line when 80 pixels fit, else on a new one.
