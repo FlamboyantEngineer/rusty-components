@@ -542,8 +542,12 @@ impl<'a> CascaderField<'a> {
                 memory.requested.push(path.clone());
                 outcome.load_requested.push(path);
             }
-            memory.focus = Some((level, waiting.id.clone()));
-            memory.focus_now = true;
+            // The wait takes focus once: a move or a press by the reader ends it.
+            let focus = Some((level, waiting.id.clone()));
+            if memory.focus != focus {
+                memory.focus = focus;
+                memory.focus_now = true;
+            }
             return;
         }
         if found.len() < pending.path.len() {
@@ -723,9 +727,22 @@ impl<'a> CascaderField<'a> {
         if let Some(path) = retry {
             memory.requested.retain(|asked| *asked != path);
             memory.requested.push(path.clone());
+            // The Retry button goes while the branch loads: its branch takes the focus and waits.
+            if let Some(branch) = path.last() {
+                memory.focus = Some((path.len() - 1, branch.clone()));
+                memory.focus_now = true;
+            }
+            if memory.pending.is_none() {
+                memory.pending = Some(Pending {
+                    path: path.clone(),
+                    into: true,
+                });
+            }
             outcome.load_requested.push(path);
         }
         if let Some(step) = moves {
+            // The reader went on: nothing waits any more.
+            memory.pending = None;
             ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
             match step {
                 Move::Focus(level, option) => {
