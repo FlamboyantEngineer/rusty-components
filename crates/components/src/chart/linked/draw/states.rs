@@ -228,10 +228,12 @@ fn segments(
             }
             _ => continue,
         };
-        // A name too long for its segment shortens to its first letter (A for ACK).
+        // A name too long for its segment shortens to its first letter (A for ACK). A value never
+        // does: the first digit of 0xA5 or 165 would read as another value.
         let fits = |text: &std::sync::Arc<egui::Galley>| text.size().x + pad <= width;
         let mut text = galley(ui, &*label, font.clone());
         if !fits(&text)
+            && run.state.is_some()
             && let Some(first) = label.chars().next()
         {
             text = galley(ui, first.to_string(), font.clone());

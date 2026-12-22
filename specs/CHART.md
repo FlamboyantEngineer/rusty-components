@@ -295,12 +295,12 @@ view, the keyboard's value) and returns a `ChartResponse`.
   a small y axis with its first and last nice tick, whose labels stay in the row (one taller than
   the row starts at its top); with `allows_y_zoom` and `allows_y_pan` that axis zooms and moves as
   15.6 describes.
-- **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one
-  of the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments
-  written in hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by
-  four), masked to the width; a segment under 2 px wide is a vertical line, one for each pixel
-  column however many fall in it; `radix` sets the host's choice and the row's axis menu lets the
-  reader change it.
+- **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one of
+  the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments written in
+  hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by four), masked
+  to the width, and only where the whole value fits; a segment under 2 px wide is a vertical line,
+  one for each pixel column however many fall in it; `radix` sets the host's choice and the row's
+  axis menu lets the reader change it.
 - **17.8** `sampled_on(clock, edge, delay)` marks where a channel is read: a point at each rising,
   falling or both edges of the channel keyed `clock` (where it crosses the middle of its fitted
   range, at the sample for a state channel, whose levels count however it draws, interpolated for an

@@ -3,7 +3,10 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{AxisScale, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart};
+use rusty_components::{
+    AxisScale, BusValue, ChannelState, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart,
+    Radix,
+};
 
 /// What a host gives the chart and reads back.
 struct Host {
@@ -248,5 +251,52 @@ fn an_interval_dragged_past_the_edge_ends_there() {
         drag(&mut harness, &path, Modifiers::SHIFT);
         let visible = harness.state().visible;
         assert!(close(visible, wanted, 2.0), "{from} to {to}: {visible:?}");
+    }
+}
+
+// RC-CHART-17.7: a bus value that does not fit its segment is left out, never cut to a digit that
+// reads as another value; a state's name still shortens to its first letter.
+#[test]
+fn a_bus_value_is_whole_or_left_out() {
+    for (radix, whole) in [(Radix::Hex, "0xA5"), (Radix::Dec, "165")] {
+        let mut seen = 0;
+        for width in [120.0, 160.0, 200.0, 600.0] {
+            let mut harness =
+                Harness::builder()
+                    .with_size(vec2(width, 300.0))
+                    .build_ui(move |ui| {
+                        let samples = (0..4)
+                            .map(|i| (f64::from(i), BusValue::Value(0xA5)))
+                            .chain([(4.0, BusValue::Mark(0)), (5.0, BusValue::Idle)]);
+                        let _ = LinkedLineChart::new("l", "Capture")
+                            .layout(LinkedLayout::Rows)
+                            .default_cursors(Vec::new())
+                            .show_readings(false)
+                            .format_x(|_| "x".to_owned())
+                            .channel(
+                                LinkedChannel::bus(
+                                    "a",
+                                    "Alpha",
+                                    8,
+                                    [ChannelState::new("Zed")],
+                                    samples,
+                                )
+                                .radix(radix),
+                            )
+                            .show(ui);
+                    });
+            harness.run_steps(3);
+            let plot = plot(&harness);
+            let texts: Vec<String> = painted(&harness)
+                .into_iter()
+                .filter(|(_, at)| plot.contains(at.center()))
+                .map(|(text, _)| text)
+                .collect();
+            for text in &texts {
+                assert!(text == whole || text.starts_with('Z'), "{width}: {texts:?}");
+            }
+            seen += texts.iter().filter(|text| *text == whole).count();
+        }
+        assert!(seen > 0, "a wide segment writes its value");
     }
 }
