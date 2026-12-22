@@ -233,12 +233,16 @@ pub(crate) fn text_box(
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         }
     });
+    // The text the tokens were read from, which an edit of this frame leaves behind.
+    let read = options.tokens.map_or_else(String::new, |_| value.clone());
+    let read = read.as_str();
     let mut tokenizer = options.tokens.map(|tokens| {
         move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+            let current = crate::token_text::follow_tokens(tokens.tokens, read, text.as_str());
             let measure =
                 |font: &egui::FontId, c: char| ui.fonts_mut(|fonts| fonts.glyph_width(font, c));
             let mut job =
-                crate::token_text::token_job(text.as_str(), tokens.tokens, tokens.look, &measure);
+                crate::token_text::token_job(text.as_str(), &current, tokens.look, &measure);
             job.wrap.max_width = wrap_width;
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         }
@@ -274,6 +278,7 @@ pub(crate) fn text_box(
                         ui,
                         configure(&look, options, TextEdit::multiline(value), layouter),
                         pills,
+                        read,
                     )
                 }
             })
@@ -293,6 +298,7 @@ pub(crate) fn text_box(
             &mut child,
             configure(&look, options, TextEdit::singleline(value), layouter),
             pills,
+            read,
         )
     };
     let used_height = if options.multiline {
@@ -324,17 +330,19 @@ pub(crate) fn text_box(
     response
 }
 
-/// Shows an editable text, with its tokens' pills painted behind the text.
-fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>) -> Response {
+/// Shows an editable text, with its tokens' pills painted behind the text; `read` is the text the
+/// tokens were read from.
+fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>, read: &str) -> Response {
     let behind = pills.map(|_| ui.painter().add(Shape::Noop));
     let output = edit.show(ui);
     if let (Some(slot), Some(pills)) = (behind, pills) {
         let text = output.galley.job.text.as_str();
+        let tokens = crate::token_text::follow_tokens(pills.tokens, read, text);
         let shapes = crate::token_text::pill_shapes(
             &output.galley,
             output.galley_pos,
             text,
-            pills.tokens,
+            &tokens,
             pills.look,
         );
         ui.painter().set(slot, Shape::Vec(shapes));
@@ -342,7 +350,7 @@ fn show_edit(ui: &mut Ui, edit: TextEdit<'_>, pills: Option<TokenBox<'_>>) -> Re
             &output.galley,
             output.galley_pos,
             text,
-            pills.tokens,
+            &tokens,
             pills.look,
         );
         for (rect, uri) in pictures {

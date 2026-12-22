@@ -35,7 +35,8 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
-        Token, TokenLook, byte_index, char_index, pill_shapes, repair_edit, snap_range, token_job,
+        Token, TokenLook, byte_index, char_index, follow_tokens, pill_shapes, repair_edit,
+        snap_range, token_job,
     },
 };
 use controls::{ActionState, ControlEvents};
@@ -925,6 +926,8 @@ impl<'a> MessageComposer<'a> {
             let max_length = self.max_length;
             let pills = &pills;
             let look = &look;
+            // An edit of this frame leaves the text the pills were read from behind.
+            let read = text_before.as_str();
             inner
                 .add_enabled_ui(enabled, |ui| {
                     egui::ScrollArea::vertical()
@@ -937,7 +940,9 @@ impl<'a> MessageComposer<'a> {
                                     let measure = |font: &egui::FontId, c: char| {
                                         ui.fonts_mut(|fonts| fonts.glyph_width(font, c))
                                     };
-                                    let mut job = token_job(buffer.as_str(), pills, look, &measure);
+                                    let current = follow_tokens(pills, read, buffer.as_str());
+                                    let mut job =
+                                        token_job(buffer.as_str(), &current, look, &measure);
                                     job.wrap.max_width = wrap_width;
                                     ui.fonts_mut(|fonts| fonts.layout_job(job))
                                 };
@@ -965,11 +970,12 @@ impl<'a> MessageComposer<'a> {
                             }
                             let output = edit.show(ui);
                             if !pills.is_empty() {
+                                let shown = output.galley.job.text.as_str();
                                 let shapes = pill_shapes(
                                     &output.galley,
                                     output.galley_pos,
-                                    output.galley.job.text.as_str(),
-                                    pills,
+                                    shown,
+                                    &follow_tokens(pills, read, shown),
                                     look,
                                 );
                                 ui.painter().set(behind, Shape::Vec(shapes));

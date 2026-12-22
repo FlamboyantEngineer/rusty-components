@@ -543,3 +543,50 @@ fn a_running_command_inserts_nothing() {
             .is_focused()
     );
 }
+
+/// A composer whose draft is `text` with a mention of `name` at `range`, the caret at its start.
+fn mentioned(text: &str, name: &str, range: std::ops::Range<usize>) -> Harness<'static, Host> {
+    let mut token = MessageToken::new(TokenKind::Mention, "1", name);
+    token.range = range;
+    let mut harness = harness(Host {
+        draft: ComposerMessage {
+            text: text.to_owned(),
+            tokens: vec![token],
+        },
+        rich: true,
+        ..host()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    harness.run();
+    harness
+}
+
+// RC-MESSAGE-COMPOSER-4.3: text typed before a pill moves it, whatever letters its name holds.
+#[test]
+fn typing_before_an_accented_pill_moves_it() {
+    let mut harness = mentioned("@José hi", "José", 0..6);
+    harness.event(egui::Event::Text("x".to_owned()));
+    harness.run();
+    let draft = &harness.state().draft;
+    assert_eq!(draft.text, "x@José hi");
+    assert_eq!(draft.tokens[0].range, 1..7);
+}
+
+// RC-MESSAGE-COMPOSER-4.3: text in a script of several bytes a letter may replace a whole draft
+// that holds a pill.
+#[test]
+fn a_paste_over_a_draft_with_a_pill_replaces_it() {
+    let mut harness = mentioned("Hi @Ana", "Ana", 3..7);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    harness.event(egui::Event::Paste("Καλημέρα".to_owned()));
+    harness.run();
+    let draft = &harness.state().draft;
+    assert_eq!(draft.text, "Καλημέρα");
+    assert!(draft.tokens.is_empty());
+}

@@ -6,7 +6,7 @@
 //! The box lays the hidden parts of a token out in a tiny transparent face, so the text and its
 //! characters stay one to one with what egui edits, and paints the pill behind the shown part.
 
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 use egui::{
     Color32, CornerRadius, FontId, Galley, Pos2, Rect, Shape,
@@ -15,9 +15,9 @@ use egui::{
     text::{LayoutJob, TextFormat},
 };
 
-// The composers' editing helpers.
-#[cfg(feature = "conversation")]
 use crate::text_mask::MaskEdit;
+
+// The composers' editing helpers.
 #[cfg(feature = "conversation")]
 use egui::text::{CCursor, CCursorRange};
 #[cfg(feature = "conversation")]
@@ -35,6 +35,52 @@ pub(crate) struct Token {
     /// The address of a picture the pill shows before its text, at the text's height (an
     /// image's thumbnail, RC-COMMENT-COMPOSER-3.4).
     pub picture: Option<String>,
+}
+
+impl Token {
+    /// The token `shift` bytes on.
+    fn moved(&self, shift: isize) -> Self {
+        let by = |range: &Range<usize>| {
+            range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
+        };
+        Self {
+            range: by(&self.range),
+            shown: self.shown.iter().map(by).collect(),
+            ..self.clone()
+        }
+    }
+
+    /// Whether its ranges cut `text` at whole characters, in order.
+    fn fits(&self, text: &str) -> bool {
+        let mut at = self.range.start;
+        text.get(self.range.clone()).is_some()
+            && self.shown.iter().all(|run| {
+                let ordered = at <= run.start && run.end <= self.range.end;
+                at = run.end;
+                ordered && text.get(run.clone()).is_some()
+            })
+    }
+}
+
+/// The tokens of `old` where they stand in `new`, the text an edit made of it: those before the
+/// edit stay, those after it move, and those it touched go. egui lays the text out again within
+/// the frame of an edit, before the caller has read its tokens anew.
+pub(crate) fn follow_tokens<'t>(tokens: &'t [Token], old: &str, new: &str) -> Cow<'t, [Token]> {
+    if tokens.is_empty() || old == new {
+        return Cow::Borrowed(tokens);
+    }
+    let edit = MaskEdit::between(old, new);
+    let from = edit.before.len();
+    let to = from + edit.removed.len();
+    let shift = edit.inserted.len().cast_signed() - edit.removed.len().cast_signed();
+    let kept = tokens.iter().filter_map(|token| {
+        if token.range.end <= from {
+            Some(token.clone())
+        } else {
+            (token.range.start >= to).then(|| token.moved(shift))
+        }
+    });
+    Cow::Owned(kept.collect())
 }
 
 /// The face hidden characters are set in: too small to see or to take room.
@@ -96,7 +142,7 @@ pub(crate) fn token_job(
     );
     let mut at = 0;
     for token in tokens {
-        if token.range.start < at || token.range.end > text.len() {
+        if token.range.start < at || !token.fits(text) {
             continue;
         }
         job.append(&text[at..token.range.start], 0.0, plain.clone());
@@ -204,7 +250,7 @@ pub(crate) fn pill_shapes(
         .map_or(look.font.size, |row| row.height());
     let mut shapes = Vec::new();
     for token in tokens {
-        if token.range.end > text.len() {
+        if !token.fits(text) {
             continue;
         }
         let first = char_index(text, token.range.start);
@@ -264,7 +310,7 @@ pub(crate) fn picture_rects<'t>(
         let Some(picture) = token.picture.as_deref() else {
             continue;
         };
-        if token.range.end > text.len() {
+        if !token.fits(text) {
             continue;
         }
         let first = char_index(text, token.range.start);
@@ -390,6 +436,21 @@ mod tests {
             label: raw[2..raw.find(']').unwrap()].to_owned(),
             picture: None,
         }
+    }
+
+    // RC-MESSAGE-COMPOSER-4.3: within the frame of an edit the pills are laid out where it left
+    // them, and never across a character.
+    #[test]
+    fn tokens_follow_an_edit_before_they_are_read_anew() {
+        let old = "@[José](1) and @[Ana](2)";
+        let tokens = vec![token(old, "@[José](1)"), token(old, "@[Ana](2)")];
+        let new = "é@[José](1) and @[Ana](2)";
+        let moved = follow_tokens(&tokens, old, new);
+        assert_eq!(*moved, [token(new, "@[José](1)"), token(new, "@[Ana](2)")]);
+        let cut = "@[José](1) and @[An](2)";
+        assert_eq!(*follow_tokens(&tokens, old, cut), tokens[..1]);
+        assert!(follow_tokens(&tokens, old, "こんにちは").is_empty());
+        assert!(!tokens[0].fits("こんにちは世界"));
     }
 
     #[test]
