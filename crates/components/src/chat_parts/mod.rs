@@ -18,6 +18,8 @@ pub use part::{
     ToolGrouping,
 };
 
+#[cfg(feature = "math")]
+use crate::common::memory::memo;
 use crate::{
     AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
     ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock, Denial, Glyph,
@@ -589,9 +591,13 @@ impl Drawer<'_, '_> {
             ChatTextFormat::Plain => plain_text(ui, part, self.references),
             ChatTextFormat::Markdown => {
                 #[cfg(feature = "math")]
-                let found = self
-                    .math
-                    .then(|| crate::markdown::math_tokens(&part.text, &part.tokens));
+                let found = self.math.then(|| {
+                    // The math is found once while the text stays as it is.
+                    let id = ui.make_persistent_id("text-math");
+                    memo(ui.ctx(), id, &(&part.text, &part.tokens), || {
+                        std::sync::Arc::new(crate::markdown::math_tokens(&part.text, &part.tokens))
+                    })
+                });
                 #[cfg(feature = "math")]
                 let tokens: &[MessageToken] = found.as_ref().map_or(&part.tokens, |f| &f.tokens);
                 #[cfg(not(feature = "math"))]

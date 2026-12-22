@@ -1,7 +1,7 @@
 //! Comment text: a comment's stored text with its mentions drawn as chips
 //! (`specs/COMMENT-THREAD.md`, RC-COMMENT-THREAD-3.2, after ui-components' `CommentText`).
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use egui::{
     Id, Rect, Response, Sense, Ui, Vec2, Widget,
@@ -20,6 +20,7 @@ use crate::{
         Gallery, ImageBlock, ImageResolver, gallery_images, image_blocks, image_row, inline_size,
         missing_text, paint_inline, paint_missing_frame, picture_button,
     },
+    common::memory::memo,
     parse_comment_images, parse_mentions, strings,
 };
 
@@ -196,30 +197,10 @@ impl MarkdownSource {
     /// written.
     #[cfg(feature = "math")]
     fn push_text(&mut self, run: &str, math: bool) {
-        use crate::comment_math::{CommentMathPart, split_comment_math};
-        if !math {
-            self.text.push_str(run);
-            return;
-        }
-        for part in split_comment_math(run) {
-            match part {
-                CommentMathPart::Text(text) => self.text.push_str(text),
-                CommentMathPart::Math {
-                    source,
-                    display,
-                    raw,
-                } => {
-                    let start = self.text.len();
-                    self.text.push_str(raw);
-                    let mut token = MessageToken::new(TokenKind::Reference, "math", raw);
-                    token.range = start..self.text.len();
-                    let math = crate::markdown::TokenMath {
-                        source: source.to_owned(),
-                        display,
-                    };
-                    self.push_token(token, Some(math));
-                }
-            }
+        let start = self.text.len();
+        self.text.push_str(run);
+        if math {
+            crate::markdown::append_math(run, start, &mut self.tokens, &mut self.math);
         }
     }
 
@@ -366,7 +347,12 @@ impl CommentText<'_> {
     /// Draws `text` as Markdown, with its mentions, its inline images (with `images`) and its
     /// math as tokens.
     fn markdown(&self, ui: &mut Ui, salt: egui::IdSalt, text: &str, images: bool) -> Response {
-        let source = markdown_source(text, images, self.math);
+        let source = memo(
+            ui.ctx(),
+            ui.make_persistent_id(salt).with("source"),
+            &(text, images, self.math),
+            || Arc::new(markdown_source(text, images, self.math)),
+        );
         let markdown = Markdown::new(salt, source.text.as_str()).tokens(&source.tokens);
         #[cfg(feature = "math")]
         let markdown = markdown.math(crate::markdown::MarkdownMath {

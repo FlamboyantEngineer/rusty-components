@@ -123,4 +123,5 @@ caller attributes.
   no blank line and is not blank, so prices and code spans stay text. Math is on by default;
   `math(false)` (on `CommentText` and the thread) keeps the dollars as text, and plain text never
   reads math. `math_renderer` typesets with the host's renderer instead of `render_latex_math`.
-  Math is drawn as RC-MARKDOWN-2.16 says; math that does not typeset shows its source as written.
+  The text is walked once however many `$` it holds, and again only when it changes. Math is drawn
+  as RC-MARKDOWN-2.16 says; math that does not typeset shows its source as written.

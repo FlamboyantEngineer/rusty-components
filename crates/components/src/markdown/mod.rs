@@ -20,7 +20,7 @@ use rusty_theme::{Theme, Weight};
 
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
-pub(crate) use math::{MarkdownMath, TokenMath, math_tokens};
+pub(crate) use math::{MarkdownMath, TokenMath, append_math, math_tokens};
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,
     MarkdownTable, parse_markdown,
