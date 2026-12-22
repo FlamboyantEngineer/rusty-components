@@ -548,6 +548,14 @@ fn a_row_held_at_the_edge_scrolls_the_list() {
     }
     let last = harness.get_by_role_and_label(Role::Row, "Row 40").rect();
     assert!(last.top() < 200.0, "the last row came into view: {last:?}");
+    // The dragged row left the view long ago; the drop still lands under the pointer.
+    harness.event(button(edge, false));
+    harness.step();
+    harness.step();
+    let moves = &harness.state().moves;
+    assert_eq!(moves.len(), 1, "one drop: {moves:?}");
+    assert_eq!(moves[0].keys, ["2"]);
+    assert_ne!(moves[0].target, "2");
 }
 
 fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
