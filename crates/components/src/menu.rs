@@ -2,8 +2,8 @@
 
 use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use egui::{
-    Align2, Color32, Id, InnerResponse, Key, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
-    Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
+    Align2, Color32, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior, Rect,
+    Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, SubMenu},
     pos2,
     text::LayoutJob,
@@ -261,6 +261,14 @@ impl Widget for MenuItem {
                 node.set_description(description.clone());
             });
         }
+        // The row closes its menu itself: egui's own closing on a click knows the pointer only,
+        // and closes on a press that chooses nothing as well (RC-MENU-3.2).
+        if response.clicked()
+            && !self.submenu
+            && Level::of(ui).is_some_and(|level| level.close_on_select)
+        {
+            ui.close();
+        }
         if !ui.is_rect_visible(rect) {
             return response;
         }
@@ -351,6 +359,39 @@ impl Widget for MenuItem {
             painter.galley(pos, text, fade(color));
         }
         response
+    }
+}
+
+/// What an open menu or submenu knows of itself while its rows are drawn, kept under its layer: a
+/// row learns here that it is in a menu, and what choosing it does.
+#[derive(Clone, Copy, Debug)]
+struct Level {
+    /// Choosing a row closes the menu, with every menu it opened from (RC-MENU-3.2).
+    close_on_select: bool,
+}
+
+impl Level {
+    fn new(close: PopupCloseBehavior) -> Self {
+        Self {
+            close_on_select: close == PopupCloseBehavior::CloseOnClick,
+        }
+    }
+
+    fn id(layer: LayerId) -> Id {
+        layer.id.with("rusty-components/menu-level")
+    }
+
+    /// The menu whose rows `ui` draws, if any.
+    fn of(ui: &Ui) -> Option<Self> {
+        ui.data(|data| data.get_temp(Self::id(ui.layer_id())))
+    }
+
+    /// Draws the rows of a menu's popup.
+    fn show(self, ui: &mut Ui, size: Size, content: &mut dyn FnMut(&mut Menu<'_>)) {
+        let id = Self::id(ui.layer_id());
+        ui.data_mut(|data| data.insert_temp(id, self));
+        content(&mut Menu::new(ui, size));
+        ui.data_mut(|data| data.remove::<Self>(id));
     }
 }
 
@@ -512,8 +553,11 @@ impl<'u> Menu<'u> {
         let size = self.size;
         let response = self.ui.add(item.size(size).submenu());
         let theme = Theme::of(self.ui);
+        let level = Level::of(self.ui).unwrap_or(Level {
+            close_on_select: true,
+        });
         SubMenu::new()
-            .config(MenuConfig::new().style(menu_style(theme)))
+            .config(menu_config(theme))
             .show(self.ui, &response, |ui| {
                 // A submenu aligns either its first or its last row with the trigger.
                 // Fit the larger of those spans so the popup can flip to either side
@@ -528,7 +572,7 @@ impl<'u> Menu<'u> {
                 ui.set_max_height(room);
                 egui::ScrollArea::vertical()
                     .max_height(room)
-                    .show(ui, |ui| content(&mut Menu::new(ui, size)));
+                    .show(ui, |ui| level.show(ui, size, content));
             });
         response
     }
@@ -563,7 +607,8 @@ fn show_menu<R>(
     )
 }
 
-/// [`show_menu`] with the clicks that close it: any click, or only one outside the menu.
+/// [`show_menu`] with what closes it: choosing a row as well as a click outside
+/// ([`PopupCloseBehavior::CloseOnClick`]), or a click outside alone.
 pub(crate) fn show_menu_closing<R>(
     ui: &Ui,
     popup: Popup<'_>,
@@ -607,7 +652,7 @@ fn show_menu_placed_dyn(
         overlay_frame(&theme).multiply_with_opacity(opacity),
         theme,
     )
-    .close_behavior(close)
+    .close_behavior(outside(close))
     .gap(gap)
     .show(|ui| {
         ui.multiply_opacity(opacity);
@@ -624,7 +669,7 @@ fn show_menu_placed_dyn(
             .auto_shrink([true, true])
             .show(ui, |ui| {
                 ui.set_min_width(min_width);
-                content(&mut Menu::new(ui, size));
+                Level::new(close).show(ui, size, content);
             });
     })
     .map(|inner| inner.response)
@@ -653,7 +698,7 @@ pub(crate) fn show_menu_band(
 ) -> Option<Response> {
     let theme = Theme::of(ui);
     menu_popup(popup, egui::Frame::NONE, theme)
-        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| band_body(ui, theme, (size, min_width), band, content))
         .map(|inner| inner.response)
 }
@@ -709,7 +754,7 @@ fn band_body(
                 .auto_shrink([true, true])
                 .show(ui, |ui| {
                     ui.set_min_width(min_width);
-                    content(&mut Menu::new(ui, size));
+                    Level::new(PopupCloseBehavior::CloseOnClick).show(ui, size, content);
                 });
         })
         .response
@@ -723,13 +768,25 @@ fn band_body(
 
 /// A menu popup's frame, style and the menu tag egui's menus read.
 fn menu_popup(popup: Popup<'_>, frame: egui::Frame, theme: Theme) -> Popup<'_> {
-    popup
-        .frame(frame)
+    popup.frame(frame).style(menu_style(theme)).info(
+        UiStackInfo::new(UiKind::Menu)
+            .with_tag_value(MenuConfig::MENU_CONFIG_TAG, menu_config(theme)),
+    )
+}
+
+/// The style of our menus, closed by egui on a click outside only: a chosen row closes its menu.
+fn menu_config(theme: Theme) -> MenuConfig {
+    MenuConfig::new()
         .style(menu_style(theme))
-        .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
-            MenuConfig::MENU_CONFIG_TAG,
-            MenuConfig::new().style(menu_style(theme)),
-        ))
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+}
+
+/// The clicks egui closes a menu on: never one on the menu itself, whose rows decide.
+fn outside(close: PopupCloseBehavior) -> PopupCloseBehavior {
+    match close {
+        PopupCloseBehavior::CloseOnClick => PopupCloseBehavior::CloseOnClickOutside,
+        other => other,
+    }
 }
 
 /// A context menu popup (by pointer or keys), at least 180 px wide, compiled once.
@@ -740,9 +797,10 @@ fn show_context_dyn(
 ) -> Option<Response> {
     let theme = Theme::of_ctx(ctx);
     menu_popup(popup, overlay_frame(&theme), theme)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_min_width(180.0);
-            content(&mut Menu::new(ui, Size::Md));
+            Level::new(PopupCloseBehavior::CloseOnClick).show(ui, Size::Md, content);
         })
         .map(|inner| inner.response)
 }

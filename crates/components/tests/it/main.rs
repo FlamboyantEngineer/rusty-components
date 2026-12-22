@@ -102,6 +102,7 @@ mod math_preview;
 #[cfg(feature = "charts")]
 mod measurement_charts;
 mod media_viewer;
+mod menus;
 #[cfg(feature = "compare")]
 mod merge_view;
 #[cfg(feature = "conversation")]

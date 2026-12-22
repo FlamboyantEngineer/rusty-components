@@ -40,12 +40,15 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 
 - **3.1** A trigger button (with a chevron when labelled) toggles the menu under it; the trigger
   draws selected while the menu is open.
-- **3.2** Choosing a row reports its click and closes the menu, as do a click outside and Escape.
+- **3.2** Choosing a row, by a click, Enter or Space, reports it once and closes the menu with every
+  menu it opened from. A click outside and Escape close it too. A press on a disabled row, a
+  heading or a separator chooses nothing and leaves the menu open.
 - **3.3** A submenu row ends in a chevron and opens its menu beside it while hovered.
   Long submenus scroll within the larger span above or below the row, so they can open on
   either side without hiding the parent when there is room beside it.
 - **3.4** `close_on_select(false)` keeps the menu open as rows are chosen (`shouldCloseOnSelect`),
-  for options turned on and off one after another; a click outside and Escape still close it.
+  for options turned on and off one after another, in its submenus too; a click outside and
+  Escape still close it.
 - **3.5** The trigger's chevron turns half a turn while the menu is open, over
   `--ref-duration-fast` (`.ui-dropdown-menu__caret`, [MOTION](MOTION.md)).
 
