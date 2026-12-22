@@ -718,6 +718,56 @@ fn rc_diagram_canvas_5_1_a_connection_dropped_on_its_own_port_is_given_up() {
 }
 
 #[test]
+fn rc_diagram_canvas_3_1_an_unusable_stored_view_is_cleaned_before_it_is_drawn() {
+    let view = |x, y, zoom| DiagramViewport { x, y, zoom };
+    for (stored, used) in [
+        (view(10.0, 20.0, 0.0), view(10.0, 20.0, 25.0)),
+        (view(10.0, 20.0, -50.0), view(10.0, 20.0, 25.0)),
+        (view(10.0, 20.0, 9000.0), view(10.0, 20.0, 400.0)),
+        (view(10.0, 20.0, f32::NAN), view(10.0, 20.0, 100.0)),
+        (view(10.0, 20.0, f32::INFINITY), view(10.0, 20.0, 100.0)),
+        (view(f32::NAN, f32::INFINITY, 50.0), view(0.0, 0.0, 50.0)),
+    ] {
+        let mut harness = canvas(true);
+        harness.state_mut().viewport = stored;
+        harness.run();
+        assert_eq!(harness.state().viewport, used, "{stored:?}");
+        harness.get_by_role_and_label(Role::Group, "Inlet");
+    }
+}
+
+#[test]
+fn rc_diagram_canvas_1_2_a_node_without_usable_numbers_is_drawn_and_can_be_moved() {
+    let mut harness = canvas(true);
+    let node = &mut harness.state_mut().nodes[0];
+    (node.x, node.y) = (f32::NAN, f32::INFINITY);
+    (node.width, node.height) = (Some(f32::NAN), Some(-20.0));
+    node.ports[0].position = f32::NAN;
+    assert_eq!(node.rect(), rect(0.0, 0.0, 160.0, 48.0));
+    focus_node(&mut harness, "Inlet");
+    harness.run();
+    let drawn = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    let port = harness.get_by_label("Inlet, out").rect();
+    assert!(
+        port.center().distance(drawn.right_center()) < 1.0,
+        "{port:?} on {drawn:?}"
+    );
+    press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(origins(&harness)[0], pos2(10.0, 0.0));
+}
+
+#[test]
+fn rc_diagram_canvas_1_4_and_3_3_builders_take_any_number() {
+    let port = DiagramPort::new("out", DiagramPortSide::Right, "out");
+    for (given, kept) in [(f32::NAN, "0.5"), (-1.0, "0"), (7.0, "1")] {
+        assert_eq!(port.clone().position(given).position.to_string(), kept);
+    }
+    let bounds = rect(0.0, 0.0, 100.0, 100.0);
+    let fitted = DiagramViewport::fit(bounds, vec2(50.0, 50.0), 100.0, 25.0);
+    assert_eq!(fitted.zoom.to_string(), "100", "the lower limit wins");
+}
+
+#[test]
 fn rc_diagram_canvas_3_4_a_node_moved_from_the_keyboard_stays_in_view() {
     let mut harness = canvas(true);
     harness.run();

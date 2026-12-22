@@ -377,8 +377,8 @@ impl<'a> DiagramCanvas<'a> {
             .copied()
             .or(memory.viewport)
             .or(self.default_viewport);
-        let mut viewport = held_viewport.unwrap_or_default();
-        let viewport_before = viewport;
+        let viewport_before = held_viewport.unwrap_or_default();
+        let mut viewport = viewport_before.cleaned();
 
         // Leaving edit mode or the canvas gives up moves and connections (RC-DIAGRAM-CANVAS-5.2).
         let mut announcements: Vec<String> = Vec::new();

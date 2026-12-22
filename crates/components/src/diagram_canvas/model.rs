@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
-use super::route::DiagramPortSide;
+use super::route::{DiagramPortSide, PortPlace};
+use super::{MAX_ZOOM, MIN_ZOOM};
 
 /// The default node width (`defaultNodeWidth`).
 pub const DEFAULT_NODE_WIDTH: f32 = 160.0;
@@ -14,6 +15,14 @@ pub const DEFAULT_NODE_WIDTH: f32 = 160.0;
 pub const DEFAULT_NODE_HEIGHT: f32 = 48.0;
 /// How far apart parallel edges spread (`parallelSpacing`).
 const PARALLEL_SPACING: f32 = 24.0;
+
+/// The middle of a node's side.
+const MIDDLE: f32 = 0.5;
+
+/// `value`, or `other` for a NaN or an infinity a stored diagram may hold.
+fn finite_or(value: f32, other: f32) -> f32 {
+    if value.is_finite() { value } else { other }
+}
 
 /// A connection point on a node's side (`DiagramPort`).
 #[derive(Clone, Debug, PartialEq)]
@@ -36,15 +45,23 @@ impl DiagramPort {
             id: id.into(),
             side,
             label: label.into(),
-            position: 0.5,
+            position: MIDDLE,
         }
     }
 
     /// Its place along the side.
     #[must_use]
     pub fn position(mut self, position: f32) -> Self {
-        self.position = position.clamp(0.0, 1.0);
+        self.position = finite_or(position, MIDDLE).clamp(0.0, 1.0);
         self
+    }
+
+    /// Where it sits on its node's box; a stored place that is no number counts as the middle.
+    pub(super) fn place(&self) -> PortPlace {
+        PortPlace {
+            side: self.side,
+            position: finite_or(self.position, MIDDLE),
+        }
     }
 }
 
@@ -107,13 +124,19 @@ impl DiagramNode {
         self
     }
 
-    /// The node's box, with the default size where it has none (`resolveNodeRect`).
+    /// The node's box, with the default size where it has none (`resolveNodeRect`). A position
+    /// that is not finite counts as 0, and a size that is not finite and above 0 as none.
     pub fn rect(&self) -> Rect {
+        let length = |length: Option<f32>, default: f32| {
+            length
+                .filter(|length| length.is_finite() && *length > 0.0)
+                .unwrap_or(default)
+        };
         Rect::from_min_size(
-            pos2(self.x, self.y),
+            pos2(finite_or(self.x, 0.0), finite_or(self.y, 0.0)),
             vec2(
-                self.width.unwrap_or(DEFAULT_NODE_WIDTH),
-                self.height.unwrap_or(DEFAULT_NODE_HEIGHT),
+                length(self.width, DEFAULT_NODE_WIDTH),
+                length(self.height, DEFAULT_NODE_HEIGHT),
             ),
         )
     }
@@ -194,6 +217,16 @@ impl Default for DiagramViewport {
 }
 
 impl DiagramViewport {
+    /// The view the canvas can draw: a pan that is not finite as 0, a zoom that is not finite as
+    /// 100, and the zoom between its limits.
+    pub(super) fn cleaned(self) -> Self {
+        Self {
+            x: finite_or(self.x, 0.0),
+            y: finite_or(self.y, 0.0),
+            zoom: finite_or(self.zoom, 100.0).clamp(MIN_ZOOM, MAX_ZOOM),
+        }
+    }
+
     /// The diagram point under a point of the viewport, from its top left (`toCanvasPoint`).
     pub fn to_diagram(self, point: Pos2) -> Pos2 {
         let factor = self.zoom / 100.0;
@@ -219,12 +252,12 @@ impl DiagramViewport {
     }
 
     /// The view that shows all of `bounds` centred in a view of `size`, zoomed as far as fits
-    /// between the limits (`fitCanvasViewport`).
+    /// between the limits (`fitCanvasViewport`); of limits the wrong way round the lower one holds.
     pub fn fit(bounds: Rect, size: Vec2, min_zoom: f32, max_zoom: f32) -> Self {
         let scale = (size.x / bounds.width().max(1.0)).min(size.y / bounds.height().max(1.0));
         // Whole percents, rounded down so the nodes still fit: the zoom control shows the value
         // unrounded.
-        let zoom = (scale * 100.0).floor().clamp(min_zoom, max_zoom);
+        let zoom = (scale * 100.0).floor().min(max_zoom).max(min_zoom);
         let factor = zoom / 100.0;
         Self {
             x: (size.x - bounds.width() * factor) / 2.0 - bounds.left() * factor,

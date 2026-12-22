@@ -14,11 +14,11 @@ use super::model::{
     DiagramDirection, diagram_bounds, find_connected_node, node_links, snap_to_grid,
     spread_parallel_edges,
 };
-use super::route::{PortPlace, port_point, route_diagram_edge};
+use super::route::{port_point, route_diagram_edge};
 use super::{
     Connecting, DiagramConnection, DiagramEdge, DiagramEdgeEnd, DiagramEdgeRouting, DiagramNode,
-    DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem, DiagramViewport, MAX_ZOOM,
-    MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
+    DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem, DiagramPort, DiagramViewport,
+    MAX_ZOOM, MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
 };
 use crate::{
     SelectionMode,
@@ -276,10 +276,7 @@ pub(super) fn show(
             node.ports
                 .iter()
                 .find(|candidate| &candidate.id == port)
-                .map(|found| PortPlace {
-                    side: found.side,
-                    position: found.position,
-                })
+                .map(DiagramPort::place)
         });
         DiagramEdgeEnd {
             rect: rect_of(node),
@@ -579,7 +576,7 @@ pub(super) fn show(
             let origins = nodes
                 .iter()
                 .filter(|other| group.contains(&other.id))
-                .map(|other| (other.id.clone(), pos2(other.x, other.y)))
+                .map(|other| (other.id.clone(), other.rect().min))
                 .collect();
             state.memory.moving = Some(Moving {
                 node: node.id.clone(),
@@ -605,13 +602,7 @@ pub(super) fn show(
 
         // Ports: buttons in edit mode, marks otherwise (RC-DIAGRAM-CANVAS-1.3, 5.1, 5.2).
         for port in &node.ports {
-            let at = to_screen(port_point(
-                box_,
-                PortPlace {
-                    side: port.side,
-                    position: port.position,
-                },
-            ));
+            let at = to_screen(port_point(box_, port.place()));
             let is_source = state
                 .memory
                 .connecting
@@ -728,13 +719,7 @@ pub(super) fn show(
         && let Some(node) = by_id.get(connecting.node.as_str())
         && let Some(port) = node.ports.iter().find(|port| port.id == connecting.port)
     {
-        let from = to_screen(port_point(
-            rect_of(node),
-            PortPlace {
-                side: port.side,
-                position: port.position,
-            },
-        ));
+        let from = to_screen(port_point(rect_of(node), port.place()));
         painter.extend(Shape::dashed_line(
             &[from, to_screen(pointer)],
             Stroke::new(1.5, theme.accent()),
@@ -954,7 +939,7 @@ fn node_action(
             let origins: Vec<(String, Pos2)> = nodes
                 .iter()
                 .filter(|node| node.id == key || group.contains(&&node.id))
-                .map(|node| (node.id.clone(), pos2(node.x, node.y)))
+                .map(|node| (node.id.clone(), node.rect().min))
                 .collect();
             let moved = shift_origins(&origins, key, step * grid, state.grid);
             apply_moves(state, nodes, &moved, announce);

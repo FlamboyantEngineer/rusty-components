@@ -30,12 +30,13 @@ adds at once).
   "No nodes" in its middle.
 - **1.2** Each node draws, in the order of the nodes, at its position with its size (160 by 48
   points by default), as a `--ref-raised` box with a `--ref-border-strong` outline, its content
-  from `node_content(ui, node, state)` or else its label truncated to one line.
+  from `node_content(ui, node, state)` or else its label truncated to one line. A stored position
+  that is not finite counts as 0, and a size that is not finite and above 0 as the default.
 - **1.3** `bare_nodes(true)` leaves the node boxes to `node_content`, which gets the node's
   screen box and the visible viewport in `DiagramNodeState` (to draw marks beside the box);
   `default_view` chooses the view shown at first while the canvas holds it.
 - **1.4** Each port is a mark centred on its node's side at its `position` along it (0.5 by
-  default). In edit mode it is a button named "<node label>, <port label>".
+  default, and where the stored one is not finite). In edit mode it is a button named "<node label>, <port label>".
 
 ## RC-DIAGRAM-CANVAS-2 Edges
 
@@ -60,7 +61,9 @@ adds at once).
 
 - **3.1** The view (`DiagramViewport { x, y, zoom }`: the pan in points and the zoom in
   percent) is `viewport` (owned) or held from `default_viewport`; `viewport_changed` reports a
-  change. Dragging the background pans; so does the wheel without a modifier.
+  change. A view that comes in with a pan that is not finite is taken at 0, with a zoom that is not
+  finite at 100%, and with a zoom beyond its limits (3.2) at the nearest one; the owner gets the
+  view used. Dragging the background pans; so does the wheel without a modifier.
 - **3.2** The wheel with Ctrl or Command zooms around the pointer; the zoom control (with a reset
   to 100% given `zoom_reset`) and `+` and `-` on a focused node step its levels around the
   middle of the view. The zoom stays between 25% and 400%.
