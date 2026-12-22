@@ -728,3 +728,16 @@ fn inline_edit_keeps_what_was_typed_during_a_save() {
     harness.run_steps(2);
     assert_eq!(harness.state().saves, ["First ", "First second"]);
 }
+
+// RC-TAGS-INPUT-1.5: a text assistive technology sets without moving focus becomes a tag.
+#[test]
+fn tags_input_takes_a_text_set_without_focus() {
+    let mut harness = tags_harness(&["one"]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .set_text_value_accesskit("two");
+    harness.run();
+    assert_eq!(harness.state().value, ["one", "two"]);
+    assert_eq!(input(&harness), "");
+}

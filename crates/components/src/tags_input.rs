@@ -640,11 +640,14 @@ impl<'a> TagsInput<'a> {
         ui.data_mut(|data| data.insert_temp(memory_id.with("height"), frame_rect.height()));
 
         // Typing a delimiter adds what comes before it as tags.
-        if text != before && !memory.composing && self.rules.splits(&text) {
+        // A text assistive technology sets has no focus, so no Enter to come: it is entered whole.
+        let set = text != before && !input.has_focus() && !text.trim().is_empty();
+        if set || text != before && !memory.composing && self.rules.splits(&text) {
             enter_text = Some(text.clone());
         }
         if let Some(entered) = enter_text.take() {
-            let keep_last = entered == text && self.rules.splits(&entered) && entered != before;
+            let keep_last =
+                !set && entered == text && self.rules.splits(&entered) && entered != before;
             let entry = self.rules.resolve(&entered, keep_last, self.value);
             if !entry.added.is_empty() {
                 self.value.extend(entry.added.iter().cloned());

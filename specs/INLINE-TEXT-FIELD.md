@@ -11,7 +11,8 @@ Reference: ui-components `specs/INLINE-TEXT-FIELD.md`, `labs/reference/inline-te
 - **1.2** Enter commits the draft, changed or not (`committed`), and keeps focus; focus leaving
   commits it only when it differs from `value` and is not the draft Enter has just committed. A
   press elsewhere commits it as the pointer goes down, so a button drawn before the field acts on
-  the typed text, and the focus leaving after it commits nothing more. An
+  the typed text, and the focus leaving after it commits nothing more. A text that
+  assistive technology sets without focus commits at once. An
   Enter inside an input method composition commits nothing.
 - **1.3** Escape puts the draft back to `value` and reports `cancelled`; the blur after it
   commits nothing.

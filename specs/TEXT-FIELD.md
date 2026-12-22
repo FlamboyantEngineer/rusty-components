@@ -34,7 +34,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
 ## RC-TEXT-FIELD-2 Editing
 
 - **2.1** The field commits its value when Enter is pressed on a single line and when focus
-  leaves the field; Enter in a multiline field inserts a line break. Moving focus between the
+  leaves the field; a text that assistive technology sets without focus commits at once. Enter in
+  a multiline field inserts a line break. Moving focus between the
   text and the field's own buttons does not leave it. Enter keeps focus in the text. An Enter or
   Escape inside an input method composition is the input method's. A commit reports the value
   (`TextFieldResponse::committed`) only when it differs from the committed value, so a repeated

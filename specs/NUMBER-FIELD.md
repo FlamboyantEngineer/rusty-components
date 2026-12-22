@@ -30,7 +30,8 @@ serves every use.
 
 - **2.1** Typing changes the input's text only. Enter reads the draft into the value and
   commits; focus leaving the input (Tab, a click elsewhere) does the same, a click already as the
-  pointer is pressed, so a button drawn before the field acts on the typed value. Enter keeps focus and
+  pointer is pressed, so a button drawn before the field acts on the typed value. Text
+  that assistive technology sets without focus is read at once. Enter keeps focus and
   reports `entered`, a form's implicit submission. Control+Enter (Command+Enter on macOS) reads
   the draft the same way and leaves the key to what submits, such as a dialog's primary action,
   so the submit sees the typed value. A commit reports `committed` only when the

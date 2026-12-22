@@ -915,6 +915,7 @@ impl<'a> TextField<'a> {
         );
         let mut response = response;
         let mut changed = response.changed();
+        let edited = changed;
         let mut reverted = false;
         let mut commit = false;
 
@@ -971,8 +972,9 @@ impl<'a> TextField<'a> {
             || restore_clicked.as_ref().is_some_and(Response::has_focus)
             || ui.memory(|memory| memory.has_focus(control_id));
         // Leaving the field commits; moving between its text and its buttons does not.
+        // A text assistive technology sets has no focus to leave later: it commits at once.
         let left = memory.focus_within && !focus_within;
-        if left {
+        if left || edited && !focus_within {
             commit = true;
         }
 

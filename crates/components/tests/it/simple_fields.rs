@@ -550,3 +550,15 @@ fn a_button_above_an_inline_field_reads_the_typed_text() {
     assert_eq!(harness.state().1, ["lakes"]);
     assert_eq!(harness.state().2, 1, "one commit for one edit");
 }
+
+// RC-INLINE-TEXT-FIELD-1.2: a text assistive technology sets without moving focus commits.
+#[test]
+fn an_inline_text_set_without_focus_commits() {
+    let mut harness = inline_harness("lake");
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Caption")
+        .set_text_value_accesskit("pond");
+    harness.run();
+    assert_eq!(harness.state().commits, ["pond"]);
+}

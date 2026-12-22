@@ -721,3 +721,16 @@ fn escape_reverts_to_the_shown_records_text() {
     harness.run();
     assert_eq!(harness.state().texts, ["alpha", "beta"]);
 }
+
+// RC-TEXT-FIELD-2.1: a text assistive technology sets without moving focus commits.
+#[test]
+fn a_text_set_without_focus_commits() {
+    let mut harness = field_harness("one", |field| field);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .set_text_value_accesskit("two");
+    harness.run();
+    assert_eq!(harness.state().commits, ["two"]);
+    assert!(!harness.state().dirty);
+}

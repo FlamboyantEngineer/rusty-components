@@ -531,7 +531,10 @@ impl<'a> NumberField<'a> {
         // Reads the draft: Enter commits, a press elsewhere and focus leaving commit
         // (RC-NUMBER-FIELD-2.1).
         let pressed_away = crate::common::left_by_press(ui, control_id, group);
-        let left = editable && (pressed_away || response.lost_focus() && !draft.read_at_press);
+        // A text assistive technology sets has no focus to leave later: it is read at once.
+        let set = draft.text != before && !response.has_focus();
+        let left =
+            editable && (pressed_away || set || response.lost_focus() && !draft.read_at_press);
         draft.read_at_press = pressed_away || draft.read_at_press && !response.gained_focus();
         if (enter || submit || left)
             && let Ok(typed) = parsed

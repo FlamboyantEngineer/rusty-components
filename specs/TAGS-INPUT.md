@@ -26,6 +26,7 @@ locale collation (similar tags compare by the text matching fold: case and accen
   last tag; Right on the last tag returns to the input. Removing a tag focuses the input.
 - **1.5** A paste holding a delimiter or line break adds its parts in place of the selection; other
   pastes type. `add_on_blur` adds the typed text when focus leaves the field.
+  A text that assistive technology sets without focus is added at once.
 
 ## RC-TAGS-INPUT-2 Editing tags
 

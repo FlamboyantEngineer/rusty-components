@@ -439,3 +439,16 @@ fn a_button_above_the_field_reads_the_typed_number() {
     assert_eq!(harness.state().0, Some(d("57")));
     assert_eq!(harness.state().2, 1, "one commit for one edit");
 }
+
+// RC-NUMBER-FIELD-2.1: a number assistive technology sets without moving focus becomes the value.
+#[test]
+fn a_number_set_without_focus_commits() {
+    let mut harness = harness(Some(d("42")), |value| NumberField::new("Level", value));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .set_text_value_accesskit("7");
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("7")));
+    assert_eq!(harness.state().commits, 1);
+}

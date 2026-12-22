@@ -208,7 +208,9 @@ impl<'a> InlineTextField<'a> {
         // it goes down.
         let focused = response.has_focus() || enter || escape;
         let pressed_away = crate::common::left_by_press(ui, id, response.rect);
-        if (draft.focused && !focused || pressed_away) && !self.read_only {
+        // A text assistive technology sets has no focus to leave later: it commits at once.
+        let set = draft.text != before && !focused && !draft.focused;
+        if (draft.focused && !focused || pressed_away || set) && !self.read_only {
             let settled = match &draft.settled {
                 Settled::Discarded => true,
                 Settled::Committed(text) => *text == draft.text,
