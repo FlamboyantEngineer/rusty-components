@@ -154,6 +154,8 @@ mod state_machine_view;
 mod step_list_editor;
 #[cfg(feature = "data-views")]
 mod table;
+#[cfg(feature = "data-views")]
+mod table_interaction;
 mod tabs;
 #[cfg(feature = "compare")]
 mod text_diff;

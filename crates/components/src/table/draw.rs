@@ -3179,26 +3179,46 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.memory.anchor = Some(key.to_owned());
     }
 
+    /// Selects the rows from the anchor to `key`, in place of the selection.
     fn select_range(&mut self, key: &str) {
-        let keys: Vec<String> = self.presented.clone();
-        let to = keys.iter().position(|known| known == key);
-        let from = self
-            .memory
-            .anchor
-            .as_ref()
-            .and_then(|anchor| keys.iter().position(|known| known == anchor))
-            .or(to);
-        let (Some(from), Some(to)) = (from, to) else {
-            return;
-        };
+        let anchor = self.memory.anchor.clone().unwrap_or(key.to_owned());
+        let mut keys = self.keys_between(&anchor, key);
+        if keys.is_empty() {
+            // The anchor is no longer shown.
+            keys = vec![key.to_owned()];
+        }
         self.out.selection_pressed = true;
-        let next: BTreeSet<String> = keys[from.min(to)..=from.max(to)]
-            .iter()
+        let next: BTreeSet<String> = keys
+            .into_iter()
             .filter(|known| !self.is_disabled(known))
-            .cloned()
             .collect();
         self.out.selection_changed |= self.state.selected != next;
         self.state.selected = next;
+    }
+
+    /// The rows from `from` to `to`, either way round, as the page draws them, or as the table
+    /// presents them while one is on another page; none when a page's groups or a closed row
+    /// hide either (RC-TABLE-3.1).
+    fn keys_between(&self, from: &str, to: &str) -> Vec<String> {
+        let between = |keys: &[&str]| -> Option<Vec<String>> {
+            let from = keys.iter().position(|key| *key == from)?;
+            let to = keys.iter().position(|key| *key == to)?;
+            let range = &keys[from.min(to)..=from.max(to)];
+            Some(range.iter().map(|key| (*key).to_owned()).collect())
+        };
+        let drawn: Vec<&str> = self
+            .page
+            .iter()
+            .filter(|node| node.kind == NodeKind::Data)
+            .map(|node| node.key.as_str())
+            .collect();
+        between(&drawn)
+            .or_else(|| {
+                // Each page groups its own rows, so only ungrouped pages follow on.
+                let presented: Vec<&str> = self.presented.iter().map(String::as_str).collect();
+                self.groups.is_empty().then(|| between(&presented))?
+            })
+            .unwrap_or_default()
     }
 
     /// A press on a row by pointer (`double` for a double click) or Enter: an action or a

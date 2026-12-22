@@ -93,7 +93,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   press in `selection_pressed`). Multiple selection adds a 44 point checkbox column: a row's box
   toggles it, and the header's box (checked, mixed or clear) selects every enabled row the table
   presents, on every page, or clears them. Space toggles the focused row; Ctrl+A selects every
-  enabled row. In replace mode a press replaces the selection, Ctrl adds a row and Shift a range.
+  enabled row. In replace mode a press replaces the selection, Ctrl adds a row and Shift a range: the rows
+  between the two as they are drawn, group by group, without the rows of closed rows and groups.
   `disabled_keys` rows are muted and never selected or activated; `disallow_empty_selection` keeps
   one row selected. Selected rows are tinted and read as selected.
 - **3.2** With `row_actions`, a press on a row (in toggle mode, or a double press in replace
