@@ -240,6 +240,8 @@ impl<'a> CommandPalette<'a> {
         {
             state.highlight = enabled.first().map(|id| (*id).to_owned());
             state.highlight_for = Some(state.query.clone());
+            // The list may stand scrolled past it.
+            state.keyed = true;
         }
         if in_search && !composing {
             let step = ctx.input_mut(|input| {

@@ -34,7 +34,7 @@ of view are not painted), caller attributes and hook classes.
 - **2.2** `.filter(&|text, typed| …)` keeps a command when it accepts its label or a keyword;
   `.no_filter()` keeps every command, for results the caller filtered.
 - **2.3** Focus stays in the field while the first enabled matching command is highlighted as the
-  reader types (the field's active descendant, the row selected); Arrow Down and Arrow Up move the
+  reader types (the field's active descendant, the row selected) and scrolled into view; Arrow Down and Arrow Up move the
   highlight over enabled commands, wrapping; Enter runs it; the pointer moving over a row
   highlights it. Escape clears the text, then, on an empty field, closes the palette.
 - **2.4** Each label marks the typed words with the text match marks.

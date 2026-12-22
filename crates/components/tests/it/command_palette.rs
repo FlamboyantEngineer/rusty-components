@@ -233,3 +233,32 @@ fn a_press_outside_closes() {
     assert_eq!(harness.state().closed, [CloseReason::Outside]);
     assert!(harness.get_by_label("Notes").accesskit_node().is_focused());
 }
+
+// RC-COMMAND-PALETTE-2.3: typing brings the match it highlights into view, wherever the list was
+// scrolled before.
+#[test]
+fn typing_shows_the_highlighted_match() {
+    let entries: Vec<CommandEntry> = (0..41)
+        .map(|index| Command::new(format!("c{index}"), format!("Command {index}")).into())
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .build_ui_state(
+            move |ui, open: &mut bool| {
+                CommandPalette::new("commands", &entries).show(ui.ctx(), open);
+            },
+            true,
+        );
+    harness.run_steps(20);
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(20);
+    let window = harness.ctx.content_rect();
+    let row = |harness: &Harness<'_, bool>, label: &str| {
+        harness.get_by_role_and_label(Role::MenuItem, label).rect()
+    };
+    assert!(window.contains_rect(row(&harness, "Command 40")));
+    harness.event(egui::Event::Text("command".to_owned()));
+    harness.run_steps(40);
+    let first = row(&harness, "Command 0");
+    assert!(window.contains_rect(first), "{first:?}");
+}
