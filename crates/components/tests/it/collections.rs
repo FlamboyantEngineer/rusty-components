@@ -475,6 +475,10 @@ fn a_picture_scrolled_back_into_view_is_there_at_once() {
             },
             (0.0, None),
         );
+    // `egui_kittest` turns motion off; this turns it back on.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
     // How opaque the picture is, if it is drawn.
     let alpha = |harness: &Harness<'_, (f32, Option<egui::TextureHandle>)>| {
         let texture = harness.state().1.as_ref()?.id();
