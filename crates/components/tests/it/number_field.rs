@@ -626,3 +626,45 @@ fn a_step_button_is_disabled_at_the_last_step() {
     assert!(disabled("Increase Level"));
     assert!(!disabled("Decrease Level"));
 }
+
+// RC-NUMBER-FIELD-3.6: rules no number can meet say so, keep what was typed and step nowhere.
+#[test]
+fn rules_no_value_meets_say_so() {
+    type Build = fn(&mut Option<Decimal>) -> NumberField<'_>;
+    let builds: [Build; 2] = [
+        |value| {
+            NumberField::new("Level", value)
+                .min(10)
+                .max(1)
+                .show_stepper(true)
+        },
+        |value| {
+            NumberField::new("Level", value)
+                .min(d("-2.5"))
+                .step(3)
+                .scale(0)
+                .show_stepper(true)
+        },
+    ];
+    for build in builds {
+        let mut harness = harness(None, build);
+        typed(&mut harness, "Level", "7");
+        harness.key_press(Key::Enter);
+        harness.run();
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        assert_eq!(harness.state().value, Some(d("7")));
+        assert_eq!(
+            harness.state().message.as_deref(),
+            Some(rusty_components::strings::DECIMAL_NO_VALUES)
+        );
+        for name in ["Increase Level", "Decrease Level"] {
+            assert!(
+                harness
+                    .get_by_role_and_label(Role::Button, name)
+                    .accesskit_node()
+                    .is_disabled()
+            );
+        }
+    }
+}

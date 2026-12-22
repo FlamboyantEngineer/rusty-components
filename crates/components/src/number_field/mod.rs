@@ -643,12 +643,16 @@ impl<'a> NumberField<'a> {
     /// (RC-NUMBER-FIELD-3.4).
     fn validate(&self, draft: &Draft, parsed: Result<Option<Decimal>, DecimalError>) -> Validation {
         let mut issues = Vec::new();
-        if parsed.is_err() {
+        let breach = self.rules.check(*self.value);
+        if parsed.is_err() && breach != Some(Breach::NoValues) {
             issues
                 .push(Issue::error(strings::DECIMAL_UNREADABLE).with_validity(Validity::BadInput));
-        } else if let Some(breach) = self.value.and_then(|value| self.rules.check(value)) {
+        } else if let Some(breach) = breach {
             let bound = |value: Decimal| text::write(value, self.format);
             issues.push(match breach {
+                Breach::NoValues => {
+                    Issue::error(strings::DECIMAL_NO_VALUES).with_validity(Validity::CustomError)
+                }
                 Breach::Below(min) => Issue::error(strings::range_underflow(&bound(min)))
                     .with_validity(Validity::RangeUnderflow),
                 Breach::Above(max) => Issue::error(strings::range_overflow(&bound(max)))

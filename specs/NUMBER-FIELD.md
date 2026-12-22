@@ -77,6 +77,9 @@ serves every use.
   value at or above the maximum, nor Arrow Down one at or below the minimum: where no step is
   left nothing happens, and text that spells no decimal stays with its error. An empty field starts at `min`, or 0 within the
   bounds.
+- **3.6** When no value meets the bounds, step and scale together (a minimum above the maximum, a
+  grid that never meets the scale), the field says `strings::DECIMAL_NO_VALUES` whatever it
+  holds, keeps what is typed, rounded to the scale, and steps nowhere.
 
 ## RC-NUMBER-FIELD-4 Field
 

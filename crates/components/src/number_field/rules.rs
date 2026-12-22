@@ -17,6 +17,8 @@ pub enum CommitBehavior {
 /// Why a value breaks the rules, with what the message names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Breach {
+    /// The rules leave no value at all.
+    NoValues,
     Below(Decimal),
     Above(Decimal),
     OffStep(Decimal),
@@ -138,7 +140,7 @@ impl Rules {
     /// a step. An empty field starts at the origin. `None` when no value lies that way
     /// (RC-NUMBER-FIELD-3.5).
     pub fn step_from(&self, value: Option<Decimal>, up: bool) -> Option<Decimal> {
-        let range = self.reachable().unwrap_or(*self);
+        let range = self.reachable()?;
         let Some(value) = value else {
             return Some(self.settle(range.origin(), CommitBehavior::Snap));
         };
@@ -160,8 +162,13 @@ impl Rules {
     }
 
     /// What `value` breaks: below or above the range, off the grid, or with more fraction digits
-    /// than the scale (RC-NUMBER-FIELD-3.4).
-    pub fn check(&self, value: Decimal) -> Option<Breach> {
+    /// than the scale (RC-NUMBER-FIELD-3.4); before all of these, that no value meets the rules
+    /// (RC-NUMBER-FIELD-3.6).
+    pub fn check(&self, value: Option<Decimal>) -> Option<Breach> {
+        if self.reachable().is_none() {
+            return Some(Breach::NoValues);
+        }
+        let value = value?;
         match (self.min, self.max) {
             (Some(min), _) if value < min => return Some(Breach::Below(min)),
             (_, Some(max)) if value > max => return Some(Breach::Above(max)),
@@ -266,11 +273,18 @@ mod tests {
             scale: Some(1),
             ..rules(Some("10"), Some("100"), Some("5"))
         };
-        assert_eq!(r.check(d("5")), Some(Breach::Below(d("10"))));
-        assert_eq!(r.check(d("101")), Some(Breach::Above(d("100"))));
-        assert_eq!(r.check(d("12.25")), Some(Breach::OffStep(d("0.1"))));
-        assert_eq!(r.check(d("12")), Some(Breach::OffStep(d("5"))));
-        assert_eq!(r.check(d("15")), None);
-        assert_eq!(rules(None, None, Some("0.01")).check(d("113620.68")), None);
+        assert_eq!(r.check(Some(d("5"))), Some(Breach::Below(d("10"))));
+        assert_eq!(r.check(Some(d("101"))), Some(Breach::Above(d("100"))));
+        assert_eq!(r.check(Some(d("12.25"))), Some(Breach::OffStep(d("0.1"))));
+        assert_eq!(r.check(Some(d("12"))), Some(Breach::OffStep(d("5"))));
+        assert_eq!(r.check(Some(d("15"))), None);
+        let none = rules(Some("10"), Some("1"), None);
+        assert_eq!(none.check(None), Some(Breach::NoValues));
+        assert_eq!(none.settle(d("7"), CommitBehavior::Snap), d("7"));
+        assert_eq!(none.step_from(Some(d("7")), true), None);
+        assert_eq!(
+            rules(None, None, Some("0.01")).check(Some(d("113620.68"))),
+            None
+        );
     }
 }
