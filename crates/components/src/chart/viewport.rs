@@ -323,9 +323,9 @@ impl ViewState {
         }
     }
 
-    /// Shows `from..to` (source units), held inside the extent.
+    /// Shows `from..to` (source units), cut at the extent's ends.
     pub fn zoom_to(&mut self, scale: AxisScale, extent: (f64, f64), from: f64, to: f64) {
-        let (low, high) = (from.min(to), from.max(to));
+        let (low, high) = (from.min(to).max(extent.0), from.max(to).min(extent.1));
         if let (Some(a), Some(b)) = (scale.forward(low), scale.forward(high))
             && b > a
         {
@@ -417,6 +417,8 @@ pub(crate) fn viewport(
             None
         };
     }
+    // An interval starts and ends on the axis, wherever the pointer went.
+    let on_axis = |x: f32| x.clamp(x_range.0, x_range.1.max(x_range.0));
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
     let mut selection = None;
     match (state.drag, pointer) {
@@ -435,7 +437,8 @@ pub(crate) fn viewport(
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
         (Some(Drag::Select { from }), Some(pos)) if response.dragged() => {
-            selection = Some((from.min(pos.x), from.max(pos.x)));
+            let (from, to) = (on_axis(from), on_axis(pos.x));
+            selection = Some((from.min(to), from.max(to)));
             ui.ctx().set_cursor_icon(CursorIcon::ZoomIn);
         }
         _ => {}
@@ -445,7 +448,8 @@ pub(crate) fn viewport(
             && (pos.x - from).abs() > 3.0
         {
             let axis = axis_now(state);
-            state.zoom_to(scale, extent, axis.invert(from), axis.invert(pos.x));
+            let (from, to) = (axis.invert(on_axis(from)), axis.invert(on_axis(pos.x)));
+            state.zoom_to(scale, extent, from, to);
         }
         state.drag = None;
     }

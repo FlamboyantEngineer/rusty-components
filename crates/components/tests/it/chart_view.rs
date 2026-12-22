@@ -1,7 +1,7 @@
 //! The view, cursors and rows of the linked line chart and the event chart, driven by pointer and
 //! keys as a user would.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{AxisScale, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart};
 
@@ -228,5 +228,25 @@ fn a_paused_view_slides_with_the_oldest_sample_kept() {
             close(visible, (start, start + 10.0), 1e-6),
             "{newest}: {visible:?}"
         );
+    }
+}
+
+// RC-CHART-14.2: an interval dragged past the plot's edge ends at the edge.
+#[test]
+fn an_interval_dragged_past_the_edge_ends_there() {
+    for (from, to, wanted) in [
+        (0.5, 1.05, (50.0, 100.0)),
+        (0.5, 1.3, (50.0, 100.0)),
+        (0.5, -0.05, (0.0, 50.0)),
+    ] {
+        let mut harness = linked(Host::new(wave(100)), |channel, _| bare(channel));
+        let plot = plot(&harness);
+        let at = |t: f32| pos2(plot.min.x + plot.width() * t, plot.center().y);
+        let path: Vec<Pos2> = (0..=100)
+            .map(|step| at(from + (to - from) * step as f32 / 100.0))
+            .collect();
+        drag(&mut harness, &path, Modifiers::SHIFT);
+        let visible = harness.state().visible;
+        assert!(close(visible, wanted, 2.0), "{from} to {to}: {visible:?}");
     }
 }
