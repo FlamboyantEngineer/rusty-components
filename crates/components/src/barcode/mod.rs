@@ -79,6 +79,8 @@ pub struct BarcodeSymbol {
 
 /// Code 128's quiet zone on each side, in modules.
 const CODE128_QUIET_ZONE: [usize; 2] = [10, 10];
+/// The widest light margin drawn, in modules: far beyond what any reader needs.
+const MAX_QUIET_ZONE: usize = 1000;
 
 fn encode_code128(value: &str) -> Result<BarcodeSymbol, BarcodeInvalid> {
     let length = value.chars().count();
@@ -208,9 +210,10 @@ impl Barcode {
         self
     }
 
-    /// The light margin on each side, in modules; never less than the format requires.
+    /// The light margin on each side, in modules; never less than the format requires, 1000 at
+    /// most.
     pub fn quiet_zone(mut self, modules: usize) -> Self {
-        self.quiet_zone = modules;
+        self.quiet_zone = modules.min(MAX_QUIET_ZONE);
         self
     }
 

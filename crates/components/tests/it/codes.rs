@@ -397,3 +397,38 @@ fn barcode_width_follows_modules() {
     // 120 point minimum.
     assert!((narrow.width() - 120.0).abs() < 0.5, "{narrow:?}");
 }
+
+// RC-QR-CODE-2.1, RC-BARCODE-2.1: a quiet zone has an upper limit, whatever number is asked for.
+#[test]
+fn quiet_zones_have_a_limit() {
+    let mut harness = Harness::new_ui(|ui| {
+        egui::ScrollArea::both().show(ui, |ui| {
+            for modules in [1000, usize::MAX] {
+                ui.add(
+                    QrCode::new("hello")
+                        .module_size(1.0)
+                        .quiet_zone(modules)
+                        .label(format!("Square {}", modules == 1000)),
+                );
+                ui.add(
+                    Barcode::new("9638507")
+                        .format(BarcodeFormat::Ean8)
+                        .module_width(1.0)
+                        .quiet_zone(modules)
+                        .label(format!("Bars {}", modules == 1000)),
+                );
+            }
+        });
+    });
+    harness.run();
+    for (name, modules) in [("Square", 21.0), ("Bars", 67.0)] {
+        for asked in [true, false] {
+            let label = format!("{name} {asked}");
+            let rect = harness.get_by_role_and_label(Role::Image, &label).rect();
+            assert!(
+                (rect.width() - (modules + 2000.0)).abs() < 0.5,
+                "{label}: {rect:?}"
+            );
+        }
+    }
+}

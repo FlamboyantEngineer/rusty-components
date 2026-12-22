@@ -411,3 +411,22 @@ fn image_loads_from_a_texture() {
     harness.get_by_role_and_label(Role::Image, "A gray square");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 1);
 }
+
+// RC-PAGINATION-1.4: the largest page count lists its last pages.
+#[test]
+fn pagination_reaches_the_largest_page_count() {
+    use PageItem::{Gap, Page};
+    let last = usize::MAX;
+    assert_eq!(
+        pagination_items(last, last),
+        [
+            Page(1),
+            Gap,
+            Page(last - 4),
+            Page(last - 3),
+            Page(last - 2),
+            Page(last - 1),
+            Page(last)
+        ]
+    );
+}

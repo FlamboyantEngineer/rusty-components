@@ -2205,3 +2205,27 @@ fn a_revision_keeps_the_order_between_idle_passes() {
     assert_eq!(order(&kept), order(&afresh));
     assert!(kept.query_by_role_and_label(Role::Cell, "2000").is_some());
 }
+
+#[test]
+fn a_table_pages_through_the_largest_row_count() {
+    // RC-TABLE-10.1, 10.2
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut TableState| {
+                let rows = fruit();
+                let columns = columns();
+                Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                    .page_size(1)
+                    .row_count(usize::MAX)
+                    .show(ui, state);
+            },
+            TableState {
+                page: usize::MAX,
+                ..TableState::default()
+            },
+        );
+    harness.run();
+    assert_eq!(harness.state().page, usize::MAX);
+    harness.get_by_label(&format!("Page {}", usize::MAX));
+}

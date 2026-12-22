@@ -485,3 +485,19 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
     assert!(harness.query_by_label("Edit").is_none());
     harness.get_by_label("Copy");
 }
+
+#[test]
+fn a_time_past_the_day_is_its_last_minute() {
+    // RC-CALENDAR-VIEW-2.1
+    for (hour, minute) in [
+        (24, 0),
+        (23, 90),
+        (u32::MAX, 0),
+        (71_582_789, 0),
+        (0, u32::MAX),
+        (u32::MAX, u32::MAX),
+    ] {
+        let time = at("2026-03-02", hour, minute);
+        assert_eq!(time.minute, 1439, "{hour}:{minute}");
+    }
+}

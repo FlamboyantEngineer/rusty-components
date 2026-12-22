@@ -36,11 +36,11 @@ pub struct CalendarTime {
 }
 
 impl CalendarTime {
-    /// `hour`:`minute` on `date`.
+    /// `hour`:`minute` on `date`, at the latest its last minute.
     pub fn new(date: Date, hour: u32, minute: u32) -> Self {
         Self {
             date,
-            minute: (hour * 60 + minute).min(1439),
+            minute: hour.saturating_mul(60).saturating_add(minute).min(1439),
         }
     }
 }
