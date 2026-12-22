@@ -9,6 +9,8 @@ use egui::{CursorIcon, OpenUrl, Pos2, Rect, Response, Sense, Ui, UiBuilder, Vec2
 
 use super::geometry::{Column, PADDING};
 use super::navigation::{PageAction, PdfDestination, PdfLinkTarget};
+use crate::link_address::show_link_address;
+
 use super::{Inner, PdfViewer, Phase, Report, Shared, Target, strings};
 
 /// A page as drawn: its index, its bitmap's rectangle on screen and the zoom's scale, in screen
@@ -227,6 +229,9 @@ impl PdfViewer<'_> {
                 followed = Some(link.target.clone());
             }
             paint_link_focus(ui, &response);
+            if let PdfLinkTarget::Uri(uri) = &link.target {
+                show_link_address(ui, response, "", None, uri);
+            }
         }
         if let Some(target) = followed {
             Self::follow(ui, inner, &target, out);

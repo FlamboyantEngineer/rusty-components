@@ -367,6 +367,8 @@ impl ChipLayout {
                 chars: start..*chars,
                 href: href.clone(),
                 text: title.clone(),
+                title: None,
+                shows_address: true,
             });
         }
         // A small icon button, `gap` from the text before it: 1.5em square, or 1.25em inline.
@@ -453,6 +455,8 @@ impl ChipLayout {
                 chars: start..*chars,
                 href: href.clone(),
                 text: title.clone(),
+                title: None,
+                shows_address: true,
             });
         }
         self.description(theme, &plain, presentation, chars);

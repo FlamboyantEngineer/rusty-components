@@ -57,6 +57,12 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   web page nothing resolves a relative address, and the platform would open it as a file or a
   network share, so it is only reported; an address that starts with `\` or holds a control
   character never opens. A link holds no other link.
+- **2.18** Hovering a link, or focusing it with the keyboard, shows its title, if any, and its
+  address in a tooltip, unless the link has no title and its text is the address; a citation
+  keeps its card. The address shows at most 200 characters, cut in the middle of its path so its
+  host stays, with control, direction and invisible characters and white space percent-encoded.
+  The link's node carries the address (`url`). ui-components leaves the address to the browser's
+  status bar.
 - **2.4** Code blocks draw monospace at `0.9em` on the surface with a border, scrolling
   sideways; inline code monospace on the surface.
 - **2.5** Tables draw through Prose Table, aligned as the divider row says, scrolling sideways

@@ -442,3 +442,37 @@ fn rc_markdown_2_3_other_sites_open_in_a_new_tab() {
         assert!(opened.is_some_and(|open| open.new_tab), "{source}");
     }
 }
+
+// RC-MARKDOWN-2.18: hovering or focusing a link shows its title and where it goes, and its node
+// carries the address.
+#[test]
+fn rc_markdown_2_18_links_say_where_they_go() {
+    let source =
+        "[https://bank.example](https://other.example/x \"A title\") <https://plain.example>";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui(move |ui| {
+            Markdown::new("doc", source).show(ui);
+        });
+    harness.run();
+    let hint = "A title\nhttps://other.example/x";
+    let link = harness.get_by_role_and_label(Role::Link, "https://bank.example");
+    assert_eq!(
+        link.accesskit_node().data().url(),
+        Some("https://other.example/x")
+    );
+    link.hover();
+    harness.run_steps(60);
+    harness.get_by_label(hint);
+    // An address the link shows is not repeated.
+    harness
+        .get_by_role_and_label(Role::Link, "https://plain.example")
+        .hover();
+    harness.run_steps(60);
+    assert_eq!(harness.query_all_by_label_contains("example").count(), 3);
+    harness.hover_at(egui::pos2(400.0, 280.0));
+    harness.run_steps(5);
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(5);
+    harness.get_by_label(hint);
+}

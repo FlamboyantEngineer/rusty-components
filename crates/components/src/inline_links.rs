@@ -8,6 +8,7 @@ use rusty_theme::Theme;
 
 use crate::common::memory::{load, store};
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::link_address::show_link_address;
 use crate::token_text::text_rects;
 
 /// Up to this many links of a text are all there for the pointer, Tab and assistive technology.
@@ -19,6 +20,10 @@ pub(crate) struct InlineLink {
     pub(crate) chars: Range<usize>,
     pub(crate) href: String,
     pub(crate) text: String,
+    /// The title its author gave it, for the tooltip.
+    pub(crate) title: Option<String>,
+    /// Shows where it goes ([`show_link_address`]): not for a link with a card of its own.
+    pub(crate) shows_address: bool,
 }
 
 /// Makes each link of a galley drawn at `origin` a clickable link node, keyed by `id`; answers
@@ -83,6 +88,9 @@ pub(crate) fn interact_links_with(
                 paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, theme);
             }
             each(ui, index, &response);
+            if link.shows_address {
+                show_link_address(ui, response, &link.text, link.title.as_deref(), &link.href);
+            }
         }
     }
     if near.is_some() && focused != now_focused {

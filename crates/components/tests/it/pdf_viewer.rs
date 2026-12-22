@@ -858,6 +858,15 @@ fn rc_pdf_viewer_2_4_follows_links() {
     wait(&mut harness, |host| host.page == 0);
     harness
         .get_by_role_and_label(Role::Link, "https://example.com/")
+        .hover();
+    harness.run_steps(60);
+    // Its address shows, as a label of its own.
+    assert_eq!(
+        harness.query_all_by_label("https://example.com/").count(),
+        2
+    );
+    harness
+        .get_by_role_and_label(Role::Link, "https://example.com/")
         .click();
     harness.run_steps(2);
     assert_eq!(

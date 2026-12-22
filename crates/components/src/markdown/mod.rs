@@ -1068,6 +1068,9 @@ fn layout_inlines(
                                         chars: chars..chars,
                                         href: format!("{CITATION_HREF}{number}"),
                                         text: String::new(),
+                                        title: None,
+                                        // Its card says what it cites.
+                                        shows_address: false,
                                     });
                                     let index = links.len() - 1;
                                     let mut cited = format(style, false);
@@ -1137,7 +1140,11 @@ fn layout_inlines(
                 },
                 false,
             )),
-            MarkdownInline::Link { href, children, .. } => {
+            MarkdownInline::Link {
+                href,
+                title,
+                children,
+            } => {
                 // A link holds no other link.
                 let nested = open_link.iter().any(Option::is_some);
                 if nested {
@@ -1147,6 +1154,8 @@ fn layout_inlines(
                         chars: chars..chars,
                         href: href.clone(),
                         text: String::new(),
+                        title: title.clone(),
+                        shows_address: true,
                     });
                     open_link.push(Some(links.len() - 1));
                 }
@@ -1159,7 +1168,7 @@ fn layout_inlines(
                     true,
                 ));
             }
-            MarkdownInline::Image { src, alt, .. } => {
+            MarkdownInline::Image { src, alt, title } => {
                 let in_link = open_link.iter().any(Option::is_some);
                 if context.images == MarkupImagePolicy::Show && !in_link {
                     if !job.text.is_empty() {
@@ -1204,6 +1213,8 @@ fn layout_inlines(
                         chars: chars..chars,
                         href: src.clone(),
                         text: String::new(),
+                        title: title.clone(),
+                        shows_address: true,
                     });
                     let index = links.len() - 1;
                     let shown = InlineStyle {

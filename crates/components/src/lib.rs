@@ -204,6 +204,8 @@ mod input_group;
 mod json;
 mod layered_layout;
 mod layout;
+#[cfg(any(feature = "compare", feature = "pdf"))]
+mod link_address;
 mod list_row;
 mod list_view;
 mod load_more;

@@ -831,6 +831,8 @@ fn block_job(
                     chars: chars..chars + count,
                     href: href.clone(),
                     text: run.text.clone(),
+                    title: None,
+                    shows_address: true,
                 });
             }
             chars += count;
