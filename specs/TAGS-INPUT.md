@@ -18,7 +18,7 @@ locale collation (similar tags compare by the text matching fold: case and accen
   or a line break adds the text before it and keeps the text after it. Text splits at every
   delimiter and line break, is trimmed, and empty parts are skipped.
 - **1.3** A tag past `max_values`, a duplicate (unless `allows_duplicates`; `DuplicateMatch`
-  similar ignores case and accents, exact compares text), or one `validate_tag` refuses, is not
+  similar ignores case and accents only, exact compares text), or one `validate_tag` refuses, is not
   added: refused tags stay in the input ahead of the rest, joined by the first delimiter, and the
   field shows why whatever its validation mode, while the input still holds that text. Given tags
   that repeat show the duplicate message.

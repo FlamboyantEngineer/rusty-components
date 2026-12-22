@@ -11,12 +11,13 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    FieldContext, FieldReport, Issue, MatchOptions, SelectionMode, Tone, Validation,
+    FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     field::{FrameState, frame_shapes},
     field_value::{FieldOptions, field_option_setters, restore_button, validation_shown},
     input_group::{BareText, bare_edit},
-    normalize_match_text, strings,
+    strings,
     tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
+    text_match::fold_base,
 };
 
 /// When two tags are equal, so the second is a duplicate (`duplicateMatch`).
@@ -45,7 +46,7 @@ impl TagRules<'_> {
     fn same(&self, a: &str, b: &str) -> bool {
         match self.duplicate_match {
             DuplicateMatch::Exact => a == b,
-            DuplicateMatch::Similar => fold(a) == fold(b),
+            DuplicateMatch::Similar => fold_base(a) == fold_base(b),
         }
     }
 
@@ -173,17 +174,6 @@ impl TagRules<'_> {
         tag.clone_into(&mut next[index]);
         Ok(Some(next))
     }
-}
-
-/// Case and accents folded away, as a base-strength collator compares.
-fn fold(text: &str) -> String {
-    normalize_match_text(
-        text,
-        MatchOptions {
-            match_words: false,
-            ignore_accents: true,
-        },
-    )
 }
 
 /// The outcome of entering text: the tags it adds and what stays in the input.

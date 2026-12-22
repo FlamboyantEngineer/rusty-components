@@ -69,6 +69,16 @@ fn push_folded_char(c: char, out: &mut String) {
     }
 }
 
+/// `text` with case and accents folded away and nothing else, for telling whether two labels are the
+/// same, as a base-strength collator does; a match's fold also takes separators for spaces.
+pub(crate) fn fold_base(text: &str) -> String {
+    text.nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == 'ς' { 'σ' } else { c })
+        .collect()
+}
+
 /// The text's letters split into clusters (a letter and the marks that continue it), each with
 /// its byte range in the original.
 fn clusters(text: &str) -> Vec<Range<usize>> {

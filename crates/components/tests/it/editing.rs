@@ -741,3 +741,26 @@ fn tags_input_takes_a_text_set_without_focus() {
     assert_eq!(harness.state().value, ["one", "two"]);
     assert_eq!(input(&harness), "");
 }
+
+// RC-TAGS-INPUT-1.3: similar tags differ in case or accents only; punctuation tells tags apart.
+#[test]
+fn tags_input_keeps_tags_that_differ_in_punctuation() {
+    let mut harness = tags_harness(&["front-end"]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    for tag in ["front end", "front_end", "Front-End"] {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Labels")
+            .type_text(tag);
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+    }
+    assert_eq!(
+        harness.state().value,
+        ["front-end", "front end", "front_end"]
+    );
+    assert_eq!(input(&harness), "Front-End", "only case differs");
+}
