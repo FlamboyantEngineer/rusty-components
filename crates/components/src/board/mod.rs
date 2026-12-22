@@ -15,7 +15,7 @@ pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, app
 
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
-    common::{galley, paint_focus_inset},
+    common::{auto_scroll::auto_scroll, galley, paint_focus_inset, size_or, touch},
     focus_visible, strings,
 };
 
@@ -244,7 +244,7 @@ impl<'a, T> Board<'a, T> {
     /// The width of each open column and its cells, 264 points by default (a host stylesheet's
     /// `.ui-board__column` width).
     pub fn column_width(mut self, width: f32) -> Self {
-        self.column_width = width;
+        self.column_width = size_or(width, COLUMN_WIDTH);
         self
     }
 
@@ -611,6 +611,11 @@ impl<T> Board<'_, T> {
                             .widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
                     }
                 }
+                let drags = [&memory.drag, &memory.column_drag];
+                if drags.into_iter().flatten().any(|drag| drag.moved) {
+                    let across = egui::Vec2b::new(true, false);
+                    auto_scroll(ui, ui.clip_rect(), ui.min_rect(), across);
+                }
             });
         let _ = scroll;
 
@@ -956,7 +961,7 @@ impl<T> Board<'_, T> {
             Sense::CLICK
         };
         if self.reorder && !self.handle_drag {
-            sense |= Sense::DRAG;
+            sense |= touch::drag_sense(ui);
         }
         let response = crate::common::drag::primary(ui.interact(rect, card_id, sense));
         // A card that is not its cell's tab stop still takes focus asked for by assistive
@@ -1065,7 +1070,12 @@ impl<T> Board<'_, T> {
         let sources = [Some(&response), handle_response.as_ref()];
         for source in sources.into_iter().flatten() {
             let from_card = source.id == response.id;
-            if self.reorder && (!from_card || !self.handle_drag) && source.drag_started() {
+            let started = if from_card {
+                !self.handle_drag && touch::drag_started(ui, source)
+            } else {
+                source.drag_started()
+            };
+            if self.reorder && started {
                 let origin = crate::common::drag::origin(source).unwrap_or(rect.center());
                 memory.drag = Some(Drag {
                     key: key.to_owned(),

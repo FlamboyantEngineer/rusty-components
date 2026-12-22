@@ -74,7 +74,8 @@ owner keeps `PivotTableState`).
   value column keeps its id, and so its sort and width, while its column key and value exist: a
   value is known by its `id`, else by its field, aggregation and label with its place among values
   that share those. The sort lives in `PivotTableState::sort` in pivot terms: `Rows`, or
-  `Value { value, column }` naming the value by its `id` (else its field) and the column key path
+  `Value { value, column }` naming the value by its `id` (else its field, a second value of the same field as
+  `<field>#2` and so on) and the column key path
   (`None` sorts the one value column without column fields, and the row total with them). A
   header press sets it and reports `sort_changed`. A sort whose column was drawn and has left is
   dropped and reported once; one whose column has not been drawn yet stays, draws as unsorted and

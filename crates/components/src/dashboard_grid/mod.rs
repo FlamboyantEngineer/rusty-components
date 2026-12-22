@@ -17,11 +17,13 @@ pub use layout::{
 
 use crate::{
     Glyph, MenuEntry,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, size_or},
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
 
+/// The height of one row by default.
+const ROW_HEIGHT: f32 = 80.0;
 /// `.ui-dashboard-grid { gap: 12px }`.
 const GAP: f32 = 12.0;
 /// `.ui-dashboard-grid__move { width: 32px; height: 20px }`.
@@ -191,7 +193,7 @@ impl<'a> DashboardGrid<'a> {
             layout,
             items: None,
             columns: 12,
-            row_height: 80.0,
+            row_height: ROW_HEIGHT,
             min_column_width: None,
             editing: false,
             tile: None,
@@ -218,7 +220,7 @@ impl<'a> DashboardGrid<'a> {
 
     /// The height of one row, in points, 80 by default.
     pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = height.max(1.0);
+        self.row_height = size_or(height, ROW_HEIGHT).max(1.0);
         self
     }
 

@@ -1,7 +1,10 @@
 //! Row reordering's pure parts: the move a drop reports, where rows may land, and the helper that
 //! applies a move to the owner's rows (RC-TABLE-5).
 
-use crate::DropPosition;
+use crate::{
+    DropPosition,
+    common::drop_spot::{drop_target, spot_allowed},
+};
 
 /// A drop of dragged rows (`reorder.onMove`, RC-TABLE-5.1). The table never reorders its rows
 /// itself: the owner applies the move ([`apply_table_move`]) and passes the new order.
@@ -45,26 +48,6 @@ pub fn apply_table_move<T: Clone>(
     out
 }
 
-/// Whether rows `keys` may land at `spot` (an index between the rows of `order`): never on or
-/// just after a dragged row, where the order would not change (RC-TABLE-5.1).
-pub(super) fn spot_allowed(order: &[String], keys: &[String], spot: usize) -> bool {
-    let on = order.get(spot).is_some_and(|key| keys.contains(key));
-    let after = spot > 0 && order.get(spot - 1).is_some_and(|key| keys.contains(key));
-    !on && !after
-}
-
-/// The next allowed spot from `from`, forwards or backwards; `from` when there is none.
-pub(super) fn next_spot(order: &[String], keys: &[String], from: usize, forward: bool) -> usize {
-    let mut candidates: Box<dyn Iterator<Item = usize>> = if forward {
-        Box::new(from + 1..=order.len())
-    } else {
-        Box::new((0..from).rev())
-    };
-    candidates
-        .find(|&spot| spot_allowed(order, keys, spot))
-        .unwrap_or(from)
-}
-
 /// The move a drop of `keys` at `spot` reports, with only the rows `movable` still accepts;
 /// `None` where nothing would move.
 pub(super) fn drop_at(
@@ -73,22 +56,15 @@ pub(super) fn drop_at(
     spot: usize,
     movable: impl Fn(&str) -> bool,
 ) -> Option<TableMove> {
-    if !spot_allowed(order, keys, spot) {
-        return None;
-    }
     let moved: Vec<String> = order
         .iter()
         .filter(|key| keys.contains(key) && movable(key))
         .cloned()
         .collect();
-    if moved.is_empty() {
+    if !spot_allowed(order, &moved, spot) {
         return None;
     }
-    let (target, position) = if spot < order.len() {
-        (order[spot].clone(), DropPosition::Before)
-    } else {
-        (order.last()?.clone(), DropPosition::After)
-    };
+    let (target, position) = drop_target(order, &moved, spot)?;
     Some(TableMove {
         keys: moved,
         target,
@@ -108,10 +84,8 @@ mod tests {
     fn drops_beside_a_dragged_row_are_refused() {
         let order = keys(&["a", "b", "c"]);
         let dragged = keys(&["b"]);
-        assert!(!spot_allowed(&order, &dragged, 1));
-        assert!(!spot_allowed(&order, &dragged, 2));
-        assert_eq!(next_spot(&order, &dragged, 1, true), 3);
-        assert_eq!(next_spot(&order, &dragged, 1, false), 0);
+        assert_eq!(drop_at(&order, &dragged, 1, |_| true), None);
+        assert_eq!(drop_at(&order, &dragged, 2, |_| true), None);
         assert_eq!(
             drop_at(&order, &dragged, 3, |_| true),
             Some(TableMove {

@@ -5,11 +5,14 @@
 //! ([`press`]) and drags ([`drag`]).
 
 pub(crate) mod access;
+pub(crate) mod auto_scroll;
 pub(crate) mod drag;
+pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
 pub(crate) mod keys;
 pub(crate) mod memory;
 pub(crate) mod press;
+pub(crate) mod touch;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;
@@ -26,6 +29,25 @@ use rusty_theme::Theme;
 pub(crate) fn repaint_after_seconds(ctx: &egui::Context, seconds: f64) {
     if let Ok(wait) = std::time::Duration::try_from_secs_f64(seconds.max(0.0)) {
         ctx.request_repaint_after(wait);
+    }
+}
+
+/// `size` where a widget can draw it, finite and above 0, else `default`.
+#[cfg(any(feature = "data-views", feature = "canvas"))]
+pub(crate) fn size_or(size: f32, default: f32) -> f32 {
+    if size.is_finite() && size > 0.0 {
+        size
+    } else {
+        default
+    }
+}
+
+/// [`size_or`] for a zoom in percent, 100 by default.
+pub(crate) fn zoom_or_fit(zoom: f64) -> f64 {
+    if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        100.0
     }
 }
 

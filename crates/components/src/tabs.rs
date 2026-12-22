@@ -13,7 +13,7 @@ use rusty_theme::{Size, Theme, Weight};
 use self::salts::Salt;
 use crate::{
     DropPosition, Glyph,
-    common::{focus_visible, galley, paint_focus_inset},
+    common::{focus_visible, galley, paint_focus_inset, touch},
     menu::{Menu, MenuItem, keyed_context_menu},
     strings,
     text::Badge,
@@ -563,7 +563,7 @@ impl Strip<'_> {
                     let sense = match (enabled, reorder) {
                         (false, _) => Sense::hover(),
                         (true, false) => Sense::CLICK,
-                        (true, true) => Sense::CLICK | Sense::DRAG,
+                        (true, true) => Sense::CLICK | touch::drag_sense(ui),
                     };
                     let sense = if enabled && tab_stop == Some(index) {
                         sense | Sense::FOCUSABLE
@@ -724,6 +724,10 @@ impl Strip<'_> {
                             }
                             None => {}
                         }
+                    }
+                    // A long press opens the tab's menu where it has one, which moves it too.
+                    if reorder && !has_menu {
+                        let _ = touch::drag_started(ui, &response);
                     }
                     if reorder && (response.dragged() || response.drag_stopped()) {
                         drag = Some((index, response.drag_stopped()));

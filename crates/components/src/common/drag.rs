@@ -106,15 +106,23 @@ pub(crate) fn primary(mut response: Response) -> Response {
         }
     }
     if asked.contains(Flags::DRAG_STARTED) && buttons.primary && !buttons.other {
-        store(Held {
-            id: response.id,
-            origin: buttons.origin.unwrap_or(response.rect.center()),
-            began: pass,
-            ended: None,
-        });
+        begin(&response);
         response.flags.insert(Flags::DRAG_STARTED | Flags::DRAGGED);
     }
     response
+}
+
+/// Starts the drag of `response` for the primary button, or the finger, that is down.
+/// [`primary`] calls it for a drag egui starts; a long press starts one itself.
+pub(crate) fn begin(response: &Response) {
+    let ctx = &response.ctx;
+    let held = Held {
+        id: response.id,
+        origin: buttons(ctx).origin.unwrap_or(response.rect.center()),
+        began: ctx.cumulative_pass_nr(),
+        ended: None,
+    };
+    memory::store(ctx, drag_slot(), Some(held));
 }
 
 /// Where the drag of `response` began, on the screen.

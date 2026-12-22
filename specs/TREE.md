@@ -21,7 +21,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   `ExpandGlyph::PlusMinus`, plus and minus, in the muted color.
 - **1.4** `.label_painter(&mut paint)` hands each row's rect, level, indent and expansion to the
   caller (`renderLabel`), who draws the label under the expand button in place of the icon,
-  label, new mark and meta; `.indent(f32)` replaces the `indent` token. The response's `focused`
+  label, new mark and meta; `.indent(f32)` replaces the `indent` token, unless it is negative or not finite. The response's `focused`
   names the row that has focus.
 
 ## RC-TREE-2 Expansion

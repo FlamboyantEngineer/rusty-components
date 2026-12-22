@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use super::CellValue;
+use super::{CellValue, rows::unsigned_zero};
 
 /// One cell's new value, reported by an editor's commit or an edit history's undo or redo
 /// (`onCellsChange`, `TableCellChange`, RC-TABLE-11.2, RC-TABLE-17.1). The table never changes its
@@ -104,7 +104,7 @@ pub(super) fn editor_text(value: &CellValue) -> String {
         CellValue::Empty => String::new(),
         CellValue::Text(text) => text.clone(),
         CellValue::Number(number) if number.is_nan() => String::new(),
-        CellValue::Number(number) => number.to_string(),
+        CellValue::Number(number) => unsigned_zero(*number).to_string(),
         CellValue::Bool(yes) => yes.to_string(),
         CellValue::Date(date) => date.to_string(),
     }

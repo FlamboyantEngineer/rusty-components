@@ -2,7 +2,7 @@
 //! column, one column per column key and value, and the row totals, with column totals in the
 //! summary row (RC-PIVOT-TABLE-2).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::{
@@ -77,6 +77,7 @@ pub(super) struct PivotColumns<'r> {
 /// A value's identity, header and number format.
 struct ValueSpec<'r> {
     id: String,
+    /// What a sort calls it.
     name: String,
     label: String,
     format: Format<'r>,
@@ -108,6 +109,32 @@ fn value_ids(values: &[PivotValue]) -> Vec<String> {
             } else {
                 format!("{base}#{count}")
             }
+        })
+        .collect()
+}
+
+/// The name a sort gives each value (RC-PIVOT-TABLE-2.6): its `id`, else its field, with its
+/// place among the values of that name from the second on.
+fn sort_names(values: &[PivotValue]) -> Vec<String> {
+    let ids: HashSet<&str> = values
+        .iter()
+        .filter_map(|value| value.id.as_deref())
+        .collect();
+    let mut taken: HashSet<String> = HashSet::new();
+    values
+        .iter()
+        .map(|value| {
+            let base = value.id.as_deref().unwrap_or(&value.field);
+            let free = |name: &String| {
+                !taken.contains(name) && (value.id.is_some() || !ids.contains(name.as_str()))
+            };
+            let numbered = (2..).map(|place| format!("{base}#{place}"));
+            let name = std::iter::once(base.to_owned())
+                .chain(numbered)
+                .find(free)
+                .unwrap_or_default();
+            taken.insert(name.clone());
+            name
         })
         .collect()
 }
@@ -185,8 +212,8 @@ impl<'r> PivotColumns<'r> {
         let specs: Vec<ValueSpec<'r>> = layout
             .values
             .iter()
-            .zip(ids)
-            .map(|(value, id)| {
+            .zip(ids.into_iter().zip(sort_names(&layout.values)))
+            .map(|(value, (id, name))| {
                 let custom = field_of(fields, &value.field)
                     .and_then(|field| field.format.as_ref())
                     .filter(|_| value.aggregate != PivotAggregate::Count);
@@ -196,7 +223,7 @@ impl<'r> PivotColumns<'r> {
                 };
                 ValueSpec {
                     id,
-                    name: value.id.clone().unwrap_or_else(|| value.field.clone()),
+                    name,
                     label: value_label(value, fields),
                     format,
                 }

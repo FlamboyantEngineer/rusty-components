@@ -254,3 +254,22 @@ fn pure_moves() {
         ["c", "b", "a", "d"]
     );
 }
+
+// RC-TRANSFER-LIST-1.2: only a change writes the value without its repeats.
+#[test]
+fn a_repeated_id_waits_for_the_next_change() {
+    let mut harness = harness(&["apple", "apple"], |list| list);
+    harness.run();
+    assert_eq!(harness.state().changes, 0);
+    assert_eq!(harness.state().value, keys(&["apple", "apple"]));
+    harness
+        .query_all_by_role_and_label(Role::Row, "Banana")
+        .next()
+        .unwrap()
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().changes, 1);
+    assert_eq!(harness.state().value, keys(&["apple", "banana"]));
+}

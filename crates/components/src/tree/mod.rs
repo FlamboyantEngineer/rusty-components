@@ -467,9 +467,10 @@ impl<'a> Tree<'a> {
         self
     }
 
-    /// The indent of one level; the `indent` token by default.
+    /// The indent of one level; the `indent` token by default, also for one that is negative or
+    /// not finite.
     pub fn indent(mut self, indent: f32) -> Self {
-        self.indent = Some(indent);
+        self.indent = (indent.is_finite() && indent >= 0.0).then_some(indent);
         self
     }
 

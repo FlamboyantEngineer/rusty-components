@@ -497,7 +497,6 @@ impl<'a> TransferList<'a> {
         if self.announcer.is_none() {
             Announcer::new(id.with("moves")).show(ui);
         }
-        let changed = changed || chosen.len() != value.len();
         if changed {
             *value = chosen;
         }

@@ -50,6 +50,7 @@ pub struct FilterBar<'a> {
     fields: &'a [FilterField],
     conditions: &'a mut Vec<FilterCondition>,
     label: Option<String>,
+    now: Option<f64>,
 }
 
 impl fmt::Debug for FilterBar<'_> {
@@ -73,12 +74,20 @@ impl<'a> FilterBar<'a> {
             fields,
             conditions,
             label: None,
+            now: None,
         }
     }
 
     /// Names the bar's group; "Filters" by default.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
+    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+    pub fn now(mut self, now: f64) -> Self {
+        self.now = Some(now);
         self
     }
 
@@ -120,6 +129,7 @@ impl<'a> FilterBar<'a> {
         let mut memory: BarMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let fields = self.fields;
         let conditions = self.conditions;
+        let now = self.now;
         let label = self.label.unwrap_or_else(|| strings::FILTERS.to_owned());
         let mut changed = false;
         let mut removed = None;
@@ -176,7 +186,8 @@ impl<'a> FilterBar<'a> {
                         let outcome = match field {
                             Some(field) => {
                                 let mut is_open = open.as_ref() == Some(&key);
-                                let outcome = chip(ui, chip_id, field, condition, &mut is_open);
+                                let outcome =
+                                    chip(ui, chip_id, field, condition, &mut is_open, now);
                                 if is_open {
                                     open = Some(key.clone());
                                 } else if open.as_ref() == Some(&key) {
@@ -278,6 +289,7 @@ fn chip(
     field: &FilterField,
     condition: &mut FilterCondition,
     open: &mut bool,
+    now: Option<f64>,
 ) -> ChipOutcome {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
@@ -386,6 +398,7 @@ fn chip(
                         width: 260.0,
                         density: crate::Density::Default,
                         gap: 8.0,
+                        now,
                     },
                 )
             },

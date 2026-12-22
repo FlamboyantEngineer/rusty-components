@@ -8,6 +8,7 @@ mod asset_picker;
 mod assistive;
 mod attachment;
 mod attribution;
+mod bad_sizes;
 #[cfg(feature = "data-views")]
 mod board;
 #[cfg(feature = "data-views")]
@@ -90,6 +91,7 @@ mod file_drops;
 mod file_upload;
 #[cfg(feature = "data-views")]
 mod filter_bar;
+mod fingers;
 mod first_frame;
 mod floating_toolbar;
 mod focus;
@@ -166,6 +168,8 @@ mod state_machine_view;
 mod step_list_editor;
 #[cfg(feature = "data-views")]
 mod table;
+#[cfg(feature = "data-views")]
+mod table_interaction;
 mod tabs;
 #[cfg(feature = "compare")]
 mod text_diff;

@@ -15,7 +15,11 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, paint_focus_inset},
+    common::{
+        auto_scroll::auto_scroll,
+        drop_spot::{drop_target, next_spot, spot_allowed},
+        focus_visible, paint_focus_inset, touch,
+    },
     fit::{Step, hold_arrows, one_line, step_pressed_with_modifiers},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
@@ -548,6 +552,11 @@ impl ListView {
                 lines.len() + usize::from(self.loading.is_some()),
                 |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    let above = if range.start > 0 {
+                        self.row_height
+                    } else {
+                        0.0
+                    };
                     for index in range {
                         if let Some(line) = lines.get(index) {
                             self.draw_line(
@@ -567,6 +576,7 @@ impl ListView {
                             load_more = true;
                         }
                     }
+                    pass.scroll_at_edges(ui, above);
                 },
             )
         } else {
@@ -592,6 +602,7 @@ impl ListView {
                 if self.sticky_headers {
                     paint_sticky_header(ui, &headers, &theme);
                 }
+                pass.scroll_at_edges(ui, 0.0);
             })
         };
         ui.spacing_mut().item_spacing.y = spacing;
@@ -778,9 +789,9 @@ impl ListView {
         let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
         let sense = match (disabled, is_stop, drag_by_row) {
             (true, _, _) => Sense::hover(),
-            (false, true, true) => Sense::click_and_drag(),
+            (false, true, true) => Sense::click() | touch::drag_sense(ui),
             (false, true, false) => Sense::click(),
-            (false, false, true) => Sense::CLICK | Sense::DRAG,
+            (false, false, true) => Sense::CLICK | touch::drag_sense(ui),
             (false, false, false) => Sense::CLICK,
         };
         let response = crate::common::press::once(ui.interact(rect, row_id, sense));
@@ -968,7 +979,7 @@ impl ListView {
                 self.drop_pointer(ui, pass);
             }
         }
-        if drag_by_row && response.drag_started() {
+        if drag_by_row && touch::drag_started(ui, &response) {
             pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
         }
         if drag_by_row && response.drag_stopped() {
@@ -1024,7 +1035,7 @@ impl ListView {
                     .map(|drag| drag.keys.clone())
                     .unwrap_or_default();
                 let from = pass.memory.key_drag.as_ref().map_or(0, |drag| drag.spot);
-                let spot = Self::next_spot(pass.memory_items(), &keys, from, down);
+                let spot = next_spot(pass.memory_items(), &keys, from, down);
                 if let Some(drag) = &mut pass.memory.key_drag {
                     drag.spot = spot;
                 }
@@ -1038,7 +1049,7 @@ impl ListView {
             let keys = self.drag_keys(pass, &item.key);
             let order = pass.memory_items();
             let start = order.iter().position(|key| key == &item.key).unwrap_or(0);
-            let spot = Self::next_spot(order, &keys, start, true);
+            let spot = next_spot(order, &keys, start, true);
             pass.memory.key_drag = Some(KeyDrag { keys, spot });
         }
     }
@@ -1056,20 +1067,6 @@ impl ListView {
         }
     }
 
-    /// The next drop spot from `from` that is not on or beside a dragged row.
-    fn next_spot(order: &[&str], keys: &[String], from: usize, forward: bool) -> usize {
-        let allowed = |spot: usize| spot_allowed(order, keys, spot);
-        let candidates: Vec<usize> = if forward {
-            (from + 1..=order.len()).collect()
-        } else {
-            (0..from).rev().collect()
-        };
-        candidates
-            .into_iter()
-            .find(|&spot| allowed(spot))
-            .unwrap_or(from)
-    }
-
     /// Ends a pointer drag over the spot under the pointer.
     fn drop_pointer(&self, ui: &Ui, pass: &mut Pass<'_>) {
         let Some(keys) = pass.memory.pointer_drag.take() else {
@@ -1081,26 +1078,19 @@ impl ListView {
         }
     }
 
-    /// The move a drop of `keys` at `spot` reports: refused on or beside a dragged row, and
+    /// The move a drop of `keys` at `spot` reports: refused where nothing would move, and
     /// without the rows disabled by now.
     fn finish_drop(&self, pass: &Pass<'_>, keys: &[String], spot: usize) -> Option<ListMove> {
         let order = pass.memory_items();
-        if !spot_allowed(order, keys, spot) {
-            return None;
-        }
         let moved: Vec<String> = order
             .iter()
             .filter(|key| keys.iter().any(|dragged| dragged == **key) && !self.is_disabled(key))
             .map(|key| (*key).to_owned())
             .collect();
-        if moved.is_empty() {
+        if !spot_allowed(order, &moved, spot) {
             return None;
         }
-        let (target, position) = if spot < order.len() {
-            (order[spot].to_owned(), DropPosition::Before)
-        } else {
-            ((*order.last()?).to_owned(), DropPosition::After)
-        };
+        let (target, position) = drop_target(order, &moved, spot)?;
         Some(ListMove {
             keys: moved,
             target,
@@ -1287,6 +1277,16 @@ impl ListView {
 }
 
 impl<'s> Pass<'s> {
+    /// Scrolls the rows under a dragged one held at the edge of the list, with `above` points of
+    /// rows before the drawn ones.
+    fn scroll_at_edges(&self, ui: &Ui, above: f32) {
+        if self.memory.pointer_drag.is_some() {
+            let mut content = ui.min_rect();
+            content.min.y -= above;
+            auto_scroll(ui, ui.clip_rect(), content, egui::Vec2b::new(false, true));
+        }
+    }
+
     /// The keys of this frame's rows, in order.
     fn memory_items(&self) -> &[&'s str] {
         self.order.as_slice()
@@ -1306,14 +1306,6 @@ fn flatten<'a>(entries: &'a [ListViewEntry<'a>]) -> Vec<Line<'a>> {
         }
     }
     lines
-}
-
-/// Whether dropping `keys` at `spot` is allowed: not on or beside a dragged row.
-fn spot_allowed(order: &[&str], keys: &[String], spot: usize) -> bool {
-    let dragged = |key: &&str| keys.iter().any(|dragged| dragged == key);
-    let on = order.get(spot).is_some_and(dragged);
-    let after = spot > 0 && order.get(spot - 1).is_some_and(dragged);
-    !on && !after
 }
 
 /// The drop spot under the pointer at `y`: before the first drawn row whose middle is below it.

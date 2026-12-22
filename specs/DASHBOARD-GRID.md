@@ -20,7 +20,7 @@ tile menu's Remove is always offered while editable).
 ## RC-DASHBOARD-GRID-1 Grid
 
 - **1.1** The grid is a group named by its label, `columns` equal columns (12 by default) 12 px
-  apart and as many rows of `row_height` points (80 by default), 12 px apart, as the lowest tile
+  apart and as many rows of `row_height` points (80 by default, also for a height that is not finite and above 0), 12 px apart, as the lowest tile
   reaches. Each tile is a group named by its `DashboardTile` label (its id by default), placed on
   the columns and rows of its item, drawn as a surface with the token radius, its content drawn by
   the content closure inside a child UI clipped to the tile. Tiles come in reading order (by row,

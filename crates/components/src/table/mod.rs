@@ -447,6 +447,7 @@ pub struct Table<'a, T> {
     reorder: Option<DragTrigger>,
     can_move: Option<RowTest<'a, T>>,
     revision: Option<u64>,
+    now: Option<f64>,
 }
 
 impl<'a, T> Table<'a, T> {
@@ -501,6 +502,7 @@ impl<'a, T> Table<'a, T> {
             reorder: None,
             can_move: None,
             revision: None,
+            now: None,
         }
     }
 
@@ -683,6 +685,13 @@ impl<'a, T> Table<'a, T> {
     /// without it the table works it out on every frame.
     pub fn revision(mut self, revision: u64) -> Self {
         self.revision = Some(revision);
+        self
+    }
+
+    /// The clock, in seconds since 1970 on the local wall clock, for date filters: their
+    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+    pub fn now(mut self, now: f64) -> Self {
+        self.now = Some(now);
         self
     }
 

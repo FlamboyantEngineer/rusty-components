@@ -24,7 +24,7 @@ margins, the card slide transition.
   `--ref-highlight-current` for the current annotation. Marks are paint only, absent from the
   accessibility tree, and are clipped to the content column.
 - **1.2** An annotation's `rects` are its anchor, in points from the top left corner of the
-  layer's content. Without them, an annotation with a `target` is anchored by the boxes the
+  layer's content; one that is not finite is left out. Without them, an annotation with a `target` is anchored by the boxes the
   content reports for that target with `AnnotationTargets::mark(ui, target, rect)` (one call per
   box) or `mark_text(ui, target, galley_pos, galley, chars)` (one box per line of a run of a
   galley, as an inline element's client rects). An annotation with neither, or whose target the

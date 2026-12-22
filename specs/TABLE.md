@@ -76,7 +76,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   same under the button with the field of the filter's type: `Text` a `Contains` text field,
   `Number` `From` and `To` number fields, `Date` a date range field, `Set` a checkbox group of its
   options or, without any, the column's distinct values in the table's order; then a Clear filter
-  button. Each change filters the rows at once and an emptied filter is dropped. The button is
+  button. With `now`, the clock, a date filter's calendar opens on today's month and offers
+  today. Each change filters the rows at once and an emptied filter is dropped. The button is
   reached from its header with the right arrow while the header keeps Enter for sorting; closing
   the dialog returns focus to the button.
 - **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
@@ -92,8 +93,15 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   select rows into `TableState::selected`, reported in `selection_changed` (and every selection
   press in `selection_pressed`). Multiple selection adds a 44 point checkbox column: a row's box
   toggles it, and the header's box (checked, mixed or clear) selects every enabled row the table
-  presents, on every page, or clears them. Space toggles the focused row; Ctrl+A selects every
-  enabled row. In replace mode a press replaces the selection, Ctrl adds a row and Shift a range.
+  presents, on every page and under closed rows, or clears them. Space toggles the focused row; Ctrl+A selects every
+  enabled row. In replace mode a press replaces the selection and Ctrl adds a row. In both modes Shift with a
+  press selects a range from the row last pressed, in place of the last such range and beside the
+  other selected rows: the rows
+  between the two as they are drawn, group by group, without the rows of closed rows and groups.
+  Shift with Up, Down, Page Up or Page Down, and Ctrl+Shift with Home or End, extend the range to
+  the row focus reaches. In replace mode the selection follows focus through the keys that move
+  between rows, except with Ctrl+Up and Ctrl+Down; a disabled row takes focus and leaves none
+  selected. Escape clears the selection.
   `disabled_keys` rows are muted and never selected or activated; `disallow_empty_selection` keeps
   one row selected. Selected rows are tinted and read as selected.
 - **3.2** With `row_actions`, a press on a row (in toggle mode, or a double press in replace
@@ -101,11 +109,12 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **3.3** `row_controls(width)` adds a trailing actions cell to each row, `width` points wide (44
   by default), drawn with `TableSlot::Actions`; its controls act without selecting or activating
   the row.
-- **3.4** The grid has one tab stop, on a row at first (the first row). Up and Down move between
+- **3.4** The grid has one tab stop, on a row at first (the first row, also when the rows load later). Up and Down move between
   rows, Page Up and Page Down by a view of rows, Home and End to the first and last row; Right
   moves into the row's cells and Left back out to the row. In cells, Left and Right move between
   cells, Home and End to the row's first and last cell, and Ctrl+Home and Ctrl+End to the first
-  and last row. Up from the first row reaches the header row, where Left and Right move between
+  and last row. Typed letters move focus to the next row of the page whose row header starts with
+  them, selecting nothing. Up from the first row reaches the header row, where Left and Right move between
   headers and resizers. A pointer press focuses its row. The focused row or cell is drawn with
   the inset focus ring when the keyboard moved there, follows its row through sorts and pages, and
   the row now at its place takes over when it goes.
@@ -119,7 +128,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   bound leave the sharing and the rest share again. The selection column is 44 points.
 - **4.2** A `resizable` column draws an 8 point resizer at its header's end, a 2 point border line
   20 points shorter than the header, full height in accent while hovered, dragged or focused. It is
-  a slider named `Resize <header>` reading the width. A drag resizes the column live; Right from
+  a slider named `Resize <header>` reading the width. A drag resizes the column live, its edge
+  staying with the pointer between the column's bounds and never under 1 point; Right from
   the header reaches the resizer, Enter starts a keyboard resize, the arrows step it by 10 points,
   Enter, Space, Tab or leaving it keeps the width, and Escape returns to where it began. Widths
   stay within the column's bounds.
@@ -130,11 +140,12 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **5.1** With `reorder(Some(trigger))`, the first data cell of each top-level row of the page
   starts with a drag handle named `Drag <row>` (20 points, 6 before the cell's content). Dragging
-  a row by pointer (from anywhere on it with `DragTrigger::Row`, from its handle only with
-  `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
+  a row by pointer (from anywhere on it with `DragTrigger::Row`, by finger after a long press so
+  a swipe scrolls; from its handle only with `DragTrigger::Handle`) or from the keyboard (Enter on its handle, the up and down arrows, Enter
   to drop, Escape to cancel) reports one `row_move` (`TableMove { keys, target, position }`)
   while a 2 point accent line marks where the rows would land and the dragged rows fade. Drops
-  that would leave the order unchanged are refused. Dragging a selected row moves the selected
+  that would leave the order unchanged are refused: rows selected apart from each other gather at
+  any spot, also beside one of them. The target is a row that stays. Dragging a selected row moves the selected
   movable rows. The table never reorders its rows itself. A sort the table owns suspends
   reordering: no handles, no drags, and Alt with the arrows is left alone. Nested and detail
   rows never move and nothing lands among them.
@@ -151,7 +162,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **6.1** While failed, loading or empty, one full-width row replaces the rows (an error wins over
   loading, loading over empty) while the headers stay. It is read by its message and takes focus,
-  and is never selected or activated.
+  from the row that held it too, which has it back once the rows show, and is never selected or
+  activated.
 - **6.2** `loading` shows a small loading empty state reading `loading_message` (`Loading` by
   default) and marks the grid busy.
 - **6.3** No rows to show (none given, or none matching the search) shows a small empty state
@@ -180,10 +192,12 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **8.1** With any `hideable` column, the toolbar ends with a `Columns` menu button: a checkable
   item per hideable column, in display order, read by its header. The menu stays open while items
-  are checked; unchecking hides the column, checking shows it again.
+  are checked; unchecking hides the column, checking shows it again. With every
+  column hidden the table draws no rows, notice, checkbox column or actions column.
 - **8.2** The layout the reader sets is `TableState::layout` (`ColumnLayout`: the column order and
   the hidden ids), reported in `layout_changed`. Columns the order does not list follow in their
-  declared order; unknown ids are ignored.
+  declared order; unknown ids are ignored. A column that is no longer drawn loses its open filter
+  dialog, and the resize or drag of it ends without a change.
 - **8.4** A `reorderable` column's header drags: while dragging, an accent line marks where it
   would land and the header follows the pointer; dropping it before or after another column of
   the same pinned group moves it there. A drop outside its group or where it already is changes
@@ -225,7 +239,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **10.1** `page_size` shows the presented rows a page at a time, after searching and sorting,
   under a pagination at the end of the table named `<label> pagination`; the page is
-  `TableState::page`, reported in `page_changed`. A page beyond the last shows the last.
+  `TableState::page`, reported in `page_changed` when the reader moves. A page beyond the last
+  shows the last and stays in the state, so it is back once its rows are.
 - **10.2** With `row_count`, `rows` is the current page of that many rows: the table counts pages
   from it and does not slice the rows.
 - **10.3** A sort or a search through the table's controls returns to the first page.
@@ -233,7 +248,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 ## RC-TABLE-11 Editing
 
 - **11.1** A cell of an `editable` column in an enabled row opens its editor on F2 or Enter while
-  the cell has focus, or on a double click on the cell outside its controls. One cell is edited
+  the cell has focus, or on a double click on the cell outside its controls, which leaves the
+  row as selected as it was. One cell is edited
   at a time; while the editor holds focus the grid's arrow keys are the editor's.
 - **11.2** The default editor is an input filling the cell less 4 points each side
   (`.ui-table__cell[data-editing] { padding: 0 4px }`), named by the column's header, holding the
