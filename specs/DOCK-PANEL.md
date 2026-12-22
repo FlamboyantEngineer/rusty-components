@@ -42,6 +42,10 @@ each pane's state in its own data.
   and select the tab they reach. Along the launcher toolbar the arrow keys of its axis, Home and
   End move focus between the enabled launchers without activating them; Enter or Space
   activates one.
+- **2.5** Focus stays with the reader's work: the toggle keeps it as the panel collapses and
+  expands; from a launcher that expands the panel, or a control of the pane that goes, it moves to
+  the selected pane's tab; from the tabs or the pane it moves to the selected pane's launcher when
+  the host collapses the panel.
 - **2.6** A host commands the panel by its id (`DockPanel::id_of`): `open_pane` selects and
   reveals a pane, `select_pane` changes only the selection, `open`, `close` and `toggle` address
   the current selection. Commands apply in order the next time the panel shows; unknown or

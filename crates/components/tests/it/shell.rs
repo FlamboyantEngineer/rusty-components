@@ -10,11 +10,15 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Columns, Disclosure, DockPane, DockPanel, DockPosition, DockState, DropPosition,
-    EditorStep, FileUpload, FileUploadItem, FileUploadMove, Grid, ListView, ListViewEntry,
-    ListViewItem, NavigationRail, Orientation, Pane, RailItem, Ratio, ResizeHandle, ScrollRegion,
-    ScrollbarMode, SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn,
-    StepListEditor, Steps, TabMove, Tabs, ZoomControl, fixed_split,
+    ActivityKind, ApprovalDecision, BooleanField, Button, Carousel, ChatToolCall, Choice,
+    ChoiceGroup, Columns, CommentAuthor, CommentThread, Disclosure, DockPane, DockPanel,
+    DockPosition, DockState, DropPosition, EditorStep, FileField, FileFieldItem, FileUpload,
+    FileUploadItem, FileUploadMove, Grid, ListView, ListViewEntry, ListViewItem, LoadMore,
+    NavigationRail, Orientation, Pane, PropertyRow, RailItem, RatingField, Ratio, ReplyOptions,
+    ResizeHandle, ScrollRegion, ScrollbarMode, SignaturePad, SignatureValue, SplitState, SplitTabs,
+    SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs,
+    ThreadActivity, ThreadComment, ToolApproval, ToolCallData, ToolCallStatus, ZoomControl,
+    fixed_split,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -960,4 +964,209 @@ fn a_splitter_between_views_keeps_focus() {
     harness.run_steps(3);
     let set = harness.get_by_role(Role::Splitter).rect().center();
     assert!((set.x - 150.0).abs() < 8.0, "{set:?}");
+}
+
+/// Focuses the button `name`, presses Enter, and returns what has focus once all settled.
+fn focus_after_enter<S>(harness: &mut Harness<'_, S>, name: &str) -> Option<String> {
+    harness.get_by_role_and_label(Role::Button, name).focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(20);
+    focused(harness)
+}
+
+// RC-DOCK-PANEL-2.5: the toggle keeps focus through both states, a launcher gives it to its
+// pane's tab, and a collapse from outside takes it to the launcher.
+#[test]
+fn a_dock_hands_the_focus_on() {
+    let mut harness = docked(DockPosition::Start, true);
+    let after = focus_after_enter(&mut harness, "Collapse Files");
+    assert_eq!(after.as_deref(), Some("Expand Files"));
+    let after = focus_after_enter(&mut harness, "Expand Files");
+    assert_eq!(after.as_deref(), Some("Collapse Files"));
+    focus_after_enter(&mut harness, "Collapse Files");
+    let after = focus_after_enter(&mut harness, "Beta");
+    assert_eq!(after.as_deref(), Some("Beta"));
+    harness.get_by_role_and_label(Role::Tab, "Beta");
+    harness
+        .get_by_role_and_label(Role::Button, "inside")
+        .focus();
+    harness.run_steps(2);
+    DockPanel::close(&harness.ctx, DockPanel::id_of("dock"));
+    harness.run_steps(4);
+    assert_eq!(focused(&harness).as_deref(), Some("Beta"));
+    harness.get_by_role_and_label(Role::Button, "Expand Files");
+}
+
+// RC-FOCUS-1.4: a restore button goes with the change it undoes, and its field takes the focus.
+#[test]
+fn restore_buttons_hand_their_focus_to_the_field() {
+    let mut harness = app(500.0, 300.0, Some(true), |ui, value| {
+        BooleanField::new("Alerts", value)
+            .committed(Some(false))
+            .show_restore_button(true)
+            .show(ui);
+    });
+    let after = focus_after_enter(&mut harness, "Restore Alerts");
+    assert_eq!(after.as_deref(), Some("Alerts"));
+
+    let mut harness = app(500.0, 300.0, Some(4.0), |ui, value| {
+        RatingField::new("Score", value)
+            .committed(Some(2.0))
+            .show_restore_button(true)
+            .show(ui);
+    });
+    let after = focus_after_enter(&mut harness, "Restore Score");
+    assert_eq!(after.as_deref(), Some("2 out of 5"));
+
+    let mut harness = app(500.0, 300.0, Some(2), |ui, value| {
+        ChoiceGroup::new("Plan", value)
+            .choices([Choice::new(1, "One"), Choice::new(2, "Two")])
+            .committed(Some(1))
+            .show_restore_button(true)
+            .show(ui);
+    });
+    let after = focus_after_enter(&mut harness, "Restore Plan");
+    assert_eq!(after.as_deref(), Some("One"));
+
+    let signed = Some(SignatureValue::Typed("Ada Lane".to_owned()));
+    let mut harness = app(500.0, 500.0, signed, |ui, value| {
+        SignaturePad::new("Sign", value)
+            .committed(None)
+            .show_restore_button(true)
+            .show(ui);
+    });
+    let after = focus_after_enter(&mut harness, "Restore Sign");
+    assert!(after.is_some(), "signature");
+
+    let mut harness = app(500.0, 400.0, Vec::new(), |ui, value| {
+        FileField::new("Files", value)
+            .committed(vec![FileFieldItem::new("a", "plan.txt")])
+            .show_restore_button(true)
+            .show(ui);
+    });
+    let after = focus_after_enter(&mut harness, "Restore plan.txt");
+    assert!(after.is_some(), "file field");
+
+    let mut harness = app(500.0, 300.0, true, |ui, overridden: &mut bool| {
+        let row = PropertyRow::new("Width")
+            .overridden(*overridden)
+            .resettable(true)
+            .show(ui, |ui| ui.add(Button::new("12 px")));
+        if row.reset {
+            *overridden = false;
+        }
+    });
+    let after = focus_after_enter(&mut harness, "Reset to inherited value");
+    assert_eq!(after.as_deref(), Some("12 px"));
+}
+
+// RC-FILE-UPLOAD-3.4: removing the last file moves focus to the command.
+#[test]
+fn removing_the_last_file_focuses_the_command() {
+    let files = vec![FileUploadItem::new("a", "plan.txt")];
+    let mut harness = app(500.0, 300.0, files, |ui, files| {
+        let out = FileUpload::new("upload")
+            .files(files)
+            .removable(true)
+            .show(ui);
+        if let Some(removed) = out.removed {
+            files.retain(|file| file.id != removed);
+        }
+    });
+    let after = focus_after_enter(&mut harness, "Remove plan.txt");
+    assert!(after.is_some());
+}
+
+// RC-LOAD-MORE-1.4: the button keeps focus while the page it asked for loads.
+#[test]
+fn load_more_keeps_focus_while_it_loads() {
+    let mut harness = app(500.0, 300.0, (false, false), |ui, (pending, disables)| {
+        let out = LoadMore::new("more")
+            .pending(*pending)
+            .enabled(!(*pending && *disables))
+            .show(ui);
+        *pending |= out.load;
+    });
+    let after = focus_after_enter(&mut harness, "Load more");
+    assert_eq!(after.as_deref(), Some("Load more"));
+    *harness.state_mut() = (false, true);
+    harness.run_steps(2);
+    let after = focus_after_enter(&mut harness, "Load more");
+    assert_eq!(
+        after.as_deref(),
+        Some("Load more"),
+        "disabled while pending"
+    );
+}
+
+// RC-CAROUSEL-1.2: a press that reaches the last slide keeps its focus.
+#[test]
+fn next_keeps_focus_on_the_last_slide() {
+    let mut harness = app(500.0, 300.0, (), |ui, ()| {
+        Carousel::new("slides", "Slides", 2).show(ui, |ui, slide| {
+            ui.label(format!("slide {slide}"));
+        });
+    });
+    let after = focus_after_enter(&mut harness, "Next slide");
+    assert_eq!(after.as_deref(), Some("Next slide"));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Next slide")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+// RC-COMMENT-THREAD-1.3: Resolve keeps focus as it turns into Reopen, and Retry gives it to a
+// control near it.
+#[test]
+fn a_comment_thread_keeps_the_focus() {
+    let state = (false, true);
+    let mut harness = app(600.0, 500.0, state, |ui, (resolved, failed)| {
+        let author = CommentAuthor::new("Ana Lopez");
+        let comments = [ThreadComment::new("1", author, "Yes.").time("2025-12-15T10:00:00Z")];
+        let row = ThreadActivity::new("post", ActivityKind::Error, "Could not post");
+        let activity: Vec<_> = failed
+            .then(|| row.actions(false, true))
+            .into_iter()
+            .collect();
+        let out = CommentThread::new("thread", &comments)
+            .resolvable(true)
+            .resolved(*resolved)
+            .activity(&activity)
+            .now(1_765_800_000.0)
+            .reply(ReplyOptions::default())
+            .show(ui);
+        *resolved = out.resolve.unwrap_or(*resolved);
+        *failed &= out.retry_activity.is_none();
+    });
+    let after = focus_after_enter(&mut harness, "Retry");
+    assert!(after.is_some(), "retry");
+    let after = focus_after_enter(&mut harness, "Resolve");
+    assert_eq!(after.as_deref(), Some("Reopen"));
+}
+
+// RC-CHAT-TOOL-CALL-4.5: the pressed button of an approval stays focused once it is resolved.
+#[test]
+fn an_approval_keeps_its_buttons_focus() {
+    for name in ["Approve", "Always allow"] {
+        let mut call = ToolCallData::new("c1", "send_mail");
+        call.status = ToolCallStatus::ApprovalRequested;
+        call.approval = Some(ToolApproval::default());
+        let mut harness = app(600.0, 400.0, call, |ui, call| {
+            let out = ChatToolCall::new(call)
+                .approvable(true)
+                .deniable(true)
+                .always_allowable(true)
+                .show(ui);
+            if (out.approved || out.always_allowed)
+                && let Some(approval) = &mut call.approval
+            {
+                approval.decision = Some(ApprovalDecision::Approved);
+            }
+        });
+        let after = focus_after_enter(&mut harness, name);
+        assert_eq!(after.as_deref(), Some(name));
+    }
 }

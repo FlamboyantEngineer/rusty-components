@@ -1,0 +1,90 @@
+//! Keeping the keyboard's place when the control that holds it goes (RC-FOCUS-1.4).
+//!
+//! In a browser the next Tab goes on from where a removed element was; egui starts over at the top
+//! of the window. A widget that takes away its own button, such as a restore button or a removed
+//! row's, watches it with [`watch`] and hands its focus on with [`recover`].
+
+use egui::{Id, Rect, Response, Ui};
+
+/// The control that had focus when its group last drew.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    id: Id,
+    rect: Rect,
+}
+
+/// Notes under `key` that `control` holds the focus, if it does.
+pub(crate) fn watch(control: &Response, key: Id) {
+    if control.has_focus() {
+        let held = Held {
+            id: control.id,
+            rect: control.rect,
+        };
+        control
+            .ctx
+            .data_mut(|data| data.insert_temp(key.with("held-focus"), held));
+    }
+}
+
+/// As [`watch`], for whatever control inside `area` holds the focus. Call it after they drew.
+pub(crate) fn watch_area(ui: &Ui, area: Rect, key: Id) {
+    let Some(id) = ui.memory(egui::Memory::focused) else {
+        return;
+    };
+    let rect = ui.ctx().viewport(|viewport| {
+        let widget = viewport.this_pass.widgets.get(id);
+        widget
+            .filter(|widget| {
+                widget.layer_id == ui.layer_id() && area.contains(widget.rect.center())
+            })
+            .map(|widget| widget.rect)
+    });
+    if let Some(rect) = rect {
+        ui.data_mut(|data| data.insert_temp(key.with("held-focus"), Held { id, rect }));
+    }
+}
+
+/// Once the control watched under `key` is gone with its focus, gives the focus to `heir`, else to
+/// the control nearest to where it was inside `area`. Call it after everything in `area` drew.
+pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) {
+    let key = key.with("held-focus");
+    let Some(held) = ui.data(|data| data.get_temp::<Held>(key)) else {
+        return;
+    };
+    let focused = ui.memory(egui::Memory::focused);
+    let heir = (focused == Some(held.id))
+        .then(|| {
+            ui.ctx().viewport(|viewport| {
+                let widgets = &viewport.this_pass.widgets;
+                let takes_focus =
+                    |widget: &egui::WidgetRect| widget.enabled && widget.sense.is_focusable();
+                if widgets.get(held.id).is_some_and(takes_focus) {
+                    return None;
+                }
+                let lost = held.rect.center();
+                Some(
+                    heir.filter(|id| widgets.get(*id).is_some_and(takes_focus))
+                        .or_else(|| {
+                            widgets
+                                .get_layer(ui.layer_id())
+                                .filter(|widget| {
+                                    takes_focus(widget) && area.contains(widget.rect.center())
+                                })
+                                .min_by(|a, b| {
+                                    let far = |rect: Rect| rect.distance_sq_to_pos(lost);
+                                    far(a.rect).total_cmp(&far(b.rect))
+                                })
+                                .map(|widget| widget.id)
+                        }),
+                )
+            })
+        })
+        .flatten();
+    match heir {
+        // It still holds the focus.
+        None if focused == Some(held.id) => return,
+        Some(Some(heir)) => ui.memory_mut(|memory| memory.request_focus(heir)),
+        _ => {}
+    }
+    ui.data_mut(|data| data.remove::<Held>(key));
+}

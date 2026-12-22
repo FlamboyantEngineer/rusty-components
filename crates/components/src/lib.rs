@@ -184,6 +184,7 @@ mod filter_bar;
 mod find_bar;
 mod fit;
 mod floating_toolbar;
+mod focus;
 mod form;
 mod form_layout;
 #[cfg(any(feature = "charts", feature = "data-views"))]

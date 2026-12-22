@@ -65,6 +65,8 @@ pub struct TabsResponse<T> {
     pub dragging: Option<TabDrag<T>>,
     /// Each tab's place on screen, in tab order, for a surface that drops tabs beside them.
     pub tab_rects: Vec<Rect>,
+    /// The selected tab's own id, which takes the keyboard focus.
+    pub(crate) selected_id: Option<egui::Id>,
 }
 
 /// A tab being dragged (RC-SPLIT-TABS-2).
@@ -286,7 +288,12 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         if let Some(next) = focus_next {
             ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
         }
+        let selected_id = items
+            .iter()
+            .position(|(value, _)| value == current)
+            .map(|index| group.id.with(index));
         TabsResponse {
+            selected_id,
             response: group,
             moved,
             removal,

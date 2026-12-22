@@ -546,8 +546,8 @@ impl<'a> DockPanel<'a> {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
-        self.tabs(&mut strip_ui, state);
-        let mut toggle_ui = ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(toggle_rect));
+        let tab = self.tabs(&mut strip_ui, state);
+        let mut toggle_ui = ui.new_child(self.toggle_scope(toggle_rect));
         let toggle = toggle_ui.add(
             Button::icon(
                 self.position.chevron(true),
@@ -577,11 +577,25 @@ impl<'a> DockPanel<'a> {
             drawer: false,
         };
         content(pane);
+        // A launcher that opened the panel, and a control of the pane that goes, hand their focus
+        // to the pane's tab; a collapse from outside takes it to the pane's launcher.
+        crate::focus::recover(ui, self.id, rect, tab);
+        crate::focus::watch_area(ui, rect, self.id);
+    }
+
+    /// The toggle's place, under one id in both states, so it keeps its focus when pressed
+    /// (RC-DOCK-PANEL-2.5).
+    fn toggle_scope(&self, rect: Rect) -> UiBuilder {
+        UiBuilder::new()
+            .scope_id(self.id.with("toggle"))
+            .max_rect(rect)
     }
 
     /// The expanded strip's tabs: icon, label and count, drawn by [`Tabs`] as ui-components'
     /// dock draws its `TabsList` (RC-DOCK-PANEL-1.2).
-    fn tabs(&self, ui: &mut Ui, state: &mut DockState) {
+    ///
+    /// Returns the selected tab's id.
+    fn tabs(&self, ui: &mut Ui, state: &mut DockState) -> Option<Id> {
         let mut selected = state.selected.clone();
         let tabs = Tabs::new(
             &mut selected,
@@ -593,9 +607,11 @@ impl<'a> DockPanel<'a> {
         .counts(self.panes.iter().map(|pane| pane.count).collect())
         .count_max(COUNT_MAX)
         .disabled(self.panes.iter().map(|pane| pane.disabled).collect());
-        if tabs.show(ui).response.changed() {
+        let shown = tabs.show(ui);
+        if shown.response.changed() {
             state.selected = selected;
         }
+        shown.selected_id
     }
 
     /// The collapsed panel, or the rail of a panel in a narrow frame: the toggle, then the
@@ -624,21 +640,19 @@ impl<'a> DockPanel<'a> {
             )
         };
         if !overlay {
-            let mut toggle_ui =
-                ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(toggle_rect));
-            toggle_ui.add_enabled_ui(has_enabled && !forced, |ui| {
-                let toggle = ui.add(
-                    Button::icon(
-                        self.position.chevron(false),
-                        format!("Expand {}", self.label),
-                    )
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm),
-                );
-                if toggle.clicked() {
-                    state.expanded = true;
-                }
-            });
+            let mut toggle_ui = ui.new_child(self.toggle_scope(toggle_rect));
+            let toggle = toggle_ui.add(
+                Button::icon(
+                    self.position.chevron(false),
+                    format!("Expand {}", self.label),
+                )
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .enabled(has_enabled && !forced),
+            );
+            if toggle.clicked() {
+                state.expanded = true;
+            }
         }
         let start = if overlay {
             if vertical {
@@ -745,6 +759,7 @@ impl<'a> DockPanel<'a> {
                     Sense::hover()
                 },
             );
+            crate::focus::watch(&response, self.id);
             let selected = state.selected.as_deref() == Some(pane.id.as_str());
             crate::common::access::widget_info(&response, &|| {
                 WidgetInfo::selected(Role::Button, usable, selected, &pane.label)
@@ -869,6 +884,9 @@ impl<'a> DockPanel<'a> {
         if let Some(focus) = focus {
             ui.memory_mut(|memory| memory.request_focus(focus));
         }
+        let heir = state.selected.as_ref();
+        let heir = heir.map(|pane| ui.scope_id().with(("launcher", pane)));
+        crate::focus::recover(ui, self.id, ui.min_rect(), heir);
     }
 
     /// The separator on the inner edge: drags and key steps resize, and a drag on the collapsed

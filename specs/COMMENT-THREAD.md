@@ -28,6 +28,8 @@ caller attributes.
   Reopen (undo glyph) on a resolved thread; a press reports the opposite state in `resolve`.
   `resolve_pending` spins it and ignores presses; `resolve_icon_only` draws only the glyph, named
   and with the text as tooltip.
+  Pressed, it keeps its focus as it turns into Reopen; when it goes, and when Retry or Cancel of
+  an activity row goes, focus moves to the nearest control of the thread (RC-FOCUS-1.4).
 - **1.4** A resolved thread is drawn on the canvas color, shows a success "Resolved" badge before
   Resolve and draws no composer.
 - **1.5** `visible_replies(n)` shows the opening comment and the last `n` replies, with a ghost

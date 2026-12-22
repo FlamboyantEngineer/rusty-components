@@ -251,6 +251,8 @@ impl<'a> PropertyRow<'a> {
         if let Some(grid) = &grid {
             raise_grid(ui, grid, label, trail_width);
         }
+        // The reset button goes with the override; the control takes its focus.
+        crate::focus::recover(ui, id, rect, None);
         (ui.interact(rect, id, Sense::hover()), reset, matched)
     }
 
@@ -395,13 +397,13 @@ impl<'a> PropertyRow<'a> {
             // `.ui-property-row__actions { gap: 2px }`.
             child.spacing_mut().item_spacing.x = 2.0;
             if shows_reset {
-                reset = child
-                    .add(
-                        Button::icon(Glyph::ArrowUturnLeft, strings::RESET_TO_INHERITED)
-                            .variant(Variant::Ghost)
-                            .size(Size::Sm),
-                    )
-                    .clicked();
+                let button = child.add(
+                    Button::icon(Glyph::ArrowUturnLeft, strings::RESET_TO_INHERITED)
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm),
+                );
+                crate::focus::watch(&button, id);
+                reset = button.clicked();
             }
             if let Some(actions) = self.actions {
                 actions(&mut child);

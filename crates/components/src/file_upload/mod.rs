@@ -453,6 +453,10 @@ impl<'a> FileUpload<'a> {
                 {
                     InlineError::new(message.clone()).show(ui);
                 }
+                // The last file went: nothing is left to take the focus but the command.
+                if self.files.is_empty() && memory.removing.take().is_some() {
+                    memory.focus_command();
+                }
                 let list = (!self.files.is_empty()).then(|| {
                     list::show(
                         ui,

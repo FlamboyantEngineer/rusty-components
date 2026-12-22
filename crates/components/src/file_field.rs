@@ -326,7 +326,7 @@ impl<'a> FileField<'a> {
             value,
             committed.as_ref(),
             &rules,
-            |ui, _context, value, state| {
+            |ui, context, value, state| {
                 ui.vertical(|ui| {
                     let changes = committed
                         .as_ref()
@@ -430,6 +430,7 @@ impl<'a> FileField<'a> {
                                 restore: options.show_restore_button,
                                 enabled: !(shown.full || locked),
                                 size: options.size,
+                                field: context.id,
                             },
                         );
                         focus_within |= restored.focus_within;
@@ -520,6 +521,8 @@ struct RemovedOptions {
     restore: bool,
     enabled: bool,
     size: Size,
+    /// The field, which hands on the focus of a restore button that goes.
+    field: egui::Id,
 }
 
 struct Restored<'r> {
@@ -591,6 +594,7 @@ fn removed_files<'r>(
                                     )
                                 })
                                 .inner;
+                            crate::focus::watch(&button, options.field);
                             focus_within |= button.has_focus();
                             if button.clicked() {
                                 restored = Some(item);

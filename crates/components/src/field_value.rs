@@ -44,15 +44,21 @@ pub(crate) fn smaller(size: Size) -> Size {
 
 /// The ghost button after a dirty control that puts the committed value back, named
 /// `Restore <label>` (`showRestoreButton`).
+///
+/// It goes once pressed: the field calls [`crate::focus::recover`] with `id` after its control, so
+/// the control takes the focus the button had (RC-FOCUS-1.4).
 pub(crate) fn restore_button(ui: &mut Ui, id: Id, label: &str, size: Size) -> Response {
-    ui.push_id(id.with("restore"), |ui| {
-        ui.add(
-            Button::icon(Glyph::ArrowPath, strings::restore_value(label))
-                .variant(Variant::Ghost)
-                .size(smaller(size)),
-        )
-    })
-    .inner
+    let button = ui
+        .push_id(id.with("restore"), |ui| {
+            ui.add(
+                Button::icon(Glyph::ArrowPath, strings::restore_value(label))
+                    .variant(Variant::Ghost)
+                    .size(smaller(size)),
+            )
+        })
+        .inner;
+    crate::focus::watch(&button, id);
+    button
 }
 
 /// A caller's check of a text value.
@@ -321,6 +327,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                             (control, restore)
                         })
                         .inner;
+                    crate::focus::recover(ui, context.id, ui.min_rect(), None);
                     let mut changed = false;
                     let mut picked = None;
                     let mut restored = false;

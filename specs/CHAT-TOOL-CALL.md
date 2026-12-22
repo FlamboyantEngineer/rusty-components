@@ -91,4 +91,4 @@ busy instead), the scroll region's focusable viewport, hook classes and caller a
   weight; success for approved and always, danger for denied) reads "Approved", "Denied",
   "Denied: <reason>" or "Always allowed"; the group is named by it.
 - **4.5** Focus across changes: when the approval resolves while focus is inside it, its buttons
-  stay, disabled but focusable, until focus leaves the approval.
+  stay, disabled but focusable and the pressed one still focused, until focus leaves the approval.

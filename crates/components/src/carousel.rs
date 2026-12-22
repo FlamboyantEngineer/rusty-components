@@ -291,13 +291,15 @@ impl<'a> Carousel<'a> {
                                     let next = ui.add(
                                         Button::icon(Glyph::ChevronRight, "Next slide")
                                             .size(Size::Sm)
-                                            .enabled(next_enabled),
+                                            .enabled(next_enabled)
+                                            .focusable_when_disabled(true),
                                     );
                                     let previous_enabled = self.looping || index > 0;
                                     let previous = ui.add(
                                         Button::icon(Glyph::ChevronLeft, "Previous slide")
                                             .size(Size::Sm)
-                                            .enabled(previous_enabled),
+                                            .enabled(previous_enabled)
+                                            .focusable_when_disabled(true),
                                     );
                                     if tooltip(next, "Next slide").clicked() {
                                         index = carousel_step(

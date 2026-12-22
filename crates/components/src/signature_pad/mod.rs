@@ -369,6 +369,7 @@ impl<'a> SignaturePad<'a> {
                     };
                     let restore = (options.show_restore_button && dirty_now && !locked)
                         .then(|| restore_button(ui, id, &options.label, options.size));
+                    crate::focus::recover(ui, id, ui.min_rect(), None);
                     if let Some(restore) = &restore {
                         outcome.focus_within |= restore.has_focus();
                         if restore.clicked()
