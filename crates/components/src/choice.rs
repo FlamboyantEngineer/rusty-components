@@ -136,7 +136,7 @@ impl Checkbox<'_> {
         let side = self.size.mark_size(tokens);
         let (_, mark, mut response) =
             mark_row(ui, self.size, Vec2::splat(side), 6.0, &self.label, &theme);
-        if response.clicked() {
+        if crate::form::flips(ui, &response) {
             *self.checked = !*self.checked;
             response.mark_changed();
         }
@@ -377,7 +377,7 @@ impl Switch<'_> {
             &self.label,
             &theme,
         );
-        if response.clicked() {
+        if crate::form::flips(ui, &response) {
             *self.on = !*self.on;
             response.mark_changed();
         }
@@ -611,7 +611,7 @@ fn segmented_core(
             .rect_filled(thumb, thumb_corner, fade(theme.selected()));
     }
     // Tab reaches the focused segment, else the selected one, else the first (RC-SEGMENTED-1.7).
-    let stop = ui
+    let tab_stop = ui
         .memory(egui::Memory::focused)
         .and_then(|focused| (0..count).find(|index| focused == group.id.with(*index)))
         .or(selected_index)
@@ -628,7 +628,7 @@ fn segmented_core(
         let id = group.id.with(index);
         let sense = if !enabled {
             Sense::hover()
-        } else if index == stop {
+        } else if index == tab_stop {
             Sense::click()
         } else {
             // Pressable, but not a Tab stop of its own.

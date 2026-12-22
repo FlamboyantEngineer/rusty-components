@@ -267,12 +267,10 @@ impl<'a> ExpressionField<'a> {
         let theme = Theme::of(ui);
         let memory_id = context.id.with("state");
         let locked = options.read_only || !enabled;
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    committed: Some(value.clone()),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
+            committed: Some(value.clone()),
+            ..Memory::default()
+        });
         let committed = controlled.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             str::to_owned,

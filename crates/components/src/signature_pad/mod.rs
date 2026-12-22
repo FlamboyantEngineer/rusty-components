@@ -257,7 +257,7 @@ impl<'a> SignaturePad<'a> {
             field
                 .show(ui, salt, |ui, context| {
                     let id = context.id;
-                    let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+                    let mut memory: Memory = crate::form::kept(ui, id).unwrap_or_default();
                     let was_shown = validation_was_shown(ui, id, options.validation_mode);
                     let status = decide(value, was_shown).status;
                     let differs = |value: &Option<SignatureValue>| {

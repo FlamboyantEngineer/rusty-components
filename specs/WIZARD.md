@@ -43,6 +43,9 @@ own focus trap applies).
 - **2.7** When the last step passes and `on_finish` passes, the wizard is finished (`finished`
   that frame): every step shows complete (or skipped), none current, and Finish is disabled.
   Showing a step again makes it unfinished.
+- **2.8** `Wizard::reset(ctx, id)`, with the `id` of the response, starts the wizard over: the
+  first step (a held `current` is the caller's), no marks, no attempt, and forms that show no
+  validation yet. The values are the caller's to clear.
 
 ## RC-WIZARD-3 Accessibility
 

@@ -16,6 +16,8 @@
 - **2.2** A collapsible section's title is a button holding a 16 px chevron (end while collapsed,
   down while expanded) and the title, inside the heading, with `expanded` state; pressing it shows
   or hides the content. The state starts from `default_expanded` and is kept in egui memory.
+- **2.9** A submit of the form around a collapsed section checks the fields in it, and opens it
+  for the first field that blocks (RC-FORM-1.12).
 
 ## RC-EXPAND-TOGGLE-1 Expand toggle
 

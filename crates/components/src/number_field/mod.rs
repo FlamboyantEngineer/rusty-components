@@ -357,9 +357,7 @@ impl<'a> NumberField<'a> {
         let tokens = theme.tokens;
         let editable = ui.is_enabled() && !self.read_only;
         let draft_id = id.with("draft");
-        let mut draft: Draft = ui
-            .data_mut(|data| data.get_temp(draft_id))
-            .unwrap_or_default();
+        let mut draft: Draft = crate::form::kept(ui, draft_id).unwrap_or_default();
         let given = self.committed;
         if draft.own_committed == Committed::Own {
             draft.own_committed = Committed::Is(*self.value);

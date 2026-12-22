@@ -302,7 +302,6 @@ fn a_new_step_never_takes_a_deleted_steps_id() {
     assert_eq!(ids(&harness), ["step-1", "step-3", "step-5"]);
 }
 
-
 // RC-STEP-LIST-EDITOR-2.4: a step removed while its handle is dragged ends the drag.
 #[test]
 fn a_step_removed_during_its_drag_ends_it() {

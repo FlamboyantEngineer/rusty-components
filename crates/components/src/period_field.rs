@@ -287,7 +287,7 @@ impl<'a> PeriodField<'a> {
         let tokens = theme.tokens;
         let granularity = self.granularity;
         let memory_id = id.with("period");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
         let (min, max) = self.bounds();

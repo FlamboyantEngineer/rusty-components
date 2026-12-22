@@ -408,12 +408,10 @@ impl<'a> CodeField<'a> {
         if self.value.contains('\r') {
             *self.value = normalize_line_breaks(self.value);
         }
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    committed: Some(self.value.clone()),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
+            committed: Some(self.value.clone()),
+            ..Memory::default()
+        });
         let committed = self.committed.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             str::to_owned,

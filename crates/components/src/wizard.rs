@@ -102,6 +102,8 @@ struct WizardMemory {
 /// What [`Wizard::show`] reports.
 #[derive(Debug)]
 pub struct WizardResponse<R> {
+    /// The wizard's id, which [`Wizard::reset`] takes.
+    pub id: Id,
     /// What the step's content returned, when a step shows.
     pub inner: Option<R>,
     /// The wizard.
@@ -224,6 +226,7 @@ impl<'a> Wizard<'a> {
             }
         });
         WizardResponse {
+            id: response.id,
             inner,
             response: response.response,
             current: response.current,
@@ -233,6 +236,17 @@ impl<'a> Wizard<'a> {
             aborted: response.aborted,
             pending: response.pending,
         }
+    }
+
+    /// Starts the wizard `id` ([`WizardResponse::id`]) over: the first step, no marks, and forms
+    /// that show no validation yet (RC-WIZARD-2.8). The values, and a step held with
+    /// [`Self::current`], are the caller's to clear.
+    pub fn reset(ctx: &egui::Context, id: Id) {
+        ctx.data_mut(|data| {
+            data.remove::<WizardMemory>(id);
+            *data.get_temp_mut_or_default::<u64>(id.with("run")) += 1;
+        });
+        ctx.request_repaint();
     }
 
     /// The body of [`Self::show`], compiled once.
@@ -381,7 +395,10 @@ impl<'a> Wizard<'a> {
                         cancelled = footer(ui, &theme, Footer::default()).cancel;
                         return;
                     };
-                    let form = Form::new((id, step.id.as_str())).show(ui, |ui, form| {
+                    let run: u64 = ui
+                        .data(|data| data.get_temp(id.with("run")))
+                        .unwrap_or_default();
+                    let form = Form::new((id, step.id.as_str(), run)).show(ui, |ui, form| {
                         // `.ui-wizard__form { gap: 12px }`.
                         ui.spacing_mut().item_spacing.y = 12.0;
                         // `.ui-wizard__panel { gap: 8px; min-height: 64px }`, faded while pending.
@@ -510,6 +527,7 @@ impl<'a> Wizard<'a> {
         }
         ui.data_mut(|data| data.insert_temp(id, memory));
         WizardResponse {
+            id,
             inner,
             response,
             current,

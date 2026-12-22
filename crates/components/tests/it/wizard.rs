@@ -595,3 +595,41 @@ fn enter_in_a_composition_stays_in_the_answer() {
     harness.run();
     assert_eq!(harness.state().current, "why");
 }
+
+// RC-WIZARD-2.8: a wizard started over shows its first step without errors.
+#[test]
+fn a_wizard_started_over_shows_no_errors() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (name, again): &mut (String, bool)| {
+            let steps = [WizardStep::new("one", "One"), WizardStep::new("two", "Two")];
+            let wizard = Wizard::new("wizard", &steps).show(ui, |ui, step| {
+                if step.id == "one" {
+                    let _ = TextField::new("Name", name).required(true).show(ui);
+                }
+            });
+            if std::mem::take(again) {
+                name.clear();
+                Wizard::reset(ui.ctx(), wizard.id);
+            }
+        },
+        (String::new(), false),
+    );
+    press(&mut harness, "Next");
+    let invalid = |harness: &Harness<'_, (String, bool)>| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Name")
+            .accesskit_node()
+            .data()
+            .invalid()
+            .is_some()
+    };
+    assert!(invalid(&harness));
+    harness.state_mut().0 = "Ann".to_owned();
+    harness.run();
+    press(&mut harness, "Next");
+    assert!(has_button(&harness, "Back"));
+    harness.state_mut().1 = true;
+    harness.run();
+    assert!(!has_button(&harness, "Back"));
+    assert!(!invalid(&harness));
+}

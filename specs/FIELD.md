@@ -37,6 +37,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   help, which also describes the button. Every field control takes `help` and `help_button`.
 - **1.9** In a row or a grid cell a field starts at the top of the row, so fields side by side stay
   level.
+- **1.10** Pressing the label focuses the control, unless the field is disabled. A control of a
+  host's own finds the press in `FieldContext::label_pressed`.
 
 ## RC-FIELD-2 Control frame
 

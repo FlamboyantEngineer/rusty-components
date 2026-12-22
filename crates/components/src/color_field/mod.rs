@@ -238,7 +238,7 @@ impl<'a> ColorField<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("color");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
         let format = self.format.or(memory.format).unwrap_or(self.default_format);

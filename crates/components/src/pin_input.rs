@@ -197,12 +197,10 @@ impl<'a> PinInput<'a> {
         enabled: bool,
     ) -> (PinInputResponse, FieldReport) {
         let memory_id = context.id.with("pin");
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    committed: Some(self.value.clone()),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
+            committed: Some(self.value.clone()),
+            ..Memory::default()
+        });
         let committed = self.committed.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             str::to_owned,
