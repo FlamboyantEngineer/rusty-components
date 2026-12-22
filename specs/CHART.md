@@ -259,8 +259,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   drawn in front, a bus's radix, a fitted row range) is keyed by channel id, so channels added
   or removed between frames leave every other channel's state where it was.
 - **15.9** Every amplitude y axis's menu, in every layout, has Set range…: a small dialog with
-  Minimum and Maximum side by side, prefilled with the visible range to four significant digits,
-  focus on Minimum with its text selected. Enter commits a field and keeps the dialog;
+  Minimum and Maximum side by side, prefilled with the visible range to at least four significant
+  digits and enough decimals to tell the bounds of a narrow range apart (one left alone applies
+  unrounded), focus on Minimum with its text selected. Enter commits a field and keeps the dialog;
   Control+Enter (Command+Enter) commits the field and applies, as Apply does. Apply is disabled,
   with the reason, while a bound is missing, the minimum is not below the maximum or a
   logarithmic minimum is not above zero. The range is kept as the axis's y range (15.6).
