@@ -132,7 +132,7 @@ impl RowIndex {
     fn rows<'r>(
         &self,
         rows: &'r [ComparedTreeRow],
-    ) -> impl DoubleEndedIterator<Item = &'r ComparedTreeRow> {
+    ) -> impl DoubleEndedIterator<Item = &'r ComparedTreeRow> + ExactSizeIterator {
         self.order.iter().map(move |path| row_at(rows, path))
     }
 
@@ -202,10 +202,22 @@ impl Prepared {
     fn new(comparison: &TreeComparison, changes_only: bool) -> Self {
         let filtered = changes_only.then(|| changed_rows(&comparison.rows));
         let rows = filtered.as_deref().unwrap_or(&comparison.rows);
+        let index = RowIndex::new(rows);
         Self {
-            index: RowIndex::new(rows),
-            nodes: tree_nodes(rows),
+            nodes: tree_nodes(rows, &index),
+            index,
             filtered,
+        }
+    }
+}
+
+impl Drop for Prepared {
+    /// Takes the nested nodes apart with a stack, so a deep tree never overflows the thread's
+    /// stack.
+    fn drop(&mut self) {
+        let mut stack = std::mem::take(&mut self.nodes);
+        while let Some(mut node) = stack.pop() {
+            stack.append(&mut node.children);
         }
     }
 }
@@ -221,13 +233,9 @@ fn changed_rows(rows: &[ComparedTreeRow]) -> Vec<ComparedTreeRow> {
             .filter_map(|child| kept.remove(child.id.as_str()))
             .collect();
         if row.change != TreeChange::Unchanged || !children.is_empty() {
-            kept.insert(
-                row.id.as_str(),
-                ComparedTreeRow {
-                    children,
-                    ..ComparedTreeRow::clone_shallow(row)
-                },
-            );
+            let mut shown = ComparedTreeRow::clone_shallow(row);
+            shown.children = children;
+            kept.insert(row.id.as_str(), shown);
         }
     }
     rows.iter()
@@ -289,16 +297,43 @@ pub(crate) fn name_row(row: &ComparedTreeRow) -> String {
     }
 }
 
-/// The tree's nodes for the rows: ids, names and children.
-fn tree_nodes(rows: &[ComparedTreeRow]) -> Vec<TreeNode> {
-    rows.iter()
-        .map(|row| {
-            let name = name_row(row);
-            TreeNode::new(row.id.clone(), name.clone())
-                .text_value(name)
-                .children(tree_nodes(&row.children))
-        })
-        .collect()
+/// The tree's nodes for the rows: ids, names and children. Built from the last row to the first,
+/// children before their parent, without recursion.
+fn tree_nodes(rows: &[ComparedTreeRow], index: &RowIndex) -> Vec<TreeNode> {
+    let mut roots = Vec::new();
+    // The children built so far of each row, last first.
+    let mut below: Vec<Vec<TreeNode>> = Vec::new();
+    below.resize_with(index.order.len(), Vec::new);
+    for (place, row) in (0..index.order.len()).zip(index.rows(rows)).rev() {
+        let mut children = std::mem::take(&mut below[place]);
+        children.reverse();
+        let name = name_row(row);
+        let node = TreeNode::new(row.id.clone(), name.clone())
+            .text_value(name)
+            .children(children);
+        match index.parent[place] {
+            Some(parent) => below[parent].push(node),
+            None => roots.push(node),
+        }
+    }
+    roots.reverse();
+    roots
+}
+
+/// Names two hierarchies by everything a comparison reads of them, walked with a stack.
+fn trees_key(left: &[CompareTreeNode], right: &[CompareTreeNode]) -> u64 {
+    struct Preorder<'a>(&'a [CompareTreeNode]);
+    impl Hash for Preorder<'_> {
+        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+            self.0.len().hash(state);
+            let mut stack: Vec<&CompareTreeNode> = self.0.iter().rev().collect();
+            while let Some(node) = stack.pop() {
+                (&node.id, &node.label, node.children.len()).hash(state);
+                stack.extend(node.children.iter().rev());
+            }
+        }
+    }
+    egui::util::hash((Preorder(left), Preorder(right)))
 }
 
 /// The tone of a difference.
@@ -559,7 +594,7 @@ impl<'a> TreeCompare<'a> {
     /// frame's, or a fresh one when either tree changed, its expansion starting over
     /// (RC-TREE-COMPARE-3.1, 3.3).
     fn load(&self, ui: &Ui, id: Id) -> (Memory, Arc<TreeComparison>) {
-        let key = egui::util::hash((self.left, self.right));
+        let key = trees_key(self.left, self.right);
         let comparison = memo(ui.ctx(), id.with("comparison"), &key, || {
             Arc::new(match self.is_equal {
                 Some(is_equal) => compare_trees_with(self.left, self.right, is_equal),

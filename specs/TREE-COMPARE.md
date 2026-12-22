@@ -4,9 +4,9 @@ Reference: ui-components `specs/TREE-COMPARE.md`, `labs/reference/tree-compare.c
 
 Not ported: nodes are plain `CompareTreeNode` data (id, label, children) rather than a generic
 node type, and rows carry the labels, so a host's `render_label` finds anything else by
-`node_id`; the twenty-thousand-level guarantee holds for the alignment (explicit stacks), while
-building and dropping the nested rows and the tree's nodes follow Rust's recursive defaults
-(about a thousand levels are tested); the move glyph is `Pan`; right-to-left chevrons; caller
+`node_id`; the alignment, the rows and the tree's nodes are built and dropped with explicit stacks
+(four thousand levels are tested), while a host's own `CompareTreeNode`s drop as Rust drops nested
+values; the move glyph is `Pan`; right-to-left chevrons; caller
 attributes and hook classes.
 
 ## RC-TREE-COMPARE-1 Alignment
@@ -17,7 +17,7 @@ attributes and hook classes.
   and its child rows. Sibling lists align on their longest common run of ids (RC-DIFF-3); a node
   in that run on both sides is one row, `Unchanged` when `is_equal` holds, else `Changed`, its
   children aligned under it. `is_equal` runs in depth-first reading order; indexing and alignment
-  use explicit stacks.
+  use explicit stacks, and so do drawing the rows and dropping them.
 - **1.2** A node only the right tree holds is an `Added` row, one only the left holds a `Removed`
   row, each with its subtree; where sibling lists differ, left-only rows come first.
 - **1.3** A node under another parent or out of order is `Moved` and appears twice: at its old

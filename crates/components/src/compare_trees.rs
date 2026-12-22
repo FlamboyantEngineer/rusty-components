@@ -88,6 +88,17 @@ pub struct ComparedTreeRow {
     pub children: Vec<ComparedTreeRow>,
 }
 
+impl Drop for ComparedTreeRow {
+    /// Takes the rows below apart with a stack, so a deep tree never overflows the thread's
+    /// stack.
+    fn drop(&mut self) {
+        let mut stack = std::mem::take(&mut self.children);
+        while let Some(mut row) = stack.pop() {
+            stack.append(&mut row.children);
+        }
+    }
+}
+
 /// The aligned rows of two trees and the counts of each difference.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeComparison {

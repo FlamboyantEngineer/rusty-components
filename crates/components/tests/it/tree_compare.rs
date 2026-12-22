@@ -210,3 +210,45 @@ fn draws_host_labels() {
     assert!(harness.query_by_label("[South bed]").is_some());
     assert!(harness.query_by_label("[South plot]").is_some());
 }
+
+// RC-TREE-COMPARE-1.1: a comparison several thousand levels deep draws, filters and drops
+// without recursion.
+#[test]
+fn draws_deep_trees() {
+    let chain = |label: &str| {
+        let mut deep = node("n0", label, vec![]);
+        for level in 1..4_000 {
+            deep = node(&format!("n{level}"), "Level", vec![deep]);
+        }
+        vec![deep]
+    };
+    let (left, right) = (chain("Old"), chain("New"));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 400.0))
+        .build_ui_state(
+            |ui, (left, right, changes_only): &mut (Vec<_>, Vec<_>, bool)| {
+                let _ = TreeCompare::new("deep", left, right)
+                    .changes_only(changes_only)
+                    .max_height(300.0)
+                    .show(ui);
+            },
+            (left, right, false),
+        );
+    harness.step();
+    assert!(harness.query_by_label("1 changed").is_some());
+    harness.state_mut().2 = true;
+    harness.step();
+    assert!(
+        harness
+            .query_all_by_role_and_label(Role::TreeItem, "Level")
+            .next()
+            .is_some()
+    );
+    // The host's own nested nodes: taken apart from the top.
+    let (left, right, _) = std::mem::take(harness.state_mut());
+    let mut stack = left;
+    stack.extend(right);
+    while let Some(mut next) = stack.pop() {
+        stack.append(&mut next.children);
+    }
+}
