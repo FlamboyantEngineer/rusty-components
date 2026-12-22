@@ -33,14 +33,16 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
 - **1.5** A failed attachment has a danger border and shows its `error`, else
   `attachmentFailed`, as an inline error; with `retries(true)` its Retry reports `retried`.
 - **1.6** A complete attachment with a safe `url` offers a small ghost Download button named
-  `downloadFile`, which opens the address in a new tab, or with `host_downloads(true)` reports
-  `downloaded` for the host to save the file.
+  `downloadFile`, which opens the address in a new tab (outside a web page none is offered for a
+  relative address, which the platform would take for a file of its own), or with
+  `host_downloads(true)` reports `downloaded` for the host to save the file.
 - **1.7** With `removes(true)` the attachment ends with a small ghost remove button (`close`
   glyph) named `removeItem`, which reports `removed`. On a tile, Download and remove float over
   its top corners on the surface, shadowed.
 - **1.8** An address is used only when it is relative or uses `http`, `https`, `blob`, `data` or
   `bytes`, or a scheme the host's loaders serve, given with `schemes`; any other is ignored, as if
-  the data had none. Download opens relative, `http` and `https` addresses only: a browser would
+  the data had none. Download opens `http` and `https` addresses only, and in a web page
+  relative ones: a browser would
   show `data` and `blob` content as a page, and `bytes` lives inside egui, so for these it is
   offered only with `host_downloads(true)`, which reports it.
 

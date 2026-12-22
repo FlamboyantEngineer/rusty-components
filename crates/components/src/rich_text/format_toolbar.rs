@@ -170,7 +170,7 @@ fn block_type_select(ui: &mut Ui, controller: &mut RichTextController<'_>) {
         .map(|item| item.id.to_owned());
     let mut value = current.clone();
     let shown = SelectField::single(BLOCK_TYPE, &mut value)
-        .id_salt("rich-text-block-type")
+        .id_salt(controller.content().with("block-type"))
         .options(
             items
                 .iter()

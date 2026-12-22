@@ -15,7 +15,42 @@ use crate::{
     json, strings,
 };
 
+/// A check kept until the reading, the first line's number or the schema changes.
+#[derive(Clone, Debug)]
+struct KeptCheck {
+    reading: Arc<JsonReading>,
+    key: (usize, Option<u64>),
+    check: Arc<JsonCheck>,
+}
+
+impl KeptCheck {
+    /// The last check when it is of `reading` as asked, else a new one, kept in `kept`.
+    fn of(
+        kept: &mut Option<Self>,
+        reading: &Arc<JsonReading>,
+        first_line: usize,
+        schema: Option<&JsonSchema>,
+    ) -> Arc<JsonCheck> {
+        let key = (first_line, schema.map(JsonSchema::fingerprint));
+        match kept {
+            Some(kept) if kept.key == key && Arc::ptr_eq(&kept.reading, reading) => {
+                Arc::clone(&kept.check)
+            }
+            _ => {
+                let check = Arc::new(check_json(reading, first_line, schema));
+                *kept = Some(Self {
+                    reading: Arc::clone(reading),
+                    key,
+                    check: Arc::clone(&check),
+                });
+                check
+            }
+        }
+    }
+}
+
 /// What a JSON check found: the problems to mark and the one the field reports.
+#[derive(Debug)]
 struct JsonCheck {
     diagnostics: Vec<CodeDiagnostic>,
     issue: Option<Issue>,
@@ -42,25 +77,22 @@ fn check_json(reading: &JsonReading, first_line: usize, schema: Option<&JsonSche
     let Some((schema, tree)) = schema.zip(reading.tree.as_ref()) else {
         return none();
     };
-    let place = |offset: usize| {
-        let location = json::location_at(source, offset);
-        (location.line + first_line - 1, location.column)
-    };
-    let issues = json::schema::validate(tree, schema);
-    let issue = issues.first().map(|first| {
-        let (line, column) = place(first.start);
-        Issue::error(strings::json_problem_at(line, column, &first.message))
-    });
-    let diagnostics = issues
+    // The problems come in order, so each is counted from the one before.
+    let mut start = (0, json::Location::START);
+    let diagnostics: Vec<CodeDiagnostic> = json::schema::validate(tree, schema)
         .into_iter()
         .map(|issue| {
-            let (line, column) = place(issue.start);
-            let (end_line, end_column) = place(issue.end);
-            CodeDiagnostic::error(line, issue.message)
-                .column(column)
-                .end(end_line, end_column)
+            start = (issue.start, start.1.after(&source[start.0..issue.start]));
+            let end = start.1.after(&source[issue.start..issue.end]);
+            CodeDiagnostic::error(start.1.line + first_line - 1, issue.message)
+                .column(start.1.column)
+                .end(end.line + first_line - 1, end.column)
         })
         .collect();
+    let issue = diagnostics.first().map(|first| {
+        let column = first.column.unwrap_or(1);
+        Issue::error(strings::json_problem_at(first.line, column, &first.message))
+    });
     JsonCheck { diagnostics, issue }
 }
 
@@ -116,6 +148,8 @@ impl JsonReading {
 struct Memory {
     /// The last reading of JSON text.
     json: Option<Arc<JsonReading>>,
+    /// What checking it found.
+    check: Option<KeptCheck>,
     /// The committed value while the caller does not control it.
     committed: Option<String>,
     /// Focus was inside the field (its text or its buttons) last frame.
@@ -421,9 +455,9 @@ impl<'a> CodeField<'a> {
         let with_tree = schema.is_some();
         let reading =
             is_json.then(|| JsonReading::of(&mut memory.json, self.value, self.indent, with_tree));
-        let check = reading
-            .as_deref()
-            .map(|reading| check_json(reading, self.first_line_number, schema));
+        let check = reading.as_ref().map(|reading| {
+            KeptCheck::of(&mut memory.check, reading, self.first_line_number, schema)
+        });
         let diagnostics: Vec<CodeDiagnostic> = check
             .iter()
             .flat_map(|check| check.diagnostics.iter().cloned())
@@ -466,10 +500,8 @@ impl<'a> CodeField<'a> {
         let schema_completions = |request: &CompletionRequest<'_>| -> Option<CompletionAnswer> {
             schema.and_then(|schema| json::complete::complete(schema, request))
         };
-        let source = reading.clone().filter(|_| schema.is_some());
-        let schema_hover = move |offset: usize| {
-            let source = source.as_deref()?;
-            schema.and_then(|schema| json::complete::describe_at(schema, &source.text, offset))
+        let schema_hover = |source: &str, offset: usize| {
+            schema.and_then(|schema| json::complete::describe_at(schema, source, offset))
         };
         let invalid_before = check.as_ref().is_some_and(|check| check.issue.is_some());
         let mut editor = CodeEditor::new(&mut *self.value)
@@ -569,10 +601,13 @@ impl<'a> CodeField<'a> {
             }
             _ => is_json.then(|| {
                 let reading = JsonReading::of(&mut memory.json, self.value, self.indent, with_tree);
-                check_json(&reading, self.first_line_number, schema)
+                KeptCheck::of(&mut memory.check, &reading, self.first_line_number, schema)
             }),
         };
-        let mut issues: Vec<Issue> = check.and_then(|check| check.issue).into_iter().collect();
+        let mut issues: Vec<Issue> = check
+            .and_then(|check| check.issue.clone())
+            .into_iter()
+            .collect();
         if issues.is_empty()
             && let Some(problem) = self
                 .diagnostics
@@ -652,5 +687,28 @@ mod tests {
         let broken = JsonReading::of(&mut kept, "{\"a\":", 4, false);
         assert!(broken.error.is_some());
         assert!(!broken.formattable);
+    }
+
+    // RC-CODE-EDITOR-13.1: a frame with the same text and an equal schema reuses the last check.
+    #[test]
+    fn checks_json_once_per_text_and_schema() {
+        let schema = || JsonSchema::array().items(JsonSchema::string());
+        let reading = Arc::new(JsonReading::new("[1,\n \"é\", 2]", 2, true));
+        let mut kept = None;
+        let first = KeptCheck::of(&mut kept, &reading, 1, Some(&schema()));
+        let places: Vec<_> = (first.diagnostics.iter())
+            .map(|found| (found.line, found.column, found.end_line, found.end_column))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                (1, Some(2), Some(1), Some(3)),
+                (2, Some(7), Some(2), Some(8)),
+            ]
+        );
+        let again = KeptCheck::of(&mut kept, &reading, 1, Some(&schema()));
+        assert!(Arc::ptr_eq(&first, &again));
+        let other = KeptCheck::of(&mut kept, &reading, 1, Some(&JsonSchema::array()));
+        assert_eq!(other.diagnostics, []);
     }
 }

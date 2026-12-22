@@ -3,6 +3,8 @@
 //! turns its events into ui-components' node model, keeping raw HTML as text and dropping unsafe
 //! links and images.
 
+use std::ops::Range;
+
 use pulldown_cmark::{
     Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
 };
@@ -132,6 +134,9 @@ pub struct MarkdownDocument {
 const MAX_CONTAINER_DEPTH: usize = 32;
 /// Emphasis, strong, strikethrough and links nest at most this deep; deeper ones keep their text.
 const MAX_INLINE_DEPTH: usize = 32;
+/// Short table rows are padded with at most as many empty cells as the source has bytes, or this
+/// many for a shorter source (RC-MARKDOWN-1.13).
+const MIN_PADDED_CELLS: usize = 10_000;
 /// The schemes an image source may use besides relative ones.
 const IMAGE_SCHEMES: [&str; 2] = ["http", "https"];
 
@@ -296,10 +301,20 @@ struct TableState {
     header: Vec<Vec<MarkdownInline>>,
     rows: Vec<Vec<Vec<MarkdownInline>>>,
     row: Vec<Vec<MarkdownInline>>,
+    /// Where the table and its row being read end in the source.
+    end: usize,
+    row_range: Range<usize>,
+    /// The text from the first row past the padding allowance on (RC-MARKDOWN-1.13).
+    rest: Option<usize>,
 }
 
 /// Reads the events into the tree.
-struct Builder {
+struct Builder<'s> {
+    source: &'s str,
+    /// Reads an address, a title or an image's text.
+    literal: &'s dyn Fn(&str) -> String,
+    /// How many more empty cells the parse may pad short table rows with.
+    padding: usize,
     stack: Vec<Open>,
     /// For each container start, whether it was skipped past the depth limit.
     skipped: Vec<bool>,
@@ -321,9 +336,12 @@ enum Leaf {
     Html,
 }
 
-impl Builder {
-    fn new() -> Self {
+impl<'s> Builder<'s> {
+    fn new(source: &'s str, literal: &'s dyn Fn(&str) -> String) -> Self {
         Self {
+            source,
+            literal,
+            padding: source.len().max(MIN_PADDED_CELLS),
             stack: vec![Open::Document(Vec::new())],
             skipped: Vec::new(),
             inlines: Inlines::default(),
@@ -421,7 +439,7 @@ impl Builder {
         }
     }
 
-    fn start(&mut self, tag: Tag<'_>) {
+    fn start(&mut self, tag: Tag<'_>, range: Range<usize>) {
         match tag {
             Tag::Paragraph => {
                 self.finish_implicit();
@@ -469,10 +487,29 @@ impl Builder {
                 self.finish_implicit();
                 self.table = Some(TableState {
                     align: alignments.iter().map(|align| to_align(*align)).collect(),
+                    end: range.end,
                     ..TableState::default()
                 });
             }
-            Tag::TableCell => self.leaf = Some(Leaf::Cell),
+            Tag::TableRow => {
+                if let Some(table) = &mut self.table {
+                    table.row_range = range;
+                }
+            }
+            Tag::TableCell => {
+                self.leaf = Some(Leaf::Cell);
+                // A padded cell is empty at its row's end, past the row's own cells.
+                if let Some(table) = &mut self.table
+                    && table.rest.is_none()
+                    && range.is_empty()
+                    && range.end == table.row_range.end
+                {
+                    match self.padding.checked_sub(1) {
+                        Some(left) => self.padding = left,
+                        None => table.rest = Some(table.row_range.start),
+                    }
+                }
+            }
             Tag::Emphasis => self.inline_frame(InlineFrame::Emphasis(Vec::new())),
             Tag::Strong => self.inline_frame(InlineFrame::Strong(Vec::new())),
             Tag::Strikethrough => self.inline_frame(InlineFrame::Strikethrough(Vec::new())),
@@ -487,18 +524,19 @@ impl Builder {
                 } else {
                     dest_url.to_string()
                 };
+                let href = (self.literal)(&href);
                 let href = is_safe_url(&href, &DEFAULT_URL_SCHEMES).then_some(href);
                 self.inline_frame(InlineFrame::Link {
                     href,
-                    title: (!title.is_empty()).then(|| title.to_string()),
+                    title: (!title.is_empty()).then(|| (self.literal)(&title)),
                     children: Vec::new(),
                 });
             }
             Tag::Image {
                 dest_url, title, ..
             } => self.inline_frame(InlineFrame::Image {
-                src: dest_url.to_string(),
-                title: (!title.is_empty()).then(|| title.to_string()),
+                src: (self.literal)(&dest_url),
+                title: (!title.is_empty()).then(|| (self.literal)(&title)),
                 alt: String::new(),
             }),
             _ => {}
@@ -564,7 +602,9 @@ impl Builder {
             TagEnd::TableRow => {
                 if let Some(table) = &mut self.table {
                     let row = std::mem::take(&mut table.row);
-                    table.rows.push(row);
+                    if table.rest.is_none() {
+                        table.rows.push(row);
+                    }
                 }
             }
             TagEnd::Table => {
@@ -574,6 +614,13 @@ impl Builder {
                         header: table.header,
                         rows: table.rows,
                     }));
+                    // The rows past the allowance stay text.
+                    if let Some(rest) = table.rest
+                        && let Some(text) = self.source.get(rest..table.end)
+                    {
+                        let text = MarkdownInline::Text(text.trim_end().to_owned());
+                        self.add_block(MarkdownBlock::Paragraph(vec![text]));
+                    }
                 }
             }
             TagEnd::Emphasis
@@ -585,15 +632,19 @@ impl Builder {
         }
     }
 
-    fn event(&mut self, event: Event<'_>) {
+    fn event(&mut self, event: Event<'_>, range: Range<usize>) {
         match event {
-            Event::Start(tag) => self.start(tag),
+            Event::Start(tag) => self.start(tag, range),
             Event::End(tag) => self.end(tag),
             Event::Text(text) => {
                 if let Some((_, code)) = &mut self.code {
                     code.push_str(&text);
                 } else if self.ensure_leaf() {
-                    self.inlines.push_text(&text);
+                    if self.inlines.in_image().is_some() {
+                        self.inlines.push_text(&(self.literal)(&text));
+                    } else {
+                        self.inlines.push_text(&text);
+                    }
                 }
             }
             Event::Code(code) => self.inline_node(MarkdownInline::InlineCode(code.to_string())),
@@ -663,11 +714,19 @@ fn to_align(align: Alignment) -> Option<MarkdownAlign> {
 /// destination is not relative or `http`, `https`, `mailto` or `tel` are replaced by their
 /// content, and images whose source is not relative or `http` or `https` by their alt text.
 pub fn parse_markdown(source: &str) -> MarkdownDocument {
+    parse_markdown_with(source, &str::to_owned)
+}
+
+/// [`parse_markdown`], reading each address, title and image text through `literal` first.
+pub(super) fn parse_markdown_with(
+    source: &str,
+    literal: &dyn Fn(&str) -> String,
+) -> MarkdownDocument {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
-    let mut builder = Builder::new();
-    for event in Parser::new_ext(source, options) {
-        builder.event(event);
+    let mut builder = Builder::new(source, literal);
+    for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
+        builder.event(event, range);
     }
     builder.finish()
 }

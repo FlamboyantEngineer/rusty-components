@@ -284,3 +284,19 @@ fn schema_completes_values() {
     harness.run();
     assert_eq!(harness.state().text, "{\"soil\":\"clay\"}");
 }
+
+// RC-CODE-EDITOR-1.11: an edit before a problem beside a character of several bytes moves its
+// mark, and never ends the application.
+#[test]
+fn an_edit_before_a_marked_problem_moves_its_mark() {
+    let mut harness = harness("{\n  \"a\": 1\n  \"é\": 2\n}", json());
+    focus_end(&mut harness);
+    harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Delete);
+    harness.run();
+    assert_eq!(harness.state().text, "{\n \"a\": 1\n  \"é\": 2\n}");
+    assert!(source(&harness), "the problem is still marked");
+}

@@ -80,6 +80,13 @@ pub(crate) struct Navigation {
 /// The most outline entries read, against a cycle or a runaway document.
 const MAX_OUTLINE_ITEMS: usize = 10_000;
 
+/// The most links read of the document, and of one page.
+const MAX_LINKS: usize = 20_000;
+const MAX_PAGE_LINKS: usize = 1_000;
+/// The most annotations of any kind looked through for links in the document, and on one page.
+const MAX_ANNOTATIONS: usize = 100_000;
+const MAX_PAGE_ANNOTATIONS: usize = 5_000;
+
 /// The most nodes and names read of the tree of named destinations, against a tree that lists its
 /// branches again and again.
 const MAX_NAME_TREE_ITEMS: usize = 200_000;
@@ -296,7 +303,8 @@ impl<'p> Reader<'p> {
         self.action(&dict.get::<Dict<'_>>(keys::A)?)
     }
 
-    fn page_links(&self, index: usize) -> Vec<PageLink> {
+    /// A page's links, as many as `budget` still has annotations and links for.
+    fn page_links(&self, index: usize, budget: &mut (usize, usize)) -> Vec<PageLink> {
         let Some(page) = self.pdf.pages().get(index) else {
             return Vec::new();
         };
@@ -304,8 +312,14 @@ impl<'p> Reader<'p> {
         let Some(annotations) = page.raw().get::<Array<'_>>(keys::ANNOTS) else {
             return Vec::new();
         };
-        annotations
+        let (width, height) = page.render_dimensions();
+        let shown = Rect::from_min_max(pos2(0.0, 0.0), pos2(width, height));
+        let (looked, found) = budget;
+        let room = MAX_PAGE_LINKS.min(*found);
+        let links: Vec<PageLink> = annotations
             .iter::<Dict<'_>>()
+            .take(MAX_PAGE_ANNOTATIONS.min(*looked))
+            .inspect(|_| *looked -= 1)
             .filter(|annotation| {
                 annotation
                     .get::<Name<'_>>(keys::SUBTYPE)
@@ -317,12 +331,20 @@ impl<'p> Reader<'p> {
                 let b = transform * Point::new(f64::from(x1), f64::from(y1));
                 let rect =
                     Rect::from_two_pos(pos2(a.x as f32, a.y as f32), pos2(b.x as f32, b.y as f32));
+                // Numbers that overflow make no place on the page.
+                let rect = rect.is_finite().then(|| rect.intersect(shown))?;
+                if !rect.is_positive() {
+                    return None;
+                }
                 Some(PageLink {
                     rect,
                     target: self.target(&annotation)?,
                 })
             })
-            .collect()
+            .take(room)
+            .collect();
+        *found -= links.len();
+        links
     }
 
     fn outline(&self) -> Vec<PdfOutlineItem> {
@@ -372,8 +394,9 @@ impl<'p> Reader<'p> {
 pub(crate) fn read_navigation(pdf: &Pdf) -> Navigation {
     let mut reader = Reader::new(pdf);
     reader.read_named();
+    let mut budget = (MAX_ANNOTATIONS, MAX_LINKS);
     let links = (0..pdf.pages().len())
-        .map(|index| reader.page_links(index))
+        .map(|index| reader.page_links(index, &mut budget))
         .collect();
     let outline = reader.outline();
     Navigation {

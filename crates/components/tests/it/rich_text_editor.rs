@@ -1,7 +1,7 @@
 //! Behaviour of the rich text editor, driven through its accessibility tree by role and label,
 //! with typing, keys and focus as a user would.
 
-use egui::{Key, Modifiers, Role, accesskit};
+use egui::{Event, ImeEvent, Key, Modifiers, Role, accesskit};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -484,4 +484,188 @@ fn a_selection_toolbar_button_returns_focus() {
             .accesskit_node()
             .is_focused()
     );
+}
+
+fn compose(harness: &mut Harness<'_, Page>, text: &str) {
+    harness.event(Event::Ime(ImeEvent::Preedit {
+        text: text.to_owned(),
+        active_range_chars: None,
+    }));
+    harness.run();
+}
+
+// RC-RICH-TEXT-EDITOR-3.6: focus leaving in the middle of a composition keeps the composed text
+// and ends the composition, so the editor takes typing and keys again when focus returns.
+#[test]
+fn a_composition_ends_when_focus_leaves() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    type_text(&mut harness, "abc ");
+    compose(&mut harness, "n");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Other")
+        .click();
+    harness.run();
+    focus(&mut harness);
+    type_text(&mut harness, "hello");
+    press(&mut harness, Modifiers::NONE, Key::Backspace);
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(
+        content(&harness),
+        json!([
+            { "type": "paragraph", "content": [{ "type": "text", "text": "abc nhell" }] },
+            { "type": "paragraph" },
+        ])
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-3.6: a read-only turn ends a composition too.
+#[test]
+fn a_composition_ends_when_the_editor_turns_read_only() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    compose(&mut harness, "n");
+    harness.state_mut().read_only = true;
+    harness.run();
+    harness.state_mut().read_only = false;
+    harness.run();
+    focus(&mut harness);
+    type_text(&mut harness, "o");
+    assert_eq!(*harness.state().doc.json(), paragraph("no"));
+}
+
+// RC-RICH-TEXT-EDITOR-3.6: a press that moves the caret ends the composition and tells the input
+// method; its empty commit afterwards changes nothing.
+#[test]
+fn a_press_ends_the_composition() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    type_text(&mut harness, "abc ");
+    compose(&mut harness, "n");
+    let rect = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+        .rect();
+    let at = rect.left_top() + egui::vec2(12.0, 20.0);
+    let mut interrupted = false;
+    harness.hover_at(at);
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+        interrupted |= harness
+            .output()
+            .platform_output
+            .ime
+            .is_some_and(|ime| ime.should_interrupt_composition);
+    }
+    assert!(interrupted, "the input method is told");
+    press(&mut harness, Modifiers::COMMAND, Key::A);
+    harness.event(Event::Ime(ImeEvent::Commit(String::new())));
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("abc n"));
+    press(&mut harness, Modifiers::NONE, Key::Home);
+    type_text(&mut harness, "x");
+    assert_eq!(*harness.state().doc.json(), paragraph("xabc n"));
+}
+
+// RC-RICH-TEXT-EDITOR-3.5: an input method's deletion around the caret (Backspace and
+// corrections on an Android keyboard) deletes those characters, joining blocks where it reaches
+// past the block's start.
+#[test]
+fn an_input_method_deletes_around_the_caret() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    type_text(&mut harness, "tex");
+    let delete = |harness: &mut Harness<'_, Page>, before_chars, after_chars| {
+        harness.event(Event::Ime(ImeEvent::DeleteSurrounding {
+            before_chars,
+            after_chars,
+        }));
+    };
+    delete(&mut harness, 3, 0);
+    type_text(&mut harness, "Texas é");
+    assert_eq!(*harness.state().doc.json(), paragraph("Texas é"));
+    delete(&mut harness, 1, 0);
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("Texas "));
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    delete(&mut harness, 1, 1);
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("Texa"));
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    delete(&mut harness, 1, 0);
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("Texa"));
+}
+
+// RC-RICH-TEXT-EDITOR-3.5: a deletion while composing keeps the composed text.
+#[test]
+fn an_input_method_deletes_around_the_composition() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    type_text(&mut harness, "abc");
+    compose(&mut harness, "no");
+    harness.event(Event::Ime(ImeEvent::DeleteSurrounding {
+        before_chars: 2,
+        after_chars: 0,
+    }));
+    harness.event(Event::Ime(ImeEvent::Commit("not".to_owned())));
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("anot"));
+}
+
+/// The names of the focused controls as Tab moves through two editors with toolbars.
+fn tab_stops(second_read_only: bool) -> Vec<String> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, (one, two): &mut (RichTextDocument, RichTextDocument)| {
+            let _ = ui.button("before");
+            for (label, value, read_only) in [("One", one, false), ("Two", two, second_read_only)] {
+                RichTextEditor::new(label, value)
+                    .read_only(read_only)
+                    .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                    .show(ui);
+            }
+            let _ = ui.button("after");
+        },
+        (RichTextDocument::empty(), RichTextDocument::empty()),
+    );
+    let mut stops = Vec::new();
+    for _ in 0..40 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        let focused = harness
+            .root()
+            .children_recursive()
+            .find(egui_kittest::Node::is_focused);
+        stops.push(focused.map_or_else(String::new, |node| {
+            node.accesskit_node().label().unwrap_or_default()
+        }));
+    }
+    stops
+}
+
+// RC-RICH-TEXT-EDITOR-6.2: two editors with toolbars in one place are two sets of controls: Tab
+// reaches each one's, also beside a read-only editor.
+#[test]
+fn tab_reaches_every_editor_with_a_toolbar() {
+    for read_only in [false, true] {
+        let stops = tab_stops(read_only);
+        for name in ["before", "Block type", "One", "Two", "after"] {
+            assert!(
+                stops.iter().any(|stop| stop == name),
+                "{name} with read_only {read_only}: {stops:?}"
+            );
+        }
+        let selects = stops
+            .iter()
+            .take_while(|stop| *stop != "after")
+            .filter(|stop| *stop == "Block type")
+            .count();
+        assert_eq!(selects, if read_only { 1 } else { 2 }, "{stops:?}");
+    }
 }

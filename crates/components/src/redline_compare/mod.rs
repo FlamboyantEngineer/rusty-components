@@ -24,7 +24,7 @@ use crate::{
         DocumentBlock, DocumentBlockType, DocumentMarkType, compare_blocks,
     },
     inline_links::{InlineLink, interact_links},
-    safe_url::{DEFAULT_URL_SCHEMES, is_safe_url},
+    safe_url::{DEFAULT_URL_SCHEMES, is_openable_url},
     strings,
     text_diff::{Step, change_navigation, paint_filler, step_keys},
 };
@@ -836,6 +836,8 @@ fn block_job(
                     chars: chars..chars + count,
                     href: href.clone(),
                     text: run.text.clone(),
+                    title: None,
+                    shows_address: true,
                 });
             }
             chars += count;
@@ -906,7 +908,7 @@ fn paint_block(
         DocumentBlockType::Paragraph | DocumentBlockType::Heading => {}
     }
     let origin = pos2(text_left, top + pad_y);
-    let safe = |link: &InlineLink| is_safe_url(&link.href, &DEFAULT_URL_SCHEMES);
+    let safe = |link: &InlineLink| is_openable_url(&link.href, &DEFAULT_URL_SCHEMES);
     if let Some(index) = interact_links(ui, theme, &galley, origin, &links, id, safe) {
         ui.ctx().open_url(OpenUrl::new_tab(&links[index].href));
     }

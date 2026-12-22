@@ -1,6 +1,7 @@
 //! Markdown: CommonMark with tables, task lists and strikethrough, read into a plain tree and
 //! drawn as prose (`specs/MARKDOWN.md`, after ui-components' `Markdown`).
 
+mod extents;
 mod headings;
 #[cfg(feature = "math")]
 mod math;
@@ -18,10 +19,12 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use extents::draw_run;
 use headings::prefix_heading_ids;
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
 pub(crate) use math::{MarkdownMath, TokenMath, append_math, math_tokens};
+use parse::parse_markdown_with;
 pub use parse::{
     MarkdownAlign, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownList, MarkdownListItem,
     MarkdownTable, parse_markdown,
@@ -42,7 +45,7 @@ use crate::{
         ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
         paint_icons, paint_spans,
     },
-    safe_url::is_safe_url,
+    safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, is_safe_url, leaves_page},
 };
 
 /// How images show (`images`).
@@ -107,6 +110,7 @@ pub struct MarkdownResponse {
     pub document: Arc<MarkdownDocument>,
     /// The destination of the link clicked this frame. Links to another place open through
     /// egui's `open_url`; a `#fragment` naming one of the document's headings scrolls to it.
+    /// Outside a web page a relative address is only reported here, for the host to resolve.
     pub clicked_link: Option<String>,
 }
 
@@ -147,6 +151,7 @@ struct InlineStyle {
 /// What the drawing of a document shares.
 struct Context<'c, 'r> {
     theme: &'c Theme,
+    document: &'c Arc<MarkdownDocument>,
     id: Id,
     images: MarkupImagePolicy,
     render_block: Option<&'c mut MarkdownRenderBlock<'r>>,
@@ -164,6 +169,8 @@ struct Context<'c, 'r> {
     math: MarkdownMath<'r>,
     /// A counter that keys the links, images and tables in drawing order.
     next: usize,
+    /// Counts the links and other focusable parts drawn or left out so far.
+    stops: usize,
 }
 
 impl Context<'_, '_> {
@@ -267,6 +274,7 @@ impl<'a> Markdown<'a> {
         let chips = self.chips(&listed);
         let mut context = Context {
             theme: &theme,
+            document: &document,
             id,
             images: self.images,
             render_block: self.render_block.as_mut(),
@@ -279,6 +287,7 @@ impl<'a> Markdown<'a> {
             #[cfg(feature = "math")]
             math: self.math,
             next: 0,
+            stops: 0,
         };
         let inner = ui.scope_builder(
             UiBuilder::new().layout(Layout::top_down(Align::Min)),
@@ -288,6 +297,7 @@ impl<'a> Markdown<'a> {
             },
         );
         let clicked = context.clicked.take();
+        let followed = context.followed.take();
         let mut scroll_to = context.scroll_to.take();
         if let Some(href) = &clicked {
             if let Some(heading) = href
@@ -296,11 +306,10 @@ impl<'a> Markdown<'a> {
             {
                 scroll_to = Some(heading);
                 ui.ctx().request_repaint();
-            } else {
-                let absolute = href.starts_with("http://") || href.starts_with("https://");
+            } else if is_openable_url(href, &DEFAULT_URL_SCHEMES) {
                 ui.ctx().open_url(OpenUrl {
                     url: href.clone(),
-                    new_tab: absolute,
+                    new_tab: leaves_page(href),
                 });
             }
         }
@@ -311,7 +320,7 @@ impl<'a> Markdown<'a> {
         MarkdownResponse {
             response: inner.response,
             document,
-            clicked_link: clicked.or(context.followed.take()),
+            clicked_link: clicked.or(followed),
         }
     }
 
@@ -352,7 +361,15 @@ impl<'a> Markdown<'a> {
                     prefixed(if listed.is_empty() {
                         parse_markdown(text)
                     } else {
-                        parse_markdown(&write_token_source(text, listed))
+                        // An address, a title and an image's text hold no pills: there a token
+                        // is as the source writes it.
+                        let written: Vec<String> = listed
+                            .iter()
+                            .map(|token| text[token.range.clone()].to_owned())
+                            .collect();
+                        parse_markdown_with(&write_token_source(text, listed), &|literal| {
+                            restore_token_labels(literal, &written)
+                        })
                     })
                 })
             }
@@ -445,21 +462,29 @@ fn draw_blocks(
     if depth > MAX_DEPTH {
         return;
     }
-    let mut below = None;
-    for block in blocks {
-        let (top, bottom) = block_margins(context.theme, block, tight);
-        if let Some(previous) = below {
-            ui.add_space(f32::max(previous, top));
-        }
-        draw_block(ui, context, block, depth);
-        below = Some(bottom);
-    }
+    let theme = context.theme;
+    let gap = |index: usize| {
+        let (_, above) = block_margins(theme, &blocks[index - 1], tight);
+        let (below, _) = block_margins(theme, &blocks[index], tight);
+        f32::max(above, below)
+    };
+    draw_run(
+        ui,
+        context,
+        blocks.len(),
+        &gap,
+        &mut |ui, context, index| {
+            draw_block(ui, context, &blocks[index], depth);
+        },
+    );
 }
 
 fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock, depth: usize) {
     if let Some(render) = context.render_block.as_mut()
         && render(ui, block)
     {
+        // The host's drawing may hold controls.
+        context.stops += 1;
         return;
     }
     let theme = context.theme;
@@ -598,10 +623,16 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             .accessibility_role(Role::List),
     );
     list_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    for (index, item) in list.items.iter().enumerate() {
-        if index > 0 && !list.tight {
-            list_ui.add_space(0.75 * tokens.font_size);
+    // Loose items stand a paragraph's margin apart.
+    let gap = |_: usize| {
+        if list.tight {
+            0.0
+        } else {
+            0.75 * tokens.font_size
         }
+    };
+    let mut draw_item = |list_ui: &mut Ui, context: &mut Context<'_, '_>, index: usize| {
+        let item = &list.items[index];
         let item_top = list_ui.cursor().min.y;
         let mut item_ui = list_ui.new_child(
             UiBuilder::new()
@@ -625,6 +656,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                 }
                 _ => String::new(),
             };
+            context.stops += 1;
             let mut shown = checked;
             let mut row = item_ui.new_child(
                 UiBuilder::new()
@@ -644,16 +676,25 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                 "\u{2022}".to_owned()
             };
             let font = theme.font(tokens.font_size, Weight::Regular);
-            let galley = ui.painter().layout_no_wrap(marker, font, theme.muted());
+            let galley = list_ui
+                .painter()
+                .layout_no_wrap(marker, font, theme.muted());
             let x = left + gutter - 6.0 - galley.size().x;
             let y = item_top + (line - galley.size().y) / 2.0;
-            ui.painter().galley(pos2(x, y), galley, theme.muted());
+            list_ui.painter().galley(pos2(x, y), galley, theme.muted());
         }
         draw_blocks(&mut item_ui, context, blocks, list.tight, depth + 1);
         let bottom = item_ui.min_rect().bottom().max(item_top + line);
         drop(item_ui);
         list_ui.allocate_exact_size(vec2(width, bottom - item_top), Sense::hover());
-    }
+    };
+    draw_run(
+        &mut list_ui,
+        context,
+        list.items.len(),
+        &gap,
+        &mut draw_item,
+    );
     let bottom = list_ui.min_rect().bottom().max(top);
     drop(list_ui);
     ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
@@ -746,6 +787,7 @@ fn draw_inlines(
                     context.followed = Some(href);
                 }
                 let key = context.key();
+                context.stops += links.len() + icons.len() + menus.len();
                 let citations = context.citations;
                 let clicked = interact_links_with(
                     ui,
@@ -789,6 +831,7 @@ fn draw_inlines(
                 let own = response
                     .take()
                     .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
+                context.stops += 1;
                 let shown = math::draw_display(ui, id, &token, context.math.renderer);
                 response = Some(own.union(shown));
             }
@@ -1030,6 +1073,9 @@ fn layout_inlines(
                                         chars: chars..chars,
                                         href: format!("{CITATION_HREF}{number}"),
                                         text: String::new(),
+                                        title: None,
+                                        // Its card says what it cites.
+                                        shows_address: false,
                                     });
                                     let index = links.len() - 1;
                                     let mut cited = format(style, false);
@@ -1099,7 +1145,11 @@ fn layout_inlines(
                 },
                 false,
             )),
-            MarkdownInline::Link { href, children, .. } => {
+            MarkdownInline::Link {
+                href,
+                title,
+                children,
+            } => {
                 // A link holds no other link.
                 let nested = open_link.iter().any(Option::is_some);
                 if nested {
@@ -1109,6 +1159,8 @@ fn layout_inlines(
                         chars: chars..chars,
                         href: href.clone(),
                         text: String::new(),
+                        title: title.clone(),
+                        shows_address: true,
                     });
                     open_link.push(Some(links.len() - 1));
                 }
@@ -1121,7 +1173,7 @@ fn layout_inlines(
                     true,
                 ));
             }
-            MarkdownInline::Image { src, alt, .. } => {
+            MarkdownInline::Image { src, alt, title } => {
                 let in_link = open_link.iter().any(Option::is_some);
                 if context.images == MarkupImagePolicy::Show && !in_link {
                     if !job.text.is_empty() {
@@ -1166,6 +1218,8 @@ fn layout_inlines(
                         chars: chars..chars,
                         href: src.clone(),
                         text: String::new(),
+                        title: title.clone(),
+                        shows_address: true,
                     });
                     let index = links.len() - 1;
                     let shown = InlineStyle {

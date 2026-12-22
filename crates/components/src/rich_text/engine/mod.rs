@@ -429,6 +429,108 @@ impl Engine {
         self.edit(fonts, now, Editor::cancel_composition)
     }
 
+    /// Ends the composition, keeping the text it shows, as a browser does when focus leaves or
+    /// the caret moves (RC-RICH-TEXT-EDITOR-3.6).
+    pub(crate) fn end_composition(&mut self, fonts: &mut FontsView<'_>, now: Duration) -> Changed {
+        if !self.composing() {
+            return Changed::default();
+        }
+        let bound: Command = canvist::core::command(|state| {
+            state.change(canvist::core::EditKind::Composition, |tr| {
+                tr.set_composition(None);
+                Ok(true)
+            })
+        });
+        self.edit(fonts, now, |editor, env| editor.run(&bound, env))
+    }
+
+    /// Deletes `before` characters before the composition (or else the selection) and `after`
+    /// characters after it, as an input method asks (RC-RICH-TEXT-EDITOR-3.5). At a caret, a
+    /// deletion past the end of its block joins the next one, as Backspace and Delete do.
+    pub(crate) fn delete_surrounding(
+        &mut self,
+        fonts: &mut FontsView<'_>,
+        now: Duration,
+        before: usize,
+        after: usize,
+    ) -> Changed {
+        self.delete_beside(fonts, now, after, true)
+            .or(self.delete_beside(fonts, now, before, false))
+    }
+
+    /// Deletes `count` characters on one side of the composition or selection.
+    fn delete_beside(
+        &mut self,
+        fonts: &mut FontsView<'_>,
+        now: Duration,
+        mut count: usize,
+        after: bool,
+    ) -> Changed {
+        let mut changed = Changed::default();
+        while count > 0 {
+            let state = self.editor.state();
+            let (from, to) = match (state.composition(), state.selection()) {
+                (Some(composed), _) => (composed.start_point(), composed.end_point()),
+                (None, selection) => {
+                    match canvist::core::position::text_range(state.doc(), selection) {
+                        Some(range) => (range.from, range.to),
+                        None => return changed,
+                    }
+                }
+            };
+            let point = if after { to } else { from };
+            let at = point.offset as usize;
+            let Some(inline) = state.doc().inline(point.block) else {
+                return changed;
+            };
+            let text = inline.as_str();
+            let beside = if after {
+                text.get(at..)
+            } else {
+                text.get(..at)
+            };
+            let taken: (usize, usize) = {
+                let chars = beside.unwrap_or_default().chars();
+                let sizes: Vec<usize> = if after {
+                    chars.take(count).map(char::len_utf8).collect()
+                } else {
+                    chars.rev().take(count).map(char::len_utf8).collect()
+                };
+                (sizes.len(), sizes.iter().sum())
+            };
+            let step = if taken.0 > 0 {
+                let range = if after {
+                    at..at + taken.1
+                } else {
+                    at - taken.1..at
+                };
+                let range = u32::try_from(range.start).unwrap_or(point.offset)
+                    ..u32::try_from(range.end).unwrap_or(point.offset);
+                let block = point.block;
+                let bound: Command = canvist::core::command(move |state| {
+                    state.change(canvist::core::EditKind::Deleting, |tr| {
+                        tr.delete_text(block, range.clone())?;
+                        Ok(true)
+                    })
+                });
+                count -= taken.0;
+                self.edit(fonts, now, |editor, env| editor.run(&bound, env))
+            } else if from == to && !self.composing() {
+                count -= 1;
+                let key = if after { "Delete" } else { "Backspace" };
+                self.key(fonts, now, key, Keys::default())
+                    .unwrap_or_default()
+            } else {
+                return changed;
+            };
+            if step == Changed::default() {
+                return changed;
+            }
+            changed = changed.or(step);
+        }
+        changed
+    }
+
     /// Whether an input method composition is running.
     pub(crate) fn composing(&self) -> bool {
         self.editor.state().composition().is_some()

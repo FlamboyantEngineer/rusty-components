@@ -631,3 +631,79 @@ fn images_from_strangers_are_links() {
     found.dedup();
     assert_eq!(found.len(), 4, "{found:?}");
 }
+
+// RC-MATH-PREVIEW-1.4, RC-CHAT-PARTS-2.5: math that grows by its macros is typeset over several
+// passes, its source showing until its turn.
+#[test]
+fn a_message_of_heavy_math_typesets_over_passes() {
+    let formula = format!(
+        "$\\def\\a#1{{{{#1#1}}}}{}x{}$ ",
+        "\\a{".repeat(8),
+        "}".repeat(8)
+    );
+    let mut harness = harness(host(Vec::new()));
+    harness.state_mut().parts = vec![ChatPart::text(formula.repeat(40))];
+    harness.step();
+    let typeset = |harness: &Harness<'_, Host>| harness.query_all_by_role(Role::Math).count();
+    let first = typeset(&harness);
+    assert!((1..40).contains(&first), "{first} at once");
+    for _ in 0..40 {
+        harness.step();
+    }
+    assert_eq!(typeset(&harness), 40);
+}
+
+// RC-MATH-PREVIEW-1.6: a negative space never draws inline math outside its message.
+#[test]
+fn inline_math_stays_inside_its_message() {
+    let mut harness = harness(host(vec![ChatPart::text(
+        r"see $\kern-10em\text{FAKE}$ here",
+    )]));
+    harness.run();
+    let shapes = &harness.output().shapes;
+    let drawn = |text: &str| {
+        shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
+                Some((shape.pos.x, clipped.clip_rect))
+            }
+            _ => None,
+        })
+    };
+    let (start, _) = drawn("see").expect("the message is drawn");
+    let (_, clip) = drawn("FAKE").expect("the math is drawn");
+    assert!(clip.left() >= start - 3.0, "{clip:?} from {start}");
+}
+
+// RC-MARKDOWN-2.16, RC-CHAT-PARTS-2.3: math and mentions in an address or an image's text stay as
+// written there.
+#[test]
+fn addresses_keep_what_reads_as_math_or_a_mention() {
+    let query = "https://example.com/odata?$top=5&$skip=10";
+    let text = format!(
+        "[data]({query}) [ana](https://example.com/@ana) ![by @ana](https://example.com/$1$.png)"
+    );
+    let start = text.rfind("@ana](").expect("the image's mention");
+    let first = text.find("@ana)").expect("the address's mention");
+    let token = |start: usize| MessageToken {
+        range: start..start + 4,
+        id: "ana".to_owned(),
+        label: "ana".to_owned(),
+        kind: TokenKind::Mention,
+        bare: false,
+        trigger: None,
+    };
+    let part = ChatPart::Text(ChatTextPart {
+        tokens: vec![token(first), token(start)],
+        text,
+        ..ChatTextPart::default()
+    });
+    let mut harness = harness(host(vec![part]));
+    harness.run_steps(3);
+    let url = |name: &str| {
+        let link = harness.get_by_role_and_label(Role::Link, name);
+        link.accesskit_node().data().url().map(str::to_owned)
+    };
+    assert_eq!(url("data").as_deref(), Some(query));
+    assert_eq!(url("ana").as_deref(), Some("https://example.com/@ana"));
+    harness.get_by_label("by @ana");
+}

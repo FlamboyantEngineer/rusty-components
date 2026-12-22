@@ -2,6 +2,8 @@
 //! (ui-components `json-tree.ts`). Both read with explicit stacks, and a tree drops without
 //! recursion, so deep nesting costs no call stack.
 
+use std::collections::{HashMap, hash_map::Entry};
+
 use super::{Kind, Placed, decimal::Decimal, decimal::read_decimal, find_error, placed_tokens};
 
 /// A scalar's value.
@@ -66,10 +68,14 @@ impl Node {
             return Vec::new();
         };
         let mut members: Vec<&Property> = Vec::with_capacity(properties.len());
+        let mut places: HashMap<&str, usize> = HashMap::with_capacity(properties.len());
         for property in properties {
-            match members.iter_mut().find(|member| member.key == property.key) {
-                Some(member) => *member = property,
-                None => members.push(property),
+            match places.entry(&property.key) {
+                Entry::Occupied(place) => members[*place.get()] = property,
+                Entry::Vacant(place) => {
+                    place.insert(members.len());
+                    members.push(property);
+                }
             }
         }
         members

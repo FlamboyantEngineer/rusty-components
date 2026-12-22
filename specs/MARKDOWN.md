@@ -33,6 +33,10 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **1.12** Raw HTML stays text. A link whose destination is not relative or `http`, `https`,
   `mailto` or `tel` (`is_safe_url`) is replaced by its content, and an image whose source is not
   relative or `http` or `https` by its alt text.
+- **1.13** One parse pads short table rows with at most as many empty cells as the source has bytes,
+  or 10,000 for a shorter source, so a few kilobytes under a wide heading cannot become hundreds of
+  thousands of cells. A row that would pass that ends its table; it and the table's lines after
+  it stay as a paragraph of text.
 
 ## RC-MARKDOWN-2 Drawing
 
@@ -48,8 +52,17 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   `#slug` of one of the document's headings, or to its prefixed id (as written or percent-decoded
   once), scrolls to it.
 - **2.3** Links draw in the accent ink, underlined, as link nodes named by their text. A click
-  reports the destination in `clicked_link` and opens it through egui (an absolute `http` or
-  `https` URL in a new tab), unless it scrolls to a heading. A link holds no other link.
+  reports the destination in `clicked_link` and opens it through egui (an `http` or `https` URL,
+  in any case, or in a web page `//host`, in a new tab), unless it scrolls to a heading. Outside a
+  web page nothing resolves a relative address, and the platform would open it as a file or a
+  network share, so it is only reported; an address that starts with `\` or holds a control
+  character never opens. A link holds no other link.
+- **2.18** Hovering a link, or focusing it with the keyboard, shows its title, if any, and its
+  address in a tooltip, unless the link has no title and its text is the address; a citation
+  keeps its card. The address shows at most 200 characters, cut in the middle of its path so its
+  host stays, with control, direction and invisible characters and white space percent-encoded.
+  The link's node carries the address (`url`). ui-components leaves the address to the browser's
+  status bar.
 - **2.4** Code blocks draw monospace at `0.9em` on the surface with a border, scrolling
   sideways; inline code monospace on the surface.
 - **2.5** Tables draw through Prose Table, aligned as the divider row says, scrolling sideways
@@ -69,12 +82,18 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   presentation (RC-MESSAGE-REFERENCE), in the flow of the text: a chip's icon links work there,
   and `clicked_link` reports the destination of one followed. Inside a Markdown link a chip
   keeps no link of its own.
-- **2.16** Inside the crate, tokens may stand for math (comment and chat math,
+- **2.16** In an address, a title or an image's text a token stays as the source writes it.
+  Inside the crate, tokens may stand for math (comment and chat math,
   RC-COMMENT-THREAD-3.7, RC-CHAT-PARTS-2.5): inline math is typeset in the flow of its line at 1.1
   em, on the text's baseline, its row made tall enough for it with the text centered; display math
   sits on a line of its own, centered, with 4 px above and below, through MathPreview. Each is a
   math node named by its source. Math that does not typeset, that is longer than 10,000 characters, or
   while its renderer works, shows its source as written.
+- **2.17** A document, quote or list of more than 100 blocks or items draws, and hands to assistive
+  technology, those within a view's height of the view, the one that holds focus and the nearest
+  ones with links before and after it, so Tab goes on from link to link; the others keep the
+  height they had when last drawn. In a text of more than 100 links, those near the view, the
+  focused one and their neighbours are link nodes.
 
 ## RC-MARKDOWN-3 Accessibility
 

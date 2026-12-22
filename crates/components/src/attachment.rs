@@ -150,22 +150,23 @@ const SCHEMES: [&str; 5] = ["http", "https", "blob", "data", "bytes"];
 /// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
 /// the shared check reads it (control characters ignored first). A blank address is none.
 fn is_safe_url(url: &str, extra: &[String]) -> bool {
-    if url.trim().is_empty() {
-        return false;
-    }
-    let schemes: Vec<&str> = SCHEMES
+    !url.trim().is_empty() && crate::safe_url::is_safe_url(url, &schemes(extra))
+}
+
+fn schemes(extra: &[String]) -> Vec<&str> {
+    SCHEMES
         .iter()
         .copied()
         .chain(extra.iter().map(String::as_str))
-        .collect();
-    crate::safe_url::is_safe_url(url, &schemes)
+        .collect()
 }
 
 /// Whether Download can be offered for `url`: opening it saves a web address's file, but shows
 /// the content of a `data:` or `blob:` one as a page, and one of egui's own means nothing outside
-/// it; those only the host can save (RC-ATTACHMENT-1.8).
+/// it; those only the host can save (RC-ATTACHMENT-1.8). Outside a web page the platform would take
+/// a relative one for a file of its own (RC-ATTACHMENT-1.6).
 fn offers_download(url: &str, host_downloads: bool) -> bool {
-    host_downloads || crate::safe_url::is_safe_url(url, &["http", "https"])
+    host_downloads || crate::safe_url::is_openable_url(url, &["http", "https"])
 }
 
 /// The glyph of a kind; other files take their media family's (RC-ATTACHMENT-1.3).

@@ -2,6 +2,8 @@
 //! `json-schema.ts`, RC-CODE-EDITOR-13.1): types, enumerations, constants, object properties,
 //! array items and the number, string and array limits. Checking walks an explicit stack.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+
 use regex_automata::meta::Regex;
 use serde_json::Value;
 
@@ -70,7 +72,8 @@ pub struct JsonSchema {
     maximum: Option<f64>,
     min_length: Option<usize>,
     max_length: Option<usize>,
-    pattern: Option<Regex>,
+    /// The pattern as written and compiled.
+    pattern: Option<(String, Regex)>,
     min_items: Option<usize>,
     max_items: Option<usize>,
     description: Option<String>,
@@ -219,7 +222,9 @@ impl JsonSchema {
     /// valid expression is ignored.
     #[must_use]
     pub fn pattern(mut self, pattern: &str) -> Self {
-        self.pattern = Regex::new(pattern).ok();
+        self.pattern = Regex::new(pattern)
+            .ok()
+            .map(|compiled| (pattern.to_owned(), compiled));
         self
     }
 
@@ -249,6 +254,42 @@ impl JsonSchema {
     pub fn default_value(mut self, value: impl Into<Value>) -> Self {
         self.default = Some(value.into());
         self
+    }
+
+    /// A hash of everything that decides what the schema checks: a host may build it again every
+    /// frame, so its address says nothing.
+    pub(crate) fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        let mut waiting = vec![self];
+        while let Some(schema) = waiting.pop() {
+            (
+                &schema.types,
+                &schema.enumeration,
+                &schema.constant,
+                &schema.required,
+                std::mem::discriminant(&schema.additional),
+                schema.items.is_some(),
+                [schema.minimum, schema.maximum].map(|bound| bound.map(f64::to_bits)),
+                [
+                    schema.min_length,
+                    schema.max_length,
+                    schema.min_items,
+                    schema.max_items,
+                ],
+                schema.pattern.as_ref().map(|(written, _)| written),
+                schema.properties.len(),
+            )
+                .hash(&mut hasher);
+            for (name, property) in &schema.properties {
+                name.hash(&mut hasher);
+                waiting.push(property);
+            }
+            if let Additional::Schema(extra) = &schema.additional {
+                waiting.push(extra);
+            }
+            waiting.extend(schema.items.as_deref());
+        }
+        hasher.finish()
     }
 
     pub(crate) fn type_list(&self) -> &[JsonSchemaType] {
@@ -368,7 +409,7 @@ fn check_scalar(node: &Node, scalar: &Scalar, schema: &JsonSchema, issues: &mut 
             {
                 report(strings::too_long(max));
             }
-            if let Some(pattern) = &schema.pattern
+            if let Some((_, pattern)) = &schema.pattern
                 && !pattern.is_match(text)
             {
                 report(strings::PATTERN_MISMATCH.to_owned());
@@ -378,12 +419,17 @@ fn check_scalar(node: &Node, scalar: &Scalar, schema: &JsonSchema, issues: &mut 
     }
 }
 
-/// The places a tree breaks `schema`, in document order.
+/// The most problems found: far more than a reader steps through.
+pub(crate) const MAX_ISSUES: usize = 1000;
+
+/// The places a tree breaks `schema`, in document order, the first [`MAX_ISSUES`] of them.
 pub(crate) fn validate(node: &Node, schema: &JsonSchema) -> Vec<SchemaIssue> {
     let mut issues = Vec::new();
     let mut new_issues = Vec::new();
     let mut pending = vec![(node, schema)];
-    while let Some((node, schema)) = pending.pop() {
+    while issues.len() < MAX_ISSUES
+        && let Some((node, schema)) = pending.pop()
+    {
         if !check_value(node, schema, &mut issues) {
             continue;
         }
@@ -439,6 +485,7 @@ pub(crate) fn validate(node: &Node, schema: &JsonSchema) -> Vec<SchemaIssue> {
         issues.append(&mut new_issues);
     }
     issues.sort_by_key(|issue| issue.start);
+    issues.truncate(MAX_ISSUES);
     issues
 }
 
@@ -537,6 +584,26 @@ mod tests {
         assert_eq!(
             problems("\"x\"", &JsonSchema::string().pattern("(")),
             Vec::<(String, String)>::new()
+        );
+    }
+
+    // RC-CODE-EDITOR-13.1: a list wrong throughout reports its first 1,000 problems.
+    #[test]
+    fn problems_are_counted_up_to_a_limit() {
+        let source = format!("[{}1]", "1,".repeat(5000));
+        let schema = JsonSchema::array().items(JsonSchema::string());
+        assert_eq!(problems(&source, &schema).len(), MAX_ISSUES);
+        assert_eq!(
+            schema.fingerprint(),
+            JsonSchema::array()
+                .items(JsonSchema::string())
+                .fingerprint()
+        );
+        assert_ne!(
+            schema.fingerprint(),
+            JsonSchema::array()
+                .items(JsonSchema::string().max_length(3))
+                .fingerprint()
         );
     }
 

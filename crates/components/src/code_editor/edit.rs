@@ -124,9 +124,10 @@ pub(crate) fn char_to_byte(text: &str, index: usize) -> usize {
         .map_or(text.len(), |(at, _)| at)
 }
 
-/// The char index of byte `at` in `text`.
+/// The char index of byte `at` in `text`; of the character it lies in when it is inside one, so an
+/// offset into the text of a moment ago never ends the application (RC-CODE-EDITOR-1.11).
 pub(crate) fn byte_to_char(text: &str, at: usize) -> usize {
-    text[..at.min(text.len())].chars().count()
+    text[..text.floor_char_boundary(at)].chars().count()
 }
 
 #[cfg(test)]
@@ -148,6 +149,14 @@ mod tests {
         assert!(insert_pair("é\u{301}", 4..4, '"').is_none());
         let (text, selection) = apply("a b", &insert_pair("a b", 0..1, '"').unwrap());
         assert_eq!((text.as_str(), selection), ("\"a\" b", 1..2));
+    }
+
+    // RC-CODE-EDITOR-1.11: an offset inside a character counts as the character's start.
+    #[test]
+    fn an_offset_inside_a_character_is_its_start() {
+        assert_eq!(byte_to_char("aé日", 2), 1);
+        assert_eq!(byte_to_char("aé日", 5), 2);
+        assert_eq!(byte_to_char("aé日", 99), 3);
     }
 
     #[test]

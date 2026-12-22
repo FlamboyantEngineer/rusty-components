@@ -148,6 +148,48 @@ fn rc_markdown_1_5_deep_nesting_is_capped() {
     assert_eq!(blocks[0], MarkdownBlock::Paragraph(vec![text("deep")]));
 }
 
+// RC-MARKDOWN-1.13: short rows under a wide heading are padded within bounds; the rows past them
+// stay text.
+#[test]
+fn rc_markdown_1_13_bounds_table_padding() {
+    let source = format!(
+        "{}\n{}\n{}\nafter\n",
+        "|a".repeat(300),
+        "|-".repeat(300),
+        "|b\n".repeat(300)
+    );
+    let document = parse_markdown(&source);
+    let [
+        MarkdownBlock::Table(table),
+        MarkdownBlock::Paragraph(rest),
+        MarkdownBlock::Paragraph(after),
+    ] = document.children.as_slice()
+    else {
+        panic!(
+            "a table, its other rows and a paragraph: {}",
+            document.children.len()
+        );
+    };
+    assert_eq!(table.rows.len(), 33, "10,000 cells pad 33 rows of 299");
+    assert!(table.rows.iter().all(|row| row.len() == 300));
+    let MarkdownInline::Text(rest) = &rest[0] else {
+        panic!("text");
+    };
+    assert_eq!(rest.lines().count(), 300 - 33);
+    assert_eq!(after, &[text("after")]);
+    // Cells that are empty but written are not padding.
+    let written = format!(
+        "{}|\n{}|\n{}",
+        "|a".repeat(10),
+        "|-".repeat(10),
+        "| | | | | | | | | | |\n".repeat(2_000)
+    );
+    let document = parse_markdown(&written);
+    assert!(
+        matches!(&document.children[..], [MarkdownBlock::Table(table)] if table.rows.len() == 2_000)
+    );
+}
+
 const PAGE: &str = "# Guide\n\nRead the [setup](#setup) first.\n\n- [x] Water the beds\n- Plant beans\n\n## Setup\n\n![Seed tray](https://example.com/tray.png)\n";
 
 fn harness(images: MarkupImagePolicy) -> Harness<'static, Option<String>> {
@@ -216,7 +258,8 @@ fn rc_markdown_1_parses_once_and_frees_when_hidden() {
 }
 
 // RC-MARKDOWN-2.2: the response's document carries the prefixed ids, and the document's own
-// `#slug` links, or a link to the prefixed id, scroll to the heading rather than open.
+// `#slug` links, or a link to the prefixed id, scroll to the heading rather than open; one that
+// names no heading does nothing outside a web page (RC-MARKDOWN-2.3).
 #[test]
 fn rc_markdown_2_2_prefixes_heading_ids() {
     const LINKED: &str = "# Guide\n\n[plain](#setup) [prefixed](#doc-setup) \
@@ -243,7 +286,7 @@ fn rc_markdown_2_2_prefixes_heading_ids() {
         );
     harness.run();
     assert_eq!(harness.state().0, ["doc-guide", "doc-setup", "doc-steps"]);
-    for (link, opened) in [("plain", 0), ("prefixed", 0), ("missing", 1)] {
+    for (link, opened) in [("plain", 0), ("prefixed", 0), ("missing", 0)] {
         harness.get_by_role_and_label(Role::Link, link).click();
         harness.run();
         assert_eq!(harness.state().1, opened, "{link}");
@@ -265,4 +308,178 @@ fn rc_markdown_2_1_draws_a_shared_document() {
         assert_eq!(list_markdown_headings(&prefixed, "")[0].id, "p-guide");
     });
     output.textures_delta.clear();
+}
+
+/// `source` in a scroll area at the state's offset, under an animation-free context.
+fn scrolled(source: String) -> Harness<'static, f32> {
+    Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui_state(
+            move |ui, offset: &mut f32| {
+                let area = egui::ScrollArea::vertical().vertical_scroll_offset(*offset);
+                area.show(ui, |ui| {
+                    let _ = Markdown::new("doc", &source).show(ui);
+                    ui.label("after");
+                });
+            },
+            0.0,
+        )
+}
+
+// RC-MARKDOWN-2.17: a long document draws what is near the view, each part at its own place.
+#[test]
+fn rc_markdown_2_17_draws_long_documents_by_view() {
+    let headings = (0..1_000)
+        .map(|n| format!("# part {n}\n\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let items = (0..1_000)
+        .map(|n| format!("- part {n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    for (source, role) in [(headings, Role::Heading), (items, Role::Paragraph)] {
+        let mut harness = scrolled(source);
+        harness.run();
+        let drawn = harness.query_all_by_role(role).count();
+        assert!((3..100).contains(&drawn), "{drawn} parts");
+        let end = harness.get_by_label("after").rect().top();
+        let first = harness.get_by_role_and_label(role, "part 0").rect();
+        let step = harness.get_by_role_and_label(role, "part 1").rect().top() - first.top();
+        *harness.state_mut() = step * 500.0;
+        harness.run();
+        let shown = harness.get_by_role_and_label(role, "part 500").rect();
+        assert!(
+            (shown.top() - first.top()).abs() < 2.0,
+            "{shown:?} {first:?}"
+        );
+        assert!(harness.query_by_role_and_label(role, "part 0").is_none());
+        let moved = harness.get_by_label("after").rect().top() + step * 500.0;
+        assert!((moved - end).abs() < 2.0, "the length stays: {moved} {end}");
+    }
+}
+
+// RC-MARKDOWN-2.17: Tab reaches the links of a long document one after the other, also those
+// far out of view, and those of a long text.
+#[test]
+fn rc_markdown_2_17_tab_reaches_links_out_of_view() {
+    let sparse: String = (0..900)
+        .map(|n| {
+            if n % 300 == 0 {
+                format!("[link {}](https://example.com)\n\n", n / 300)
+            } else {
+                format!("part {n}\n\n")
+            }
+        })
+        .collect();
+    let dense = (0..2_000)
+        .map(|n| format!("[link {n}](https://example.com) "))
+        .collect::<Vec<_>>()
+        .concat();
+    for source in [sparse, dense] {
+        let mut harness = scrolled(source);
+        harness.run();
+        assert!(harness.query_all_by_role(Role::Link).count() < 1_000);
+        for n in 0..3 {
+            harness.key_press(egui::Key::Tab);
+            harness.run();
+            let name = format!("link {n}");
+            let link = harness.get_by_role_and_label(Role::Link, &name);
+            assert!(link.is_focused(), "link {n}");
+        }
+    }
+}
+
+/// Clicks the only link of `source`: the reported destination and what the platform opens.
+fn follow(source: &'static str) -> (Option<String>, Option<egui::OpenUrl>) {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui_state(
+            move |ui, state: &mut (Option<String>, Option<egui::OpenUrl>)| {
+                let shown = Markdown::new("doc", source).show(ui);
+                if shown.clicked_link.is_some() {
+                    state.0 = shown.clicked_link;
+                }
+                ui.output(|output| {
+                    for command in &output.commands {
+                        if let egui::OutputCommand::OpenUrl(open) = command {
+                            state.1 = Some(open.clone());
+                        }
+                    }
+                });
+            },
+            (None, None),
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Link, "Report").click();
+    harness.run();
+    harness.state().clone()
+}
+
+// RC-MARKDOWN-2.3: an address that only a web page resolves is reported, never handed to the
+// platform, which would open a file or a network share.
+#[test]
+fn rc_markdown_2_3_never_opens_files_or_shares() {
+    for (source, href) in [
+        (
+            "[Report](\\\\\\\\host\\\\share\\\\x.html)",
+            r"\\host\share\x.html",
+        ),
+        (
+            "[Report](//files.example/share/x)",
+            "//files.example/share/x",
+        ),
+        ("[Report](/etc/hosts)", "/etc/hosts"),
+        ("[Report](setup.html)", "setup.html"),
+    ] {
+        let (clicked, opened) = follow(source);
+        assert_eq!(clicked.as_deref(), Some(href));
+        assert_eq!(opened, None, "{href}");
+    }
+}
+
+// RC-MARKDOWN-2.3: a link to another site opens in a new tab, however its scheme is written.
+#[test]
+fn rc_markdown_2_3_other_sites_open_in_a_new_tab() {
+    for source in [
+        "[Report](https://example.com)",
+        "[Report](HTTPS://example.com)",
+        "[Report](https:example.com)",
+    ] {
+        let (_, opened) = follow(source);
+        assert!(opened.is_some_and(|open| open.new_tab), "{source}");
+    }
+}
+
+// RC-MARKDOWN-2.18: hovering or focusing a link shows its title and where it goes, and its node
+// carries the address.
+#[test]
+fn rc_markdown_2_18_links_say_where_they_go() {
+    let source =
+        "[https://bank.example](https://other.example/x \"A title\") <https://plain.example>";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui(move |ui| {
+            Markdown::new("doc", source).show(ui);
+        });
+    harness.run();
+    let hint = "A title\nhttps://other.example/x";
+    let link = harness.get_by_role_and_label(Role::Link, "https://bank.example");
+    assert_eq!(
+        link.accesskit_node().data().url(),
+        Some("https://other.example/x")
+    );
+    link.hover();
+    harness.run_steps(60);
+    harness.get_by_label(hint);
+    // An address the link shows is not repeated.
+    harness
+        .get_by_role_and_label(Role::Link, "https://plain.example")
+        .hover();
+    harness.run_steps(60);
+    assert_eq!(harness.query_all_by_label_contains("example").count(), 3);
+    harness.hover_at(egui::pos2(400.0, 280.0));
+    harness.run_steps(5);
+    harness.key_press(egui::Key::Tab);
+    harness.run_steps(5);
+    harness.get_by_label(hint);
 }
