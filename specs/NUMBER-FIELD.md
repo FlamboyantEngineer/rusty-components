@@ -73,7 +73,9 @@ serves every use.
   the step (or `0.01` for scale 2), the bound written as the value is. These come after the
   draft's issue and before the caller's.
 - **3.5** Steps are exact and land on the values 3.2 settles on. A value off the grid steps to the next grid value that way; one at
-  the last grid value inside an end stays; an empty field starts at `min`, or 0 within the
+  the last grid value inside an end stays. Arrow Up does not move a
+  value at or above the maximum, nor Arrow Down one at or below the minimum: where no step is
+  left nothing happens, and text that spells no decimal stays with its error. An empty field starts at `min`, or 0 within the
   bounds.
 
 ## RC-NUMBER-FIELD-4 Field

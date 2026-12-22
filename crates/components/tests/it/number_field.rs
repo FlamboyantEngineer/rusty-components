@@ -573,3 +573,34 @@ fn steps_only_onto_values_that_fit_the_scale() {
         assert_eq!(harness.state().message, None);
     }
 }
+
+// RC-NUMBER-FIELD-3.5: a step never moves a value the other way: past an end, or at it, nothing
+// happens, and text that spells no number stays with its error.
+#[test]
+fn a_step_that_cannot_move_changes_nothing() {
+    let mut harness = harness(Some(d("150")), |value| {
+        NumberField::new("Level", value)
+            .max(100)
+            .commit_behavior(CommitBehavior::Validate)
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("150")));
+    assert_eq!(harness.state().commits, 0);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("100")));
+
+    typed(&mut harness, "Level", "abc");
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(shown(&harness, "Level"), "abc");
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("Enter a decimal number.")
+    );
+}

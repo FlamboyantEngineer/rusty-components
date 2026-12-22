@@ -135,35 +135,28 @@ impl Rules {
     }
 
     /// One step up (`up`) or down from `value`, within the bounds: on the grid, or by 1 without
-    /// a step. An empty field starts at the origin (RC-NUMBER-FIELD-3.5).
-    pub fn step_from(&self, value: Option<Decimal>, up: bool) -> Decimal {
+    /// a step. An empty field starts at the origin. `None` when no value lies that way
+    /// (RC-NUMBER-FIELD-3.5).
+    pub fn step_from(&self, value: Option<Decimal>, up: bool) -> Option<Decimal> {
         let range = self.reachable().unwrap_or(*self);
         let Some(value) = value else {
-            return self.settle(range.origin(), CommitBehavior::Snap);
+            return Some(self.settle(range.origin(), CommitBehavior::Snap));
         };
-        let rounded = self.settle(value, CommitBehavior::Validate);
-        let Some(step) = range.grid_step() else {
-            let one = Decimal::from(if up { 1 } else { -1 });
-            return range.clamp(rounded.checked_add(one).unwrap_or(rounded));
-        };
-        let mode = if up {
-            StepRounding::Floor
+        let one = if up { 1 } else { -1 };
+        let next = if let Some(step) = range.grid_step() {
+            let mode = if up {
+                StepRounding::Floor
+            } else {
+                StepRounding::Ceil
+            };
+            let count = range.count(value, step, mode)?;
+            range.inside(range.grid_value(step, count.checked_add(one)?)?, step)
         } else {
-            StepRounding::Ceil
+            let rounded = self.settle(value, CommitBehavior::Validate);
+            range.clamp(rounded.checked_add(Decimal::from_scaled(one, 0))?)
         };
-        let next = range
-            .count(rounded, step, mode)
-            .and_then(|count| range.grid_value(step, count + if up { 1 } else { -1 }));
-        let Some(next) = next else {
-            return range.clamp(rounded);
-        };
-        let inside = range.inside(next, step);
-        // A value at or past the last grid value inside an end stays where it is.
-        if (inside > rounded) == up && inside != rounded {
-            inside
-        } else {
-            rounded
-        }
+        // A value at or past the last value inside an end stays, rather than move the other way.
+        (if up { next > value } else { next < value }).then_some(next)
     }
 
     /// Whether `value` sits at the end `up` points to, so a step that way cannot move.
@@ -263,16 +256,21 @@ mod tests {
         let r = rules(Some("0"), Some("0.3"), Some("0.1"));
         let mut value = d("0");
         for _ in 0..5 {
-            value = r.step_from(Some(value), true);
+            value = r.step_from(Some(value), true).unwrap_or(value);
         }
         assert_eq!(value.to_string(), "0.3");
-        assert_eq!(r.step_from(Some(d("0.15")), true), d("0.2"));
-        assert_eq!(r.step_from(Some(d("0.15")), false), d("0.1"));
-        assert_eq!(r.step_from(None, true), d("0"));
+        assert_eq!(r.step_from(Some(d("0.15")), true), Some(d("0.2")));
+        assert_eq!(r.step_from(Some(d("0.15")), false), Some(d("0.1")));
+        assert_eq!(r.step_from(None, true), Some(d("0")));
         let free = rules(None, None, None);
-        assert_eq!(free.step_from(Some(d("2.5")), false), d("1.5"));
+        assert_eq!(free.step_from(Some(d("2.5")), false), Some(d("1.5")));
         let off_end = rules(Some("0"), Some("25"), Some("10"));
-        assert_eq!(off_end.step_from(Some(d("20")), true), d("20"));
+        assert_eq!(off_end.step_from(Some(d("20")), true), None);
+        assert_eq!(off_end.step_from(Some(d("40")), true), None);
+        assert_eq!(
+            rules(None, Some("100"), None).step_from(Some(d("150")), true),
+            None
+        );
     }
 
     // RC-NUMBER-FIELD-3.4: what a value breaks, in order.

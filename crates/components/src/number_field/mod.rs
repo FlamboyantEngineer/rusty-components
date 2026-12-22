@@ -565,8 +565,9 @@ impl<'a> NumberField<'a> {
         // Steps the decimal the input shows, or the value while its text spells none.
         let shown = parsed.unwrap_or(*self.value);
         let (rules, format) = (self.rules, self.format);
+        // Where no step is left the draft and its issue stay (RC-NUMBER-FIELD-3.5).
         let mut step = |up: bool, draft: &mut Draft, value: &mut Option<Decimal>| {
-            let next = Some(rules.step_from(shown, up));
+            let next = Some(rules.step_from(shown, up)?);
             if next != *value {
                 *value = next;
                 changed = true;
@@ -577,9 +578,10 @@ impl<'a> NumberField<'a> {
             draft.edited = false;
             next
         };
-        if let Some(up) = step_key {
-            let next = step(up, &mut draft, self.value);
-            commit(next, &mut draft, &mut out_committed);
+        if let Some(up) = step_key
+            && let Some(next) = step(up, &mut draft, self.value)
+        {
+            commit(Some(next), &mut draft, &mut out_committed);
         }
         if self.show_stepper {
             for (rect, up) in [(decrement_rect, false), (increment_rect, true)] {
@@ -596,8 +598,9 @@ impl<'a> NumberField<'a> {
                 button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, active, &name));
                 paint_stepper(ui, &theme, &button, rect, up, active, self.size);
                 if button.clicked() {
-                    let next = step(up, &mut draft, self.value);
-                    commit(next, &mut draft, &mut out_committed);
+                    if let Some(next) = step(up, &mut draft, self.value) {
+                        commit(Some(next), &mut draft, &mut out_committed);
+                    }
                     ui.memory_mut(|memory| memory.request_focus(control_id));
                 }
             }
