@@ -43,7 +43,8 @@ tile menu's Remove is always offered while editable).
 - **2.2** Dragging the move handle moves its tile by whole cells, to the cell nearest the pointer's
   travel (a column step being the grid's width plus a gap divided by the columns, a row step the
   row height plus a gap), previewing where every tile would go while the drag lasts (the tile
-  raised with a shadow at 0.92 opacity) and committing on release. Each plain arrow key on a
+  raised with a shadow at 0.92 opacity) and committing on release; Escape abandons it, as it does
+  a resize. Each plain arrow key on a
   focused move handle moves the tile one cell. Arrows with any modifier change nothing; a move that
   leaves every tile where it was reports no change and announces nothing.
 - **2.3** The resize handle changes its tile's span from its bottom end corner in the same way

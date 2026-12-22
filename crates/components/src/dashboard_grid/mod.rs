@@ -17,7 +17,7 @@ pub use layout::{
 
 use crate::{
     Glyph, MenuEntry,
-    common::{focus_visible, paint_focus_halo},
+    common::{drag_dropped, focus_visible, paint_focus_halo},
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
@@ -714,6 +714,7 @@ impl Run<'_> {
         if handle.drag_stopped()
             && let Some(gesture) = self.memory.gesture.take_if(|gesture| ours(gesture))
             && !gesture.cancelled
+            && drag_dropped(handle)
         {
             self.commit(ui, tile, &gesture.target, kind);
         }

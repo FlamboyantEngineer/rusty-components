@@ -21,7 +21,7 @@ use geometry::{
 
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
-    common::{dashed_line, paint_focus_halo},
+    common::{dashed_line, drag_dropped, paint_focus_halo},
     fit::hold_arrows,
     focus_visible, strings,
 };
@@ -840,7 +840,7 @@ impl<'a> Timeline<'a> {
                             }
                         }
                     }
-                    // The release of a drag is not a press.
+                    // The release of a drag is not a press, and Escape abandons it.
                     let mut just_dragged = false;
                     if drag_response.drag_stopped()
                         && let Some(drag) = memory.drag.take()
@@ -848,7 +848,7 @@ impl<'a> Timeline<'a> {
                         && drag.moved
                     {
                         just_dragged = true;
-                        if drag.draft != drag.source {
+                        if drag.draft != drag.source && drag_dropped(&drag_response) {
                             change = Some(TimelineChange {
                                 next: item.with_days(drag.draft.0, drag.draft.1),
                                 previous: item.clone(),

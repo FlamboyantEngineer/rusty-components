@@ -6,9 +6,10 @@ use std::collections::BTreeSet;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    DragTrigger, EditorStep, FileUpload, FileUploadItem, ListView, ListViewEntry, ListViewItem,
-    Orientation, SplitTabs, SplitTabsNode, StepColumn, StepListEditor, Table, TableColumn,
-    TableState, Tabs,
+    DashboardGrid, DashboardItem, Date, DragTrigger, EditorStep, FileUpload, FileUploadItem,
+    ListView, ListViewEntry, ListViewItem, Orientation, SplitTabs, SplitTabsNode, StepColumn,
+    StepListEditor, Table, TableColumn, TableState, Tabs, Timeline, TimelineItem, TimelineRow,
+    TimelineScale,
 };
 
 fn button(pos: Pos2, pressed: bool) -> Event {
@@ -194,6 +195,60 @@ fn escape_abandons_a_file_drag() {
             )
         },
     );
+}
+
+// RC-TIMELINE-2.1
+#[test]
+fn escape_abandons_a_timeline_drag() {
+    let day = |text: &str| Date::parse(text).expect("a date");
+    let rows = [TimelineRow::new("row", "Row")];
+    let items = [TimelineItem::bar(
+        "a",
+        "row",
+        "Draft",
+        day("2026-03-02"),
+        day("2026-03-06"),
+    )];
+    // The bar by its middle, then by its end handle.
+    for grab in [0.0, 1.0] {
+        let (rows, items) = (rows.clone(), items.clone());
+        assert_escape_abandons(
+            move |ui| {
+                Timeline::new("Plan", &rows, &items)
+                    .scale(TimelineScale::Day)
+                    .editable(true)
+                    .show(ui)
+                    .change
+                    .is_some()
+            },
+            |harness| {
+                let bar = labelled(harness, "Draft");
+                let from = bar.center() + vec2(grab * (bar.width() / 2.0 - 2.0), 0.0);
+                (from, from + vec2(96.0, 0.0))
+            },
+        );
+    }
+}
+
+// RC-DASHBOARD-GRID-2.2, 2.3
+#[test]
+fn escape_abandons_a_tile_drag() {
+    for handle in ["Move a", "Resize a"] {
+        assert_escape_abandons(
+            |ui| {
+                let mut layout = vec![DashboardItem::new("a", 0, 0, 1, 1)];
+                DashboardGrid::new("Overview", &mut layout)
+                    .columns(4)
+                    .editing(true)
+                    .show(ui, |_, _| ())
+                    .changed
+            },
+            |harness| {
+                let from = labelled(harness, handle).center();
+                (from, from + vec2(210.0, 0.0))
+            },
+        );
+    }
 }
 
 fn columns<'a>() -> Vec<TableColumn<'a, String>> {
