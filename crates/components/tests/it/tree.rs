@@ -740,6 +740,25 @@ fn selecting_all_never_claims_hidden_rows() {
     assert_eq!(selected(&harness), ["a", "a1", "a2", "a3", "b"]);
 }
 
+// RC-TREE-2.2, RC-TREE-2.4: the loading row shows while the branch loads; a branch that loaded
+// nothing shows none and is not asked for again.
+#[test]
+fn an_empty_branch_stops_loading() {
+    let mut harness = grove(vec![leaf("a").has_children(true), leaf("b")], |tree| tree);
+    harness.state_mut().state.expanded.insert("a".to_owned());
+    harness.step();
+    harness.state_mut().pending = vec!["a".to_owned()];
+    harness.run_steps(3);
+    assert!(harness.query_all_by_label("Loading").count() > 0);
+    harness.state_mut().pending.clear();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Loading").count(), 0);
+    assert_eq!(
+        harness.state().loads,
+        [("a".to_owned(), LoadReason::Initial)]
+    );
+}
+
 // RC-TREE-3.1: when the focused row goes, focus moves to the nearest row left, or to the closest
 // shown ancestor when its branch closed; without focus only the tab stop moves.
 #[test]

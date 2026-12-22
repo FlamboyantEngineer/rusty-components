@@ -30,7 +30,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   press on a branch of a tree with no selection, no actions and no link toggle expansion, kept in
   `TreeState::expanded`; `expanded_changed` reports it.
 - **2.2** `has_children` makes a row without loaded children expandable; while `pending` holds
-  an expanded row, a loading row ("Loading") shows below it, indented 24 px past the row.
+  an expanded row, and as the tree asks for its children (RC-TREE-2.4), a loading row ("Loading")
+  shows below it, indented 24 px past the row; a branch that loaded no children shows nothing.
 - **2.4** An expanded row with no children loaded, not pending and not failed, asks once for its
   children: `load` reports `(id, Initial)`. A `load_error` shows an Inline Error in the loading row
   whose Retry reports `(id, Retry)`. Requests are forgotten once their branch leaves.

@@ -750,7 +750,8 @@ impl<'a> Tree<'a> {
                     expanded,
                 });
                 if expanded {
-                    if node.children.is_empty()
+                    // A branch already asked for that has no children loaded none (RC-TREE-2.2).
+                    if (node.children.is_empty() && !memory.requested.contains(&node.id))
                         || self.pending.contains(&node.id)
                         || self.errors.contains_key(&node.id)
                     {
