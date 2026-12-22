@@ -378,3 +378,21 @@ fn levels_stop_at_a_hundred() {
     });
     assert_eq!(harness.query_all_by_role(Role::ListItem).count(), 101);
 }
+
+// RC-CHART-17.6: a tick label taller than its row starts at the row's top instead of failing.
+#[test]
+fn a_tick_label_taller_than_its_row_draws() {
+    let harness = drawn(vec2(600.0, 300.0), |ui| {
+        let channel = LinkedChannel::new("a", "Alpha", [(1.0, 1.0), (2.0, 2.0)])
+            .format_y(|value| format!("{value}\nvolts\nper hour"));
+        let _ = LinkedLineChart::new("l", "Rows")
+            .layout(LinkedLayout::Rows)
+            .channel(channel)
+            .show(ui);
+    });
+    assert!(
+        painted(&harness)
+            .iter()
+            .any(|text| text.contains("per hour"))
+    );
+}

@@ -160,9 +160,10 @@ pub(in super::super) fn draw(
             for tick in ticks {
                 painter.hline(x - 4.0..=x, tick.position, stroke);
                 let text = galley(ui, &tick.label, range_font.clone());
-                // Labels stay inside their row.
+                // Labels stay inside their row; one taller than it starts at its top.
                 let y = (tick.position - text.size().y / 2.0)
-                    .clamp(lane.plot.min.y, lane.plot.max.y - text.size().y);
+                    .min(lane.plot.max.y - text.size().y)
+                    .max(lane.plot.min.y);
                 painter.galley(pos2(x - 6.0 - text.size().x, y), text, theme.muted());
             }
         }
