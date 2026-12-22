@@ -77,4 +77,5 @@ month and year selects, the previous value line, restore and undo, `getDateState
   stops at 1 and 9999); an empty segment starts from the clock's part. Left and Right move
   between segments; Backspace removes the last digit.
 - **5.3** While some segments of a value are empty, the value stays the last one set and the field
-  reports "Finish entering the date."; a day past its month's end takes the month's last day.
+  reports "Finish entering the date."; a day past its month's end takes the month's last day,
+  which the day segment shows once the reader presses Enter or leaves the field.

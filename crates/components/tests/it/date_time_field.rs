@@ -494,3 +494,42 @@ fn fast_typing_reaches_every_segment() {
         );
     }
 }
+
+// RC-DATE-TIME-FIELD-5.3: a day past its month's end shows as the month's last day once the
+// reader leaves the field or presses Enter.
+#[test]
+fn a_day_past_the_month_end_is_corrected_on_leaving() {
+    let mut harness = single(date, |field| field);
+    type_in(&mut harness, "Month, Due", "02312026");
+    leave(&mut harness);
+    assert_eq!(harness.state().value.as_deref(), Some("2026-02-28"));
+    assert_eq!(segment_text(&harness, "Day, Due"), "28");
+
+    let mut harness = single(date, |field| field);
+    harness.state_mut().value = Some("2026-01-31".to_owned());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SpinButton, "Month, Due")
+        .focus();
+    harness.run();
+    press(&mut harness, Key::ArrowUp);
+    assert_eq!(segment_text(&harness, "Day, Due"), "31");
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().value.as_deref(), Some("2026-02-28"));
+    assert_eq!(segment_text(&harness, "Day, Due"), "28");
+}
+
+// RC-DATE-TIME-FIELD-2.1: a day picked over a value shows in the segments.
+#[test]
+fn a_picked_day_replaces_the_shown_one() {
+    let mut harness = single(date, |field| field);
+    type_in(&mut harness, "Month, Due", "03312026");
+    open_calendar(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Tuesday, March 17, 2026")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("2026-03-17"));
+    assert_eq!(segment_text(&harness, "Day, Due"), "17");
+}

@@ -942,6 +942,20 @@ impl DateTimeField<'_> {
         }
         let left = memory.had_focus && !field_focus && !memory.open;
         memory.had_focus = field_focus || memory.open;
+        if (enter || left)
+            && !commit_now
+            && let Some(moments) = &complete
+        {
+            // The segments show what was saved: February 31 becomes February 28
+            // (RC-DATE-TIME-FIELD-5.3).
+            for (part, moment) in moments.iter().enumerate() {
+                let corrected = Part::of(*moment, cycle);
+                if memory.parts[part] != corrected {
+                    memory.parts[part] = corrected;
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
         let mut did_commit = false;
         if (enter || left || commit_now) && own.is_none() && memory.committed.as_ref() != Some(&key)
         {
