@@ -243,7 +243,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   color with its own y axis titled by its unit, the first innermost with the grid, and a legend
   of layer toggles beside the plot; hovering a channel's toggles draws it above the others.
 - **15.6** With `allows_y_zoom`, Ctrl+wheel over an axis's strip left of the plot zooms that axis
-  around the pointer, out no further than its full range. With `allows_y_pan`, Ctrl+drag there
+  around the pointer, out no further than its full range and in no further than a millionth of it.
+  With `allows_y_pan`, Ctrl+drag there
   moves it; a linear axis's zero snaps within 8 px to the plot's middle or another axis's zero,
   with a dashed guide (Alt drags freely). The strip's menu centres zero, aligns it with another
   axis and resets the axis; the plot's menu resets every axis. `y_ranges` lets the host hold them.

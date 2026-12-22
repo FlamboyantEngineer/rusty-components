@@ -283,7 +283,7 @@ impl ViewState {
 }
 
 /// The deepest zoom, as a share of the whole extent.
-const DEEPEST: f64 = 1e-6;
+pub(crate) const DEEPEST: f64 = 1e-6;
 /// The narrowest view, as a count of the smallest steps numbers of the extent's size can take: wide
 /// enough for ticks that differ.
 const NARROWEST: f64 = 64.0;

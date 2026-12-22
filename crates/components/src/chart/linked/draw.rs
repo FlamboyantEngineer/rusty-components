@@ -283,14 +283,14 @@ fn gutters(
                     anchor + (current.1 - anchor) * factor,
                 );
                 let bound = (home.0.min(current.0), home.1.max(current.1));
-                let range = if wanted.1 - wanted.0 >= bound.1 - bound.0 {
-                    bound
-                } else {
-                    let span = wanted.1 - wanted.0;
-                    let start = wanted.0.clamp(bound.0, bound.1 - span);
-                    (start, start + span)
-                };
-                set_shown(linked, channel, range, home);
+                let (span, full) = (wanted.1 - wanted.0, bound.1 - bound.0);
+                if span >= full {
+                    set_shown(linked, channel, bound, home);
+                } else if span > full * viewport::DEEPEST {
+                    // Rounding can leave `bound.1 - span` a hair below `bound.0`.
+                    let start = wanted.0.clamp(bound.0, (bound.1 - span).max(bound.0));
+                    set_shown(linked, channel, (start, start + span), home);
+                }
             }
         }
         if chart.allows_y_pan {

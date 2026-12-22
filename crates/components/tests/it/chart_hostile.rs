@@ -1,7 +1,7 @@
 //! The charts over data and options a careless host can hand them (missing or endless bounds,
 //! values too close together, far-off days): every frame ends and still reads.
 
-use egui::{Event, Role, Vec2, vec2};
+use egui::{Event, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     ChartEvent, EventChart, LineChart, LineSeries, LinkedChannel, LinkedLayout, LinkedLineChart,
@@ -116,4 +116,40 @@ fn nanosecond_stamps_zoom_to_a_readable_axis() {
     let count = ticks.len();
     ticks.dedup();
     assert!(count > 2 && ticks.len() == count, "{ticks:?}");
+}
+
+// RC-CHART-15.6: zooming a y axis stops at a millionth of its full range.
+#[test]
+fn zooming_a_y_axis_stops_at_a_millionth_of_its_range() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui_state(
+            |ui, ranges: &mut Vec<(String, (f64, f64))>| {
+                *ranges = LinkedLineChart::new("l", "Capture")
+                    .allows_y_zoom(true)
+                    .show_readings(false)
+                    .channel(LinkedChannel::new(
+                        "a",
+                        "Alpha",
+                        [(0.0, 1000.0), (4.0, 1003.0)],
+                    ))
+                    .show(ui)
+                    .y_ranges;
+            },
+            Vec::new(),
+        );
+    harness.run_steps(2);
+    let plot = harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .rect();
+    harness.event(Event::PointerMoved(pos2(
+        plot.min.x - 10.0,
+        plot.center().y + 7.0,
+    )));
+    for _ in 0..60 {
+        harness.event(Event::Zoom(2.0));
+        harness.step();
+    }
+    let (low, high) = harness.state()[0].1;
+    assert!((3e-6..=1e-5).contains(&(high - low)), "{low} to {high}");
 }
