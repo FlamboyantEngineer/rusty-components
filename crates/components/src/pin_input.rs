@@ -647,6 +647,7 @@ fn draw_cells(
         } else {
             Role::TextInput
         };
+        crate::common::reveal_focus(&response);
         response.widget_info(|| WidgetInfo::labeled(role, look.enabled, &name));
         let held = chars.get(index).copied();
         ui.ctx().accesskit_node_builder(id, |node| {

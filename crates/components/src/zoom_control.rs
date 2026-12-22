@@ -325,7 +325,7 @@ impl<'a> ZoomControl<'a> {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
         ui.add_space(4.0);
         let (stops, index) = slider_stops(levels, value);
         let last = stops.len().saturating_sub(1);
@@ -337,7 +337,16 @@ impl<'a> ZoomControl<'a> {
             };
             rect.min.x + thumb / 2.0 + t * (width - thumb)
         };
-        let mut target = None;
+        let reach = crate::common::access::Adjustable {
+            min: 0.0,
+            max: last as f64,
+            step: 1.0,
+        };
+        // The stops are few: an index fits in f64 and back.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let mut target = reach
+            .asked(&response, index as f64)
+            .map(|stop| stop.round() as usize);
         if response.has_focus() {
             crate::fit::hold_arrows(ui, &response);
             ui.input(|input| {
@@ -364,6 +373,7 @@ impl<'a> ZoomControl<'a> {
             info.current_text_value = Some(shown.clone());
             info
         });
+        reach.describe(&response, index as f64);
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let track_rect =

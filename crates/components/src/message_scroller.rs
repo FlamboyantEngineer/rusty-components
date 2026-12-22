@@ -202,6 +202,15 @@ impl<'a> MessageScroller<'a> {
     // One copy of the body for every caller's closure (generic shell).
     #[allow(clippy::too_many_lines)]
     fn show_rows(self, ui: &mut Ui, row: &mut dyn FnMut(&mut Ui, usize)) -> ScrollerResponse {
+        crate::common::upright(ui, |ui| self.show_rows_upright(ui, row))
+    }
+
+    /// [`Self::show_rows`] in a layout that runs down from the top left.
+    fn show_rows_upright(
+        self,
+        ui: &mut Ui,
+        row: &mut dyn FnMut(&mut Ui, usize),
+    ) -> ScrollerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let ctx = ui.ctx().clone();
         let theme = Theme::of(ui);

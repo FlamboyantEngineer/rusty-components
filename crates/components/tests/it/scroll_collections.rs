@@ -488,7 +488,7 @@ fn carousel_pages_and_single_slide() {
     );
 }
 
-// RC-CAROUSEL-3.1, RC-CAROUSEL-3.3: rotation shows the next slide each interval, and the button
+// RC-CAROUSEL-3.1, RC-CAROUSEL-3.3, RC-CAROUSEL-3.4: rotation shows the next slide each interval, and the button
 // stops it.
 #[test]
 fn carousel_rotates_until_stopped() {
@@ -504,9 +504,18 @@ fn carousel_rotates_until_stopped() {
         },
         0_usize,
     );
-    harness.run_steps(2);
-    harness.run_steps(10);
-    assert!(*harness.state() > 0, "rotation moved on");
+    // The harness asks for reduced motion, with which rotation starts stopped (RC-CAROUSEL-3.4).
+    harness.run_steps(12);
+    assert_eq!(*harness.state(), 0);
+    harness.get_by_role_and_label(Role::Button, "Start automatic slide show");
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
+    let moved = (0..10).any(|_| {
+        harness.step();
+        *harness.state() > 0
+    });
+    assert!(moved, "rotation moved on");
     harness
         .get_by_role_and_label(Role::Button, "Stop automatic slide show")
         .click();

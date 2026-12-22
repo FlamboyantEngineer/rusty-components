@@ -3,7 +3,7 @@
 //! `CascaderField`).
 
 use egui::{
-    Event, Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -13,6 +13,7 @@ use crate::{
     common::{focus_visible, galley},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
+    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
     overlay::Float,
     picker::popup_frame,
     strings,
@@ -166,9 +167,7 @@ struct Memory {
     pending: Option<Pending>,
     /// The loads asked for in this opening.
     requested: Vec<Vec<String>>,
-    /// Typeahead: the typed text and when it was last typed.
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     shown: bool,
 }
 
@@ -296,7 +295,7 @@ impl<'a> CascaderField<'a> {
     fn open_panels(&self, memory: &mut Memory) {
         memory.open = true;
         memory.requested.clear();
-        memory.typed.clear();
+        memory.typeahead = Typeahead::default();
         match &*self.value {
             Some(path) if !path.is_empty() => {
                 memory.active = path[..path.len() - 1].to_vec();
@@ -615,7 +614,6 @@ impl<'a> CascaderField<'a> {
         let mut chosen = None;
         let mut moves: Option<Move> = None;
         let mut retry = None;
-        let now = ui.input(|input| input.time);
         let focus_now = memory.focus_now;
         memory.focus_now = false;
         let dialog_id = id.with("dialog");
@@ -669,7 +667,6 @@ impl<'a> CascaderField<'a> {
                                                                     options,
                                                                     memory,
                                                                     focus_now,
-                                                                    now,
                                                                     &mut moves,
                                                                     &mut chosen,
                                                                 ),
@@ -769,13 +766,18 @@ impl<'a> CascaderField<'a> {
         options: &[CascaderOption],
         memory: &mut Memory,
         focus_now: bool,
-        now: f64,
         moves: &mut Option<Move>,
         chosen: &mut Option<Vec<String>>,
     ) {
         if options.is_empty() {
             status_line(ui, id.with(("status", level)), strings::NO_RESULTS);
             return;
+        }
+        if let Some((at, option)) = &memory.focus
+            && *at == level
+            && ui.memory(|m| m.has_focus(id.with(("option", level, option.as_str()))))
+        {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
         }
         let enabled: Vec<usize> = options
             .iter()
@@ -813,7 +815,7 @@ impl<'a> CascaderField<'a> {
             }
             crate::fit::hold_arrows_of(ui, row_id);
             let position = enabled.iter().position(|at| *at == index);
-            let (step, forward, backward, typed) = ui.input_mut(|input| {
+            let (step, forward, backward) = ui.input_mut(|input| {
                 let mut step = None;
                 if let Some(position) = position {
                     if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
@@ -831,15 +833,7 @@ impl<'a> CascaderField<'a> {
                 }
                 let forward = input.consume_key(Modifiers::NONE, Key::ArrowRight);
                 let backward = input.consume_key(Modifiers::NONE, Key::ArrowLeft);
-                let typed: String = input
-                    .events
-                    .iter()
-                    .filter_map(|event| match event {
-                        Event::Text(text) if text != " " => Some(text.clone()),
-                        _ => None,
-                    })
-                    .collect();
-                (step, forward, backward, typed)
+                (step, forward, backward)
             });
             if let Some(at) = step {
                 *moves = Some(Move::Focus(level, options[at].id.clone()));
@@ -847,25 +841,16 @@ impl<'a> CascaderField<'a> {
                 *moves = Some(Move::Open(level, option.id.clone(), true));
             } else if backward && level > 0 {
                 *moves = Some(Move::Focus(level - 1, memory.active[level - 1].clone()));
-            } else if !typed.is_empty() {
-                // Typeahead: the next option whose label starts with the typed text.
-                if now - memory.typed_at > 1.0 {
-                    memory.typed.clear();
-                }
-                memory.typed.push_str(&typed.to_lowercase());
-                memory.typed_at = now;
-                let typed = memory.typed.clone();
-                let next = enabled
-                    .iter()
-                    .cycle()
-                    .skip(position.map_or(0, |at| at + usize::from(typed.chars().count() == 1)))
-                    .take(enabled.len())
-                    .find(|at| options[**at].label.to_lowercase().starts_with(&typed));
-                if let Some(at) = next
-                    && *at != index
-                {
-                    *moves = Some(Move::Focus(level, options[*at].id.clone()));
-                }
+            } else if let Some(at) = memory.typeahead.step(
+                ui,
+                TYPEAHEAD_PAUSE,
+                TypeaheadFold::Lowercase,
+                index,
+                options.len(),
+                |at| (!options[at].disabled).then(|| options[at].label.as_str()),
+            ) && at != index
+            {
+                *moves = Some(Move::Focus(level, options[at].id.clone()));
             }
         }
     }

@@ -201,6 +201,11 @@ impl<'a> SearchField<'a> {
 
     /// Draws the search box.
     pub fn show(self, ui: &mut Ui) -> SearchFieldResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> SearchFieldResponse {
         let salt = self
             .id_salt
             .unwrap_or_else(|| IdSalt::new(("search-field", &self.label)));
@@ -249,18 +254,15 @@ impl<'a> SearchField<'a> {
         let (mut composing, had_focus): (bool, bool) = ui
             .data(|data| data.get_temp(composing_id))
             .unwrap_or((false, false));
-        let CommitKeys { enter, escape } = if had_focus {
-            commit_keys(
-                ui,
-                &mut composing,
-                CommitRule {
-                    first_enter: true,
-                    ..CommitRule::default()
-                },
-            )
-        } else {
-            CommitKeys::default()
-        };
+        let CommitKeys { enter, escape } = commit_keys(
+            ui,
+            had_focus,
+            &mut composing,
+            CommitRule {
+                first_enter: true,
+                ..CommitRule::default()
+            },
+        );
         let mut changed = false;
         let mut cleared = false;
         // Escape empties a query and stops there; an empty box lets it go on
@@ -344,6 +346,7 @@ impl<'a> SearchField<'a> {
             hint: placeholder.as_ref(),
             enabled,
         };
+        crate::common::typing::before_edit(ui, control_id, self.value);
         let mut response = if self.read_only {
             bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look)
                 .return_key(None)
@@ -354,6 +357,7 @@ impl<'a> SearchField<'a> {
                 .ui(&mut child)
         };
         changed |= response.changed();
+        crate::common::reveal_focus_at(&response, rect);
         // After the text edit has run, so it does not take the press as one outside it.
         if hit.clicked() && enabled {
             ui.memory_mut(|memory| memory.request_focus(control_id));

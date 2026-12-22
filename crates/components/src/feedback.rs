@@ -763,6 +763,11 @@ impl EmptyState {
 
     /// [`EmptyState::show`]'s body, compiled once for every caller's `actions`.
     fn show_dyn(self, ui: &mut Ui, actions: &mut dyn FnMut(&mut Ui)) -> Response {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, actions))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(self, ui: &mut Ui, actions: &mut dyn FnMut(&mut Ui)) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let level = self
@@ -854,10 +859,7 @@ impl EmptyState {
                     (ui.min_rect().max.x - start).max(0.0)
                 });
                 let width = row.inner;
-                if (width - last).abs() > 0.5 {
-                    ui.data_mut(|data| data.insert_temp(id, width));
-                    ui.ctx().request_repaint();
-                }
+                crate::common::keep_size(ui, id, last, width, "an empty state's actions");
             });
         });
         response.response

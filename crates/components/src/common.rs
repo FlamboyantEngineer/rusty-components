@@ -1,10 +1,15 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
 //! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
-//! memory and a keyed memo ([`memory`]), and a field's Enter and Escape ([`keys`]).
+//! memory and a keyed memo ([`memory`]), a field's Enter and Escape ([`keys`]), its keys and
+//! caret around egui's text edit ([`typing`]), presses ([`press`]) and
+//! drags ([`drag`]).
 
 pub(crate) mod access;
+pub(crate) mod drag;
 pub(crate) mod keys;
 pub(crate) mod memory;
+pub(crate) mod press;
+pub(crate) mod typing;
 
 use self::access::accesskit_node;
 use std::sync::Arc;
@@ -85,9 +90,71 @@ impl Tone {
 /// Whether the widget has keyboard focus that the keyboard moved there, the egui reading of
 /// CSS `:focus-visible`: a click focuses without a ring (RC-FOCUS-1.1).
 pub fn focus_visible(response: &Response) -> bool {
+    reveal_focus(response);
     response
         .focused_via()
         .is_some_and(|direction| direction != FocusDirection::None)
+}
+
+/// Scrolls the views around the widget so it shows, once when it takes focus, as a browser does
+/// (RC-FOCUS-1.3). [`focus_visible`] and the helpers in [`access`] call it, so a widget needs it
+/// only when it uses neither before it knows whether it is on screen.
+pub(crate) fn reveal_focus(response: &Response) {
+    reveal_focus_at(response, response.rect);
+}
+
+/// [`reveal_focus`] for a widget drawn in a larger box, such as the frame around a text edit.
+pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
+    #[derive(Clone, Copy, PartialEq)]
+    struct Revealed(egui::Id);
+
+    let ctx = &response.ctx;
+    if !response.has_focus() {
+        return;
+    }
+    let key = egui::Id::unique(("rusty-components/revealed-focus", ctx.viewport_id()));
+    let moved_here = memory::store_if_changed(ctx, key, Revealed(response.id));
+    // A press focuses what is under the pointer already: moving it away would be a surprise.
+    let pressed =
+        response.contains_pointer() && response.focused_via() == Some(FocusDirection::None);
+    if !(moved_here || response.gained_focus()) || pressed || !rect.is_finite() {
+        return;
+    }
+    let animation = if crate::motion::reduced(ctx) {
+        egui::style::ScrollAnimation::none()
+    } else {
+        ctx.global_style().scroll_animation
+    };
+    response
+        .clone()
+        .with_new_rect(rect)
+        .scroll_to_me_animation(None, animation);
+}
+
+/// Takes focus from the text edit of a field whose text commits when focus leaves it, as soon as
+/// the pointer is pressed outside `own`, the field with its buttons (RC-FIELD-6.4). egui itself
+/// waits for the release, which is also when a click lands: a list drawn before the field has then
+/// already shown another record, and the draft would be committed to that one. Call it after the
+/// text edit and before asking whether focus left. A press on a floating layer over the field (its
+/// own menu or list) keeps focus.
+pub(crate) fn leave_on_press(response: &Response, own: Rect) {
+    let ctx = &response.ctx;
+    if !response.has_focus() || !ctx.input(|input| input.pointer.any_pressed()) {
+        return;
+    }
+    let Some(pos) = ctx.input(|input| input.pointer.interact_pos()) else {
+        return;
+    };
+    let other = ctx
+        .layer_id_at(pos)
+        .filter(|layer| *layer != response.layer_id);
+    let leaves = match other {
+        Some(layer) => layer.order < egui::Order::Foreground,
+        None => !own.contains(pos),
+    };
+    if leaves {
+        ctx.memory_mut(|memory| memory.surrender_focus(response.id));
+    }
 }
 
 /// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap (RC-FOCUS-1.2).
@@ -189,7 +256,7 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
 
 /// Trailing controls laid out by the width they took last frame, so the content before them can
 /// be sized first and the reading and tab order stay start to end. The width lives under the
-/// row's key; a change of more than half a pixel is stored and asks for one more frame.
+/// row's key; a change of more than half a pixel is stored and asks for another layout.
 #[derive(Clone, Copy, Debug)]
 #[cfg(feature = "conversation")]
 pub(crate) struct Trail {
@@ -236,10 +303,7 @@ impl Trail {
         draw(&mut trail);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
-        if (measured - self.width).abs() > 0.5 {
-            memory::store(ui.ctx(), self.key, measured);
-            ui.ctx().request_repaint();
-        }
+        keep_size(ui, self.key, self.width, measured, "trailing controls");
     }
 }
 
@@ -315,7 +379,8 @@ fn row_with_trail_dyn(
     main: &mut dyn FnMut(&mut Ui),
     trail: &mut dyn FnMut(&mut Ui),
 ) -> Rect {
-    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let known: Option<RowMemory> = ui.data(|data| data.get_temp(id));
+    let memory = known.unwrap_or_default();
     let width = ui.available_width();
     let lead_room = if lead > 0.0 { lead + gap } else { 0.0 };
     let trail_room = if memory.trail > 0.0 {
@@ -368,15 +433,99 @@ fn row_with_trail_dyn(
         || (next.trail - memory.trail).abs() > 0.5;
     if changed {
         ui.data_mut(|data| data.insert_temp(id, next));
-        ui.ctx().request_repaint();
+        lay_out_again(ui.ctx(), known.is_none(), "a row's trailing part measured");
     }
     rect
+}
+
+/// Asks for another layout by a size measured this frame. With no size known before (`first`) the
+/// frame is laid out again before it shows, so nothing appears in a wrong place; a size that
+/// changed takes effect in the next frame, which keeps a resize to one layout a frame
+/// (RC-LAYOUT-4.1).
+pub(crate) fn lay_out_again(ctx: &egui::Context, first: bool, reason: &'static str) {
+    if first {
+        ctx.request_discard(reason);
+    }
+    // egui lays a frame out twice at most, so a size first known in the last pass waits a frame.
+    if !first || !ctx.will_discard() {
+        ctx.request_repaint();
+    }
+}
+
+/// Keeps the size `now` a part measured under `id`, where it was laid out by `laid`, and asks for
+/// another layout when they differ.
+pub(crate) fn keep_size(ui: &Ui, id: egui::Id, laid: f32, now: f32, reason: &'static str) {
+    if (now - laid).abs() > 0.5 {
+        let first = ui.data(|data| data.get_temp::<f32>(id)).is_none();
+        ui.data_mut(|data| data.insert_temp(id, now));
+        lay_out_again(ui.ctx(), first, reason);
+    }
 }
 
 /// The trailing width a [`row_with_trail`] of `id` measured last frame.
 pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
     ui.data(|data| data.get_temp::<RowMemory>(id))
         .map_or(0.0, |memory| memory.trail)
+}
+
+/// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
+/// the next place only in a layout that runs to the right or down: in one that runs to the left or
+/// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
+/// layout has left, placed by the size `add` took the pass before: next to the widget before it,
+/// aligned across as the layout asks (RC-LAYOUT-3.1). Every widget that reads its corner from the
+/// cursor starts with this.
+pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if ui.cursor().min.is_finite() {
+        return add(ui);
+    }
+    let key = ui
+        .unique_id()
+        .with(("rusty-components/upright", ui.next_auto_id()));
+    let last: Option<egui::Vec2> = memory::load(ui.ctx(), key);
+    let builder = egui::UiBuilder::new()
+        .max_rect(upright_rect(ui, last))
+        .layout(egui::Layout::top_down(egui::Align::Min));
+    let shown = ui.scope_builder(builder, add);
+    let size = shown.response.rect.size();
+    if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
+        memory::store(ui.ctx(), key, size);
+        if last.is_none() {
+            ui.ctx()
+                .request_discard("a widget in a layout from the end");
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    shown.inner
+}
+
+/// The room left in a layout that runs left or up, moved so that a widget of `size` at its top left
+/// corner stands where the layout puts the next widget.
+fn upright_rect(ui: &Ui, size: Option<egui::Vec2>) -> Rect {
+    let room = ui.available_rect_before_wrap();
+    let Some(size) = size else {
+        return room;
+    };
+    let layout = ui.layout();
+    let (across, down) = match layout.main_dir() {
+        egui::Direction::RightToLeft => (egui::Align::Max, layout.vertical_align()),
+        egui::Direction::BottomUp => (layout.horizontal_align(), egui::Align::Max),
+        _ => return room,
+    };
+    let shift = |align: egui::Align, free: f32| {
+        let part = match align {
+            egui::Align::Min => 0.0,
+            egui::Align::Center => 0.5,
+            egui::Align::Max => 1.0,
+        };
+        if free.is_finite() {
+            part * free.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let free = room.size() - size;
+    room.translate(egui::vec2(shift(across, free.x), shift(down, free.y)))
 }
 
 /// A left-to-right row as `ui.horizontal` lays it out (as tall as a control, growing with its
@@ -387,16 +536,18 @@ pub(crate) fn row_scope<R>(
     align: egui::Align,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<R> {
-    let rect = Rect::from_min_size(
-        ui.cursor().min,
-        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
-    );
-    ui.scope_builder(
-        builder
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(align)),
-        content,
-    )
+    upright(ui, |ui| {
+        let rect = Rect::from_min_size(
+            ui.cursor().min,
+            egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        );
+        ui.scope_builder(
+            builder
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(align)),
+            content,
+        )
+    })
 }
 
 #[cfg(feature = "conversation")]

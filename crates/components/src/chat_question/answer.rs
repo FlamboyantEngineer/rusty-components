@@ -326,7 +326,7 @@ fn rows(
             );
             ui.data_mut(|data| data.insert_temp(row_id, rect));
             if last_rect != Some(rect) {
-                ui.ctx().request_repaint();
+                crate::common::lay_out_again(ui.ctx(), last_rect.is_none(), "an answer measured");
             }
             let hovered = response.hovered() && editable;
             let fill = if is_chosen {

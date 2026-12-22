@@ -319,10 +319,7 @@ pub(super) fn show<T>(
                     .show(ui);
                 out.page_changed |= state.page != before;
                 let width = shown.rect.width();
-                if (width - last).abs() > 0.5 {
-                    ui.data_mut(|data| data.insert_temp(width_id, width));
-                    ui.ctx().request_repaint();
-                }
+                crate::common::keep_size(ui, width_id, last, width, "a table's pagination");
             });
         }
         (response, out)
@@ -398,10 +395,7 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
             }
         });
     let width = trigger.rect.width();
-    if (width - last).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(width_id, width));
-        ui.ctx().request_repaint();
-    }
+    crate::common::keep_size(ui, width_id, last, width, "a table's columns menu");
     changed
 }
 
@@ -1565,8 +1559,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let height = (child.min_rect().height() + 24.0)
             .ceil()
             .max(self.row_height);
-        let known = self.memory.detail_heights.get(&key).copied().unwrap_or(0.0);
-        if (height - known).abs() > 0.5 {
+        let known = self.memory.detail_heights.get(&key).copied();
+        if (height - known.unwrap_or(0.0)).abs() > 0.5 {
             self.memory.detail_heights.insert(key, height);
             // Forget the heights of rows the table no longer presents, so the map stays bounded.
             if self.memory.detail_heights.len() > self.presented.len() {
@@ -1576,7 +1570,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .detail_heights
                     .retain(|key, _| kept.contains(key));
             }
-            ui.ctx().request_repaint();
+            let reason = "a table row's details";
+            crate::common::lay_out_again(ui.ctx(), known.is_none(), reason);
         }
         if is_current {
             self.focus_spot(ui, &response, rect, spot);
@@ -1713,7 +1708,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             sense |= Sense::DRAG;
         }
         let id = self.row_id(&key).with("handle");
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
         let label = format!("Drag {name}");
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
         let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
@@ -1819,7 +1814,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.memory.row_drop =
                     reorder::spot_allowed(&self.order, &keys, spot).then_some(spot);
             }
-            if !ui.input(|input| input.pointer.any_down()) {
+            if !ui.input(|input| input.pointer.primary_down()) {
                 if let Some(spot) = self.memory.row_drop.take() {
                     self.out.row_move =
                         reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
@@ -1957,9 +1952,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             trailing(&mut child);
         }
         let height = (child.min_rect().height() + 8.0).ceil();
-        if (height - self.memory.trailing_height).abs() > 0.5 {
+        let known = self.memory.trailing_height;
+        if (height - known).abs() > 0.5 {
             self.memory.trailing_height = height;
-            ui.ctx().request_repaint();
+            let reason = "a table's trailing row";
+            crate::common::lay_out_again(ui.ctx(), known <= 0.0, reason);
         }
     }
 
@@ -2118,7 +2115,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if drags_by_row {
                 sense |= Sense::DRAG;
             }
-            let response = ui.interact(cell_rect, id, sense);
+            let response = crate::common::drag::primary(ui.interact(cell_rect, id, sense));
             if drags_by_row && response.drag_started() {
                 self.start_drag(&key);
             }
@@ -2532,7 +2529,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if reorderable {
             sense |= Sense::DRAG;
         }
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
         let (label, sort) = match kind {
             Lane::Select => (strings::SELECT_ALL.to_owned(), None),
             Lane::Actions => (strings::ROW_ACTIONS.to_owned(), None),
@@ -2951,6 +2948,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 Sense::CLICK | Sense::DRAG
             },
         );
+        let response = crate::common::drag::primary(response);
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
         let width = self.widths[lane];
         let name = strings::resize_column(&self.columns()[at].header);
@@ -2961,15 +2959,22 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             max: self.columns()[at].max_width,
         };
         let (min, max) = declared.bounds();
-        ui.ctx().accesskit_node_builder(id, |node| {
-            node.set_role(accesskit::Role::Slider);
-            node.set_numeric_value(f64::from(width));
-            node.set_min_numeric_value(f64::from(min));
-            if max.is_finite() {
-                node.set_max_numeric_value(f64::from(max));
-            }
-            node.set_numeric_value_step(f64::from(RESIZE_STEP));
-        });
+        let reach = crate::common::access::Adjustable {
+            min: f64::from(min),
+            max: f64::from(max),
+            step: f64::from(RESIZE_STEP),
+        };
+        reach.describe(&response, f64::from(width));
+        if let Some(asked) = reach.asked(&response, f64::from(width)) {
+            // A width the reader's assistive technology asks for is kept at once.
+            self.memory.resize = Some(Resize {
+                column: column_id.clone(),
+                start: width,
+                width: asked as f32,
+                keyboard: false,
+            });
+            self.end_resize(&column_id, min, max, true);
+        }
 
         // A pointer drag (RC-TABLE-4.2).
         if response.drag_started() {

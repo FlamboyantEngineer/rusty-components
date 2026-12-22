@@ -485,3 +485,19 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
     assert!(harness.query_by_label("Edit").is_none());
     harness.get_by_label("Copy");
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_an_event() {
+    super::drags::only_the_primary_button_drags(
+        "calendar view",
+        || calendar(book(CalendarViewKind::Month)),
+        |harness| {
+            let rect = |role, label| harness.get_by_role_and_label(role, label).rect();
+            let cell = rect(Role::GridCell, "Monday, March 2, 2026");
+            let from = rect(Role::Button, "Offsite, March 2 – 4").center();
+            (from, from + egui::vec2(cell.width(), 0.0))
+        },
+        |harness| format!("{:?}", when(harness, "offsite")),
+    );
+}

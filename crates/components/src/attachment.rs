@@ -710,6 +710,11 @@ impl<'a> AttachmentList<'a> {
 
     /// Shows the list; an empty list draws nothing.
     pub fn show(self, ui: &mut Ui) -> AttachmentListResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> AttachmentListResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("attachment-list", salt)),
             None => ui.make_persistent_id("attachment-list"),

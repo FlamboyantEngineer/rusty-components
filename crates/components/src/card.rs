@@ -405,7 +405,12 @@ impl<'a> Card<'a> {
 
     /// [`Card::show`]'s body, compiled once for every caller's `body`.
     #[allow(clippy::too_many_lines)] // The parts in their order.
-    fn show_dyn(mut self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
+    fn show_dyn(self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, body))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(mut self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
@@ -674,7 +679,7 @@ impl<'a> Card<'a> {
             press.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
         if activated && let Some(url) = &self.url {
-            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+            crate::common::press::follow(ui, url);
         }
         if (memory.rect.size() - rect.size()).length() > 0.5 || memory.rect.min != rect.min {
             ui.ctx().request_repaint();
@@ -855,7 +860,7 @@ impl<'a> Card<'a> {
             } else {
                 Sense::hover()
             };
-            let title = ui.interact(title_rect, title_id, sense);
+            let title = crate::common::press::once(ui.interact(title_rect, title_id, sense));
             let role = if self.url.is_some() {
                 Role::Link
             } else if self.action {

@@ -676,7 +676,12 @@ impl<'a> CommentThread<'a> {
 
     /// Draws the thread.
     #[allow(clippy::too_many_lines)]
-    pub fn show(mut self, ui: &mut Ui) -> CommentThreadResponse {
+    pub fn show(self, ui: &mut Ui) -> CommentThreadResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> CommentThreadResponse {
         crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let tokens = theme.tokens;

@@ -161,7 +161,7 @@ fn count_of(count: i64, unit: &str) -> String {
     if count == 1 {
         format!("1 {unit}")
     } else {
-        format!("{count} {unit}s")
+        format!("{} {unit}s", crate::strings::grouped(count))
     }
 }
 

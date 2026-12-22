@@ -585,7 +585,8 @@ impl ListUi<'_> {
             (true, _) if is_stop => Sense::click(),
             (true, _) => Sense::CLICK,
         };
-        let response = self.ui.interact(primary_rect, primary_id, sense);
+        let response =
+            crate::common::press::once(self.ui.interact(primary_rect, primary_id, sense));
         crate::common::access::widget_info(&response, &|| {
             let name = row.content.name();
             let role = match kind {
@@ -621,11 +622,8 @@ impl ListUi<'_> {
         } else {
             0.0
         };
-        if (measured - trail_width).abs() > 0.5 {
-            self.ui
-                .data_mut(|data| data.insert_temp(trail_key, measured));
-            self.ui.ctx().request_repaint();
-        }
+        let reason = "a list row's trailing width";
+        crate::common::keep_size(self.ui, trail_key, trail_width, measured, reason);
         let trail_focused = self
             .ui
             .ctx()
@@ -695,12 +693,7 @@ impl ListUi<'_> {
             match kind {
                 Kind::Link => {
                     if let Some(url) = &row.url {
-                        let open = if self.ui.input(|input| input.modifiers.command) {
-                            egui::OpenUrl::new_tab(url)
-                        } else {
-                            egui::OpenUrl::same_tab(url)
-                        };
-                        self.ui.ctx().open_url(open);
+                        crate::common::press::follow(self.ui, url);
                     }
                     self.pressed = Some(row.key.clone());
                 }
@@ -860,6 +853,15 @@ impl List {
 
     /// [`List::show`]'s body, compiled once for every caller's `content`.
     fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut ListUi<'_>)) -> ListResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut ListUi<'_>),
+    ) -> ListResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
         let memory: ListMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let focus_first: bool = ui
@@ -967,7 +969,10 @@ impl List {
                         })
                         .or_else(|| drawn.iter().position(|row| row.enabled));
                     next.stop = fallback.map(|index| drawn[index].key.clone());
-                    ui.ctx().request_repaint();
+                    // With no enabled row there is no stop to find, now or next frame.
+                    if next.stop != memory.stop {
+                        ui.ctx().request_repaint();
+                    }
                 }
                 if !window_focused {
                     next.focused = None;

@@ -6,7 +6,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
-use crate::common::{focus_visible, memory, paint_focus_inset};
+use crate::common::{access::Adjustable, focus_visible, memory, paint_focus_inset};
+
+/// The share of the whole one arrow key press moves (RC-SPLIT-1.2).
+const STEP: f32 = 0.05;
 
 /// Which way panes are laid out: side by side or stacked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -254,7 +257,8 @@ impl egui::Widget for ResizeHandle<'_> {
                 thickness,
             )
         };
-        let (rect, mut response) = ui.allocate_exact_size(desired, Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(desired, Sense::click_and_drag());
+        let mut response = crate::common::drag::primary(response);
         let sign = if self.reversed { -1.0 } else { 1.0 };
         let (min, max) = (self.min, self.max.max(self.min));
         let start_id = response.id.with("start");
@@ -266,17 +270,11 @@ impl egui::Widget for ResizeHandle<'_> {
             let start: f32 = ui
                 .data(|data| data.get_temp(start_id))
                 .unwrap_or(*self.value);
-            let travel = ui.input(|input| {
-                input
-                    .pointer
-                    .press_origin()
-                    .zip(input.pointer.latest_pos())
-                    .map_or(0.0, |(origin, now)| (now - origin)[axis])
-            });
+            let travel = crate::common::drag::travel(&response)[axis];
             next = Some(start + sign * travel * self.units_per_pixel);
         }
         if response.has_focus() {
-            let step = key_step(ui, response.id, axis, self.extent, 0.05, 0.01);
+            let step = key_step(ui, response.id, axis, self.extent, STEP, 0.01);
             match step {
                 Some(KeyStep::By(step)) => next = Some(*self.value + sign * step),
                 Some(KeyStep::ToMin) => next = Some(min),
@@ -287,6 +285,14 @@ impl egui::Widget for ResizeHandle<'_> {
                 // The arrow keys resize: egui's own directional focus move must not take them.
                 ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
+        }
+        let reach = Adjustable {
+            min: f64::from(min),
+            max: f64::from(max),
+            step: f64::from(self.extent * STEP),
+        };
+        if let Some(asked) = reach.asked(&response, f64::from(*self.value)) {
+            next = Some(asked as f32);
         }
         if let Some(next) = next {
             let next = next.clamp(min, max);
@@ -302,6 +308,7 @@ impl egui::Widget for ResizeHandle<'_> {
             info.value = Some(value);
             info
         });
+        reach.describe(&response, value);
         if ui.is_rect_visible(rect) {
             paint_handle(
                 ui,
@@ -597,7 +604,8 @@ impl SplitView {
         }
         for (index, rect) in handle_rects.into_iter().enumerate() {
             let id = self.id.with(("handle", index));
-            let response = ui.interact(rect, id, Sense::click_and_drag());
+            let response =
+                crate::common::drag::primary(ui.interact(rect, id, Sense::click_and_drag()));
             let edit = separator_edit(
                 ui,
                 &response,
@@ -630,6 +638,8 @@ impl SplitView {
                 info.value = Some(f64::from(value));
                 info
             });
+            separator_reach(&state, &self.panes, index, percent_space, length)
+                .describe(&response, f64::from(value));
             paint_handle(
                 ui,
                 rect,
@@ -727,14 +737,45 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) -> bool {
     true
 }
 
-/// The size of the pane a separator sizes: its accessible value.
-fn separator_value(state: &SplitState, panes: &[Pane], index: usize) -> f32 {
-    let sized = if panes[index].unit == Unit::Percent && panes[index + 1].unit == Unit::Pixel {
+/// The pane a separator sizes: a pixel pane on either side, else the one before.
+fn sized_pane(panes: &[Pane], index: usize) -> usize {
+    if panes[index].unit == Unit::Percent && panes[index + 1].unit == Unit::Pixel {
         index + 1
     } else {
         index
-    };
-    state.sizes[sized]
+    }
+}
+
+/// The size of the pane a separator sizes: its accessible value.
+fn separator_value(state: &SplitState, panes: &[Pane], index: usize) -> f32 {
+    state.sizes[sized_pane(panes, index)]
+}
+
+/// The whole a pane's steps are a share of: 100 for a percent pane, the split's length for a pixel
+/// pane.
+fn step_extent(pane: &Pane, length: f32) -> f32 {
+    if pane.unit == Unit::Pixel {
+        length
+    } else {
+        100.0
+    }
+}
+
+/// The bounds and the step of the pane a separator sizes, for assistive technology.
+fn separator_reach(
+    state: &SplitState,
+    panes: &[Pane],
+    index: usize,
+    percent_space: f32,
+    length: f32,
+) -> Adjustable {
+    let sized = sized_pane(panes, index);
+    let (lo, hi) = bounds(state, panes, index, sized, percent_space);
+    Adjustable {
+        min: f64::from(lo),
+        max: f64::from(hi),
+        step: f64::from(step_extent(&panes[sized], length) * STEP),
+    }
 }
 
 /// The state after a drag or key step on separator `index`, if it asked for a change.
@@ -753,14 +794,8 @@ fn separator_edit(
     if response.drag_started() {
         ui.data_mut(|data| data.insert_temp(start_id, state.clone()));
     }
-    // The pane this separator sizes: a pixel pane on either side, else the one before.
-    let (sized, sign) = if panes[index].unit == Unit::Pixel {
-        (index, 1.0)
-    } else if panes[index + 1].unit == Unit::Pixel {
-        (index + 1, -1.0)
-    } else {
-        (index, 1.0)
-    };
+    let sized = sized_pane(panes, index);
+    let sign = if sized == index { 1.0 } else { -1.0 };
     let units_per_pixel = if panes[sized].unit == Unit::Pixel {
         1.0
     } else if percent_space > 0.0 {
@@ -772,13 +807,7 @@ fn separator_edit(
         let start: SplitState = ui
             .data(|data| data.get_temp(start_id))
             .unwrap_or_else(|| state.clone());
-        let travel = ui.input(|input| {
-            input
-                .pointer
-                .press_origin()
-                .zip(input.pointer.latest_pos())
-                .map_or(0.0, |(origin, now)| (now - origin)[axis])
-        });
+        let travel = crate::common::drag::travel(response)[axis];
         let raw = start.sizes[sized] + sign * travel * units_per_pixel;
         return Some(apply_size(
             &start,
@@ -790,16 +819,24 @@ fn separator_edit(
             true,
         ));
     }
+    let reach = separator_reach(state, panes, index, percent_space, length);
+    if let Some(asked) = reach.asked(response, f64::from(state.sizes[sized])) {
+        let asked = asked as f32;
+        return Some(apply_size(
+            state,
+            panes,
+            index,
+            sized,
+            asked,
+            percent_space,
+            false,
+        ));
+    }
     if !response.has_focus() {
         return None;
     }
-    // Percent steps are a share of 100; pixel steps a share of the split's length.
-    let extent = if panes[sized].unit == Unit::Pixel {
-        length
-    } else {
-        100.0
-    };
-    let step = key_step(ui, response.id, axis, extent, 0.05, 0.01)?;
+    let extent = step_extent(&panes[sized], length);
+    let step = key_step(ui, response.id, axis, extent, STEP, 0.01)?;
     let (lo, hi) = bounds(state, panes, index, sized, percent_space);
     let next = match step {
         KeyStep::By(step) => {

@@ -629,6 +629,8 @@ impl<'a> ColorField<'a> {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         let hint = crate::common::placeholder(&child, placeholder, &font, theme.muted());
+        crate::common::typing::settle_composition(ui.ctx(), control_id);
+        crate::common::typing::before_edit(ui, control_id, &text);
         let edit = TextEdit::singleline(&mut text)
             .id(control_id)
             .frame(egui::Frame::NONE)
@@ -645,6 +647,7 @@ impl<'a> ColorField<'a> {
             .interactive(editable)
             .min_size(vec2(text_rect.width(), line));
         let response = edit.show(&mut child).response.response;
+        crate::common::reveal_focus_at(&response, rect);
         let read_only = self.options.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             if read_only {

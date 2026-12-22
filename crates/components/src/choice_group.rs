@@ -404,7 +404,7 @@ fn choice_row<K>(
         .vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let response = ui.interact(rect, id, sense);
+            let response = crate::common::press::once(ui.interact(rect, id, sense));
             let mark_rect = Rect::from_min_size(
                 pos2(rect.min.x, rect.center().y - mark_side / 2.0),
                 vec2(mark_side, mark_side),

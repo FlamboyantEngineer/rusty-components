@@ -353,3 +353,30 @@ fn context_menu_shares_the_bar_state() {
     harness.run_steps(6);
     harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
 }
+
+// RC-CHAT-MESSAGE-ACTIONS-4.4: a message nothing was done with leaves no state behind, so a
+// conversation that is only read costs nothing once it is closed.
+#[test]
+fn messages_only_read_leave_no_state() {
+    let mut harness = Harness::new_ui_state(
+        |ui, conversation: &mut usize| {
+            for message in 0..5 {
+                ChatMessageActions::new((*conversation, message))
+                    .copy_text("Proof the dough overnight.")
+                    .reply(true)
+                    .show(ui);
+            }
+        },
+        0_usize,
+    );
+    let mut kept = |conversations: usize| {
+        for _ in 0..conversations {
+            *harness.state_mut() += 1;
+            harness.step();
+        }
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    let before = kept(4);
+    let after = kept(20);
+    assert!(after - before < 20, "{before} to {after}");
+}

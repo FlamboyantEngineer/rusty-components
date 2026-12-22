@@ -405,6 +405,11 @@ impl<'a> CalendarView<'a> {
 
     /// Shows the calendar.
     pub fn show(self, ui: &mut Ui) -> CalendarViewResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> CalendarViewResponse {
         let id = ui.make_persistent_id(("calendar-view", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         // A view that is not allowed draws the default view, else the first allowed one.

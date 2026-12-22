@@ -292,7 +292,8 @@ impl<'a> PropertyRow<'a> {
     ) -> (Rect, bool, f32) {
         let theme = Theme::of(ui);
         let memory_id = id.with("layout");
-        let memory: RowMemory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let known: Option<RowMemory> = ui.data(|data| data.get_temp(memory_id));
+        let memory = known.unwrap_or_default();
         let width = ui.available_width();
         let above = self.wide || stacked;
         let natural = self.natural_label_width(ui, stacked);
@@ -458,7 +459,7 @@ impl<'a> PropertyRow<'a> {
             || (next.trail_width - memory.trail_width).abs() > 0.5;
         if changed {
             ui.data_mut(|data| data.insert_temp(memory_id, next));
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), known.is_none(), "a property row measured");
         }
         (rect, reset, trail_used)
     }

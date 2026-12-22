@@ -40,7 +40,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **3.1** The tree is one tab stop: the row focused last, else the current row, else the first
   enabled row. Down and Up move between shown rows, Home and End to the first and last, Right
   expands a branch and on an expanded one moves to its first child, Left collapses and otherwise
-  moves to the parent, and typed letters run typeahead over the text values. A row that assistive
+  moves to the parent, and typed letters run typeahead over the text values (RC-LIST-ROW-3.2). A row that assistive
   technology focuses becomes the tab stop.
 - **3.2** `selection_mode` and `selection_behavior` select rows into `TreeState::selected`:
   toggle presses toggle, replace presses replace (Ctrl adds); Space toggles. Selected rows report

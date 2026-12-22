@@ -138,6 +138,16 @@ impl NavigationMenu {
         open: &mut Option<String>,
         content: impl FnOnce(&mut NavigationMenuUi<'_>),
     ) -> NavigationMenuResponse {
+        crate::common::upright(ui, |ui| self.show_with_upright(ui, open, content))
+    }
+
+    /// [`Self::show_with`] in a layout that runs down from the top left.
+    fn show_with_upright(
+        self,
+        ui: &mut Ui,
+        open: &mut Option<String>,
+        content: impl FnOnce(&mut NavigationMenuUi<'_>),
+    ) -> NavigationMenuResponse {
         let id = ui.make_persistent_id(("navigation-menu", &self.label));
         let mut state: NavState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         state.open.clone_from(open);
@@ -282,6 +292,7 @@ impl NavigationMenuUi<'_> {
         let (rect, response) = self
             .ui
             .allocate_exact_size(top_level_size(text.size(), 0.0), Sense::click());
+        let response = crate::common::press::once(response);
         paint_top_level(self.ui, &response, rect, false, true, &theme);
         let color = if link.current {
             theme.accent_ink()
@@ -350,7 +361,7 @@ impl NavigationMenuUi<'_> {
         } else {
             Sense::hover()
         };
-        let response = self.ui.interact(rect, trigger_id, sense);
+        let response = crate::common::press::once(self.ui.interact(rect, trigger_id, sense));
         self.items.push(key.clone());
         self.trigger_ids.push((key.clone(), trigger_id));
         if !enabled && self.state.open.as_deref() == Some(key.as_str()) {
@@ -623,6 +634,7 @@ impl NavigationPanel<'_> {
         let (rect, response) = self
             .ui
             .allocate_exact_size(vec2(width, height), Sense::click());
+        let response = crate::common::press::once(response);
         let color = if link.current || response.hovered() {
             theme.accent_ink()
         } else {
@@ -667,7 +679,7 @@ impl NavigationPanel<'_> {
 
 fn follow(ui: &Ui, link: &NavigationLink) {
     if let Some(url) = &link.url {
-        ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+        crate::common::press::follow(ui, url);
     }
 }
 

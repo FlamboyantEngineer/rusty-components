@@ -2205,3 +2205,54 @@ fn a_revision_keeps_the_order_between_idle_passes() {
     assert_eq!(order(&kept), order(&afresh));
     assert!(kept.query_by_role_and_label(Role::Cell, "2000").is_some());
 }
+
+// RC-FOCUS-2.1: assistive technology steps and sets a column's width within its bounds.
+#[test]
+fn assistive_technology_resizes_a_column() {
+    use egui::accesskit::Action;
+
+    let mut harness = table(desk());
+    harness.run();
+    let name = "Resize Name";
+    for (action, value, width) in [
+        (Action::Increment, None, 170.0),
+        (Action::Decrement, None, 160.0),
+        (Action::SetValue, Some(120.0), 120.0),
+        (Action::SetValue, Some(9000.0), 240.0),
+    ] {
+        super::assistive::ask(&mut harness, Role::Slider, name, action, value);
+        assert_eq!(
+            super::assistive::reach(&harness, Role::Slider, name),
+            [Some(width), Some(100.0), Some(240.0), Some(10.0)],
+            "{action:?} {value:?}"
+        );
+    }
+    assert_eq!(harness.state().state.widths.get("name"), Some(&240.0));
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_resizes_a_column() {
+    super::drags::only_the_primary_button_drags(
+        "table",
+        || table(desk()),
+        |harness| {
+            let resizer = harness.get_by_role_and_label(Role::Slider, "Resize Name");
+            let from = resizer.rect().center();
+            (from, from + egui::vec2(40.0, 0.0))
+        },
+        |harness| format!("{:?}", harness.state().state.widths),
+    );
+}
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame(
+        "Table",
+        &mut table(Desk {
+            page_size: Some(2),
+            ..desk()
+        }),
+    );
+}

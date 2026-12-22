@@ -175,6 +175,16 @@ impl TagGroup {
         tags: &[Tag],
         selection: &mut BTreeSet<String>,
     ) -> TagGroupResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, tags, selection))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        self,
+        ui: &mut Ui,
+        tags: &[Tag],
+        selection: &mut BTreeSet<String>,
+    ) -> TagGroupResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(
             self.id_salt
@@ -691,6 +701,7 @@ impl TagsLayout<'_, '_> {
         let line = crate::common::edit_line(ui, &self.look.font);
         let text_rect = Rect::from_center_size(inner.center(), vec2(inner.width(), line));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
+        crate::common::typing::before_edit(ui, editor_id, edit.draft);
         let response = TextEdit::singleline(edit.draft)
             .id(editor_id)
             .frame(egui::Frame::NONE)
@@ -702,6 +713,7 @@ impl TagsLayout<'_, '_> {
             .show(&mut child)
             .response
             .response;
+        crate::common::reveal_focus_at(&response, frame);
         let tag = self.tags[edit.index].text.clone();
         let invalid = edit.invalid;
         ui.ctx().accesskit_node_builder(editor_id, |node| {

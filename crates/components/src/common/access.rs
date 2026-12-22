@@ -7,8 +7,11 @@
 
 use egui::{Context, Id, Response, WidgetInfo, accesskit};
 
-/// [`Response::widget_info`] compiled once: `make` runs only when egui needs the information.
+/// [`Response::widget_info`] compiled once: `make` runs only when egui needs the information. A
+/// widget describes itself whether or not it is on screen, so this is also where the views around
+/// it scroll to it when it takes focus (RC-FOCUS-1.3).
 pub fn widget_info(response: &Response, make: &dyn Fn() -> WidgetInfo) {
+    super::reveal_focus(response);
     response.widget_info(make);
 }
 
@@ -36,6 +39,76 @@ pub fn info_selected(
 /// egui builds the accessibility tree, and does not run otherwise.
 pub fn accesskit_node(ctx: &Context, id: Id, write: &mut dyn FnMut(&mut accesskit::Node)) {
     ctx.accesskit_node_builder(id, |node| write(node));
+}
+
+/// The bounds and the step of a slider or a splitter. Assistive technology reads them with the
+/// value, and moves the control with Increment, Decrement and `SetValue` (RC-FOCUS-2.1).
+#[derive(Clone, Copy)]
+pub(crate) struct Adjustable {
+    pub min: f64,
+    /// Infinite for a control without an upper bound.
+    pub max: f64,
+    /// What one arrow key press moves.
+    pub step: f64,
+}
+
+impl Adjustable {
+    /// The value assistive technology asks for this pass of a control at `now`, within the bounds.
+    /// Handle it as the arrow keys' value, whether or not the control has focus.
+    pub(crate) fn asked(self, response: &Response, now: f64) -> Option<f64> {
+        if !adjusts(response) {
+            return None;
+        }
+        let steps = asked_steps(response);
+        let set = response.ctx.input(|input| {
+            input
+                .accesskit_action_requests(response.id, accesskit::Action::SetValue)
+                .filter_map(|request| match request.data {
+                    Some(accesskit::ActionData::NumericValue(value)) if value.is_finite() => {
+                        Some(value)
+                    }
+                    _ => None,
+                })
+                .last()
+        });
+        if steps == 0 && set.is_none() {
+            return None;
+        }
+        let value = set.unwrap_or(now) + steps as f64 * self.step;
+        Some(value.min(self.max).max(self.min))
+    }
+
+    /// Writes `now`, the bounds and the step on the control's node, and the actions while it is
+    /// enabled. Call it with the value the control ends the pass with.
+    pub(crate) fn describe(self, response: &Response, now: f64) {
+        accesskit_node(&response.ctx, response.id, &mut |node| {
+            node.set_numeric_value(now);
+            node.set_min_numeric_value(self.min);
+            if self.max.is_finite() {
+                node.set_max_numeric_value(self.max);
+            }
+            node.set_numeric_value_step(self.step);
+            if adjusts(response) {
+                node.add_action(accesskit::Action::Increment);
+                node.add_action(accesskit::Action::Decrement);
+                node.add_action(accesskit::Action::SetValue);
+            }
+        });
+    }
+}
+
+fn adjusts(response: &Response) -> bool {
+    response.enabled() && (response.sense.senses_click() || response.sense.senses_drag())
+}
+
+/// How many steps up (or down, below zero) assistive technology asks of the control this pass.
+pub(crate) fn asked_steps(response: &Response) -> i64 {
+    response.ctx.input(|input| {
+        let count = |action| {
+            i64::try_from(input.num_accesskit_action_requests(response.id, action)).unwrap_or(0)
+        };
+        count(accesskit::Action::Increment) - count(accesskit::Action::Decrement)
+    })
 }
 
 #[cfg(test)]

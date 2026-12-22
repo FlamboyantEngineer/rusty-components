@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Key, Role, accesskit::Toggled};
+use egui::{Key, Modifiers, Role, accesskit::Toggled};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -369,4 +369,109 @@ fn empty_lists_show_their_empty_state() {
         );
     });
     assert!(harness.query_by_label("Nothing here").is_some());
+}
+
+// RC-LIST-ROW-1.2: a list with no row to stop at (empty, or every row disabled) is at rest.
+#[test]
+fn a_list_with_no_enabled_row_is_at_rest() {
+    Harness::new_ui(|ui| {
+        List::new("empty").show(ui, |_| {});
+    })
+    .run();
+    let mut harness = Harness::new_ui_state(
+        |ui, enabled: &mut bool| {
+            List::new("disabled").show(ui, |list| {
+                list.row(ListRow::new("a", "Apples").action().enabled(*enabled));
+            });
+        },
+        true,
+    );
+    harness.run();
+    *harness.state_mut() = false;
+    harness.run();
+}
+
+// RC-LIST-ROW-3.3: with replaced selection, Shift with an arrow extends the range from the last
+// pressed row, and Ctrl with an arrow moves focus alone.
+#[test]
+fn shift_and_control_arrows_extend_and_keep_the_selection() {
+    let mut harness = Harness::new_ui_state(
+        |ui, view: &mut View| {
+            let entries: Vec<ListViewEntry> = ["a", "b", "c", "d"]
+                .into_iter()
+                .map(|key| ListViewItem::new(key, key.to_uppercase()).into())
+                .collect();
+            ListView::new("range")
+                .selection_mode(SelectionMode::Multiple)
+                .selection_behavior(SelectionBehavior::Replace)
+                .show(ui, &entries, &mut view.selection, |_, _| ());
+        },
+        View::default(),
+    );
+    let selected = |harness: &Harness<'_, View>| {
+        let keys: Vec<&str> = harness.state().selection.iter().map(|k| &**k).collect();
+        keys.join("")
+    };
+    harness.get_by_role_and_label(Role::Row, "C").click();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("D"));
+    assert_eq!(selected(&harness), "cd");
+    for expected in ["c", "bc"] {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+        harness.run();
+        assert_eq!(selected(&harness), expected);
+    }
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("A"));
+    assert_eq!(selected(&harness), "bc");
+}
+
+/// Types `text` into what has focus as a keyboard does: a space is a key press and a text.
+fn type_keys(harness: &mut Harness<'_, impl Sized>, text: &str) {
+    for c in text.chars() {
+        if c == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(egui::Event::Text(c.to_string()));
+        if c == ' ' {
+            harness.key_up(Key::Space);
+        }
+        harness.run_steps(2);
+    }
+}
+
+// RC-LIST-ROW-3.2: a space inside a search belongs to it and selects nothing; a letter that
+// matches nothing ends the search; accents do not matter.
+#[test]
+fn typeahead_takes_spaces_restarts_after_a_miss_and_ignores_accents() {
+    let mut harness = Harness::new_ui_state(
+        |ui, view: &mut View| {
+            let entries: Vec<ListViewEntry> = ["Apples", "Éclairs", "New Jersey", "New York"]
+                .into_iter()
+                .map(|title| ListViewItem::new(title, title).into())
+                .collect();
+            ListView::new("places")
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &entries, &mut view.selection, |_, _| ());
+        },
+        View::default(),
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Apples").focus();
+    harness.run();
+    type_keys(&mut harness, "new y");
+    assert_eq!(focused_label(&harness).as_deref(), Some("New York"));
+    assert!(harness.state().selection.is_empty());
+    harness.run_steps(8);
+    type_keys(&mut harness, "xa");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Apples"));
+    harness.run_steps(8);
+    type_keys(&mut harness, "e");
+    assert_eq!(focused_label(&harness).as_deref(), Some("Éclairs"));
+    harness.run_steps(8);
+    type_keys(&mut harness, " ");
+    assert_eq!(harness.state().selection.len(), 1, "no search is running");
 }

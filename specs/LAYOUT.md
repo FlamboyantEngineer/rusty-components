@@ -45,3 +45,18 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   each tool's glyph, enabled state and check. Choosing one returns its id. In the other modes
   `items` draws every tool. `ToolbarOverflow::None` keeps one row and leaves overflow to the
   caller.
+
+## RC-LAYOUT-3 Direction
+
+- **3.1** Every widget may stand in a layout that runs from the right or from the bottom, such as
+  `Layout::right_to_left` at the end of a toolbar, a dialog's header actions or a drawer's footer:
+  it takes the place next to the widget before it, aligned across as the layout asks, keeps its own
+  parts in reading order, and leaves the rest of the room to the next one. Its place follows the
+  size it took the frame before; the first frame is laid out twice.
+
+## RC-LAYOUT-4 First frame
+
+- **4.1** A widget that appears shows at its measured size and place from its first frame: a banner's
+  and a section's actions, list and tree rows' trailing controls, cards, a board's cells, a table's
+  details and pagination, an empty state, a wizard's buttons and a dialog. The frame that measures
+  it is laid out twice; a size that changes later takes effect in the next frame.

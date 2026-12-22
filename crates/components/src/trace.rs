@@ -280,6 +280,11 @@ impl Trace {
 
     /// Lays the steps `content` adds out in a column 6 px apart.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut TraceUi<'_>) -> R) -> R {
+        crate::common::upright(ui, |ui| Self::show_upright(ui, content))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<R>(ui: &mut Ui, content: impl FnOnce(&mut TraceUi<'_>) -> R) -> R {
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
             // .ui-trace { gap: 6px }
             ui.spacing_mut().item_spacing.y = 6.0;

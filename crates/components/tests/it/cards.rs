@@ -228,6 +228,20 @@ fn arrows_move_through_the_grid() {
     assert_eq!(focused_label(&harness).as_deref(), Some("North"));
 }
 
+// RC-CARD-5.1: Up in the first row has no card above and stays.
+#[test]
+fn up_in_the_first_row_stays() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(340.0, 400.0))
+        .build_ui_state(bed_grid, Grid::default());
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "South").focus();
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("South"));
+}
+
 // RC-CARD-5.1: a typed letter moves to the next card whose text starts with it.
 #[test]
 fn typed_letters_move_through_the_grid() {

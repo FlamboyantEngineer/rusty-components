@@ -67,4 +67,5 @@ rule (no regular expressions in the library: a caller checks a format with `vali
   toggles showing the text; a pointer press keeps focus in the text. `revealed(&mut bool)` lets
   the caller control the state; a disabled field disables the button.
 - **3.3** `show_count` shows the text's length after the description (`12/100` against the
-  maximum length, `12` without one), counted as the length rules count it.
+  maximum length, `12` without one), counted as the length rules count it. A number in any of the
+  library's own texts groups its thousands: `1,234/5,000`.

@@ -305,6 +305,11 @@ impl<'a> ChatToolCall<'a> {
     /// Draws the call.
     #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> ToolCallResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> ToolCallResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let data = self.data;

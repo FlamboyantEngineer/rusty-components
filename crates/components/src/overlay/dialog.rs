@@ -962,8 +962,9 @@ fn remembered_height(ctx: &Context, id: Id) -> Option<f32> {
 }
 
 fn remember_height(ctx: &Context, id: Id, height: f32) {
-    if remembered_height(ctx, id).is_none_or(|old| (old - height).abs() > 0.5) {
-        ctx.request_repaint();
+    let old = remembered_height(ctx, id);
+    if old.is_none_or(|old| (old - height).abs() > 0.5) {
+        crate::common::lay_out_again(ctx, old.is_none(), "a dialog's height");
     }
     ctx.data_mut(|data| data.insert_temp(id.with("height"), height));
 }

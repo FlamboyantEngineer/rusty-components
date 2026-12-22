@@ -3,13 +3,21 @@
 use std::{fmt, ops::Range};
 
 use egui::{
-    Color32, CornerRadius, Event, Frame, Id, IdSalt, ImeEvent, Key, Margin, Modifiers, Rect,
-    Response, Sense, Stroke, Ui, WidgetInfo, accesskit, accesskit::Role, vec2,
+    Color32, CornerRadius, Frame, Id, IdSalt, Key, Margin, Modifiers, Rect, Response, Sense,
+    Stroke, Ui, WidgetInfo, accesskit, accesskit::Role, vec2,
 };
 use rusty_theme::{Size, Theme};
 
 use super::{DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathPreview, MathRenderer, MathStatus};
-use crate::{TextField, common::memory::recall, strings, text_field::TextFieldResponse};
+use crate::{
+    TextField,
+    common::{
+        keys::{CommitRule, commit_keys, has_or_had_focus},
+        memory::recall,
+    },
+    strings,
+    text_field::TextFieldResponse,
+};
 
 /// What a math field did this frame.
 pub struct MathFieldResponse {
@@ -195,21 +203,10 @@ impl<'a> MathField<'a> {
         // The submit and cancel keys, read before the editor sees them; a key that confirms an
         // input method candidate is the input method's.
         let mut submit = false;
-        let mut escape = false;
-        ui.input(|input| {
-            for event in &input.events {
-                match event {
-                    Event::Ime(ImeEvent::Preedit { text, .. }) => kept.composing = !text.is_empty(),
-                    Event::Ime(ImeEvent::Commit(_)) => kept.composing = false,
-                    Event::Key {
-                        key: Key::Escape,
-                        pressed: true,
-                        ..
-                    } if !kept.composing => escape = true,
-                    _ => {}
-                }
-            }
-        });
+        let reads_keys = kept
+            .control
+            .is_some_and(|control| has_or_had_focus(ui.ctx(), control));
+        let escape = commit_keys(ui, reads_keys, &mut kept.composing, CommitRule::default()).escape;
         let submit_modifiers = match self.display {
             MathDisplay::Inline => Modifiers::NONE,
             MathDisplay::Display => Modifiers::COMMAND,

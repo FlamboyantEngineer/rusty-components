@@ -11,6 +11,7 @@ Reference: ui-components `specs/NAVIGATION-MENU.md`, `labs/reference/navigation-
   560 px wide. A disabled item refuses presses and hover and its panel stays closed.
 - **1.3** `NavigationLink` is a link: at the top level drawn like a trigger, in a panel as its
   label over a muted description. `current` draws it in the accent ink, underlined.
+  It opens in the same tab, or in a new one with Ctrl or Cmd.
 - **1.4** The chevron turns half a turn as the panel opens and back as it closes, over
   `--ref-duration-fast` (`.ui-navigation-menu__indicator`, [MOTION](MOTION.md)).
 - **1.5** One panel box eases its width and height to the open panel's size over

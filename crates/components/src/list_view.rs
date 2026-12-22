@@ -16,7 +16,7 @@ use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset},
-    fit::{Step, hold_arrows, one_line, step_pressed},
+    fit::{Step, hold_arrows, one_line, step_pressed_with_modifiers},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
 
@@ -454,6 +454,19 @@ impl ListView {
         selection: &mut BTreeSet<String>,
         trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
     ) -> ListViewResponse {
+        crate::common::upright(ui, |ui| {
+            self.show_dyn_upright(ui, entries, selection, trailing)
+        })
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        entries: &[ListViewEntry<'_>],
+        selection: &mut BTreeSet<String>,
+        trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
+    ) -> ListViewResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let lines = flatten(entries);
         let items: Vec<&ListViewItem<'_>> = lines
@@ -464,6 +477,9 @@ impl ListView {
             })
             .collect();
         let mut memory: ViewMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        if memory.focused.is_some() {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+        }
         if memory.stop.is_none() {
             memory.stop = items
                 .iter()
@@ -766,7 +782,8 @@ impl ListView {
             (false, false, true) => Sense::CLICK | Sense::DRAG,
             (false, false, false) => Sense::CLICK,
         };
-        let response = ui.interact(rect, row_id, sense);
+        let response = crate::common::press::once(ui.interact(rect, row_id, sense));
+        let response = crate::common::drag::primary(response);
         let selectable = self.selection_mode != SelectionMode::None;
         crate::common::access::widget_info(&response, &|| {
             let name = item.content.name();
@@ -860,10 +877,8 @@ impl ListView {
         } else {
             0.0
         };
-        if (measured - trail_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(trail_key, measured));
-            ui.ctx().request_repaint();
-        }
+        let reason = "a list view row's trailing width";
+        crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         ui.allocate_rect(rect, Sense::hover());
         // Paint.
         if ui.is_rect_visible(rect) {
@@ -914,7 +929,7 @@ impl ListView {
         if response.has_focus() {
             pass.focused = Some(item.key.to_string());
             hold_arrows(ui, &response);
-            if let Some(step) = step_pressed(ui, true, false) {
+            if let Some(step) = step_pressed_with_modifiers(ui, true, false) {
                 pass.step = Some((index, step));
             }
             let (enter, space, right) = ui.input(|input| {
@@ -1118,7 +1133,7 @@ impl ListView {
     /// Runs a row's action: follows its URL or reports it.
     fn act(&self, ui: &Ui, pass: &mut Pass<'_>, item: &ListViewItem<'_>) {
         if let Some(url) = &item.url {
-            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+            crate::common::press::follow(ui, url);
             pass.action = Some(item.key.to_string());
         } else if self.actions {
             pass.action = Some(item.key.to_string());

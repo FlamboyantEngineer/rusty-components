@@ -28,7 +28,7 @@ pub(crate) fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, the
 fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
     let id = ui.scope_id().with(("rc-sibling", kind));
     let pass = ui.ctx().cumulative_pass_nr();
-    let last: Option<(u64, egui::Pos2)> = ui.data(|data| data.get_temp(id));
+    let last: Option<(u64, egui::Pos2)> = crate::common::memory::recall_drawn(ui.ctx(), id);
     if ui.layout().main_dir() == egui::Direction::LeftToRight
         && last.is_some_and(|(at_pass, at)| at_pass == pass && at == ui.cursor().min)
     {
@@ -40,7 +40,7 @@ fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
 fn note_sibling(ui: &mut Ui, kind: &'static str) {
     let id = ui.scope_id().with(("rc-sibling", kind));
     let at = (ui.ctx().cumulative_pass_nr(), ui.cursor().min);
-    ui.data_mut(|data| data.insert_temp(id, at));
+    crate::common::memory::keep_drawn(ui.ctx(), id, at);
 }
 
 /// Allocates a mark-then-label row as tall as a control of `size` and paints the label.
@@ -63,6 +63,7 @@ fn mark_row(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    let response = crate::common::press::once(response);
     let mark_rect = Rect::from_min_size(pos2(rect.min.x, rect.center().y - mark.y / 2.0), mark);
     if has_label && ui.is_rect_visible(rect) {
         let color = if ui.is_enabled() {
@@ -614,7 +615,7 @@ fn segmented_core(
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let selected = selected_index == Some(index);
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())

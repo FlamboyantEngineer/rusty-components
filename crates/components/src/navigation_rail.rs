@@ -210,7 +210,7 @@ impl RailUi<'_> {
         let (rect, _) = self
             .ui
             .allocate_exact_size(vec2(width, 32.0), Sense::hover()); // min-height: 32px
-        let response = self.ui.interact(rect, id, Sense::click());
+        let response = crate::common::press::once(self.ui.interact(rect, id, Sense::click()));
         self.order.push(id);
         let count_text = count.and_then(rail_count_text);
         let name = match &count_text {

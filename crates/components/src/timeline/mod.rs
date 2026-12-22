@@ -705,7 +705,7 @@ impl<'a> Timeline<'a> {
                     } else {
                         Sense::click()
                     };
-                    let response = ui.interact(rect, item_id, sense);
+                    let response = crate::common::drag::primary(ui.interact(rect, item_id, sense));
                     let selected = self
                         .selection
                         .as_ref()
@@ -748,8 +748,9 @@ impl<'a> Timeline<'a> {
                                 ),
                             ),
                         ] {
-                            let handle_response = ui
-                                .interact(handle, item_id.with(edge as u8), Sense::DRAG)
+                            let handle_response =
+                                ui.interact(handle, item_id.with(edge as u8), Sense::DRAG);
+                            let handle_response = crate::common::drag::primary(handle_response)
                                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
                             if response.hovered() || handle_response.hovered() {
                                 painter.rect_filled(
@@ -777,7 +778,7 @@ impl<'a> Timeline<'a> {
                     if (movable || edge != Edge::Body)
                         && (drag_response.drag_started() || drag_response.dragged())
                     {
-                        let press = ui.input(|input| input.pointer.press_origin());
+                        let press = crate::common::drag::origin(&drag_response);
                         let now = ui.input(|input| input.pointer.interact_pos());
                         if let (Some(press), Some(now)) = (press, now) {
                             let travel = now.x - press.x;

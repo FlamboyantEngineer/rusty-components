@@ -15,6 +15,9 @@ use crate::{
     feedback::{EmptyState, EmptyVariant},
 };
 
+/// ui-components' outline pauses half a second (RC-OUTLINE-5.1).
+const TYPEAHEAD_SECONDS: f64 = 0.5;
+
 /// A heading in document order: what the outline links to and how deep it sits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlineHeading {
@@ -510,6 +513,7 @@ impl<'a> Outline<'a> {
         });
         if let Some(focused) = focused {
             crate::fit::hold_arrows_of(ui, link_id(focused));
+            state.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
             let place = visible
                 .iter()
                 .position(|index| *index == focused)
@@ -690,8 +694,7 @@ impl<'a> Outline<'a> {
             .typeahead
             .step(
                 ui,
-                // ui-components' outline pauses half a second (RC-OUTLINE-5.1).
-                0.5,
+                TYPEAHEAD_SECONDS,
                 TypeaheadFold::MatchText,
                 place,
                 visible.len(),

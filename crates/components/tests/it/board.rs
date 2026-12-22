@@ -401,3 +401,25 @@ fn collapsing_keeps_cards_and_lanes_name_their_cells() {
     );
     assert_eq!(harness.state().collapses, 2);
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_card() {
+    super::drags::only_the_primary_button_drags(
+        "board",
+        || board(desk()),
+        |harness| {
+            let rect = |label| harness.get_by_role_and_label(Role::Row, label).rect();
+            let to = rect("Pick figs");
+            let to = egui::pos2(to.center().x, to.min.y + 4.0);
+            (rect("Pick plums").center(), to)
+        },
+        |harness| format!("{:?}", harness.state().moves),
+    );
+}
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame("Board", &mut board(desk()));
+}

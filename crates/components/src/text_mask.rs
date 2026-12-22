@@ -308,6 +308,35 @@ impl TextMask {
         }
     }
 
+    /// The raw value and caret (in characters) after Backspace (`forward` false) or Delete removed
+    /// the character at a collapsed caret, unless that would drop one it did not touch.
+    pub fn delete_at(&self, text: &str, caret: usize, forward: bool) -> (String, usize) {
+        let characters: Vec<char> = text.chars().collect();
+        let index = if forward {
+            Some(caret)
+        } else {
+            caret.checked_sub(1)
+        };
+        let Some(index) = index.filter(|index| *index < characters.len()) else {
+            return (self.unmask(text), caret);
+        };
+        let before: String = characters[..index].iter().collect();
+        let removed = characters[index].to_string();
+        let after: String = characters[index + 1..].iter().collect();
+        let edit = MaskEdit {
+            before: &before,
+            removed: &removed,
+            inserted: "",
+            after: &after,
+        };
+        if self.drops_kept(&edit) {
+            return (self.unmask(text), caret);
+        }
+        let raw = self.unmask(&format!("{before}{after}"));
+        let caret = self.caret_after(&raw, self.count(&before));
+        (raw, caret)
+    }
+
     /// Where the caret goes in the formatted text of `raw` to stay after `accepted` of its
     /// characters: just after that slot character, or at the start.
     pub fn caret_after(&self, raw: &str, accepted: usize) -> usize {

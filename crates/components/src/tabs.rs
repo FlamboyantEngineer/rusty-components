@@ -524,7 +524,8 @@ impl Strip<'_> {
                         (true, false) => Sense::click(),
                         (true, true) => Sense::click_and_drag(),
                     };
-                    let response = ui.interact(rect, id, sense);
+                    let response = crate::common::press::once(ui.interact(rect, id, sense));
+                    let response = crate::common::drag::primary(response);
                     let selected = selected_index == Some(index);
                     crate::common::access::widget_info(&response, &|| {
                         WidgetInfo::selected(Role::Tab, enabled, selected, label_text.text())

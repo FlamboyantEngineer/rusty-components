@@ -319,6 +319,7 @@ impl Calendar<'_> {
             let selected = (low <= date && date <= high) || self.set.contains(&date);
             let end = date == low || date == high;
             let name = day_name(date);
+            crate::common::reveal_focus(&response);
             response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, &name));
             if response.hovered() && enabled {
                 shown.hovered = Some(date);

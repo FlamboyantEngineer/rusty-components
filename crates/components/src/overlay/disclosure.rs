@@ -109,6 +109,15 @@ impl<'a> Disclosure<'a> {
 
     /// Draws the disclosure, its panel holding `content` while expanded or animating.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> DisclosureResponse<R> {
+        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut Ui) -> R,
+    ) -> DisclosureResponse<R> {
         let id = ui.make_persistent_id(self.id);
         let state_id = id.with("expanded");
         let mut expanded = match &self.expanded {
@@ -192,7 +201,7 @@ fn trigger(
             Sense::hover()
         };
         let (_, rect) = ui.allocate_space(vec2(width, height));
-        let response = ui.interact(rect, id.with("trigger"), sense);
+        let response = crate::common::press::once(ui.interact(rect, id.with("trigger"), sense));
         let painter = ui.painter_at(rect);
         let corner = rusty_theme::radius(tokens.radius_sm);
         if enabled && response.is_pointer_button_down_on() {
@@ -374,6 +383,11 @@ impl<'a> Accordion<'a> {
 
     /// Draws the group; `content` adds its disclosures with [`AccordionUi::item`].
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
+        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id);
         let keys_id = id.with("keys");

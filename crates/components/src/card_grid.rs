@@ -57,6 +57,8 @@ pub struct CardGridResponse {
 struct GridMemory {
     stop: Option<String>,
     pending_focus: Option<String>,
+    /// A card had focus last frame.
+    focused: bool,
     typeahead: Typeahead,
 }
 
@@ -153,6 +155,19 @@ impl CardGrid {
         selection: &mut BTreeSet<String>,
         content: &mut dyn FnMut(&mut Ui, &CardGridItem, CardGridSlot),
     ) -> CardGridResponse {
+        crate::common::upright(ui, |ui| {
+            self.show_dyn_upright(ui, items, selection, content)
+        })
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        items: &[CardGridItem],
+        selection: &mut BTreeSet<String>,
+        content: &mut dyn FnMut(&mut Ui, &CardGridItem, CardGridSlot),
+    ) -> CardGridResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: GridMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
@@ -166,6 +181,9 @@ impl CardGrid {
                 .iter()
                 .find(|item| usable(&item.key))
                 .map(|item| item.key.clone());
+        }
+        if memory.focused {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
         }
         let width = ui.available_width();
         let columns = self.columns(width);
@@ -197,7 +215,7 @@ impl CardGrid {
                     (true, true) => Sense::click(),
                     (true, false) => Sense::CLICK,
                 };
-                let response = ui.interact(cell, item_id, sense);
+                let response = crate::common::press::once(ui.interact(cell, item_id, sense));
                 let selected = selection.contains(&item.key);
                 let text = item.text_value.clone();
                 crate::common::access::widget_info(&response, &|| {
@@ -291,14 +309,13 @@ impl CardGrid {
                     }
                 }
             }
-            if (row_height - last_height).abs() > 0.5 {
-                ui.data_mut(|data| data.insert_temp(heights_key, row_height));
-                ui.ctx().request_repaint();
-            }
+            let reason = "a card grid row's height";
+            crate::common::keep_size(ui, heights_key, last_height, row_height, reason);
             y += row_height + self.gap;
         }
         let used = Rect::from_min_max(top, pos2(top.x + width, (y - self.gap).max(top.y)));
         let response = ui.allocate_rect(used, Sense::hover());
+        memory.focused = focused.is_some();
         // Arrow keys in two dimensions, Home and End, typeahead (RC-CARD-5.1).
         if let Some(from) = focused {
             let count = items.len();
@@ -308,10 +325,12 @@ impl CardGrid {
                 Some(Key::ArrowDown) => (from + columns..count)
                     .step_by(columns)
                     .find(|&i| usable(&items[i].key)),
-                Some(Key::ArrowUp) => (0..=from.saturating_sub(columns))
-                    .rev()
-                    .step_by(columns)
-                    .find(|&i| i < from && usable(&items[i].key)),
+                Some(Key::ArrowUp) => from.checked_sub(columns).and_then(|above| {
+                    (0..=above)
+                        .rev()
+                        .step_by(columns)
+                        .find(|&i| usable(&items[i].key))
+                }),
                 Some(Key::Home) => (0..count).find(|&i| usable(&items[i].key)),
                 Some(Key::End) => (0..count).rev().find(|&i| usable(&items[i].key)),
                 _ => None,

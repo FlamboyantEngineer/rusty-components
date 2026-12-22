@@ -190,7 +190,8 @@ impl<'a> Carousel<'a> {
         self
     }
 
-    /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4).
+    /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
+    /// when the egui style's `animation_time` is 0.
     pub fn reduced_motion(mut self, reduced: bool) -> Self {
         self.reduced_motion = reduced;
         self
@@ -210,7 +211,16 @@ impl<'a> Carousel<'a> {
 
     /// Shows the carousel; `slide` draws the content of the slide it is given.
     #[allow(clippy::too_many_lines)] // controls, viewport, swipe, rotation and pickers in order
-    pub fn show(mut self, ui: &mut Ui, mut slide: impl FnMut(&mut Ui, usize)) -> CarouselResponse {
+    pub fn show(self, ui: &mut Ui, slide: impl FnMut(&mut Ui, usize)) -> CarouselResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, slide))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        mut self,
+        ui: &mut Ui,
+        mut slide: impl FnMut(&mut Ui, usize),
+    ) -> CarouselResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -236,7 +246,9 @@ impl<'a> Carousel<'a> {
             .min(last);
         let before = index;
         let several = count > per_page;
-        let rotating_wanted = state.rotating.unwrap_or(!self.reduced_motion);
+        let rotating_wanted = state
+            .rotating
+            .unwrap_or(!self.reduced_motion && !crate::motion::reduced(ui.ctx()));
         let max_width = 120.0 + 240.0 * per_page as f32; // max-width: calc(120px + 240px * per-page)
         let width = ui.available_width().min(max_width);
         let outer = Rect::from_min_size(ui.cursor().min, vec2(width, 0.0));
@@ -374,6 +386,7 @@ impl<'a> Carousel<'a> {
                             Sense::hover()
                         },
                     );
+                    let swipe_response = crate::common::drag::primary(swipe_response);
                     if self.swiping && several {
                         if swipe_response.dragged() {
                             let travel = state.swipe.unwrap_or(0.0) + swipe_response.drag_delta().x;
@@ -478,7 +491,12 @@ impl<'a> Carousel<'a> {
                             }
                         }
                     }
+                    let known = state.height;
                     state.height = tallest.ceil();
+                    if (state.height - known).abs() > 0.5 {
+                        let reason = "a carousel's height";
+                        crate::common::lay_out_again(ui.ctx(), known <= 0.0, reason);
+                    }
                     ui.data_mut(|data| data.insert_temp(id.with("viewport"), viewport));
                     ui.painter().rect_stroke(
                         viewport,

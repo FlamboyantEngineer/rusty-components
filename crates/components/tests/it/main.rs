@@ -5,6 +5,7 @@
 #[cfg(feature = "canvas")]
 mod annotation_layer;
 mod asset_picker;
+mod assistive;
 mod attachment;
 mod attribution;
 #[cfg(feature = "data-views")]
@@ -77,6 +78,7 @@ mod date_time_field;
 mod diagram_canvas;
 mod display;
 mod dock_user_menu;
+mod drags;
 mod editing;
 mod emoji_picker;
 #[cfg(feature = "code")]
@@ -86,7 +88,9 @@ mod facet_list;
 mod file_upload;
 #[cfg(feature = "data-views")]
 mod filter_bar;
+mod first_frame;
 mod floating_toolbar;
+mod focus;
 mod form;
 mod form_layout;
 mod forms;
@@ -124,6 +128,7 @@ mod people_picker;
 mod period_field;
 #[cfg(feature = "data-views")]
 mod pivot_table;
+mod presses;
 mod property_panel;
 #[cfg(feature = "compare")]
 mod redline_compare;
@@ -138,6 +143,7 @@ mod rich_text_blocks;
 mod rich_text_editor;
 #[cfg(feature = "rich-text")]
 mod rich_text_export;
+mod right_to_left;
 mod scroll_collections;
 mod select_field;
 mod settings_dialog;
@@ -158,6 +164,7 @@ mod tabs;
 #[cfg(feature = "compare")]
 mod text_diff;
 mod text_fields;
+mod theme;
 #[cfg(feature = "data-views")]
 mod time_zone_field;
 #[cfg(feature = "data-views")]
@@ -167,5 +174,7 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+#[cfg(feature = "code")]
+mod typing;
 mod widgets;
 mod wizard;

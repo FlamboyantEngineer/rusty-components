@@ -611,6 +611,11 @@ impl<'a> Tree<'a> {
                 .iter()
                 .position(|line| matches!(line, Line::Row { visit, .. } if &visits[*visit].node.id == pending))
         });
+        if let Some(stop) = &memory.stop
+            && ui.memory(|m| m.has_focus(id.with(("row", stop))))
+        {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+        }
         let theme = Theme::of(ui);
         let mut focused_row: Option<usize> = None;
         let mut pass = Pass {
@@ -1080,10 +1085,8 @@ impl<'a> Tree<'a> {
         actions(&mut trail, node);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
-        if (measured - trail_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(trail_key, measured));
-            ui.ctx().request_repaint();
-        }
+        let reason = "a tree row's trailing width";
+        crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         if custom.is_none() {
             let text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
             // The label takes priority. Reserve only the fixed mark and controls.
@@ -1289,6 +1292,8 @@ impl<'a> Tree<'a> {
             Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height() - 6.0));
         let edit_id = row_id.with("rename");
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
+        crate::common::typing::settle_composition(ui.ctx(), edit_id);
+        crate::common::typing::before_edit(ui, edit_id, &rename.draft);
         let output = egui::TextEdit::singleline(&mut rename.draft)
             .id(edit_id)
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))

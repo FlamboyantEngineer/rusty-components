@@ -538,6 +538,7 @@ impl<'a> CodeField<'a> {
         }
 
         // Leaving the field commits; moving between its text and its buttons does not.
+        crate::common::leave_on_press(&response, ui.min_rect());
         let focus_within = response.has_focus()
             || toolbar_focused.get()
             || ui.memory(|memory| memory.has_focus(context.control_id));

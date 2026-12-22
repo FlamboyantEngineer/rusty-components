@@ -320,3 +320,9 @@ fn rules_show_their_messages() {
             .is_some()
     );
 }
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame("ConditionBuilder", &mut builder(tree()));
+}

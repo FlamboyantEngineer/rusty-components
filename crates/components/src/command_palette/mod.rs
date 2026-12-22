@@ -210,12 +210,7 @@ impl<'a> CommandPalette<'a> {
 
         // Keys read against last pass's focus: egui drops focus on Escape before the pass runs.
         let in_search = state.search_focused;
-        let composing = ctx.input(|input| {
-            input
-                .events
-                .iter()
-                .any(|event| matches!(event, egui::Event::Ime(_)))
-        });
+        crate::common::typing::settle_typing(ctx, search_id);
         if let Some(shortcut) = self.shortcut
             && ctx.input_mut(|input| input.consume_shortcut(&shortcut))
         {
@@ -245,7 +240,7 @@ impl<'a> CommandPalette<'a> {
             state.highlight = enabled.first().map(|id| (*id).to_owned());
             state.highlight_for = Some(state.query.clone());
         }
-        if in_search && !composing {
+        if in_search {
             let step = ctx.input_mut(|input| {
                 if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
                     Some(true)
@@ -283,7 +278,7 @@ impl<'a> CommandPalette<'a> {
                 back = true;
             }
         }
-        if close.is_none() && !composing && take_escape(ctx, id) {
+        if close.is_none() && take_escape(ctx, id) {
             // RC-COMMAND-PALETTE-2.3, 2.8: Escape clears the text, then leaves an inner page,
             // then closes.
             if !state.query.is_empty() {
@@ -505,6 +500,7 @@ fn search_row(
         let line = crate::common::edit_line(ui, &font);
         let margin = ((height - line) / 2.0).max(0.0);
         let hint = crate::common::placeholder(ui, placeholder, &font, theme.muted());
+        crate::common::typing::before_edit(ui, search_id, &state.query);
         let edit = TextEdit::singleline(&mut state.query)
             .id(search_id)
             .frame(Frame::NONE)

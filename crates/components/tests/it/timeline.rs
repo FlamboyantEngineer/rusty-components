@@ -443,3 +443,18 @@ fn the_table_view_shares_the_selection() {
         "the chart shows the table's selection"
     );
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_bar() {
+    super::drags::only_the_primary_button_drags(
+        "timeline",
+        || timeline(plan()),
+        |harness| {
+            let bar = harness.get_by_role_and_label(Role::Button, "Interviews");
+            let from = bar.rect().center();
+            (from, from + egui::vec2(64.0, 0.0))
+        },
+        |harness| format!("{:?}", days(harness, "interviews")),
+    );
+}

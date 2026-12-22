@@ -604,7 +604,12 @@ impl<'a> MessageComposer<'a> {
 
     /// Shows the composer.
     #[allow(clippy::too_many_lines)]
-    pub fn show(mut self, ui: &mut Ui) -> MessageComposerResponse {
+    pub fn show(self, ui: &mut Ui) -> MessageComposerResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> MessageComposerResponse {
         crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
         let control_id = self.input_id.unwrap_or_else(|| id.with("text"));
@@ -944,6 +949,7 @@ impl<'a> MessageComposer<'a> {
                             let behind = ui.painter().add(Shape::Noop);
                             let hint =
                                 crate::common::placeholder(ui, &placeholder, &font, theme.muted());
+                            crate::common::typing::before_edit(ui, control_id, &text);
                             let mut edit = TextEdit::multiline(&mut text)
                                 .id(control_id)
                                 .frame(egui::Frame::NONE)
@@ -980,6 +986,7 @@ impl<'a> MessageComposer<'a> {
                 })
                 .inner
         };
+        crate::common::reveal_focus(&input);
         let text_focused = input.has_focus();
 
         // An edit that cut into a pill takes the whole pill, announced (RC-MESSAGE-COMPOSER-4.3);
@@ -1225,8 +1232,9 @@ impl<'a> MessageComposer<'a> {
         }
         let end_width = end_ui.min_rect().width();
         if (end_width - memory.end_width).abs() > 0.5 {
+            let first = memory.end_width <= 0.0;
             memory.end_width = end_width;
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), first, "a message composer's end controls");
         }
         memory.host_menu = controls.placed_menu;
         let content_width = start_width + GAP + end_width;

@@ -263,6 +263,8 @@ struct Memory {
     collapsed_lanes: BTreeSet<String>,
     /// Each card's measured height.
     heights: HashMap<String, f32>,
+    /// How much taller the cell's cards measured this pass than they were drawn.
+    grown: f32,
     /// Each lane's measured cell height.
     rows: HashMap<usize, f32>,
     /// Each cell's tab stop: the card last focused there.
@@ -301,7 +303,16 @@ struct Landing {
 impl<T> Board<'_, T> {
     /// Shows the board, drawing each card's content with `card(ui, item, collapsed)`.
     #[allow(clippy::too_many_lines)] // One pass over headers, lanes and cells.
-    pub fn show(mut self, ui: &mut Ui, mut card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
+    pub fn show(self, ui: &mut Ui, card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, card))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        mut self,
+        ui: &mut Ui,
+        mut card: impl FnMut(&mut Ui, &T, bool),
+    ) -> BoardResponse {
         let id = ui.make_persistent_id(("board", &self.label));
         let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
         if !memory.seeded {
@@ -376,7 +387,7 @@ impl<T> Board<'_, T> {
             memory.column_drag = None;
         }
         let pointer = ui.input(|input| input.pointer.interact_pos());
-        let released = ui.input(|input| input.pointer.any_released());
+        let released = ui.input(|input| input.pointer.primary_released());
         for drag in [&mut memory.drag, &mut memory.column_drag]
             .into_iter()
             .flatten()
@@ -499,6 +510,7 @@ impl<T> Board<'_, T> {
                             .filter(|key| cell.iter().any(|index| keys[*index] == **key))
                             .cloned()
                             .or_else(|| cell.first().map(|index| keys[*index].clone()));
+                        memory.grown = 0.0;
                         for (position, item_index) in lane_cells[column_index].iter().enumerate() {
                             let key = &keys[*item_index];
                             let item = &self.items[*item_index];
@@ -556,7 +568,8 @@ impl<T> Board<'_, T> {
                             }
                         }
                         cell_ui.add_space(4.0);
-                        tallest = tallest.max(cell_ui.min_rect().height());
+                        // By the heights the cards measured this pass, not the ones drawn.
+                        tallest = tallest.max(cell_ui.min_rect().height() + memory.grown);
                         // Where a dragged card would land (RC-BOARD-2.2).
                         if let Some(landing) = &landing
                             && landing.lane == lane_index
@@ -583,8 +596,8 @@ impl<T> Board<'_, T> {
                         }
                     }
                     if (tallest - height).abs() > 0.5 {
-                        memory.rows.insert(lane_index, tallest);
-                        ui.ctx().request_repaint();
+                        let first = memory.rows.insert(lane_index, tallest).is_none();
+                        crate::common::lay_out_again(ui.ctx(), first, "a board lane's height");
                     }
                     if let Some(lane) = lane {
                         let rect = Rect::from_min_max(
@@ -787,6 +800,7 @@ impl<T> Board<'_, T> {
                 out,
                 memory,
             );
+            let response = crate::common::drag::primary(response);
             if self.column_moves && response.drag_started() {
                 memory.column_drag = Some(Drag {
                     key: column.id.clone(),
@@ -803,9 +817,8 @@ impl<T> Board<'_, T> {
                     memory.focus_column = None;
                 }
                 if handle.drag_started() {
-                    let origin = ui
-                        .input(|input| input.pointer.press_origin())
-                        .unwrap_or(handle.rect.center());
+                    let origin =
+                        crate::common::drag::origin(&handle).unwrap_or(handle.rect.center());
                     memory.column_drag = Some(Drag {
                         key: column.id.clone(),
                         origin,
@@ -933,7 +946,8 @@ impl<T> Board<'_, T> {
         let tokens = theme.tokens;
         let key = place.key;
         let width = ui.available_width();
-        let height = memory.heights.get(key).copied().unwrap_or(CARD_ESTIMATE);
+        let known = memory.heights.get(key).copied();
+        let height = known.unwrap_or(CARD_ESTIMATE);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let card_id = id.with(("card", key));
         let mut sense = if place.current {
@@ -944,7 +958,7 @@ impl<T> Board<'_, T> {
         if self.reorder && !self.handle_drag {
             sense |= Sense::DRAG;
         }
-        let response = ui.interact(rect, card_id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, card_id, sense));
         // A card that is not its cell's tab stop still takes focus asked for by assistive
         // technology, becoming the tab stop.
         if !place.current
@@ -1034,13 +1048,14 @@ impl<T> Board<'_, T> {
         };
         if (measured - height).abs() > 0.5 {
             memory.heights.insert(key.to_owned(), measured);
+            memory.grown += measured - height;
             // Forget the heights of cards the board no longer holds, so the map stays bounded.
             if memory.heights.len() > place.keys.len() {
                 let kept: std::collections::HashSet<&str> =
                     place.keys.iter().map(String::as_str).collect();
                 memory.heights.retain(|key, _| kept.contains(key.as_str()));
             }
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), known.is_none(), "a board card's height");
         }
         if focus_visible(&response) {
             paint_focus_inset(ui.painter(), rect, radius, theme);
@@ -1051,9 +1066,7 @@ impl<T> Board<'_, T> {
         for source in sources.into_iter().flatten() {
             let from_card = source.id == response.id;
             if self.reorder && (!from_card || !self.handle_drag) && source.drag_started() {
-                let origin = ui
-                    .input(|input| input.pointer.press_origin())
-                    .unwrap_or(rect.center());
+                let origin = crate::common::drag::origin(source).unwrap_or(rect.center());
                 memory.drag = Some(Drag {
                     key: key.to_owned(),
                     origin,

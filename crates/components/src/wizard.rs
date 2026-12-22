@@ -235,6 +235,15 @@ impl<'a> Wizard<'a> {
     /// The body of [`Self::show`], compiled once.
     #[allow(clippy::too_many_lines)]
     fn show_dyn(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui, &WizardStep),
+    ) -> WizardResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
         mut self,
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui, &WizardStep),

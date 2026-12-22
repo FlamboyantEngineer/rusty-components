@@ -411,7 +411,12 @@ impl Events {
 impl Combobox<'_> {
     /// Draws the combobox and its open list.
     #[allow(clippy::too_many_lines)]
-    pub fn show(mut self, ui: &mut Ui) -> ComboboxResponse {
+    pub fn show(self, ui: &mut Ui) -> ComboboxResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ComboboxResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
@@ -467,6 +472,7 @@ impl Combobox<'_> {
         }
 
         let focused_before = memory.focused;
+        crate::common::typing::settle_typing(ui.ctx(), input_id);
         let has_focus = ui.memory(|m| m.has_focus(input_id));
         // Egui drops focus on Escape before widgets run: keep it in the input.
         let escape = focused_before && ui.input(|input| input.key_pressed(Key::Escape));
@@ -634,6 +640,7 @@ impl Combobox<'_> {
             theme.muted()
         };
         let before = text.clone();
+        crate::common::typing::before_edit(&entry, input_id, &text);
         let mut edit = TextEdit::singleline(&mut text)
             .id(input_id)
             .frame(egui::Frame::NONE)
@@ -655,6 +662,7 @@ impl Combobox<'_> {
         }
         let output = edit.show(&mut entry);
         let response = output.response.response.clone();
+        crate::common::reveal_focus(&response);
         let entry_height = entry.min_rect().height();
         let typed = response.changed() && text != before;
 

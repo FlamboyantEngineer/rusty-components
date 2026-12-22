@@ -111,6 +111,18 @@ impl OverflowList {
         ui: &mut Ui,
         items: &[T],
         key: impl Fn(&T) -> K,
+        item: impl FnMut(&mut Ui, &T, usize),
+        overflow: impl FnOnce(&mut Ui, &[&T]),
+    ) -> OverflowResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui, items, key, item, overflow))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<T, K: Hash + std::fmt::Debug>(
+        self,
+        ui: &mut Ui,
+        items: &[T],
+        key: impl Fn(&T) -> K,
         mut item: impl FnMut(&mut Ui, &T, usize),
         overflow: impl FnOnce(&mut Ui, &[&T]),
     ) -> OverflowResponse {

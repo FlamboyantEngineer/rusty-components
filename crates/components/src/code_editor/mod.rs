@@ -355,7 +355,12 @@ impl<'a> CodeEditor<'a> {
             .inner
     }
 
-    fn show_inner(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
+    fn show_inner(self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
+        crate::common::upright(ui, |ui| self.show_inner_upright(ui, enabled))
+    }
+
+    /// [`Self::show_inner`] in a layout that runs down from the top left.
+    fn show_inner_upright(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
         let theme = Theme::of(ui);
         let (id, text_id) = self.ids.unwrap_or_else(|| {
             let id = match (&self.id_salt, &self.label) {
@@ -377,8 +382,12 @@ impl<'a> CodeEditor<'a> {
         if memory.hash != Some(hash) {
             // Replaced from outside: the closers the editor inserted are forgotten.
             memory.closers.clear();
+            if memory.hash.is_some() {
+                crate::common::typing::forget_undo(ui.ctx(), text_id);
+            }
         }
 
+        crate::common::typing::settle_typing(ui.ctx(), text_id);
         let focused = ui.memory(|m| m.has_focus(text_id));
         if !focused {
             memory.escaped = false;
@@ -591,6 +600,7 @@ impl<'a> CodeEditor<'a> {
             }
         }
 
+        crate::common::reveal_focus_at(&response, surface);
         if gutter_width > 0.0 {
             let gutter = Rect::from_min_size(surface.min, vec2(gutter_width, surface.height()));
             paint::gutter(
@@ -896,6 +906,7 @@ impl<'a> CodeEditor<'a> {
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
         );
+        crate::common::typing::before_edit(ui, text_id, self.value);
         if !self.multiline {
             let output = if self.read_only {
                 let mut view = self.value.as_str();

@@ -168,3 +168,12 @@ fn colours_tokens_by_type() {
     assert_eq!(style("42"), Some((warning, false)));
     assert_eq!(style("7"), Some((warning, false)));
 }
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame(
+        "CodeBlock",
+        &mut harness(|code| CodeBlock::new(code).language("rust"), "fn a() {}"),
+    );
+}

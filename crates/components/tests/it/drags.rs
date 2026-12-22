@@ -1,0 +1,263 @@
+//! Only the primary button drags, and nothing the other buttons do disturbs it (specs/FOCUS.md).
+
+use std::collections::BTreeSet;
+
+use egui::{Event, Modifiers, PointerButton, Pos2, Role, Ui, pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    Carousel, ColorField, DockPane, DockPanel, DragTrigger, ListView, ListViewItem, Orientation,
+    Pane, ResizeHandle, SplitView, Tabs, ZoomControl,
+};
+
+/// Which buttons drag.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hand {
+    Only(PointerButton),
+    /// The primary one, with a press and a release of the secondary one on the way.
+    Interrupted,
+}
+
+fn send<S>(harness: &mut Harness<'_, S>, event: Event) {
+    harness.input_mut().events.push(event);
+    harness.step();
+}
+
+fn button<S>(harness: &mut Harness<'_, S>, pos: Pos2, button: PointerButton, pressed: bool) {
+    let event = Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    send(harness, event);
+}
+
+fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, hand: Hand) {
+    let main = match hand {
+        Hand::Only(button) => button,
+        Hand::Interrupted => PointerButton::Primary,
+    };
+    send(harness, Event::PointerMoved(from));
+    button(harness, from, main, true);
+    for step in 1..=6 {
+        let at = from + (to - from) * (step as f32 / 6.0);
+        send(harness, Event::PointerMoved(at));
+        if hand == Hand::Interrupted && step == 3 {
+            button(harness, at, PointerButton::Secondary, true);
+        }
+        if hand == Hand::Interrupted && step == 4 {
+            button(harness, at, PointerButton::Secondary, false);
+        }
+    }
+    button(harness, to, main, false);
+    harness.run_steps(2);
+}
+
+/// Drags on fresh harnesses of `make` between the `spots`: the primary button changes what `read`
+/// reports, the others leave it, and a second button in mid-drag makes no difference.
+#[track_caller]
+pub(super) fn only_the_primary_button_drags<S>(
+    name: &str,
+    make: impl Fn() -> Harness<'static, S>,
+    spots: impl Fn(&Harness<'static, S>) -> (Pos2, Pos2),
+    read: impl Fn(&Harness<'static, S>) -> String,
+) {
+    let after = |hand: Option<Hand>| {
+        let mut harness = make();
+        harness.run_steps(4);
+        if let Some(hand) = hand {
+            let (from, to) = spots(&harness);
+            drag(&mut harness, from, to, hand);
+        }
+        read(&harness)
+    };
+    let before = after(None);
+    let dragged = after(Some(Hand::Only(PointerButton::Primary)));
+    assert_ne!(dragged, before, "{name}: the primary button drags");
+    for other in [PointerButton::Secondary, PointerButton::Middle] {
+        let left = after(Some(Hand::Only(other)));
+        assert_eq!(left, before, "{name}: {other:?} drags nothing");
+    }
+    let interrupted = after(Some(Hand::Interrupted));
+    assert_eq!(interrupted, dragged, "{name}: a second button in mid-drag");
+}
+
+fn page<S: 'static>(state: S, show: fn(&mut Ui, &mut S)) -> Harness<'static, S> {
+    Harness::builder()
+        .with_size(vec2(800.0, 500.0))
+        .build_ui_state(show, state)
+}
+
+fn center<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Pos2 {
+    harness.get_by_role_and_label(role, label).rect().center()
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_tab() {
+    only_the_primary_button_drags(
+        "tabs",
+        || {
+            page(Vec::<String>::new(), |ui, moves| {
+                let mut current = "a";
+                let tabs = [("a", "First"), ("b", "Second"), ("c", "Third")];
+                let out = Tabs::new(&mut current, tabs.to_vec())
+                    .reorder(true)
+                    .show(ui);
+                moves.extend(out.moved.map(|moved| format!("{moved:?}")));
+            })
+        },
+        |harness| {
+            let to = harness.get_by_role_and_label(Role::Tab, "Third").rect();
+            let to = pos2(to.right() - 4.0, to.center().y);
+            (center(harness, Role::Tab, "First"), to)
+        },
+        |harness| harness.state().join(" "),
+    );
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_row() {
+    only_the_primary_button_drags(
+        "list view",
+        || {
+            page(Vec::<String>::new(), |ui, moves| {
+                let entries =
+                    ["First", "Second", "Third"].map(|name| ListViewItem::new(name, name).into());
+                let out = ListView::new("list").reorder(Some(DragTrigger::Row)).show(
+                    ui,
+                    &entries,
+                    &mut BTreeSet::new(),
+                    |_, _| (),
+                );
+                moves.extend(out.moved.map(|moved| format!("{moved:?}")));
+            })
+        },
+        |harness| {
+            let to = harness.get_by_role_and_label(Role::Row, "First").rect();
+            let to = pos2(to.center().x, to.top() + 2.0);
+            (center(harness, Role::Row, "Third"), to)
+        },
+        |harness| harness.state().join(" "),
+    );
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_separator() {
+    only_the_primary_button_drags(
+        "resize handle",
+        || {
+            page(200.0_f32, |ui, value| {
+                ui.add(ResizeHandle::new(value, Orientation::Horizontal).range(100.0..=600.0));
+            })
+        },
+        |harness| {
+            let from = center(harness, Role::Splitter, "Resize");
+            (from, from + vec2(80.0, 0.0))
+        },
+        |harness| format!("{:.1}", harness.state()),
+    );
+    only_the_primary_button_drags(
+        "split view",
+        || {
+            page(String::new(), |ui, sizes| {
+                let state = SplitView::new("drags")
+                    .pane(Pane::percent("nav"))
+                    .pane(Pane::percent("main"))
+                    .show(ui, |ui, pane| {
+                        ui.label(pane);
+                    })
+                    .state;
+                *sizes = format!("{:.1?}", state.size_of("nav"));
+            })
+        },
+        |harness| {
+            let from = center(harness, Role::Splitter, "Resize nav and main");
+            (from, from + vec2(80.0, 0.0))
+        },
+        |harness| harness.state().clone(),
+    );
+    only_the_primary_button_drags(
+        "dock panel",
+        || {
+            page(String::new(), |ui, size| {
+                let out = DockPanel::new("drags", "Details")
+                    .pane(DockPane::new("properties", "Properties"))
+                    .show(ui, |_| ());
+                *size = format!("{:.1}", out.state.size);
+            })
+        },
+        |harness| {
+            let from = center(harness, Role::Splitter, "Resize Details");
+            (from, from + vec2(40.0, 0.0))
+        },
+        |harness| harness.state().clone(),
+    );
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_sets_a_slider() {
+    only_the_primary_button_drags(
+        "zoom control",
+        || {
+            page(100.0, |ui, zoom| {
+                ZoomControl::new(zoom).show(ui);
+            })
+        },
+        |harness| {
+            let slider = harness
+                .get_by_role_and_label(Role::Slider, "Zoom level")
+                .rect();
+            let to = pos2(slider.right() - 2.0, slider.center().y);
+            (slider.center(), to)
+        },
+        |harness| format!("{:.1}", harness.state()),
+    );
+    only_the_primary_button_drags(
+        "color",
+        || {
+            let mut harness = page(Some("#4d79ff".to_owned()), |ui, color| {
+                ColorField::new("Accent", color).show(ui);
+            });
+            harness.run();
+            harness
+                .get_by_role_and_label(Role::Button, "Accent")
+                .click();
+            harness.run();
+            harness
+        },
+        |harness| {
+            let from = center(harness, Role::Slider, "Hue");
+            (from, from + vec2(40.0, 0.0))
+        },
+        |harness| format!("{:?}", harness.state()),
+    );
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_turns_a_carousel() {
+    only_the_primary_button_drags(
+        "carousel",
+        || {
+            page(0_usize, |ui, index| {
+                Carousel::new("carousel", "Pictures", 3)
+                    .index(index)
+                    .swiping(true)
+                    .show(ui, |ui, index| {
+                        ui.label(format!("Slide {index}"));
+                        ui.allocate_space(vec2(100.0, 100.0));
+                    });
+            })
+        },
+        |harness| {
+            let slide = harness.get_by_label("Slide 0").rect();
+            let from = slide.left_top() + vec2(300.0, 60.0);
+            (from, from - vec2(120.0, 0.0))
+        },
+        |harness| harness.state().to_string(),
+    );
+}

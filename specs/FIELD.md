@@ -60,3 +60,23 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **3.4** The message shows under the control in the danger color while invalid, the warning
   color while warning, muted italic while pending; it describes the control, which is marked
   invalid while the field is.
+
+## RC-FIELD-6 Typing
+
+- **6.1** Keys act in the order they were pressed, however many one frame brings: a field that
+  reads Enter or the arrow keys against its text (the number, select and combobox fields, the
+  command palette, the code editor and the expression field) reads them after the letters typed
+  before them, and before those typed after.
+- **6.2** While an input method composes in a field, Enter, Escape, Tab and the arrow keys are the
+  input method's. A composition left unfinished ends when focus leaves the field, and holds no
+  key of any other field.
+- **6.3** The caret stays inside the text, whatever its script: deleting or passing a word from the
+  end of right-to-left text, or of text that begins with a combining mark, is safe.
+- **6.4** A press outside a field whose text commits when focus leaves it (the text, masked,
+  number, expression, code and inline text fields, the inline edit and a table's cell editor) ends
+  the edit at once, before the release that clicks: choosing another record commits the draft to
+  the record it was typed in. A form that shows one record after another gives each of its fields
+  `id_salt` with the record's id, as a `key` does in React: a record changed any other way, such as
+  by a keyboard shortcut, then leaves no draft behind either.
+- **6.5** Undo stays within the text the field shows: a text the application replaces takes the
+  steps of the text before it away. With `id_salt` by record, each record keeps steps of its own.
