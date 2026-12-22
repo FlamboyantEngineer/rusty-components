@@ -1696,3 +1696,54 @@ fn each_split_tab_keeps_its_own_scroll() {
     select(&mut harness, "Alpha");
     assert!((top(&harness, "Alpha 0") - scrolled).abs() < 1.0);
 }
+
+// RC-DOCK-PANEL-2.1: a chosen pane that is missing or disabled for a while shows again when it
+// is back; the pane shown meanwhile is not a choice.
+#[test]
+fn a_dock_remembers_the_chosen_pane() {
+    struct Panes {
+        /// The panes there are, and whether each is disabled.
+        panes: Vec<(&'static str, bool)>,
+        shown: Option<String>,
+        changes: usize,
+    }
+    let state = Panes {
+        panes: vec![("a", false), ("b", false)],
+        shown: None,
+        changes: 0,
+    };
+    let mut harness = app(800.0, 300.0, state, |ui, state| {
+        let mut dock = DockPanel::new("late", "Files");
+        for (id, disabled) in &state.panes {
+            dock = dock.pane(DockPane::new(*id, *id).disabled(*disabled));
+        }
+        let out = dock.show(ui, |_| {});
+        state.changes += usize::from(out.selection_changed);
+        state.shown = out.state.selected;
+    });
+    DockPanel::select_pane(&harness.ctx, DockPanel::id_of("late"), "b");
+    harness.run_steps(2);
+    assert_eq!(harness.state().shown.as_deref(), Some("b"));
+    assert_eq!(harness.state().changes, 1);
+    let both = [("a", false), ("b", false)];
+    for (panes, shown) in [
+        (vec![], None),
+        (vec![("a", false)], Some("a")),
+        (both.to_vec(), Some("b")),
+        (vec![("a", false), ("b", true)], Some("a")),
+        (both.to_vec(), Some("b")),
+    ] {
+        harness.state_mut().panes.clone_from(&panes);
+        harness.run_steps(2);
+        assert_eq!(harness.state().shown.as_deref(), shown, "{panes:?}");
+    }
+    assert_eq!(harness.state().changes, 1);
+    // A command for the pane that stands in makes it the choice.
+    harness.state_mut().panes = vec![("a", false)];
+    harness.run_steps(2);
+    DockPanel::select_pane(&harness.ctx, DockPanel::id_of("late"), "a");
+    harness.run_steps(2);
+    harness.state_mut().panes = both.to_vec();
+    harness.run_steps(2);
+    assert_eq!(harness.state().shown.as_deref(), Some("a"));
+}

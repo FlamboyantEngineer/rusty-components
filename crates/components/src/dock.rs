@@ -123,7 +123,8 @@ impl DockPane {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub struct DockState {
-    /// The selected pane's id.
+    /// The selected pane's id. The panel keeps the pane chosen last, also while it is missing or
+    /// disabled; a response names the one shown.
     pub selected: Option<String>,
     /// Whether the docked panel shows its selected pane.
     pub expanded: bool,
@@ -362,17 +363,21 @@ impl<'a> DockPanel<'a> {
         let before = state.clone();
         // A saved file may be damaged.
         state.size = length_or(state.size, self.default_size);
-        self.fix_selection(&mut state);
+        // The kept choice stays as it is while its pane is missing or disabled: the pane shown
+        // meanwhile is no choice (RC-DOCK-PANEL-2.1).
+        let chosen = state.selected.clone();
+        state.selected = self.shown(chosen.as_deref());
+        let shown = state.selected.clone();
+        let mut events = Events::default();
         for command in ui
             .data_mut(|data| data.remove_temp::<Vec<Command>>(self.id.with("commands")))
             .unwrap_or_default()
         {
-            self.apply(&mut state, &command, overlay, collapse_forced);
+            events.chosen |= self.apply(&mut state, &command, overlay, collapse_forced);
         }
         if !overlay {
             state.drawer_open = false;
         }
-        let mut events = Events::default();
         let docked_expanded = state.expanded && !overlay && !collapse_forced;
         let thickness = if docked_expanded {
             state.size.clamp(self.min_size, max)
@@ -450,11 +455,20 @@ impl<'a> DockPanel<'a> {
             self.drawer_ui(ui.ctx(), &mut state, &mut content);
         }
         // The kept state is written only when it differs from what was read (B-23).
-        if fresh || state != before {
-            memory::store_kept(ui.ctx(), self.id, state.clone(), self.persist);
+        let selection_changed = state.selected != shown;
+        let kept = DockState {
+            selected: if events.chosen || selection_changed {
+                state.selected.clone()
+            } else {
+                chosen
+            },
+            ..state.clone()
+        };
+        if fresh || kept != before {
+            memory::store_kept(ui.ctx(), self.id, kept, self.persist);
         }
         DockResponse {
-            selection_changed: state.selected != before.selected,
+            selection_changed,
             expanded_changed: state.expanded != before.expanded
                 || state.drawer_open != before.drawer_open,
             size_changed: events.size_changed,
@@ -473,21 +487,21 @@ impl<'a> DockPanel<'a> {
             .any(|pane| pane.id == id && !pane.disabled)
     }
 
-    /// Keeps the selection on an enabled pane: the kept one, else the first enabled one.
-    fn fix_selection(&self, state: &mut DockState) {
-        if state.selected.as_deref().is_some_and(|id| self.enabled(id)) {
-            return;
-        }
-        state.selected = self
-            .panes
-            .iter()
-            .find(|pane| !pane.disabled)
-            .map(|pane| pane.id.clone());
+    /// The pane that shows: the chosen one while it is enabled, else the first enabled one.
+    fn shown(&self, chosen: Option<&str>) -> Option<String> {
+        chosen
+            .filter(|id| self.enabled(id))
+            .or_else(|| {
+                let first = self.panes.iter().find(|pane| !pane.disabled)?;
+                Some(&first.id)
+            })
+            .map(str::to_owned)
     }
 
-    fn apply(&self, state: &mut DockState, command: &Command, overlay: bool, forced: bool) {
+    /// Carries `command` out, and returns whether it chose a pane.
+    fn apply(&self, state: &mut DockState, command: &Command, overlay: bool, forced: bool) -> bool {
         if state.selected.is_none() || forced {
-            return;
+            return false;
         }
         let reveal = |state: &mut DockState, open: bool| {
             if overlay {
@@ -500,8 +514,12 @@ impl<'a> DockPanel<'a> {
             Command::OpenPane(id) if self.enabled(id) => {
                 state.selected = Some(id.clone());
                 reveal(state, true);
+                return true;
             }
-            Command::SelectPane(id) if self.enabled(id) => state.selected = Some(id.clone()),
+            Command::SelectPane(id) if self.enabled(id) => {
+                state.selected = Some(id.clone());
+                return true;
+            }
             Command::Open => reveal(state, true),
             Command::Close => reveal(state, false),
             Command::Toggle => {
@@ -514,6 +532,7 @@ impl<'a> DockPanel<'a> {
             }
             Command::OpenPane(_) | Command::SelectPane(_) => {}
         }
+        false
     }
 
     /// The expanded panel: the tab strip and the toggle over the selected pane.
@@ -771,6 +790,7 @@ impl<'a> DockPanel<'a> {
             });
             if response.clicked() {
                 state.selected = Some(pane.id.clone());
+                events.chosen = true;
                 if overlay {
                     state.drawer_open = true;
                 } else {
@@ -1139,6 +1159,7 @@ impl DockPaneUi<'_> {
 
 #[derive(Default)]
 struct Events {
+    chosen: bool,
     size_changed: bool,
     size_changed_end: bool,
 }

@@ -33,7 +33,9 @@ each pane's state in its own data.
 ## RC-DOCK-PANEL-2 Panes
 
 - **2.1** One pane is selected at a time and stays selected while the panel is collapsed. Without
-  a kept selection, or when it names no enabled pane, the first enabled pane is selected.
+  a kept selection, or when it names no enabled pane, the first enabled pane shows. That does not
+  change the choice: a chosen pane that comes back, or is enabled again, shows again. Only a tab,
+  a launcher or a command chooses, and `selection_changed` reports that alone.
 - **2.2** The toggle (a small ghost icon button named "Collapse <label>" or "Expand <label>")
   flips the panel; its chevron points toward the edge to collapse and away from it to expand
   (double chevrons beside a side edge, single at the bottom). It is refused without an enabled
