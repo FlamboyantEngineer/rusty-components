@@ -617,3 +617,89 @@ fn rc_diagram_canvas_5_3_a_pressed_palette_item_asks_for_a_node_mid_view() {
         "snapped: {added:?}"
     );
 }
+
+/// Presses at `from`, moves through `steps` (from there) and releases at the last.
+fn drag(harness: &mut Harness<'_, Owner>, from: Pos2, steps: &[egui::Vec2]) {
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.event(button(from, true));
+    harness.run();
+    let mut at = from;
+    for step in steps {
+        at = from + *step;
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    harness.event(button(at, false));
+    harness.run();
+}
+
+fn origins(harness: &Harness<'_, Owner>) -> Vec<Pos2> {
+    let nodes = &harness.state().nodes;
+    nodes.iter().map(|node| pos2(node.x, node.y)).collect()
+}
+
+/// Three nodes off the grid, all selected.
+fn off_grid() -> Harness<'static, Owner> {
+    let mut harness = canvas(true);
+    let owner = harness.state_mut();
+    for (node, (x, y)) in owner
+        .nodes
+        .iter_mut()
+        .zip([(0.0, 0.0), (153.0, 47.0), (306.0, 94.0)])
+    {
+        (node.x, node.y) = (x, y);
+    }
+    owner.selection = ["a", "b", "c"].map(str::to_owned).into();
+    harness.run();
+    harness
+}
+
+#[test]
+fn rc_diagram_canvas_4_3_nodes_moved_together_keep_their_distances() {
+    let mut harness = off_grid();
+    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    drag(
+        &mut harness,
+        inlet.center(),
+        &[vec2(12.0, 6.0), vec2(33.0, 18.0)],
+    );
+    // The dragged node snaps; the others follow it by as much.
+    assert_eq!(
+        origins(&harness),
+        [pos2(30.0, 20.0), pos2(183.0, 67.0), pos2(336.0, 114.0)]
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_4_3_a_drag_that_snaps_back_changes_nothing() {
+    let mut harness = off_grid();
+    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    drag(
+        &mut harness,
+        inlet.center(),
+        &[vec2(20.0, 0.0), vec2(3.0, 2.0)],
+    );
+    assert_eq!(
+        origins(&harness),
+        [pos2(0.0, 0.0), pos2(153.0, 47.0), pos2(306.0, 94.0)]
+    );
+    assert!(harness.query_by_label("3 nodes moved").is_none());
+}
+
+#[test]
+fn rc_diagram_canvas_4_4_the_selection_moves_by_the_focused_nodes_step() {
+    let mut harness = off_grid();
+    focus_node(&mut harness, "Filter");
+    press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
+    // The focused node snaps to (160, 50); the others follow it by as much.
+    assert_eq!(
+        origins(&harness),
+        [pos2(7.0, 3.0), pos2(160.0, 50.0), pos2(313.0, 97.0)]
+    );
+}

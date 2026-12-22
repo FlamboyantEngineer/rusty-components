@@ -85,12 +85,13 @@ adds at once).
 - **4.2** In `Multiple`, a Shift drag on the background draws a marquee (`--ref-accent` outline
   over a `--ref-selected` fill) and selects the nodes it touches on release.
 - **4.3** With `editing(true)`, dragging a node moves it (with the selection when it is
-  selected), snapping to multiples of `grid_size` (10 by default; 0 turns snapping off). The
+  selected), snapping to multiples of `grid_size` (10 by default; 0 turns snapping off): the
+  dragged node snaps and the others move by the same amount, so they keep their distances. The
   moved nodes preview their place while dragged and are written on release, which announces
-  "<label> moved" or "<n> nodes moved". Leaving edit mode, the outline, or the dragged node
+  "<label> moved" or "<n> nodes moved"; a drag that ends where it began moves nothing. Leaving edit mode, the outline, or the dragged node
   leaving the nodes gives the move up.
 - **4.4** In edit mode an arrow key on a focused node moves it (with the selection holding it)
-  one grid step, five with Shift, and announces the move.
+  one grid step, five with Shift, snapped as in 4.3, and announces the move.
 - **4.5** In edit mode Delete or Backspace on a focused node removes it, or the whole selection
   when it is selected (edges included), with every edge touching a removed node, announces
   "<n> items removed", and focuses the next node left, else the previous one. After a press on

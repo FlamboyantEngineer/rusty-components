@@ -250,19 +250,8 @@ pub(super) fn show(
         .moving
         .as_ref()
         .map(|moving| {
-            moving
-                .origins
-                .iter()
-                .map(|(key, origin)| {
-                    let at = *origin + moving.delta;
-                    (
-                        key.clone(),
-                        pos2(
-                            snap_to_grid(at.x, state.grid),
-                            snap_to_grid(at.y, state.grid),
-                        ),
-                    )
-                })
+            shift_origins(&moving.origins, &moving.node, moving.delta, state.grid)
+                .into_iter()
                 .collect()
         })
         .unwrap_or_default();
@@ -822,21 +811,11 @@ pub(super) fn show(
         && let Some(moving) = state.memory.moving.take()
         && moving.delta != Vec2::ZERO
     {
-        let moved: Vec<(String, Pos2)> = moving
-            .origins
-            .iter()
-            .map(|(key, origin)| {
-                let at = *origin + moving.delta;
-                (
-                    key.clone(),
-                    pos2(
-                        snap_to_grid(at.x, state.grid),
-                        snap_to_grid(at.y, state.grid),
-                    ),
-                )
-            })
-            .collect();
-        apply_moves(state, nodes, &moved, &mut announce);
+        let moved = shift_origins(&moving.origins, &moving.node, moving.delta, state.grid);
+        // A drag that ends where it began is no move.
+        if moved != moving.origins {
+            apply_moves(state, nodes, &moved, &mut announce);
+        }
     }
     if let Some((key, action)) = keyed {
         node_action(ui, state, nodes, edges, &shown, &key, action, &mut announce);
@@ -852,6 +831,27 @@ pub(super) fn show(
         remove(state, nodes, edges, &shown, None, &mut announce);
     }
     state.announcements.extend(announce);
+}
+
+/// Every origin moved by the shift that takes the `anchor` node to its snapped place `delta` away:
+/// only the anchor snaps, so nodes moved together keep their distances (`shiftOrigins`).
+fn shift_origins(
+    origins: &[(String, Pos2)],
+    anchor: &str,
+    delta: Vec2,
+    grid: f32,
+) -> Vec<(String, Pos2)> {
+    let shift = origins
+        .iter()
+        .find(|(key, _)| key == anchor)
+        .map_or(delta, |(_, origin)| {
+            let to = *origin + delta;
+            pos2(snap_to_grid(to.x, grid), snap_to_grid(to.y, grid)) - *origin
+        });
+    origins
+        .iter()
+        .map(|(key, origin)| (key.clone(), *origin + shift))
+        .collect()
 }
 
 /// Writes moved nodes back and reads the move.
@@ -941,20 +941,12 @@ fn node_action(
             } else {
                 Vec::new()
             };
-            let moved: Vec<(String, Pos2)> = nodes
+            let origins: Vec<(String, Pos2)> = nodes
                 .iter()
                 .filter(|node| node.id == key || group.contains(&&node.id))
-                .map(|node| {
-                    let at = pos2(node.x, node.y) + step * grid;
-                    (
-                        node.id.clone(),
-                        pos2(
-                            snap_to_grid(at.x, state.grid),
-                            snap_to_grid(at.y, state.grid),
-                        ),
-                    )
-                })
+                .map(|node| (node.id.clone(), pos2(node.x, node.y)))
                 .collect();
+            let moved = shift_origins(&origins, key, step * grid, state.grid);
             apply_moves(state, nodes, &moved, announce);
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
         }
