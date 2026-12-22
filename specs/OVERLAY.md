@@ -7,7 +7,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 
 - **1.1** A floating panel sits on its preferred side of its anchor, aligned to its centre, start
   or end, `offset` px away. When it does not fit there and flipping is on, it takes the opposite
-  side; it is then shifted to stay 12 px inside the screen. Its size comes from the previous pass,
+  side if it fits there or that side has more room; it is then shifted to stay 12 px inside the
+  screen, while its anchor shows. Its size comes from the previous pass,
   and it is invisible on the first pass that does not know it yet. Its corner falls on a whole
   pixel, so at a fractional scale it keeps its place and size from one pass to the next.
 - **1.2** An arrow is a 45° square of the panel's fill and border on the edge facing the anchor,
@@ -17,6 +18,10 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   `ref-fade-in`, [MOTION](MOTION.md)).
 - **1.4** A floating panel's layer covers the panel, so the pointer finds it above the page: the
   mouse wheel over a list inside it scrolls that list, not the page beneath.
+- **1.5** A floating panel is no taller than the room on the side it takes (React Aria's
+  `maxHeight`): a list inside it shortens and scrolls, other content scrolls as a whole and follows
+  keyboard focus. With less than about three rows of room on either side it covers its anchor
+  rather than leave the screen.
 
 ## RC-OVERLAY-2 Escape
 

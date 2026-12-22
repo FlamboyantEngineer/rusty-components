@@ -382,6 +382,94 @@ fn a_waiting_toast_starts_its_time_when_it_shows() {
     assert_eq!(queue.toasts().len(), 1, "its five seconds run from 60");
 }
 
+// --- Placement -----------------------------------------------------------------------------------
+
+/// The panels over the page that reach out of `window`.
+fn outside<S>(harness: &Harness<'_, S>, window: Rect) -> Vec<Rect> {
+    harness.ctx.memory(|memory| {
+        memory
+            .layer_ids()
+            .filter(|layer| layer.order == egui::Order::Foreground)
+            .filter_map(|layer| memory.area_rect(layer.id))
+            .filter(|rect| !window.contains_rect(*rect))
+            .collect()
+    })
+}
+
+// RC-OVERLAY-1.1, 1.5: wherever its field is, an open picker lies inside the window; one with too
+// little room on either side takes the side with more and scrolls.
+#[test]
+fn a_picker_opens_inside_the_window() {
+    let mut wrong = Vec::new();
+    for size in [vec2(900.0, 700.0), vec2(640.0, 480.0), vec2(420.0, 300.0)] {
+        for place in [0.0, 0.5, 1.0] {
+            // A navigation panel hangs under its bar wherever that is, as its reference's does.
+            for picker in Picker::ALL
+                .into_iter()
+                .filter(|picker| *picker != Picker::Navigation)
+            {
+                let window = Rect::from_min_size(Pos2::ZERO, size);
+                let mut harness = sized(size, None, move |ui, value: &mut Option<String>| {
+                    ui.add_space((size.y - 90.0) * place);
+                    picker.show(ui, value);
+                });
+                picker.open(&mut harness);
+                let panels = outside(&harness, window);
+                if !panels.is_empty() {
+                    wrong.push((picker, size, place, panels));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// RC-OVERLAY-1.5: the last option of a list cut to the room can be reached.
+#[test]
+fn the_last_option_of_a_cut_list_is_seen() {
+    let mut harness = harness(None, |ui, value: &mut Option<String>| {
+        ui.add_space(340.0);
+        SelectField::single("Pick", value)
+            .options(options())
+            .show(ui);
+    });
+    Picker::Select.open(&mut harness);
+    for _ in 0..45 {
+        harness.key_press(Key::ArrowDown);
+        harness.step();
+    }
+    harness.run_steps(PASSES);
+    let last = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Fruit 39")
+        .rect();
+    assert!(last.bottom() <= 700.0 - 8.0, "{last:?}");
+}
+
+// RC-OVERLAY-1.5: a popover too tall for either side scrolls its content.
+#[test]
+fn a_tall_popover_scrolls() {
+    for non_modal in [false, true] {
+        let mut harness = sized(vec2(420.0, 300.0), (), move |ui, ()| {
+            ui.add_space(120.0);
+            let trigger = ui.add(Button::new("Pick"));
+            Popover::new("tall")
+                .label("Tall")
+                .non_modal(non_modal)
+                .show(&trigger, |ui, _| {
+                    for line in 0..30 {
+                        ui.label(format!("Line {line}"));
+                    }
+                    ui.add(Button::new("Last"));
+                });
+        });
+        click(&mut harness, "Pick");
+        harness.get_by_label("Last").scroll_to_me();
+        harness.run_steps(PASSES);
+        let last = harness.get_by_label("Last").rect();
+        assert!(last.top() >= 0.0 && last.bottom() <= 300.0, "{last:?}");
+    }
+}
+
 // --- Loading -------------------------------------------------------------------------------------
 
 // RC-LOADING-3.3: a region with little or nothing in it yet shows the card at a readable width,

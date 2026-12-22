@@ -13,7 +13,7 @@ use crate::{
     common::{focus_visible, galley},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::Float,
+    overlay::{Float, height_left},
     picker::popup_frame,
     strings,
 };
@@ -634,6 +634,7 @@ impl<'a> CascaderField<'a> {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         for (level, kind) in levels.iter().enumerate() {
                             let panel_top = ui.cursor().min;
+                            let height = height_left(ui).min(288.0);
                             let name = if level == 0 {
                                 self.options.label.clone()
                             } else {
@@ -644,13 +645,13 @@ impl<'a> CascaderField<'a> {
                             // `.ui-cascader-field__panel { width: 12rem; max-height: 18rem }`.
                             let response = ui
                                 .allocate_ui_with_layout(
-                                    vec2(192.0, 288.0),
+                                    vec2(192.0, height),
                                     egui::Layout::top_down(egui::Align::Min),
                                     |ui| {
                                         ui.set_width(192.0);
                                         egui::ScrollArea::vertical()
                                             .id_salt(id.with(("panel", level)))
-                                            .max_height(288.0)
+                                            .max_height(height)
                                             .auto_shrink([false, true])
                                             .show(ui, |ui| {
                                                 // `.ui-cascader-field__listbox { padding: 4px;

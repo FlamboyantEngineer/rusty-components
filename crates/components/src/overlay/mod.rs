@@ -159,8 +159,10 @@ pub(crate) fn panel_frame(theme: &Theme, padding: Margin) -> Frame {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// The panel's place against `anchor`: its side, flipped when it does not fit and `flip` is on,
-/// then shifted to keep `padding` inside `container` (RC-OVERLAY-1.1).
+/// The panel's place against `anchor`: its side, flipped to the opposite one when it does not fit
+/// and `flip` is on and that one fits or has more room; then shifted to keep `padding` inside
+/// `container` (RC-OVERLAY-1.1). A panel taller than its side is cut to it: its content scrolls
+/// (RC-OVERLAY-1.5).
 pub(crate) fn place(
     anchor: Rect,
     size: Vec2,
@@ -179,9 +181,19 @@ pub(crate) fn place(
         Side::End => anchor.right() + offset + size.x <= room.right(),
     };
     let mut chosen = placement.side;
-    if flip && !fits(chosen) && fits(chosen.opposite()) {
+    if flip
+        && !fits(chosen)
+        && (fits(chosen.opposite())
+            || side_room(anchor, chosen.opposite(), offset, room)
+                > side_room(anchor, chosen, offset, room))
+    {
         chosen = chosen.opposite();
     }
+    let size = vec2(
+        size.x,
+        size.y
+            .min(height_room(anchor, placement.side, offset, room, flip)),
+    );
     let cross = |start: f32, end: f32, length: f32| match placement.align {
         PlacementAlign::Center => f32::midpoint(start, end) - length / 2.0,
         PlacementAlign::Start => start,
@@ -212,12 +224,51 @@ pub(crate) fn place(
             value.clamp(low, high)
         }
     };
-    let min = if chosen.is_vertical() {
-        pos2(clamp(min.x, room.left(), room.right() - size.x), min.y)
-    } else {
-        pos2(min.x, clamp(min.y, room.top(), room.bottom() - size.y))
+    // Along its side it stays in the room too, over the anchor if need be, while the anchor shows; a
+    // panel whose anchor was scrolled away leaves with it.
+    let shows = anchor.intersects(container);
+    let x = clamp(min.x, room.left(), room.right() - size.x);
+    let y = clamp(min.y, room.top(), room.bottom() - size.y);
+    let min = match (chosen.is_vertical(), shows) {
+        (_, true) => pos2(x, y),
+        (true, false) => pos2(x, min.y),
+        (false, false) => pos2(min.x, y),
     };
     (Rect::from_min_size(min, size), chosen)
+}
+
+/// The least height a panel is cut to, about three rows: with less room it covers its anchor.
+const LEAST_HEIGHT: f32 = 96.0;
+
+/// How far `room` reaches from `anchor` on `side`, `offset` away from it.
+fn side_room(anchor: Rect, side: Side, offset: f32, room: Rect) -> f32 {
+    match side {
+        Side::Top => anchor.top() - room.top() - offset,
+        Side::Bottom => room.bottom() - anchor.bottom() - offset,
+        Side::Start => anchor.left() - room.left() - offset,
+        Side::End => room.right() - anchor.right() - offset,
+    }
+}
+
+/// The greatest height of a panel on `side` of `anchor` inside `room`: that side's, or the larger
+/// of it and the opposite one's when the panel may flip to it (RC-OVERLAY-1.5).
+fn height_room(anchor: Rect, side: Side, offset: f32, room: Rect, flip: bool) -> f32 {
+    if !side.is_vertical() {
+        return room.height().max(0.0);
+    }
+    let own = side_room(anchor, side, offset, room);
+    let height = if flip {
+        own.max(side_room(anchor, side.opposite(), offset, room))
+    } else {
+        own
+    };
+    height.max(LEAST_HEIGHT.min(room.height().max(0.0)))
+}
+
+/// The height a panel's content may still take below the cursor before the panel leaves its room,
+/// for a list that scrolls inside the panel (RC-OVERLAY-1.5).
+pub(crate) fn height_left(ui: &Ui) -> f32 {
+    (ui.max_rect().bottom() - ui.cursor().top()).max(ui.spacing().interact_size.y)
 }
 
 /// The half-diagonal of the arrow's 9 px square turned on its corner (`.ui-popover__arrow`).
@@ -575,7 +626,18 @@ pub(crate) struct Float {
     pub frame: Frame,
 }
 
+/// What a panel keeps clear of the window's edge (React Aria's `containerPadding`).
+const PADDING: f32 = 12.0;
+
 impl Float {
+    /// The panel's greatest height (RC-OVERLAY-1.5).
+    fn room(&self, ctx: &Context) -> f32 {
+        let room = ctx.content_rect().shrink(PADDING);
+        self.anchor.map_or(room.height().max(0.0), |anchor| {
+            height_room(anchor, self.placement.side, self.offset, room, self.flip)
+        })
+    }
+
     /// Where the panel goes this pass, from the size it drew at last pass: its rectangle, its
     /// resolved side (none without an anchor: centred on the screen) and whether the size was
     /// known (RC-OVERLAY-1.1).
@@ -592,12 +654,15 @@ impl Float {
                     self.offset,
                     self.cross_offset,
                     screen,
-                    12.0,
+                    PADDING,
                     self.flip,
                 );
                 (rect, Some(side))
             }
-            None => (Rect::from_center_size(screen.center(), extent), None),
+            None => {
+                let extent = extent.min(vec2(f32::INFINITY, self.room(ctx)));
+                (Rect::from_center_size(screen.center(), extent), None)
+            }
         };
         // On whole pixels: from a fractional corner the drawn panel rounds to another size, which
         // moved an end-aligned or centred panel on every pass (RC-OVERLAY-1.1).
@@ -636,7 +701,12 @@ impl Float {
         let theme = Theme::of(ui);
         // The panel takes presses on its own background, so they never reach a backdrop.
         ui.interact(rect, id.with("panel"), Sense::CLICK | Sense::DRAG);
-        let max = Rect::from_min_size(rect.min, vec2(self.max_width, f32::INFINITY));
+        let room = self.room(ui.ctx());
+        let max = Rect::from_min_size(rect.min, vec2(self.max_width, room));
+        // Content taller than the room scrolls. A list that scrolls by itself never gets there: it
+        // takes the height left to it ([`height_left`]).
+        let scrolls = remembered_size(ui.ctx(), id).is_some_and(|size| size.y > room + 0.5);
+        let padding = self.frame.total_margin().sum();
         let mut child = ui.new_child(
             UiBuilder::new()
                 .id_salt(id.with("float"))
@@ -652,8 +722,19 @@ impl Float {
         }
         let min_width = self.min_width;
         let inner = self.frame.show(&mut child, |ui| {
-            ui.set_min_width((min_width - self.frame.total_margin().sum().x).max(0.0));
-            content(ui);
+            ui.set_min_width((min_width - padding.x).max(0.0));
+            if !scrolls {
+                content(ui);
+                return None;
+            }
+            let scroll = egui::ScrollArea::vertical()
+                .id_salt(id.with("scroll"))
+                .max_height((room - padding.y).max(0.0))
+                .show(ui, |ui| {
+                    content(ui);
+                    follow_focus(ui, id);
+                });
+            Some(scroll.content_size.y + padding.y)
         });
         let drawn = inner.response.rect;
         if known
@@ -662,7 +743,9 @@ impl Float {
         {
             paint_arrow(&child, drawn, anchor, side, &theme);
         }
-        remember_size(ui.ctx(), id, drawn.size());
+        // Its height is what its content needs, so it stops scrolling once that fits again.
+        let height = inner.inner.unwrap_or(drawn.height());
+        remember_size(ui.ctx(), id, vec2(drawn.width(), height));
         drawn
     }
 
@@ -725,6 +808,23 @@ impl Float {
             drawn
         });
         (inner.inner, side, layer)
+    }
+}
+
+/// Scrolls the element that just took keyboard focus into view inside a panel that scrolls.
+fn follow_focus(ui: &Ui, id: Id) {
+    let focused = ui.memory(egui::Memory::focused);
+    let seen = id.with("scroll-focus");
+    let last = ui.data(|data| data.get_temp::<Option<Id>>(seen)).flatten();
+    if focused == last {
+        return;
+    }
+    ui.data_mut(|data| data.insert_temp(seen, focused));
+    if let Some(response) = focused.and_then(|focused| ui.ctx().read_response(focused))
+        && response.layer_id == ui.layer_id()
+        && response.rect.height() > 0.0
+    {
+        ui.scroll_to_rect(response.rect, None);
     }
 }
 
