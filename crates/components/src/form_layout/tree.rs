@@ -467,7 +467,7 @@ fn node_mut<'a, D>(
 /// Changes the node `id` names with `update`; `false` when there is none
 /// (`updateFormLayoutNode`).
 pub fn update_form_layout_node<D>(
-    layout: &mut Vec<FormLayoutNode<D>>,
+    layout: &mut [FormLayoutNode<D>],
     id: &str,
     update: impl FnOnce(&mut FormLayoutNode<D>),
 ) -> bool {

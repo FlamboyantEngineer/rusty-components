@@ -74,7 +74,7 @@ impl Tweenable for f32 {
     }
 
     fn is_same(self, other: Self) -> bool {
-        self == other || (self.is_nan() && other.is_nan())
+        self.to_bits() == other.to_bits() || (self.is_nan() && other.is_nan())
     }
 }
 
