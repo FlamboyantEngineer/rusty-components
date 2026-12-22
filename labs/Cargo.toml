@@ -9,6 +9,11 @@ publish = false
 # The web build asks for a cdylib itself (`tools/build-web.sh`), so native builds link no
 # shared library.
 
+[features]
+# Exposes the native labs to screen readers through the system's accessibility service. Tests read
+# the accessibility tree in process and need none of it.
+a11y = ["eframe/accesskit"]
+
 [dependencies]
 egui.workspace = true
 eframe.workspace = true
