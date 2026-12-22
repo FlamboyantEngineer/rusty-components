@@ -589,3 +589,28 @@ fn trace_steps_keep_their_own_state() {
     harness.get_by_label("3 results");
     assert!(harness.query_by_label("at noon").is_none());
 }
+
+// RC-REACTION-BAR-1.9: a chip is known by its emoji: when the focused one leaves, focus goes to
+// the add button, not to the chip that takes its place.
+#[test]
+fn a_leaving_reaction_hands_focus_to_the_add_button() {
+    let list = vec![
+        Reaction::new("👍").people(["Ana Lima"]).reacted(true),
+        Reaction::new("🎉").people(["Ben Ode", "Cleo Diaz"]),
+    ];
+    let mut harness = Harness::new_ui_state(
+        |ui, list: &mut Vec<Reaction>| {
+            if let Some((emoji, false)) = ReactionBar::new(list).show(ui).toggled {
+                list.retain(|reaction| reaction.emoji() != emoji);
+            }
+        },
+        list,
+    );
+    harness.run_steps(2);
+    harness.get_by_label_contains("👍 1").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().len(), 1);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Add reaction"));
+}

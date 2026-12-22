@@ -221,3 +221,25 @@ fn rows_keep_the_status_in_their_name() {
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Button, "Search recipes Done 1.2 seconds");
 }
+
+// RC-CHAT-TOOL-CALL-4.3: Approve names the platform's keys, and Control+Enter approves on a Mac
+// as Command+Enter does.
+#[test]
+fn approve_keys_follow_the_platform() {
+    for modifiers in [Modifiers::CTRL, Modifiers::MAC_CMD | Modifiers::COMMAND] {
+        let mut harness = harness(host(asking()));
+        harness.ctx.set_os(egui::os::OperatingSystem::Mac);
+        harness.run_steps(2);
+        let submit = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
+        let approve = harness.get_by_role_and_label(Role::Button, "Approve");
+        assert_eq!(
+            approve.accesskit_node().data().keyboard_shortcut(),
+            Some(harness.ctx.format_shortcut(&submit).as_str())
+        );
+        approve.focus();
+        harness.run_steps(2);
+        harness.key_press_modifiers(modifiers, Key::Enter);
+        harness.run_steps(2);
+        assert_eq!(harness.state().approved, 1, "{modifiers:?}");
+    }
+}

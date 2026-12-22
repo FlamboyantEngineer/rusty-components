@@ -675,3 +675,44 @@ fn assistive_technology_moves_the_effort() {
     }
     assert_eq!(harness.state().as_slice(), ["max", "medium"]);
 }
+
+// RC-CHAT-MODEL-PICKER-4.3: a kept choice is found under its key from any place; without a key
+// each picker keeps its own.
+#[test]
+fn a_persist_key_is_shared_between_pickers() {
+    for (key, second) in [
+        (Some("trip"), "Model: Swift"),
+        (None, "Model: Balanced, Medium effort"),
+    ] {
+        let models = models();
+        let efforts = efforts();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(600.0, 600.0))
+            .build_ui_state(
+                move |ui, place: &mut &'static str| {
+                    rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                    ui.add_space(400.0);
+                    let mut picker = ChatModelPicker::new(*place, &models)
+                        .efforts(&efforts)
+                        .default_model("balanced");
+                    if let Some(key) = key {
+                        picker = picker.persist_key(key);
+                    }
+                    let _ = ui.push_id(*place, |ui| picker.show(ui));
+                },
+                "one",
+            );
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::Button, "Model: Balanced, Medium effort")
+            .click();
+        harness.run_steps(3);
+        harness
+            .get_by_role_and_label(Role::MenuItemCheckBox, "Swift")
+            .click();
+        harness.run_steps(3);
+        *harness.state_mut() = "two";
+        harness.run_steps(3);
+        harness.get_by_role_and_label(Role::Button, second);
+    }
+}

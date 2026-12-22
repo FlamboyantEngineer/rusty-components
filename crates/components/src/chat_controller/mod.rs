@@ -16,7 +16,7 @@ mod uploads;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::hash::{BuildHasher as _, Hasher as _};
+use std::hash::{BuildHasher, Hasher as _};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 pub use reply::is_awaiting_reader;
@@ -113,18 +113,27 @@ struct Ids {
 }
 
 impl Ids {
-    fn new() -> Self {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    /// Ids of a session that starts at `at`. On the web the standard library's random state is
+    /// the same on every page load, so the time makes the digits differ.
+    fn new(random: &impl BuildHasher, at: jiff::Timestamp) -> Self {
+        let mut hasher = random.build_hasher();
         hasher.write_usize(std::ptr::from_ref(&hasher).addr());
+        hasher.write_i128(at.as_nanosecond());
         Self {
             prefix: format!("chat-{:016x}", hasher.finish()),
             count: 0,
         }
     }
 
-    fn next(&mut self) -> String {
-        self.count += 1;
-        format!("{}-{}", self.prefix, self.count)
+    /// The next id that `taken` does not know.
+    fn next(&mut self, taken: impl Fn(&str) -> bool) -> String {
+        loop {
+            self.count += 1;
+            let id = format!("{}-{}", self.prefix, self.count);
+            if !taken(&id) {
+                return id;
+            }
+        }
     }
 }
 
@@ -195,8 +204,9 @@ impl ChatController {
         assistant: impl Into<String>,
         send: impl FnMut(&[ChatMessageData], ChatSendContext) + 'static,
     ) -> Self {
-        let mut ids = Ids::new();
-        let conversation = ids.next();
+        let random = std::collections::hash_map::RandomState::new();
+        let mut ids = Ids::new(&random, jiff::Timestamp::now());
+        let conversation = ids.next(|_| false);
         let (upload_sender, upload_reports) = mpsc::channel();
         Self {
             current_user: current_user.into(),
@@ -328,6 +338,15 @@ impl ChatController {
         &self.assistant
     }
 
+    /// A new id for a message, a file or the conversation, unlike any the conversation holds.
+    fn new_id(&mut self) -> String {
+        let (messages, queue) = (&self.messages, &self.queue);
+        self.ids.next(|id| {
+            messages.iter().any(|message| message.id == id)
+                || queue.iter().any(|message| message.id == id)
+        })
+    }
+
     fn now(&self) -> jiff::Timestamp {
         (self.clock)()
     }
@@ -357,5 +376,25 @@ impl Drop for ChatController {
         for upload in self.uploads.values() {
             upload.attempt.stop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::BuildHasherDefault;
+
+    use super::*;
+
+    // RC-CHAT-CONTROLLER-1.1: a random state that is the same on every start, as on the web,
+    // still gives each session ids of its own.
+    #[test]
+    fn sessions_differ_without_a_random_source() {
+        let fixed = BuildHasherDefault::<DefaultHasher>::default();
+        let start = |ms| {
+            let at = jiff::Timestamp::from_millisecond(ms).expect("a valid time");
+            Ids::new(&fixed, at).prefix
+        };
+        assert_ne!(start(1_772_445_900_000), start(1_772_445_900_001));
     }
 }

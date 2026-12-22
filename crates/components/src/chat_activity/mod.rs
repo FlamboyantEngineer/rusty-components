@@ -239,6 +239,7 @@ pub struct ChatReasoning<'a> {
     choice: Option<&'a mut Option<bool>>,
     default_expanded: Option<bool>,
     automatic: bool,
+    images: crate::MarkupImagePolicy,
 }
 
 impl<'a> ChatReasoning<'a> {
@@ -255,6 +256,7 @@ impl<'a> ChatReasoning<'a> {
             choice: None,
             default_expanded: None,
             automatic: true,
+            images: crate::MarkupImagePolicy::Show,
         }
     }
 
@@ -282,6 +284,15 @@ impl<'a> ChatReasoning<'a> {
         self
     }
 
+    /// What Markdown images in the reasoning draw
+    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.images = images;
+        self
+    }
+
     /// Shows a busy indicator after the label while it streams (off by default; the label
     /// shimmers).
     pub fn show_spinner(mut self, show: bool) -> Self {
@@ -304,7 +315,7 @@ impl<'a> ChatReasoning<'a> {
         let line = activity_line(ui, &label, streaming)
             .trailing((streaming && self.show_spinner).then_some(TraceIcon::Spinner));
         let id = ui.make_persistent_id(("chat-reasoning", &self.id_salt));
-        let (text, format) = (self.text, self.format);
+        let (text, format, images) = (self.text, self.format, self.images);
         Expansion {
             id,
             choice: self.choice,
@@ -312,20 +323,26 @@ impl<'a> ChatReasoning<'a> {
             automatic: self.automatic,
         }
         .show(ui, line, streaming, &label, streaming, &mut |ui| {
-            reasoning_text(ui, id, text, format);
+            reasoning_text(ui, id, text, format, images);
         })
     }
 }
 
 /// The reasoning text in muted small type (`.ui-chat-reasoning__text`).
-fn reasoning_text(ui: &mut Ui, id: Id, text: &str, format: ReasoningFormat) {
+fn reasoning_text(
+    ui: &mut Ui,
+    id: Id,
+    text: &str,
+    format: ReasoningFormat,
+    images: crate::MarkupImagePolicy,
+) {
     let theme = Theme::of(ui);
     let size = theme.tokens.font_size_sm;
     ui.style_mut().override_font_id = Some(theme.font(size, rusty_theme::Weight::Regular));
     ui.visuals_mut().override_text_color = Some(theme.muted());
     match format {
         ReasoningFormat::Markdown => {
-            Markdown::new(id.with("text"), text).show(ui);
+            Markdown::new(id.with("text"), text).images(images).show(ui);
         }
         ReasoningFormat::Plain => {
             ui.add(egui::Label::new(text).wrap());

@@ -30,7 +30,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **1.2** Following: in `ScrollMode::Follow` (the default) the transcript opens at the latest
   message and keeps the bottom in view as rows arrive or grow while the reader is there. Only
   the reader's own scrolling (a move of a whole pixel or more that is not the scroll range
-  clamping) stops it; reaching the bottom or sending a message (a `Sent` arrival) follows again.
+  clamping) and a move of focus (3.2) stop it; reaching the bottom, by either, or sending a
+  message (a `Sent` arrival) follows again.
 - **1.3** Jump to latest: while the reader is more than 2 px from the bottom, an outline button
   with the arrow-down glyph shows centred 12 px above the log's bottom edge, icon-only and named
   "Jump to latest", or reading the count of new messages (4.4). Pressing it follows again,
@@ -93,13 +94,15 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **2.11** `quote` shows a `ChatQuote` before the content; with a `message_id` it is a button
   reported in `quote_pressed`.
 - **2.12** `reactions` draw at the end under the content; `readers` last, at the end of a sent
-  message.
+  message. The first frame that shows them has them in their place.
 - **2.13** `show_avatar`, `show_author_name`, `time_placement` (header, footer shown on hover and
   focus, tooltip, none), `collapse_footer_time`, `streaming_caret` (a muted `▍`, painted without a font, after a streaming
   received message's text), `variant` (`Plain`: no bubble; a plain received message takes the
   whole width) and `width`.
 - **2.14** The actions bar fades in over `--ref-duration-fast` and a footer time over
   `--ref-duration`, both easing out ([MOTION](MOTION.md)).
+- **2.15** `utc_offset_minutes` puts the message's absolute time (in its name, its tooltip and,
+  once old, the time itself) on the reader's clock; UTC by default.
 
 ## RC-CHAT-TRANSCRIPT-3 Navigation and announcements
 
@@ -124,6 +127,9 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **3.7** Rows are known by their keys. When no message of last frame remains, or
   `conversation` changes, the transcript starts over: place, focus, measurements, paging, read
   state and announcements.
+- **3.8** A click or tap inside a message that no control there takes focuses the message, so its
+  actions show on a touch screen and the arrow keys go on from it. A drag, such as one that
+  selects text, does not.
 
 ## RC-CHAT-TRANSCRIPT-4 History and unread
 
@@ -154,7 +160,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   `pressable` a button named "Quote from Ana: excerpt" whose bar turns to the accent with focus.
 - **5.2** `ChatDateSeparator`: Today, Yesterday or "Saturday, April 18, 2026" between two lines,
   extra small, muted, medium weight (`chat_day_label`); nothing for an unreadable date. With
-  `time_zone` a date and time stands under its own day in either half of the year.
+  `time_zone` a date and time stands under its own day in either half of the year. While it says
+  Today or Yesterday it asks for a frame at the next midnight of that clock.
 - **5.3** `ChatUnreadDivider`: "New messages" in the danger color and the strong weight between
   danger lines.
 - **5.4** `ChatTypingIndicator`: three 5 px dots pulsing one after another and "Ana is typing…",

@@ -62,6 +62,7 @@ pub struct CommentText<'a> {
     card: Option<MentionCard<'a>>,
     images: Option<ImageResolver<'a>>,
     math: bool,
+    markup_images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
 }
@@ -76,6 +77,7 @@ impl<'a> CommentText<'a> {
             card: None,
             images: None,
             math: true,
+            markup_images: crate::MarkupImagePolicy::Show,
             #[cfg(feature = "math")]
             math_renderer: None,
         }
@@ -88,6 +90,15 @@ impl<'a> CommentText<'a> {
     /// written.
     pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
         self.images = Some(resolve);
+        self
+    }
+
+    /// What Markdown images in Markdown text draw
+    /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn markup_images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.markup_images = images;
         self
     }
 
@@ -353,7 +364,9 @@ impl CommentText<'_> {
             &(text, images, self.math),
             || Arc::new(markdown_source(text, images, self.math)),
         );
-        let markdown = Markdown::new(salt, source.text.as_str()).tokens(&source.tokens);
+        let markdown = Markdown::new(salt, source.text.as_str())
+            .images(self.markup_images)
+            .tokens(&source.tokens);
         #[cfg(feature = "math")]
         let markdown = markdown.math(crate::markdown::MarkdownMath {
             tokens: &source.math,

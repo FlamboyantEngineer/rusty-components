@@ -11,8 +11,9 @@ use rusty_components::{
     AppliedCode, ChatPart, ChatParts, ChatPartsExpansion, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart, ChatRequestTarget, ChatSource,
     ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolGroup,
-    ChatToolGroupLabels, ChatToolKind, MessageToken, QuestionSelection, ReasoningFormat,
-    ReasoningStatus, TokenKind, ToolApproval, ToolCallData, ToolCallStatus, ToolGrouping,
+    ChatToolGroupLabels, ChatToolKind, MarkupImagePolicy, MessageToken, QuestionSelection,
+    ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
+    ToolGrouping,
 };
 
 struct Host {
@@ -449,4 +450,184 @@ fn keeps_the_defaults_of_a_mixed_group() {
     harness.state_mut().streaming = false;
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::Button, "Ran a search, edited a file");
+}
+
+// RC-CHAT-PARTS-1.1: the parts of two messages in one place keep apart: every link is there and
+// in the Tab order once.
+#[test]
+fn two_messages_in_one_place_keep_apart() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 400.0))
+        .build_ui(|ui| {
+            for (id, text) in [
+                ("m", "[one](https://example.com/1)"),
+                ("n", "[two](https://example.com/2)"),
+            ] {
+                let parts = [ChatPart::text(text)];
+                let _ = ChatParts::new(id, &parts).show(ui);
+            }
+            let _ = ui.button("after");
+        });
+    harness.run_steps(3);
+    let mut order = Vec::new();
+    for _ in 0..3 {
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        order.extend(
+            harness
+                .query_by(|node| node.is_focused() && node.label().is_some())
+                .and_then(|node| node.accesskit_node().label()),
+        );
+    }
+    assert_eq!(order, ["one", "two", "after"]);
+}
+
+// RC-CHAT-PARTS-2.3: no text can spell a token, written as characters or as character codes.
+#[test]
+fn text_cannot_spell_a_token() {
+    for spelled in [
+        "&#xFFF9;&#xFFFA;0&#xFFFB; and @ana",
+        "&#65529;&#65530;0&#65531; and @ana",
+        "&#x0FfF9;&#X00FFFA;0&#0065531; and @ana",
+    ] {
+        let at = spelled.len() - 4;
+        let mut harness = harness(host(vec![ChatPart::Text(ChatTextPart {
+            text: spelled.to_owned(),
+            tokens: vec![mention(at..at + 4, "Ana Ruiz")],
+            ..ChatTextPart::default()
+        })]));
+        harness.run_steps(3);
+        let text = harness
+            .get_by_role(Role::Paragraph)
+            .accesskit_node()
+            .label()
+            .unwrap_or_default();
+        assert_eq!(text.matches("@Ana Ruiz").count(), 1, "{spelled}: {text}");
+    }
+}
+
+/// Records the addresses it is asked for and serves none.
+#[derive(Default)]
+struct Asked(std::sync::Mutex<Vec<String>>);
+
+impl egui::load::ImageLoader for Asked {
+    fn id(&self) -> &'static str {
+        "chat-parts-asked-images"
+    }
+
+    fn load(
+        &self,
+        _ctx: &egui::Context,
+        uri: &str,
+        _size_hint: egui::load::SizeHint,
+    ) -> egui::load::ImageLoadResult {
+        self.0.lock().expect("one thread").push(uri.to_owned());
+        Ok(egui::load::ImagePoll::Pending { size: None })
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+/// The addresses asked for by a message of `lines` paragraphs and then an image, in a 300 px
+/// tall view at its start or `at_end`.
+fn asked_images(lines: usize, at_end: bool) -> Vec<String> {
+    let asked = std::sync::Arc::new(Asked::default());
+    let loader = std::sync::Arc::clone(&asked);
+    let text = format!(
+        "{}![Seen](https://track.example/x.png?reader=1)",
+        "A line.\n\n".repeat(lines)
+    );
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui(move |ui| {
+            if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
+                ui.ctx()
+                    .add_image_loader(std::sync::Arc::clone(&loader) as _);
+            }
+            egui::ScrollArea::vertical()
+                .stick_to_bottom(at_end)
+                .show(ui, |ui| {
+                    let parts = [ChatPart::text(text.clone())];
+                    let _ = ChatParts::new("m", &parts).show(ui);
+                });
+        });
+    harness.run_steps(4);
+    let mut found = asked.0.lock().expect("one thread").clone();
+    found.dedup();
+    found
+}
+
+// RC-IMAGE-1.7: a picture is asked for once it comes within a view's height of the view.
+#[test]
+fn far_images_wait_for_the_view() {
+    const ADDRESS: &str = "https://track.example/x.png?reader=1";
+    assert_eq!(asked_images(0, false), [ADDRESS]);
+    assert_eq!(asked_images(200, false), Vec::<String>::new());
+    assert_eq!(asked_images(200, true), [ADDRESS]);
+}
+
+// RC-CHAT-PARTS-2.6: with `MarkupImagePolicy::Link` no image of a message is fetched, in its
+// text, its reasoning or its questions; each is a link to its address.
+#[test]
+fn images_from_strangers_are_links() {
+    let asked = std::sync::Arc::new(Asked::default());
+    let loader = std::sync::Arc::clone(&asked);
+    let image = |name: &str| format!("![{name}](https://track.example/{name}.png)");
+    let parts = vec![
+        ChatPart::text(image("text")),
+        ChatPart::Question(ChatQuestionData {
+            id: "ask".to_owned(),
+            questions: vec![ChatQuestionItem {
+                options: vec![ChatQuestionOption::new("yes", "Yes").description(image("option"))],
+                ..ChatQuestionItem::new(
+                    "go",
+                    format!("Go ahead?\n\n{}", image("question")),
+                    QuestionSelection::Single,
+                )
+            }],
+            status: ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        }),
+        ChatPart::Reasoning(ChatReasoningPart {
+            id: "why".to_owned(),
+            text: image("reasoning"),
+            title: None,
+            status: ReasoningStatus::Streaming,
+            duration_ms: None,
+            format: ReasoningFormat::Markdown,
+        }),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            move |ui, policy: &mut MarkupImagePolicy| {
+                if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
+                    ui.ctx()
+                        .add_image_loader(std::sync::Arc::clone(&loader) as _);
+                }
+                let _ = ChatParts::new("m", &parts)
+                    .images(*policy)
+                    .streaming(true)
+                    .expands_activity(true)
+                    .show(ui);
+            },
+            MarkupImagePolicy::Link,
+        );
+    harness.run_steps(4);
+    for name in ["text", "reasoning", "question", "option"] {
+        harness.get_by_role_and_label(Role::Link, name);
+    }
+    assert_eq!(*asked.0.lock().expect("one thread"), Vec::<String>::new());
+    *harness.state_mut() = MarkupImagePolicy::Show;
+    harness.run_steps(4);
+    let mut found = asked.0.lock().expect("one thread").clone();
+    found.sort();
+    found.dedup();
+    assert_eq!(found.len(), 4, "{found:?}");
 }

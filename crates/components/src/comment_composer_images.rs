@@ -10,7 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, CommentImageData, CommentImageSegment, CommentImageSize, DropdownMenu, Glyph,
-    ImageResolver, InlineError, ProgressBar, TextField, Variant, parse_comment_images,
+    ImageResolver, InlineError, Input, ProgressBar, Variant, parse_comment_images,
     pending_image_id, serialize_comment_image, strings, token_text::Token,
 };
 
@@ -308,28 +308,77 @@ pub(crate) fn image_list(
     }
     let theme = Theme::of(ui);
     let editing_id = id.with("editing");
-    let mut editing: Option<(usize, String)> = ui.data(|d| d.get_temp(editing_id));
+    let mut editing: Option<Editing> = ui.data_mut(|d| d.remove_temp(editing_id));
+    // The image being described, wherever it stands now: its source and which of that source's
+    // images it is, or the source its finished upload was stored under.
+    let mut edited = None;
+    if let Some(editing) = &mut editing {
+        if let Some(stored) = stored_source(&editing.source, pictures.uploads)
+            && !images.iter().any(|d| d.image.source == editing.source)
+        {
+            stored.clone_into(&mut editing.source);
+            editing.occurrence = 0;
+        }
+        edited = images
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.image.source == editing.source)
+            .nth(editing.occurrence)
+            .map(|(index, _)| index);
+    }
+    // An image that left the draft takes its editor with it.
+    let mut editing = editing.filter(|_| edited.is_some() && enabled);
     for (index, draft) in images.iter().enumerate() {
         ui.push_id(("image", index), |ui| {
             let row = Row {
                 draft,
-                index,
+                occurrence: images[..index]
+                    .iter()
+                    .filter(|d| d.image.source == draft.image.source)
+                    .count(),
+                edited: edited == Some(index),
                 enabled,
             };
             image_row(ui, &row, pictures, &theme, &mut editing, &mut events);
         });
     }
-    if editing.as_ref().is_some_and(|(at, _)| *at >= images.len()) {
-        editing = None;
+    if let Some(editing) = editing {
+        ui.data_mut(|d| d.insert_temp(editing_id, editing));
     }
-    ui.data_mut(|d| d.insert_temp(editing_id, editing));
     events
 }
 
-/// One image of the list, by its place.
+/// The source a pending image's upload was stored under, once it is.
+fn stored_source<'u>(source: &str, uploads: &'u [ImageUpload]) -> Option<&'u str> {
+    let id = pending_image_id(source)?;
+    uploads
+        .iter()
+        .find(|upload| upload.id == id)
+        .and_then(|upload| match &upload.status {
+            ImageUploadStatus::Stored { source, .. } => Some(source.as_str()),
+            _ => None,
+        })
+}
+
+/// An image's open description editor. It names its image by source, since images before it may
+/// leave the draft while it is open.
+#[derive(Clone, Debug, Default)]
+struct Editing {
+    source: String,
+    /// Which of the draft's images of that source.
+    occurrence: usize,
+    alt: String,
+    /// The field takes focus until this pass: the menu hands focus back to its button as it
+    /// closes.
+    focus_until: u64,
+}
+
+/// One image of the list.
 struct Row<'d> {
     draft: &'d DraftImage,
-    index: usize,
+    occurrence: usize,
+    /// Its description is being edited.
+    edited: bool,
     enabled: bool,
 }
 
@@ -339,14 +388,11 @@ fn image_row(
     row: &Row<'_>,
     pictures: &Pictures<'_>,
     theme: &Theme,
-    editing: &mut Option<(usize, String)>,
+    editing: &mut Option<Editing>,
     events: &mut ListEvents,
 ) {
-    let Row {
-        draft,
-        index,
-        enabled,
-    } = *row;
+    let Row { draft, enabled, .. } = *row;
+    let mut menu_button = None;
     let image = &draft.image;
     let pending = pending_image_id(&image.source);
     let upload = pending.and_then(|id| pictures.uploads.iter().find(|u| u.id == id));
@@ -396,42 +442,81 @@ fn image_row(
         });
         if enabled {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                image_menu(ui, draft, index, editing, events);
+                menu_button = Some(image_menu(ui, row, editing, events));
             });
         }
     });
-    if let Some((at, alt)) = editing.as_mut()
-        && *at == index
+    if row.edited
+        && let Some(open) = editing.as_mut()
     {
-        let mut save = false;
-        ui.horizontal(|ui| {
-            let field = TextField::new(strings::IMAGE_DESCRIPTION, alt)
-                .width(240.0)
-                .show(ui);
-            save = field.committed.is_some();
-            save |= ui.add(Button::new(strings::SAVE).size(Size::Sm)).clicked();
-        });
-        if save {
+        let closed = description_editor(ui, open);
+        if closed == Some(true) {
             let mut changed = image.clone();
-            alt.trim().clone_into(&mut changed.alt);
+            open.alt.trim().clone_into(&mut changed.alt);
             events.rewrite = Some((draft.range.clone(), Some(changed)));
+        }
+        if closed.is_some() {
             *editing = None;
+            if let Some(id) = menu_button {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
         }
     }
 }
 
-/// The image's menu: its sizes as check items, Edit description and Remove image.
+/// The description's field with Cancel and Save: answers whether to save once it closes, by a
+/// button, Enter or Escape.
+fn description_editor(ui: &mut Ui, editing: &mut Editing) -> Option<bool> {
+    let mut closed = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let field = ui.add(
+            Input::new(&mut editing.alt)
+                .label(strings::IMAGE_DESCRIPTION)
+                .width(240.0_f32.min(ui.available_width())),
+        );
+        // egui takes focus off a field on Escape before the pass starts.
+        let had_focus = field.has_focus() || field.lost_focus();
+        if had_focus && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+            closed = Some(true);
+        } else if had_focus
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            closed = Some(false);
+        }
+        if !field.has_focus() && ui.ctx().cumulative_pass_nr() <= editing.focus_until {
+            field.request_focus();
+            ui.ctx().request_repaint();
+        }
+        let cancel = Button::new(strings::CANCEL)
+            .variant(Variant::Ghost)
+            .size(Size::Sm);
+        if ui.add(cancel).clicked() {
+            closed = Some(false);
+        }
+        let save = Button::new(strings::SAVE)
+            .variant(Variant::Primary)
+            .size(Size::Sm);
+        if ui.add(save).clicked() {
+            closed = Some(true);
+        }
+    });
+    closed
+}
+
+/// The image's menu: its sizes as check items, Edit description and Remove image. Answers its
+/// button's id.
 fn image_menu(
     ui: &mut Ui,
-    draft: &DraftImage,
-    index: usize,
-    editing: &mut Option<(usize, String)>,
+    row: &Row<'_>,
+    editing: &mut Option<Editing>,
     events: &mut ListEvents,
-) {
+) -> egui::Id {
+    let draft = row.draft;
     let trigger = Button::icon(Glyph::EllipsisHorizontal, strings::IMAGE_OPTIONS)
         .variant(Variant::Ghost)
         .size(Size::Sm);
-    DropdownMenu::from_button(trigger).show(ui, |menu| {
+    let (button, _) = DropdownMenu::from_button(trigger).show(ui, |menu| {
         menu.section(strings::IMAGE_SIZE_TITLE);
         for size in CommentImageSize::ALL {
             let mut checked = draft.image.size == Some(size);
@@ -446,12 +531,19 @@ fn image_menu(
         }
         menu.separator();
         if menu.item(strings::EDIT_IMAGE_DESCRIPTION).clicked() {
-            *editing = Some((index, draft.image.alt.clone()));
+            *editing = Some(Editing {
+                source: draft.image.source.clone(),
+                occurrence: row.occurrence,
+                alt: draft.image.alt.clone(),
+                focus_until: menu.ui().ctx().cumulative_pass_nr() + 2,
+            });
+            menu.ui().ctx().request_repaint();
         }
         if menu.item(strings::REMOVE_IMAGE).clicked() {
             events.rewrite = Some((draft.range.clone(), None));
         }
     });
+    button.id
 }
 
 /// A thumbnail: the picture fitted into a framed square, or the image glyph while there is none.

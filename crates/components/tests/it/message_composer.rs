@@ -596,3 +596,71 @@ fn a_paste_over_a_draft_with_a_pill_replaces_it() {
     assert_eq!(draft.text, "Καλημέρα");
     assert!(draft.tokens.is_empty());
 }
+
+// RC-MESSAGE-COMPOSER-4.8: a composition cut short by focus leaving holds no key back afterwards.
+#[test]
+fn a_composition_ends_when_focus_leaves() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    type_message(&mut harness, "x");
+    for text in ["k", ""] {
+        harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        }));
+        harness.run_steps(2);
+        // The closing event comes while the text box is not focused.
+        harness
+            .get_by_role_and_label(Role::Button, "Search")
+            .focus();
+        harness.run_steps(2);
+    }
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().sent.len(), 1);
+}
+
+// RC-MESSAGE-COMPOSER-4.3: undo brings a deleted pill back as the pill it was, whether it went
+// with a selection or on its own, and the message is sent with it.
+#[test]
+fn undo_restores_a_deleted_pill() {
+    for select_all in [true, false] {
+        let mut state = host();
+        state.rich = true;
+        let mut harness = harness(state);
+        harness.run_steps(2);
+        type_message(&mut harness, "hi @an");
+        harness.run_steps(2);
+        harness.key_press(Key::Enter);
+        harness.run_steps(8);
+        assert_eq!(harness.state().draft.text, "hi @Ana Lopez ");
+        if select_all {
+            harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+            harness.run_steps(2);
+            harness.key_press(Key::Backspace);
+        } else {
+            harness.key_press(Key::Backspace);
+            harness.run_steps(8);
+            harness.key_press(Key::Backspace);
+        }
+        harness.run_steps(8);
+        assert!(!harness.state().draft.text.contains("Ana"));
+        assert_eq!(harness.state().draft.tokens.len(), 0);
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        harness.run_steps(3);
+        assert!(
+            harness.state().draft.text.starts_with("hi @Ana Lopez"),
+            "{:?}",
+            harness.state().draft
+        );
+        assert_eq!(harness.state().draft.tokens.len(), 1);
+        harness.key_press(Key::Enter);
+        harness.run_steps(3);
+        assert_eq!(harness.state().tokens.len(), 1);
+        assert_eq!(harness.state().tokens[0].id, "u1");
+    }
+}

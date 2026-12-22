@@ -173,7 +173,7 @@ impl Clock {
     }
 
     /// The instant the clock shows `local`, in seconds since 1970 on its face.
-    fn instant_of(&self, local: i64) -> i64 {
+    pub(crate) fn instant_of(&self, local: i64) -> i64 {
         // The offset at the reading taken as UTC is right but near a change, which the second
         // look settles.
         let near = local - self.offset_at(local);

@@ -11,6 +11,8 @@
   without it the placeholder and fallback take the width and 48 px. A loaded picture without a
   size draws at its own size, scaled down to the width, with the small radius.
 - **1.6** A loaded picture fades in over `--ref-duration` ([MOTION](MOTION.md)).
+- **1.7** A picture is asked for once its box comes within a view's height of the visible area
+  (`loading="lazy"`); until then it is `Loading` and nothing is fetched. Once asked for, it stays.
 
 ## RC-IMAGE-2 Requests
 

@@ -467,7 +467,11 @@ impl<'a> ChatModelPicker<'a> {
     pub fn show(self, ui: &mut Ui) -> ChatModelPickerResponse {
         let mut out = ChatModelPickerResponse::default();
         let id = ui.make_persistent_id(self.id_salt);
-        let stored_id = Id::unique(("chat-model-picker-choice", &self.persist_key)).with(id);
+        // A key finds the choice from any place; without one it is this picker's.
+        let stored_id = match &self.persist_key {
+            Some(key) => Id::unique(("chat-model-picker-choice", key)),
+            None => id.with("choice"),
+        };
         let mut stored = memory::load_kept::<Stored>(ui.ctx(), stored_id).unwrap_or_default();
         let request_id = id.with("requested");
         let mut requested: Option<Requested> = ui.data(|d| d.get_temp(request_id)).flatten();

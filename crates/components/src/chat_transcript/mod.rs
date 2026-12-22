@@ -611,7 +611,7 @@ impl<'a> ChatTranscript<'a> {
         let scroll_id = self.id.with("log");
         let mut empty = self.empty.take();
         let shown_frame = frame.show(ui, |ui| {
-            ui.set_width(width - 2.0);
+            ui.set_width((width - 2.0).max(0.0));
             ui.set_height(viewport);
             // The transcript places itself: no spring back from an offset past last frame's end.
             ui.spacing_mut().scroll.kinetic.rubber_band = false;
@@ -626,7 +626,10 @@ impl<'a> ChatTranscript<'a> {
             scroll.show_viewport(ui, |ui, _view| {
                 let origin = ui.max_rect().min.y;
                 let mut builder = UiBuilder::new()
-                    .max_rect(ui.max_rect().shrink2(vec2(PADDING, 0.0)))
+                    .max_rect(
+                        ui.max_rect()
+                            .shrink2(vec2(PADDING.min(ui.max_rect().width() / 2.0), 0.0)),
+                    )
                     .layout(Layout::top_down(Align::Min))
                     .accessibility_role(Role::Feed)
                     .accessibility_label(label.clone());
@@ -823,6 +826,9 @@ impl<'a> ChatTranscript<'a> {
                 ctx.memory_mut(|m| m.request_focus(self.row_id(&key)));
             }
             if (next - scrolled_to).abs() <= 0.5 {
+                // A message revealed at the bottom leaves the view following from there
+                // (RC-CHAT-TRANSCRIPT-1.2).
+                memory.following |= next >= limit - 2.0;
                 memory.pending_focus = None;
                 memory.quiet_focus = None;
                 memory.focus_top = false;
@@ -1171,19 +1177,11 @@ impl<'a> ChatTranscript<'a> {
         } else if pressed(Key::Enter) {
             // Into the message's controls: the next focusable widget is its first.
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
-        } else if pressed(Key::PageUp) || pressed(Key::PageDown) {
-            let down = ui.input(|i| {
-                i.events.iter().any(|e| {
-                    matches!(
-                        e,
-                        egui::Event::Key {
-                            key: Key::PageDown,
-                            pressed: true,
-                            ..
-                        }
-                    )
-                })
-            });
+        } else if let Some(key) = [Key::PageDown, Key::PageUp]
+            .into_iter()
+            .find(|key| pressed(*key))
+        {
+            let down = key == Key::PageDown;
             let step = (memory.viewport - 40.0).max(40.0);
             let limit = (memory.content - memory.viewport).max(0.0);
             memory.offset = if down {

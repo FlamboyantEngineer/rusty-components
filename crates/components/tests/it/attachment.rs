@@ -213,3 +213,40 @@ fn wraps_rows_to_the_available_width() {
     assert!(rect("View d.png").min.y > rect("View a.png").max.y);
     assert!(rect("lost.png").max.x <= 800.0);
 }
+
+// RC-ATTACHMENT-1.8: Download opens web addresses only; what only the host can save shows the
+// button for a host that saves files, and reports.
+#[test]
+fn download_opens_web_addresses_only() {
+    let file = |url: &str| AttachmentData {
+        url: Some(url.to_owned()),
+        ..AttachmentData::new("f", "page.html", "text/html")
+    };
+    for (url, opens) in [
+        ("https://example.com/page.html", true),
+        ("http://example.com/page.html", true),
+        ("/files/page.html", true),
+        ("data:text/html,<p>Hello</p>", false),
+        ("blob:https://example.com/1", false),
+        ("bytes://page", false),
+    ] {
+        let mut own = Harness::new_ui(|ui| {
+            let files = [file(url)];
+            let _ = AttachmentList::new(&files).show(ui);
+        });
+        own.run();
+        let button = own.query_by_role_and_label(Role::Button, "Download page.html");
+        assert_eq!(button.is_some(), opens, "{url}");
+
+        let mut host = harness(vec![file(url)]);
+        host.run();
+        host.get_by_role_and_label(Role::Button, "Download page.html")
+            .click();
+        host.run();
+        assert_eq!(
+            host.state().events[0].downloaded.as_deref(),
+            Some("f"),
+            "{url}"
+        );
+    }
+}

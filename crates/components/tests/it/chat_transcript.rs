@@ -614,3 +614,167 @@ fn a_streaming_caret_needs_no_font_for_it() {
         .count();
     assert_eq!(carets, 2);
 }
+
+/// The top of the newest message, below the view while it is scrolled away.
+fn top_of_note(harness: &Harness<'_, Host>, note: usize) -> f32 {
+    harness.get_by_label(&format!("Note {note}")).rect().top()
+}
+
+// RC-CHAT-TRANSCRIPT-3.5: Page Up scrolls towards older messages and Page Down back towards the
+// newest.
+#[test]
+fn page_keys_scroll_both_ways() {
+    let mut harness = harness(host(60));
+    harness.run_steps(4);
+    harness.key_press(Key::Tab);
+    harness.run_steps(4);
+    let rest = top_of_note(&harness, 59);
+    for _ in 0..2 {
+        harness.key_press(Key::PageUp);
+        harness.run_steps(8);
+    }
+    let away = top_of_note(&harness, 59);
+    assert!(away > rest + 300.0, "{rest} {away}");
+    harness.key_press(Key::PageDown);
+    harness.run_steps(8);
+    let back = top_of_note(&harness, 59);
+    assert!(back < away - 100.0, "{away} {back}");
+    harness.key_press(Key::PageDown);
+    harness.run_steps(8);
+    assert!((top_of_note(&harness, 59) - rest).abs() < 1.0);
+}
+
+// RC-CHAT-TRANSCRIPT-1.2, 3.2: a key that leaves the view at the bottom keeps following the
+// reply that grows there.
+#[test]
+fn keys_at_the_bottom_keep_following() {
+    for key in [Key::End, Key::ArrowDown] {
+        let mut harness = harness(host(30));
+        harness.run_steps(4);
+        harness.key_press(Key::Tab);
+        harness.run_steps(4);
+        harness.key_press(key);
+        harness.run_steps(4);
+        for _ in 0..5 {
+            harness.state_mut().items[29]
+                .text
+                .push_str("\nmore\nand more");
+            harness.run_steps(3);
+        }
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Jump to latest")
+                .is_none(),
+            "{key:?}"
+        );
+    }
+    // Leaving the bottom still lets the reply grow out of view.
+    let mut harness = harness(host(30));
+    harness.run_steps(4);
+    harness.key_press(Key::Tab);
+    harness.run_steps(4);
+    harness.key_press(Key::Home);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "Jump to latest");
+}
+
+// RC-BUBBLE-1.2: a message just sent is never shown at the other side of the transcript.
+#[test]
+fn a_sent_message_appears_in_its_place() {
+    let mut harness = harness(host(6));
+    harness.run_steps(6);
+    harness
+        .state_mut()
+        .items
+        .push(item("mine", "Ana", "On my way"));
+    harness.step();
+    let first = harness.get_by_label("On my way").rect().min.x;
+    harness.run_steps(4);
+    let settled = harness.get_by_label("On my way").rect().min.x;
+    assert!((first - settled).abs() < 1.0, "{first} then {settled}");
+}
+
+// RC-CHAT-TRANSCRIPT-2.12: reactions and readers of a sent message appear at its end.
+#[test]
+fn reactions_and_readers_appear_in_their_place() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 300.0))
+        .build_ui_state(
+            |ui, marked: &mut bool| {
+                let mut message = ChatMessage::new("m").origin(ChatOrigin::Sent);
+                if *marked {
+                    message = message
+                        .reactions(|ui| {
+                            ui.label("Two thumbs");
+                        })
+                        .readers(|ui| {
+                            ui.label("Two readers");
+                        });
+                }
+                let _ = message.show_text(ui, "On my way");
+            },
+            false,
+        );
+    harness.run_steps(4);
+    *harness.state_mut() = true;
+    harness.step();
+    let places = |harness: &Harness<'_, bool>| {
+        ["Two thumbs", "Two readers"].map(|label| harness.get_by_label(label).rect().min.x)
+    };
+    let first = places(&harness);
+    harness.run_steps(4);
+    let settled = places(&harness);
+    for (first, settled) in first.into_iter().zip(settled) {
+        assert!((first - settled).abs() < 1.0, "{first} then {settled}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-3.8: a click on a message focuses it, so the arrows go on from it; a drag
+// that selects its text does not.
+#[test]
+fn a_click_focuses_the_message() {
+    let mut harness = harness(host(6));
+    harness.run_steps(6);
+    let text = harness.get_by_label("Note 3").rect();
+    harness.drag_at(text.left_center());
+    harness.step();
+    harness.hover_at(text.right_center());
+    harness.step();
+    harness.drop_at(text.right_center());
+    harness.run_steps(3);
+    assert!(focused_label(&harness).is_none());
+    for _ in 0..2 {
+        harness.get_by_label("Note 3").click();
+        harness.run_steps(6);
+        assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+    }
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(3);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
+}
+
+// RC-CHAT-TRANSCRIPT-5.2: Today and Yesterday ask for a frame at the next midnight.
+#[test]
+fn a_day_separator_moves_on_at_midnight() {
+    // 2026-12-18 23:59:55 one hour east of UTC.
+    let now = 1_797_634_795.0;
+    let wait = |date: &str| {
+        let ctx = egui::Context::default();
+        let mut delay = std::time::Duration::ZERO;
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.add(rusty_components::ChatDateSeparator::new(date, now).utc_offset_minutes(60));
+            });
+            out.textures_delta.clear();
+            delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        }
+        delay
+    };
+    let day = |days: f64| {
+        rusty_components::chat_day_label("2026-12-18", now + days * 86_400.0, 3_600).expect("a day")
+    };
+    assert_eq!([day(0.0), day(1.0)], ["Today", "Yesterday"]);
+    assert_eq!(wait("2026-12-18").as_secs(), 5);
+    assert_eq!(wait("2026-12-17").as_secs(), 5);
+    assert!(wait("2026-12-10").as_secs() > 86_400);
+}

@@ -9,6 +9,7 @@ mod keys;
 mod message;
 
 use std::hash::Hash;
+use std::sync::Arc;
 
 use egui::{
     Event, Id, IdSalt, ImeEvent, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape,
@@ -115,6 +116,9 @@ const INPUT_PAD: Margin = Margin::symmetric(6, 4);
 /// A sent message shows its busy state once the host takes this long (RC-MESSAGE-COMPOSER-3.9).
 const BUSY_AFTER: f64 = 0.4;
 
+/// The messages kept for the pills an undo brings back: as many as egui's undo steps.
+const PILLED: usize = 100;
+
 /// What opens a completion list: `@` or `/`, or one of the host's triggers by index.
 #[derive(Clone, Copy, Debug)]
 enum Opener {
@@ -145,6 +149,10 @@ struct Memory {
     /// The uncontrolled draft and the key it belongs to.
     draft: Option<ComposerMessage>,
     owner: Option<String>,
+    /// The chat session the draft was written in ([`MessageComposer::session`]).
+    session: u64,
+    /// The messages with pills the reader edited, latest last, whose pills an undo brings back.
+    pilled: Arc<Vec<ComposerMessage>>,
     /// The edit session: the host's key and the message being edited.
     edit_key: Option<u64>,
     edit_text: ComposerMessage,
@@ -180,6 +188,8 @@ impl Default for Memory {
             started: false,
             draft: None,
             owner: None,
+            session: 0,
+            pilled: Arc::default(),
             edit_key: None,
             edit_text: ComposerMessage::default(),
             awaiting: None,
@@ -228,6 +238,8 @@ pub struct MessageComposer<'a> {
     value: Option<&'a mut ComposerMessage>,
     default_value: ComposerMessage,
     persist_key: Option<String>,
+    session: u64,
+    takes_focus: bool,
     chat: bool,
     assistant: bool,
     label: Option<String>,
@@ -294,6 +306,8 @@ pub struct MessageComposerResponse {
     pub changed: bool,
     /// The draft after this frame.
     pub draft: ComposerMessage,
+    /// What the text box shows after this frame: the message being edited, else the draft.
+    pub(crate) shown: ComposerMessage,
     /// The selection, or the caret as an empty range, in bytes of the shown message's text,
     /// when it moved this frame, by the reader or an edit (`onSelectionChange`,
     /// RC-MESSAGE-COMPOSER-4.11).
@@ -313,6 +327,8 @@ impl<'a> MessageComposer<'a> {
             value: None,
             default_value: ComposerMessage::default(),
             persist_key: None,
+            session: 0,
+            takes_focus: false,
             chat: false,
             assistant: false,
             label: None,
@@ -450,6 +466,20 @@ impl<'a> MessageComposer<'a> {
     /// 8px padding, its buttons round and the "+" and attach buttons outlined.
     pub(crate) fn chat_style(mut self) -> Self {
         self.chat = true;
+        self
+    }
+
+    /// The chat session the composer writes in: another one starts afresh, and a draft without a
+    /// `persist_key` ends with its session (RC-CHAT-1.2).
+    pub(crate) fn session(mut self, session: u64) -> Self {
+        self.session = session;
+        self
+    }
+
+    /// Whether the text box takes focus in this frame, and keeps it while a menu that asked for
+    /// it hands focus back to its button (RC-CHAT-2.4).
+    pub(crate) fn takes_focus(mut self, takes: bool) -> Self {
+        self.takes_focus = takes;
         self
     }
 
@@ -620,6 +650,10 @@ impl<'a> MessageComposer<'a> {
         // picker's popover hands focus back to its button as it closes.
         let refocus_id = id.with("refocus");
         let pass = ui.ctx().cumulative_pass_nr();
+        if self.takes_focus && self.enabled && ui.is_enabled() {
+            ui.data_mut(|d| d.insert_temp(refocus_id, pass + 2));
+            ui.ctx().request_repaint();
+        }
         if ui
             .data(|d| d.get_temp::<u64>(refocus_id))
             .is_some_and(|until| pass <= until)
@@ -661,8 +695,16 @@ impl<'a> MessageComposer<'a> {
         let announcer = Announcer::new(id.with("status"));
 
         // The draft and its owner (RC-MESSAGE-COMPOSER-3.6).
-        let new_owner = memory.owner != self.persist_key || !memory.started;
+        let new_session = memory.started && memory.session != self.session;
+        memory.session = self.session;
+        if new_session && self.persist_key.is_none() {
+            // A draft without a key of its own ends with its session.
+            store_draft(ui, id, None, &ComposerMessage::default());
+            memory.awaiting = None;
+        }
+        let new_owner = memory.owner != self.persist_key || !memory.started || new_session;
         if new_owner {
+            memory.pilled = Arc::default();
             memory.draft = None;
             memory.recall = Recall::default();
             memory.owner.clone_from(&self.persist_key);
@@ -687,6 +729,7 @@ impl<'a> MessageComposer<'a> {
         match &self.edit {
             Some((key, message)) if memory.edit_key != Some(*key) => {
                 memory.edit_key = Some(*key);
+                memory.pilled = Arc::default();
                 memory.edit_text = message.clone().sanitized();
                 set_caret(ui, control_id, &message.text, message.text.len());
             }
@@ -748,6 +791,10 @@ impl<'a> MessageComposer<'a> {
         let mut list_keys = crate::completion::ListKeys::default();
         let mut wrap = None;
         crate::common::replay_typing(ui, &mut memory.deferred);
+        if !memory.text_focused {
+            // Focus left in the middle of a composition, whose end then goes unseen.
+            memory.composing = false;
+        }
         if memory.text_focused && enabled {
             let recalling = memory
                 .recall
@@ -895,7 +942,7 @@ impl<'a> MessageComposer<'a> {
         let frame_slot = ui.painter().add(Shape::Noop);
         let inner_rect = Rect::from_min_size(
             top_left + vec2(padding + 1.0, padding + 1.0),
-            vec2(width - 2.0 * (padding + 1.0), f32::INFINITY),
+            vec2((width - 2.0 * (padding + 1.0)).max(0.0), f32::INFINITY),
         );
         let mut inner = ui.new_child(
             UiBuilder::new()
@@ -1009,7 +1056,15 @@ impl<'a> MessageComposer<'a> {
                     );
                 }
             }
+            if !message.tokens.is_empty() {
+                let pilled = Arc::make_mut(&mut memory.pilled);
+                if pilled.len() == PILLED {
+                    pilled.remove(0);
+                }
+                pilled.push(message.clone());
+            }
             message.follow_edit(&text);
+            message.restore_pills(&text_before, &memory.pilled);
         }
         // The pills follow an edit; unchanged text keeps last pass's.
         let pills = if message.text == text_before {
@@ -1409,8 +1464,14 @@ impl<'a> MessageComposer<'a> {
             ui.ctx().request_repaint();
         }
         ui.data_mut(|d| d.insert_temp(memory_id, memory.clone()));
+        let shown = if editing {
+            memory.edit_text.clone()
+        } else {
+            draft.clone()
+        };
         MessageComposerResponse {
             response: input,
+            shown,
             submitted,
             submitted_now,
             saved,
@@ -1624,27 +1685,37 @@ fn wrap_selection(ui: &Ui, control_id: Id, message: &mut ComposerMessage, marker
     );
 }
 
-/// The stored draft under `key`.
+/// The stored draft under `key`: in egui's persisted memory only when the host named one
+/// (RC-MESSAGE-COMPOSER-3.6).
 fn load_draft(ui: &Ui, id: Id, key: Option<&str>) -> Option<ComposerMessage> {
+    let persists = key.is_some();
     let key = id.with(("draft", key));
     #[cfg(feature = "persistence")]
-    return ui.data_mut(|d| d.get_persisted::<ComposerMessage>(key));
+    if persists {
+        return ui.data_mut(|d| d.get_persisted::<ComposerMessage>(key));
+    }
     #[cfg(not(feature = "persistence"))]
+    let _ = persists;
     ui.data(|d| d.get_temp::<ComposerMessage>(key))
 }
 
 /// Stores the draft under `key`; an empty draft removes it.
 fn store_draft(ui: &Ui, id: Id, key: Option<&str>, draft: &ComposerMessage) {
+    let persists = key.is_some();
     let key = id.with(("draft", key));
     ui.data_mut(|d| {
         if draft.is_empty() {
             d.remove::<ComposerMessage>(key);
-        } else {
-            #[cfg(feature = "persistence")]
-            d.insert_persisted(key, draft.clone());
-            #[cfg(not(feature = "persistence"))]
-            d.insert_temp(key, draft.clone());
+            return;
         }
+        #[cfg(feature = "persistence")]
+        if persists {
+            d.insert_persisted(key, draft.clone());
+            return;
+        }
+        #[cfg(not(feature = "persistence"))]
+        let _ = persists;
+        d.insert_temp(key, draft.clone());
     });
 }
 
@@ -1673,5 +1744,23 @@ mod tests {
             insert_text(ui, id, &mut message, "x", Some(3));
             assert_eq!(message.text, format!("abcd{flag}"));
         });
+    }
+
+    // RC-MESSAGE-COMPOSER-3.6: only a draft the host named a key for reaches egui's saved memory.
+    #[cfg(feature = "persistence")]
+    #[test]
+    fn only_keyed_drafts_are_saved() {
+        let draft = ComposerMessage::from("private words");
+        for (key, saved) in [(None, false), (Some("trip"), true)] {
+            egui::__run_test_ui(|ui| {
+                let id = Id::unique("composer");
+                store_draft(ui, id, key, &draft);
+                assert_eq!(load_draft(ui, id, key).as_ref(), Some(&draft));
+                let file = ui
+                    .data(|d| serde_json::to_string(d))
+                    .expect("the saved memory");
+                assert_eq!(file.contains("private words"), saved, "{key:?}");
+            });
+        }
     }
 }

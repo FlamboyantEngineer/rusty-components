@@ -405,7 +405,7 @@ impl ChatController {
 
     /// A new, empty reply by the assistant, streaming.
     fn create_reply(&mut self) -> ChatMessageData {
-        let id = self.ids.next();
+        let id = self.new_id();
         ChatMessageData::streaming_reply(id, &self.assistant, self.now().to_string())
     }
 

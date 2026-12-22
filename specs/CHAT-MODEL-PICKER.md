@@ -59,7 +59,8 @@ classes and caller attributes.
   reported, once the host passes the new model back; keeping the old model leaves the effort, and
   another choice, a controlled effort change or another `persist_key` drops the request.
 - **4.3** Held choice: the uncontrolled model and effort live in egui's memory, under `persist_key`
-  when given and persisted with the `persistence` feature. A controlled value is never stored; a
+  when given and persisted with the `persistence` feature. Pickers with one key share the choice,
+  wherever they are drawn; without a key each keeps its own. A controlled value is never stored; a
   stored one no longer listed, available or taken falls back as above.
 
 ## RC-CHAT-MODEL-PICKER-5 Layout (UIC-CHAT-23.5 to UIC-CHAT-23.8)

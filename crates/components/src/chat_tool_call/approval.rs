@@ -31,8 +31,7 @@ impl Keys {
     /// Takes Ctrl+Enter (or Cmd+Enter) and Escape from the input when the card handles them, so
     /// the focused control does not see them (RC-CHAT-TOOL-CALL-4.3).
     pub(super) fn read(ui: &Ui, approve: bool, deny: bool, form: bool) -> Self {
-        let submit = (approve || form)
-            && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Enter));
+        let submit = (approve || form) && ui.input_mut(crate::common::keys::consume_submit);
         let escape =
             (deny || form) && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         Self { submit, escape }
@@ -163,15 +162,16 @@ pub(super) fn show(
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let enabled = pending;
                 if actions.approve {
+                    let keys = crate::common::keys::submit_label(ui.ctx());
                     let button = ui.add(
                         Button::new(strings::APPROVE)
                             .size(Size::Sm)
                             .variant(Variant::Primary)
                             .enabled(enabled)
                             .focusable_when_disabled(true)
-                            .tooltip("Ctrl+Enter"),
+                            .tooltip(keys.clone()),
                     );
-                    shortcut(ui, &button, "Control+Enter");
+                    shortcut(ui, &button, &keys);
                     if button.clicked() && enabled {
                         shown.approved = true;
                     }

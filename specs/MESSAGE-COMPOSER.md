@@ -73,7 +73,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   The arrows recall only while the composer is empty or shows a recalled entry unchanged.
 - **3.6** Draft: with `persist_key`, the uncontrolled draft is kept under that key (persisted
   with the `persistence` feature) and read again when the key changes; an empty draft removes
-  the key. A controlled draft is the host's.
+  the key. Without it the draft lasts as long as the app and is never written to disk. A
+  controlled draft is the host's.
 - **3.7** Emoji: `ComposerControls::emoji` draws the emoji button ("Insert emoji") opening an
   `EmojiPicker` in a popover above it (`MessageComposerEmojiButton`); the chosen emoji replaces
   the selection and focus returns to the text box after it, held there while the popover hands
@@ -102,7 +103,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **4.3** Pills: a pill draws as one atomic pill (the accent tinted subtly, medium weight), the
   caret steps over it whole, and an edit that cuts into it (Backspace right after it, Delete
   right before it) removes it whole and announces "Maria Santos removed" politely. Pills move
-  with edits before them. A pill's background covers only the rows its text reaches: a pill
+  with edits before them. An undo, or a paste, that puts a removed pill's text back in one piece
+  puts the pill back; its text typed out stays text. A pill's background covers only the rows its text reaches: a pill
   wrapped whole to the next row draws nothing at the end of the row before, and a pill broken
   across rows draws one piece a row.
 - **4.4** Mention and command completions: with `mentions` or `commands`
@@ -120,7 +122,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **4.6** Markdown shortcuts: Ctrl+B (Cmd+B) wraps the selection in `**` and Ctrl+I in `_`,
   keeping the wrapped text selected, or puts a pair around the caret.
 - **4.8** Sending: the message goes out with its pills; a message of references alone is not
-  blank.
+  blank. During an input method composition no key sends, cancels or recalls; the composition
+  ends when focus leaves the text box.
 - **4.10** Inserting from outside the composer: `insertions` takes the host's
   `ComposerInsertions`, a queue that controls outside the composer push requests into
   (`push(conversation, tokens)`, returning the request's id), such as a "Mention" command for

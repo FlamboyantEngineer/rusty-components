@@ -40,7 +40,9 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
   its top corners on the surface, shadowed.
 - **1.8** An address is used only when it is relative or uses `http`, `https`, `blob`, `data` or
   `bytes`, or a scheme the host's loaders serve, given with `schemes`; any other is ignored, as if
-  the data had none.
+  the data had none. Download opens relative, `http` and `https` addresses only: a browser would
+  show `data` and `blob` content as a page, and `bytes` lives inside egui, so for these it is
+  offered only with `host_downloads(true)`, which reports it.
 
 ## RC-ATTACHMENT-2 Attachment list
 

@@ -44,6 +44,8 @@ struct Host {
     hooks: bool,
     drafts: Vec<String>,
     selection: Option<std::ops::Range<usize>>,
+    /// Whether the host holds each send and save until the test answers.
+    slow: bool,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -94,6 +96,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         hooks: false,
         drafts: Vec::new(),
         selection: None,
+        slow: false,
     }
 }
 
@@ -254,6 +257,9 @@ fn harness_at(host: Host, pixels_per_point: f32) -> Harness<'static, Host> {
                 }
                 host.outcomes.extend(out.insertions.iter().copied());
                 record(host, &out);
+                if host.slow && (out.sent.is_some() || out.edited.is_some()) {
+                    host.submission = Submission::Pending;
+                }
             },
             host,
         )
@@ -1495,5 +1501,339 @@ fn rc_chat_5_5_history_stays_put_at_a_fractional_scale() {
     for _ in 0..6 {
         h.step();
         assert_eq!(place(&h), first);
+    }
+}
+
+const INPUT: &str = "Message";
+
+fn value(harness: &Harness<'_, Host>) -> String {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, INPUT)
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+fn write(harness: &mut Harness<'_, Host>, text: &str) {
+    let input = harness.get_by_role_and_label(Role::MultilineTextInput, INPUT);
+    input.focus();
+    input.type_text(text);
+    harness.run_steps(3);
+}
+
+/// Presses `command` in the action bar of the message that reads `text`.
+fn act_on(harness: &mut Harness<'_, Host>, text: &str, command: &str) {
+    harness.get_by_label(text).hover();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, command).click();
+    harness.run_steps(4);
+}
+
+// RC-CHAT-4.5: a reply takes the composer from a queued message being edited.
+#[test]
+fn rc_chat_4_5_a_reply_ends_the_queued_edit() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    write(&mut harness, "");
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(3);
+    harness.get_by_label("Editing a queued message");
+    act_on(&mut harness, "Who brings the map?", "Reply");
+    harness.get_by_label("Replying to");
+    assert!(harness.query_by_label("Editing a queued message").is_none());
+    assert_eq!(value(&harness), "");
+}
+
+// RC-CHAT-2.7: the quote of a reply jumps to the message it answers, as often as it is pressed.
+#[test]
+fn rc_chat_2_7_a_quote_jumps_to_its_message() {
+    let mut messages = long_conversation();
+    messages[149].reply_to = Some("m3".to_owned());
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(8);
+    assert!(harness.query_by_label("Note 3").is_none());
+    for _ in 0..2 {
+        harness
+            .get_by(|node| {
+                node.role() == Role::Button
+                    && node.label().is_some_and(|label| label.contains("Note 3"))
+            })
+            .click();
+        harness.run_steps(12);
+        let quoted = harness.get_by_label("Note 3").rect();
+        assert!(quoted.min.y > 0.0 && quoted.max.y < 600.0, "{quoted:?}");
+        // The mark lasts two seconds; then the same quote jumps again.
+        harness.run_steps(12);
+        harness
+            .get_by_role_and_label(Role::Button, "Jump to latest")
+            .click();
+        harness.run_steps(12);
+        assert!(harness.query_by_label("Note 3").is_none());
+    }
+}
+
+// RC-CHAT-4.4: words added while the host saves an edit stay in it for another Save.
+#[test]
+fn rc_chat_4_4_words_added_during_a_save_stay() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run_steps(4);
+    act_on(&mut harness, "I will bring it.", "Edit");
+    write(&mut harness, " Me");
+    harness.state_mut().slow = true;
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["edited m2 I will bring it. Me"]);
+    write(&mut harness, " and more");
+    harness.state_mut().slow = false;
+    harness.state_mut().submission = Submission::Idle;
+    harness.run_steps(3);
+    harness.get_by_label("Editing your message");
+    assert_eq!(value(&harness), "I will bring it. Me and more");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(4);
+    assert_eq!(
+        harness.state().events[1],
+        "edited m2 I will bring it. Me and more"
+    );
+    assert!(harness.query_by_label("Editing your message").is_none());
+}
+
+// RC-CHAT-4.4: an accepted send ends its own reply, not one started since.
+#[test]
+fn rc_chat_4_4_an_older_send_leaves_a_new_reply() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run_steps(4);
+    write(&mut harness, "hello");
+    harness.state_mut().slow = true;
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["sent hello reply_to -"]);
+    act_on(&mut harness, "Who brings the map?", "Reply");
+    harness.get_by_label("Replying to");
+    harness.state_mut().submission = Submission::Idle;
+    harness.run_steps(3);
+    harness.get_by_label("Replying to");
+    assert_eq!(value(&harness), "");
+}
+
+// RC-CHAT-2.3, RC-CHAT-2.4: Reply and Edit put focus in the composer, by pointer and by key, so
+// the reader types at once and Escape leaves.
+#[test]
+fn rc_chat_2_4_edit_and_reply_focus_the_composer() {
+    for (text, command, banner, shown) in [
+        ("Who brings the map?", "Reply", "Replying to", ""),
+        (
+            "I will bring it.",
+            "Edit",
+            "Editing your message",
+            "I will bring it.",
+        ),
+    ] {
+        for by_key in [false, true] {
+            let mut harness = harness(host(conversation(), ChatPreset::Standard));
+            harness.run_steps(4);
+            if by_key {
+                harness.get_by_label(text).hover();
+                harness.run_steps(3);
+                harness.get_by_role_and_label(Role::Button, command).focus();
+                harness.run_steps(2);
+                harness.key_press(egui::Key::Enter);
+                harness.run_steps(4);
+            } else {
+                act_on(&mut harness, text, command);
+            }
+            harness.get_by_label(banner);
+            assert!(
+                harness
+                    .get_by_role_and_label(Role::MultilineTextInput, INPUT)
+                    .is_focused(),
+                "{command} by key: {by_key}"
+            );
+            assert_eq!(value(&harness), shown);
+            harness.key_press(egui::Key::Escape);
+            harness.run_steps(3);
+            assert!(harness.query_by_label(banner).is_none(), "{command}");
+        }
+    }
+}
+
+// RC-CHAT-2.1, RC-CHAT-2.4: Edit needs written text, and ends when the message has none left.
+#[test]
+fn rc_chat_2_4_edit_needs_written_text() {
+    let mut messages = conversation();
+    messages.push(ChatMessageData::new(
+        "m3",
+        Some("me"),
+        "2026-03-02T09:55:00Z",
+        vec![ChatPart::Code(rusty_components::ChatCodePart {
+            id: Some("code".to_owned()),
+            code: "echo ready".to_owned(),
+            ..rusty_components::ChatCodePart::default()
+        })],
+    ));
+    let code = messages[2].parts.clone();
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(4);
+    harness
+        .query_all_by(|node| {
+            let shows = |text: Option<String>| text.is_some_and(|t| t.contains("echo ready"));
+            shows(node.label()) || shows(node.value())
+        })
+        .last()
+        .expect("the code")
+        .hover();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Delete");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Edit")
+            .is_none()
+    );
+
+    act_on(&mut harness, "I will bring it.", "Edit");
+    harness.get_by_label("Editing your message");
+    harness.state_mut().messages[1].parts = code;
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Editing your message").is_none());
+}
+
+/// A chat of `messages` in New York's time, without a composer.
+fn zoned(messages: Vec<ChatMessageData>) -> Harness<'static, Vec<ChatMessageData>> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            |ui, messages: &mut Vec<ChatMessageData>| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = people();
+                let zone = jiff::tz::TimeZone::get("America/New_York").expect("a known zone");
+                let _ = Chat::new("chat", messages, &participants, "me")
+                    .now(NOW + 30.0 * 86_400.0)
+                    .time_zone(zone)
+                    .show(ui);
+            },
+            messages,
+        )
+}
+
+// RC-CHAT-1.4: a message's time is read in the chat's zone at the message's own instant, as its
+// day is: standard time in March's first week, though the reader looks in daylight time.
+#[test]
+fn rc_chat_1_4_message_times_follow_the_time_zone() {
+    let mut harness = zoned(vec![message(
+        "m",
+        Some("ana"),
+        "2026-03-03T02:30:00Z",
+        "Late note",
+    )]);
+    harness.run_steps(4);
+    harness.get_by_label("Monday, March 2, 2026");
+    harness.get_by_role_and_label(Role::Article, "Ana Lopez, Active, Mar 2, 2026, 9:30 PM");
+}
+
+// RC-CHAT-1.2, RC-CHAT-2.2: a rating belongs to its chat and conversation, not to the id of the
+// message alone.
+#[test]
+fn rc_chat_2_2_ratings_stay_in_their_conversation() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 500.0))
+        .build_ui_state(
+            |ui, conversation: &mut &'static str| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = people();
+                ui.columns(2, |columns| {
+                    for (index, ui) in columns.iter_mut().enumerate() {
+                        let words = format!("Answer {index} {conversation}");
+                        let messages = [message("1", Some("bot"), "2026-03-02T10:00:00Z", &words)];
+                        let _ = Chat::new(("chat", index), &messages, &participants, "me")
+                            .conversation(conversation)
+                            .preset(ChatPreset::Assistant)
+                            .feedback(Vec::<String>::new())
+                            .now(NOW)
+                            .show(ui);
+                    }
+                });
+            },
+            "a",
+        );
+    // The rating button in the hovered message's half of the window.
+    let rating = |harness: &Harness<'_, &'static str>, right: bool| {
+        harness
+            .query_all_by_role_and_label(Role::Button, "Good response")
+            .position(|button| (button.rect().min.x > 450.0) == right)
+            .expect("the rating")
+    };
+    let rated = |harness: &mut Harness<'_, &'static str>, text: &str| {
+        harness.get_by_label(text).hover();
+        harness.run_steps(3);
+        let at = rating(harness, text.starts_with("Answer 1"));
+        harness
+            .query_all_by_role_and_label(Role::Button, "Good response")
+            .nth(at)
+            .expect("the rating")
+            .accesskit_node()
+            .toggled()
+            == Some(egui::accesskit::Toggled::True)
+    };
+    harness.run_steps(4);
+    assert!(!rated(&mut harness, "Answer 0 a"));
+    harness
+        .get_by_role_and_label(Role::Button, "Good response")
+        .click();
+    harness.run_steps(4);
+    // The rating's own popover asks for a comment; leave it.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(4);
+    assert!(rated(&mut harness, "Answer 0 a"));
+    assert!(!rated(&mut harness, "Answer 1 a"), "the other chat");
+    *harness.state_mut() = "b";
+    harness.run_steps(4);
+    assert!(!rated(&mut harness, "Answer 0 b"), "the next conversation");
+}
+
+// RC-CHAT-TRANSCRIPT-2.7, RC-CHAT-TRANSCRIPT-3.8: a tap on a message's text leaves its actions
+// showing, though no pointer stays.
+#[test]
+fn rc_chat_transcript_3_8_a_tap_shows_the_actions() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run_steps(4);
+    let pos = harness.get_by_label("Who brings the map?").rect().center();
+    let touch = |phase| egui::Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(1),
+        phase,
+        pos,
+        force: None,
+    };
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.event(touch(egui::TouchPhase::Start));
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.event(button(true));
+    harness.step();
+    harness.event(touch(egui::TouchPhase::End));
+    harness.event(button(false));
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(10);
+    harness.get_by_role_and_label(Role::Button, "Copy").click();
+    harness.run_steps(3);
+}
+
+// RC-CHAT-1.12: a side panel dragged or animated closed passes through every narrow width.
+#[test]
+fn rc_chat_1_12_narrow_widths_draw() {
+    for width in [0.0, 1.0, 4.0, 10.0, 16.0, 24.0, 32.0, 40.0] {
+        let mut host = host(conversation(), ChatPreset::Assistant);
+        host.queue = queued();
+        host.title = Some("Trip");
+        let mut harness = harness(host);
+        harness.set_size(egui::vec2(width + 16.0, 500.0));
+        harness.run_steps(3);
+        harness.get_by_role_and_label(Role::MultilineTextInput, INPUT);
     }
 }

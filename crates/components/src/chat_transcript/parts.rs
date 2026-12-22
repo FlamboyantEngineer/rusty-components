@@ -236,6 +236,16 @@ impl Widget for ChatDateSeparator {
         let Some(words) = day_label(&self.date, self.now, &self.clock) else {
             return ui.allocate_response(egui::Vec2::ZERO, Sense::hover());
         };
+        // Today and Yesterday move on at the reader's next midnight.
+        if matches!(words.as_str(), "Today" | "Yesterday") {
+            #[expect(clippy::cast_possible_truncation, reason = "seconds since 1970")]
+            let now = self.now.floor() as i64;
+            let today = (now + self.clock.offset_at(now)).div_euclid(86_400);
+            let midnight = self.clock.instant_of((today + 1) * 86_400);
+            #[expect(clippy::cast_precision_loss, reason = "at most about a day")]
+            let wait = (midnight - now) as f64 - (self.now - self.now.floor());
+            crate::common::repaint_after_seconds(ui.ctx(), wait.max(1.0));
+        }
         let muted = Theme::of(ui).muted();
         marker_line(ui, &words, muted, Weight::Medium)
     }

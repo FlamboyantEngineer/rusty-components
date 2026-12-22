@@ -340,3 +340,148 @@ fn a_paste_over_a_draft_with_a_mention_replaces_it() {
     harness.run();
     assert_eq!(harness.state(), "Καλημέρα");
 }
+
+/// A composer whose mention search always gives `answer`.
+fn answering(answer: MentionSearch) -> Harness<'static, (String, u32)> {
+    Harness::new_ui_state(
+        move |ui, state: &mut (String, u32)| {
+            let mut search = |_: &str| answer.clone();
+            let shown = CommentComposer::new("reply")
+                .label("Reply")
+                .width(360.0)
+                .mentions(&mut search)
+                .show(ui);
+            state.0 = shown.draft;
+            state.1 += u32::from(shown.cancelled);
+        },
+        (String::new(), 0),
+    )
+}
+
+// RC-COMMENT-COMPOSER-2.2: Escape closes a list that shows only a message (loading, failed, no
+// results) and keeps the draft; a second Escape cancels.
+#[test]
+fn escape_closes_a_list_without_options() {
+    for (answer, message) in [
+        (MentionSearch::Loading, "Loading"),
+        (MentionSearch::Failed, "The action could not be completed."),
+        (MentionSearch::Ready(Vec::new()), "No results"),
+    ] {
+        let mut harness = answering(answer);
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .focus();
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .type_text("Long careful answer @an");
+        harness.run_steps(4);
+        assert!(
+            harness.query_by_label_contains(message).is_some(),
+            "{message}"
+        );
+        harness.key_press(Key::Escape);
+        harness.run_steps(4);
+        assert_eq!(harness.state().0, "Long careful answer @an", "{message}");
+        assert_eq!(harness.state().1, 0);
+        assert!(
+            harness.query_by_label_contains(message).is_none(),
+            "{message}"
+        );
+        harness.key_press(Key::Escape);
+        harness.run_steps(4);
+        assert_eq!(harness.state(), &(String::new(), 1), "{message}");
+    }
+}
+
+// RC-COMMENT-COMPOSER-1.2: a composition cut short by focus leaving holds no key back afterwards.
+#[test]
+fn a_composition_ends_when_focus_leaves() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    type_reply(&mut harness, "x");
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: "k".into(),
+        active_range_chars: None,
+    }));
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Elsewhere")
+        .focus();
+    harness.run_steps(2);
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: String::new(),
+        active_range_chars: None,
+    }));
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().submitted.len(), 1);
+}
+
+// RC-COMMENT-COMPOSER-1.7: `auto_focus` focuses the text box each time the composer comes back.
+#[test]
+fn auto_focus_works_each_time_it_shows() {
+    let mut harness = Harness::new_ui_state(
+        |ui, shown: &mut bool| {
+            if *shown {
+                CommentComposer::new("reply")
+                    .label("Reply")
+                    .auto_focus(true)
+                    .show(ui);
+            }
+        },
+        true,
+    );
+    for _ in 0..2 {
+        *harness.state_mut() = true;
+        harness.run();
+        assert!(
+            harness
+                .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+                .is_focused()
+        );
+        *harness.state_mut() = false;
+        harness.run();
+    }
+}
+
+// RC-COMMENT-COMPOSER-1.2: the button names the keys of the platform, and Control+Enter and
+// Command+Enter both send on a Mac.
+#[test]
+fn the_submit_keys_follow_the_platform() {
+    for (os, sends) in [
+        (
+            egui::os::OperatingSystem::Mac,
+            vec![Modifiers::CTRL, Modifiers::MAC_CMD | Modifiers::COMMAND],
+        ),
+        (
+            egui::os::OperatingSystem::Windows,
+            vec![Modifiers::CTRL | Modifiers::COMMAND],
+        ),
+    ] {
+        for modifiers in sends {
+            let mut harness = harness(Host::default());
+            harness.ctx.set_os(os);
+            type_reply(&mut harness, "hello");
+            let shown = harness
+                .get_by_role_and_label(Role::Button, "Comment")
+                .accesskit_node()
+                .data()
+                .keyboard_shortcut()
+                .map(str::to_owned);
+            let submit = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
+            let keys = harness.ctx.format_shortcut(&submit);
+            assert_eq!(keys.contains("Ctrl"), !os.is_mac());
+            assert_eq!(shown, Some(keys));
+            harness.key_press_modifiers(modifiers, Key::Enter);
+            harness.run();
+            assert_eq!(harness.state().submitted, ["hello"], "{os:?} {modifiers:?}");
+        }
+    }
+}
