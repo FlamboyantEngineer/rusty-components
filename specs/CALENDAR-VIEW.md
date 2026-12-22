@@ -88,7 +88,8 @@ day when a focused event leaves the view.
 - **4.2** The grid is one tab stop, the focused day's cell. Arrow Left and Right move a day, Up and
   Down a week, Home and End to the week's first and last day, and Page Up and Page Down a month,
   a week or a day as the view's period; moving to another period shows it, and focus follows to the
-  new day's cell. A click on a day makes it the focused day. Only the focused day's events, edges
+  new day's cell. A click on a day makes it the focused day and
+  gives its cell focus. Only the focused day's events, edges
   and `+n more` button are in the Tab sequence; the day keys also move from a focused event that
   does not step (RC-CALENDAR-VIEW-6.3).
 

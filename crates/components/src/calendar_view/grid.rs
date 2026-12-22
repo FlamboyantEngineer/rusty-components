@@ -46,9 +46,9 @@ fn cell(ui: &mut Ui, run: &mut Run<'_>, date: Date, rect: Rect) -> Response {
         name.push_str(strings::TODAY);
     }
     response.widget_info(|| WidgetInfo::labeled(Role::GridCell, true, &name));
-    if focused && run.memory.focus_cell {
+    if focused && run.memory.focus_cell == Some(date) {
         response.request_focus();
-        run.memory.focus_cell = false;
+        run.memory.focus_cell = None;
     }
     if response.clicked() {
         run.move_focus(ui, date);

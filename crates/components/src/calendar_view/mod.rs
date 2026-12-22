@@ -620,8 +620,8 @@ struct Memory {
     drag: Option<Drag>,
     /// A drag Escape abandoned while the pointer is still held: its release is no press.
     abandoned: bool,
-    /// Focus moves to the focused day's cell this pass.
-    focus_cell: bool,
+    /// Focus moves to this day's cell once it is the focused day.
+    focus_cell: Option<Date>,
     /// Focus returns to this event's part, wherever it is drawn again.
     refocus: Option<(String, Part)>,
     /// Where each day was drawn last pass, for finding the day under the pointer.
@@ -770,7 +770,7 @@ impl Run<'_> {
         if next != self.focus {
             self.out.moved_to = Some(next);
         }
-        self.memory.focus_cell = true;
+        self.memory.focus_cell = Some(next);
     }
 
     /// Whether `event` has a menu entry: Edit only while it may be edited.

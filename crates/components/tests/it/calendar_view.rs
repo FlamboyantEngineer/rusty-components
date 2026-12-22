@@ -485,3 +485,34 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
     assert!(harness.query_by_label("Edit").is_none());
     harness.get_by_label("Copy");
 }
+
+#[test]
+fn a_click_on_any_day_takes_focus_and_the_keys_go_on_from_it() {
+    // RC-CALENDAR-VIEW-4.2
+    let mut harness = calendar(book(CalendarViewKind::Month));
+    harness.run();
+    for (clicked, reached) in [
+        ("Friday, March 13, 2026", "2026-03-14"),
+        ("Monday, March 9, 2026", "2026-03-10"),
+        ("Tuesday, March 3, 2026", "2026-03-04"),
+    ] {
+        // Below the day's events.
+        let cell = harness
+            .get_by_role_and_label(Role::GridCell, clicked)
+            .rect();
+        let at = egui::pos2(cell.center().x, cell.max.y - 3.0);
+        harness.event(Event::PointerMoved(at));
+        press(&mut harness, at, true);
+        press(&mut harness, at, false);
+        harness.run();
+        assert!(
+            harness
+                .get_by_role_and_label(Role::GridCell, clicked)
+                .is_focused(),
+            "{clicked}"
+        );
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+        assert_eq!(harness.state().state.date, day(reached));
+    }
+}

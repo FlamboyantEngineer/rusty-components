@@ -18,7 +18,7 @@ pub(super) fn show(
     range: AgendaRange,
     empty_days: bool,
 ) {
-    run.memory.focus_cell = false;
+    run.memory.focus_cell = None;
     let theme = run.theme;
     let tokens = theme.tokens;
     let border = theme.border();
