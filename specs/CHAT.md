@@ -93,10 +93,13 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **2.3** Reply shows a banner above the input: "Replying to", the quote and Cancel reply.
   Sending reports `sent` with `reply_to`; the reply ends once the host accepts the send (not
   `Pending`, not `Failed`). Cancel reply, or Escape in the composer, ends it; so does the
-  message leaving or being deleted.
+  message leaving or being deleted. Reply moves focus to the composer, also from a menu that
+  hands focus back to its button.
 - **2.4** Edit, or Up in the empty composer between people (the reader's last message with
   text), puts the composer in edit mode with the message's first text part under "Editing your
-  message"; Save reports `edited` and the edit ends once accepted; Cancel or Escape leaves it.
+  message"; Save reports `edited` and the edit ends once accepted; Cancel or Escape leaves it,
+  and so does the message leaving or being deleted. Edit moves focus to
+  the composer as Reply does. A reply, an edit and a queued edit take each other's place.
 - **2.5** Delete reports `deleted` once the reader confirms.
 - **2.6** `message_menu_icons` sets the context menu's icons by command (Copy, Good response,
   Bad response, Reply, Add reaction, Edit, Delete; `messageMenuIcons`): a glyph replaces the
@@ -131,7 +134,10 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   its pills moved to their place in the joined text, so a recalled message sends the same pills.
 - **4.3** `composer_start_controls` and `composer_end_controls` fill the row of controls.
 - **4.4** A send waits for the host: while `submission` is `Pending` the reply or edit stays; on
-  `Idle` it ends; on `Failed` it stays for another try.
+  `Idle` it ends; on `Failed` it stays for another try. It ends only while it is still the reply
+  or edit that was sent and the composer still shows what was sent: words the reader added
+  meanwhile stay, with their banner, for another Save or Send, and so does a reply or an edit
+  begun since.
 - **4.5** An assistant chat with `queue` lists the queued follow-ups above the composer, under
   "N queued messages": each row shows its text on one line, a Steer button (with
   `queue_steers`; reports `steered`), a menu of Edit, Move up and Move down, and Remove. With

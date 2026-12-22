@@ -44,6 +44,8 @@ struct Host {
     hooks: bool,
     drafts: Vec<String>,
     selection: Option<std::ops::Range<usize>>,
+    /// Whether the host holds each send and save until the test answers.
+    slow: bool,
 }
 
 fn text(text: &str) -> ChatPart {
@@ -94,6 +96,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         hooks: false,
         drafts: Vec::new(),
         selection: None,
+        slow: false,
     }
 }
 
@@ -254,6 +257,9 @@ fn harness_at(host: Host, pixels_per_point: f32) -> Harness<'static, Host> {
                 }
                 host.outcomes.extend(out.insertions.iter().copied());
                 record(host, &out);
+                if host.slow && (out.sent.is_some() || out.edited.is_some()) {
+                    host.submission = Submission::Pending;
+                }
             },
             host,
         )
@@ -1498,6 +1504,132 @@ fn rc_chat_5_5_history_stays_put_at_a_fractional_scale() {
     }
 }
 
+const INPUT: &str = "Message";
+
+fn value(harness: &Harness<'_, Host>) -> String {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, INPUT)
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+fn write(harness: &mut Harness<'_, Host>, text: &str) {
+    let input = harness.get_by_role_and_label(Role::MultilineTextInput, INPUT);
+    input.focus();
+    input.type_text(text);
+    harness.run_steps(3);
+}
+
+/// Presses `command` in the action bar of the message that reads `text`.
+fn act_on(harness: &mut Harness<'_, Host>, text: &str, command: &str) {
+    harness.get_by_label(text).hover();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, command).click();
+    harness.run_steps(4);
+}
+
+// RC-CHAT-4.5: a reply takes the composer from a queued message being edited.
+#[test]
+fn rc_chat_4_5_a_reply_ends_the_queued_edit() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    write(&mut harness, "");
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(3);
+    harness.get_by_label("Editing a queued message");
+    act_on(&mut harness, "Who brings the map?", "Reply");
+    harness.get_by_label("Replying to");
+    assert!(harness.query_by_label("Editing a queued message").is_none());
+    assert_eq!(value(&harness), "");
+}
+
+// RC-CHAT-4.4: words added while the host saves an edit stay in it for another Save.
+#[test]
+fn rc_chat_4_4_words_added_during_a_save_stay() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run_steps(4);
+    act_on(&mut harness, "I will bring it.", "Edit");
+    write(&mut harness, " Me");
+    harness.state_mut().slow = true;
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["edited m2 I will bring it. Me"]);
+    write(&mut harness, " and more");
+    harness.state_mut().slow = false;
+    harness.state_mut().submission = Submission::Idle;
+    harness.run_steps(3);
+    harness.get_by_label("Editing your message");
+    assert_eq!(value(&harness), "I will bring it. Me and more");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(4);
+    assert_eq!(
+        harness.state().events[1],
+        "edited m2 I will bring it. Me and more"
+    );
+    assert!(harness.query_by_label("Editing your message").is_none());
+}
+
+// RC-CHAT-4.4: an accepted send ends its own reply, not one started since.
+#[test]
+fn rc_chat_4_4_an_older_send_leaves_a_new_reply() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run_steps(4);
+    write(&mut harness, "hello");
+    harness.state_mut().slow = true;
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["sent hello reply_to -"]);
+    act_on(&mut harness, "Who brings the map?", "Reply");
+    harness.get_by_label("Replying to");
+    harness.state_mut().submission = Submission::Idle;
+    harness.run_steps(3);
+    harness.get_by_label("Replying to");
+    assert_eq!(value(&harness), "");
+}
+
+// RC-CHAT-2.3, RC-CHAT-2.4: Reply and Edit put focus in the composer, by pointer and by key, so
+// the reader types at once and Escape leaves.
+#[test]
+fn rc_chat_2_4_edit_and_reply_focus_the_composer() {
+    for (text, command, banner, shown) in [
+        ("Who brings the map?", "Reply", "Replying to", ""),
+        (
+            "I will bring it.",
+            "Edit",
+            "Editing your message",
+            "I will bring it.",
+        ),
+    ] {
+        for by_key in [false, true] {
+            let mut harness = harness(host(conversation(), ChatPreset::Standard));
+            harness.run_steps(4);
+            if by_key {
+                harness.get_by_label(text).hover();
+                harness.run_steps(3);
+                harness.get_by_role_and_label(Role::Button, command).focus();
+                harness.run_steps(2);
+                harness.key_press(egui::Key::Enter);
+                harness.run_steps(4);
+            } else {
+                act_on(&mut harness, text, command);
+            }
+            harness.get_by_label(banner);
+            assert!(
+                harness
+                    .get_by_role_and_label(Role::MultilineTextInput, INPUT)
+                    .is_focused(),
+                "{command} by key: {by_key}"
+            );
+            assert_eq!(value(&harness), shown);
+            harness.key_press(egui::Key::Escape);
+            harness.run_steps(3);
+            assert!(harness.query_by_label(banner).is_none(), "{command}");
+        }
+    }
+}
 
 /// A chat of `messages` in New York's time, without a composer.
 fn zoned(messages: Vec<ChatMessageData>) -> Harness<'static, Vec<ChatMessageData>> {

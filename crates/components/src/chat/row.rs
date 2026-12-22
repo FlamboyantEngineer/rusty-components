@@ -229,12 +229,10 @@ pub(super) fn draw(
         out.feedback = Some((id.clone(), feedback));
     }
     if acted.replied {
-        state.reply_to = Some(id.clone());
-        state.editing = None;
+        state.start_reply(id.clone(), ui.ctx());
     }
     if acted.edited {
-        state.editing = Some(id.clone());
-        state.reply_to = None;
+        state.start_edit(id.clone(), ui.ctx());
     }
     if acted.deleted {
         out.deleted = Some(id.clone());

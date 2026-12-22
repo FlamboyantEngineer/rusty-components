@@ -238,6 +238,7 @@ pub struct MessageComposer<'a> {
     default_value: ComposerMessage,
     persist_key: Option<String>,
     session: u64,
+    takes_focus: bool,
     chat: bool,
     assistant: bool,
     label: Option<String>,
@@ -304,6 +305,8 @@ pub struct MessageComposerResponse {
     pub changed: bool,
     /// The draft after this frame.
     pub draft: ComposerMessage,
+    /// What the text box shows after this frame: the message being edited, else the draft.
+    pub(crate) shown: ComposerMessage,
     /// The selection, or the caret as an empty range, in bytes of the shown message's text,
     /// when it moved this frame, by the reader or an edit (`onSelectionChange`,
     /// RC-MESSAGE-COMPOSER-4.11).
@@ -324,6 +327,7 @@ impl<'a> MessageComposer<'a> {
             default_value: ComposerMessage::default(),
             persist_key: None,
             session: 0,
+            takes_focus: false,
             chat: false,
             assistant: false,
             label: None,
@@ -468,6 +472,13 @@ impl<'a> MessageComposer<'a> {
     /// `persist_key` ends with its session (RC-CHAT-1.2).
     pub(crate) fn session(mut self, session: u64) -> Self {
         self.session = session;
+        self
+    }
+
+    /// Whether the text box takes focus in this frame, and keeps it while a menu that asked for
+    /// it hands focus back to its button (RC-CHAT-2.4).
+    pub(crate) fn takes_focus(mut self, takes: bool) -> Self {
+        self.takes_focus = takes;
         self
     }
 
@@ -633,6 +644,10 @@ impl<'a> MessageComposer<'a> {
         // picker's popover hands focus back to its button as it closes.
         let refocus_id = id.with("refocus");
         let pass = ui.ctx().cumulative_pass_nr();
+        if self.takes_focus && self.enabled && ui.is_enabled() {
+            ui.data_mut(|d| d.insert_temp(refocus_id, pass + 2));
+            ui.ctx().request_repaint();
+        }
         if ui
             .data(|d| d.get_temp::<u64>(refocus_id))
             .is_some_and(|until| pass <= until)
@@ -1437,8 +1452,14 @@ impl<'a> MessageComposer<'a> {
             ui.ctx().request_repaint();
         }
         ui.data_mut(|d| d.insert_temp(memory_id, memory.clone()));
+        let shown = if editing {
+            memory.edit_text.clone()
+        } else {
+            draft.clone()
+        };
         MessageComposerResponse {
             response: input,
+            shown,
             submitted,
             submitted_now,
             saved,
@@ -1696,7 +1717,9 @@ mod tests {
                 let id = Id::unique("composer");
                 store_draft(ui, id, key, &draft);
                 assert_eq!(load_draft(ui, id, key).as_ref(), Some(&draft));
-                let file = ui.data(|d| serde_json::to_string(d)).expect("the saved memory");
+                let file = ui
+                    .data(|d| serde_json::to_string(d))
+                    .expect("the saved memory");
                 assert_eq!(file.contains("private words"), saved, "{key:?}");
             });
         }
