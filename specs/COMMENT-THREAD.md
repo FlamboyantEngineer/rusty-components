@@ -59,7 +59,8 @@ caller attributes.
 - **1.18** The composer stands under a 1 px border line with `padding-top: 8px`.
 - **1.19** `collapsible` leads the header with an expand toggle; folded, only the header shows.
   `expanded(&mut bool)` holds the state for the host, else `default_expanded` (true) seeds the
-  thread's own; `expanded` in the response reports a toggle.
+  thread's own; `expanded` in the response reports a toggle. A press on the quote toggles too, for
+  the pointer only: the toggle beside it is the one tab stop, and Tab goes on to the comments.
 - **1.20** Folded, the quote keeps to one line, cut with an ellipsis, and shows whole in a tooltip
   while it is cut; expanded, it wraps. (ui-components' quote wraps either way.)
 - **1.21** `composer` draws the host's own composer in place of the reply box (`composer`), under

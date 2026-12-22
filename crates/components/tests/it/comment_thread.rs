@@ -2,7 +2,10 @@
 //! would.
 
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 
 use rusty_components::{
     ActivityKind, CommentAuthor, CommentThread, ReplyOptions, ThreadActivity, ThreadComment,
@@ -359,4 +362,43 @@ fn host_composer_replaces_the_reply_box() {
     *harness.state_mut() = true;
     harness.run();
     assert!(harness.query_by_label("Host composer").is_none());
+}
+
+fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-COMMENT-THREAD-1.19: Tab goes past a collapsible thread's quote, which only the pointer
+// presses, on to its comments and what follows the thread.
+#[test]
+fn tab_walks_through_a_collapsible_thread() {
+    let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            move |ui, open: &mut bool| {
+                let _ = ui.button("before");
+                CommentThread::new("thread", &comments)
+                    .label("Section names")
+                    .quote("the second step")
+                    .collapsible(true)
+                    .expanded(open)
+                    .show(ui);
+                let _ = ui.button("after");
+            },
+            true,
+        );
+    harness.run();
+    let mut stops = Vec::new();
+    for _ in 0..3 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        stops.push(focused_label(&harness).unwrap_or_default());
+    }
+    assert_eq!(stops, ["before", "Collapse", "after"]);
+    harness.get_by_label("the second step").click();
+    harness.run();
+    assert!(!harness.state(), "a press on the quote folds the thread");
 }

@@ -864,7 +864,8 @@ impl<'a> CommentThread<'a> {
                         );
                         ui.add(egui::Label::new(job).selectable(false))
                     };
-                    if self.collapsible && quote_response.interact(Sense::click()).clicked() {
+                    // Only the pointer presses the quote: the toggle beside it is the tab stop.
+                    if self.collapsible && quote_response.interact(Sense::CLICK).clicked() {
                         *expanded = !*expanded;
                     }
                 },
