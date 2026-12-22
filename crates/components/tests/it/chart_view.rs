@@ -387,3 +387,17 @@ fn leaving_the_rows_drops_their_fitted_range() {
     let labels = y_labels(&harness);
     assert!(labels.contains(&"400".to_owned()), "{labels:?}");
 }
+
+// RC-CHART-17.6: a row whose channel fixes its y range keeps that range.
+#[test]
+fn a_fixed_y_range_holds_in_a_row() {
+    let mut host = Host::new([(0.0, 2.49), (1.0, 2.5), (2.0, 2.51)]);
+    host.layout = LinkedLayout::Rows;
+    let harness = linked(host, |channel, _| bare(channel.y_range(0.0, 5.0)));
+    let labels = y_labels(&harness);
+    assert!(labels.contains(&"0".to_owned()), "{labels:?}");
+    assert!(
+        !labels.iter().any(|label| label.contains("2.4")),
+        "{labels:?}"
+    );
+}

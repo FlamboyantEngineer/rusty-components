@@ -17,7 +17,8 @@ fn fit(chart: &LinkedLineChart, visible: (f64, f64)) -> Vec<(String, (f64, f64))
     chart
         .channels
         .iter()
-        .filter(|channel| channel.states.is_none())
+        // A channel that fixes its range keeps it (RC-CHART-17.6).
+        .filter(|channel| channel.states.is_none() && channel.y_range.is_none())
         .filter_map(|channel| {
             let scale = channel.y_scale;
             let (low, high) = channel
