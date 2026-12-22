@@ -112,6 +112,23 @@ pub(crate) fn reveal_focus(response: &Response) {
     reveal_focus_at(response, response.rect);
 }
 
+/// The widget that took focus without scrolling into view.
+#[derive(Clone, Copy)]
+struct InPlace(egui::Id);
+
+fn in_place_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("rusty-components/focus-in-place", ctx.viewport_id()))
+}
+
+/// Gives `id` focus without scrolling to it (`focus({ preventScroll: true })`), for a view that
+/// places its own content.
+#[cfg(feature = "conversation")]
+pub(crate) fn focus_in_place(ctx: &egui::Context, id: egui::Id) {
+    let kept = in_place_id(ctx);
+    ctx.data_mut(|data| data.insert_temp(kept, InPlace(id)));
+    ctx.memory_mut(|memory| memory.request_focus(id));
+}
+
 /// [`reveal_focus`] for a widget drawn in a larger box, such as the frame around a text edit.
 pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
     #[derive(Clone, Copy, PartialEq)]
@@ -123,6 +140,12 @@ pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
     }
     let key = egui::Id::unique(("rusty-components/revealed-focus", ctx.viewport_id()));
     let moved_here = memory::store_if_changed(ctx, key, Revealed(response.id));
+    let kept = in_place_id(ctx);
+    match ctx.data(|data| data.get_temp::<InPlace>(kept)) {
+        Some(InPlace(id)) if id == response.id => return,
+        Some(_) if moved_here => ctx.data_mut(|data| data.remove::<InPlace>(kept)),
+        _ => {}
+    }
     // A press focuses what is under the pointer already: moving it away would be a surprise.
     let pressed =
         response.contains_pointer() && response.focused_via() == Some(FocusDirection::None);

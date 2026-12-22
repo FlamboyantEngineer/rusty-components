@@ -148,12 +148,12 @@ fn answer_field(
     let composing_id = response.id.with("composing");
     let focused = response.has_focus() || response.lost_focus();
     let was_composing = ui.data(|d| d.get_temp(composing_id)).unwrap_or(false);
-    let mut composing = focused && was_composing;
+    let mut composing = was_composing;
     let rule = CommitRule {
         plain_enter: true,
         ..CommitRule::default()
     };
-    let enter = focused && commit_keys(ui, &mut composing, rule).enter && editable;
+    let enter = commit_keys(ui, focused, &mut composing, rule).enter && editable;
     if composing != was_composing {
         ui.data_mut(|d| d.insert_temp(composing_id, composing));
     }

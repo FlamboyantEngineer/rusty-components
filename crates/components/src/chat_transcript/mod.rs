@@ -823,7 +823,7 @@ impl<'a> ChatTranscript<'a> {
             && measured[index].is_some()
         {
             if memory.quiet_focus.as_deref() != Some(key.as_str()) {
-                ctx.memory_mut(|m| m.request_focus(self.row_id(&key)));
+                crate::common::focus_in_place(&ctx, self.row_id(&key));
             }
             if (next - scrolled_to).abs() <= 0.5 {
                 // A message revealed at the bottom leaves the view following from there
@@ -1145,7 +1145,8 @@ impl<'a> ChatTranscript<'a> {
                 if let Some(target) = target {
                     let id = self.row_id(&target);
                     memory.focus_key = Some(target);
-                    ctx.memory_mut(|m| m.request_focus(id));
+                    // The rows stay where the key scrolled them.
+                    crate::common::focus_in_place(ctx, id);
                 }
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(150));
