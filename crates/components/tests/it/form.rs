@@ -382,7 +382,6 @@ fn a_chosen_problem_scrolls_to_its_field() {
     assert!(first_in_view(&harness));
 }
 
-
 // RC-FORM-1.10: while a save runs, Enter and the submit button do nothing.
 #[test]
 fn a_pending_form_submits_once() {
@@ -425,7 +424,6 @@ fn a_pending_form_submits_once() {
     harness.run();
     assert_eq!(harness.state().2, 2);
 }
-
 
 /// How the section around the form's required field is drawn.
 #[derive(Clone, Copy, Debug)]
@@ -567,7 +565,6 @@ fn a_collapsed_section_opens_only_for_the_first_blocker() {
         );
     }
 }
-
 
 #[derive(Default)]
 struct Contact {
@@ -758,7 +755,6 @@ fn enter_on_a_checkbox_submits_the_form() {
         assert_eq!(state.2, index as u32 + 1);
     }
 }
-
 
 fn press_label(harness: &mut Harness<'_, impl Sized>, label: &str) {
     harness.get_by_role_and_label(Role::Label, label).click();

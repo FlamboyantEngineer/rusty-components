@@ -467,7 +467,6 @@ fn a_dropped_file_of_unknown_size_is_not_refused_for_it() {
     assert_eq!(handle.bytes(), Ok(Vec::new()));
 }
 
-
 /// RC-FILE-UPLOAD-1.5: a link inside a dropped folder that leads nowhere, or out of the folder,
 /// is passed over; the folder's own files are taken.
 #[cfg(unix)]
@@ -503,7 +502,6 @@ fn a_dropped_folder_passes_over_links_it_cannot_follow() {
     assert_eq!(harness.state().names(), ["a.png", "b.png", "same.png"]);
     std::fs::remove_dir_all(&root).unwrap();
 }
-
 
 /// RC-FILE-UPLOAD-3.1: the check of a complete upload is the library's glyph, so it needs no font
 /// that holds one; the harness panics for a character without a glyph.

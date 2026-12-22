@@ -681,7 +681,6 @@ fn long_choice_labels_wrap_in_a_column() {
     assert!(harness.state().1 < 40.0, "a row keeps one line");
 }
 
-
 // RC-SEGMENTED-1.3: a column narrower than its labels shares its width; the names stay whole.
 #[test]
 fn a_segmented_choice_fits_a_narrow_column() {
