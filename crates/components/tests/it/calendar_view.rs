@@ -553,3 +553,29 @@ fn dragging_a_long_events_end_stays_in_the_period_on_show() {
     assert_eq!(harness.state().state.date, day("2026-03-11"));
     harness.get_by_role_and_label(Role::Grid, "March 2026");
 }
+
+#[test]
+fn dragging_a_short_events_edge_out_and_back_changes_nothing() {
+    // RC-CALENDAR-VIEW-6.2
+    let mut short = book(CalendarViewKind::Day);
+    short.events = vec![CalendarEvent::timed(
+        "call",
+        "Call",
+        at("2026-03-11", 2, 0),
+        at("2026-03-11", 2, 5),
+    )];
+    let mut harness = calendar(short);
+    harness.run();
+    let edge = harness
+        .get_by_role_and_label(Role::Button, "Change end of Call")
+        .rect()
+        .center();
+    drag(&mut harness, edge, edge + egui::vec2(30.0, 0.0));
+    assert_eq!(harness.state().changes, Vec::new());
+    drag(&mut harness, edge, edge + egui::vec2(0.0, 20.0));
+    assert_eq!(
+        harness.state().changes.len(),
+        1,
+        "a real drag still reports"
+    );
+}

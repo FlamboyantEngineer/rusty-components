@@ -403,8 +403,12 @@ pub(crate) enum Part {
 }
 
 /// The event moved by `days` and `minutes`, or one end of it, never past the other: an all-day
-/// event keeps at least its one day, a timed one 15 minutes (`UIC-CALENDAR-VIEW-6.2`).
+/// event keeps at least its one day, a timed one 15 minutes. A shift of nothing keeps the event as it
+/// is, however short (`UIC-CALENDAR-VIEW-6.2`).
 pub(crate) fn shifted(event: &CalendarEvent, part: Part, days: i64, minutes: i64) -> CalendarWhen {
+    if days == 0 && minutes == 0 {
+        return event.when;
+    }
     match event.when {
         CalendarWhen::AllDay { first, last } => {
             let last = last.max(first);
