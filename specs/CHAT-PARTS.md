@@ -18,7 +18,9 @@ glyph on a group, DOM ids, hook classes and caller attributes.
 ## RC-CHAT-PARTS-1 Parts
 
 - **1.1** Order: the parts draw in order, 8 px apart, each keyed by its kind and id, or its kind and
-  position without an id, so a part keeps its state while parts stream in after it.
+  position without an id, so a part keeps its state while parts stream in after it. The parts of
+  each message id keep apart, so the messages of a host's own transcript share no link, button or
+  state.
 
 ## RC-CHAT-PARTS-2 Text
 

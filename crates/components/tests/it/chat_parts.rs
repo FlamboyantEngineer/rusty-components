@@ -451,6 +451,36 @@ fn keeps_the_defaults_of_a_mixed_group() {
     harness.get_by_role_and_label(Role::Button, "Ran a search, edited a file");
 }
 
+// RC-CHAT-PARTS-1.1: the parts of two messages in one place keep apart: every link is there and
+// in the Tab order once.
+#[test]
+fn two_messages_in_one_place_keep_apart() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 400.0))
+        .build_ui(|ui| {
+            for (id, text) in [
+                ("m", "[one](https://example.com/1)"),
+                ("n", "[two](https://example.com/2)"),
+            ] {
+                let parts = [ChatPart::text(text)];
+                let _ = ChatParts::new(id, &parts).show(ui);
+            }
+            let _ = ui.button("after");
+        });
+    harness.run_steps(3);
+    let mut order = Vec::new();
+    for _ in 0..3 {
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        order.extend(
+            harness
+                .query_by(|node| node.is_focused() && node.label().is_some())
+                .and_then(|node| node.accesskit_node().label()),
+        );
+    }
+    assert_eq!(order, ["one", "two", "after"]);
+}
+
 // RC-CHAT-PARTS-2.3: no text can spell a token, written as characters or as character codes.
 #[test]
 fn text_cannot_spell_a_token() {

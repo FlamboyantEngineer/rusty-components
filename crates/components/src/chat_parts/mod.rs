@@ -394,7 +394,9 @@ impl<'a> ChatParts<'a> {
         let mut awaiting = BTreeSet::new();
         let count = items.len();
         let inner = ui.scope_builder(
-            UiBuilder::new().layout(Layout::top_down(Align::Min)),
+            UiBuilder::new()
+                .scope_id(id.with("parts"))
+                .layout(Layout::top_down(Align::Min)),
             |ui| {
                 // .ui-chat-parts { gap: 8px }
                 ui.spacing_mut().item_spacing.y = 8.0;
