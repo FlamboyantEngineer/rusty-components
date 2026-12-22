@@ -18,7 +18,7 @@ use crate::{
     common::focus_visible,
     field::{FrameState, ValidationStatus, control_frame_shapes},
     picker::{
-        Row, RowKey, chips, entry_rows, filtered_entries, fold, fold_case, list, picker_options,
+        Row, RowKey, chips, entry_rows, filtered_entries, fold_case, list, picker_options,
         small_corner,
     },
     strings,
@@ -437,8 +437,8 @@ impl Combobox<'_> {
             if !self.allows_create || create_text.is_empty() {
                 return false;
             }
-            let wanted = fold(create_text);
-            !picker_options(all).any(|option| fold(&option.label) == wanted)
+            let wanted = fold_case(create_text);
+            !picker_options(all).any(|option| fold_case(&option.label) == wanted)
         };
         let mut text = match &self.input {
             Some(text) => (**text).clone(),

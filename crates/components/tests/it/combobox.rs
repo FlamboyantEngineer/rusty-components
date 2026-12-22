@@ -468,3 +468,21 @@ fn typing_ignores_accents() {
     assert_eq!(finds("top-"), ["Top-level"]);
     assert_eq!(finds("top level"), Vec::<String>::new());
 }
+
+// RC-COMBOBOX-3.2: a separator makes another label, so it can be added.
+#[test]
+fn add_row_offers_a_label_with_another_separator() {
+    for (typed, offered) in [("top level", true), ("a-b", true), ("TOP-LEVEL", false)] {
+        let mut harness = single(|combobox| {
+            combobox
+                .default_items([
+                    PickerOption::new("t", "Top-level"),
+                    PickerOption::new("ab", "a_b"),
+                ])
+                .allows_create(true)
+        });
+        type_into(&mut harness, typed);
+        let add = format!("Add “{typed}”");
+        assert_eq!(harness.query_by_label(&add).is_some(), offered, "{typed}");
+    }
+}

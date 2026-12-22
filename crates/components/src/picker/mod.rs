@@ -12,11 +12,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
-use crate::{
-    Glyph, TextMatch, TextMatchQuery,
-    common::galley,
-    text_match::{MatchOptions, normalize_match_text},
-};
+use crate::{Glyph, TextMatch, TextMatchQuery, common::galley};
 
 /// One choice in a picker: an id the value holds, the label it shows and optional parts
 /// (`PickerOption`, RC-COMBOBOX-2.1).
@@ -265,11 +261,6 @@ fn fold_base(text: &str) -> String {
             _ => c,
         })
         .collect()
-}
-
-/// `text` folded for comparing labels: case and composition ignored.
-pub(crate) fn fold(text: &str) -> String {
-    normalize_match_text(text.trim(), MatchOptions::default())
 }
 
 /// A row of a picker's list.
