@@ -249,16 +249,6 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
                     },
                     previous: event.clone(),
                 });
-                run.out.moved_to = Some(
-                    layout::place(
-                        drawn.placed.index,
-                        &super::CalendarEvent {
-                            when: drag.draft,
-                            ..event.clone()
-                        },
-                    )
-                    .start_day,
-                );
             }
         }
     }

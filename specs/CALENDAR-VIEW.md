@@ -118,8 +118,7 @@ day when a focused event leaves the view.
   the other (an all-day event keeps a day, a timed one 15 minutes). The event is drawn faded while
   dragged, and a preview with a dashed accent outline shows where it would land, over the first
   lane or over its day's whole width, so no event moves while the pointer is held. Releasing
-  reports one change when the event changed, and makes its new first day the focused day; the
-  release is not a press. Escape, or the event changing under the drag, abandons it.
+  reports one change when the event changed; the focused day stays, and the release is not a press. Escape, or the event changing under the drag, abandons it.
 - **6.3** On a focused movable event or a focused edge, plain Arrow Left and Right shift the event
   or that end a day, and Up and Down 15 minutes on the time grid or a week on a bar, reporting a
   change each. The focused day becomes the event's new start day (its last day for an end step),

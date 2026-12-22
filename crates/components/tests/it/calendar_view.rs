@@ -24,6 +24,8 @@ struct Book {
     views: Vec<CalendarViewKind>,
     drag_mode: CalendarDragMode,
     refuse_move: bool,
+    /// The owner keeps its events as they are, whatever the calendar reports.
+    keeps_events: bool,
     actions: Vec<String>,
     changes: Vec<CalendarEventChange>,
     menu: Vec<CalendarMenuAction>,
@@ -69,6 +71,7 @@ fn book(view: CalendarViewKind) -> Book {
         views: Vec::new(),
         drag_mode: CalendarDragMode::Move,
         refuse_move: false,
+        keeps_events: false,
         actions: Vec::new(),
         changes: Vec::new(),
         menu: Vec::new(),
@@ -97,10 +100,11 @@ fn calendar(book: Book) -> Harness<'static, Book> {
                     book.actions.push(id);
                 }
                 if let Some(change) = response.change {
-                    if let Some(event) = book
-                        .events
-                        .iter_mut()
-                        .find(|event| event.id == change.next.id)
+                    if !book.keeps_events
+                        && let Some(event) = book
+                            .events
+                            .iter_mut()
+                            .find(|event| event.id == change.next.id)
                     {
                         *event = change.next.clone();
                     }
@@ -515,4 +519,37 @@ fn a_click_on_any_day_takes_focus_and_the_keys_go_on_from_it() {
         harness.run();
         assert_eq!(harness.state().state.date, day(reached));
     }
+}
+
+#[test]
+fn dragging_a_long_events_end_stays_in_the_period_on_show() {
+    // RC-CALENDAR-VIEW-6.2
+    let mut trip = book(CalendarViewKind::Month);
+    trip.events = vec![CalendarEvent::all_day(
+        "trip",
+        "Trip",
+        day("2026-02-10"),
+        day("2026-03-10"),
+    )];
+    let mut harness = calendar(trip);
+    harness.run();
+    let width = harness
+        .get_by_role_and_label(Role::GridCell, "Monday, March 2, 2026")
+        .rect()
+        .width();
+    let edge = harness
+        .get_by_role_and_label(Role::Button, "Change end of Trip")
+        .rect()
+        .center();
+    drag(&mut harness, edge, edge + egui::vec2(2.0 * width, 0.0));
+    harness.run();
+    assert_eq!(
+        when(&harness, "trip"),
+        CalendarWhen::AllDay {
+            first: day("2026-02-10"),
+            last: day("2026-03-12")
+        }
+    );
+    assert_eq!(harness.state().state.date, day("2026-03-11"));
+    harness.get_by_role_and_label(Role::Grid, "March 2026");
 }
