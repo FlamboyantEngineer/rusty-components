@@ -87,6 +87,7 @@ mod file_upload;
 #[cfg(feature = "data-views")]
 mod filter_bar;
 mod floating_toolbar;
+mod focus;
 mod form;
 mod form_layout;
 mod forms;

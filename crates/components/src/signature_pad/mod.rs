@@ -682,6 +682,7 @@ fn type_mode(
         .layouter(&mut layouter);
     let inner = Rect::from_min_max(rect.min + vec2(10.0, 0.0), rect.max - vec2(10.0, 0.0));
     let response = ui.put(inner, edit);
+    crate::common::reveal_focus_at(&response, rect);
     if response.changed() && !look.locked {
         memory.typing = true;
         let next = (!text.trim().is_empty()).then(|| SignatureValue::Typed(text.clone()));

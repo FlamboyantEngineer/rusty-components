@@ -1108,6 +1108,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
             .return_key(None)
             .hint_text(hint),
     );
+    crate::common::reveal_focus_at(&response, rect);
     let label = label.to_owned();
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(label.clone());

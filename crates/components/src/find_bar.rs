@@ -766,6 +766,7 @@ impl<'a> FindBar<'a> {
             accesskit_node(ui.ctx(), edit_id, &mut |node| {
                 node.set_label(strings::REPLACE_WITH);
             });
+            crate::common::reveal_focus_at(&edit, box_rect);
             let focused = edit.has_focus();
             ui.painter().set(
                 frame,

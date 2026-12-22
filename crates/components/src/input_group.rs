@@ -315,6 +315,7 @@ impl InputGroup<'_> {
         .response;
         let used = child.min_rect().height() + if self.multiline { 12.0 } else { 0.0 };
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
+        crate::common::reveal_focus(&response);
         let label = self.label.clone();
         let invalid = self.invalid;
         let read_only = self.read_only;

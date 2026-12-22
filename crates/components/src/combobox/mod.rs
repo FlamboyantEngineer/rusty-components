@@ -655,6 +655,7 @@ impl Combobox<'_> {
         }
         let output = edit.show(&mut entry);
         let response = output.response.response.clone();
+        crate::common::reveal_focus(&response);
         let entry_height = entry.min_rect().height();
         let typed = response.changed() && text != before;
 

@@ -591,6 +591,7 @@ impl<'a> CodeEditor<'a> {
             }
         }
 
+        crate::common::reveal_focus_at(&response, surface);
         if gutter_width > 0.0 {
             let gutter = Rect::from_min_size(surface.min, vec2(gutter_width, surface.height()));
             paint::gutter(

@@ -7,8 +7,11 @@
 
 use egui::{Context, Id, Response, WidgetInfo, accesskit};
 
-/// [`Response::widget_info`] compiled once: `make` runs only when egui needs the information.
+/// [`Response::widget_info`] compiled once: `make` runs only when egui needs the information. A
+/// widget describes itself whether or not it is on screen, so this is also where the views around
+/// it scroll to it when it takes focus (RC-FOCUS-1.3).
 pub fn widget_info(response: &Response, make: &dyn Fn() -> WidgetInfo) {
+    super::reveal_focus(response);
     response.widget_info(make);
 }
 

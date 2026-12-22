@@ -489,6 +489,7 @@ impl<'a> NumberField<'a> {
             ));
         }
         let mut response = ui.put(text_rect, edit);
+        crate::common::reveal_focus_at(&response, group);
         if self.read_only && draft.text != before {
             draft.text.clone_from(&before);
         }

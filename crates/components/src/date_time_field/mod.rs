@@ -534,6 +534,7 @@ impl DateTimeField<'_> {
                 } else {
                     text.clone()
                 };
+                crate::common::reveal_focus(&response);
                 response.widget_info(|| {
                     let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);
                     info.current_text_value = Some(value_text.clone());

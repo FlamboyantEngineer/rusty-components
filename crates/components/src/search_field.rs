@@ -354,6 +354,7 @@ impl<'a> SearchField<'a> {
                 .ui(&mut child)
         };
         changed |= response.changed();
+        crate::common::reveal_focus_at(&response, rect);
         // After the text edit has run, so it does not take the press as one outside it.
         if hit.clicked() && enabled {
             ui.memory_mut(|memory| memory.request_focus(control_id));

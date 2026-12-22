@@ -201,6 +201,7 @@ fn search_field(ui: &mut Ui, theme: &Theme, text: &mut String) -> Response {
             .hint_text(hint)
             .font(font),
     );
+    crate::common::reveal_focus_at(&field, rect);
     crate::fit::hold_arrows(ui, &field);
     access::accesskit_node(ui.ctx(), field.id, &mut |node| {
         node.set_role(Role::SearchInput);

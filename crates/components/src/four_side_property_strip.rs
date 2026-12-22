@@ -488,6 +488,7 @@ impl Strip<'_> {
             .show(&mut child)
             .response
             .response;
+        crate::common::reveal_focus_at(&response, rect);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_label(name.as_str());
             if invalid {

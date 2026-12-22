@@ -8,3 +8,6 @@
   ring clear of the box in the reference flavor, a 1 px ring with a translucent 3 px halo in the
   shadcn flavor. Rows that fill their container (menu rows, tabs, segments) draw the 2 px inset
   ring. Checkboxes, radios and switches draw a 2 px outline 2 px off their mark.
+- **1.3** A control that takes focus shows: the views around it (a scroll region, a dialog's body, a
+  conversation, an egui scroll area) scroll the least that brings it into view, as a browser does
+  for Tab and `focus()`. A control focused by a press on it stays where it is.

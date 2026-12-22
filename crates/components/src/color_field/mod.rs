@@ -645,6 +645,7 @@ impl<'a> ColorField<'a> {
             .interactive(editable)
             .min_size(vec2(text_rect.width(), line));
         let response = edit.show(&mut child).response.response;
+        crate::common::reveal_focus_at(&response, rect);
         let read_only = self.options.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             if read_only {

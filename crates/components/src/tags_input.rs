@@ -636,6 +636,7 @@ impl<'a> TagsInput<'a> {
             pos2(top_left.x + width, bottom.max(top_left.y + control_height)),
         );
         ui.data_mut(|data| data.insert_temp(memory_id.with("height"), frame_rect.height()));
+        crate::common::reveal_focus_at(&input, frame_rect);
 
         // Typing a delimiter adds what comes before it as tags.
         if text != before && !memory.composing && self.rules.splits(&text) {

@@ -702,6 +702,7 @@ impl TagsLayout<'_, '_> {
             .show(&mut child)
             .response
             .response;
+        crate::common::reveal_focus_at(&response, frame);
         let tag = self.tags[edit.index].text.clone();
         let invalid = edit.invalid;
         ui.ctx().accesskit_node_builder(editor_id, |node| {

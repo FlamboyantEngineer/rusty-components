@@ -85,9 +85,45 @@ impl Tone {
 /// Whether the widget has keyboard focus that the keyboard moved there, the egui reading of
 /// CSS `:focus-visible`: a click focuses without a ring (RC-FOCUS-1.1).
 pub fn focus_visible(response: &Response) -> bool {
+    reveal_focus(response);
     response
         .focused_via()
         .is_some_and(|direction| direction != FocusDirection::None)
+}
+
+/// Scrolls the views around the widget so it shows, once when it takes focus, as a browser does
+/// (RC-FOCUS-1.3). [`focus_visible`] and the helpers in [`access`] call it, so a widget needs it
+/// only when it uses neither before it knows whether it is on screen.
+pub(crate) fn reveal_focus(response: &Response) {
+    reveal_focus_at(response, response.rect);
+}
+
+/// [`reveal_focus`] for a widget drawn in a larger box, such as the frame around a text edit.
+pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
+    #[derive(Clone, Copy, PartialEq)]
+    struct Revealed(egui::Id);
+
+    let ctx = &response.ctx;
+    if !response.has_focus() {
+        return;
+    }
+    let key = egui::Id::unique(("rusty-components/revealed-focus", ctx.viewport_id()));
+    let moved_here = memory::store_if_changed(ctx, key, Revealed(response.id));
+    // A press focuses what is under the pointer already: moving it away would be a surprise.
+    let pressed =
+        response.contains_pointer() && response.focused_via() == Some(FocusDirection::None);
+    if !(moved_here || response.gained_focus()) || pressed || !rect.is_finite() {
+        return;
+    }
+    let animation = if crate::motion::reduced(ctx) {
+        egui::style::ScrollAnimation::none()
+    } else {
+        ctx.global_style().scroll_animation
+    };
+    response
+        .clone()
+        .with_new_rect(rect)
+        .scroll_to_me_animation(None, animation);
 }
 
 /// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap (RC-FOCUS-1.2).

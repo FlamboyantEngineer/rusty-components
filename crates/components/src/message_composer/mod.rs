@@ -980,6 +980,7 @@ impl<'a> MessageComposer<'a> {
                 })
                 .inner
         };
+        crate::common::reveal_focus(&input);
         let text_focused = input.has_focus();
 
         // An edit that cut into a pill takes the whole pill, announced (RC-MESSAGE-COMPOSER-4.3);

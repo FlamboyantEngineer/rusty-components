@@ -305,6 +305,7 @@ pub(crate) fn text_box(
     let frame_rect = Rect::from_min_size(top_left, vec2(width, used_height));
     ui.data_mut(|data| data.insert_temp(options.control_id.with("frame-height"), used_height));
     ui.allocate_rect(frame_rect, Sense::hover());
+    crate::common::reveal_focus_at(&response, frame_rect);
     let focused = if options.ring_on_focus {
         response.has_focus()
     } else {
