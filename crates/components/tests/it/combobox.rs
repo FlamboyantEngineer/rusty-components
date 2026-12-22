@@ -531,3 +531,51 @@ fn custom_text_replaces_the_choice() {
     assert_eq!(harness.state().value.as_deref(), Some("mango"));
     assert_eq!(harness.state().changes, []);
 }
+
+/// The option the focused input points at, which assistive technology reads as focused.
+fn highlighted(harness: &Harness<'_, Picks>) -> Option<String> {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .find(|node| node.accesskit_node().is_focused())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-COMBOBOX-2.3: opened without typing, the list starts at the chosen option, in view.
+#[test]
+fn opening_shows_the_chosen_option() {
+    fn build(combobox: Combobox<'_>) -> Combobox<'_> {
+        let options = (0..40).map(|at| PickerOption::new(format!("o{at}"), format!("Item {at}")));
+        combobox.default_items(options)
+    }
+    let mut harness = holding("o30", build);
+    harness
+        .get_by_role_and_label(Role::Button, "Show suggestions")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
+    let input = harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .rect();
+    let row = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Item 30")
+        .rect();
+    // The list scrolls within 320 px below the field.
+    assert!(row.top() > input.bottom(), "{row:?} below {input:?}");
+    assert!(
+        row.bottom() < input.bottom() + 340.0,
+        "{row:?} below {input:?}"
+    );
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(highlighted(&harness).as_deref(), Some("Item 31"));
+
+    let mut harness = holding("o30", build);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(highlighted(&harness).as_deref(), Some("Item 30"));
+}

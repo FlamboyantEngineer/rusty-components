@@ -740,6 +740,18 @@ impl Combobox<'_> {
             events.changed = Some(ComboboxChangeReason::Remove);
         }
 
+        // A list opened without typing starts at the chosen option (RC-COMBOBOX-2.3).
+        if let Some((true, ComboboxOpenChangeReason::Manual | ComboboxOpenChangeReason::Focus)) =
+            events.open_changed
+            && memory.open
+            && memory.query.is_none()
+            && let ComboboxValue::Single(Some(chosen)) = &self.value
+            && picker_options(all).any(|option| option.id == *chosen && !option.disabled)
+        {
+            memory.highlight = Some(RowKey::Option(chosen.clone()));
+            memory.scroll_to_highlight = true;
+        }
+
         // The list, filtered again only when this pass's keys changed the query.
         let (shown, create_text, can_create) =
             if memory.query.as_deref().unwrap_or_default() == query {

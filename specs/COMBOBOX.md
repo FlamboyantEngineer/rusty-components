@@ -40,8 +40,9 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   accents; sections left empty are dropped). `items` are shown as given, for a caller that filters them.
   `input_value` holds the text outside the combobox.
 - **2.3** The list opens as the reader types (`MenuTrigger::Input`, the default), also on focus
-  (`Focus`), or only on Arrow Down, Arrow Up and the button (`Manual`). It closes when focus
-  leaves the input.
+  (`Focus`), or only on Arrow Down, Arrow Up and the button (`Manual`). Opened without typing, the
+  list of a single combobox starts at the chosen option, highlighted and in view. It closes when
+  focus leaves the input.
 - **2.4** Arrow Down and Arrow Up move the highlight over enabled options; Enter or a press picks
   the option, writes its label to the input and closes the list; Escape closes it. Tab with a
   highlighted option picks it.
