@@ -441,6 +441,119 @@ fn a_drawing_of_another_shape_is_stretched_over_the_area_and_strokes_follow_the_
     }
 }
 
+/// Runs one frame that receives all of `events`, as a slow frame does (`Harness::event` gives
+/// each event a frame of its own).
+fn one_frame(harness: &mut Harness<'_, PadState>, events: Vec<Event>) {
+    harness.input_mut().events.extend(events);
+    harness.step();
+}
+
+fn button(at: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn every_position_between_two_frames_joins_the_stroke() {
+    // RC-SIGNATURE-PAD-1.2
+    let mut harness = pad(PadState::default());
+    harness.run();
+    let at = [
+        (20.0, 20.0),
+        (60.0, 20.0),
+        (100.0, 90.0),
+        (150.0, 20.0),
+        (200.0, 90.0),
+    ]
+    .map(|(x, y)| in_area(&harness, x, y));
+    let whole = "M40 40 Q120 40 160 110 Q200 180 250 110 Q300 40 350 110 L400 180".to_owned();
+    let moved = |index: usize| Event::PointerMoved(at[index]);
+
+    // The press and two moves arrive in one frame, two more moves and the release in the next.
+    one_frame(&mut harness, vec![moved(0)]);
+    one_frame(&mut harness, vec![button(at[0], true), moved(1), moved(2)]);
+    one_frame(&mut harness, vec![moved(3), moved(4), button(at[4], false)]);
+    harness.run();
+    assert_eq!(drawing(&harness).paths, vec![whole.clone()]);
+
+    // The whole stroke arrives in one frame.
+    one_frame(
+        &mut harness,
+        vec![
+            moved(0),
+            button(at[0], true),
+            moved(1),
+            moved(2),
+            moved(3),
+            moved(4),
+            button(at[4], false),
+        ],
+    );
+    harness.run();
+    assert_eq!(drawing(&harness).paths, vec![whole.clone(), whole]);
+    assert_eq!(harness.state().commits, 2);
+}
+
+#[test]
+fn a_press_outside_the_area_that_ends_inside_it_draws_nothing() {
+    // RC-SIGNATURE-PAD-1.2
+    let mut harness = pad(PadState::default());
+    harness.run();
+    let outside = in_area(&harness, 20.0, -4.0);
+    let inside = in_area(&harness, 60.0, 40.0);
+    one_frame(
+        &mut harness,
+        vec![
+            Event::PointerMoved(outside),
+            button(outside, true),
+            Event::PointerMoved(inside),
+        ],
+    );
+    one_frame(&mut harness, vec![button(inside, false)]);
+    harness.run();
+    assert_eq!(harness.state().value, None);
+}
+
+#[test]
+fn a_value_replaced_during_a_stroke_drops_the_stroke() {
+    // RC-SIGNATURE-PAD-1.6
+    let replacements = [
+        Some(drawn(600.0, 200.0, &["M1 1 L2 2"])),
+        Some(drawn(300.0, 100.0, &["M9 9 L30 30"])),
+        None,
+    ];
+    for replacement in replacements {
+        let mut harness = pad(PadState {
+            value: Some(drawn(600.0, 200.0, &["M9 9 L30 30"])),
+            ..PadState::default()
+        });
+        harness.run();
+        let (start, middle, end) = (
+            in_area(&harness, 20.0, 20.0),
+            in_area(&harness, 50.0, 50.0),
+            in_area(&harness, 80.0, 50.0),
+        );
+        harness.event(Event::PointerMoved(start));
+        harness.run();
+        press(&mut harness, start, true);
+        harness.run();
+        harness.event(Event::PointerMoved(middle));
+        harness.run();
+        harness.state_mut().value.clone_from(&replacement);
+        harness.run();
+        harness.event(Event::PointerMoved(end));
+        harness.run();
+        press(&mut harness, end, false);
+        harness.run();
+        assert_eq!(harness.state().value, replacement);
+        assert_eq!(harness.state().commits, 0);
+    }
+}
+
 #[test]
 fn an_image_is_read_by_its_content_whatever_type_it_is_offered_as() {
     // RC-SIGNATURE-PAD-4.2

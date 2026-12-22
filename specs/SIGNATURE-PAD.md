@@ -21,7 +21,8 @@ Not ported: form values, undo and the field menu, pen pressure, keyboard drawing
   by the field's label whose value counts the strokes (`Drawing area, 2 strokes`).
 - **1.2** A primary press in the area starts a stroke; moving adds points at least 1.5 units apart,
   joined by quadratic curves through their midpoints; the release ends it, adds it to the drawing
-  and commits. A press without movement draws a dot. Strokes are 2.5 px wide in the text color.
+  and commits. Every position the pointer reported since the last frame counts, in order, from the
+  place of the press to the place of the release, so a stroke keeps its shape when frames are slow. A press without movement draws a dot. Strokes are 2.5 px wide in the text color.
 - **1.3** Coordinates are rounded to one decimal in the signature space. A stored drawing keeps
   its own space, stretched over the whole area whatever its shape, so new strokes appear under the
   pen; one whose width or height is not a finite number above 0 is taken in the 600 by 200 space.
@@ -31,6 +32,9 @@ Not ported: form values, undo and the field menu, pen pressure, keyboard drawing
   space: unfilled `currentColor` strokes 3 units wide with round caps and joins, one path a
   stroke. `format_signature_data_url` gives the same document as a percent-encoded
   `data:image/svg+xml,` URL.
+
+- **1.6** A stroke never lands on another drawing than the one it was begun on: a value replaced or
+  emptied from outside while the stroke is under way drops it, without a change or a commit.
 
 ## RC-SIGNATURE-PAD-2 Undo and clear
 
