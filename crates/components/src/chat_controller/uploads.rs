@@ -67,7 +67,7 @@ impl ChatController {
         }
         let added: Vec<(String, ChatFile)> = files
             .into_iter()
-            .map(|file| (self.ids.next(), file))
+            .map(|file| (self.new_id(), file))
             .collect();
         for (id, file) in &added {
             let mut attachment = AttachmentData::new(id.clone(), &file.name, &file.media_type);

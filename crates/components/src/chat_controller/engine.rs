@@ -79,7 +79,7 @@ impl ChatController {
         }
         let attachments = self.take_uploaded_files(None);
         Some(ChatQueuedMessage {
-            id: self.ids.next(),
+            id: self.new_id(),
             text: message.text,
             tokens: message.tokens,
             reply_to: message.reply_to,
@@ -281,7 +281,7 @@ impl ChatController {
         self.editing_queued = None;
         self.held_for_edit = false;
         self.messages = messages;
-        self.conversation = self.ids.next();
+        self.conversation = self.new_id();
         self.own_allowed.clear();
         self.pending = false;
         self.reply_id = None;

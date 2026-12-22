@@ -783,3 +783,31 @@ fn rc_chat_controller_3_4_a_send_while_a_reply_runs_is_queued() {
     assert_eq!(fixture.controller.queue().len(), 1);
     assert_eq!(fixture.controller.queue()[0].text, "Second");
 }
+
+#[test]
+fn rc_chat_controller_1_1_new_ids_skip_the_ones_in_the_conversation() {
+    let mut f = Fixture::new();
+    f.send("First");
+    let id = f.last().id.clone();
+    let (prefix, count) = id.rsplit_once('-').expect("a counted id");
+    let count: u64 = count.parse().expect("a counted id");
+    // A stored conversation holds the ids the controller would number next.
+    let stored = (1..=3)
+        .map(|n| ChatMessageData {
+            id: format!("{prefix}-{}", count + n),
+            ..f.last().clone()
+        })
+        .collect::<Vec<_>>();
+    f.controller.reset_conversation(stored);
+    f.send("Second");
+    let mut ids: Vec<&str> = f
+        .controller
+        .messages()
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 5);
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 5, "every message keeps an id of its own");
+}
