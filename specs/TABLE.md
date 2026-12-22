@@ -192,7 +192,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **8.1** With any `hideable` column, the toolbar ends with a `Columns` menu button: a checkable
   item per hideable column, in display order, read by its header. The menu stays open while items
-  are checked; unchecking hides the column, checking shows it again.
+  are checked; unchecking hides the column, checking shows it again. With every
+  column hidden the table draws no rows, notice, checkbox column or actions column.
 - **8.2** The layout the reader sets is `TableState::layout` (`ColumnLayout`: the column order and
   the hidden ids), reported in `layout_changed`. Columns the order does not list follow in their
   declared order; unknown ids are ignored. A column that is no longer drawn loses its open filter

@@ -801,3 +801,12 @@ fn a_column_that_went_comes_back_at_rest() {
     hide(&mut harness, &[]);
     assert!((header_width(&harness, "Name") - 100.0).abs() <= 1.0);
 }
+
+#[test]
+fn a_table_with_every_column_hidden_draws_no_rows() {
+    // RC-TABLE-8.4
+    let mut harness = show(sheet(colors(), |table| toggles(table).row_controls(44.0)));
+    hide(&mut harness, &["name", "color"]);
+    assert_eq!(harness.query_all_by_role(Role::CheckBox).count(), 0);
+    assert_eq!(harness.query_all_by_role(Role::Row).count(), 0);
+}

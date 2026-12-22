@@ -709,15 +709,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     ) -> Self {
         let mut lanes = Vec::new();
         let mut pins = Vec::new();
-        if !table.columns.is_empty() {
-            let ids: Vec<&str> = table
-                .columns
-                .iter()
-                .map(|column| column.id.as_str())
-                .collect();
-            let column_pins: Vec<Option<ColumnPin>> =
-                table.columns.iter().map(|column| column.pin).collect();
-            let drawn = arrange_columns(&ids, &column_pins, &state.layout);
+        let ids: Vec<&str> = table
+            .columns
+            .iter()
+            .map(|column| column.id.as_str())
+            .collect();
+        let column_pins: Vec<Option<ColumnPin>> =
+            table.columns.iter().map(|column| column.pin).collect();
+        let drawn = arrange_columns(&ids, &column_pins, &state.layout);
+        // Without a drawn data column there is nothing to select or act on (RC-TABLE-8.1).
+        let no_columns = drawn.is_empty();
+        if !no_columns {
             let pinned = |edge| drawn.iter().any(|at| column_pins[*at] == Some(edge));
             // The selection column pins with the start columns, the actions column with the end
             // columns (RC-TABLE-8.6).
@@ -734,7 +736,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 pins.push(pinned(ColumnPin::End).then_some(ColumnPin::End));
             }
         }
-        let notice = if table.columns.is_empty() {
+        let notice = if lanes.is_empty() {
             None
         } else if let Some(error) = &table.error {
             Some(Notice::Error(error.clone()))
@@ -777,7 +779,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             origin: Pos2::ZERO,
             widths: Vec::new(),
             lefts: Vec::new(),
-            page: if notice.is_some() { Vec::new() } else { page },
+            page: if notice.is_some() || no_columns {
+                Vec::new()
+            } else {
+                page
+            },
             presented: Vec::new(),
             selectable: None,
             tops: Vec::new(),
