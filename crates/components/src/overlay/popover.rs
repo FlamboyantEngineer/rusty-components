@@ -205,6 +205,13 @@ impl Popover {
         let id = trigger.map_or(self.id, |trigger| trigger.id.with(self.id));
         let focus = Focus::new(id);
         let mut opened = false;
+        // The popover of a trigger that was disabled, by itself or by the region around it, goes
+        // with it (RC-POPOVER-2.5).
+        if *open && trigger.is_some_and(|trigger| !trigger.enabled()) {
+            *open = false;
+            focus.close(ctx);
+            return closed(Some(CloseReason::Trigger));
+        }
         if let Some(trigger) = trigger
             && trigger.clicked()
         {

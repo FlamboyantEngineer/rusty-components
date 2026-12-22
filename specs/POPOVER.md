@@ -30,6 +30,8 @@
   inside it is no outside.
 - **2.4** Opening moves focus to the panel itself, or with `initial_focus(InitialFocus::First)` to
   its first focusable element, such as a picker's search field.
+- **2.5** It closes when its trigger is disabled, by itself or by the region around it (a
+  `LoadingRegion` that starts to block).
 
 ## RC-POPOVER-3 Naming
 

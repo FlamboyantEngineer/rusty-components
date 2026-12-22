@@ -969,6 +969,35 @@ fn leaving_again_while_a_save_runs_keeps_it() {
     assert_eq!(harness.state().commands, [egui::ViewportCommand::Close]);
 }
 
+// RC-POPOVER-2.5: a popover closes when its trigger is disabled, by itself or by the region
+// around it, and stays closed after.
+#[test]
+fn a_popover_closes_when_its_trigger_is_disabled() {
+    for non_modal in [false, true] {
+        let mut harness = harness(false, move |ui, loading: &mut bool| {
+            LoadingRegion::new("region")
+                .loading(*loading)
+                .show(ui, |ui| {
+                    let trigger = ui.add(Button::new("Pick"));
+                    Popover::new("p")
+                        .label("P")
+                        .non_modal(non_modal)
+                        .show(&trigger, |ui, _| {
+                            ui.add(Button::new("Delete"));
+                        });
+                });
+        });
+        click(&mut harness, "Pick");
+        assert!(shown(&harness, "Delete"));
+        *harness.state_mut() = true;
+        harness.run_steps(PASSES);
+        assert!(!shown(&harness, "Delete"), "non-modal: {non_modal}");
+        *harness.state_mut() = false;
+        harness.run_steps(PASSES);
+        assert!(!shown(&harness, "Delete"));
+    }
+}
+
 // RC-OVERLAY-3.5: an overlay the host stops drawing instead of closing is a new opening the next
 // time: focus moves in again, and back to the opener after each.
 #[test]
