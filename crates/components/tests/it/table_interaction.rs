@@ -1,7 +1,7 @@
 //! How a reader selects, drags, resizes and pages the table by pointer, finger and keyboard. The
 //! harness state owns the rows and the table's state; each test configures the table it shows.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, accesskit::Toggled, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -358,4 +358,40 @@ fn a_page_comes_back_with_its_rows() {
     let seen = &harness.state().seen;
     let reported = seen.iter().filter(|response| response.page_changed).count();
     assert_eq!(reported, 1);
+}
+
+fn nested() -> Vec<Item> {
+    let mut rows = colors();
+    rows[0].parts = vec![item("a1", "Red"), item("a2", "Red")];
+    rows
+}
+
+#[test]
+fn select_all_reaches_the_rows_under_closed_rows() {
+    // RC-TABLE-3.1
+    let mut harness = show(sheet(nested(), |table| {
+        table
+            .child_rows(|row| &row.parts)
+            .selection_mode(SelectionMode::Multiple)
+            .disabled_keys(&["a2"])
+    }));
+    let all = |harness: &Harness<'_, Sheet>| {
+        let node = harness.get_by_role_and_label(Role::CheckBox, "Select All");
+        node.accesskit_node().toggled()
+    };
+    for row in ["a", "b", "c", "d", "e"] {
+        press_row(&mut harness, row, Modifiers::NONE);
+    }
+    assert_eq!(all(&harness), Some(Toggled::Mixed), "a1 is left out");
+    let select_all = |harness: &mut Harness<'_, Sheet>| {
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Select All")
+            .click();
+        harness.run();
+    };
+    select_all(&mut harness);
+    assert_eq!(selected(&harness), ["a", "a1", "b", "c", "d", "e"]);
+    assert_eq!(all(&harness), Some(Toggled::True));
+    select_all(&mut harness);
+    assert_eq!(selected(&harness), Vec::<&str>::new());
 }

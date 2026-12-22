@@ -301,6 +301,7 @@ pub(super) fn show<T>(
             presented.page,
         );
         run.presented = presented.keys;
+        run.selectable = presented.selectable;
         run.footer_rows = presented.top;
         run.groups = presented.groups;
         run.out.sort_changed = dropped;
@@ -547,6 +548,19 @@ fn present<'a, T>(
         .chain(pinned_bottom.iter().copied())
         .map(|at| key(forest.rows[at]))
         .collect();
+    // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
+    let selectable = (table.child_rows.is_some()
+        && table.selection_mode == SelectionMode::Multiple)
+        .then(|| {
+            let walked = forest.walk(&roots, |_| true);
+            pinned_top
+                .iter()
+                .copied()
+                .chain(walked.into_iter().map(|(at, _)| at))
+                .chain(pinned_bottom.iter().copied())
+                .map(|at| key(forest.rows[at]))
+                .collect()
+        });
     let top = pinned_top
         .iter()
         .chain(&roots)
@@ -558,6 +572,7 @@ fn present<'a, T>(
         page_roots: page_root_keys,
         page,
         keys: presented,
+        selectable,
         top,
         pages,
         groups,
@@ -605,6 +620,8 @@ struct Presented<'a, T> {
     page_roots: BTreeSet<String>,
     page: Vec<Node<'a, T>>,
     keys: Vec<String>,
+    /// The keys select all reaches, when rows nest: those and the ones under closed rows.
+    selectable: Option<Vec<String>>,
     top: Vec<&'a T>,
     pages: Option<usize>,
     groups: Vec<GroupHead<'a, T>>,
@@ -632,6 +649,8 @@ struct Run<'r, 'a, T> {
     page: Vec<Node<'a, T>>,
     /// The keys of every row the table presents, on any page, in order.
     presented: Vec<String>,
+    /// [`Presented::selectable`].
+    selectable: Option<Vec<String>>,
     /// Each body row's top from the body's start, and the body's end last.
     tops: Vec<f32>,
     row_height: f32,
@@ -745,6 +764,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             lefts: Vec::new(),
             page: if notice.is_some() { Vec::new() } else { page },
             presented: Vec::new(),
+            selectable: None,
             tops: Vec::new(),
             row_height,
             notice,
@@ -3119,9 +3139,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// The enabled rows select all reaches: on every page, and under closed rows.
+    fn selectable_keys(&self) -> impl Iterator<Item = &String> {
+        let keys = self.selectable.as_ref().unwrap_or(&self.presented);
+        keys.iter().filter(|key| !self.is_disabled(key))
+    }
+
     fn select_all_state(&self) -> (bool, bool) {
         let (mut enabled, mut selected) = (0usize, 0usize);
-        for key in self.presented.iter().filter(|key| !self.is_disabled(key)) {
+        for key in self.selectable_keys() {
             enabled += 1;
             selected += usize::from(self.state.selected.contains(key));
         }
@@ -3144,12 +3170,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// The header checkbox: every enabled row the table presents, on every page, or none.
     fn toggle_all(&mut self) {
         let (all, _) = self.select_all_state();
-        let keys: Vec<String> = self
-            .presented
-            .iter()
-            .filter(|key| !self.is_disabled(key))
-            .cloned()
-            .collect();
+        let keys: Vec<String> = self.selectable_keys().cloned().collect();
         self.out.selection_pressed = true;
         let before = self.state.selected.clone();
         if all {
