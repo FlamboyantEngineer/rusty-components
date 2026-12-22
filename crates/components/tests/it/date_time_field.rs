@@ -373,3 +373,32 @@ fn locked_fields_stay_closed() {
         assert!(!harness.state().open);
     }
 }
+
+// RC-FOCUS-2.1: assistive technology steps a segment as the arrow keys do.
+#[test]
+fn assistive_technology_steps_a_segment() {
+    use egui::accesskit::Action;
+
+    let mut harness = single(time, |field| field);
+    harness.state_mut().value = Some("09:30".to_owned());
+    harness.run();
+    let minute = "Minute, Due";
+    super::assistive::ask(
+        &mut harness,
+        Role::SpinButton,
+        minute,
+        Action::Increment,
+        None,
+    );
+    assert_eq!(harness.state().value.as_deref(), Some("09:31"));
+    for _ in 0..2 {
+        super::assistive::ask(
+            &mut harness,
+            Role::SpinButton,
+            minute,
+            Action::Decrement,
+            None,
+        );
+    }
+    assert_eq!(harness.state().value.as_deref(), Some("09:29"));
+}

@@ -945,6 +945,16 @@ impl<'a> DockPanel<'a> {
         } else if response.has_focus() {
             ui.memory_mut(|memory| memory.surrender_focus(id));
         }
+        let reach = crate::common::access::Adjustable {
+            min: f64::from(self.min_size),
+            max: f64::from(max),
+            step: 10.0,
+        };
+        if !collapsed && let Some(asked) = reach.asked(&response, f64::from(state.size)) {
+            state.size = asked as f32;
+            events.size_changed = true;
+            events.size_changed_end = true;
+        }
         let value = f64::from(state.size);
         crate::common::access::widget_info(&response, &|| {
             let mut info =
@@ -952,6 +962,9 @@ impl<'a> DockPanel<'a> {
             info.value = Some(value);
             info
         });
+        if !collapsed {
+            reach.describe(&response, value);
+        }
         // An opaque fill distinct from the surfaces beside it, with the split's lines and grip.
         let fill = Theme::mix(theme.surface(), theme.text(), 0.06);
         paint_handle(ui, handle, axis, Size::Md, &response, fill, draggable);

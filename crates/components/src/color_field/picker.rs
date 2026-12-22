@@ -11,7 +11,7 @@ use super::value::{Channel, ColorFormat, Hsba};
 use crate::{
     Button, ColorSwatchPicker, Input, SegmentedChoice, SwatchItem, SwatchSize, Variant,
     color_swatch::paint_checkerboard,
-    common::{focus_visible, galley},
+    common::{access::Adjustable, focus_visible, galley},
     strings,
 };
 
@@ -135,6 +135,15 @@ impl Panel {
     }
 }
 
+/// What assistive technology moves a slider of 0 to `max` by.
+fn reach(max: f64) -> Adjustable {
+    Adjustable {
+        min: 0.0,
+        max,
+        step: 1.0,
+    }
+}
+
 /// The saturation and brightness area, with its thumb.
 fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
     let (rect, response) =
@@ -183,6 +192,9 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
         color.saturation = (color.saturation + x).clamp(0.0, 100.0);
         color.brightness = (color.brightness + y).clamp(0.0, 100.0);
     }
+    if let Some(saturation) = reach(100.0).asked(&response, color.saturation) {
+        color.saturation = saturation;
+    }
     // The area: white to the hue across, to black down (`colorSpace="hsb"`).
     let hue = Hsba {
         hue: color.hue,
@@ -223,6 +235,7 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
         info.value = Some(saturation);
         info
     });
+    reach(100.0).describe(&response, saturation);
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_role_description("2D slider");
         node.set_value(format!(
@@ -271,7 +284,10 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
             }
         });
     }
-    let value = value.clamp(0.0, max);
+    let value = reach(max)
+        .asked(&response, value)
+        .unwrap_or(value)
+        .clamp(0.0, max);
     if (value - read(color)).abs() > f64::EPSILON {
         *color = color.with_channel(ColorFormat::Hsb, channel, value);
     }
@@ -340,9 +356,8 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
         info.value = Some(value);
         info
     });
+    reach(max).describe(&response, value);
     ui.ctx().accesskit_node_builder(id, |node| {
-        node.set_min_numeric_value(0.0);
-        node.set_max_numeric_value(max);
         node.set_value(text);
     });
     response

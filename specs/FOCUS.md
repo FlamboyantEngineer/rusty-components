@@ -13,3 +13,11 @@
   for Tab and `focus()`. A control focused by a press on it stays where it is.
 - **1.4** A held Enter or Space presses the focused control once, when the key goes down: its
   repeats press nothing. A number field's steps repeat while their key or button is held.
+
+## RC-FOCUS-2 Assistive technology
+
+- **2.1** Every slider and splitter tells assistive technology its value, bounds and step, and
+  offers Increment, Decrement and Set value while it is enabled: a zoom control's and an effort's
+  slider, a color's area (its saturation) and tracks, a column's resizer, a split's, a dock panel's
+  and a resize handle's bar. A date or time segment offers Increment and Decrement. Each acts as the
+  arrow keys do, with or without keyboard focus.

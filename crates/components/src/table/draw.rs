@@ -2961,15 +2961,22 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             max: self.columns()[at].max_width,
         };
         let (min, max) = declared.bounds();
-        ui.ctx().accesskit_node_builder(id, |node| {
-            node.set_role(accesskit::Role::Slider);
-            node.set_numeric_value(f64::from(width));
-            node.set_min_numeric_value(f64::from(min));
-            if max.is_finite() {
-                node.set_max_numeric_value(f64::from(max));
-            }
-            node.set_numeric_value_step(f64::from(RESIZE_STEP));
-        });
+        let reach = crate::common::access::Adjustable {
+            min: f64::from(min),
+            max: f64::from(max),
+            step: f64::from(RESIZE_STEP),
+        };
+        reach.describe(&response, f64::from(width));
+        if let Some(asked) = reach.asked(&response, f64::from(width)) {
+            // A width the reader's assistive technology asks for is kept at once.
+            self.memory.resize = Some(Resize {
+                column: column_id.clone(),
+                start: width,
+                width: asked as f32,
+                keyboard: false,
+            });
+            self.end_resize(&column_id, min, max, true);
+        }
 
         // A pointer drag (RC-TABLE-4.2).
         if response.drag_started() {

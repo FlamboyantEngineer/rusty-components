@@ -658,3 +658,20 @@ fn thumb_glides_to_a_new_step_unless_still() {
         }
     }
 }
+
+// RC-FOCUS-2.1: assistive technology steps and sets the effort.
+#[test]
+fn assistive_technology_moves_the_effort() {
+    use egui::accesskit::Action;
+
+    let mut harness = stepped(false);
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Model: One, Ultra effort")
+        .click();
+    harness.run_steps(3);
+    for (action, value) in [(Action::Decrement, None), (Action::SetValue, Some(1.0))] {
+        super::assistive::ask(&mut harness, Role::Slider, "Effort", action, value);
+    }
+    assert_eq!(harness.state().as_slice(), ["max", "medium"]);
+}

@@ -5,6 +5,7 @@
 #[cfg(feature = "canvas")]
 mod annotation_layer;
 mod asset_picker;
+mod assistive;
 mod attachment;
 mod attribution;
 #[cfg(feature = "data-views")]

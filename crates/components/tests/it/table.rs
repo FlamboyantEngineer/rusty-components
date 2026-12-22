@@ -2205,3 +2205,27 @@ fn a_revision_keeps_the_order_between_idle_passes() {
     assert_eq!(order(&kept), order(&afresh));
     assert!(kept.query_by_role_and_label(Role::Cell, "2000").is_some());
 }
+
+// RC-FOCUS-2.1: assistive technology steps and sets a column's width within its bounds.
+#[test]
+fn assistive_technology_resizes_a_column() {
+    use egui::accesskit::Action;
+
+    let mut harness = table(desk());
+    harness.run();
+    let name = "Resize Name";
+    for (action, value, width) in [
+        (Action::Increment, None, 170.0),
+        (Action::Decrement, None, 160.0),
+        (Action::SetValue, Some(120.0), 120.0),
+        (Action::SetValue, Some(9000.0), 240.0),
+    ] {
+        super::assistive::ask(&mut harness, Role::Slider, name, action, value);
+        assert_eq!(
+            super::assistive::reach(&harness, Role::Slider, name),
+            [Some(width), Some(100.0), Some(240.0), Some(10.0)],
+            "{action:?} {value:?}"
+        );
+    }
+    assert_eq!(harness.state().state.widths.get("name"), Some(&240.0));
+}

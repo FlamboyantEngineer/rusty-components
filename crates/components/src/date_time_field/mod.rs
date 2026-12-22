@@ -11,7 +11,8 @@ mod value;
 
 use egui::{
     Event, FocusDirection, Id, Key, Modifiers, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    accesskit::{Action, Role},
+    pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -540,6 +541,19 @@ impl DateTimeField<'_> {
                     info.current_text_value = Some(value_text.clone());
                     info
                 });
+                if editable {
+                    ui.ctx().accesskit_node_builder(segment_id, |node| {
+                        node.add_action(Action::Increment);
+                        node.add_action(Action::Decrement);
+                    });
+                    let steps = crate::common::access::asked_steps(&response);
+                    if steps != 0 {
+                        let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
+                        memory.parts[part].step(kind, steps, cycle, fallback);
+                        memory.typed = None;
+                        edited = true;
+                    }
+                }
                 if memory.focus_segment == Some((part, kind)) {
                     response.request_focus();
                 }

@@ -10,7 +10,7 @@ use rusty_theme::{Theme, Weight};
 use crate::{
     chat_model_picker::ChatEffortSliderFill,
     common::{
-        access::{accesskit_node, info_labeled},
+        access::{Adjustable, accesskit_node, info_labeled},
         focus_visible, galley, paint_focus_halo,
     },
     motion, strings,
@@ -117,8 +117,22 @@ impl EffortSlider<'_> {
         if moved.is_none() && response.has_focus() {
             moved = self.key_step(ui, &response, last);
         }
+        let reach = Adjustable {
+            min: 0.0,
+            max: last as f64,
+            step: 1.0,
+        };
+        if moved.is_none() {
+            // The efforts are few: an index fits in f64 and back.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let asked = reach
+                .asked(&response, self.index as f64)
+                .map(|step| step.round() as usize);
+            moved = asked;
+        }
         let shown = moved.unwrap_or(self.index).min(last);
         self.access(ui, &response, shown, enabled);
+        reach.describe(&response, shown as f64);
 
         let painter = ui.painter();
         let round = rusty_theme::radius(tokens.radius_full);
@@ -286,13 +300,8 @@ impl EffortSlider<'_> {
             info.value = Some(shown as f64);
             info
         });
-        let last = self.names.len().saturating_sub(1);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_value(name.clone());
-            node.set_numeric_value(shown as f64);
-            node.set_min_numeric_value(0.0);
-            node.set_max_numeric_value(last as f64);
-            node.set_numeric_value_step(1.0);
         });
     }
 }
