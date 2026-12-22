@@ -87,7 +87,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **2.2** Copy reports `copied`; a rating reports `feedback`; reactions show whoever reacted,
   named by participants, and between people with `reacts` a chip toggle or React reports
   `reacted` as a `ChatReactionChange` for the reader, which the host applies with
-  `set_message_reaction`.
+  `set_message_reaction`. A rating, an open menu and the copied mark belong to the message of
+  this chat and conversation, even where another holds the same message id.
 - **2.3** Reply shows a banner above the input: "Replying to", the quote and Cancel reply.
   Sending reports `sent` with `reply_to`; the reply ends once the host accepts the send (not
   `Pending`, not `Failed`). Cancel reply, or Escape in the composer, ends it; so does the

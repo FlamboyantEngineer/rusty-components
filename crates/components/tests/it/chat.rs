@@ -1531,6 +1531,67 @@ fn rc_chat_1_4_message_times_follow_the_time_zone() {
     harness.get_by_label("Monday, March 2, 2026");
     harness.get_by_role_and_label(Role::Article, "Ana Lopez, Active, Mar 2, 2026, 9:30 PM");
 }
+
+// RC-CHAT-1.2, RC-CHAT-2.2: a rating belongs to its chat and conversation, not to the id of the
+// message alone.
+#[test]
+fn rc_chat_2_2_ratings_stay_in_their_conversation() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 500.0))
+        .build_ui_state(
+            |ui, conversation: &mut &'static str| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = people();
+                ui.columns(2, |columns| {
+                    for (index, ui) in columns.iter_mut().enumerate() {
+                        let words = format!("Answer {index} {conversation}");
+                        let messages = [message("1", Some("bot"), "2026-03-02T10:00:00Z", &words)];
+                        let _ = Chat::new(("chat", index), &messages, &participants, "me")
+                            .conversation(conversation)
+                            .preset(ChatPreset::Assistant)
+                            .feedback(Vec::<String>::new())
+                            .now(NOW)
+                            .show(ui);
+                    }
+                });
+            },
+            "a",
+        );
+    // The rating button in the hovered message's half of the window.
+    let rating = |harness: &Harness<'_, &'static str>, right: bool| {
+        harness
+            .query_all_by_role_and_label(Role::Button, "Good response")
+            .position(|button| (button.rect().min.x > 450.0) == right)
+            .expect("the rating")
+    };
+    let rated = |harness: &mut Harness<'_, &'static str>, text: &str| {
+        harness.get_by_label(text).hover();
+        harness.run_steps(3);
+        let at = rating(harness, text.starts_with("Answer 1"));
+        harness
+            .query_all_by_role_and_label(Role::Button, "Good response")
+            .nth(at)
+            .expect("the rating")
+            .accesskit_node()
+            .toggled()
+            == Some(egui::accesskit::Toggled::True)
+    };
+    harness.run_steps(4);
+    assert!(!rated(&mut harness, "Answer 0 a"));
+    harness
+        .get_by_role_and_label(Role::Button, "Good response")
+        .click();
+    harness.run_steps(4);
+    // The rating's own popover asks for a comment; leave it.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(4);
+    assert!(rated(&mut harness, "Answer 0 a"));
+    assert!(!rated(&mut harness, "Answer 1 a"), "the other chat");
+    *harness.state_mut() = "b";
+    harness.run_steps(4);
+    assert!(!rated(&mut harness, "Answer 0 b"), "the next conversation");
+}
+
 // RC-CHAT-TRANSCRIPT-2.7, RC-CHAT-TRANSCRIPT-3.8: a tap on a message's text leaves its actions
 // showing, though no pointer stays.
 #[test]

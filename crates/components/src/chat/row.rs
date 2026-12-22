@@ -61,7 +61,8 @@ pub(super) fn draw(
 
     // The commands (RC-CHAT-2.1).
     let text = read_message_text(message);
-    let actions = actions_of(chat, message, &text, assistant, sent, system);
+    let salt = egui::Id::unique((row.id, state.conversation));
+    let actions = actions_of(chat, message, salt, &text, assistant, sent, system);
     let mut bar = None;
     // The reactions, whoever reacted (RC-CHAT-2.2).
     let entries = chat_reaction_entries(
@@ -357,6 +358,7 @@ fn shown_parts<'m>(chat: &Chat<'_>, message: &'m ChatMessageData) -> Cow<'m, [Ch
 fn actions_of<'m>(
     chat: &'m Chat<'_>,
     message: &'m ChatMessageData,
+    salt: egui::Id,
     text: &'m str,
     assistant: bool,
     sent: bool,
@@ -372,7 +374,8 @@ fn actions_of<'m>(
         .and_then(|id| chat.participant(id))
         .is_some_and(|p| p.kind == super::ParticipantKind::Assistant);
     let composer = chat.composer;
-    let mut actions = ChatMessageActions::new(("chat-message", &message.id))
+    // Known by the chat, its conversation and the message: ids repeat between conversations.
+    let mut actions = ChatMessageActions::new(("chat-message", salt))
         .size(rusty_theme::Size::Xs)
         .menu_icons(chat.menu_icons)
         .reply(offered && commands.reply && composer && (!assistant || (complete && has_text)));
