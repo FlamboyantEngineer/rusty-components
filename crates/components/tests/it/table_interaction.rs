@@ -510,3 +510,46 @@ fn a_date_filters_calendar_opens_on_today() {
     harness.run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
+
+fn focused_role(harness: &Harness<'_, Sheet>, role: Role, label: &str) -> bool {
+    harness
+        .query_by_role_and_label(role, label)
+        .is_some_and(|node| node.is_focused())
+}
+
+fn by_handle(table: Table<'_, Item>) -> Table<'_, Item> {
+    table
+        .reorder(Some(DragTrigger::Handle))
+        .selection_mode(SelectionMode::Multiple)
+        .selection_behavior(SelectionBehavior::Replace)
+}
+
+/// From the focused row, walks to its handle.
+fn to_handle(harness: &mut Harness<'_, Sheet>, row: &str) {
+    let label = format!("Drag {row}");
+    for _ in 0..4 {
+        if focused_role(harness, Role::Button, &label) {
+            return;
+        }
+        key(harness, Modifiers::NONE, Key::ArrowRight);
+    }
+    assert!(focused_role(harness, Role::Button, &label), "on {label}");
+}
+
+#[test]
+fn a_keyboard_drag_ends_when_focus_leaves_its_handle() {
+    // RC-TABLE-5.1
+    let mut harness = show(sheet(colors(), by_handle));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    to_handle(&mut harness, "a");
+    key(&mut harness, Modifiers::NONE, Key::Enter);
+    // The reader leaves the drag for another row, and drags that one.
+    press_row(&mut harness, "c", Modifiers::NONE);
+    to_handle(&mut harness, "c");
+    key(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(moves(&harness), [], "Enter starts c's drag");
+    key(&mut harness, Modifiers::NONE, Key::Enter);
+    let moved = moves(&harness);
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].keys, ["c"]);
+}

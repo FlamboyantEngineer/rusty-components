@@ -127,6 +127,17 @@ struct Resize {
     origin: Option<f32>,
 }
 
+/// A keyboard drag from a row's handle.
+#[derive(Clone, Debug)]
+struct KeyDrag {
+    /// The row whose handle started it, and holds focus while it goes on.
+    handle: String,
+    /// The rows it moves.
+    keys: Vec<String>,
+    /// Where it would drop them.
+    spot: usize,
+}
+
 /// What a table keeps between passes.
 #[derive(Clone, Debug, Default)]
 struct Memory {
@@ -142,8 +153,7 @@ struct Memory {
     /// The rows a pointer drag moves, and the spot it would drop them at.
     row_drag: Option<Vec<String>>,
     row_drop: Option<usize>,
-    /// A keyboard drag from a handle: the rows it moves and the spot it would drop them at.
-    key_drag: Option<(Vec<String>, usize)>,
+    key_drag: Option<KeyDrag>,
     /// Each detail row's measured height, by its key.
     detail_heights: std::collections::BTreeMap<String, f32>,
     /// The column a header drag moves, and where it would land.
@@ -1152,6 +1162,23 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             self.memory.refocus = true;
         }
         self.refocus = std::mem::take(&mut self.memory.refocus);
+        self.end_key_drag(ui);
+    }
+
+    /// Ends a keyboard drag whose handle lost focus (RC-TABLE-5.1).
+    fn end_key_drag(&mut self, ui: &Ui) {
+        let Some(drag) = &self.memory.key_drag else {
+            return;
+        };
+        let on_handle = self.current.is_some_and(|spot| {
+            let row = self.page.get(spot.row.wrapping_sub(1));
+            spot.part == Part::Handle && row.is_some_and(|node| node.key == drag.handle)
+        });
+        let id = self.handle_id(&drag.handle);
+        let focused = self.refocus || ui.memory(|memory| memory.has_focus(id));
+        if !(on_handle && focused) {
+            self.memory.key_drag = None;
+        }
     }
 
     /// Whether focus is on the row `key`, one of its cells or its handle, drawn now or not.
@@ -1814,9 +1841,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         if response.clicked() && response.has_focus() && keyed(ui) == Some(Key::Enter) && enabled {
             // Enter starts a keyboard drag at the first spot past the row, and drops it there.
-            if let Some((keys, spot)) = self.memory.key_drag.take() {
-                self.out.row_move =
-                    reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
+            if let Some(drag) = self.memory.key_drag.take() {
+                self.out.row_move = reorder::drop_at(&self.order, &drag.keys, drag.spot, |known| {
+                    self.movable(known)
+                });
             } else {
                 let keys = self.drag_keys(&key);
                 let from = self
@@ -1825,7 +1853,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .position(|known| *known == key)
                     .unwrap_or(0);
                 let spot = reorder::next_spot(&self.order, &keys, from, true);
-                self.memory.key_drag = Some((keys, spot));
+                self.memory.key_drag = Some(KeyDrag {
+                    handle: key,
+                    keys,
+                    spot,
+                });
             }
         } else if response.clicked() && self.current != Some(spot) {
             self.next = Some(spot);
@@ -1841,10 +1873,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 input.consume_key(Modifiers::NONE, Key::ArrowDown),
             )
         });
-        if let Some((keys, spot)) = self.memory.key_drag.as_mut()
+        if let Some(drag) = self.memory.key_drag.as_mut()
             && (up || down)
         {
-            *spot = reorder::next_spot(&self.order, keys, *spot, down);
+            drag.spot = reorder::next_spot(&self.order, &drag.keys, drag.spot, down);
         }
     }
 
@@ -1886,7 +1918,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .row_drag
             .as_ref()
             .and(self.memory.row_drop)
-            .or(self.memory.key_drag.as_ref().map(|(_, spot)| *spot));
+            .or(self.memory.key_drag.as_ref().map(|drag| drag.spot));
         if let Some(spot) = spot {
             // `.ui-table__drop-indicator[data-drop-target] { outline: 2px solid var(--ref-accent) }`.
             let y = tops.get(spot).map_or(body_end, |(top, _)| *top);
@@ -2231,7 +2263,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .memory
             .row_drag
             .as_ref()
-            .or(self.memory.key_drag.as_ref().map(|(keys, _)| keys))
+            .or(self.memory.key_drag.as_ref().map(|drag| &drag.keys))
             .is_some_and(|keys| keys.contains(&key));
         if dragging {
             // `.ui-table__row[data-dragging] { opacity: var(--ref-dragging-opacity) }`.
