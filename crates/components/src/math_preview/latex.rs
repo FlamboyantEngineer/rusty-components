@@ -1,16 +1,27 @@
 //! The default renderer: LaTeX to MathML with `pulldown-latex` (RC-MATH-PREVIEW-1.4), standing in
 //! for ui-components' KaTeX. It has no `\href`, `\url`, `\includegraphics` or HTML commands, so
-//! untrusted source never typesets anything active; its macro expansion is bounded.
+//! untrusted source never typesets anything active. [`guard`] refuses what its parser cannot take.
 
 use std::error::Error as _;
 
 use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, mathml::push_mathml};
 
-use super::{MathDisplay, MathTypeset};
+use super::{MathDisplay, MathTypeset, guard};
 
 /// Typesets LaTeX to MathML with `pulldown-latex`: the source's first error, by its reason, when
 /// it does not typeset.
 pub fn render_latex_math(source: &str, display: MathDisplay) -> MathTypeset {
+    if let Some(reason) = guard::refusal(source) {
+        return MathTypeset::Invalid(sentence(reason));
+    }
+    let source = &guard::plain_spaces(source);
+    // What the guard does not foresee fails alone: the parser's own faults must not end the
+    // application. The web cannot unwind: there a panic still ends the page.
+    std::panic::catch_unwind(|| parse(source, display))
+        .unwrap_or_else(|_| MathTypeset::Invalid(sentence("the source could not be read")))
+}
+
+fn parse(source: &str, display: MathDisplay) -> MathTypeset {
     let storage = Storage::new();
     let events: Vec<_> = Parser::new(source, &storage).collect();
     if let Some(error) = events.iter().find_map(|event| event.as_ref().err()) {
@@ -104,6 +115,87 @@ mod tests {
             MathTypeset::Invalid(_)
         ));
     }
+
+    // RC-MATH-PREVIEW-1.5: characters the parser would cut are refused or read as white space.
+    #[test]
+    fn characters_outside_ascii_never_end_the_application() {
+        for source in [
+            "\\charé",
+            "\\char 日",
+            "\\def\\c{\\char}\\cé",
+            "\\def\\c{\\cha}\\c ré",
+            "\\begin{alignat}{é}a\\end{alignat}",
+            "\\color{#aé123}x",
+            "\\fcolorbox{#fff000}{#aé123}{x}",
+        ] {
+            assert!(
+                matches!(
+                    render_latex_math(source, MathDisplay::Inline),
+                    MathTypeset::Invalid(_)
+                ),
+                "{source}"
+            );
+        }
+        for source in ["\\char65\u{3000}é", "a\\kern1em\u{a0}é", "\\text{é}"] {
+            assert!(
+                matches!(
+                    render_latex_math(source, MathDisplay::Inline),
+                    MathTypeset::Ready(_)
+                ),
+                "{source}"
+            );
+        }
+    }
+
+    // RC-MATH-PREVIEW-1.5: commands that stand as each other's arguments, however they come
+    // together, never overflow the stack, here that of a small thread.
+    #[test]
+    fn nested_commands_never_overflow_the_stack() {
+        let chain = |names: &str| {
+            let mut source = String::from("\\def\\a{\\sqrt}");
+            for pair in names.as_bytes().windows(2) {
+                let (from, to) = (char::from(pair[0]), char::from(pair[1]));
+                source += &format!("\\def\\{to}{{\\{from}{}}}", "\\sqrt".repeat(30));
+            }
+            source + "\\z x"
+        };
+        let sources = [
+            format!("{}x", "\\sqrt".repeat(1_600)),
+            format!("{}x", "\\hat ".repeat(1_600)),
+            format!("{}x", "\\frac1".repeat(1_400)),
+            format!("{}x", "\\sqrt[3]".repeat(1_200)),
+            format!("x^{}x", "\\sqrt[\\sqrt2]".repeat(800)),
+            format!("\\def\\a#1{{{}x}}\\a\\sqrt", "#1".repeat(3_000)),
+            format!("\\def\\a#1.{{\\a\\sqrt#1.}}\\a x."),
+            chain("abcdefghijklmnopqrstuvwxyz"),
+            "\\relax".repeat(1_600),
+            "\\def\\a{}".repeat(1_200),
+            format!("\\def\\a{{{}}}{}", "\\relax".repeat(100), "\\a".repeat(60)),
+        ];
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || {
+                for source in &sources {
+                    let _ = render_latex_math(source, MathDisplay::Inline);
+                }
+                for source in &sources {
+                    let typeset = render_latex_math(source, MathDisplay::Inline);
+                    let start = &source[..20];
+                    assert!(matches!(typeset, MathTypeset::Invalid(_)), "{start}");
+                }
+            })
+            .expect("a thread starts")
+            .join()
+            .expect("no source overflows");
+        let nested = format!("{}x{}", "\\sqrt{".repeat(30), "}".repeat(30));
+        for source in [nested.as_str(), "\\sqrt\\hat x", "\\frac\\pi2"] {
+            assert!(matches!(
+                render_latex_math(source, MathDisplay::Inline),
+                MathTypeset::Ready(_)
+            ));
+        }
+    }
+
     // RC-MATH-PREVIEW-1.4: environments say how they align, and text that reads like a class
     // stays text.
     #[test]

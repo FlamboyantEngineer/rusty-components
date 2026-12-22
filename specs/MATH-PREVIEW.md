@@ -44,6 +44,13 @@ hook classes.
   color word or hex value only. Only the markup's first `<math>` element is drawn.
   `render_latex_math` answers the parser's first error, as a sentence, for invalid source, and
   bounds macro expansion.
+- **1.5** No source ends the application. `render_latex_math` answers `Invalid` with a reason,
+  before parsing, for commands that stand more than 32 deep as each other's arguments without
+  braces (`\sqrt\sqrt…`), or that macros could stack that way; for more than 512
+  commands in a row that draw nothing (`\relax` and definitions, counted as macros repeat them); for a character outside ASCII where
+  the parser reads a number (`\char`, `alignat`'s pairs) or a hexadecimal color; and, where the
+  platform can unwind, for any source the parser fails on. White space outside ASCII reads as a
+  plain space.
 
 ## RC-MATH-PREVIEW-2 Math field
 

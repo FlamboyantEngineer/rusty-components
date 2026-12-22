@@ -2,6 +2,7 @@
 //! ui-components' `MathPreview` and `MathField`).
 
 mod field;
+mod guard;
 mod latex;
 mod layout;
 mod markup;
