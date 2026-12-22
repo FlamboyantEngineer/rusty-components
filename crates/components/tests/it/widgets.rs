@@ -559,3 +559,39 @@ fn a_progress_bar_of_no_number_is_empty() {
     let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Import");
     assert_eq!(bar.accesskit_node().numeric_value(), Some(0.0));
 }
+
+/// Where `text` is painted.
+fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} is not painted"))
+}
+
+// RC-PROGRESS-2.5: a long label wraps in the room the percentage leaves, 8 px from it.
+#[test]
+fn a_long_progress_label_wraps_before_the_percentage() {
+    const LABEL: &str = "Uploading the quarterly report";
+    let harness = Harness::new_ui(|ui| {
+        ui.add(ProgressBar::new(0.4).label(LABEL).width(150.0));
+    });
+    let bar = harness
+        .get_by_role_and_label(Role::ProgressIndicator, LABEL)
+        .rect();
+    let (label, value) = (painted(&harness, LABEL), painted(&harness, "40%"));
+    assert!(
+        label.max.x + 8.0 <= value.min.x + 0.5,
+        "{label:?} {value:?}"
+    );
+    assert!(
+        label.max.y <= bar.max.y - 6.0,
+        "the track is under the label"
+    );
+}

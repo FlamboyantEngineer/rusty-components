@@ -200,18 +200,25 @@ impl Widget for ProgressBar {
             Size::Md => 6.0,
             Size::Lg => 8.0,
         };
-        let label = self.label.as_ref().map(|text| {
-            crate::common::galley(
-                ui,
-                text.as_str(),
-                theme.font(tokens.font_size_md, rusty_theme::Weight::Regular),
-            )
-        });
         let value_text = self.value.filter(|_| self.show_value).map(|value| {
             crate::common::galley(
                 ui,
                 format!("{:.0}%", value * 100.0),
                 theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
+            )
+        });
+        // `grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px`: the label wraps in what
+        // the percentage leaves.
+        let label_width = value_text
+            .as_ref()
+            .map_or(width, |value| (width - value.size().x - 8.0).max(0.0));
+        let label = self.label.as_ref().map(|text| {
+            let font = theme.font(tokens.font_size_md, rusty_theme::Weight::Regular);
+            egui::WidgetText::from(text.as_str()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                label_width,
+                font,
             )
         });
         let head = label
