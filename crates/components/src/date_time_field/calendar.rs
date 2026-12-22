@@ -49,7 +49,11 @@ pub(crate) struct Calendar<'a> {
     /// Whether the chosen days are a range.
     pub range: bool,
     pub today: Option<Date>,
-    /// Whether a day can be picked.
+    /// The first and last days focus can reach; the days beyond them and their months are shut.
+    pub bounds: (Option<Date>, Option<Date>),
+    /// Whether the whole calendar is off: none of its days takes focus.
+    pub disabled: bool,
+    /// Whether a day can be picked. A day within the bounds that cannot still takes focus.
     pub allowed: &'a dyn Fn(Date) -> bool,
     /// While a range is being chosen: its first day and the span the other end can reach.
     pub picking: Option<(Date, Date, Date)>,
@@ -120,7 +124,7 @@ impl Calendar<'_> {
         let rect = ui
             .scope(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                Self::header(ui, &theme, &mut shown);
+                self.header(ui, &theme, &mut shown);
                 self.grid(ui, &theme, &mut shown);
             })
             .response
@@ -129,15 +133,39 @@ impl Calendar<'_> {
         shown
     }
 
+    /// The first and last days focus can reach: the bounds, and while a range is being chosen the
+    /// span its other end can reach.
+    fn limits(&self) -> (Option<Date>, Option<Date>) {
+        let (min, max) = self.bounds;
+        self.picking.map_or((min, max), |(_, low, high)| {
+            (
+                Some(min.map_or(low, |min| min.max(low))),
+                Some(max.map_or(high, |max| max.min(high))),
+            )
+        })
+    }
+
+    /// `date`, or the nearest day focus can reach.
+    fn reachable(&self, date: Date) -> Date {
+        let (min, max) = self.limits();
+        let date = max.map_or(date, |max| date.min(max));
+        min.map_or(date, |min| date.max(min))
+    }
+
     fn shown(&self) -> Shown {
+        let focus = self.reachable(self.focus);
         Shown {
             rect: Rect::NOTHING,
             picked: None,
             hovered: None,
             preset: None,
             action: None,
-            view: self.view,
-            focus: self.focus,
+            view: if focus == self.focus {
+                self.view
+            } else {
+                focus.month_start(0)
+            },
+            focus,
             focus_next: false,
             pressed_inside: false,
             has_focus: false,
@@ -153,7 +181,7 @@ impl Calendar<'_> {
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                Self::header(ui, theme, shown);
+                self.header(ui, theme, shown);
                 self.grid(ui, theme, shown);
                 if !self.actions.is_empty() {
                     ui.add_space(4.0);
@@ -219,9 +247,13 @@ impl Calendar<'_> {
         ui.add_space(1.0);
     }
 
-    /// `.ui-date-time-field__calendar-header`: previous, the month heading, next.
-    fn header(ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
+    /// `.ui-date-time-field__calendar-header`: previous, the month heading, next. A page
+    /// that lies beyond the bounds is not offered.
+    fn header(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
         let width = 7.0 * 30.0;
+        let (min, max) = self.limits();
+        let has_previous = min.is_none_or(|min| shown.view.month_start(0) > min);
+        let has_next = max.is_none_or(|max| shown.view.month_start(1) <= max);
         ui.allocate_ui_with_layout(
             vec2(width, 28.0),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -230,7 +262,9 @@ impl Calendar<'_> {
                 let previous = ui.add(
                     Button::icon(Glyph::ChevronLeft, strings::PREVIOUS)
                         .variant(Variant::Ghost)
-                        .size(Size::Sm),
+                        .size(Size::Sm)
+                        .focusable_when_disabled(!self.disabled)
+                        .enabled(has_previous && !self.disabled),
                 );
                 let heading = month_heading(shown.view);
                 let text = galley(
@@ -247,13 +281,16 @@ impl Calendar<'_> {
                 let next = ui.add(
                     Button::icon(Glyph::ChevronRight, strings::NEXT)
                         .variant(Variant::Ghost)
-                        .size(Size::Sm),
+                        .size(Size::Sm)
+                        .focusable_when_disabled(!self.disabled)
+                        .enabled(has_next && !self.disabled),
                 );
                 shown.has_focus |= previous.has_focus() || next.has_focus();
-                let step = i64::from(next.clicked()) - i64::from(previous.clicked());
+                let step = i64::from(next.clicked() && has_next)
+                    - i64::from(previous.clicked() && has_previous);
                 if step != 0 {
                     shown.view = shown.view.month_start(step);
-                    shown.focus = same_day_in(shown.focus, shown.view);
+                    shown.focus = self.reachable(same_day_in(shown.focus, shown.view));
                 }
             },
         );
@@ -300,12 +337,12 @@ impl Calendar<'_> {
                 .is_none_or(|(_, low, high)| low <= date && date <= high);
             let enabled = (self.allowed)(date) && reachable;
             let id = self.id.with(("day", date.days()));
-            let sense = if !enabled {
-                Sense::hover()
-            } else if date == shown.focus {
-                Sense::click()
-            } else {
-                Sense::CLICK
+            let sense = match (enabled, date == shown.focus && !self.disabled) {
+                (true, true) => Sense::click(),
+                (true, false) => Sense::CLICK,
+                // An unavailable day holds the focus the keys bring, so they can walk past it.
+                (false, true) => Sense::focusable_noninteractive() | Sense::hover(),
+                (false, false) => Sense::hover(),
             };
             let response = ui.interact(rect, id, sense);
             let (low, high) = match (self.picking, shown.hovered, self.selected) {
@@ -400,7 +437,7 @@ impl Calendar<'_> {
                 paint_focus_halo(painter, rect, corner, theme);
             }
         }
-        if let Some(next) = moved {
+        if let Some(next) = moved.map(|next| self.reachable(next)) {
             ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             shown.focus = next;
             if next.month_start(0) != view {

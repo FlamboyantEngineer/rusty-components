@@ -4,7 +4,7 @@
 use egui::{Key, Role};
 use egui_kittest::{
     Harness,
-    kittest::{NodeT as _, Queryable as _},
+    kittest::{By, NodeT as _, Queryable as _},
 };
 use rusty_components::{
     Date, DatePreset, DateRange, DateTimeField, Granularity, HourCycle, ValidationStatus,
@@ -372,4 +372,88 @@ fn locked_fields_stay_closed() {
         harness.run();
         assert!(!harness.state().open);
     }
+}
+
+/// Opens the calendar with the keyboard focus on its day.
+fn open_calendar(harness: &mut Harness<'_, State>) {
+    harness
+        .get_by_role_and_label(Role::Button, "Calendar")
+        .click();
+    harness.run();
+    harness.run();
+}
+
+/// Presses `key` and lets the focus move.
+fn press(harness: &mut Harness<'_, State>, key: Key) {
+    harness.key_press(key);
+    harness.run();
+    harness.run();
+}
+
+/// The name of the focused widget.
+fn focused(harness: &Harness<'_, State>) -> Option<String> {
+    harness
+        .query_all(By::new().predicate(|node| node.is_focused()))
+        .next()
+        .and_then(|node| node.accesskit_node().label())
+}
+
+fn weekend(date: Date) -> bool {
+    date.weekday() == 0 || date.weekday() == 6
+}
+
+// RC-DATE-TIME-FIELD-2.1: the arrow keys walk over unavailable days, which hold focus and refuse
+// the pick.
+#[test]
+fn arrow_keys_walk_over_unavailable_days() {
+    let mut harness = single(date, |field| field.unavailable(weekend));
+    harness.state_mut().value = Some("2026-03-06".to_owned());
+    harness.run();
+    open_calendar(&mut harness);
+    press(&mut harness, Key::ArrowRight);
+    assert_eq!(
+        focused(&harness).as_deref(),
+        Some("Saturday, March 7, 2026")
+    );
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().value.as_deref(), Some("2026-03-06"));
+    assert!(harness.state().open);
+    press(&mut harness, Key::ArrowRight);
+    press(&mut harness, Key::ArrowRight);
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().value.as_deref(), Some("2026-03-09"));
+}
+
+// RC-DATE-TIME-FIELD-2.1: the calendar opens on a day within the bounds, the keys stop at them,
+// and no page beyond them is offered.
+#[test]
+fn calendar_keys_stay_within_the_bounds() {
+    let mut harness = single(date, |field| {
+        field.min_value("2026-01-10").max_value("2026-02-20")
+    });
+    open_calendar(&mut harness);
+    // Today, 5 March, is past the maximum.
+    assert_eq!(
+        focused(&harness).as_deref(),
+        Some("Friday, February 20, 2026")
+    );
+    press(&mut harness, Key::ArrowDown);
+    assert_eq!(
+        focused(&harness).as_deref(),
+        Some("Friday, February 20, 2026")
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Next")
+            .accesskit_node()
+            .is_disabled()
+    );
+    press(&mut harness, Key::PageUp);
+    press(&mut harness, Key::PageUp);
+    assert_eq!(
+        focused(&harness).as_deref(),
+        Some("Saturday, January 10, 2026")
+    );
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().value.as_deref(), Some("2026-01-10"));
 }

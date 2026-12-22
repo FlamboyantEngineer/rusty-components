@@ -41,7 +41,10 @@ month and year selects, the previous value line, restore and undo, `getDateState
   its full date (`Tuesday, March 17, 2026`). Days of other months are muted, today is strong and
   underlined, the chosen day is filled, a range's inner days take the selected fill. The arrow
   keys move the focused day (by a day or a week), Page Up and Page Down by a month, Enter or a
-  press picks, and Escape or a press outside closes it. Picking a day closes it; in the date and
+  press picks, and Escape or a press outside closes it. Focus starts on the chosen day, else
+  today, moved into the bounds; the keys stop at the bounds, and Previous and Next are disabled
+  (still focusable) where no day within them is left. An unavailable day within the bounds takes
+  focus, so the keys walk past it, and refuses the pick. Picking a day closes it; in the date and
   time mode the day keeps the time typed, else midnight.
 - **2.2** The popover ends with quick actions: Today for a date and Now for a date and time (both
   only with `now`, the clock, and disabled while the field would refuse their value), and Clear

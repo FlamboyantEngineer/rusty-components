@@ -896,6 +896,7 @@ impl DateTimeField<'_> {
             if !self.options.required {
                 actions.push((strings::CLEAR.to_owned(), !key.is_empty()));
             }
+            let day_bound = |maximum| self.bound(maximum).and_then(|bound| bound.date);
             let allowed = |date: Date| self.day_allowed(date);
             let shown = calendar::Calendar {
                 id,
@@ -908,6 +909,8 @@ impl DateTimeField<'_> {
                 selected,
                 range,
                 today,
+                bounds: (day_bound(false), day_bound(true)),
+                disabled: false,
                 allowed: &allowed,
                 picking,
                 set: &[],

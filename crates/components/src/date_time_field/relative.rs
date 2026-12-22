@@ -706,6 +706,8 @@ impl<'a> RelativeDateField<'a> {
                     },
                     range,
                     today: self.now.map(clock_date),
+                    bounds: (min, max),
+                    disabled: false,
                     allowed: &allowed,
                     picking: memory.anchor.map(|anchor| (anchor, far.0, far.1)),
                     set: &[],
