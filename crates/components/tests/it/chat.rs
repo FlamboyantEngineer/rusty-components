@@ -1546,6 +1546,34 @@ fn rc_chat_4_5_a_reply_ends_the_queued_edit() {
     assert_eq!(value(&harness), "");
 }
 
+// RC-CHAT-2.7: the quote of a reply jumps to the message it answers, as often as it is pressed.
+#[test]
+fn rc_chat_2_7_a_quote_jumps_to_its_message() {
+    let mut messages = long_conversation();
+    messages[149].reply_to = Some("m3".to_owned());
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(8);
+    assert!(harness.query_by_label("Note 3").is_none());
+    for _ in 0..2 {
+        harness
+            .get_by(|node| {
+                node.role() == Role::Button
+                    && node.label().is_some_and(|label| label.contains("Note 3"))
+            })
+            .click();
+        harness.run_steps(12);
+        let quoted = harness.get_by_label("Note 3").rect();
+        assert!(quoted.min.y > 0.0 && quoted.max.y < 600.0, "{quoted:?}");
+        // The mark lasts two seconds; then the same quote jumps again.
+        harness.run_steps(12);
+        harness
+            .get_by_role_and_label(Role::Button, "Jump to latest")
+            .click();
+        harness.run_steps(12);
+        assert!(harness.query_by_label("Note 3").is_none());
+    }
+}
+
 // RC-CHAT-4.4: words added while the host saves an edit stay in it for another Save.
 #[test]
 fn rc_chat_4_4_words_added_during_a_save_stay() {

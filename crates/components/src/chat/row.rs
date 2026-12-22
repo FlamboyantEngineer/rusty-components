@@ -234,6 +234,10 @@ pub(super) fn draw(
     if acted.edited {
         state.start_edit(id.clone(), ui.ctx());
     }
+    if let Some(quoted) = shown.quote_pressed {
+        state.jump = Some((quoted, ui.input(|i| i.time)));
+        ui.ctx().request_repaint();
+    }
     if acted.deleted {
         out.deleted = Some(id.clone());
     }

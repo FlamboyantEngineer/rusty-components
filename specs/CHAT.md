@@ -104,6 +104,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
 - **2.6** `message_menu_icons` sets the context menu's icons by command (Copy, Good response,
   Bad response, Reply, Add reaction, Edit, Delete; `messageMenuIcons`): a glyph replaces the
   command's own and `None` removes it; the bar keeps its icons.
+- **2.7** Pressing the quote of a reply jumps to the message it answers: the transcript scrolls
+  to it, focuses it and marks it for two seconds (`jumpTo`), after which the same quote jumps
+  again. The search's current match comes first.
 
 ## RC-CHAT-3 Activity and receipts
 

@@ -193,6 +193,9 @@ impl ChatResponse {
 /// A closure answering the composer's pastes.
 type ComposerPasteHook<'a> = Box<dyn FnMut(&crate::ComposerPaste) -> crate::PasteAnswer + 'a>;
 
+/// How long the message a quote jumped to stays marked (RC-CHAT-2.7).
+const JUMP_MARK: f64 = 2.0;
+
 /// What a send waits for: the host's answer ends the reply or the edit once accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sent {
@@ -247,6 +250,8 @@ struct State {
     /// The frame a reply or an edit began in: the composer takes focus from the next one, so
     /// that the click or key that began it does not reach the text.
     focus_from: Option<u64>,
+    /// The message a pressed quote jumped to, and when.
+    jump: Option<(String, f64)>,
     /// The grouped messages, kept while their grouping inputs stay the same.
     grouped: Option<Grouped>,
     /// The conversation whose draft was last reported.
@@ -1492,7 +1497,18 @@ impl<'a> Chat<'a> {
         } else {
             ScrollMode::Follow
         });
-        let highlighted = state.search.current.clone();
+        // The search's match, else the message a quote jumped to for two seconds.
+        let now = ui.input(|i| i.time);
+        if let Some((_, since)) = &state.jump {
+            let left = JUMP_MARK - (now - since);
+            if left > 0.0 {
+                ui.ctx().request_repaint_after_secs(left as f32);
+            } else {
+                state.jump = None;
+            }
+        }
+        let jumped = state.jump.as_ref().map(|(id, _)| id.clone());
+        let highlighted = state.search.current.clone().or(jumped);
         let kept = state.actions_open.clone();
         let texts = |index: usize| match items.get(index) {
             Some(ChatSequenceItem::Message { index, .. }) => {
