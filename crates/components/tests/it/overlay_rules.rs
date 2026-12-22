@@ -8,10 +8,10 @@ use egui_kittest::{
 };
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Date, DateTimeField, Dialog,
-    Drawer, DropdownMenu, LoadingCard, LoadingRegion, NavigationLink, NavigationMenu, PeoplePicker,
-    PeriodField, PickerOption, PickerPerson, Popover, RelativeDateField, Select, SelectField,
-    TimeZoneField, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tour, TourStep, TourTarget,
-    context_menu,
+    Drawer, DropdownMenu, Input, LoadingCard, LoadingRegion, NavigationLink, NavigationMenu,
+    PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover, RelativeDateField, Select,
+    SelectField, TimeZoneField, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tour,
+    TourStep, TourTarget, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -468,6 +468,61 @@ fn a_tall_popover_scrolls() {
         let last = harness.get_by_label("Last").rect();
         assert!(last.top() >= 0.0 && last.bottom() <= 300.0, "{last:?}");
     }
+}
+
+// --- Popover -------------------------------------------------------------------------------------
+
+/// A non-modal popover's button above a text field, and a button.
+fn header(ui: &mut egui::Ui, text: &mut String) {
+    let trigger = ui.add(Button::new("Pick"));
+    Popover::new("p")
+        .label("Panel")
+        .non_modal(true)
+        .show(&trigger, |ui, _| {
+            ui.add(Button::new("Inside"));
+        });
+    // Clear of the open panel.
+    ui.add_space(200.0);
+    ui.add(Input::new(text).label("Notes").id_salt("n"));
+    ui.add(Button::new("Other"));
+}
+
+// RC-POPOVER-2.3: a non-modal popover opens by a click while a field drawn after it has focus.
+#[test]
+fn a_non_modal_popover_opens_while_a_later_field_has_focus() {
+    let mut harness = harness(String::new(), header);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Notes")
+        .click();
+    harness.run_steps(PASSES);
+    click(&mut harness, "Pick");
+    assert!(shown(&harness, "Inside"));
+    click(&mut harness, "Pick");
+    assert!(!shown(&harness, "Inside"), "its trigger closes it");
+}
+
+// RC-POPOVER-2.3: a press on the page, a button or a field closes it and goes through.
+#[test]
+fn a_press_outside_closes_a_non_modal_popover() {
+    for target in ["page", "Other", "Notes"] {
+        let mut harness = harness(String::new(), header);
+        click(&mut harness, "Pick");
+        click(&mut harness, "Inside");
+        assert!(shown(&harness, "Inside"), "a press inside keeps it");
+        let at = match target {
+            "page" => Pos2::new(700.0, 600.0),
+            label => harness.get_by_label(label).rect().center(),
+        };
+        click_at(&mut harness, at);
+        assert!(!shown(&harness, "Inside"), "{target}");
+    }
+    let mut harness = harness(String::new(), header);
+    click(&mut harness, "Pick");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Notes")
+        .click();
+    harness.run_steps(PASSES);
+    assert_eq!(focused(&harness).as_deref(), Some("Notes"));
 }
 
 // --- Loading -------------------------------------------------------------------------------------

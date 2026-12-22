@@ -346,8 +346,13 @@ impl Popover {
             reason = Some(CloseReason::Escape);
         } else if outside {
             reason = Some(CloseReason::Outside);
-        } else if self.non_modal && focus_left(ctx, layer, trigger) {
-            reason = Some(CloseReason::Trigger);
+        } else if self.non_modal && !opened {
+            // Until focus has moved in it is still where it was before the opening.
+            if focus.moved(ctx) && focus_left(ctx, layer, trigger) {
+                reason = Some(CloseReason::Trigger);
+            } else if pressed_outside(ctx, layer, trigger) {
+                reason = Some(CloseReason::Outside);
+            }
         }
         if let Some(reason) = reason {
             *open = false;
@@ -381,6 +386,33 @@ fn closed<R>(reason: Option<CloseReason>) -> PopoverResponse<R> {
     }
 }
 
+/// Whether a press this pass landed on neither the popover, a layer over it (a list opened inside)
+/// nor its trigger. The page keeps the press: in the browser it moves focus out, which closes the
+/// popover, while in egui a press focuses little but text fields (RC-POPOVER-2.3).
+fn pressed_outside(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
+    let Some(pos) = ctx.input(|input| {
+        input
+            .pointer
+            .any_pressed()
+            .then(|| input.pointer.interact_pos())
+            .flatten()
+    }) else {
+        return false;
+    };
+    if trigger.is_some_and(|trigger| trigger.interact_rect.contains(pos)) {
+        return false;
+    }
+    ctx.layer_id_at(pos)
+        .is_none_or(|at| at != layer && !over(ctx, at, layer))
+}
+
+/// Whether `upper` lies above `lower` on the screen.
+fn over(ctx: &Context, upper: egui::LayerId, lower: egui::LayerId) -> bool {
+    let order: Vec<egui::LayerId> = ctx.memory(|memory| memory.layer_ids().collect());
+    let place = |layer| order.iter().position(|id| *id == layer);
+    place(upper) > place(lower)
+}
+
 /// Whether keyboard focus is on a widget outside the popover's layer and its trigger.
 fn focus_left(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
     let Some(focused) = ctx.memory(egui::Memory::focused) else {
@@ -389,6 +421,10 @@ fn focus_left(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -
     if trigger.is_some_and(|trigger| trigger.id == focused) {
         return false;
     }
-    ctx.read_response(focused)
-        .is_some_and(|response| response.layer_id != layer)
+    // A list opened inside may hold focus on its own layer above; a dialog that took it is outside.
+    ctx.read_response(focused).is_some_and(|response| {
+        let at = response.layer_id;
+        at != layer
+            && (!over(ctx, at, layer) || ctx.memory(egui::Memory::top_modal_layer) == Some(at))
+    })
 }

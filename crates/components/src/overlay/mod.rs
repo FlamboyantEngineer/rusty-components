@@ -384,6 +384,8 @@ pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
 /// What an overlay remembers about focus between opening and closing.
 #[derive(Clone, Copy, Debug)]
 struct FocusState {
+    /// What had focus before the opening.
+    before: Option<Id>,
     opener: Option<Id>,
     by_pointer: bool,
     stage: u8,
@@ -432,6 +434,7 @@ impl Focus {
                 data.insert_temp(
                     self.id,
                     FocusState {
+                        before: opener,
                         opener,
                         by_pointer,
                         stage: 0,
@@ -440,6 +443,13 @@ impl Focus {
             });
         }
         fresh
+    }
+
+    /// Whether focus has moved, into the overlay or elsewhere, since it opened.
+    pub(crate) fn moved(&self, ctx: &Context) -> bool {
+        let focused = ctx.memory(egui::Memory::focused);
+        ctx.data(|data| data.get_temp::<FocusState>(self.id))
+            .is_some_and(|state| state.stage >= 2 || state.before != focused)
     }
 
     /// Adds the overlay's dialog node at the current place in `ui`: a focus stop of no size, named
