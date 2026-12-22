@@ -9,7 +9,7 @@ use egui::{
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
-use crate::strings;
+use crate::{common::column, strings};
 
 /// How serious an issue is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -391,26 +391,25 @@ impl Field {
         };
         // `.ui-field { width: 280px; max-width: 100% }`.
         let width = self.width.unwrap_or(280.0).min(ui.available_width());
-        let inner =
-            ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                match self.layout {
-                    LabelLayout::LabelControl => {
-                        self.paint_label(ui, &theme);
-                        // `.ui-field__label { margin-bottom: 4px }`; shadcn's 8.
-                        ui.add_space(match theme.flavor {
-                            Flavor::Reference => 4.0,
-                            Flavor::Shadcn => 8.0,
-                        });
-                        self.control_column(ui, &theme, &context, control)
-                    }
-                    LabelLayout::ControlOnly => self.control_column(ui, &theme, &context, control),
-                    LabelLayout::LabelColonControl | LabelLayout::ControlLabel => {
-                        self.row(ui, &theme, &context, control)
-                    }
+        let inner = column(ui, width, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            match self.layout {
+                LabelLayout::LabelControl => {
+                    self.paint_label(ui, &theme);
+                    // `.ui-field__label { margin-bottom: 4px }`; shadcn's 8.
+                    ui.add_space(match theme.flavor {
+                        Flavor::Reference => 4.0,
+                        Flavor::Shadcn => 8.0,
+                    });
+                    self.control_column(ui, &theme, &context, control)
                 }
-            });
+                LabelLayout::ControlOnly => self.control_column(ui, &theme, &context, control),
+                LabelLayout::LabelColonControl | LabelLayout::ControlLabel => {
+                    self.row(ui, &theme, &context, control)
+                }
+            }
+        });
         let rect = inner.response.rect;
         let report = inner.inner;
         crate::form::register(

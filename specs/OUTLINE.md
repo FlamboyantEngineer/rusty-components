@@ -16,6 +16,7 @@ outline numbers. `format_outline_number` follows Outline Number.
   `format_outline_number`, in the muted color, 6 px before the label.
 - **1.4** `loading` marks the outline busy; an outline without headings shows a small loading empty
   state while loading, else `empty_text`, and nothing without it.
+- **1.5** The entries stack in a row and in a grid cell too, no wider than the room there.
 
 ## RC-OUTLINE-2 Current heading
 

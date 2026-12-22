@@ -5,7 +5,7 @@ Reference: ui-components `specs/FIELD.md`, `labs/reference/field.css`, `labs/sha
 builds on it, and a host can hold its own control in it.
 
 Not ported: help buttons, decorations, the field menu (Clear, Reset, Set to default), undo
-history beyond the text box's own, previous values, forms and their submit validation, external
+history beyond the text box's own, previous values, external
 form errors, asynchronous validators (a caller shows a running check with `pending`), the
 `responsive` label layout and the message tooltip.
 
@@ -35,6 +35,8 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   ui-components) instead draws a help button one size below the field's after the control,
   6 px apart and centred on its first line, named `Help for <label>`; its tooltip shows the
   help, which also describes the button. Every field control takes `help` and `help_button`.
+- **1.9** In a row or a grid cell a field starts at the top of the row, so fields side by side stay
+  level.
 
 ## RC-FIELD-2 Control frame
 

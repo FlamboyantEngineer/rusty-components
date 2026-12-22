@@ -6,6 +6,8 @@ use std::f32::consts::TAU;
 use egui::{Color32, CornerRadius, Rect, Response, Sense, Ui, UiBuilder, Vec2, vec2};
 use rusty_theme::Theme;
 
+use crate::common::column;
+
 /// What a placeholder stands for (`data-shape`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SkeletonShape {
@@ -192,7 +194,7 @@ impl SkeletonText {
 impl egui::Widget for SkeletonText {
     fn ui(self, ui: &mut Ui) -> Response {
         let width = ui.available_width();
-        ui.scope_builder(UiBuilder::new(), |ui| {
+        column(ui, width, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for line in 0..self.lines {
                 let last = line + 1 == self.lines && self.lines > 1;

@@ -8,8 +8,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Badge, Button, Checkbox, DropdownMenu, MenuItem, ProgressBar, Radio, SegmentedChoice, Select,
-    Shortcut, Switch, Tabs, ToggleButton, Tone,
+    Badge, Button, Carousel, Checkbox, Choice, ChoiceGroup, DropdownMenu, MenuItem,
+    MultiChoiceGroup, Outline, OutlineHeading, ProgressBar, Radio, SegmentedChoice, Select,
+    Shortcut, SkeletonText, Switch, Tabs, ToggleButton, Tone, Wizard, WizardStep,
 };
 
 #[derive(Default)]
@@ -631,4 +632,76 @@ fn a_half_percent_rounds_up() {
     });
     painted(&harness, "13%");
     painted(&harness, "3%");
+}
+
+
+
+// RC-SKELETON-3.2, RC-OUTLINE-1.5, RC-WIZARD-1.5, RC-CAROUSEL-1.7: in a grid cell the parts
+// stand below each other and the cell keeps its width.
+#[test]
+fn block_widgets_keep_their_width_in_a_grid() {
+    type Draw = fn(&mut egui::Ui);
+    let widgets: [(&str, Draw); 4] = [
+        ("skeleton", |ui| {
+            ui.add(SkeletonText::new(3));
+        }),
+        ("outline", |ui| {
+            let headings = ["One", "Two", "Three", "Four", "Five"]
+                .map(|text| OutlineHeading::new(text, text, 1));
+            let _ = Outline::new("outline", &headings).show(ui);
+        }),
+        ("wizard", |ui| {
+            let steps = ["A", "B", "C", "D"].map(|step| WizardStep::new(step, step));
+            let _ = Wizard::new("wizard", &steps).show(ui, |ui, _| ui.label("Panel"));
+        }),
+        ("carousel", |ui| {
+            let _ = Carousel::new("pictures", "Pictures", 3).show(ui, |ui, _| {
+                ui.label("Slide");
+            });
+        }),
+    ];
+    for (name, draw) in widgets {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(600.0, 500.0))
+            .build_ui_state(
+                move |ui, size: &mut egui::Vec2| {
+                    *size = egui::Grid::new("grid")
+                        .show(ui, |ui| {
+                            ui.label("a");
+                            draw(ui);
+                            ui.end_row();
+                        })
+                        .response
+                        .rect
+                        .size();
+                },
+                egui::Vec2::ZERO,
+            );
+        harness.run_steps(10);
+        let early = *harness.state();
+        harness.run_steps(40);
+        let late = *harness.state();
+        assert!((late.x - early.x).abs() < 0.5, "{name}: {early:?} {late:?}");
+        assert!(late.x <= 600.0, "{name}: {late:?}");
+    }
+    let lines = |in_row: bool| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, height: &mut f32| {
+                *height = if in_row {
+                    ui.horizontal(|ui| ui.add(SkeletonText::new(3))).inner
+                } else {
+                    ui.add(SkeletonText::new(3))
+                }
+                .rect
+                .height();
+            },
+            0.0,
+        );
+        harness.run_steps(3);
+        *harness.state()
+    };
+    assert!(
+        (lines(true) - lines(false)).abs() < 0.5,
+        "lines stack in a row"
+    );
 }

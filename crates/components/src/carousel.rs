@@ -256,9 +256,12 @@ impl<'a> Carousel<'a> {
         let rotating = self.autoplay && several && rotating_wanted;
         let paused = hovering || focus_inside;
         let mut changed = false;
+        let layout = egui::Layout::top_down(egui::Align::Min);
         let response = ui
             .scope_builder(
-                UiBuilder::new().max_rect(outer.with_max_y(ui.max_rect().max.y)),
+                UiBuilder::new()
+                    .max_rect(outer.with_max_y(ui.max_rect().max.y))
+                    .layout(layout),
                 |ui| {
                     ui.set_max_width(width);
                     ui.spacing_mut().item_spacing.y = 8.0; // .ui-carousel gap: 8px

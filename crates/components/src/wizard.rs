@@ -6,7 +6,10 @@ use std::fmt;
 use egui::{Align, Id, IdSalt, Layout, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    column,
+};
 use crate::{
     Button, Form, InlineError, Step, StepStatus, Steps, Variant, common::galley, heading, strings,
 };
@@ -325,8 +328,10 @@ impl<'a> Wizard<'a> {
         let mut back = false;
         let mut skip = false;
         let mut pressed_step = None;
-        let response = ui
-            .scope_builder(UiBuilder::new().id_salt(id), |ui| {
+        // A block of its own: in a row or a grid cell the parts still stack (RC-WIZARD-1.5).
+        let width = ui.available_width();
+        let response = column(ui, width, |ui| {
+            ui.scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 if let Some(label) = &label {
                     accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                         node.set_role(egui::accesskit::Role::Group);
@@ -442,7 +447,9 @@ impl<'a> Wizard<'a> {
                     draw_form(ui);
                 }
             })
-            .response;
+            .response
+        })
+        .inner;
 
         // A step the host held back takes no focus when it shows later (RC-WIZARD-3.1).
         memory.focus = None;

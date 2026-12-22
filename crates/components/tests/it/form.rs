@@ -7,7 +7,11 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 
-use rusty_components::{Button, Form, Problem, ProblemList, Severity, TextField, ValidationMode};
+use rusty_components::{
+    Accordion, BooleanField, BooleanVariant, Button, Checkbox, Decimal, Disclosure, Form,
+    LabelLayout, NumberField, Problem, ProblemList, PropertySection, Section, Severity, Switch,
+    TextField, ValidationMode,
+};
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
 /// account that is invalid but never blocks.
@@ -301,4 +305,46 @@ fn the_summary_counts_and_actions_report() {
         .click();
     harness.run();
     assert_eq!(harness.state().chosen, ["a"]);
+}
+
+
+
+
+
+// RC-FIELD-1.9: fields side by side start at the top of their row.
+#[test]
+fn fields_in_a_row_stay_level() {
+    for wrapped in [false, true] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 300.0))
+            .build_ui(move |ui| {
+                let fields = |ui: &mut egui::Ui| {
+                    for index in 0..3 {
+                        let _ = TextField::new(format!("Field {index}"), &mut String::new())
+                            .width(150.0)
+                            .show(ui);
+                    }
+                    let _ = NumberField::new("Field 3", &mut None).width(150.0).show(ui);
+                };
+                if wrapped {
+                    ui.horizontal_wrapped(fields);
+                } else {
+                    ui.horizontal(fields);
+                }
+            });
+        harness.run();
+        let tops: Vec<f32> = (0..4)
+            .map(|index| {
+                harness
+                    .get_by_role_and_label(Role::TextInput, &format!("Field {index}"))
+                    .rect()
+                    .min
+                    .y
+            })
+            .collect();
+        assert!(
+            tops.iter().all(|top| (top - tops[0]).abs() < 0.6),
+            "wrapped {wrapped}: {tops:?}"
+        );
+    }
 }

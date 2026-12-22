@@ -19,6 +19,7 @@ own focus trap applies).
   primary Next, or on the last step Finish (`finish_label`). With no steps it offers only Cancel.
 - **1.4** `vertical(true)` lays the steps in a column at least 140 pixels wide beside the panel,
   after a hairline; otherwise the steps sit 16 pixels above it.
+- **1.5** The parts stack in a row and in a grid cell too, no wider than the room there.
 
 ## RC-WIZARD-2 Navigation
 
