@@ -8,6 +8,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::super::channel::{LinkedChannel, Sample};
 use super::super::state::{Radix, SampleShape, StateStyle, States};
+use crate::chart::frame;
 use crate::chart::series_color;
 use crate::chart::viewport::Axis;
 use crate::common::galley;
@@ -134,7 +135,7 @@ fn steps(
         let tint = color_of(states, state, theme, color);
         let line = [pos2(run.from, ly), pos2(run.to, ly)];
         if states.list[state].floating {
-            painter.extend(Shape::dashed_line(&line, Stroke::new(1.5, tint), 4.0, 3.0));
+            frame::dashed(painter, line, Stroke::new(1.5, tint), (4.0, 3.0));
         } else {
             painter.line_segment(line, Stroke::new(1.5, tint));
         }
@@ -202,12 +203,8 @@ fn segments(
         }
         flush(&mut line);
         if floating {
-            painter.extend(Shape::dashed_line(
-                &[pos2(run.from, middle), pos2(run.to, middle)],
-                Stroke::new(1.5, tint),
-                4.0,
-                3.0,
-            ));
+            let line = [pos2(run.from, middle), pos2(run.to, middle)];
+            frame::dashed(painter, line, Stroke::new(1.5, tint), (4.0, 3.0));
             continue;
         }
         // A segment's ends close in a point, as a bus waveform's transitions do.
@@ -237,10 +234,12 @@ fn segments(
             }
             _ => continue,
         };
-        // A name too long for its segment shortens to its first letter (A for ACK).
+        // A name too long for its segment shortens to its first letter (A for ACK). A value never
+        // does: the first digit of 0xA5 or 165 would read as another value.
         let fits = |text: &std::sync::Arc<egui::Galley>| text.size().x + pad <= width;
         let mut text = galley(ui, &*label, font.clone());
         if !fits(&text)
+            && run.state.is_some()
             && let Some(first) = first_letter(&label)
         {
             text = galley(ui, first, font.clone());
@@ -249,10 +248,10 @@ fn segments(
             // Centred in what is visible of the segment, so a long run keeps its name in view.
             let from = run.from.max(clip.min.x);
             let to = run.to.min(clip.max.x);
-            let centre = f32::midpoint(from, to).clamp(
-                run.from + point + 2.0 + text.size().x / 2.0,
-                run.to - point - 2.0 - text.size().x / 2.0,
-            );
+            let lowest = run.from + point + 2.0 + text.size().x / 2.0;
+            // Rounding can put the upper bound a hair below the lower one when the text just fits.
+            let highest = (run.to - point - 2.0 - text.size().x / 2.0).max(lowest);
+            let centre = f32::midpoint(from, to).clamp(lowest, highest);
             painter.galley(
                 pos2(centre - text.size().x / 2.0, middle - text.size().y / 2.0),
                 text,

@@ -1,0 +1,641 @@
+//! The view, cursors and rows of the linked line chart and the event chart, driven by pointer and
+//! keys as a user would.
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    AxisScale, BusValue, ChannelState, ChartCursor, ChartEvent, EventChart, LinkedChannel,
+    LinkedLayout, LinkedLineChart, Radix,
+};
+
+/// What a host gives the chart and reads back.
+struct Host {
+    samples: Vec<(f64, f64)>,
+    layout: LinkedLayout,
+    visible: (f64, f64),
+    /// How many frames reported that the reader changed the range.
+    changes: usize,
+    cursors: Vec<f64>,
+}
+
+impl Host {
+    fn new(samples: impl IntoIterator<Item = (f64, f64)>) -> Self {
+        Self {
+            samples: samples.into_iter().collect(),
+            layout: LinkedLayout::Stacked,
+            visible: (0.0, 0.0),
+            changes: 0,
+            cursors: Vec::new(),
+        }
+    }
+}
+
+/// 0 to `end` in whole steps of x.
+fn wave(end: i32) -> impl Iterator<Item = (f64, f64)> {
+    (0..=end).map(|i| (f64::from(i), f64::from(i % 5)))
+}
+
+/// A chart of one channel, `Alpha`, that `options` completes.
+fn linked(
+    host: Host,
+    options: impl Fn(LinkedChannel, &Host) -> LinkedLineChart + 'static,
+) -> Harness<'static, Host> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui_state(
+            move |ui, host: &mut Host| {
+                ui.set_max_width(500.0);
+                let channel = LinkedChannel::new("a", "Alpha", host.samples.clone());
+                let response = options(channel, host).layout(host.layout).show(ui);
+                host.visible = response.view.visible_range;
+                host.changes += usize::from(response.view.range_changed);
+                host.cursors = response.cursors.iter().map(ChartCursor::value).collect();
+            },
+            host,
+        );
+    harness.run_steps(3);
+    harness
+}
+
+/// The chart without readings or cursors.
+fn bare(channel: LinkedChannel) -> LinkedLineChart {
+    LinkedLineChart::new("l", "Capture")
+        .default_cursors(Vec::new())
+        .show_readings(false)
+        .channel(channel)
+}
+
+fn plot(harness: &Harness<'_, impl Sized>) -> Rect {
+    harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .rect()
+}
+
+fn point_at(harness: &mut Harness<'_, impl Sized>, at: Pos2) {
+    harness.event(Event::PointerMoved(at));
+    harness.run_steps(2);
+}
+
+fn button(
+    harness: &mut Harness<'_, impl Sized>,
+    pos: Pos2,
+    (button, pressed): (PointerButton, bool),
+    modifiers: Modifiers,
+) {
+    harness.event(Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers,
+    });
+    harness.run_steps(2);
+}
+
+/// Drags through `path` with `modifiers` held.
+fn drag(harness: &mut Harness<'_, impl Sized>, path: &[Pos2], modifiers: Modifiers) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    let (first, last) = (path[0], path[path.len() - 1]);
+    point_at(harness, first);
+    button(harness, first, (PointerButton::Primary, true), modifiers);
+    for at in &path[1..] {
+        point_at(harness, *at);
+    }
+    button(harness, last, (PointerButton::Primary, false), modifiers);
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run_steps(2);
+}
+
+fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
+    match shape {
+        egui::Shape::Text(text) => {
+            texts.push((text.galley.text().to_owned(), text.visual_bounding_rect()));
+        }
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts)),
+        _ => {}
+    }
+}
+
+/// Every text painted in the last frame, with its place.
+fn painted(harness: &Harness<'_, impl Sized>) -> Vec<(String, Rect)> {
+    let mut texts = Vec::new();
+    for clipped in &harness.output().shapes {
+        collect(&clipped.shape, &mut texts);
+    }
+    texts
+}
+
+/// The labels painted left of the plot.
+fn y_labels(harness: &Harness<'_, impl Sized>) -> Vec<String> {
+    let plot = plot(harness);
+    painted(harness)
+        .into_iter()
+        .filter(|(text, at)| {
+            at.max.x < plot.min.x
+                && plot.expand(12.0).y_range().contains(at.center().y)
+                && !text.contains("Alpha")
+        })
+        .map(|(text, _)| text)
+        .collect()
+}
+
+fn close(a: (f64, f64), b: (f64, f64), by: f64) -> bool {
+    (a.0 - b.0).abs() < by && (a.1 - b.1).abs() < by
+}
+
+// RC-CHART-18.2: a new stream fills its window from the left, then the window scrolls.
+#[test]
+fn a_new_stream_fills_its_window_from_the_left() {
+    let mut harness = linked(Host::new([(0.0, 1.0)]), |channel, _| {
+        bare(channel).live(10.0)
+    });
+    for tenths in [0, 1, 10, 50, 99, 100, 120] {
+        let newest = f64::from(tenths) / 10.0;
+        if tenths > 0 {
+            harness.state_mut().samples.push((newest, 2.0));
+            harness.run_steps(2);
+        }
+        let start = (newest - 10.0).max(0.0);
+        let visible = harness.state().visible;
+        assert!(
+            close(visible, (start, start + 10.0), 1e-6),
+            "{newest}: {visible:?}"
+        );
+    }
+}
+
+// RC-CHART-17.6: a logarithmic row fits the decades of its values; values the axis cannot show do
+// not count.
+#[test]
+fn a_logarithmic_row_fits_its_decades() {
+    let samples = [
+        (0.0, 0.001),
+        (1.0, 0.01),
+        (2.0, -5.0),
+        (3.0, 1.0),
+        (4.0, 10.0),
+    ];
+    let mut host = Host::new(samples);
+    host.layout = LinkedLayout::Rows;
+    let harness = linked(host, |channel, _| {
+        bare(channel.y_scale(AxisScale::Log)).row_height(60.0)
+    });
+    assert_eq!(y_labels(&harness), ["0.001", "10"]);
+}
+
+// RC-CHART-3.3, RC-CHART-15.1: a y axis over values close together writes its step's decimals in
+// every layout, so no two ticks read the same.
+#[test]
+fn close_y_ticks_read_apart() {
+    for layout in [
+        LinkedLayout::Stacked,
+        LinkedLayout::Overlay,
+        LinkedLayout::Rows,
+    ] {
+        for (low, high) in [(3.3001, 3.3004), (1001.32484, 1001.3252)] {
+            let mut host = Host::new([(0.0, low), (1.0, high)]);
+            host.layout = layout;
+            let mut harness = linked(host, |channel, _| bare(channel));
+            harness.run_steps(1);
+            let labels: Vec<String> = painted(&harness)
+                .into_iter()
+                .map(|(text, _)| text)
+                .filter(|text| text.starts_with("3.") || text.starts_with("1,001."))
+                .collect();
+            assert!(labels.len() > 1, "{layout:?} {labels:?}");
+            for (place, label) in labels.iter().enumerate() {
+                assert!(!labels[..place].contains(label), "{layout:?} {labels:?}");
+            }
+        }
+    }
+}
+
+// RC-CHART-18.2: a paused view keeps its width when the stream drops the samples under it: it
+// slides to the oldest sample kept.
+#[test]
+fn a_paused_view_slides_with_the_oldest_sample_kept() {
+    let kept = |newest: i32| (newest - 40..=newest).map(|i| (f64::from(i), f64::from(i % 5)));
+    let mut harness = linked(Host::new(kept(100)), |channel, _| bare(channel).live(10.0));
+    harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(2);
+    assert!(close(harness.state().visible, (88.0, 98.0), 1e-6));
+    for newest in 101..=145 {
+        harness.state_mut().samples = kept(newest).collect();
+        harness.run_steps(2);
+        let start = f64::from(newest - 40).max(88.0);
+        let visible = harness.state().visible;
+        assert!(
+            close(visible, (start, start + 10.0), 1e-6),
+            "{newest}: {visible:?}"
+        );
+    }
+}
+
+// RC-CHART-14.2: an interval dragged past the plot's edge ends at the edge.
+#[test]
+fn an_interval_dragged_past_the_edge_ends_there() {
+    for (from, to, wanted) in [
+        (0.5, 1.05, (50.0, 100.0)),
+        (0.5, 1.3, (50.0, 100.0)),
+        (0.5, -0.05, (0.0, 50.0)),
+    ] {
+        let mut harness = linked(Host::new(wave(100)), |channel, _| bare(channel));
+        let plot = plot(&harness);
+        let at = |t: f32| pos2(plot.min.x + plot.width() * t, plot.center().y);
+        let path: Vec<Pos2> = (0..=100)
+            .map(|step| at(from + (to - from) * step as f32 / 100.0))
+            .collect();
+        drag(&mut harness, &path, Modifiers::SHIFT);
+        let visible = harness.state().visible;
+        assert!(close(visible, wanted, 2.0), "{from} to {to}: {visible:?}");
+    }
+}
+
+// RC-CHART-17.7: a bus value that does not fit its segment is left out, never cut to a digit that
+// reads as another value; a state's name still shortens to its first letter.
+#[test]
+fn a_bus_value_is_whole_or_left_out() {
+    for (radix, whole) in [(Radix::Hex, "0xA5"), (Radix::Dec, "165")] {
+        let mut seen = 0;
+        for width in [120.0, 160.0, 200.0, 600.0] {
+            let mut harness =
+                Harness::builder()
+                    .with_size(vec2(width, 300.0))
+                    .build_ui(move |ui| {
+                        let samples = (0..4)
+                            .map(|i| (f64::from(i), BusValue::Value(0xA5)))
+                            .chain([(4.0, BusValue::Mark(0)), (5.0, BusValue::Idle)]);
+                        let _ = LinkedLineChart::new("l", "Capture")
+                            .layout(LinkedLayout::Rows)
+                            .default_cursors(Vec::new())
+                            .show_readings(false)
+                            .format_x(|_| "x".to_owned())
+                            .channel(
+                                LinkedChannel::bus(
+                                    "a",
+                                    "Alpha",
+                                    8,
+                                    [ChannelState::new("Zed")],
+                                    samples,
+                                )
+                                .radix(radix),
+                            )
+                            .show(ui);
+                    });
+            harness.run_steps(3);
+            let plot = plot(&harness);
+            let texts: Vec<String> = painted(&harness)
+                .into_iter()
+                .filter(|(_, at)| plot.contains(at.center()))
+                .map(|(text, _)| text)
+                .collect();
+            for text in &texts {
+                assert!(text == whole || text.starts_with('Z'), "{width}: {texts:?}");
+            }
+            seen += texts.iter().filter(|text| *text == whole).count();
+        }
+        assert!(seen > 0, "a wide segment writes its value");
+    }
+}
+
+// RC-CHART-15.2: a cursor dragged past the plot's edge waits there and follows the pointer back.
+#[test]
+fn a_cursor_dragged_past_the_edge_waits_there() {
+    let mut harness = linked(
+        Host::new((0..=200).map(|i| (f64::from(i) * 0.501, 1.0))),
+        |channel, _| {
+            bare(channel)
+                .default_visible_range(40.0, 60.0)
+                .default_cursors(vec![ChartCursor::new("A", 58.0)])
+        },
+    );
+    let plot = plot(&harness);
+    let at = |t: f32| pos2(plot.min.x + plot.width() * t, plot.center().y);
+    point_at(&mut harness, at(0.9));
+    let primary = |pressed| (PointerButton::Primary, pressed);
+    button(&mut harness, at(0.9), primary(true), Modifiers::NONE);
+    for (t, wanted) in [
+        (0.95, 59.0),
+        (1.0, 60.0),
+        (1.02, 60.0),
+        (1.3, 60.0),
+        (0.5, 50.0),
+        (-0.2, 40.0),
+        (0.25, 45.0),
+    ] {
+        point_at(&mut harness, at(t));
+        let value = harness.state().cursors[0];
+        // Within the view, and no further from the pointer than a sample it snaps to.
+        assert!((40.0..=60.0).contains(&value), "{t}: {value}");
+        assert!((value - wanted).abs() < 0.4, "{t}: {value}");
+        let _ = harness.get_by_role_and_label(Role::Slider, "Cursor A");
+    }
+    button(&mut harness, at(0.25), primary(false), Modifiers::NONE);
+}
+
+// RC-CHART-15.2: until the reader moves one, cursors A and B stand at the ends of the capture as
+// it is now.
+#[test]
+fn default_cursors_follow_the_capture_until_moved() {
+    let mut harness = linked(Host::new([]), |channel, _| {
+        LinkedLineChart::new("l", "Capture").channel(channel)
+    });
+    harness.state_mut().samples = vec![(1000.0, 1.0), (2000.0, 2.0)];
+    harness.run_steps(3);
+    assert_eq!(harness.state().cursors, [1000.0, 2000.0]);
+    let _ = harness.get_by_role_and_label(Role::Slider, "Cursor B");
+    harness
+        .get_by_role_and_label(Role::Slider, "Cursor A")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    let moved = harness.state().cursors.clone();
+    assert!(moved[0] > 1000.0);
+    harness.state_mut().samples.push((3000.0, 1.0));
+    harness.run_steps(3);
+    assert_eq!(harness.state().cursors, moved, "a moved pair stays");
+}
+
+#[test]
+fn default_cursors_of_a_stream_stand_on_its_samples() {
+    let mut harness = linked(Host::new([(0.0, 1.0)]), |channel, _| {
+        LinkedLineChart::new("l", "Capture")
+            .channel(channel)
+            .live(10.0)
+    });
+    harness.state_mut().samples.push((4.0, 2.0));
+    harness.run_steps(3);
+    assert_eq!(harness.state().cursors, [0.0, 4.0]);
+}
+
+// RC-CHART-17.6: only rows fit their visible samples: another layout chosen after them has its
+// own y range again.
+#[test]
+fn leaving_the_rows_drops_their_fitted_range() {
+    let mut host = Host::new(wave(100));
+    host.layout = LinkedLayout::Rows;
+    let mut harness = linked(host, |channel, _| bare(channel));
+    harness.state_mut().layout = LinkedLayout::Stacked;
+    for (_, y) in &mut harness.state_mut().samples {
+        *y *= 100.0;
+    }
+    harness.run_steps(3);
+    let labels = y_labels(&harness);
+    assert!(labels.contains(&"400".to_owned()), "{labels:?}");
+}
+
+// RC-CHART-17.6: a row whose channel fixes its y range keeps that range.
+#[test]
+fn a_fixed_y_range_holds_in_a_row() {
+    let mut host = Host::new([(0.0, 2.49), (1.0, 2.5), (2.0, 2.51)]);
+    host.layout = LinkedLayout::Rows;
+    let harness = linked(host, |channel, _| bare(channel.y_range(0.0, 5.0)));
+    let labels = y_labels(&harness);
+    assert!(labels.contains(&"0".to_owned()), "{labels:?}");
+    assert!(
+        !labels.iter().any(|label| label.contains("2.4")),
+        "{labels:?}"
+    );
+}
+
+// RC-CHART-14.2: Ctrl+wheel zooms wherever the pointer is on the plot, over a cursor, a point's
+// label or an event as well.
+#[test]
+fn zooming_works_over_the_marks_of_a_plot() {
+    let mut harness = linked(Host::new(wave(100)), |channel, _| {
+        bare(channel.point("p", "Peak", 20.0, 2.0))
+            .default_cursors(vec![ChartCursor::new("A", 50.0)])
+    });
+    let cursor = harness
+        .get_by_role_and_label(Role::Slider, "Cursor A")
+        .rect()
+        .center();
+    let point = harness
+        .get_by(|node| {
+            node.role() == Role::Button && node.label().is_some_and(|name| name.contains("Peak,"))
+        })
+        .rect()
+        .center();
+    let mut span = 100.0;
+    for at in [cursor, point] {
+        point_at(&mut harness, at);
+        harness.event(Event::Zoom(1.25));
+        harness.run_steps(2);
+        let visible = harness.state().visible;
+        assert!(visible.1 - visible.0 < span * 0.9, "{visible:?}");
+        span = visible.1 - visible.0;
+        harness.event(Event::Zoom(0.1));
+        harness.run_steps(2);
+        span = span.max(100.0);
+    }
+}
+
+#[test]
+fn zooming_works_over_an_event() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 260.0))
+        .build_ui_state(
+            |ui, visible: &mut (f64, f64)| {
+                *visible = EventChart::new("events", "Test run")
+                    .events([
+                        ChartEvent::point("start", "Start", 0.0),
+                        ChartEvent::interval("run", "Run", 4.0, 6.0),
+                        ChartEvent::point("stop", "Stop", 10.0),
+                    ])
+                    .show(ui)
+                    .visible_range;
+            },
+            (0.0, 0.0),
+        );
+    harness.run_steps(2);
+    let at = harness
+        .get_by_role_and_label(Role::Image, "Run, 4 – 6")
+        .rect()
+        .center();
+    point_at(&mut harness, at);
+    harness.event(Event::Zoom(2.0));
+    harness.run_steps(2);
+    let (low, high) = *harness.state();
+    assert!((high - low - 5.0).abs() < 1e-6, "{low} to {high}");
+}
+
+// RC-CHART-17.2: a zoomed state channel names only the levels inside its plot.
+#[test]
+fn a_zoomed_state_axis_names_only_levels_in_its_plot() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 700.0))
+        .build_ui(|ui| {
+            let _ = bare(LinkedChannel::new("b", "Before", [(0.0, 1.0), (4.0, 2.0)]))
+                .allows_y_zoom(true)
+                .channel(LinkedChannel::states(
+                    "a",
+                    "Alpha",
+                    ["Idle", "Run", "Stop", "Fault"].map(ChannelState::new),
+                    (0..4).map(|i| (i as f64, i)),
+                ))
+                .show(ui);
+        });
+    harness.run_steps(3);
+    let plot = plot(&harness);
+    point_at(
+        &mut harness,
+        pos2(plot.min.x - 10.0, plot.center().y - 20.0),
+    );
+    harness.event(Event::Zoom(3.0));
+    harness.run_steps(3);
+    let mut inside = 0;
+    for (text, at) in painted(&harness) {
+        if ["Idle", "Run", "Stop", "Fault"].contains(&text.as_str()) && at.max.x < plot.min.x {
+            assert!(
+                plot.expand(8.0).y_range().contains(at.center().y),
+                "{text} {at:?}"
+            );
+            inside += 1;
+        }
+    }
+    assert!((1..4).contains(&inside), "{inside} names");
+}
+
+// RC-CHART-14.1: only the reader's moves count as changes of the range, not a live view that
+// follows its stream.
+#[test]
+fn following_a_stream_is_not_the_readers_change() {
+    let mut harness = linked(Host::new(wave(20)), |channel, _| bare(channel).live(10.0));
+    for newest in 21..30 {
+        harness.state_mut().samples.push((f64::from(newest), 1.0));
+        harness.run_steps(2);
+    }
+    assert_eq!(harness.state().changes, 0);
+    harness
+        .get_by_role_and_label(Role::Pane, "Alpha plot")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(3);
+    assert_eq!(harness.state().changes, 1);
+}
+
+// RC-CHART-15.4: a cursor placed from the plot's menu takes the sample within 8 px of the pointer,
+// as a dragged one does.
+#[test]
+fn cursors_placed_from_the_menu_snap_to_a_sample() {
+    for (items, count) in [(&["Insert cursor"][..], 1), (&["Cursor A", "Here"][..], 1)] {
+        let mut harness = linked(
+            Host::new((0..=10).map(|i| (f64::from(i) * 10.0, 1.0))),
+            |channel, _| bare(channel),
+        );
+        let plot = plot(&harness);
+        let at = pos2(plot.min.x + plot.width() * 0.5 + 5.0, plot.center().y);
+        point_at(&mut harness, at);
+        for pressed in [true, false] {
+            button(
+                &mut harness,
+                at,
+                (PointerButton::Secondary, pressed),
+                Modifiers::NONE,
+            );
+        }
+        for item in items {
+            harness.run_steps(4);
+            harness.get_by_label(item).click();
+        }
+        harness.run_steps(4);
+        assert_eq!(harness.state().cursors.len(), count);
+        assert_eq!(harness.state().cursors, [50.0]);
+    }
+}
+
+// RC-CHART-14.2, RC-CHART-15.6: a pan, an interval and a moved y axis start where the button went
+// down, however far the pointer had moved when the drag was noticed.
+#[test]
+fn drags_start_where_the_button_went_down() {
+    let mut harness = linked(Host::new(wave(100)), |channel, _| bare(channel));
+    let rect = plot(&harness);
+    let at = |t: f32| pos2(rect.min.x + rect.width() * t, rect.center().y);
+    drag(&mut harness, &[at(0.2), at(0.4), at(0.8)], Modifiers::SHIFT);
+    let visible = harness.state().visible;
+    assert!(close(visible, (20.0, 80.0), 0.5), "{visible:?}");
+    // A quarter of the plot to the left moves the view by a quarter of its span.
+    drag(&mut harness, &[at(0.5), at(0.4), at(0.25)], Modifiers::NONE);
+    let visible = harness.state().visible;
+    assert!(close(visible, (35.0, 95.0), 0.5), "{visible:?}");
+}
+
+#[test]
+fn a_y_axis_moves_from_where_the_button_went_down() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .build_ui_state(
+            |ui, range: &mut Option<(f64, f64)>| {
+                let response = bare(LinkedChannel::new("a", "Alpha", [(0.0, 10.0), (1.0, 20.0)]))
+                    .allows_y_pan(true)
+                    .show(ui);
+                *range = response.y_ranges.first().map(|(_, range)| *range);
+            },
+            None,
+        );
+    harness.run_steps(3);
+    let rect = plot(&harness);
+    let at = |t: f32| pos2(rect.min.x - 10.0, rect.min.y + rect.height() * t);
+    drag(
+        &mut harness,
+        &[at(0.2), at(0.5), at(0.7)],
+        Modifiers::COMMAND,
+    );
+    let range = harness.state().expect("the axis moved");
+    assert!(close(range, (15.0, 25.0), 0.2), "{range:?}");
+}
+
+// RC-CHART-14.2: a view zoomed out to the whole capture shows the whole capture as it grows.
+#[test]
+fn zooming_all_the_way_out_follows_a_growing_capture() {
+    let mut harness = linked(Host::new(wave(100)), |channel, _| bare(channel));
+    let at = plot(&harness).center();
+    point_at(&mut harness, at);
+    harness.event(Event::Zoom(1.25));
+    harness.run_steps(2);
+    assert!(!close(harness.state().visible, (0.0, 100.0), 1.0));
+    harness.event(Event::Zoom(0.1));
+    harness.run_steps(2);
+    assert_eq!(harness.state().visible, (0.0, 100.0));
+    harness.state_mut().samples = wave(200).collect();
+    harness.run_steps(2);
+    assert_eq!(harness.state().visible, (0.0, 200.0));
+}
+
+// RC-CHART-14.1: a single place widens by a twentieth of itself either side (1 for zero), so the
+// axis has a tick step and names the place whole.
+#[test]
+fn an_axis_over_one_event_names_its_place() {
+    for at in [0.4, 0.0] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(640.0, 260.0))
+            .build_ui_state(
+                move |ui, visible: &mut (f64, f64)| {
+                    *visible = EventChart::new("events", "Test run")
+                        .event(ChartEvent::point("a", "Start", at))
+                        .show(ui)
+                        .visible_range;
+                },
+                (0.0, 0.0),
+            );
+        harness.run_steps(2);
+        let by = if at == 0.0 { 1.0 } else { at * 0.05 };
+        assert!(
+            close(*harness.state(), (at - by, at + by), 1e-9),
+            "{:?}",
+            harness.state()
+        );
+        assert!(
+            painted(&harness)
+                .iter()
+                .any(|(text, _)| text.parse() == Ok(at)),
+            "{:?}",
+            painted(&harness)
+        );
+    }
+}

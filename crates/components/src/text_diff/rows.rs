@@ -243,7 +243,8 @@ fn fold_lines<'a>(
     }
     let lead = if index == 0 { 0 } else { context };
     let trail = if index + 1 == blocks { 0 } else { context };
-    if lines.len() <= lead + trail {
+    // A host asks for every line with the largest context there is.
+    if lines.len() <= lead.saturating_add(trail) {
         return (lines, None, &[]);
     }
     let count = lines.len() - lead - trail;

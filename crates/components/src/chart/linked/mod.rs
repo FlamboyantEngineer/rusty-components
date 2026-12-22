@@ -132,6 +132,8 @@ pub(crate) struct YDrag {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LinkedMemory {
     pub cursors: Option<Vec<ChartCursor>>,
+    /// The cursors are the chart's own A and B, which no one has moved yet.
+    pub automatic_cursors: bool,
     pub markers: Option<Vec<ChartCursor>>,
     pub y_ranges: Vec<(String, (f64, f64))>,
     pub hidden_layers: Vec<(String, Layer)>,
@@ -335,9 +337,12 @@ impl LinkedLineChart {
         self
     }
 
-    /// Each stacked plot's height, 160 by default; the overlay plot's, 320 by default.
+    /// Each stacked plot's height, 160 by default; the overlay plot's, 320 by default. One that is
+    /// not finite or is below zero is left out.
     pub fn channel_height(mut self, height: f32) -> Self {
-        self.channel_height = Some(height);
+        if height.is_finite() && height >= 0.0 {
+            self.channel_height = Some(height);
+        }
         self
     }
 
@@ -423,19 +428,26 @@ impl LinkedLineChart {
     }
 
     /// The x extent of every channel's samples, reference and band.
-    fn extent(&self) -> Option<(f64, f64)> {
+    fn captured(&self) -> Option<(f64, f64)> {
         let scale = self.view.scale;
         let ends = self
             .channels
             .iter()
             .filter_map(|channel| channel.x_extent(scale))
             .flat_map(|(low, high)| [low, high]);
-        let (low, high) = viewport::extent(ends, scale)?;
+        viewport::extent(ends, scale)
+    }
+
+    /// The x range the view moves in: what was captured, or a live chart's window when that is
+    /// wider.
+    fn extent(&self) -> Option<(f64, f64)> {
+        let scale = self.view.scale;
+        let (low, high) = self.captured()?;
         // A live chart always spans at least its window: a new stream fills it from the left,
         // then scrolls, and the view never collapses to one sample (RC-CHART-18.2).
         match self.live {
             Some(span) if scale == AxisScale::Linear => Some((low, high.max(low + span))),
-            _ => Some((low, high)),
+            _ => Some(viewport::widen((low, high), scale)),
         }
     }
 
@@ -501,18 +513,24 @@ impl LinkedLineChart {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let mut view = ViewState::load(ui, id, &self.view);
-        let view_before = view.range;
         let extent = self.extent();
         let mut linked: LinkedMemory = ui
             .data(|data| data.get_temp(id.with("linked")))
             .unwrap_or_default();
+        // Until the reader moves, adds or deletes one, A and B follow the capture's ends.
+        let automatic = self.cursors.is_none()
+            && self.default_cursors.is_none()
+            && (linked.cursors.is_none() || linked.automatic_cursors);
         if let Some(cursors) = &self.cursors {
             linked.cursors = Some(cursors.clone());
+        } else if automatic {
+            let (low, high) = self.captured().unwrap_or((0.0, 1.0));
+            linked.cursors = Some(vec![
+                ChartCursor::new("A", low),
+                ChartCursor::new("B", high),
+            ]);
         } else if linked.cursors.is_none() {
-            linked.cursors = Some(self.default_cursors.clone().unwrap_or_else(|| {
-                let (low, high) = extent.unwrap_or((0.0, 1.0));
-                vec![ChartCursor::new("A", low), ChartCursor::new("B", high)]
-            }));
+            linked.cursors.clone_from(&self.default_cursors);
         }
         if let Some(markers) = &self.markers {
             linked.markers = Some(markers.clone());
@@ -529,13 +547,24 @@ impl LinkedLineChart {
         );
         let paused_before = linked.paused;
         let newest = self.newest();
-        if let (Some(span), Some(newest)) = (self.live, newest) {
-            if !linked.paused {
+        if let (Some(span), Some(newest), Some(extent)) = (self.live, newest, extent) {
+            if view.is_held(ui) {
+                // Following would move the view from under the pointer.
+                view.slide_inside(self.view.scale, extent);
+            } else if !linked.paused {
                 let span = linked.live_span.unwrap_or(span);
-                view.range = Some((newest - span, newest));
+                // A stream younger than its window fills it from the left.
+                let start = (newest - span).max(extent.0);
+                view.range = Some((start, start + span));
+            } else {
+                // The stream drops samples under a paused view: it slides, never narrows.
+                view.slide_inside(self.view.scale, extent);
             }
             linked.followed = view.range;
         }
+        // Following the stream is the chart's move, not the reader's.
+        let visible = |view: &ViewState| extent.map(|e| view.visible(self.view.scale, e));
+        let visible_before = visible(&view);
         let table = |_: &frame::Memory| self.table();
         let parts = Parts {
             summary: self.describe(),
@@ -561,13 +590,14 @@ impl LinkedLineChart {
                 None
             },
         );
+        linked.automatic_cursors = automatic && linked.cursors == before.0;
         let changed = before
             != (
                 linked.cursors.clone(),
                 linked.markers.clone(),
                 linked.y_ranges.clone(),
             );
-        let range_changed = view.range != view_before;
+        let range_changed = viewport::moved(visible_before, visible(&view));
         // The reader moved or zoomed the view: it follows the stream again when it reaches the
         // newest sample, at the reader's zoom, and stays where it is otherwise (RC-CHART-18.2).
         if let (Some(_), Some(newest), Some(extent)) = (self.live, newest, extent)

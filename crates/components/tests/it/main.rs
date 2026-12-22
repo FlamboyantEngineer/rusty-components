@@ -17,6 +17,10 @@ mod cards;
 mod cascader_field;
 mod character_grid;
 #[cfg(feature = "charts")]
+mod chart_hostile;
+#[cfg(feature = "charts")]
+mod chart_view;
+#[cfg(feature = "charts")]
 mod charts;
 #[cfg(feature = "conversation")]
 mod chat;

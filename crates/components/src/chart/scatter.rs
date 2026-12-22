@@ -8,7 +8,7 @@ use rusty_theme::Theme;
 use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
-use super::{Options, Spread, format, frame_options, series_color, values_summary};
+use super::{Options, Spread, finite_length, format, frame_options, series_color, values_summary};
 use crate::Tone;
 
 /// One observation: an x, a y and an optional label. A coordinate that is not a finite number
@@ -100,7 +100,7 @@ fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
     }
     if super::same(low, high) {
         let widen = if low == 0.0 { 1.0 } else { low.abs() / 10.0 };
-        return (low - widen, high + widen);
+        return ((low - widen).max(f64::MIN), (high + widen).min(f64::MAX));
     }
     (low, high)
 }
@@ -127,9 +127,10 @@ impl ScatterChart {
         self
     }
 
-    /// The drawing's height in points, 240 by default.
+    /// The drawing's height in points, 240 by default; one that is not finite or is below zero
+    /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = finite_length(height, self.height);
         self
     }
 
@@ -291,10 +292,17 @@ impl ScatterChart {
                 let (a, b) = (&series.points[*a], &series.points[*b]);
                 a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
             });
+            let mut seen = marks::Places::default();
             for index in order {
                 let point = &series.points[index];
+                // A labelled observation is itself wherever it moves, another is its coordinates.
+                let place = match &point.label {
+                    Some(label) => seen.next(label),
+                    None => seen.next((point.x.to_bits(), point.y.to_bits())),
+                };
                 marks.push(Mark {
-                    key: (series.id.clone(), index),
+                    key: (series.id.clone(), place),
+                    index,
                     row,
                     along: point.x,
                     hit: Hit::Circle(pos2(xs.map_clamped(point.x), ys.map_clamped(point.y)), 4.0),
@@ -305,7 +313,7 @@ impl ScatterChart {
         let describe = |at: usize| {
             let mark: &Mark = &marks[at];
             let series = shown[mark.row].1;
-            let point = &series.points[mark.key.1];
+            let point = &series.points[mark.index];
             let coordinates = self.coordinates(point);
             let name = match &point.label {
                 Some(label) => format!("{}, {label}: {coordinates}", series.label),

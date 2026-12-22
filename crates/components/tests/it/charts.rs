@@ -7,8 +7,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BarChart, BarOrientation, BarSeries, CalendarHeatmap, Date, DonutChart, DonutSegment,
-    LineChart, LineSeries, Reference, ScatterChart, ScatterPoint, ScatterSeries, Sparkline,
+    BarChart, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, Date, Dialog, DonutChart,
+    DonutSegment, EventChart, LineChart, LineSeries, Reference, ScatterChart, ScatterPoint,
+    ScatterSeries, Sparkline,
 };
 
 /// What a test keeps of the chart's last response.
@@ -532,4 +533,265 @@ fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
         }
     }
     assert!(strokes > 0, "the table draws its cell borders");
+}
+
+// RC-CHART-4.5, RC-CHART-2.1: a chart whose shown series have no value keeps its legend over `No
+// data`, so a hidden series can be shown again.
+#[test]
+fn an_empty_chart_keeps_its_legend() {
+    let charts: [fn(&mut egui::Ui); 4] = [
+        |ui| {
+            let _ = BarChart::new("bar", "Bars")
+                .categories(["Q1"])
+                .series(BarSeries::new("a", "Alpha", [3.0]))
+                .series(BarSeries::new("b", "Beta", [f64::NAN]))
+                .show(ui);
+        },
+        |ui| {
+            let _ = LineChart::new("line", "Lines")
+                .series(LineSeries::new("a", "Alpha", [(1.0, 3.0)]))
+                .series(LineSeries::new("b", "Beta", [(1.0, f64::NAN)]))
+                .show(ui);
+        },
+        |ui| {
+            let _ = ScatterChart::new("scatter", "Points")
+                .series(ScatterSeries::new("a", "Alpha", [(1.0, 3.0)]))
+                .series(ScatterSeries::new("b", "Beta", [(1.0, f64::NAN)]))
+                .show(ui);
+        },
+        |ui| {
+            let _ = DonutChart::new("donut", "Donut")
+                .segment(DonutSegment::new("a", "Alpha", 3.0))
+                .segment(DonutSegment::new("b", "Beta", 0.0))
+                .show(ui);
+        },
+    ];
+    for chart in charts {
+        let mut harness = Harness::builder()
+            .with_size(vec2(640.0, 420.0))
+            .build_ui(chart);
+        harness.run();
+        for shown in [false, true] {
+            harness.get_by_role_and_label(Role::Button, "Alpha").click();
+            harness.run();
+            assert_eq!(harness.query_by_label("No data").is_none(), shown);
+        }
+    }
+}
+
+// RC-CHART-1.3: the table view of a chart whose shown series are empty still lists every series.
+#[test]
+fn the_table_of_an_empty_chart_lists_hidden_series() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            let _ = BarChart::new("bar", "Bars")
+                .categories(["Q1"])
+                .series(BarSeries::new("a", "Alpha", [3.0]))
+                .default_hidden(["a"])
+                .default_table_view(true)
+                .show(ui);
+        });
+    harness.run();
+    let _ = harness.get_by_role_and_label(Role::Table, "Bars");
+    let _ = harness.get_by_label("3");
+}
+
+// RC-CHART-11.1: a heatmap wider than its room scrolls sideways, and a day that takes the
+// keyboard's focus scrolls into view.
+#[test]
+fn a_wide_heatmap_scrolls_to_the_focused_day() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 400.0))
+        .build_ui(|ui| {
+            let _ = CalendarHeatmap::new("days", "Daily readings")
+                .days([(date("2025-01-01"), 4.0), (date("2025-12-31"), 5.0)])
+                .show(ui);
+        });
+    harness.run();
+    let last = "Dec 31, 2025: 5";
+    let room = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(260.0, 400.0));
+    let scale = harness.get_by_role_and_label(Role::List, "Scale").rect();
+    harness
+        .get_by_role_and_label(Role::Image, "Jan 1, 2025: 4")
+        .focus();
+    harness.run();
+    harness.key_press(Key::End);
+    for _ in 0..60 {
+        harness.step();
+    }
+    assert_eq!(focused(&harness).as_deref(), Some(last));
+    let day = harness.get_by_role_and_label(Role::Image, last).rect();
+    assert!(room.contains_rect(day), "{day:?}");
+    assert_eq!(
+        harness.get_by_role_and_label(Role::List, "Scale").rect(),
+        scale,
+        "the scale does not scroll"
+    );
+}
+
+// RC-CHART-4.4: Escape closes the tooltip and nothing around the chart; the next one is the
+// dialog's.
+#[test]
+fn escape_closes_the_tooltip_before_the_dialog() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 600.0))
+        .build_ui_state(
+            |ui, open: &mut bool| {
+                let _ = Dialog::new("host")
+                    .title("Report")
+                    .show(ui.ctx(), open, |ui, _| {
+                        let _ = BarChart::new("bar", "Bars")
+                            .categories(["Q1", "Q2"])
+                            .series(BarSeries::new("a", "Alpha", [21.0, 42.0]))
+                            .show(ui);
+                    });
+            },
+            true,
+        );
+    for _ in 0..5 {
+        harness.run();
+    }
+    let bar = harness
+        .get_by_role_and_label(Role::Image, "Alpha, Q2: 42")
+        .rect();
+    harness.event(egui::Event::PointerMoved(bar.center()));
+    harness.run();
+    assert!(harness.query_by_label("42").is_some(), "the tooltip shows");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("42").is_none(), "the tooltip closed");
+    assert!(*harness.state(), "the dialog stays");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!*harness.state(), "the next Escape closes the dialog");
+}
+
+/// Draws six values from `from` on with `chart`, focuses the third, moves on by one and answers
+/// the value with focus before and after.
+fn focus_while_moving_on(chart: fn(&mut egui::Ui, i32)) -> [Option<String>; 2] {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui_state(move |ui, from: &mut i32| chart(ui, *from), 0);
+    harness.run();
+    harness
+        .query_all_by_role(Role::Image)
+        .next()
+        .expect("the first value")
+        .focus();
+    harness.run();
+    for _ in 0..2 {
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+    }
+    let before = focused(&harness);
+    *harness.state_mut() = 1;
+    harness.run();
+    [before, focused(&harness)]
+}
+
+// RC-CHART-4.3: focus stays with a value while it is drawn, whatever goes before it.
+#[test]
+fn focus_stays_with_its_value_when_the_first_one_goes() {
+    let line = focus_while_moving_on(|ui, from| {
+        let points = (from..from + 6).map(|i| (f64::from(i), f64::from(i * 10)));
+        let _ = LineChart::new("line", "Lines")
+            .series(LineSeries::new("a", "Alpha", points))
+            .show(ui);
+    });
+    let bar = focus_while_moving_on(|ui, from| {
+        let _ = BarChart::new("bar", "Bars")
+            .categories((from..from + 6).map(|i| format!("W{i}")))
+            .series(BarSeries::new(
+                "a",
+                "Alpha",
+                (from..from + 6).map(|i| f64::from(i * 10)),
+            ))
+            .show(ui);
+    });
+    let scatter = focus_while_moving_on(|ui, from| {
+        let points = (from..from + 6).map(|i| (f64::from(i), f64::from(i * 10)));
+        let _ = ScatterChart::new("scatter", "Points")
+            .series(ScatterSeries::new("a", "Alpha", points))
+            .show(ui);
+    });
+    let event = focus_while_moving_on(|ui, from| {
+        let _ = EventChart::new("events", "Events")
+            .events(
+                (from..from + 6)
+                    .map(|i| ChartEvent::point(i.to_string(), "Event", f64::from(i * 10))),
+            )
+            .show(ui);
+    });
+    for [before, after] in [line, bar, scatter, event] {
+        assert!(before.is_some());
+        assert_eq!(before, after);
+    }
+}
+
+// RC-CHART-4.3: values at one place are told apart, so each can take focus.
+#[test]
+fn values_at_one_place_each_take_focus() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("line", "Lines")
+                .series(LineSeries::new(
+                    "a",
+                    "Alpha",
+                    [(1.0, 10.0), (1.0, 20.0), (1.0, 30.0), (2.0, 40.0)],
+                ))
+                .show(ui);
+        });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Image, "Alpha, 1: 10")
+        .focus();
+    harness.run();
+    for name in ["Alpha, 1: 20", "Alpha, 1: 30", "Alpha, 2: 40"] {
+        harness.key_press(Key::ArrowRight);
+        harness.run();
+        assert_eq!(focused(&harness).as_deref(), Some(name));
+    }
+}
+
+// RC-CHART-7.1: a slice's box holds its whole ring, however far round it goes.
+#[test]
+fn a_slices_box_holds_its_whole_ring() {
+    for (values, wide) in [(&[5.0][..], 1), (&[9.0, 1.0], 1), (&[1.0, 3.0], 1)] {
+        let harness = Harness::builder()
+            .with_size(vec2(500.0, 400.0))
+            .build_ui(move |ui| {
+                let mut donut = DonutChart::new("donut", "Donut");
+                for (place, value) in values.iter().enumerate() {
+                    let label = format!("Slice {place}");
+                    donut = donut.segment(DonutSegment::new(place.to_string(), label, *value));
+                }
+                let _ = donut.show(ui);
+            });
+        let whole = harness
+            .query_all_by_role(Role::Image)
+            .filter(|node| {
+                let size = node.rect().size();
+                (size - vec2(160.0, 160.0)).length() < 0.5
+            })
+            .count();
+        assert_eq!(whole, wide, "{values:?}");
+    }
+}
+
+// RC-CHART-3.3: an axis over a single value names it with its decimals.
+#[test]
+fn an_axis_over_one_value_names_it_whole() {
+    let harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("line", "Line")
+                .series(LineSeries::new("a", "Alpha", [(2.5, 4.0)]))
+                .show(ui);
+        });
+    let named = harness.output().shapes.iter().any(
+        |clipped| matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == "2.5"),
+    );
+    assert!(named, "the x axis reads 2.5");
 }

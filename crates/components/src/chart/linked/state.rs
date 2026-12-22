@@ -276,6 +276,18 @@ impl States {
         }
     }
 
+    /// Halfway between the lowest and the highest solid level, which a clock's edges cross.
+    pub fn middle(&self) -> f64 {
+        let solid = self.list.iter().filter(|state| !state.floating).count();
+        solid.saturating_sub(1) as f64 / 2.0
+    }
+
+    /// A solid state's level, whatever the style; `None` for a floating one.
+    pub fn solid_level(&self, state: usize) -> Option<f64> {
+        let solid = self.list.get(state).is_some_and(|state| !state.floating);
+        solid.then(|| self.levels[state])
+    }
+
     /// Where a state draws: its level as steps, the band's middle as segments.
     pub fn y(&self, state: usize) -> f64 {
         match self.style {

@@ -4,7 +4,8 @@ use crate::common::access;
 use egui::{Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2};
 use rusty_theme::Theme;
 
-use super::{Spread, format, path};
+use super::scale::{finite_end, fraction};
+use super::{Spread, finite_length, format, path};
 use crate::Tone;
 
 /// Line or area.
@@ -70,9 +71,12 @@ impl Sparkline {
         self
     }
 
-    /// The box, 80 by 24 by default.
+    /// The box, 80 by 24 by default; a side that is not finite or is below zero stays as it was.
     pub fn size(mut self, width: f32, height: f32) -> Self {
-        self.size = Vec2::new(width, height);
+        self.size = Vec2::new(
+            finite_length(width, self.size.x),
+            finite_length(height, self.size.y),
+        );
         self
     }
 
@@ -134,8 +138,8 @@ impl Sparkline {
             .map(|(_, v)| v)
             .fold(f64::NEG_INFINITY, f64::max);
         (
-            self.min_value.unwrap_or(low),
-            self.max_value.unwrap_or(high),
+            finite_end(self.min_value).unwrap_or(low),
+            finite_end(self.max_value).unwrap_or(high),
         )
     }
 }
@@ -177,7 +181,7 @@ impl Widget for Sparkline {
             if high <= low {
                 rect.center().y
             } else {
-                let ratio = ((value - low) / (high - low)) as f32;
+                let ratio = fraction(value, (low, high)) as f32;
                 rect.max.y - INSET - ratio * (rect.height() - INSET * 2.0)
             }
         };
