@@ -594,3 +594,16 @@ fn a_drag_ends_with_the_chart() {
     );
     assert_eq!(harness.state().changes, []);
 }
+
+#[test]
+fn an_item_that_starts_on_the_day_the_other_ends_is_no_conflict() {
+    // RC-TIMELINE-1.7
+    let mut plan = plan();
+    plan.items[1].start = day("2026-03-06");
+    let mut harness = timeline(plan);
+    harness.run();
+    assert!(!description(&harness, "Sketches").contains("Starts before"));
+    harness.state_mut().items[1].start = day("2026-03-05");
+    harness.run();
+    assert!(description(&harness, "Sketches").contains("Starts before"));
+}

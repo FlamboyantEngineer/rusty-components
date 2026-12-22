@@ -678,7 +678,7 @@ impl<'a> Timeline<'a> {
                     ) else {
                         continue;
                     };
-                    let conflict = to_days.0 <= from_days.1;
+                    let conflict = to_days.0 < from_days.1;
                     if conflict {
                         conflicts.insert(dependency.to.as_str());
                     }

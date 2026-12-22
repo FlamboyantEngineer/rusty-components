@@ -47,7 +47,7 @@ right-to-left axes.
   behind the items, from the end of `from` (a milestone's centre) at the middle of its row, out 8 px
   and along to the start of `to`, ending in an arrow head; when `to` starts less than 16 px after,
   the path steps back along the top of the target's row. A dependency is in conflict when the
-  following item starts on or before the day the earlier one ends: its connector is dashed in the
+  following item starts before the day the earlier one ends: its connector is dashed in the
   danger color and the following item has a danger border.
 - **1.8** `today`, when it falls in the range, is a 2 px danger line in the middle of that day
   across the body.
