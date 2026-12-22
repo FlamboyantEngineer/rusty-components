@@ -271,6 +271,8 @@ pub(crate) struct PickRules<'r, T> {
     pub empty: &'r dyn Fn(&T) -> bool,
     /// The caller's and the control's own issues.
     pub issues: &'r dyn Fn(&T) -> Vec<crate::Issue>,
+    /// Work on the value still runs, such as an upload: the field is pending (`isPending`).
+    pub pending: bool,
 }
 
 /// Draws a field around a control that commits every pick, with the restore button after the
@@ -297,7 +299,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                                 options.required,
                                 (rules.empty)(value),
                                 (rules.issues)(value),
-                                false,
+                                rules.pending,
                             )
                         } else {
                             crate::Validation::hidden()

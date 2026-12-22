@@ -199,6 +199,7 @@ impl<'a> RatingField<'a> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         let look = RatingLook {
             max,

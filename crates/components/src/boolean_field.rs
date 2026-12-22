@@ -153,6 +153,7 @@ impl<'a> BooleanField<'a> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         show_pick_field(
             ui,

@@ -311,9 +311,14 @@ impl<'a> FileField<'a> {
                 .map(|validate| validate(value))
                 .unwrap_or_default()
         };
+        // A form waits for the files on their way (RC-FILE-FIELD-2.4).
+        let pending = uploads
+            .iter()
+            .any(|upload| upload.status() == FileStatus::Uploading);
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending,
         };
         // Each removed file has its own restore button; the field has none of its own.
         let mut field_options = options.clone();
@@ -454,9 +459,6 @@ impl<'a> FileField<'a> {
                 .inner
             },
         );
-        let pending = uploads
-            .iter()
-            .any(|upload| upload.status() == FileStatus::Uploading);
         FileFieldResponse {
             field,
             browse_requested: report.browse_requested,

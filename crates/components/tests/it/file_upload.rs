@@ -398,3 +398,44 @@ fn a_drop_zone_takes_documents_by_their_type() {
     assert_eq!(state.names(), ["report.docx", "bracket.part"]);
     assert_eq!(state.refused, [RejectionReason::Type]);
 }
+
+/// RC-FILE-FIELD-2.4, RC-FORM-1.1: a form waits for a file field's upload and says why.
+#[test]
+fn a_form_waits_for_a_running_upload() {
+    use rusty_components::{Button, Form};
+    #[derive(Default)]
+    struct State {
+        value: Vec<FileFieldItem>,
+        uploads: Vec<FileUploadItem>,
+        submitted: usize,
+        blocked: usize,
+    }
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let form = Form::new("record").show(ui, |ui, form| {
+                let field = FileField::new("Files", &mut state.value)
+                    .uploads(&state.uploads)
+                    .show(ui);
+                let _ = field;
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            state.submitted += usize::from(form.submitted);
+            state.blocked += usize::from(form.blocked);
+        },
+        State {
+            uploads: vec![FileUploadItem::new("u1", "big.pdf").progress(40.0)],
+            ..State::default()
+        },
+    );
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!((harness.state().submitted, harness.state().blocked), (0, 1));
+    harness.get_by_label_contains("Validating");
+    harness.state_mut().uploads.clear();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!((harness.state().submitted, harness.state().blocked), (1, 1));
+}

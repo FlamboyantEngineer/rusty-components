@@ -163,6 +163,7 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         let size = self.options.size;
         let read_only = self.options.read_only;
@@ -614,6 +615,7 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         let look = GroupLook {
             size: self.options.size,
