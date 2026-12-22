@@ -548,3 +548,14 @@ fn a_checkbox_tells_mixed_and_invalid() {
     assert_eq!(one.accesskit_node().toggled(), Some(Toggled::False));
     assert!(one.accesskit_node().data().invalid().is_none());
 }
+
+// RC-PROGRESS-2.1: an amount that is no number reads as nothing done and comes to rest.
+#[test]
+fn a_progress_bar_of_no_number_is_empty() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(ProgressBar::new(f32::NAN).label("Import"));
+    });
+    harness.run();
+    let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Import");
+    assert_eq!(bar.accesskit_node().numeric_value(), Some(0.0));
+}

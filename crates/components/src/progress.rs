@@ -136,8 +136,10 @@ pub struct ProgressBar {
 }
 
 impl ProgressBar {
-    /// A bar filled to `value`, from 0 to 1.
+    /// A bar filled to `value`, from 0 to 1; one that is no finite number, such as 0/0 with
+    /// nothing to do, is 0.
     pub fn new(value: f32) -> Self {
+        let value = if value.is_finite() { value } else { 0.0 };
         Self {
             value: Some(value.clamp(0.0, 1.0)),
             label: None,
