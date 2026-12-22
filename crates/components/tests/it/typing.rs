@@ -1,12 +1,12 @@
 //! Typing into the text fields as a real host delivers it: input method compositions, several key
-//! presses in one frame and right-to-left text (specs/FIELD.md, RC-FIELD-6).
+//! presses in one frame, right-to-left text and undo (specs/FIELD.md, RC-FIELD-6).
 
 use egui::{Event, ImeEvent, Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, CodeEditor, Combobox, Command, CommandEntry, CommandPalette, Decimal, ExpressionField,
     InlineEdit, InlineTextField, InputGroup, MaskedTextField, NumberField, PickerOption,
-    SearchField, SelectField, TagsInput, TextField,
+    SearchField, SelectField, TagsInput, TextField, Textarea,
 };
 
 /// What two fields of one kind hold and reported.
@@ -484,5 +484,39 @@ fn choosing_another_record_commits_the_draft_to_the_first() {
         let state = harness.state();
         assert_eq!(state.commits, [(0, "alphax".to_owned())], "form {index}");
         assert_eq!(state.texts, ["alphax", "beta"], "form {index}");
+    }
+}
+
+// RC-FIELD-6.5: undo stays within the text the field shows: it does not bring back the record
+// shown before.
+#[test]
+fn undo_does_not_bring_back_another_record() {
+    let forms: [fn(&mut egui::Ui, &mut String); 5] = [
+        |ui, text| drop(TextField::new("Name", text).show(ui)),
+        |ui, text| drop(ui.add(Textarea::new(text).label("Name"))),
+        |ui, text| drop(CodeEditor::new(text).label("Name").show(ui)),
+        |ui, text| drop(ExpressionField::new("Name", text).show(ui)),
+        |ui, text| drop(MaskedTextField::new("Name", text, "aaaaaaaaaa").show(ui)),
+    ];
+    for (index, form) in forms.into_iter().enumerate() {
+        let mut harness = records(move |ui, state| form(ui, &mut state.texts[state.shown]));
+        focus_text(&mut harness);
+        one_frame(&mut harness, [press(Key::End)]);
+        for letter in ["x", "y"] {
+            one_frame(&mut harness, [text_event(letter)]);
+            harness.run_steps(8);
+        }
+        one_frame(&mut harness, [key_event(Key::Z, Modifiers::COMMAND)]);
+        assert_ne!(
+            harness.state().texts[0],
+            "alphaxy",
+            "undo works, form {index}"
+        );
+        choose_second(&mut harness);
+        focus_text(&mut harness);
+        for _ in 0..3 {
+            one_frame(&mut harness, [key_event(Key::Z, Modifiers::COMMAND)]);
+        }
+        assert_eq!(harness.state().texts[1], "beta", "form {index}");
     }
 }

@@ -309,6 +309,7 @@ pub(crate) fn text_box(
     ui.allocate_rect(frame_rect, Sense::hover());
     crate::common::reveal_focus_at(&response, frame_rect);
     crate::common::leave_on_press(&response, frame_rect);
+    crate::common::typing::leave_text(ui.ctx(), options.control_id, value);
     let focused = if options.ring_on_focus {
         response.has_focus()
     } else {
@@ -1020,6 +1021,7 @@ impl<'a> TextField<'a> {
             .show_count
             .then(|| strings::character_count(checked.chars().count(), self.max_length));
 
+        crate::common::typing::leave_text(ui.ctx(), control_id, self.value);
         memory.control_focused = control_focused;
         memory.focus_within = focus_within;
         if memory.status != validation.status {

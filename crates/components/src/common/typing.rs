@@ -198,12 +198,39 @@ fn miscounted(text: &str) -> bool {
                 .any(|line| line.chars().next().is_some_and(marks)))
 }
 
+/// The hash of the text a text edit last left.
+#[derive(Clone, Copy, PartialEq)]
+struct LeftText(u64);
+
+/// Notes `text` as the text the field of the text edit `id` leaves this pass, after any change of
+/// its own: another text before the next edit comes from outside, and the undo steps of this one
+/// are not steps of that one (RC-FIELD-6.5).
+pub(crate) fn leave_text(ctx: &Context, id: Id, text: &str) {
+    let key = id.with("rusty-components/left-text");
+    if has_or_had_focus(ctx, id) || memory::load::<LeftText>(ctx, key).is_some() {
+        memory::store_if_changed(ctx, key, LeftText(egui::util::hash(text)));
+    }
+}
+
+/// Forgets the undo steps of the text edit `id`.
+pub(crate) fn forget_undo(ctx: &Context, id: Id) {
+    if let Some(mut state) = TextEditState::load(ctx, id) {
+        state.clear_undoer();
+        state.store(ctx, id);
+    }
+}
+
 /// Keeps the stored caret of the text edit `id` inside `text`, called before each text edit shows.
 /// egui stores the caret where its layout ends, which can be past the end of the text (see
 /// [`miscounted`]), and then stops the program when a word is deleted or passed from there
-/// (RC-FIELD-6.3).
+/// (RC-FIELD-6.3). Drops the undo steps of a text replaced since [`leave_text`] (RC-FIELD-6.5).
 pub(crate) fn before_edit(ui: &Ui, id: Id, text: &str) {
     let ctx = ui.ctx();
+    let left: Option<LeftText> = memory::load(ctx, id.with("rusty-components/left-text"));
+    if left.is_some_and(|left| left != LeftText(egui::util::hash(text))) {
+        forget_undo(ctx, id);
+        leave_text(ctx, id, text);
+    }
     if !has_or_had_focus(ctx, id) {
         return;
     }

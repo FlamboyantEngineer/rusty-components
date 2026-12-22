@@ -224,6 +224,7 @@ impl<'a> InlineTextField<'a> {
             draft.settled = Settled::Open;
         }
         draft.focused = focused;
+        crate::common::typing::leave_text(ui.ctx(), id, &draft.text);
         let dirty = draft.text != self.value;
 
         let rect = response.rect;

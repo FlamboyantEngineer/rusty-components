@@ -78,3 +78,5 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   the record it was typed in. A form that shows one record after another gives each of its fields
   `id_salt` with the record's id, as a `key` does in React: a record changed any other way, such as
   by a keyboard shortcut, then leaves no draft behind either.
+- **6.5** Undo stays within the text the field shows: a text the application replaces takes the
+  steps of the text before it away. With `id_salt` by record, each record keeps steps of its own.

@@ -377,6 +377,9 @@ impl<'a> CodeEditor<'a> {
         if memory.hash != Some(hash) {
             // Replaced from outside: the closers the editor inserted are forgotten.
             memory.closers.clear();
+            if memory.hash.is_some() {
+                crate::common::typing::forget_undo(ui.ctx(), text_id);
+            }
         }
 
         crate::common::typing::settle_typing(ui.ctx(), text_id);

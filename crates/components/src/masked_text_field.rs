@@ -9,6 +9,7 @@ use egui::{
 
 use crate::{
     Issue, TextField, TextFieldResponse, Validity,
+    common::typing::leave_text,
     field_value::{FieldOptions, TextCheck, field_option_setters},
     strings,
     text_mask::{MaskEdit, MaskToken, TextMask, default_mask_tokens},
@@ -129,6 +130,7 @@ impl<'a> MaskedTextField<'a> {
             }
             if caret.is_some() {
                 set_caret(ui, control, at);
+                leave_text(ui.ctx(), control, &text);
             }
             let keys = ui.input(|input| {
                 input.events.iter().find_map(|event| match event {
@@ -213,6 +215,7 @@ impl<'a> MaskedTextField<'a> {
         if let Some(at) = caret {
             set_caret(ui, control, at);
         }
+        leave_text(ui.ctx(), control, &mask.format(&raw));
         ui.data_mut(|data| data.insert_temp(memory_id, memory.clone()));
 
         if *self.value != raw {
