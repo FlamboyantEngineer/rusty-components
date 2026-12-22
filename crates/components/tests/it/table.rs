@@ -2229,3 +2229,18 @@ fn assistive_technology_resizes_a_column() {
     }
     assert_eq!(harness.state().state.widths.get("name"), Some(&240.0));
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_resizes_a_column() {
+    super::drags::only_the_primary_button_drags(
+        "table",
+        || table(desk()),
+        |harness| {
+            let resizer = harness.get_by_role_and_label(Role::Slider, "Resize Name");
+            let from = resizer.rect().center();
+            (from, from + egui::vec2(40.0, 0.0))
+        },
+        |harness| format!("{:?}", harness.state().state.widths),
+    );
+}

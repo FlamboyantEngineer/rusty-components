@@ -783,6 +783,7 @@ impl ListView {
             (false, false, false) => Sense::CLICK,
         };
         let response = crate::common::press::once(ui.interact(rect, row_id, sense));
+        let response = crate::common::drag::primary(response);
         let selectable = self.selection_mode != SelectionMode::None;
         crate::common::access::widget_info(&response, &|| {
             let name = item.content.name();

@@ -118,7 +118,7 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     if movable {
         sense |= Sense::DRAG;
     }
-    let response = ui.interact(drawn.rect, id, sense);
+    let response = crate::common::drag::primary(ui.interact(drawn.rect, id, sense));
     response.widget_info(|| {
         let when = layout::format_when(&drawn.placed);
         WidgetInfo::labeled(
@@ -168,9 +168,9 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
             } else {
                 egui::CursorIcon::ResizeHorizontal
             };
-            let edge_response = ui
-                .interact(edge, edge_id, edge_sense)
-                .on_hover_cursor(cursor);
+            let edge_response =
+                crate::common::drag::primary(ui.interact(edge, edge_id, edge_sense))
+                    .on_hover_cursor(cursor);
             let label = match part {
                 Part::Start => strings::change_event_start(&event.title),
                 _ => strings::change_event_end(&event.title),
@@ -193,9 +193,7 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     }
     for (part, handle) in handles {
         if handle.drag_started() && !run.memory.abandoned {
-            let origin = ui
-                .input(|input| input.pointer.press_origin())
-                .unwrap_or(handle.rect.center());
+            let origin = crate::common::drag::origin(handle).unwrap_or(handle.rect.center());
             run.memory.drag = Some(Drag {
                 event: event.id.clone(),
                 part,

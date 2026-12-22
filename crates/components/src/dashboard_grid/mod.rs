@@ -570,6 +570,7 @@ impl Run<'_> {
             self.handle_id(&item.id, kind),
             Sense::click_and_drag(),
         );
+        let response = crate::common::drag::primary(response);
         let label = if kind == DashboardTileAction::Move {
             strings::move_tile(&tile.label)
         } else {

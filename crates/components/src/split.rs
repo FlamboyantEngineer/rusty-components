@@ -257,7 +257,8 @@ impl egui::Widget for ResizeHandle<'_> {
                 thickness,
             )
         };
-        let (rect, mut response) = ui.allocate_exact_size(desired, Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(desired, Sense::click_and_drag());
+        let mut response = crate::common::drag::primary(response);
         let sign = if self.reversed { -1.0 } else { 1.0 };
         let (min, max) = (self.min, self.max.max(self.min));
         let start_id = response.id.with("start");
@@ -269,13 +270,7 @@ impl egui::Widget for ResizeHandle<'_> {
             let start: f32 = ui
                 .data(|data| data.get_temp(start_id))
                 .unwrap_or(*self.value);
-            let travel = ui.input(|input| {
-                input
-                    .pointer
-                    .press_origin()
-                    .zip(input.pointer.latest_pos())
-                    .map_or(0.0, |(origin, now)| (now - origin)[axis])
-            });
+            let travel = crate::common::drag::travel(&response)[axis];
             next = Some(start + sign * travel * self.units_per_pixel);
         }
         if response.has_focus() {
@@ -609,7 +604,8 @@ impl SplitView {
         }
         for (index, rect) in handle_rects.into_iter().enumerate() {
             let id = self.id.with(("handle", index));
-            let response = ui.interact(rect, id, Sense::click_and_drag());
+            let response =
+                crate::common::drag::primary(ui.interact(rect, id, Sense::click_and_drag()));
             let edit = separator_edit(
                 ui,
                 &response,
@@ -811,13 +807,7 @@ fn separator_edit(
         let start: SplitState = ui
             .data(|data| data.get_temp(start_id))
             .unwrap_or_else(|| state.clone());
-        let travel = ui.input(|input| {
-            input
-                .pointer
-                .press_origin()
-                .zip(input.pointer.latest_pos())
-                .map_or(0.0, |(origin, now)| (now - origin)[axis])
-        });
+        let travel = crate::common::drag::travel(response)[axis];
         let raw = start.sizes[sized] + sign * travel * units_per_pixel;
         return Some(apply_size(
             &start,

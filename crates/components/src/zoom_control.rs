@@ -325,7 +325,7 @@ impl<'a> ZoomControl<'a> {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
         ui.add_space(4.0);
         let (stops, index) = slider_stops(levels, value);
         let last = stops.len().saturating_sub(1);

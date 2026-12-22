@@ -149,9 +149,7 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(WIDTH, AREA_HEIGHT), Sense::click_and_drag());
     let id = response.id;
-    if let Some(pos) = response.interact_pointer_pos()
-        && (response.is_pointer_button_down_on() || response.clicked())
-    {
+    if let Some(pos) = crate::common::drag::held(&response) {
         color.saturation = f64::from(fraction(pos.x, rect.left(), rect.right())) * 100.0;
         color.brightness = f64::from(1.0 - fraction(pos.y, rect.top(), rect.bottom())) * 100.0;
         response.request_focus();
@@ -255,9 +253,7 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
     let max = channel.max();
     let read = |color: &Hsba| color.channel(ColorFormat::Hsb, channel);
     let mut value = read(color);
-    if let Some(pos) = response.interact_pointer_pos()
-        && (response.is_pointer_button_down_on() || response.clicked())
-    {
+    if let Some(pos) = crate::common::drag::held(&response) {
         value = f64::from(fraction(pos.x, rect.left(), rect.right())) * max;
         response.request_focus();
     }

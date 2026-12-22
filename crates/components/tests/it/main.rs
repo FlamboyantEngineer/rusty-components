@@ -78,6 +78,7 @@ mod date_time_field;
 mod diagram_canvas;
 mod display;
 mod dock_user_menu;
+mod drags;
 mod editing;
 mod emoji_picker;
 #[cfg(feature = "code")]

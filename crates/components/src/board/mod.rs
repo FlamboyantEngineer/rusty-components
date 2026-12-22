@@ -385,7 +385,7 @@ impl<T> Board<'_, T> {
             memory.column_drag = None;
         }
         let pointer = ui.input(|input| input.pointer.interact_pos());
-        let released = ui.input(|input| input.pointer.any_released());
+        let released = ui.input(|input| input.pointer.primary_released());
         for drag in [&mut memory.drag, &mut memory.column_drag]
             .into_iter()
             .flatten()
@@ -796,6 +796,7 @@ impl<T> Board<'_, T> {
                 out,
                 memory,
             );
+            let response = crate::common::drag::primary(response);
             if self.column_moves && response.drag_started() {
                 memory.column_drag = Some(Drag {
                     key: column.id.clone(),
@@ -812,9 +813,8 @@ impl<T> Board<'_, T> {
                     memory.focus_column = None;
                 }
                 if handle.drag_started() {
-                    let origin = ui
-                        .input(|input| input.pointer.press_origin())
-                        .unwrap_or(handle.rect.center());
+                    let origin =
+                        crate::common::drag::origin(&handle).unwrap_or(handle.rect.center());
                     memory.column_drag = Some(Drag {
                         key: column.id.clone(),
                         origin,
@@ -953,7 +953,7 @@ impl<T> Board<'_, T> {
         if self.reorder && !self.handle_drag {
             sense |= Sense::DRAG;
         }
-        let response = ui.interact(rect, card_id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, card_id, sense));
         // A card that is not its cell's tab stop still takes focus asked for by assistive
         // technology, becoming the tab stop.
         if !place.current
@@ -1060,9 +1060,7 @@ impl<T> Board<'_, T> {
         for source in sources.into_iter().flatten() {
             let from_card = source.id == response.id;
             if self.reorder && (!from_card || !self.handle_drag) && source.drag_started() {
-                let origin = ui
-                    .input(|input| input.pointer.press_origin())
-                    .unwrap_or(rect.center());
+                let origin = crate::common::drag::origin(source).unwrap_or(rect.center());
                 memory.drag = Some(Drag {
                     key: key.to_owned(),
                     origin,

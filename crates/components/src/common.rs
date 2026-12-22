@@ -1,9 +1,11 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
 //! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
 //! memory and a keyed memo ([`memory`]), a field's Enter and Escape ([`keys`]), its keys and
-//! caret around egui's text edit ([`typing`]), and presses ([`press`]).
+//! caret around egui's text edit ([`typing`]), presses ([`press`]) and
+//! drags ([`drag`]).
 
 pub(crate) mod access;
+pub(crate) mod drag;
 pub(crate) mod keys;
 pub(crate) mod memory;
 pub(crate) mod press;

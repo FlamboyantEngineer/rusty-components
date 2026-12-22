@@ -21,3 +21,11 @@
   slider, a color's area (its saturation) and tracks, a column's resizer, a split's, a dock panel's
   and a resize handle's bar. A date or time segment offers Increment and Decrement. Each acts as the
   arrow keys do, with or without keyboard focus.
+
+## RC-FOCUS-3 Drags
+
+- **3.1** Only the primary button drags: tabs, list and table rows, columns, cards, steps, files,
+  tiles, bars and events, separators, carousels, sliders and a color's area. Another button starts
+  no drag and sets no value, so its press opens the context menu wherever it is let go.
+- **3.2** Another button pressed or let go during a drag neither moves the drag's start nor ends
+  it; the drag lasts until the primary button is up or Escape.

@@ -1713,7 +1713,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             sense |= Sense::DRAG;
         }
         let id = self.row_id(&key).with("handle");
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
         let label = format!("Drag {name}");
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
         let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
@@ -1819,7 +1819,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.memory.row_drop =
                     reorder::spot_allowed(&self.order, &keys, spot).then_some(spot);
             }
-            if !ui.input(|input| input.pointer.any_down()) {
+            if !ui.input(|input| input.pointer.primary_down()) {
                 if let Some(spot) = self.memory.row_drop.take() {
                     self.out.row_move =
                         reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
@@ -2118,7 +2118,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if drags_by_row {
                 sense |= Sense::DRAG;
             }
-            let response = ui.interact(cell_rect, id, sense);
+            let response = crate::common::drag::primary(ui.interact(cell_rect, id, sense));
             if drags_by_row && response.drag_started() {
                 self.start_drag(&key);
             }
@@ -2532,7 +2532,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if reorderable {
             sense |= Sense::DRAG;
         }
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
         let (label, sort) = match kind {
             Lane::Select => (strings::SELECT_ALL.to_owned(), None),
             Lane::Actions => (strings::ROW_ACTIONS.to_owned(), None),
@@ -2951,6 +2951,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 Sense::CLICK | Sense::DRAG
             },
         );
+        let response = crate::common::drag::primary(response);
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
         let width = self.widths[lane];
         let name = strings::resize_column(&self.columns()[at].header);

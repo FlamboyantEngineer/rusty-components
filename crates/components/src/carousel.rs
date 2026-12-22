@@ -386,6 +386,7 @@ impl<'a> Carousel<'a> {
                             Sense::hover()
                         },
                     );
+                    let swipe_response = crate::common::drag::primary(swipe_response);
                     if self.swiping && several {
                         if swipe_response.dragged() {
                             let travel = state.swipe.unwrap_or(0.0) + swipe_response.drag_delta().x;

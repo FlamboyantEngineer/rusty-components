@@ -406,3 +406,19 @@ fn named_items_drop_unnamed_tiles_and_place_new_ones_below() {
     let d = harness.get_by_role_and_label(Role::Group, "Tile D").rect();
     assert!(d.top() > c.bottom());
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_tile() {
+    super::drags::only_the_primary_button_drags(
+        "dashboard grid",
+        || grid(desk()),
+        |harness| {
+            let rect = |role, label| harness.get_by_role_and_label(role, label).rect();
+            let column = rect(Role::Group, "Tile B").left() - rect(Role::Group, "Tile A").left();
+            let from = rect(Role::Button, "Move Tile A").center();
+            (from, from + egui::vec2(column, 0.0))
+        },
+        |harness| format!("{:?}", places(harness)),
+    );
+}

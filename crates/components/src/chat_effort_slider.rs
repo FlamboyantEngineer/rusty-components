@@ -246,10 +246,7 @@ impl EffortSlider<'_> {
 
     /// The step under the pointer while it presses or drags the track.
     fn pointer_step(&self, ui: &Ui, response: &Response, run: Rect, last: usize) -> Option<usize> {
-        if !(response.is_pointer_button_down_on() || response.clicked()) {
-            return None;
-        }
-        let x = response.interact_pointer_pos()?.x;
+        let x = crate::common::drag::held(response)?.x;
         response.request_focus();
         ui.memory_mut(|memory| memory.set_focus_lock_filter(self.id, arrows()));
         if last == 0 || run.width() <= 0.0 {

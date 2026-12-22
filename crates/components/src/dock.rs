@@ -898,6 +898,7 @@ impl<'a> DockPanel<'a> {
                 Sense::hover()
             },
         );
+        let response = crate::common::drag::primary(response);
         let start_id = id.with("start");
         if response.drag_started() {
             ui.data_mut(|data| data.insert_temp(start_id, (state.size, collapsed)));
@@ -906,13 +907,7 @@ impl<'a> DockPanel<'a> {
             let (start, was_collapsed): (f32, bool) = ui
                 .data(|data| data.get_temp(start_id))
                 .unwrap_or((state.size, collapsed));
-            let travel = ui.input(|input| {
-                input
-                    .pointer
-                    .press_origin()
-                    .zip(input.pointer.latest_pos())
-                    .map_or(0.0, |(origin, now)| (now - origin)[axis])
-            });
+            let travel = crate::common::drag::travel(&response)[axis];
             if travel.abs() > 0.0 {
                 if was_collapsed {
                     state.expanded = true;
