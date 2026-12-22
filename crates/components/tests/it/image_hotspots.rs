@@ -277,3 +277,53 @@ fn zoom_keys_work_on_a_focused_hotspot() {
             .is_focused()
     );
 }
+
+// RC-IMAGE-HOTSPOTS-1.2: the wheel scrolls the zoomed image to its edge, then the page around it.
+#[test]
+fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 420.0))
+        .build_ui_state(
+            |ui, scrolled: &mut egui::Vec2| {
+                ui.ctx().add_image_loader(Arc::new(TestImages));
+                let mut zoom = 300.0;
+                let page = egui::ScrollArea::both().show(ui, |ui| {
+                    ui.set_width(1200.0);
+                    ImageHotspots::new("test://ok", "A test card", vec2(400.0, 200.0), &[])
+                        .label("Card")
+                        .zoom(&mut zoom)
+                        .show(ui);
+                    ui.allocate_space(vec2(1200.0, 2000.0));
+                });
+                *scrolled = page.state.offset();
+            },
+            egui::Vec2::ZERO,
+        );
+    harness.run();
+    let image = |harness: &Harness<'_, egui::Vec2>| {
+        let image = harness.get_by_role_and_label(Role::Image, "A test card");
+        image.rect().top() + harness.state().y
+    };
+    let start = image(&harness);
+    harness.event(egui::Event::PointerMoved(egui::pos2(300.0, 200.0)));
+    let mut wheel = |delta: egui::Vec2| {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        (image(&harness), *harness.state())
+    };
+    // 300% of 200 is 600 in a stage of 318: there is room for 282.
+    let (inner, page) = wheel(vec2(0.0, -200.0));
+    assert!((start - inner - 200.0).abs() < 1.0, "the image moved first");
+    assert!(page.length() < 0.5, "the page stayed: {page}");
+    let (inner, page) = wheel(vec2(0.0, -200.0));
+    assert!((start - inner - 282.0).abs() < 1.0, "to its edge: {inner}");
+    assert!((page.y - 118.0).abs() < 1.0, "the rest: {page}");
+    let (_, page) = wheel(vec2(0.0, -50.0));
+    assert!((page.y - 168.0).abs() < 1.0, "then the page: {page}");
+}

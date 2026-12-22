@@ -17,7 +17,7 @@ Markdown override (with Markdown), caller attributes and hook classes.
 - **1.2** The code shows exactly as given, in monospace at 0.9 of the body size with a 1.45 line
   height, `padding: 10px 12px`; the published text match query's hits are marked.
 - **1.3** Long lines do not wrap: code wider than its box scrolls sideways by the wheel (sideways,
-  or with Shift), a drag, or, once focused, the arrow keys, Home and End; only while it overflows
+  or with Shift; past its edge the wheel goes on to the page), a drag, or, once focused, the arrow keys, Home and End; only while it overflows
   it joins the tab order and shows the focus ring inset.
 - **1.4** `tokens` (the caller's, covering the code in order) or else the preset of `language`
   colours the code: keywords in the accent ink, strings and keys in the success tone, numbers and

@@ -20,7 +20,8 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
   hotspots has focus, `+` or `=` asks for the next level up and `-` the next level down. `.show_zoom_reset(true)` adds the reset
   button (100%). A canvas narrower or shorter than the viewport is centred on that axis; a larger
   one scrolls by dragging, the wheel and the arrow keys (40 px), and by the least that brings a
-  hotspot that gains focus into view. A new zoom keeps the point at the
+  hotspot that gains focus into view. The wheel scrolls the canvas to its edge, then the page
+  around the viewport. A new zoom keeps the point at the
   viewport's centre in place as far as the scroll bounds allow. With `.zooms_on_wheel(true)`, the
   wheel over the viewport steps the zoom one level a notch (small touchpad deltas add up to one),
   keeping the point under the pointer in place, and does not scroll.

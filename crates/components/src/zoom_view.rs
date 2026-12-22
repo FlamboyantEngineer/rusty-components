@@ -184,16 +184,12 @@ impl ZoomView<'_> {
                 requested = Some(level);
             }
         } else if response.contains_pointer() {
-            let room = (size - stage.size()).max(Vec2::ZERO);
+            // The view scrolls to its edge first; the page around it gets what is left.
             let delta = ui.input(|i| i.smooth_scroll_delta);
-            let mut used = Vec2::ZERO;
-            for axis in 0..2 {
-                if room[axis] > 0.0 {
-                    used[axis] = delta[axis];
-                }
-            }
+            let before = clamp(view.offset, size, stage.size());
+            view.offset = clamp(before - delta, size, stage.size());
+            let used = before - view.offset;
             if used != Vec2::ZERO {
-                view.offset -= used;
                 ui.ctx().input_mut(|i| i.smooth_scroll_delta -= used);
             }
         }
