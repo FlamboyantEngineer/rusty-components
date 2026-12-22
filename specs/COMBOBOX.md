@@ -36,8 +36,8 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   the icon comes 8 px before the label, the description sits under the label in the small muted
   type. The highlighted row takes the hover fill; the selected row's label takes the accent ink;
   a disabled row is faded and cannot be picked.
-- **2.2** `default_items` are filtered by the typed text (labels containing it, ignoring case;
-  sections left empty are dropped). `items` are shown as given, for a caller that filters them.
+- **2.2** `default_items` are filtered by the typed text (labels containing it, ignoring case and
+  accents; sections left empty are dropped). `items` are shown as given, for a caller that filters them.
   `input_value` holds the text outside the combobox.
 - **2.3** The list opens as the reader types (`MenuTrigger::Input`, the default), also on focus
   (`Focus`), or only on Arrow Down, Arrow Up and the button (`Manual`). It closes when focus

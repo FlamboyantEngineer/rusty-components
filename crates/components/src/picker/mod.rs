@@ -10,7 +10,7 @@ use egui::{
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
-use unicode_normalization::UnicodeNormalization as _;
+use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
 use crate::{
     Glyph, TextMatch, TextMatchQuery,
@@ -193,8 +193,8 @@ pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOp
     })
 }
 
-/// The entries whose option labels contain `text`, ignoring case; sections left empty are dropped
-/// (RC-COMBOBOX-2.2).
+/// The entries whose option labels contain `text`, ignoring case and accents; sections left empty
+/// are dropped (RC-COMBOBOX-2.2).
 pub fn filter_picker_entries(entries: &[PickerEntry], text: &str) -> Vec<PickerEntry> {
     filtered_entries(entries, text).into_owned()
 }
@@ -204,11 +204,11 @@ pub(crate) fn filtered_entries<'e>(
     entries: &'e [PickerEntry],
     text: &str,
 ) -> std::borrow::Cow<'e, [PickerEntry]> {
-    let needle = text.to_lowercase();
+    let needle = fold_base(text);
     if needle.is_empty() {
         return std::borrow::Cow::Borrowed(entries);
     }
-    let keeps = |option: &PickerOption| option.label.to_lowercase().contains(&needle);
+    let keeps = |option: &PickerOption| fold_base(&option.label).contains(&needle);
     keep_entries(entries, keeps).into()
 }
 
@@ -246,6 +246,24 @@ pub(crate) fn fold_case(text: &str) -> String {
     lower
         .nfc()
         .map(|c| if c == 'ς' { 'σ' } else { c })
+        .collect()
+}
+
+/// `text` folded for searching labels: case, accents and composition ignored, separators and spaces
+/// kept (React Aria's `contains` at the base sensitivity).
+fn fold_base(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let bare = text.nfd().filter(|c| !is_combining_mark(*c));
+    let lower = bare.collect::<String>().to_lowercase();
+    lower
+        .chars()
+        .map(|c| match c {
+            'ς' => 'σ',
+            'ı' => 'i',
+            _ => c,
+        })
         .collect()
 }
 

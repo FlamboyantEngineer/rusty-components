@@ -9,6 +9,7 @@ use egui_kittest::{
 use rusty_components::{
     Combobox, ComboboxChangeReason, ComboboxField, ComboboxInputChangeReason,
     ComboboxOpenChangeReason, PickerEntry, PickerOption, PickerSection, ValidationStatus,
+    filter_picker_entries,
 };
 
 fn fruits() -> Vec<PickerOption> {
@@ -444,4 +445,26 @@ fn inline_completion_adds_the_rest_of_the_label() {
         type_into(&mut harness, typed);
         assert_eq!(harness.state().text, text, "{typed:?} over {label}");
     }
+}
+
+// RC-COMBOBOX-2.2: plain letters find accented labels, however either is composed; separators
+// count as typed.
+#[test]
+fn typing_ignores_accents() {
+    let labels = ["José", "Jose\u{301}phine", "Top-level"];
+    let finds = |text: &str| -> Vec<String> {
+        let entries = labels.map(|label| PickerOption::new(label, label).into());
+        filter_picker_entries(&entries, text)
+            .iter()
+            .map(|entry| match entry {
+                PickerEntry::Option(option) => option.id.clone(),
+                PickerEntry::Section(section) => section.id.clone(),
+            })
+            .collect()
+    };
+    for text in ["jose", "JOSÉ", "jose\u{301}"] {
+        assert_eq!(finds(text), labels[..2], "{text}");
+    }
+    assert_eq!(finds("top-"), ["Top-level"]);
+    assert_eq!(finds("top level"), Vec::<String>::new());
 }
