@@ -262,9 +262,7 @@ impl<'a> MediaViewer<'a> {
         }
         // RC-MEDIA-VIEWER-2.3: another item shows afresh.
         if memory.shown.as_deref() != Some(item.id.as_str()) {
-            if let Some(old) = &memory.shown {
-                zoom_view::forget(ctx, self.id.with(("view", old)));
-            }
+            zoom_view::forget(ctx, self.id.with("view"));
             memory.shown = Some(item.id.clone());
             memory.turns = 0;
             memory.zoom = self.default_zoom;
@@ -290,7 +288,8 @@ impl<'a> MediaViewer<'a> {
         // The image's status is known only once the stage drew it: use last frame's for the header.
         let ready_id = self.id.with("ready");
         let ready = item.is_image() && ctx.data(|d| d.get_temp::<bool>(ready_id)).unwrap_or(false);
-        let view_id = self.id.with(("view", &item.id));
+        // One stage for every item, so the focus it holds stays with it when another item shows.
+        let view_id = self.id.with("view");
         let viewport = zoom_view::viewport_id(view_id);
         let count = items.len();
 
@@ -443,13 +442,14 @@ impl<'a> MediaViewer<'a> {
             .memory(egui::Memory::focused)
             .is_some_and(|focused| egui::TextEdit::load_state(ctx, focused).is_some());
         if !typing {
-            ctx.input_mut(|input| {
+            let moved = ctx.input_mut(|input| {
                 let none = Modifiers::NONE;
                 // `consume_key` lets Shift and Alt pass; Alt+Left is "back" in a browser.
                 let plain = input.modifiers.is_none();
                 if !plain && !input.modifiers.shift_only() {
-                    return;
+                    return false;
                 }
+                let mut moved = true;
                 if plain
                     && (input.consume_key(none, Key::PageUp)
                         || input.consume_key(none, Key::ArrowLeft))
@@ -460,6 +460,8 @@ impl<'a> MediaViewer<'a> {
                         || input.consume_key(none, Key::ArrowRight))
                 {
                     target.set((index + 1 < count).then_some(index + 1));
+                } else {
+                    moved = false;
                 }
                 let up = input.consume_key(none, Key::Plus)
                     || input.consume_key(Modifiers::SHIFT, Key::Plus)
@@ -471,7 +473,12 @@ impl<'a> MediaViewer<'a> {
                 {
                     ask(level);
                 }
+                moved
             });
+            if moved {
+                // egui read the arrows before this pass and would move the focus with them too.
+                ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            }
         }
 
         out.closed = response.closed.is_some();
@@ -494,15 +501,15 @@ impl<'a> MediaViewer<'a> {
             && next != index
             && let Some(moved) = items.get(next)
         {
-            // RC-MEDIA-VIEWER-3.1: focus in the replaced rendering moves to the viewport.
-            if ctx
-                .memory(egui::Memory::focused)
-                .is_some_and(|focused| focused != viewport)
-                && !item.is_image()
+            // RC-MEDIA-VIEWER-3.1: focus in what the stage showed (a rendering, Retry) moves to the
+            // viewport.
+            let rect_of = |id: Id| ctx.read_response(id).map(|response| response.rect);
+            if let Some(focused) = ctx.memory(egui::Memory::focused)
+                && focused != viewport
+                && let (Some(stage), Some(part)) = (rect_of(viewport), rect_of(focused))
+                && stage.contains(part.center())
             {
-                ctx.memory_mut(|m| {
-                    m.request_focus(zoom_view::viewport_id(self.id.with(("view", &moved.id))));
-                });
+                ctx.memory_mut(|m| m.request_focus(viewport));
             }
             out.selected = Some(moved.id.clone());
             if let Some(selected) = self.selected {
@@ -633,6 +640,7 @@ fn image_stage(
         label,
         border: false,
         zoom_keys: status == MediaStatus::Loaded,
+        focus_within: false,
     }
     .show(ui, |ui, canvas| {
         if let Some(texture) = &texture {
@@ -724,7 +732,7 @@ fn file_stage(
     let mut child = ui.new_child(
         UiBuilder::new()
             .max_rect(rect)
-            .id_salt(view_id.with("content"))
+            .id_salt(view_id.with(("content", &item.id)))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect.intersect(ui.clip_rect()));

@@ -18,10 +18,13 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
   natural size (`natural`, in pixels); the zoom scales that fit. The zoom is the caller's
   (`.zoom(&mut f64)`) or the widget's own from 100%, which also shows for a zoom
   that is not finite and above 0, and every request shows in `zoom_requested`.
-  The zoom control steps through `DEFAULT_ZOOM_LEVELS`; inside the focused viewport `+` or `=`
-  asks for the next level up and `-` the next level down. `.show_zoom_reset(true)` adds the reset
+  The zoom control steps through `DEFAULT_ZOOM_LEVELS`; while the viewport or one of its
+  hotspots has focus, `+` or `=` asks for the next level up and `-` the next level down.
+  `.show_zoom_reset(true)` adds the reset
   button (100%). A canvas narrower or shorter than the viewport is centred on that axis; a larger
-  one scrolls by dragging, the wheel and the arrow keys (40 px). A new zoom keeps the point at the
+  one scrolls by dragging, the wheel and the arrow keys (40 px), and by the least that brings a
+  hotspot that gains focus into view. The wheel scrolls the canvas to its edge, then the page
+  around the viewport. A new zoom keeps the point at the
   viewport's centre in place as far as the scroll bounds allow. With `.zooms_on_wheel(true)`, the
   wheel over the viewport steps the zoom one level a notch (small touchpad deltas add up to one,
   a change of direction starting afresh), as do a pinch and the wheel with Ctrl or Cmd,

@@ -393,3 +393,95 @@ fn rc_annotation_layer_1_5_an_anchor_clipped_out_of_view_draws_no_mark_but_keeps
     assert_eq!(harness.state().marks, 0);
     assert!(harness.query_by_label("Note h").is_some());
 }
+
+/// Six annotations 60 apart in a layer that scrolls in an area 200 tall, with a button under it.
+fn scrolled(presentation: AnnotationPresentation) -> Harness<'static, Review> {
+    Harness::builder()
+        .with_size(vec2(700.0, 500.0))
+        .build_ui_state(
+            |ui, review: &mut Review| {
+                egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        AnnotationLayer::new("scrolled", &review.annotations)
+                            .current(&mut review.current)
+                            .show_with_margin(
+                                ui,
+                                AnnotationMargin::new().presentation(review.presentation),
+                                |ui, _| ui.allocate_space(vec2(300.0, 600.0)),
+                                |ui, annotation, _| {
+                                    ui.label(format!("Note {}", annotation.id));
+                                },
+                            );
+                    });
+                let _ = ui.add_sized(vec2(650.0, 200.0), egui::Button::new("Send"));
+            },
+            Review {
+                annotations: (0..6)
+                    .map(|index| {
+                        let top = 60.0 * index as f32;
+                        Annotation::rects(
+                            format!("a{index}"),
+                            [Rect::from_min_size(pos2(0.0, top), vec2(200.0, 20.0))],
+                        )
+                    })
+                    .collect(),
+                presentation,
+                ..review()
+            },
+        )
+}
+
+#[test]
+fn rc_annotation_layer_1_5_a_press_under_the_scroll_area_reaches_no_mark_scrolled_out_of_it() {
+    let mut harness = scrolled(AnnotationPresentation::Cards);
+    harness.run();
+    // The mark of "a4" would be here if the area were taller.
+    click_at(&mut harness, pos2(60.0, 8.0 + 250.0));
+    assert_eq!(harness.state().current, None);
+    click_at(&mut harness, pos2(60.0, 8.0 + 130.0));
+    assert_eq!(harness.state().current.as_deref(), Some("a2"));
+}
+
+#[test]
+fn rc_annotation_layer_2_11_a_press_under_the_scroll_area_reaches_no_card_scrolled_out_of_it() {
+    let mut harness = scrolled(AnnotationPresentation::Cards);
+    harness.run();
+    let shown = harness.get_by_label("Note a2").rect().center();
+    // Every place on the button, some of them over cards of the taller content.
+    for y in (212..400).step_by(6) {
+        click_at(&mut harness, pos2(shown.x, y as f32));
+        assert_eq!(harness.state().current, None, "at {y}");
+    }
+    click_at(&mut harness, shown);
+    assert_eq!(harness.state().current.as_deref(), Some("a2"));
+}
+
+#[test]
+fn rc_annotation_layer_2_4_arrow_keys_scroll_to_the_entry_they_focus() {
+    for presentation in [AnnotationPresentation::Cards, AnnotationPresentation::Icons] {
+        let mut harness = scrolled(presentation);
+        harness.run();
+        harness.key_press(Key::Tab);
+        harness.run();
+        let entry = |index: usize| match presentation {
+            AnnotationPresentation::Cards => format!("Note a{index}"),
+            AnnotationPresentation::Icons => format!("Annotation {} of 6", index + 1),
+        };
+        for index in [1, 2, 3, 4, 5, 0] {
+            harness.key_press(if index == 0 {
+                Key::Home
+            } else {
+                Key::ArrowDown
+            });
+            harness.run();
+            assert_eq!(harness.state().current, Some(format!("a{index}")));
+            let rect = harness.get_by_label(&entry(index)).rect();
+            assert!(
+                rect.top() >= 7.0 && rect.bottom() <= 209.0,
+                "{presentation:?} {index} at {rect:?}"
+            );
+        }
+    }
+}

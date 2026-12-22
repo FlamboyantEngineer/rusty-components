@@ -34,14 +34,21 @@ pub(crate) fn scroll_sideways(ui: &Ui, scroller: &Response, scroll_id: Id, max_o
     }
     if scroller.hovered() {
         let delta = ui.input(|input| input.smooth_scroll_delta);
-        let sideways = if delta.x.abs() > 0.0 {
-            delta.x
+        // The axis of the wheel that scrolls sideways: down, too, while Shift is held.
+        let axis = if delta.x.abs() > 0.0 {
+            Some(0)
         } else if ui.input(|input| input.modifiers.shift) {
-            delta.y
+            Some(1)
         } else {
-            0.0
+            None
         };
-        offset -= sideways;
+        if let Some(axis) = axis {
+            // The content scrolls to its edge first; the page around it gets what is left.
+            let before = offset.clamp(0.0, max_offset);
+            offset = (before - delta[axis]).clamp(0.0, max_offset);
+            let used = before - offset;
+            ui.input_mut(|input| input.smooth_scroll_delta[axis] -= used);
+        }
     }
     offset = offset.clamp(0.0, max_offset);
     ui.data_mut(|data| data.insert_temp(scroll_id, offset));

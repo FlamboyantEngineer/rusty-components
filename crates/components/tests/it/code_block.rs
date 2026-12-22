@@ -193,3 +193,55 @@ fn tokens_of_earlier_code_show_the_code_whole() {
     });
     assert!(shown);
 }
+
+// RC-CODE-BLOCK-1.3: a sideways wheel scrolls the code to its end, then the page around it.
+#[test]
+fn a_sideways_wheel_moves_the_code_before_the_page() {
+    for shift in [false, true] {
+        let code = "x".repeat(60);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(420.0, 200.0))
+            .build_ui_state(
+                move |ui, scrolled: &mut egui::Vec2| {
+                    let page = egui::ScrollArea::both().show(ui, |ui| {
+                        ui.scope(|ui| {
+                            ui.set_max_width(300.0);
+                            CodeBlock::new(&code).show(ui);
+                        });
+                        ui.allocate_space(egui::vec2(1200.0, 900.0));
+                    });
+                    *scrolled = page.state.clamped_offset();
+                },
+                egui::Vec2::ZERO,
+            );
+        harness.run();
+        let at = harness
+            .get_by_role_and_label(Role::Label, &"x".repeat(60))
+            .rect()
+            .center();
+        harness.event(egui::Event::PointerMoved(at));
+        let mut wheel = |by: f32| {
+            let (delta, modifiers) = if shift {
+                (egui::vec2(0.0, by), egui::Modifiers::SHIFT)
+            } else {
+                (egui::vec2(by, 0.0), egui::Modifiers::NONE)
+            };
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers,
+            });
+            harness.run();
+            *harness.state()
+        };
+        let page = wheel(-40.0);
+        assert!(page.length() < 0.5, "the page stayed: {page}, {shift}");
+        let page = wheel(-600.0);
+        assert!(page.x > 100.0 && page.x < 600.0, "the rest: {page}");
+        let after = wheel(-50.0);
+        assert!((after.x - page.x - 50.0).abs() < 1.0, "then it all");
+        assert!(after.y < 0.5, "never down: {after}");
+    }
+}

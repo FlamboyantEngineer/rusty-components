@@ -30,12 +30,13 @@ adds at once).
   "No nodes" in its middle.
 - **1.2** Each node draws, in the order of the nodes, at its position with its size (160 by 48
   points by default), as a `--ref-raised` box with a `--ref-border-strong` outline, its content
-  from `node_content(ui, node, state)` or else its label truncated to one line.
+  from `node_content(ui, node, state)` or else its label truncated to one line. A stored position
+  that is not finite counts as 0, and a size that is not finite and above 0 as the default.
 - **1.3** `bare_nodes(true)` leaves the node boxes to `node_content`, which gets the node's
   screen box and the visible viewport in `DiagramNodeState` (to draw marks beside the box);
   `default_view` chooses the view shown at first while the canvas holds it.
 - **1.4** Each port is a mark centred on its node's side at its `position` along it (0.5 by
-  default). In edit mode it is a button named "<node label>, <port label>".
+  default, and where the stored one is not finite). In edit mode it is a button named "<node label>, <port label>".
 
 ## RC-DIAGRAM-CANVAS-2 Edges
 
@@ -61,7 +62,9 @@ adds at once).
 
 - **3.1** The view (`DiagramViewport { x, y, zoom }`: the pan in points and the zoom in
   percent) is `viewport` (owned) or held from `default_viewport`; `viewport_changed` reports a
-  change. Dragging the background pans; so does the wheel without a modifier.
+  change. A view that comes in with a pan that is not finite is taken at 0, with a zoom that is not
+  finite at 100%, and with a zoom beyond its limits (3.2) at the nearest one; the owner gets the
+  view used. Dragging the background pans; so does the wheel without a modifier.
 - **3.2** The wheel with Ctrl or Command zooms around the pointer; the zoom control (with a reset
   to 100% given `zoom_reset`) and `+` and `-` on a focused node step its levels around the
   middle of the view. The zoom stays between 25% and 400%.
@@ -69,7 +72,8 @@ adds at once).
   every node with 24 points around them, zoomed as far as fits but never above 100%, in whole
   percents rounded down (the reference shows the fraction; the zoom control shows the value
   unrounded). Without a view the canvas fits once it knows its size.
-- **3.4** A node that gains focus pans the view the least that brings it 16 points inside.
+- **3.4** A node that gains focus, or that the keyboard moves, pans the view the least that brings
+  it 16 points inside.
 - **3.5** Unless `minimap(false)`, the viewport shows a minimap in its bottom right corner
   on a `--ref-surface` ground drawing every node (selected ones in `--ref-accent`) and the part in view; pressing or dragging
   on it centres the view there.
@@ -86,12 +90,14 @@ adds at once).
 - **4.2** In `Multiple`, a Shift drag on the background draws a marquee (`--ref-accent` outline
   over a `--ref-selected` fill) and selects the nodes it touches on release.
 - **4.3** With `editing(true)`, dragging a node moves it (with the selection when it is
-  selected), snapping to multiples of `grid_size` (10 by default, also for one that is not finite; 0 turns snapping off). The
+  selected), snapping to multiples of `grid_size` (10 by default, also for one that is not finite;
+  0 turns snapping off): the
+  dragged node snaps and the others move by the same amount, so they keep their distances. The
   moved nodes preview their place while dragged and are written on release, which announces
-  "<label> moved" or "<n> nodes moved". Leaving edit mode, the outline, or the dragged node
+  "<label> moved" or "<n> nodes moved"; a drag that ends where it began moves nothing. Leaving edit mode, the outline, or the dragged node
   leaving the nodes gives the move up.
 - **4.4** In edit mode an arrow key on a focused node moves it (with the selection holding it)
-  one grid step, five with Shift, and announces the move.
+  one grid step, five with Shift, snapped as in 4.3, and announces the move.
 - **4.5** In edit mode Delete or Backspace on a focused node removes it, or the whole selection
   when it is selected (edges included), with every edge touching a removed node, announces
   "<n> items removed", and focuses the next node left, else the previous one. After a press on
@@ -101,7 +107,8 @@ adds at once).
 
 - **5.1** In edit mode dragging from a port draws a preview edge to the pointer; releasing over
   a port or a node reports `connected` (`DiagramConnection { source, source_port, target,
-  target_port }`) and announces "Connected <source> to <target>"; releasing elsewhere gives it up.
+  target_port }`) and announces "Connected <source> to <target>"; releasing elsewhere, or back on
+  the port it started from, gives it up and announces "Connection cancelled".
 - **5.2** Pressing a port starts a connection and announces it; Enter on a focused node, or
   pressing another port, ends it there; pressing the same port again, Escape (from a node or port
   that held focus, which egui takes away before the pass), or a press on the background gives it

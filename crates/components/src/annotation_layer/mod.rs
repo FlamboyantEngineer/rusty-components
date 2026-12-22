@@ -337,6 +337,8 @@ impl<'a> AnnotationLayer<'a> {
         });
         if let Some(pos) = clicked
             && content_area.contains(pos)
+            // Not one scrolled out of the area around the layer.
+            && ui.clip_rect().contains(pos)
             && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
             && let Some(hit) = find_annotation_at(&anchors, pos - top_left.to_vec2())
         {

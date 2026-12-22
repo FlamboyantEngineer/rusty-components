@@ -752,3 +752,19 @@ fn a_step_the_owner_refuses_leaves_the_focused_day_and_focus() {
     harness.run();
     assert!(event_focused(&harness, "Today"));
 }
+
+#[test]
+fn a_time_past_the_day_is_its_last_minute() {
+    // RC-CALENDAR-VIEW-2.1
+    for (hour, minute) in [
+        (24, 0),
+        (23, 90),
+        (u32::MAX, 0),
+        (71_582_789, 0),
+        (0, u32::MAX),
+        (u32::MAX, u32::MAX),
+    ] {
+        let time = at("2026-03-02", hour, minute);
+        assert_eq!(time.minute, 1439, "{hour}:{minute}");
+    }
+}

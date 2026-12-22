@@ -2256,3 +2256,27 @@ fn stands_in_its_place_from_the_first_frame() {
         }),
     );
 }
+
+#[test]
+fn a_table_pages_through_the_largest_row_count() {
+    // RC-TABLE-10.1, 10.2
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut TableState| {
+                let rows = fruit();
+                let columns = columns();
+                Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                    .page_size(1)
+                    .row_count(usize::MAX)
+                    .show(ui, state);
+            },
+            TableState {
+                page: usize::MAX,
+                ..TableState::default()
+            },
+        );
+    harness.run();
+    assert_eq!(harness.state().page, usize::MAX);
+    harness.get_by_label(&format!("Page {}", usize::MAX));
+}
