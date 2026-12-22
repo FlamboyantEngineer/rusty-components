@@ -22,7 +22,9 @@ Not ported: form values, undo and the field menu, pen pressure, keyboard drawing
 - **1.2** A primary press in the area starts a stroke; moving adds points at least 1.5 units apart,
   joined by quadratic curves through their midpoints; the release ends it, adds it to the drawing
   and commits. A press without movement draws a dot. Strokes are 2.5 px wide in the text color.
-- **1.3** Coordinates are rounded to one decimal in the signature space.
+- **1.3** Coordinates are rounded to one decimal in the signature space. A stored drawing keeps
+  its own space, stretched over the whole area whatever its shape, so new strokes appear under the
+  pen; one whose width or height is not a finite number above 0 is taken in the 600 by 200 space.
 - **1.4** A read-only or disabled pad draws its strokes but takes none; becoming locked during a
   stroke abandons it.
 - **1.5** `format_signature_svg` writes a drawing as a standalone SVG document in the signature

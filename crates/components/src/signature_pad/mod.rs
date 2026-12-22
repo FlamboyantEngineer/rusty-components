@@ -550,7 +550,8 @@ fn draw_mode(
     } else {
         theme.muted()
     };
-    let scale = rect.width() / space_width;
+    // The drawing is stretched over the area (`preserveAspectRatio="none"`), as `to_space` reads it.
+    let scale = vec2(rect.width() / space_width, rect.height() / space_height);
     let painter = ui.painter_at(rect);
     let mut paths: Vec<&str> = drawing_now
         .as_ref()

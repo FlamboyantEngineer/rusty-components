@@ -370,6 +370,26 @@ fn in_area(harness: &Harness<'_, PadState>, x: f32, y: f32) -> Pos2 {
     area.rect().min + vec2(x, y)
 }
 
+/// The points of the last signature stroke painted, in pixels from the area's top left corner.
+fn painted_stroke(harness: &Harness<'_, PadState>) -> Vec<Pos2> {
+    let origin = in_area(harness, 0.0, 0.0);
+    harness
+        .output()
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Path(path) if (path.stroke.width - 2.5).abs() < f32::EPSILON => Some(
+                path.points
+                    .iter()
+                    .map(|at| (*at - origin).to_pos2())
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .expect("a painted stroke")
+}
+
 #[test]
 fn a_stored_drawing_without_a_usable_space_takes_strokes_in_the_default_one() {
     // RC-SIGNATURE-PAD-1.3
@@ -392,5 +412,31 @@ fn a_stored_drawing_without_a_usable_space_takes_strokes_in_the_default_one() {
             Some(drawn(600.0, 200.0, &["M1 1 L20 20", "M300 100 L300 100"])),
             "{width} by {height}"
         );
+    }
+}
+
+#[test]
+fn a_drawing_of_another_shape_is_stretched_over_the_area_and_strokes_follow_the_pen() {
+    // RC-SIGNATURE-PAD-1.3
+    for (width, height) in [(400.0, 200.0), (200.0, 200.0), (600.0, 100.0)] {
+        let corner = format!("M0 0 L{width} {height}");
+        let mut harness = pad(PadState {
+            value: Some(drawn(width, height, &[&corner])),
+            ..PadState::default()
+        });
+        harness.run();
+        let area = harness
+            .get_by_role_and_label(Role::Image, "Signature")
+            .rect();
+        let stored = painted_stroke(&harness);
+        let end = stored[stored.len() - 1];
+        assert!(end.distance(area.size().to_pos2()) < 0.1, "ends at {end}");
+
+        stroke(&mut harness, &[(0.3, 0.5), (0.7, 0.9)]);
+        let new = painted_stroke(&harness);
+        let (from, to) = (new[0], new[new.len() - 1]);
+        let pen = |x: f32, y: f32| pos2(area.width() * x, area.height() * y);
+        assert!(from.distance(pen(0.3, 0.5)) < 0.1, "starts at {from}");
+        assert!(to.distance(pen(0.7, 0.9)) < 0.1, "ends at {to}");
     }
 }
