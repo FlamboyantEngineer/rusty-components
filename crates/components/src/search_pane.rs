@@ -11,6 +11,7 @@ use egui::{
     accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::{
@@ -977,42 +978,44 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
     galley(ui, text, font.clone()).size().x
 }
 
-/// The most of `text` from its start that fits `width` with an ellipsis after it.
+/// The most of `text` from its start that fits `width` with an ellipsis after it, cut
+/// between letters.
 fn fit_end(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
     if text_width(ui, text, font) <= width {
         return text.to_owned();
     }
-    let chars: Vec<char> = text.chars().collect();
-    let (mut low, mut high) = (0, chars.len());
+    let letters: Vec<&str> = text.graphemes(true).collect();
+    let (mut low, mut high) = (0, letters.len());
     while low < high {
         let mid = (low + high).div_ceil(2);
-        let candidate: String = chars[..mid].iter().collect::<String>() + "…";
+        let candidate: String = letters[..mid].concat() + "…";
         if text_width(ui, &candidate, font) <= width {
             low = mid;
         } else {
             high = mid - 1;
         }
     }
-    chars[..low].iter().collect::<String>() + "…"
+    letters[..low].concat() + "…"
 }
 
-/// The most of `text` from its end that fits `width` with an ellipsis before it.
+/// The most of `text` from its end that fits `width` with an ellipsis before it, cut
+/// between letters.
 fn fit_start(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
     if text_width(ui, text, font) <= width {
         return text.to_owned();
     }
-    let chars: Vec<char> = text.chars().collect();
-    let (mut low, mut high) = (0, chars.len());
+    let letters: Vec<&str> = text.graphemes(true).collect();
+    let (mut low, mut high) = (0, letters.len());
     while low < high {
         let mid = (low + high).div_ceil(2);
-        let candidate = String::from("…") + &chars[chars.len() - mid..].iter().collect::<String>();
+        let candidate = String::from("…") + &letters[letters.len() - mid..].concat();
         if text_width(ui, &candidate, font) <= width {
             low = mid;
         } else {
             high = mid - 1;
         }
     }
-    String::from("…") + &chars[chars.len() - low..].iter().collect::<String>()
+    String::from("…") + &letters[letters.len() - low..].concat()
 }
 
 /// A result's first line: its label, its description and, when it cannot be replaced, a mark.
@@ -1187,6 +1190,25 @@ fn paint_snippet(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-SEARCH-PANE-3.1: text cut to its room keeps an accent with its letter.
+    #[test]
+    fn text_is_cut_between_letters() {
+        egui::__run_test_ui(|ui| {
+            let font = FontId::default();
+            let text = "e\u{301}".repeat(20);
+            for width in 10..100 {
+                for cut in [
+                    fit_end(ui, &text, &font, width as f32),
+                    fit_start(ui, &text, &font, width as f32),
+                ] {
+                    let kept = cut.trim_matches('…');
+                    assert_eq!(kept.chars().count() % 2, 0, "{cut} in {width}");
+                    assert!(kept.is_empty() || kept.starts_with('e'), "{cut} in {width}");
+                }
+            }
+        });
+    }
 
     #[test]
     fn resolves_what_the_pane_shows() {

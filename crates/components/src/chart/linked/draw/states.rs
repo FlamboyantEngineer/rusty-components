@@ -4,12 +4,18 @@ use std::borrow::Cow;
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
 use rusty_theme::{Theme, Weight};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::super::channel::{LinkedChannel, Sample};
 use super::super::state::{Radix, SampleShape, StateStyle, States};
 use crate::chart::series_color;
 use crate::chart::viewport::Axis;
 use crate::common::galley;
+
+/// A name's first letter with its marks, or its first emoji whole.
+fn first_letter(name: &str) -> Option<&str> {
+    name.graphemes(true).next()
+}
 
 /// A run of one state: from its first sample to the next state's first sample.
 struct Run {
@@ -235,9 +241,9 @@ fn segments(
         let fits = |text: &std::sync::Arc<egui::Galley>| text.size().x + pad <= width;
         let mut text = galley(ui, &*label, font.clone());
         if !fits(&text)
-            && let Some(first) = label.chars().next()
+            && let Some(first) = first_letter(&label)
         {
-            text = galley(ui, first.to_string(), font.clone());
+            text = galley(ui, first, font.clone());
         }
         if fits(&text) {
             // Centred in what is visible of the segment, so a long run keeps its name in view.
@@ -363,6 +369,18 @@ mod tests {
     use super::*;
     use crate::chart::linked::BusValue;
     use crate::chart::viewport::AxisScale;
+
+    // RC-CHART-17.3: a name too long for its run shortens to its first letter, whole.
+    #[test]
+    fn a_name_shortens_to_a_whole_letter() {
+        assert_eq!(first_letter("ACK"), Some("A"));
+        assert_eq!(first_letter("e\u{301}tat"), Some("e\u{301}"));
+        assert_eq!(
+            first_letter("\u{1f1e9}\u{1f1ea} up"),
+            Some("\u{1f1e9}\u{1f1ea}")
+        );
+        assert_eq!(first_letter(""), None);
+    }
 
     // RC-CHART-17.7: a bus lane zoomed out draws a line a pixel column, not one a sample.
     #[test]

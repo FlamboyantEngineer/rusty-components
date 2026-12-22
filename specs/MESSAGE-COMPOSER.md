@@ -28,7 +28,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **1.1** Text box: a framed composer (6 px padding, the field's fill, border and focus ring
   while its text box has focus) holding a multi-line text box named by `label` ("Message" by
   default) with `placeholder`, controlled by `value` or starting at `default_value`, holding at
-  most `max_length` characters. It grows from `min_rows` (1) to `max_rows` (8) rows, then
+  most `max_length` characters (an insertion past them is cut between letters, or left out when
+  none fits). It grows from `min_rows` (1) to `max_rows` (8) rows, then
   scrolls.
 - **1.2** Sending: the send button (a primary icon button with the paper airplane, named "Send")
   and the `send` chords report `submitted` with the text; once the host accepts it, the composer

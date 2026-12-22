@@ -48,7 +48,7 @@ offsets into the source, on character boundaries.
   characters before and 80 after the match, writes white space runs as one space, cuts a word too
   long between graphemes and flags omitted text. The match draws on the highlight; a narrow row
   gives up the leading context from its start first (keeping 1.5 em of it), then the context
-  after from its end, keeps the near words up to 60 % and shows muted ellipses where text is
+  after from its end, both between letters, keeps the near words up to 60 % and shows muted ellipses where text is
   left out.
 - **3.2** One row is the Tab stop: the focused one, else the current one, else the page's first.
   Up and Down move focus, Home and End reach the page's ends; a press, Enter or Space makes the
