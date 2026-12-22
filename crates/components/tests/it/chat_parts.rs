@@ -471,3 +471,24 @@ fn a_message_of_heavy_math_typesets_over_passes() {
     }
     assert_eq!(typeset(&harness), 40);
 }
+
+// RC-MATH-PREVIEW-1.6: a negative space never draws inline math outside its message.
+#[test]
+fn inline_math_stays_inside_its_message() {
+    let mut harness = harness(host(vec![ChatPart::text(
+        r"see $\kern-10em\text{FAKE}$ here",
+    )]));
+    harness.run();
+    let shapes = &harness.output().shapes;
+    let drawn = |text: &str| {
+        shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
+                Some((shape.pos.x, clipped.clip_rect))
+            }
+            _ => None,
+        })
+    };
+    let (start, _) = drawn("see").expect("the message is drawn");
+    let (_, clip) = drawn("FAKE").expect("the math is drawn");
+    assert!(clip.left() >= start - 3.0, "{clip:?} from {start}");
+}

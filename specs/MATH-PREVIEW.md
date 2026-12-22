@@ -54,6 +54,10 @@ hook classes.
   platform can unwind, for any source the parser fails on. White space outside ASCII reads as a
   plain space.
 
+- **1.6** A length the source sets draws at most 50 em across and 10 em up or down, a fraction
+  rule at most 2 em thick, and `mathsize` at 0.1 to 5 times the size around the math. A negative
+  space goes back to the start of its row at most, and inline math draws inside its text only.
+
 ## RC-MATH-PREVIEW-2 Math field
 
 - **2.1** `MathField::new(label, &mut source)` is a text field (RC-TEXT-FIELD) whose small
