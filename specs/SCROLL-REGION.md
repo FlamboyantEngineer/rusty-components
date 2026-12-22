@@ -13,7 +13,8 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
   content that take no room (`Overlay`).
 - **1.3** The response reports the viewport, the content size, the offset and which axes overflow.
 - **1.4** `scroll_to(offset)` scrolls the region to `offset` that frame, as following a link or
-  restoring a position does.
+  restoring a position does. An offset past an end, or infinity, scrolls to that end, and the
+  region rests where a jump put it until the reader scrolls.
 
 ## RC-SCROLL-REGION-2 Overlay bars
 

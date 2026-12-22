@@ -513,6 +513,7 @@ impl ListView {
             #[allow(clippy::cast_precision_loss)] // Row counts stay far below 2^24.
             let row_top = index as f32 * self.row_height;
             if row_top < top || row_top + self.row_height > top + height {
+                crate::scroll_region::land_jump(ui);
                 area = area.vertical_scroll_offset((row_top - height / 2.0).max(0.0));
             }
         }

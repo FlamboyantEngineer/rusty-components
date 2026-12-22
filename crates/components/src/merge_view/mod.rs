@@ -350,6 +350,7 @@ impl<'a> MergeView<'a> {
             .max_height(240.0)
             .auto_shrink([false, true]);
         if let Some(offset) = memory.apply[0].take() {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset);
         }
         let output = scroll.show(ui, |ui| {
@@ -475,6 +476,7 @@ impl<'a> MergeView<'a> {
             .max_height(320.0)
             .auto_shrink([false, true]);
         if let Some(offset) = memory.apply[1].take() {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset);
         }
         let output = scroll.show(ui, |ui| {

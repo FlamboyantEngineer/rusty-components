@@ -2,6 +2,8 @@
 //! splits, docks, scroll regions, carousels and rails (`specs/CHOICE.md`, `specs/SPLIT.md`,
 //! `specs/SPLIT-TABS.md`, `specs/DOCK-PANEL.md`, `specs/SCROLL-REGION.md`, `specs/CAROUSEL.md`).
 
+use std::collections::BTreeSet;
+
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Ui, pos2, vec2};
 use egui_kittest::{
     Harness,
@@ -9,8 +11,9 @@ use egui_kittest::{
 };
 use rusty_components::{
     Button, DockPane, DockPanel, DockPosition, DropPosition, EditorStep, FileUpload,
-    FileUploadItem, FileUploadMove, Orientation, ScrollRegion, ScrollbarMode, SplitTabs,
-    SplitTabsNode, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, ZoomControl,
+    FileUploadItem, FileUploadMove, ListView, ListViewEntry, ListViewItem, Orientation,
+    ScrollRegion, ScrollbarMode, SplitTabs, SplitTabsNode, Step, StepColumn, StepListEditor, Steps,
+    TabMove, Tabs, ZoomControl,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -23,6 +26,7 @@ fn app<S: 'static>(
     let mut harness = Harness::builder()
         .with_size(vec2(width, height))
         .with_max_steps(200)
+        .with_step_dt(1.0 / 60.0)
         .build_ui_state(draw, state);
     harness.run_steps(3);
     harness
@@ -391,4 +395,52 @@ fn scroll_to_leaves_the_bottom_of_a_region_that_sticks() {
     harness.state_mut().lines = 90;
     harness.run_steps(5);
     assert!((harness.state().offset - harness.state().range).abs() < 1.0);
+}
+
+// RC-SCROLL-REGION-1.4: a jump past either end lands at that end and leaves the next jump alone.
+#[test]
+fn a_jump_past_the_end_leaves_the_next_jump_alone() {
+    for first in [1664.0, 2614.0, 1e6, -50.0, f32::INFINITY] {
+        let mut harness = log(|region| region);
+        harness.state_mut().jump = Some(first);
+        harness.run_steps(20);
+        let end = if first < 0.0 {
+            0.0
+        } else {
+            harness.state().range
+        };
+        assert!((harness.state().offset - end).abs() < 1.0, "to {first}");
+        harness.state_mut().jump = Some(200.0);
+        harness.run_steps(1);
+        for _ in 0..70 {
+            let offset = harness.state().offset;
+            assert!((offset - 200.0).abs() < 1.0, "after {first}: {offset}");
+            harness.run_steps(1);
+        }
+    }
+}
+
+// RC-LIST-ROW-3.6: a list that jumped to its last row holds still after the next jump.
+#[test]
+fn a_long_list_holds_still_after_a_jump() {
+    let mut harness = app(400.0, 400.0, None::<&str>, |ui, focus| {
+        let rows: Vec<ListViewEntry<'_>> = (0..200)
+            .map(|row| ListViewItem::new(format!("r{row}"), format!("row {row}")).into())
+            .collect();
+        let mut list = ListView::new("rows")
+            .virtualized(Some(true))
+            .max_height(300.0);
+        if let Some(key) = focus.take() {
+            list = list.focus_row(key);
+        }
+        list.show(ui, &rows, &mut BTreeSet::new(), |_, _| {});
+    });
+    *harness.state_mut() = Some("r199");
+    harness.run_steps(30);
+    *harness.state_mut() = Some("r100");
+    harness.run_steps(3);
+    let place = harness.get_by_label("row 100").rect().center().y;
+    harness.run_steps(60);
+    let later = harness.get_by_label("row 100").rect().center().y;
+    assert!((place - later).abs() < 1.0, "{place} -> {later}");
 }

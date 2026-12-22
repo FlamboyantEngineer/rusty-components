@@ -306,7 +306,10 @@ impl ScrollRegion {
         if let Some(width) = self.max_width {
             area = area.max_width(width);
         }
+        let kinetic = ui.spacing().scroll.kinetic;
         if let Some(offset) = self.jump.or(state.pending.take()) {
+            let offset = jump_offset(offset, state.offset.unwrap_or_default());
+            land_jump(ui);
             area = area.scroll_offset(offset);
             // egui keeps a region that sticks at its end until its own bar, the wheel or a finger
             // moves it, so a jump elsewhere lets go; it sticks again once it is back at the end.
@@ -315,6 +318,7 @@ impl ScrollRegion {
             }
         }
         let output = area.show(ui, |ui| content(ui));
+        ui.spacing_mut().scroll.kinetic = kinetic;
         let viewport = output.inner_rect;
         let content_size = output.content_size;
         let offset = output.state.clamped_offset();
@@ -537,6 +541,31 @@ impl ScrollRegion {
             bottom_reached,
         }
     }
+}
+
+/// Makes a scroll area shown next in `ui` land where its explicit offset puts it: an offset past
+/// the end stops at the end instead of springing back to it, and the speed left from a spring or
+/// a flick ends there. egui keeps that speed across an explicit offset, so it would carry the
+/// area away from this jump and from the next one.
+pub(crate) fn land_jump(ui: &mut Ui) {
+    let kinetic = &mut ui.spacing_mut().scroll.kinetic;
+    kinetic.rubber_band = false;
+    kinetic.decay_time = 0.0;
+}
+
+/// Where a jump to `asked` goes: never before the start, infinity to the end, and an axis that is
+/// not a number stays at `current`.
+fn jump_offset(asked: Vec2, current: Vec2) -> Vec2 {
+    // Further than any content reaches, and still exact to a pixel.
+    const FAR: f32 = 8_388_608.0;
+    let axis = |asked: f32, current: f32| {
+        if asked.is_nan() {
+            current
+        } else {
+            asked.clamp(0.0, FAR)
+        }
+    };
+    vec2(axis(asked.x, current.x), axis(asked.y, current.y))
 }
 
 fn scrollbar_info(response: &Response, axis: usize, value: f32, range: f32) {
