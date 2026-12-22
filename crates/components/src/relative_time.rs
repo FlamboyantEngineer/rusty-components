@@ -148,31 +148,94 @@ fn until_change(away: f64, future: bool, nearest: f64, farthest: f64) -> f64 {
     }
 }
 
+/// The clock a reader's days and times are read on.
+#[derive(Clone, Debug)]
+pub(crate) enum Clock {
+    /// The same number of seconds east of UTC at every instant.
+    Fixed(i64),
+    /// A time zone, whose offset is asked for each instant: summer and winter time differ.
+    #[cfg(any(feature = "conversation", feature = "data-views"))]
+    Zone(jiff::tz::TimeZone),
+}
+
+impl Clock {
+    /// Its seconds east of UTC at `instant` (seconds since 1970, UTC).
+    pub(crate) fn offset_at(&self, instant: i64) -> i64 {
+        match self {
+            Self::Fixed(offset) => {
+                let _ = instant;
+                *offset
+            }
+            #[cfg(any(feature = "conversation", feature = "data-views"))]
+            Self::Zone(zone) => jiff::Timestamp::from_second(instant)
+                .map_or(0, |at| i64::from(zone.to_offset(at).seconds())),
+        }
+    }
+
+    /// The instant the clock shows `local`, in seconds since 1970 on its face.
+    fn instant_of(&self, local: i64) -> i64 {
+        // The offset at the reading taken as UTC is right but near a change, which the second
+        // look settles.
+        let near = local - self.offset_at(local);
+        local - self.offset_at(near)
+    }
+}
+
 /// Reads `value` relative to `now` (seconds since 1970, UTC) on a clock `utc_offset` seconds
 /// east of UTC, in English words: within an hour in whole minutes (`Now` under a minute), within
 /// a day in rounded hours, within `fallback_after_days` calendar days in days (`Today`,
 /// `Yesterday`, `In 3 days`), farther as the absolute date. `None` for an unreadable value
 /// (RC-RELATIVE-TIME-1.2, RC-RELATIVE-TIME-1.3).
+///
+/// The offset counts for every instant, so in a place with summer time a value from the other
+/// half of the year reads an hour off; [`describe_relative_time_in`] takes the time zone.
 pub fn describe_relative_time(
     value: &str,
     now: f64,
     utc_offset: i64,
     fallback_after_days: i64,
 ) -> Option<RelativeDescription> {
+    describe_on(value, now, &Clock::Fixed(utc_offset), fallback_after_days)
+}
+
+/// [`describe_relative_time`] on the clock of `time_zone`, which gives each instant its own
+/// offset (RC-RELATIVE-TIME-1.1).
+#[cfg(any(feature = "conversation", feature = "data-views"))]
+pub fn describe_relative_time_in(
+    value: &str,
+    now: f64,
+    time_zone: &jiff::tz::TimeZone,
+    fallback_after_days: i64,
+) -> Option<RelativeDescription> {
+    describe_on(
+        value,
+        now,
+        &Clock::Zone(time_zone.clone()),
+        fallback_after_days,
+    )
+}
+
+/// [`describe_relative_time`] on any clock.
+pub(crate) fn describe_on(
+    value: &str,
+    now: f64,
+    reader: &Clock,
+    fallback_after_days: i64,
+) -> Option<RelativeDescription> {
     let value = parse(value)?;
-    let now_local = now.floor() as i64 + utc_offset;
+    let now_second = now.floor() as i64;
+    let now_local = now_second + reader.offset_at(now_second);
     let today = now_local.div_euclid(86_400);
     let (day, absolute, instant) = match value {
         Value::Date(date) => (date.days(), date.medium(), None),
         Value::DateTime { seconds, offset } => {
             // A value with an offset reads on the local day of its instant.
-            let local = if offset.is_some() {
-                seconds + utc_offset
+            let (local, utc) = if offset.is_some() {
+                (seconds + reader.offset_at(seconds), seconds)
             } else {
-                seconds
+                (seconds, reader.instant_of(seconds))
             };
             let date = Date::from_days(local.div_euclid(86_400));
-            let utc = local - utc_offset;
             (
                 date.days(),
                 format!("{}, {}", date.medium(), clock(local)),
@@ -238,7 +301,7 @@ pub fn describe_relative_time(
         }
     }
     let days = day - today;
-    let until_midnight = 86_400.0 - (now_local.rem_euclid(86_400)) as f64;
+    let until_midnight = (reader.instant_of((today + 1) * 86_400) - now_second) as f64;
     // A coming instant read in days, or as its date, reads in hours once it is near enough.
     let until_hours = instant
         .map(|instant| instant as f64 - now)
@@ -292,7 +355,7 @@ pub(crate) fn recase(text: &str, upper: bool) -> String {
 pub struct RelativeTime {
     value: String,
     now: f64,
-    utc_offset: i64,
+    clock: Clock,
     fallback_after_days: i64,
     placeholder: String,
     font_size: Option<f32>,
@@ -307,7 +370,7 @@ impl RelativeTime {
         Self {
             value: value.into(),
             now,
-            utc_offset: 0,
+            clock: Clock::Fixed(0),
             fallback_after_days: 7,
             placeholder: String::new(),
             font_size: None,
@@ -316,9 +379,18 @@ impl RelativeTime {
         }
     }
 
-    /// The local clock's offset east of UTC, in minutes; UTC by default.
+    /// The local clock's offset east of UTC, in minutes; UTC by default. It is one offset for
+    /// every value: [`RelativeTime::time_zone`] reads each in its own half of the year.
     pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.utc_offset = i64::from(minutes) * 60;
+        self.clock = Clock::Fixed(i64::from(minutes) * 60);
+        self
+    }
+
+    /// The reader's time zone, in place of a fixed offset, such as
+    /// `jiff::tz::TimeZone::system()` (RC-RELATIVE-TIME-1.1).
+    #[cfg(any(feature = "conversation", feature = "data-views"))]
+    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
+        self.clock = Clock::Zone(time_zone);
         self
     }
 
@@ -367,12 +439,7 @@ impl Widget for RelativeTime {
             .visuals()
             .override_text_color
             .unwrap_or_else(|| theme.text());
-        let description = describe_relative_time(
-            &self.value,
-            self.now,
-            self.utc_offset,
-            self.fallback_after_days,
-        );
+        let description = describe_on(&self.value, self.now, &self.clock, self.fallback_after_days);
         let words = match &description {
             Some(description) if description.relative => recase(&description.text, self.capitalize),
             Some(description) => description.text.clone(),

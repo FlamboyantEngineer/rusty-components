@@ -416,7 +416,7 @@ impl<'a> EmojiPicker<'a> {
         self
     }
 
-    /// Focuses the search field when the picker first shows (`autoFocus`).
+    /// Focuses the search field each time the picker comes to show (`autoFocus`).
     pub fn auto_focus(mut self, auto_focus: bool) -> Self {
         self.auto_focus = auto_focus;
         self

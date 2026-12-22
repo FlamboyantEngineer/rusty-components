@@ -38,7 +38,10 @@
 - **1.1** Values are ISO dates and date-times, with an offset (`±HH`, `±HHMM`, `±HH:MM`) or `Z`,
   or without one on the reader's clock (`utc_offset_minutes`), read against `now` (Unix
   seconds). Each clock part has two digits, seconds with an optional fraction, and
-  a bracketed zone name needs its offset beside it.
+  a bracketed zone name needs its offset beside it. The clock is `utc_offset_minutes`, one offset
+  for every value, so a time from the other half of the year reads an hour off where summer time
+  is kept; `time_zone` (`describe_relative_time_in`, with the `conversation` or `data-views`
+  feature) gives each instant its own offset.
 - **1.2** "Now" within a minute, minutes within an hour, rounded hours within a day, "Today",
   "Yesterday" and "Tomorrow" for dates, days within `fallback_after_days` (default 7), and past
   that the absolute date ("Oct 2, 2026, 4:45 PM").

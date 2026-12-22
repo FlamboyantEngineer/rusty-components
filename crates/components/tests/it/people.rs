@@ -340,3 +340,51 @@ fn offsets_and_clocks_are_read_strictly() {
         assert_eq!(words(value), None, "{value}");
     }
 }
+
+// RC-RELATIVE-TIME-1.1: a time zone gives each instant its own offset: a summer time read in
+// winter keeps its summer hour and day.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_time_zone_reads_each_half_of_the_year() {
+    use rusty_components::{
+        ChatConversation, ChatDateSeparator, ChatList, describe_relative_time_in,
+    };
+
+    let paris = jiff::tz::TimeZone::get("Europe/Paris").expect("a bundled zone");
+    let absolute = |value: &str| {
+        describe_relative_time_in(value, NOON, &paris, 7).map(|description| description.absolute)
+    };
+    assert_eq!(
+        absolute("2026-07-01T12:00:00Z").as_deref(),
+        Some("Jul 1, 2026, 2:00 PM")
+    );
+    assert_eq!(
+        absolute("2026-07-01T22:30:00Z").as_deref(),
+        Some("Jul 2, 2026, 12:30 AM")
+    );
+    assert_eq!(
+        absolute("2026-12-01T22:30:00Z").as_deref(),
+        Some("Dec 1, 2026, 11:30 PM")
+    );
+    // Without an offset a value is on the reader's own clock: 12:30 in Paris is 11:30 UTC.
+    assert_eq!(
+        describe_relative_time_in("2026-12-14T12:30:00", NOON, &paris, 7).map(|d| d.text),
+        Some("30 minutes ago".to_owned())
+    );
+    let mut harness = Harness::new_ui(move |ui| {
+        ui.add(RelativeTime::new("2026-07-01T22:30:00Z", NOON).time_zone(paris.clone()));
+        ui.add(ChatDateSeparator::new("2026-07-01T22:30:00Z", NOON).time_zone(paris.clone()));
+        let row = ChatConversation::new("a", "Harbour").time("2026-07-01T22:30:00Z");
+        ChatList::new("chats", &[row])
+            .now(NOON)
+            .time_zone(paris.clone())
+            .show(ui);
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "Jul 2, 2026, 12:30 AM");
+    harness.get_by_label("Thursday, July 2, 2026");
+    harness
+        .query_all_by_label_contains("Jul 2, 2026, 12:30 AM")
+        .find(|node| egui_kittest::kittest::NodeT::accesskit_node(node).role() == Role::Row)
+        .expect("the row reads its time");
+}
