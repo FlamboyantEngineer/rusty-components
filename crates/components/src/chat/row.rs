@@ -85,6 +85,11 @@ pub(super) fn draw(
         .time(message.created_at.as_str())
         .delivery_presentation(chat.display.delivery)
         .now(chat.now.unwrap_or_default())
+        // Its own instant's offset: daylight saving may differ between then and now.
+        .utc_offset_minutes(
+            crate::chat_transcript::chat_timestamp(&message.created_at, &chat.time_zone)
+                .map_or(0, |at| chat.offset_at(at)),
+        )
         .status(message.status)
         .awaiting_response(waiting)
         .edited(message.edited)

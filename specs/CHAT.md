@@ -43,7 +43,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   message of a group unless `shows_every_time`, `collapse_footer_time`, `variants` and
   `widths` for the reader's messages and everyone else's, and `streaming_caret` while a reply's
   latest part is text and no thinking line shows. Messages group by day (in `time_zone`) and
-  author, with the unread divider before `first_unread`.
+  author, with the unread divider before `first_unread`. A message's own time reads in
+  `time_zone` too, by the zone's offset when it was written. Without `now` no time reads as
+  relative and no day as Today or Yesterday.
 - **1.5** Parts: each message's parts draw with `ChatParts`, streaming while it streams, with
   the chat's text format, `expands_activity`, approvals, questions and Apply (only with
   `apply_code`, `onApplyCode`); the reader's open

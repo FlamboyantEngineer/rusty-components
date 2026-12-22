@@ -1498,6 +1498,39 @@ fn rc_chat_5_5_history_stays_put_at_a_fractional_scale() {
     }
 }
 
+
+/// A chat of `messages` in New York's time, without a composer.
+fn zoned(messages: Vec<ChatMessageData>) -> Harness<'static, Vec<ChatMessageData>> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            |ui, messages: &mut Vec<ChatMessageData>| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = people();
+                let zone = jiff::tz::TimeZone::get("America/New_York").expect("a known zone");
+                let _ = Chat::new("chat", messages, &participants, "me")
+                    .now(NOW + 30.0 * 86_400.0)
+                    .time_zone(zone)
+                    .show(ui);
+            },
+            messages,
+        )
+}
+
+// RC-CHAT-1.4: a message's time is read in the chat's zone at the message's own instant, as its
+// day is: standard time in March's first week, though the reader looks in daylight time.
+#[test]
+fn rc_chat_1_4_message_times_follow_the_time_zone() {
+    let mut harness = zoned(vec![message(
+        "m",
+        Some("ana"),
+        "2026-03-03T02:30:00Z",
+        "Late note",
+    )]);
+    harness.run_steps(4);
+    harness.get_by_label("Monday, March 2, 2026");
+    harness.get_by_role_and_label(Role::Article, "Ana Lopez, Active, Mar 2, 2026, 9:30 PM");
+}
 // RC-CHAT-TRANSCRIPT-2.7, RC-CHAT-TRANSCRIPT-3.8: a tap on a message's text leaves its actions
 // showing, though no pointer stays.
 #[test]

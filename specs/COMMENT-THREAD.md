@@ -66,6 +66,9 @@ caller attributes.
 - **1.21** `composer` draws the host's own composer in place of the reply box (`composer`), under
   the same line and while a reply box would show, such as a `MessageComposer` with mention pills
   and its emoji button; the host posts what it sends.
+- **1.22** `utc_offset_minutes` puts the comments' days and absolute times on the reader's clock;
+  UTC by default.
+- **1.23** The thread draws at any width, down to none.
 
 ## RC-COMMENT-THREAD-2 Comments
 

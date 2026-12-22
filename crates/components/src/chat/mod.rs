@@ -1529,8 +1529,12 @@ impl<'a> Chat<'a> {
     fn utc_offset_minutes(&self) -> i32 {
         #[expect(clippy::cast_possible_truncation, reason = "whole seconds since 1970")]
         let seconds = self.now.unwrap_or_default() as i64;
-        jiff::Timestamp::from_second(seconds)
-            .map_or(0, |at| self.time_zone.to_offset(at).seconds() / 60)
+        jiff::Timestamp::from_second(seconds).map_or(0, |at| self.offset_at(at))
+    }
+
+    /// The time zone's offset at `at`, in minutes east of UTC.
+    fn offset_at(&self, at: jiff::Timestamp) -> i32 {
+        self.time_zone.to_offset(at).seconds() / 60
     }
 
     fn origin_of(&self, message: &ChatMessageData) -> crate::ChatOrigin {

@@ -101,6 +101,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   whole width) and `width`.
 - **2.14** The actions bar fades in over `--ref-duration-fast` and a footer time over
   `--ref-duration`, both easing out ([MOTION](MOTION.md)).
+- **2.15** `utc_offset_minutes` puts the message's absolute time (in its name, its tooltip and,
+  once old, the time itself) on the reader's clock; UTC by default.
 
 ## RC-CHAT-TRANSCRIPT-3 Navigation and announcements
 

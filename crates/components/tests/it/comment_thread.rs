@@ -452,3 +452,17 @@ fn edit_by_pointer_focuses_the_editor() {
         assert_eq!(editor_text(&harness), None);
     }
 }
+
+// RC-COMMENT-THREAD-1.22: an old comment's day and time read on the reader's clock.
+#[test]
+fn times_read_on_the_readers_clock() {
+    let mut harness = Harness::new_ui(|ui| {
+        let comments = [comment("1", "Ben Okafor", "Late note").time("2026-03-03T02:30:00Z")];
+        let _ = CommentThread::new("thread", &comments)
+            .now(1_775_000_000.0)
+            .utc_offset_minutes(-300)
+            .show(ui);
+    });
+    harness.run_steps(3);
+    harness.get_by_label_contains("Mar 2, 2026");
+}

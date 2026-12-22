@@ -375,6 +375,8 @@ pub struct CommentThread<'a> {
     confirms_delete: bool,
     mentions: Option<MentionSource<'a>>,
     now: f64,
+    utc_offset_minutes: i32,
+    markup_images: crate::MarkupImagePolicy,
     width: Option<f32>,
     header_actions: Option<HeaderActions<'a>>,
     body: Option<CommentBody<'a>>,
@@ -425,6 +427,8 @@ impl<'a> CommentThread<'a> {
             confirms_delete: true,
             mentions: None,
             now: 0.0,
+            utc_offset_minutes: 0,
+            markup_images: crate::MarkupImagePolicy::Show,
             width: None,
             header_actions: None,
             body: None,
@@ -649,6 +653,22 @@ impl<'a> CommentThread<'a> {
     /// Now, in seconds since 1970 UTC, which the comments' times read against.
     pub fn now(mut self, now: f64) -> Self {
         self.now = now;
+        self
+    }
+
+    /// The reader's clock offset east of UTC, in minutes, which the comments' days and absolute
+    /// times read on; UTC by default (RC-COMMENT-THREAD-1.22).
+    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
+        self.utc_offset_minutes = minutes;
+        self
+    }
+
+    /// What Markdown images in Markdown comments draw
+    /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn markup_images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.markup_images = images;
         self
     }
 
@@ -1268,6 +1288,7 @@ impl<'a> CommentThread<'a> {
                             if let Some(time) = time {
                                 ui.add(
                                     RelativeTime::new(time, self.now)
+                                        .utc_offset_minutes(self.utc_offset_minutes)
                                         .font_size(tokens.font_size_sm),
                                 );
                             }

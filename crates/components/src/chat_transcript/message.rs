@@ -274,6 +274,7 @@ pub struct ChatMessage<'a> {
     author: Option<ChatAuthor>,
     time: Option<Cow<'a, str>>,
     now: f64,
+    utc_offset_minutes: i32,
     group: GroupPosition,
     delivery: Option<ChatDelivery>,
     delivery_presentation: DeliveryPresentation,
@@ -324,6 +325,7 @@ impl<'a> ChatMessage<'a> {
             author: None,
             time: None,
             now: 0.0,
+            utc_offset_minutes: 0,
             group: GroupPosition::Single,
             delivery: None,
             delivery_presentation: DeliveryPresentation::Label,
@@ -382,6 +384,13 @@ impl<'a> ChatMessage<'a> {
     /// Now, in seconds since 1970 (UTC), for the relative time.
     pub fn now(mut self, now: f64) -> Self {
         self.now = now;
+        self
+    }
+
+    /// The reader's clock offset east of UTC when it was written, in minutes, for its absolute
+    /// time; UTC by default (RC-CHAT-TRANSCRIPT-2.15).
+    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
+        self.utc_offset_minutes = minutes;
         self
     }
 
@@ -681,10 +690,10 @@ impl<'a> ChatMessage<'a> {
             Sense::hover()
         };
         // The time is read once for the name, the tooltip and the side time.
-        let described = self
-            .time
-            .as_deref()
-            .and_then(|time| describe_relative_time(time, self.now, 0, 7));
+        let described = self.time.as_deref().and_then(|time| {
+            let offset = i64::from(self.utc_offset_minutes) * 60;
+            describe_relative_time(time, self.now, offset, 7)
+        });
         let name = self.name(described.as_ref().map(|d| d.absolute.as_str()));
         let mut builder = UiBuilder::new()
             .scope_id(id)
@@ -1002,11 +1011,15 @@ impl<'a> ChatMessage<'a> {
             }
             if let Some(time) = time {
                 let time = time.to_owned();
-                let now = self.now;
+                let (now, offset) = (self.now, self.utc_offset_minutes);
                 parts.push(Box::new(move |ui: &mut Ui| {
                     ui.scope(|ui| {
                         ui.visuals_mut().override_text_color = Some(theme.muted());
-                        ui.add(RelativeTime::new(time, now).font_size(tokens.font_size_sm));
+                        ui.add(
+                            RelativeTime::new(time, now)
+                                .utc_offset_minutes(offset)
+                                .font_size(tokens.font_size_sm),
+                        );
                     });
                 }));
             }
@@ -1057,7 +1070,7 @@ impl<'a> ChatMessage<'a> {
             ui.visuals_mut().override_text_color = Some(theme.muted());
             let mut parts: Vec<FooterPart<'_>> = Vec::new();
             if let Some(time) = time {
-                let now = self.now;
+                let (now, offset) = (self.now, self.utc_offset_minutes);
                 parts.push(Box::new(move |ui: &mut Ui| {
                     // Shown while the message is hovered or holds focus; its line stays.
                     if open {
@@ -1071,7 +1084,11 @@ impl<'a> ChatMessage<'a> {
                         );
                         ui.scope(|ui| {
                             ui.multiply_opacity(shown);
-                            ui.add(RelativeTime::new(time, now).font_size(tokens.font_size_xs));
+                            ui.add(
+                                RelativeTime::new(time, now)
+                                    .utc_offset_minutes(offset)
+                                    .font_size(tokens.font_size_xs),
+                            );
                         });
                     } else {
                         let size =
