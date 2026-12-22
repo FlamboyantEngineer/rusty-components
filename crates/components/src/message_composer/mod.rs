@@ -237,6 +237,7 @@ pub struct MessageComposer<'a> {
     value: Option<&'a mut ComposerMessage>,
     default_value: ComposerMessage,
     persist_key: Option<String>,
+    session: u64,
     chat: bool,
     assistant: bool,
     label: Option<String>,
@@ -322,6 +323,7 @@ impl<'a> MessageComposer<'a> {
             value: None,
             default_value: ComposerMessage::default(),
             persist_key: None,
+            session: 0,
             chat: false,
             assistant: false,
             label: None,
@@ -459,6 +461,13 @@ impl<'a> MessageComposer<'a> {
     /// 8px padding, its buttons round and the "+" and attach buttons outlined.
     pub(crate) fn chat_style(mut self) -> Self {
         self.chat = true;
+        self
+    }
+
+    /// The chat session the composer writes in: another one starts afresh, and a draft without a
+    /// `persist_key` ends with its session (RC-CHAT-1.2).
+    pub(crate) fn session(mut self, session: u64) -> Self {
+        self.session = session;
         self
     }
 
@@ -665,7 +674,14 @@ impl<'a> MessageComposer<'a> {
         let announcer = Announcer::new(id.with("status"));
 
         // The draft and its owner (RC-MESSAGE-COMPOSER-3.6).
-        let new_owner = memory.owner != self.persist_key || !memory.started;
+        let new_session = memory.started && memory.session != self.session;
+        memory.session = self.session;
+        if new_session && self.persist_key.is_none() {
+            // A draft without a key of its own ends with its session.
+            store_draft(ui, id, None, &ComposerMessage::default());
+            memory.awaiting = None;
+        }
+        let new_owner = memory.owner != self.persist_key || !memory.started || new_session;
         if new_owner {
             memory.pilled = Arc::default();
             memory.draft = None;

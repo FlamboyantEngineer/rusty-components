@@ -1622,6 +1622,7 @@ impl<'a> Chat<'a> {
         let prompts: Vec<ComposerMessage>;
         let mut composer = MessageComposer::new(self.id_salt_for("composer"))
             .chat_style()
+            .session(state.conversation)
             .assistant_preset(self.preset == ChatPreset::Assistant)
             .enabled(self.enabled)
             .pending(pending)

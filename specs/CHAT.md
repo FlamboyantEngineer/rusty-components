@@ -32,7 +32,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   busy. A message whose `reply_to` is loaded shows its quote. The reply, the edit and the
   reader's open parts belong to the `conversation`: another conversation starts afresh, and so
   does another `session` key (`sessionKey`), even when the conversation and its message ids
-  stay the same. `can_retry` narrows Retry to the messages it accepts (`canRetry`).
+  stay the same. A draft without a `conversation` ends with its session too; one kept under a
+  `conversation` stays with it. `can_retry` narrows Retry to the messages it accepts (`canRetry`).
 - **1.3** An assistant chat is the assistant preset's, else `assistant(…)`, else a chat with an
   assistant participant: it scrolls anchored, recalls `history` on Up and offers no React, Edit
   or Delete. `pending` tells the transcript a reply runs (`replying`), so a steer does not glide

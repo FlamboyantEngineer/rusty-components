@@ -651,7 +651,6 @@ fn harness() -> Harness<'static, Host> {
                 controller.poll(ui.ctx());
                 let mut chat = controller
                     .chat("assistant", &people)
-                    .conversation("trip")
                     .preset(ChatPreset::Assistant)
                     .placeholder("Write a message");
                 if !host.unnamed {
@@ -892,4 +891,36 @@ fn rc_chat_controller_1_5_a_sent_queued_message_leaves_the_queue_for_good() {
     assert_eq!(f.calls.borrow().len(), 2);
     assert_eq!(text_of(&f.sent(1)[2]), "A");
     assert!(f.controller.queue().is_empty());
+}
+
+#[test]
+fn rc_chat_1_2_a_draft_ends_with_its_session() {
+    let mut harness = harness();
+    harness.state_mut().unnamed = true;
+    harness.run_steps(2);
+    let value = |harness: &Harness<'_, Host>| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .accesskit_node()
+            .value()
+            .unwrap_or_default()
+    };
+    for named in [false, true] {
+        harness.state_mut().unnamed = !named;
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .click();
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .type_text("Words for A");
+        harness.run_steps(2);
+        assert_eq!(value(&harness), "Words for A");
+        let state = harness.state_mut();
+        state.fixture.controller.reset_conversation(Vec::new());
+        harness.run_steps(4);
+        // A draft kept under a conversation's name stays with that conversation.
+        assert_eq!(value(&harness), if named { "Words for A" } else { "" });
+    }
 }
