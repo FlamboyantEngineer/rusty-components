@@ -53,6 +53,8 @@ serves every use.
   draft's, or the value while the draft spells none), write it and commit. The buttons are named
   `Increase <label>` and `Decrease <label>`, stay out of the tab order, keep focus in the input
   when pressed, and are disabled at the end they point to.
+- **2.6** Text the field writes itself while it has focus (a read draft, a step, Escape, a value
+  from outside) leaves the caret at its end, so typing goes on after the last digit.
 
 ## RC-NUMBER-FIELD-3 Rules
 

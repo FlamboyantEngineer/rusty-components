@@ -8,7 +8,10 @@ mod text;
 
 use egui::{
     CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, TextEdit, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    WidgetInfo, pos2,
+    text::{CCursor, CCursorRange},
+    text_edit::TextEditState,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -378,6 +381,9 @@ impl<'a> NumberField<'a> {
         // A value set from outside the input replaces the text (RC-NUMBER-FIELD-2.4).
         let formatted = self.write(*self.value);
         if draft.shown.as_ref() != Some(&(*self.value, formatted.clone())) {
+            if draft.text != formatted {
+                caret_to_end(ui, control_id, &formatted);
+            }
             draft.text.clone_from(&formatted);
             draft.edited = false;
             draft.shown = Some((*self.value, formatted));
@@ -508,6 +514,7 @@ impl<'a> NumberField<'a> {
             draft.edited = true;
             draft.read_at_press = false;
         }
+        let typed_text = draft.text.clone();
         if press_on_stepper && focused_before {
             ui.memory_mut(|memory| memory.request_focus(control_id));
         }
@@ -596,6 +603,9 @@ impl<'a> NumberField<'a> {
             }
         }
 
+        if draft.text != typed_text {
+            caret_to_end(ui, control_id, &draft.text);
+        }
         let committed = committed_of(&draft);
         let dirty = editable && *self.value != committed;
 
@@ -649,6 +659,15 @@ impl<'a> NumberField<'a> {
         let empty = self.value.is_none() && draft.text.trim().is_empty();
         Validation::decide(self.required, empty, issues, false)
     }
+}
+
+/// Puts the caret after `text`, which the field wrote in place of what was typed, as a browser
+/// does when an input's value is set (RC-NUMBER-FIELD-2.6).
+fn caret_to_end(ui: &Ui, control_id: Id, text: &str) {
+    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
+    let end = CCursor::new(text.chars().count());
+    state.cursor.set_char_range(Some(CCursorRange::one(end)));
+    state.store(ui.ctx(), control_id);
 }
 
 /// A step button: the surface fill, a border toward the input, hover and press fills, and the

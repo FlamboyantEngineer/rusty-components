@@ -477,3 +477,36 @@ fn escape_without_a_draft_closes_the_dialog() {
     harness.run();
     assert!(!harness.state().0, "the next closes the dialog");
 }
+
+// RC-NUMBER-FIELD-2.6: text the field writes itself leaves the caret at its end, so typing goes
+// on where the reader sees it.
+#[test]
+fn the_caret_follows_rewritten_text() {
+    let mut harness = harness(None, |value| NumberField::new("Level", value));
+    let type_on = |harness: &mut Harness<'_, One>, text: &str| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Level")
+            .type_text(text);
+        harness.run();
+    };
+    typed(&mut harness, "Level", "99");
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    type_on(&mut harness, "5");
+    assert_eq!(shown(&harness, "Level"), "1005");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("1005")));
+    assert_eq!(shown(&harness, "Level"), "1,005");
+    type_on(&mut harness, ".5");
+    assert_eq!(shown(&harness, "Level"), "1,005.5");
+    harness.key_press(Key::Escape);
+    harness.run();
+    type_on(&mut harness, ".2");
+    assert_eq!(shown(&harness, "Level"), "1,005.2");
+    // A value from outside while the field has focus.
+    harness.state_mut().value = Some(d("1234567"));
+    harness.run();
+    type_on(&mut harness, ".1");
+    assert_eq!(shown(&harness, "Level"), "1,234,567.1");
+}
