@@ -615,3 +615,37 @@ fn page_keys_scroll_both_ways() {
     harness.run_steps(8);
     assert!((top_of_note(&harness, 59) - rest).abs() < 1.0);
 }
+
+// RC-CHAT-TRANSCRIPT-1.2, 3.2: a key that leaves the view at the bottom keeps following the
+// reply that grows there.
+#[test]
+fn keys_at_the_bottom_keep_following() {
+    for key in [Key::End, Key::ArrowDown] {
+        let mut harness = harness(host(30));
+        harness.run_steps(4);
+        harness.key_press(Key::Tab);
+        harness.run_steps(4);
+        harness.key_press(key);
+        harness.run_steps(4);
+        for _ in 0..5 {
+            harness.state_mut().items[29]
+                .text
+                .push_str("\nmore\nand more");
+            harness.run_steps(3);
+        }
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Jump to latest")
+                .is_none(),
+            "{key:?}"
+        );
+    }
+    // Leaving the bottom still lets the reply grow out of view.
+    let mut harness = harness(host(30));
+    harness.run_steps(4);
+    harness.key_press(Key::Tab);
+    harness.run_steps(4);
+    harness.key_press(Key::Home);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "Jump to latest");
+}

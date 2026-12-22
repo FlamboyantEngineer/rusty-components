@@ -30,7 +30,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 - **1.2** Following: in `ScrollMode::Follow` (the default) the transcript opens at the latest
   message and keeps the bottom in view as rows arrive or grow while the reader is there. Only
   the reader's own scrolling (a move of a whole pixel or more that is not the scroll range
-  clamping) stops it; reaching the bottom or sending a message (a `Sent` arrival) follows again.
+  clamping) and a move of focus (3.2) stop it; reaching the bottom, by either, or sending a
+  message (a `Sent` arrival) follows again.
 - **1.3** Jump to latest: while the reader is more than 2 px from the bottom, an outline button
   with the arrow-down glyph shows centred 12 px above the log's bottom edge, icon-only and named
   "Jump to latest", or reading the count of new messages (4.4). Pressing it follows again,

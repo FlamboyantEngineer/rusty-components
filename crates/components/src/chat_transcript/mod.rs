@@ -823,6 +823,9 @@ impl<'a> ChatTranscript<'a> {
                 ctx.memory_mut(|m| m.request_focus(self.row_id(&key)));
             }
             if (next - scrolled_to).abs() <= 0.5 {
+                // A message revealed at the bottom leaves the view following from there
+                // (RC-CHAT-TRANSCRIPT-1.2).
+                memory.following |= next >= limit - 2.0;
                 memory.pending_focus = None;
                 memory.quiet_focus = None;
                 memory.focus_top = false;
