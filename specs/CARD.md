@@ -45,7 +45,8 @@ cards as a navigable, selectable collection.
 
 - **5.1** `CardGrid` lays cards in as many equal columns of at least `min_item_width` (200 by
   default) as fit, `gap` (16) apart; each item is a row named by its text value, one tab stop.
-  Arrow Left and Right move to the previous and next card, Up and Down by a row of columns,
+  Arrow Left and Right move to the previous and next card, Up and Down by a row of columns (staying
+  where no card is above or below),
   Home and End to the first and last, skipping disabled cards; typing moves to the next card
   whose text value starts with the typed text.
 - **5.3** With `selection_mode`, items report their selection; the grid hands each item a

@@ -308,10 +308,12 @@ impl CardGrid {
                 Some(Key::ArrowDown) => (from + columns..count)
                     .step_by(columns)
                     .find(|&i| usable(&items[i].key)),
-                Some(Key::ArrowUp) => (0..=from.saturating_sub(columns))
-                    .rev()
-                    .step_by(columns)
-                    .find(|&i| i < from && usable(&items[i].key)),
+                Some(Key::ArrowUp) => from.checked_sub(columns).and_then(|above| {
+                    (0..=above)
+                        .rev()
+                        .step_by(columns)
+                        .find(|&i| usable(&items[i].key))
+                }),
                 Some(Key::Home) => (0..count).find(|&i| usable(&items[i].key)),
                 Some(Key::End) => (0..count).rev().find(|&i| usable(&items[i].key)),
                 _ => None,
