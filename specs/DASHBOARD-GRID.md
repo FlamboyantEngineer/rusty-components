@@ -50,7 +50,8 @@ tile menu's Remove is always offered while editable).
   leaves every tile where it was reports no change and announces nothing.
 - **2.3** The resize handle changes its tile's span from its bottom end corner in the same way
   (Right and Down grow it, Left and Up shrink it), never below the tile's `min_columns` and
-  `min_rows` (1 by default) nor past the last column.
+  `min_rows` (1 by default) nor past the last column. A tile stored smaller than that keeps its
+  span until it is grown.
 - **2.4** A tile moved or resized stays where it is put, kept inside the columns, and every tile it
   then overlaps moves down just below it, pushing the tiles below in turn.
 - **2.5** After a change, the grid's announcer reads `Visitors moved to column 2, row 1` or

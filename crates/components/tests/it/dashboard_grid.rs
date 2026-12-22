@@ -423,3 +423,27 @@ fn stored_rows_past_the_limit_are_held_to_it() {
         assert!(harness.output().shapes.len() < 2_000);
     }
 }
+
+#[test]
+fn a_step_never_grows_a_tile_it_shrinks() {
+    // RC-DASHBOARD-GRID-2.3: C asks for two columns and is stored one wide.
+    let mut harness = grid(Desk {
+        layout: vec![item("c", 0, 0, 1, 2), item("a", 0, 2, 2, 1)],
+        ..desk()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Resize Tile C")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(harness.state().changes, 0);
+    // Changing the height leaves the width as it is stored.
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(places(&harness)[0], place("c", 0, 0, 1, 1));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(places(&harness)[0], place("c", 0, 0, 2, 1));
+}

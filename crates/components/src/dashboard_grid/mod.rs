@@ -635,8 +635,16 @@ impl Run<'_> {
             next.y = add(origin.y, dy, 0, layout::MAX_ROWS);
         } else {
             let widest = self.columns.saturating_sub(origin.x).max(1);
-            next.w = add(origin.w, dx, tile.min_columns.min(widest), widest);
-            next.h = add(origin.h, dy, tile.min_rows, u32::MAX / 2);
+            // A side the step leaves alone keeps its span, and a tile stored below its minimum
+            // never grows from a step that shrinks it.
+            let least = |minimum: u32, span: u32, delta: i64| match delta.signum() {
+                1 => minimum,
+                _ => minimum.min(span),
+            };
+            let columns = least(tile.min_columns.min(widest), origin.w, dx);
+            next.w = add(origin.w, dx, columns, widest);
+            let rows = least(tile.min_rows, origin.h, dy);
+            next.h = add(origin.h, dy, rows, layout::MAX_ROWS);
         }
         next
     }
