@@ -447,7 +447,7 @@ impl LinkedLineChart {
         // then scrolls, and the view never collapses to one sample (RC-CHART-18.2).
         match self.live {
             Some(span) if scale == AxisScale::Linear => Some((low, high.max(low + span))),
-            _ => Some((low, high)),
+            _ => Some(viewport::widen((low, high), scale)),
         }
     }
 

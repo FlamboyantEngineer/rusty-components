@@ -606,3 +606,36 @@ fn zooming_all_the_way_out_follows_a_growing_capture() {
     harness.run_steps(2);
     assert_eq!(harness.state().visible, (0.0, 200.0));
 }
+
+// RC-CHART-14.1: a single place widens by a twentieth of itself either side (1 for zero), so the
+// axis has a tick step and names the place whole.
+#[test]
+fn an_axis_over_one_event_names_its_place() {
+    for at in [0.4, 0.0] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(640.0, 260.0))
+            .build_ui_state(
+                move |ui, visible: &mut (f64, f64)| {
+                    *visible = EventChart::new("events", "Test run")
+                        .event(ChartEvent::point("a", "Start", at))
+                        .show(ui)
+                        .visible_range;
+                },
+                (0.0, 0.0),
+            );
+        harness.run_steps(2);
+        let by = if at == 0.0 { 1.0 } else { at * 0.05 };
+        assert!(
+            close(*harness.state(), (at - by, at + by), 1e-9),
+            "{:?}",
+            harness.state()
+        );
+        assert!(
+            painted(&harness)
+                .iter()
+                .any(|(text, _)| text.parse() == Ok(at)),
+            "{:?}",
+            painted(&harness)
+        );
+    }
+}

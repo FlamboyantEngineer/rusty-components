@@ -54,7 +54,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   step's decimals. `min_value` and `max_value` fix an end; the other stays nice. A bound
   that is not a finite number fixes nothing, here and in every chart that takes bounds.
 - **3.4** An axis draws at most about 500 ticks. One whose ends lie so close together, for the size
-  of its values, that a step would not change them draws a single tick at its low end.
+  of its values, that a step would not change them draws a single tick at its low end, written as
+  any number is (4.2).
 
 ## RC-CHART-4 Drawn values
 
@@ -204,7 +205,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
 
 ## RC-CHART-14 Numeric viewport
 
-- **14.1** `EventChart` and `LinkedLineChart` show a visible x range over the data's extent,
+- **14.1** `EventChart` and `LinkedLineChart` show a visible x range over the data's extent (a
+  single place widened by a twentieth of itself either side, 1 for zero; halved and doubled on a
+  logarithmic axis),
   spaced linearly or, with `x_scale(AxisScale::Log)`, logarithmically (only positive values
   draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
   `ViewResponse` reports the range and whether the reader changed it (a live view that follows its

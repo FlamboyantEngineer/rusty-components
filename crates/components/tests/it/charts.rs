@@ -779,3 +779,19 @@ fn a_slices_box_holds_its_whole_ring() {
         assert_eq!(whole, wide, "{values:?}");
     }
 }
+
+// RC-CHART-3.3: an axis over a single value names it with its decimals.
+#[test]
+fn an_axis_over_one_value_names_it_whole() {
+    let harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("line", "Line")
+                .series(LineSeries::new("a", "Alpha", [(2.5, 4.0)]))
+                .show(ui);
+        });
+    let named = harness.output().shapes.iter().any(
+        |clipped| matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == "2.5"),
+    );
+    assert!(named, "the x axis reads 2.5");
+}

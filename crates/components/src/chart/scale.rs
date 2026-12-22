@@ -184,9 +184,13 @@ impl Linear {
         values
     }
 
-    /// `value` written as the axis writes it: with the step's decimals.
+    /// `value` written as the axis writes it: with the step's decimals, or as any number on an axis
+    /// without one.
     pub fn label(&self, value: f64) -> String {
-        format::number_with(value, self.step().map_or(0, format::step_decimals))
+        self.step().map_or_else(
+            || format::number(value),
+            |step| format::number_with(value, format::step_decimals(step)),
+        )
     }
 
     /// The ticks with their places and labels, as an axis paints them.

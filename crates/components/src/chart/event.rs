@@ -148,7 +148,8 @@ impl EventChart {
                 .iter()
                 .flat_map(|event| [event.start, event.end.unwrap_or(event.start)]),
             scale,
-        );
+        )
+        .map(|ends| viewport::widen(ends, scale));
         let visible = |view: &ViewState| extent.map(|extent| view.visible(scale, extent));
         let before = visible(&view);
         let count = ordered.len();

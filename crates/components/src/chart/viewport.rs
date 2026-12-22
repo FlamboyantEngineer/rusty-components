@@ -176,6 +176,27 @@ pub(crate) fn extent(values: impl Iterator<Item = f64>, scale: AxisScale) -> Opt
     (low <= high).then_some((low, high))
 }
 
+/// The extent an axis shows for data from `low` to `high`: a single place widens by a twentieth of
+/// itself either side, or by 1 for zero, and to half and double on a logarithmic axis.
+pub(crate) fn widen((low, high): (f64, f64), scale: AxisScale) -> (f64, f64) {
+    if !super::same(low, high) {
+        return (low, high);
+    }
+    let (low, high) = match scale {
+        AxisScale::Log => (low / 2.0, high * 2.0),
+        AxisScale::Linear if low == 0.0 => (-1.0, 1.0),
+        AxisScale::Linear => {
+            let by = low.abs() * 0.05;
+            (low - by, high + by)
+        }
+    };
+    let lowest = match scale {
+        AxisScale::Log => f64::MIN_POSITIVE,
+        AxisScale::Linear => f64::MIN,
+    };
+    (low.max(lowest), high.min(f64::MAX))
+}
+
 /// A drag in progress on the viewport.
 #[derive(Clone, Copy, Debug)]
 enum Drag {
