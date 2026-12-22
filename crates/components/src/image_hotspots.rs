@@ -16,7 +16,7 @@ use crate::image::ImageStatus;
 use crate::strings;
 use crate::theme::radius;
 use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl};
-use crate::zoom_view::ZoomView;
+use crate::zoom_view::{self, ZoomView};
 
 /// A hotspot's rectangle in percent of the image's natural width and height, from its top left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -265,6 +265,11 @@ impl<'a> ImageHotspots<'a> {
             let mut zoom_requested = control.show(ui).requested;
             let mut action = None;
             let mut status = ImageStatus::Error;
+            let focus_within = ui.memory(egui::Memory::focused).is_some_and(|focused| {
+                hotspots
+                    .iter()
+                    .any(|hotspot| hotspot_id(id, hotspot) == focused)
+            });
             let view = ZoomView {
                 id,
                 natural,
@@ -275,6 +280,7 @@ impl<'a> ImageHotspots<'a> {
                 label: &label,
                 border: true,
                 zoom_keys: true,
+                focus_within,
             }
             .show(ui, |ui, canvas| {
                 status = paint_image(ui, id, source, &alt, canvas, &theme);
@@ -355,6 +361,10 @@ fn paint_image(
     status
 }
 
+fn hotspot_id(id: egui::Id, hotspot: &Hotspot) -> egui::Id {
+    id.with(("hotspot", &hotspot.id))
+}
+
 /// One hotspot: a frame in its tone over its part of the image, and its message below. Returns
 /// whether it was pressed (RC-IMAGE-HOTSPOTS-1.4 to 1.6).
 fn hotspot_button(
@@ -365,7 +375,10 @@ fn hotspot_button(
     theme: &Theme,
 ) -> bool {
     let rect = hotspot.rect.clamped().on(canvas);
-    let response = ui.interact(rect, id.with(("hotspot", &hotspot.id)), Sense::click());
+    let response = ui.interact(rect, hotspot_id(id, hotspot), Sense::click());
+    if response.gained_focus() {
+        zoom_view::reveal(ui.ctx(), id, rect.translate(-canvas.min.to_vec2()));
+    }
     let enabled = !hotspot.disabled;
     let message = hotspot
         .message

@@ -214,3 +214,66 @@ fn rectangles_stay_on_the_image() {
         }
     );
 }
+
+fn far_hotspots() -> Vec<Hotspot> {
+    vec![
+        Hotspot::new("first", "First", [0.0, 0.0, 10.0, 10.0]),
+        Hotspot::new("wide", "Wide", [5.0, 40.0, 90.0, 10.0]),
+        Hotspot::new("last", "Last", [90.0, 90.0, 10.0, 10.0]),
+    ]
+}
+
+// RC-IMAGE-HOTSPOTS-1.2: the view follows the keyboard focus to a hotspot, and stays where a
+// hotspot larger than it already fills it.
+#[test]
+fn a_focused_hotspot_is_brought_into_view() {
+    let mut harness = harness("test://ok", far_hotspots());
+    harness.state_mut().zoom = 400.0;
+    harness.run();
+    let view = harness.get_by_role_and_label(Role::Group, "Card").rect();
+    let rect = |harness: &Harness<'_, Host>, label: &str| {
+        harness.get_by_role_and_label(Role::Button, label).rect()
+    };
+    harness.get_by_role_and_label(Role::Group, "Card").focus();
+    harness.run();
+    for label in ["First", "Wide", "Last"] {
+        harness.key_press(Key::Tab);
+        harness.run();
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Button, label)
+                .is_focused()
+        );
+        let at = rect(&harness, label);
+        assert!(view.y_range().contains(at.center().y), "{label} at {at:?}");
+        if label == "Wide" {
+            assert!(at.width() > view.width() && at.intersects(view));
+        } else {
+            assert!(view.expand(0.5).contains_rect(at), "{label} at {at:?}");
+        }
+    }
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    harness.run();
+    let wide = rect(&harness, "Wide");
+    assert!(view.y_range().contains(wide.center().y));
+}
+
+// RC-IMAGE-HOTSPOTS-1.2: the zoom keys work from a focused hotspot too.
+#[test]
+fn zoom_keys_work_on_a_focused_hotspot() {
+    let mut harness = harness("test://ok", far_hotspots());
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Last").focus();
+    harness.run();
+    harness.key_press(Key::Equals);
+    harness.run();
+    assert!(harness.state().zoom > 100.0);
+    harness.key_press(Key::Minus);
+    harness.run();
+    assert!((harness.state().zoom - 100.0).abs() < f64::EPSILON);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Last")
+            .is_focused()
+    );
+}

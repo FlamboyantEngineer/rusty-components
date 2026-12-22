@@ -626,6 +626,7 @@ fn image_stage(
         label,
         border: false,
         zoom_keys: status == MediaStatus::Loaded,
+        focus_within: false,
     }
     .show(ui, |ui, canvas| {
         if let Some(texture) = &texture {
